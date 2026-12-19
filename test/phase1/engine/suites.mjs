@@ -462,6 +462,62 @@ export const offline = {
     return { pass: w.min > -60 && cl.length === 0 && noop === false && layers === 1 && fC > 0 && fG > 0, minWindowDb: w.min, clicks: cl.slice(0, 3), layersAfter: layers, noop };
   },
 
+  // DRONEPAD (D62): the web engine has no pad drone. A song's drone.instrument (the controller sends it with every
+  // drone configure, null = none) is ignored: no throw, and the synth drone plays the key as without it.
+  async dronePadFallback() {
+    const ctx = mkCtx(3.5);
+    const e = await mkEngine(ctx);
+    let threw = null;
+    try {
+      e.drone.configure({ mode: 'synth', gain: 1, instrument: { type: 'sampler', id: 'user:sk-pad' } }, { when: 0 });
+      e.drone.setKey(0, { when: 0 });
+      e.drone.configure({ mode: 'synth', instrument: { type: 'synth', id: 'warm-pad' } }, { when: 1 });
+      e.drone.configure({ mode: 'synth', instrument: null }, { when: 1.5 });
+      e.drone.configure({ instrument: 'nonsense' }, { when: 2 });
+    } catch (err) {
+      threw = String(err && err.message);
+    }
+    const d = mono(await ctx.startRendering());
+    await settle();
+    const w = minWindowDb(d, SR, 2.2, 3.4);
+    const fC = bandMag(d, SR, 2.2, 3.4, 130.81);
+    const fCs = bandMag(d, SR, 2.2, 3.4, 138.59);
+    const layers = e.drone.layers.length;
+    return { pass: threw === null && e.drone.cfg.mode === 'synth' && layers === 1 && w.min > -60 && fC > 4 * fCs,
+      threw, layers, minWindowDb: w.min, c3: fC, cs3: fCs };
+  },
+
+  // DRONESPEED (D63): the frozen web engine ignores drone.padSpeed (any value, with or without a pad instrument): the
+  // synth drone plays on, nothing throws, and its render is the render without the key
+  async dronePadSpeedIgnored() {
+    const render = async (withSpeed) => {
+      const ctx = mkCtx(3.5);
+      const e = await mkEngine(ctx);
+      let threw = null;
+      try {
+        const sp = (v) => (withSpeed ? { padSpeed: v } : {});
+        e.drone.configure({ mode: 'synth', gain: 1, ...sp(2) }, { when: 0 });
+        e.drone.setKey(0, { when: 0 });
+        e.drone.configure({ mode: 'synth', instrument: { type: 'synth', id: 'warm-pad' }, ...sp(0.5) }, { when: 1 });
+        e.drone.configure({ mode: 'synth', instrument: null, ...sp('fast') }, { when: 1.5 });
+        e.drone.configure({ ...sp(null) }, { when: 2 });
+      } catch (err) {
+        threw = String(err && err.message);
+      }
+      const d = mono(await ctx.startRendering());
+      await settle();
+      return { d, threw, layers: e.drone.layers.length, mode: e.drone.cfg.mode };
+    };
+    const a = await render(true);
+    const b = await render(false);
+    let diff = 0;
+    for (let i = 0; i < a.d.length; i++) diff = Math.max(diff, Math.abs(a.d[i] - b.d[i]));
+    const w = minWindowDb(a.d, SR, 2.2, 3.4);
+    // Chromium sums inputs in hash-set order: two renders differ by ~1e-6 (CLAUDE.md)
+    return { pass: a.threw === null && a.mode === 'synth' && a.layers === 1 && w.min > -60 && diff < 1e-4,
+      threw: a.threw, layers: a.layers, minWindowDb: w.min, maxDiff: diff };
+  },
+
   async droneChordFollow() {
     const ctx = mkCtx(3.2);
     const e = await mkEngine(ctx);

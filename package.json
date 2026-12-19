@@ -5,7 +5,7 @@
   "version": "1.1.2",
   "description": "Live MIDI keys, pads and key drones for worship, ambient and lofi. Electron app + Chrome fallback.",
   "author": "Ryan Ye",
-  "license": "GPL-3.0-only",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -16,6 +16,7 @@
     "test": "node test/run-all.mjs --skip soak"
   },
   "devDependencies": {
+    "acorn": "^8.19.0",
     "electron": "^44.4.5",
     "electron-builder": "^26.15.3",
     "playwright": "^1.56.0"
@@ -37,6 +38,10 @@
       "update-check.js",
       "importer-host.js",
       "tools/exs/importer.mjs",
+      "tools/exs/core.mjs",
+      "tools/exs/posix-path.mjs",
+      "tools/exs/sha1.mjs",
+      "tools/exs/node-adapter.mjs",
       "tools/exs/import-worker.mjs",
       "tools/exs/parser.mjs",
       "tools/exs/layout.mjs",
@@ -51,6 +56,7 @@
       "!**/user-samples/**",
       "!app/samples/**/*.trim.wav",
       "README.md",
+      "LICENSE",
       "LICENSES.md",
       "docs/**/*.md"
     ],

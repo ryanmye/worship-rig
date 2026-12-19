@@ -1,0 +1,178 @@
+{
+  "ref": "v1.1.2",
+  "commit": "5473b04edf9735a0fe11401b6ea1528aa0cb979c",
+  "source": {
+    "kind": "git archive",
+    "ref": "v1.1.2"
+  },
+  "generator": "tools/gen-library-1x-fixtures.mjs",
+  "origin": "http://127.0.0.1:35495",
+  "scenarios": {
+    "rich": {
+      "files": {
+        "backup": {
+          "file": "rich.backup.json",
+          "chars": 38305,
+          "bytes": 38311
+        },
+        "export": {
+          "file": "rich.export.json",
+          "chars": 71659,
+          "bytes": 71665
+        },
+        "localstorage": {
+          "file": "rich.localstorage.json",
+          "chars": 38111,
+          "bytes": 38117
+        }
+      },
+      "songs": 20,
+      "setlists": 3,
+      "pristine": false,
+      "backupWritten": true,
+      "consoleErrors": [
+        "The AudioContext encountered an error from the audio device or the WebAudio renderer.",
+        "The AudioContext encountered an error from the audio device or the WebAudio renderer."
+      ],
+      "detail": {
+        "edited": "song_mx69g1ez01476ha",
+        "deleted": [
+          "song_mx69g1f204fx8xj",
+          "song_mx69g1f90jmytqq"
+        ],
+        "u": "song_mx69g6vd0l1l3uj",
+        "dup": "song_mx69g6ve0mdrsgy",
+        "tpl": "song_mx69g6vt0nslt36",
+        "sunday": "set_mx69g6wl0olwi47",
+        "youth": "set_mx69g6wl0pc4nky",
+        "extras": {
+          "velocityCurve": true,
+          "bendEnabled": false,
+          "width": true,
+          "eqLow": true,
+          "eqHigh": true,
+          "eqB2": true,
+          "eqB7": true,
+          "release": true,
+          "pedalHold": true,
+          "touch": true,
+          "sustain": true,
+          "mono": true,
+          "fxEq": true,
+          "fxComp": true,
+          "lofi": true,
+          "chordFollow": true,
+          "modWheel": true,
+          "timeSig": true,
+          "sceneLearn": true,
+          "audioSleep": true,
+          "updateCheck": true,
+          "hotkeys": true,
+          "midiClockOut": true,
+          "dynamicRange": true
+        },
+        "has": {
+          "scenes": true,
+          "keyboards": true,
+          "click": true
+        }
+      }
+    },
+    "pristine": {
+      "files": {
+        "export": {
+          "file": "pristine.export.json",
+          "chars": 62757,
+          "bytes": 62757
+        },
+        "localstorage": {
+          "file": "pristine.localstorage.json",
+          "chars": 34122,
+          "bytes": 34122
+        }
+      },
+      "songs": 19,
+      "setlists": 1,
+      "pristine": true,
+      "backupWritten": false,
+      "consoleErrors": [],
+      "detail": {
+        "pristine": true
+      }
+    },
+    "devices": {
+      "files": {
+        "backup": {
+          "file": "devices.backup.json",
+          "chars": 36479,
+          "bytes": 36479
+        },
+        "export": {
+          "file": "devices.export.json",
+          "chars": 66906,
+          "bytes": 66906
+        },
+        "localstorage": {
+          "file": "devices.localstorage.json",
+          "chars": 36285,
+          "bytes": 36285
+        }
+      },
+      "songs": 20,
+      "setlists": 1,
+      "pristine": false,
+      "backupWritten": true,
+      "consoleErrors": [
+        "The AudioContext encountered an error from the audio device or the WebAudio renderer."
+      ],
+      "detail": {
+        "u": "song_mx69gn1l0lb2fwa",
+        "install": "bf53f5fda4812dc7bc05cf70971a2d08"
+      }
+    },
+    "touch112": {
+      "files": {
+        "backup": {
+          "file": "touch112.backup.json",
+          "chars": 36000,
+          "bytes": 36000
+        },
+        "export": {
+          "file": "touch112.export.json",
+          "chars": 66193,
+          "bytes": 66193
+        },
+        "localstorage": {
+          "file": "touch112.localstorage.json",
+          "chars": 35806,
+          "bytes": 35806
+        }
+      },
+      "songs": 20,
+      "setlists": 1,
+      "pristine": false,
+      "backupWritten": true,
+      "consoleErrors": [],
+      "detail": {
+        "u": "song_mx69gt8e0lok4f7",
+        "result": "Soft notes came in around 30, hard around 99. With this curve they play at about 15% and 86%; your hardest (110) reach full volume.",
+        "computer": {
+          "touch": {
+            "shape": 1.46,
+            "min": 0,
+            "max": 1,
+            "top": 110
+          }
+        },
+        "fp10": {
+          "shape": 1.145,
+          "min": 0,
+          "max": 1,
+          "top": 118
+        },
+        "dynamicRange": 6,
+        "max": "6"
+      }
+    }
+  }
+}

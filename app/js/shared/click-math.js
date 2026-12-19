@@ -27,10 +27,13 @@ export const MIDI_STOP = 0xfc;
  * level: linear gain of the click bus (0..1; the accent's peak is CLICK_PEAK × level);
  * countIn: bars before the song's first downbeat when the click starts (0 = none);
  * after: 'click' = keep clicking after the count-in, 'quiet' = count in only (MIDI clock keeps running);
- * record: the recorder also captures the click; output: 'main' (with the music) | 'aux' (outputs 3–4).
+ * record: the recorder also captures the click; output: 'main' (with the music) | 'aux' (outputs 3–4) | 3..8 (OUT,
+ * D42, native only: the output pair 5–6 … 15–16; the web engine plays any other value with the music).
  */
 export const CLICK_DEFAULTS = Object.freeze({ level: 0.6, countIn: 0, after: 'click', record: false, output: 'main' });
 export const CLICK_OUTPUTS = Object.freeze(['main', 'aux']);
+/** OUT (D42): the further output pairs the click can take natively (pair numbers; 2 = 'aux'). */
+export const CLICK_PAIRS = Object.freeze([3, 4, 5, 6, 7, 8]);
 export const CLICK_AFTER = Object.freeze(['click', 'quiet']);
 
 const EPS = 1e-9;
@@ -87,7 +90,7 @@ export function normalizeClick(raw) {
       if (!out.record) delete out.record;
     } else delete out.record;
   }
-  if ('output' in out && !CLICK_OUTPUTS.includes(out.output)) delete out.output;
+  if ('output' in out && !CLICK_OUTPUTS.includes(out.output) && !CLICK_PAIRS.includes(out.output)) delete out.output;
   return out;
 }
 

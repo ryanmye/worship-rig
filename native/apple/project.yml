@@ -1,0 +1,179 @@
+# XcodeGen spec for the Worship Rig native shell (2.0). UNBUILT on Linux: written without a Mac, to be generated and
+# opened on one:
+#   brew install xcodegen cmake && cd native/apple && ./scripts/build-core.sh && xcodegen && open WorshipRig.xcodeproj
+# Two app targets share Sources/Shared and Sources/Audio:  WorshipRig-macOS (macOS 14.5+)  and  WorshipRig-iPad
+# (iPadOS 17.5+; the floor comes from light-dark() in the themes, WEBKIT_AUDIT section 3).
+# The C++ core is NOT compiled by Xcode: scripts/build-core.sh builds native/core with CMake for each slice and wraps
+# the result in build/RigCore.xcframework, so CMake stays the single source of truth for the core's source list.
+name: WorshipRig
+
+options:
+  bundleIdPrefix: com.ryanmye
+  createIntermediateGroups: true
+  developmentLanguage: en
+  deploymentTarget:
+    macOS: "14.5"
+    iOS: "17.5"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CLANG_CXX_LANGUAGE_STANDARD: c++20
+    CLANG_CXX_LIBRARY: libc++
+    GCC_C_LANGUAGE_STANDARD: gnu11
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SWIFT_OBJC_BRIDGING_HEADER: Sources/Shared/RigShell-Bridging-Header.h
+    # the xcframework adds its own header path; this one makes "rig_apple_*.h" and <rig/rig_engine.h> resolvable even
+    # when the framework search is the thing that is broken (first-build checklist item 3)
+    HEADER_SEARCH_PATHS: "$(SRCROOT)/Sources/Audio $(SRCROOT)/../core/include"
+    OTHER_LDFLAGS: "-lc++"
+    # For the iPad: Xcode > Settings > Accounts > add your Apple ID, then paste the Personal Team id here (or pick the
+    # team in the target's Signing & Capabilities tab). A free Apple ID works; the install expires after 7 days.
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  WorshipRig-macOS:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.5"
+    sources:
+      - path: Sources/Shared
+      - path: Sources/Audio
+      - path: Sources/macOS
+        optional: true
+      # the web app and the two docs the page links to, as folder references (copied verbatim into Resources/)
+      - path: ../../app
+        type: folder
+        buildPhase: resources
+      - path: ../../docs
+        type: folder
+        buildPhase: resources
+      # LIC-F1: LICENSE, LICENSES.md and the shipped third-party licence texts at their repo paths, staged by
+      # scripts/build-core.sh (stage-licenses.sh, from LICENSES.md "Third-party code"); package-release.sh checks them
+      - path: build/Licenses
+        type: folder
+        buildPhase: resources
+      # lane N6b: the importer core's pure modules for app/exs-host.html (Resources/exs), and only those: build-core.sh
+      # stages them with scripts/stage-exs.sh (the list RigSchemeHandler.exsModules serves as rig://app/exs/*.mjs)
+      - path: build/exs
+        type: folder
+        buildPhase: resources
+      # lane N7: 1.x's menu-bar icon (node build/make-tray-icon.mjs), NSImage(named: "trayTemplate") in RigMenuBar
+      - path: ../../build/trayTemplate.png
+        buildPhase: resources
+      - path: ../../build/trayTemplate@2x.png
+        buildPhase: resources
+    dependencies:
+      - framework: build/RigCore.xcframework
+        embed: false
+      - sdk: CoreAudio.framework
+      - sdk: AudioToolbox.framework
+      - sdk: CoreMIDI.framework
+      - sdk: WebKit.framework
+      - sdk: ServiceManagement.framework # lane N7: SMAppService.mainApp (Open at login)
+      - sdk: Carbon.framework # lane N8: RegisterEventHotKey (global shortcuts, RigHotkeys.swift)
+      - sdk: AVFoundation.framework # lane N6b: the importer's converter (RigAudioConvert.swift)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryanmye.worshiprig.native
+        PRODUCT_NAME: "Worship Rig"
+        ENABLE_HARDENED_RUNTIME: NO # first build: ad-hoc signed, not sandboxed (the shell reads ~/Music itself later)
+        CODE_SIGN_IDENTITY: "-"
+    info:
+      path: Config/Info-macOS.plist
+      properties:
+        CFBundleDisplayName: Worship Rig
+        # explicit, so the bundle (and Settings › About, the self-test's "app" line, the release check in
+        # scripts/package-release.sh) carry settings.base's versions whatever XcodeGen's own default is (lane N10)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: "14.5"
+        LSApplicationCategoryType: public.app-category.music
+        NSHighResolutionCapable: true
+        NSMicrophoneUsageDescription: Worship Rig does not record from a microphone.
+        # lane-privacy: the remote's server only listens and accepts, which needs no Local Network permission (Apple
+        # TN3179), so this text should never show; it is here in case macOS asks anyway (RELEASE-LEGAL.md, MAC_CHECK)
+        NSLocalNetworkUsageDescription: >-
+          Worship Rig uses your local network so phones and laptops you pair can control it (the remote).
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Worship Rig library backup
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.json]
+    entitlements:
+      path: Config/WorshipRig-macOS.entitlements
+      properties: {}
+
+  WorshipRig-iPad:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.5"
+    sources:
+      - path: Sources/Shared
+      - path: Sources/Audio
+      - path: Sources/iPad
+        optional: true
+      - path: ../../app
+        type: folder
+        buildPhase: resources
+      - path: ../../docs
+        type: folder
+        buildPhase: resources
+      - path: build/Licenses # LIC-F1, as the Mac target
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - framework: build/RigCore.xcframework
+        embed: false
+      # no CoreAudio.framework here: it is macOS-only (SETUP_REVIEW 31); AudioToolbox pulls in CoreAudioTypes
+      - sdk: AudioToolbox.framework
+      - sdk: CoreMIDI.framework
+      - sdk: AVFoundation.framework
+      - sdk: WebKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryanmye.worshiprig.native.ipad
+        PRODUCT_NAME: "Worship Rig"
+        TARGETED_DEVICE_FAMILY: "2" # iPad only
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    info:
+      path: Config/Info-iPad.plist
+      properties:
+        CFBundleDisplayName: Worship Rig
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        # PORTRAIT (U9 item 51, Ryan 2026-12-06): every orientation; the v6 layout lays itself out upright
+        # (app/styles-v6-*.css, views/v6/portrait.js). Full screen is kept for 2.0 (skeptic F2): in Split View and
+        # Stage Manager windows the faders had no room (0 px of track in portrait-shaped windows under ~1110 pt).
+        # iPadOS 26 says the key is deprecated; the narrow-window lane (BACKLOG 2.0.x) drops it.
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Background audio: keep sounding when another app or the Home screen is in front, and when the screen locks.
+        # Needs AVAudioSession category .playback (RigAudio) and a running output unit; no entitlement file entry.
+        # With a free Apple ID this is accepted for a personal install; App Store review would want a justification.
+        UIBackgroundModes: [audio]
+        # Files app: Documents/ (Recordings, Backups) shows under On My iPad > Worship Rig
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Worship Rig library backup
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.json]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: Worship Rig does not record from a microphone.
+        # lane-privacy: the iPad app serves no remote today (40-bus.js is macOS-only) and makes no local-network
+        # connection, so iPadOS never shows this; kept with the Mac's text for when it does
+        NSLocalNetworkUsageDescription: >-
+          Worship Rig uses your local network so phones and laptops you pair can control it (the remote).

@@ -104,6 +104,8 @@ test('acceleratorFromEvent: physical keys (⌥ never turns letters into accents)
   assert.equal(acceleratorFromEvent(ev('Digit7', { metaKey: true, ctrlKey: true })), 'Control+Command+7');
   assert.equal(acceleratorFromEvent(ev('F19')), 'F19');
   assert.equal(acceleratorFromEvent(ev('Enter', all)), 'Control+Alt+Command+Return');
+  // n8-skeptic N8: keypad Enter is not the Return key's position (Carbon / Electron register kVK_Return): ignored
+  assert.equal(acceleratorFromEvent(ev('NumpadEnter', all)), null);
   for (const c of ['ShiftLeft', 'MetaRight', 'AltLeft', 'ControlLeft', 'CapsLock', 'Fn', 'AudioVolumeUp']) {
     assert.equal(acceleratorFromEvent(ev(c, all)), null, c);
   }

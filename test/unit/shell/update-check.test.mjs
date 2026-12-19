@@ -1,11 +1,31 @@
 // v11-electron: update-check.js — version compare, arch/asset pick, release parsing, the once-a-day rule, the fetch
 // error mapping, and the checker with a fake fetch/clock/cache (never the network).
+// Lane N9: every case runs twice, against 1.x's module and against the native Mac shell's port
+// (app/js/native-shell/70-update.js, __rigShell.updateCore, loaded as RigShellScripts injects it). The port's answers
+// come from the vm realm, so deep comparisons go through `plain`. Its own additions (the line rule, the release list)
+// are in test/unit/native-shell/update.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { loadShell, plain } from '../native-shell/fake-shell.mjs';
 
 const require = createRequire(import.meta.url);
-const U = require('../../../update-check.js');
+const electron = require('../../../update-check.js');
+const native = loadShell({ pre: (win) => { win.URL = URL; } }).win.__rigShell.updateCore;
+const IMPLS = [
+  { name: '1.x update-check.js', U: electron },
+  { name: 'native 70-update.js', U: native },
+];
+
+test('both modules: the same repo, releases page and timing constants', () => {
+  for (const k of ['REPO', 'RELEASES_PAGE', 'DAY_MS', 'OFFLINE_RETRY_MS']) assert.equal(native[k], electron[k], k);
+  assert.equal(electron.LATEST_API, `https://api.github.com/repos/${electron.REPO}/releases/latest`);
+  assert.equal(native.LATEST_API, `https://api.github.com/repos/${electron.REPO}/releases?per_page=20`,
+    'N9: the release list (one fixed URL; RigUpdate.releasesAPI)');
+});
+
+// 1.x's cases, run once per module (the loop body is left unindented, so it reads as 1.x's file did)
+for (const { name: impl, U } of IMPLS) {
 
 const asset = (name) => ({ name, browser_download_url: `https://github.com/${U.REPO}/releases/download/v1.1.1/${name}` });
 const RELEASE = {
@@ -14,7 +34,7 @@ const RELEASE = {
     'worship-rig-starter-library.json'].map(asset),
 };
 
-test('compareVersions: numeric parts, v prefix, missing parts, prereleases', () => {
+test(`${impl}: compareVersions: numeric parts, v prefix, missing parts, prereleases`, () => {
   const c = U.compareVersions;
   assert.equal(c('1.1.1', '1.0.1'), 1);
   assert.equal(c('v1.0.1', '1.0.1'), 0);
@@ -31,13 +51,13 @@ test('compareVersions: numeric parts, v prefix, missing parts, prereleases', () 
   assert.equal(U.parseVersion('1.2.3.4'), null);
 });
 
-test('buildArch: arm64, x64, and an Intel copy under Rosetta gets the Apple Silicon build', () => {
+test(`${impl}: buildArch: arm64, x64, and an Intel copy under Rosetta gets the Apple Silicon build`, () => {
   assert.equal(U.buildArch('arm64'), 'arm64');
   assert.equal(U.buildArch('x64'), 'x64');
   assert.equal(U.buildArch('x64', true), 'arm64');
 });
 
-test('pickAsset: Worship-Rig-<arch>.dmg first, then .zip; only this repo’s release URLs', () => {
+test(`${impl}: pickAsset: Worship-Rig-<arch>.dmg first, then .zip; only this repo’s release URLs`, () => {
   assert.equal(U.pickAsset(RELEASE.assets, 'arm64').name, 'Worship-Rig-arm64.dmg');
   assert.equal(U.pickAsset(RELEASE.assets, 'x64').name, 'Worship-Rig-x64.dmg');
   assert.equal(U.pickAsset(RELEASE.assets.filter((a) => !a.name.endsWith('.dmg')), 'x64').name, 'Worship-Rig-x64.zip');
@@ -46,9 +66,10 @@ test('pickAsset: Worship-Rig-<arch>.dmg first, then .zip; only this repo’s rel
   assert.equal(U.pickAsset(null, 'arm64'), null);
 });
 
-test('parseRelease: newer/older/same, drafts and prereleases ignored, bad URLs fall back to the releases page', () => {
+test(`${impl}: parseRelease: newer/older/same, drafts and prereleases ignored, bad URLs fall back to the releases page`,
+  () => {
   const r = U.parseRelease(RELEASE, { currentVersion: '1.0.1', arch: 'arm64' });
-  assert.deepEqual(r, {
+  assert.deepEqual(plain(r), {
     latest: '1.1.1', update: true, pageUrl: RELEASE.html_url,
     downloadUrl: RELEASE.assets[0].browser_download_url, asset: 'Worship-Rig-arm64.dmg',
   });
@@ -62,7 +83,7 @@ test('parseRelease: newer/older/same, drafts and prereleases ignored, bad URLs f
   assert.equal(U.parseRelease('nope', { currentVersion: '1', arch: 'x64' }), null);
 });
 
-test('isCheckDue: at most once a day; an offline attempt may retry after an hour', () => {
+test(`${impl}: isCheckDue: at most once a day; an offline attempt may retry after an hour`, () => {
   const H = 3600 * 1000;
   assert.equal(U.isCheckDue(null, 1e12), true);
   assert.equal(U.isCheckDue({ attemptAt: 1e12 }, 1e12 + 23 * H), false);
@@ -79,7 +100,7 @@ const res = (status, body, headers = {}) => ({
   json: async () => (typeof body === 'string' ? JSON.parse(body) : body),
 });
 
-test('fetchLatest maps every failure to a quiet error code (never throws)', async () => {
+test(`${impl}: fetchLatest maps every failure to a quiet error code (never throws)`, async () => {
   const o = { currentVersion: '1.0.1', arch: 'arm64' };
   const seen = [];
   const ok = await U.fetchLatest({ ...o, fetch: async (url, init) => (seen.push([url, init]), res(200, RELEASE)) });
@@ -133,7 +154,8 @@ function checker(o = {}) {
   return { c, calls, statuses, runTimers, timers, advance: (ms) => (t += ms), cache: () => cache };
 }
 
-test('checker: nothing happens until the renderer turns it on; then one check after the launch delay', async () => {
+test(`${impl}: checker: nothing happens until the renderer turns it on; then one check after the launch delay`,
+  async () => {
   const k = checker();
   assert.equal(k.timers.length, 0);
   assert.equal(k.c.status().state, 'idle');
@@ -160,7 +182,7 @@ test('checker: nothing happens until the renderer turns it on; then one check af
   assert.equal(k.calls.length, 2);
 });
 
-test('checker: a relaunch within a day uses the cache (no request) and still shows the notice', async () => {
+test(`${impl}: checker: a relaunch within a day uses the cache (no request) and still shows the notice`, async () => {
   const first = checker();
   first.c.setEnabled(true);
   await first.runTimers();
@@ -175,7 +197,8 @@ test('checker: a relaunch within a day uses the cache (no request) and still sho
   assert.equal(after.c.status().downloadUrl, null);
 });
 
-test('checker: off cancels the timer; unsupported (from source / self-test) never fetches, even on Check now', async () => {
+test(`${impl}: checker: off cancels the timer; unsupported (from source / self-test) never fetches, even on Check now`,
+  async () => {
   const k = checker();
   k.c.setEnabled(true);
   k.c.setEnabled(false);
@@ -190,7 +213,7 @@ test('checker: off cancels the timer; unsupported (from source / self-test) neve
   assert.equal(s.enabled, true);
 });
 
-test('checker: an automatic failure stays silent; Check now reports it in status.error', async () => {
+test(`${impl}: checker: an automatic failure stays silent; Check now reports it in status.error`, async () => {
   const k = checker({ respond: () => res(403, {}, { 'x-ratelimit-remaining': '0' }) });
   k.c.setEnabled(true);
   await k.runTimers();
@@ -202,7 +225,7 @@ test('checker: an automatic failure stays silent; Check now reports it in status
   assert.equal(k.calls.length, 2, 'Check now ignores the once-a-day rule');
 });
 
-test('checker: no release yet counts as up to date; urlFor only hands out this repo’s URLs', async () => {
+test(`${impl}: checker: no release yet counts as up to date; urlFor only hands out this repo’s URLs`, async () => {
   const k = checker({ respond: () => res(404, {}) });
   const s = await k.c.checkNow();
   assert.equal(s.state, 'latest');
@@ -219,7 +242,7 @@ test('checker: no release yet counts as up to date; urlFor only hands out this r
 });
 
 // v11-review-fixes R-5: the allowlist parses the URL (new URL) instead of matching a string prefix
-test('safeOpenUrl: only this repo’s releases on https://github.com; every path escape is refused', () => {
+test(`${impl}: safeOpenUrl: only this repo’s releases on https://github.com; every path escape is refused`, () => {
   const R = `https://github.com/${U.REPO}/releases`;
   for (const ok of [R, `${R}/`, `${R}/tag/v1.1.1`, `${R}/download/v1.1.1/Worship-Rig-arm64.dmg`, `${R}/latest`]) {
     assert.equal(U.safeOpenUrl(ok), new URL(ok).href, ok);
@@ -267,7 +290,7 @@ test('safeOpenUrl: only this repo’s releases on https://github.com; every path
   assert.equal(r.downloadUrl, null);
 });
 
-test('checker: a cached URL that escapes the releases path is never opened', async () => {
+test(`${impl}: checker: a cached URL that escapes the releases path is never opened`, async () => {
   const R = `https://github.com/${U.REPO}/releases`;
   const k = checker({ cache: { attemptAt: 1e12, checkedAt: 1e12, latest: '9.0.0',
     pageUrl: `${R}/%2e%2e/%2e%2e/%2e%2e/evil/x`, downloadUrl: `${R}/../../../evil/x.dmg` } });
@@ -275,3 +298,4 @@ test('checker: a cached URL that escapes the releases path is never opened', asy
   assert.equal(k.c.urlFor('page'), U.RELEASES_PAGE);
   assert.equal(k.c.status().downloadUrl, null);
 });
+}

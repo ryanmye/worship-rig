@@ -41,7 +41,8 @@ const SUITES = [
   { name: 'engine', groups: ['phase1'], cmd: [node, 'test/phase1/engine/run.mjs'], timeout: 20 * MIN },
   { name: 'instruments', groups: ['phase1'], cmd: [node, 'test/phase1/instruments/run.mjs'], timeout: 15 * MIN },
   { name: 'synth-extra', groups: ['phase1'], cmd: synthExtra ? [node, synthExtra] : null, timeout: 15 * MIN, absent: 'no synth-extra runner yet' },
-  { name: 'shell', groups: ['phase1'], cmd: [node, 'test/phase1/shell/run.mjs', ...(FAST ? ['--skip', 'electron'] : [])], timeout: 12 * MIN },
+  // O-AW-PP: + patch-packs.pw.mjs (~2 min) in the browser step
+  { name: 'shell', groups: ['phase1'], cmd: [node, 'test/phase1/shell/run.mjs', ...(FAST ? ['--skip', 'electron'] : [])], timeout: 15 * MIN },
   { name: 'ui-core', groups: ['phase2'], cmd: [node, 'test/phase2/ui-core/run.mjs'], timeout: 12 * MIN },
   // H-v2 Edit (views/edit/**): shell + one file per panel + integration, one process per file (each file has a
   // 900 s budget, CONTRACT §7), so the suite's own limit is well above the sum of typical files (~4–6 min idle).
@@ -50,9 +51,38 @@ const SUITES = [
   { name: 'eq', groups: ['phase2'], cmd: [node, 'test/phase2/eq/run.mjs'], timeout: 10 * MIN },
   // menu-bar popover (app/mini.html) + the real app, two pages over BroadcastChannel (C7 menubar-B)
   { name: 'mini', groups: ['phase2'], cmd: [node, 'test/phase2/mini/run.mjs'], timeout: 10 * MIN },
+  // remote lane (D45): the browser remote page (ES5 checks + Chromium against rig-remote-dev, built on demand)
+  { name: 'remote', groups: ['phase2'], cmd: [node, 'test/phase2/remote/run.mjs'], timeout: 10 * MIN },
+  // full remote (D49, REMOTE-FULL §9 steps 4–5): the full page through rig-remote-dev --v2 --static, a fake Mac
+  { name: 'remote-full', groups: ['phase2'], cmd: [node, 'test/phase2/remote-full/run.mjs'], timeout: 10 * MIN },
+  // Chart view (D7, hidden): flag off = nothing; flag on = import, transpose follow, scroll, song switch; UI v6 U7b:
+  // the chart in the v6 layout (v6.tests.mjs, ~2.5 min more on the 2-CPU box)
+  { name: 'chart', groups: ['phase2'], cmd: [node, 'test/phase2/chart/run.mjs'], timeout: 9 * MIN },
+  // UI v6 (D22, UI6-build-plan U1; hidden): flag-off purity vs the base build, the v6 Perform's strips / snapshots /
+  // song bar / holds, on-off cycles
+  { name: 'ui-v6', groups: ['phase2'], cmd: [node, 'test/phase2/ui-v6/run.mjs'], timeout: 10 * MIN },
+  // V6ONLY (D64): v6 with no flag (Mac + iPad sizes, old stored libraries), no preview row, ?ui6=0 stores nothing
+  { name: 'v6-only', groups: ['phase2'], cmd: [node, 'test/phase2/v6-only/run.mjs'], timeout: 6 * MIN },
+  // FU2: 8 → 12 min (snapres + layout-fu2 open 10 contexts of their own, ≈ 2.5 min on the 2-CPU box)
+  { name: 'ui-v6-edit', groups: ['phase2'], cmd: [node, 'test/phase2/ui-v6-edit/run.mjs'], timeout: 12 * MIN },
+  // U7a (D17): the Song bank browser + Try it, with two bank packs in a temp My Samples folder
+  { name: 'ui-v6-bank', groups: ['phase2'], cmd: [node, 'test/phase2/ui-v6-bank/run.mjs'], timeout: 6 * MIN },
+  // U8a: iPad layouts (820 × 1180 / 1180 × 820 and three more sizes, every v6 screen) and the edge states
+  { name: 'ui-v6-ipad', groups: ['phase2'], cmd: [node, 'test/phase2/ui-v6-ipad/run.mjs'], timeout: 12 * MIN },
+  // Lane NMA: the real app on the bridge engine (MockNative) without Web MIDI, as in WKWebView: midi.js over
+  // engine-bridge/native-midi.js (keys, Learn, Program Change, lamp, hot-unplug, clock-out port); ~10 s
+  { name: 'native-midi', groups: ['phase2'], cmd: [node, 'test/phase2/native-midi/run.mjs'], timeout: 6 * MIN },
+  // Lane N0: the real app with the native shell's window.rig (app/js/native-shell, injected) over MockNative: flags,
+  // the merged __rigShell, Settings without Chrome wording (About, Library, Menu bar: LaneR O1), iPad, Chrome's copy
+  { name: 'native-shell', groups: ['phase2'], cmd: [node, 'test/phase2/native-shell/run.mjs'], timeout: 8 * MIN },
+  // Lane E5: real 1.x libraries (test/fixtures/library-1x) → 2.0 on every import path, the 1.1 downgrade, the 2.0 app
+  { name: 'migration-1x', groups: ['phase2'], cmd: [node, 'test/phase2/migration-1x/run.mjs'], timeout: 8 * MIN },
   // themes-setup: every registered theme boots flash-free, switches at runtime, picker/Quick, selector coverage
   // (writes test/phase2/themes/coverage-<id>.json for the theme agents)
   { name: 'themes', groups: ['phase2'], cmd: [node, 'test/phase2/themes/run.mjs'], timeout: 25 * MIN },
+  // UI v6 U8b: every v6 screen in all 8 themes through the contrast audit (tools/themes/v6-tour.mjs + audit-lib.mjs):
+  // text, focus rings and field / switch edges, at 1280 × 800 and (skeptic UI6-U8b) the iPad's 820 × 1180 / 1180 × 820
+  { name: 'ui-v6-themes', groups: ['phase2'], cmd: [node, 'test/phase2/ui-v6-themes/run.mjs'], timeout: 50 * MIN },
   { name: 'chrome-fallback', groups: ['integration'], cmd: [node, 'test/integration/smoke-chrome-fallback.mjs'], timeout: 5 * MIN },
   { name: 'electron-full', groups: ['integration', 'electron'], cmd: [node, 'test/integration/electron-full.mjs'], timeout: 8 * MIN },
   { name: 'build-lint', groups: ['integration', 'electron'], cmd: [node, 'test/integration/build-lint.mjs'], timeout: 15 * MIN },

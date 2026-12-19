@@ -141,6 +141,104 @@ export async function waitRigReady(page, { timeout = 30000, what = 'window.__rig
 }
 
 /**
+ * E2 (flag-off purity race): wait until the controller's MIDI init has an answer (`controller.midiReady()`, L-3), so
+ * Settings' MIDI-clock select (`populateClock`, filled on midi 'devices') and the MIDI input list hold the ports.
+ * `waitRigReady` does not await MIDI, and under load `requestMIDIAccess` can answer seconds later, so a snapshot taken
+ * after a fixed wait had the "Midi Through" option on one side only. Resolves true when MIDI settled (granted or
+ * unavailable), false when the bound ran out (an unanswered prompt; a granted Playwright context always answers).
+ * @param {import('playwright').Page} page
+ * @param {number} [timeout]
+ * @returns {Promise<boolean>}
+ */
+export async function waitMidiSettled(page, timeout = 20000) {
+  return page.evaluate(async (ms) => {
+    const c = window.__rig && window.__rig.controller;
+    if (!c || typeof c.midiReady !== 'function') return true; // a build without L-3: nothing to wait on
+    const ok = await Promise.race([
+      Promise.resolve(c.midiReady()).then(() => true, () => true),
+      new Promise((res) => setTimeout(() => res(false), ms)),
+    ]);
+    // the 'devices' listeners run synchronously in init's _reattach; one frame for anything they schedule
+    await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    return ok;
+  }, timeout);
+}
+
+/**
+ * E2 (chart contrast flake): wait until no CSS transition is running (buttons fade their colours over 80 ms,
+ * styles.css `.btn`). Transitions advance on rendered frames, so under load a fixed wait could read a colour still
+ * on its way from the old theme over the new background (seen: 1.34 : 1, 1.56 : 1). Bounded; resolves the count of
+ * transitions that were still running when the bound ran out (0 = settled).
+ * @param {import('playwright').Page} page
+ * @param {number} [timeout]
+ * @returns {Promise<number>}
+ */
+export async function settleTransitions(page, timeout = 5000) {
+  return page.evaluate(async (ms) => {
+    const frame = () => new Promise((res) => requestAnimationFrame(() => res()));
+    await frame();
+    await frame();
+    const end = Date.now() + ms;
+    const running = () => document.getAnimations().filter((a) => a.constructor.name === 'CSSTransition'
+      && a.playState !== 'finished' && a.playState !== 'idle');
+    while (running().length && Date.now() < end) {
+      await Promise.race([Promise.all(running().map((a) => a.finished.catch(() => null))),
+        new Promise((res) => setTimeout(res, Math.max(0, end - Date.now())))]);
+    }
+    return running().length;
+  }, timeout);
+}
+
+/**
+ * Browser-side (pass it to page.evaluate): take every toast off the page through the app, then empty `#toasts`.
+ * U7CFIX: emptying `#toasts` alone left main.js's `liveToasts` holding the entries it had removed. The app kept
+ * counting them as on screen (warnings live 7 s), so with two of them its trim to two (round4-perform P8: the lowest
+ * rank goes first) dropped each later ok / info toast the moment it was added, and a repeat of a removed toast's words
+ * only bumped the ×N of an element no longer on the page. `__rig.ui.toast(text)` on words still showing returns that
+ * toast's handle (an identical message is merged), and its `dismiss()` takes it out of `liveToasts` too.
+ * It reaches only toasts still in the DOM: a DOM-only clear that ran earlier in the same page leaves ghosts in
+ * `liveToasts` that this can't see (U7CFIX skeptic R1-4).
+ * @returns {void}
+ */
+export function clearToastsInPage() {
+  const box = document.getElementById('toasts');
+  if (!box) return;
+  const toast = globalThis.__rig?.ui?.toast;
+  if (typeof toast === 'function') {
+    // .leaving ones are out of liveToasts already: toasting their words again would put up a new toast
+    for (const m of box.querySelectorAll('.toast:not(.leaving) > .toast-msg')) toast(m.textContent)?.dismiss();
+  }
+  box.replaceChildren(); // the .leaving ones too, without their 220 ms fade
+}
+
+/**
+ * E2 (chart contrast flake): show theme `id` the way the app does, through `settings.theme` (a later store write
+ * re-applies the stored theme, so `__rig.theme.apply` alone could be undone between the switch and a read), wait
+ * for the switch to land (`__rig.theme.pending`, `current === id`) and for the colour transitions to end.
+ * @param {import('playwright').Page} page
+ * @param {string} id a pickable theme id
+ * @returns {Promise<void>}
+ */
+export async function showTheme(page, id) {
+  const shown = await page.evaluate(async (tid) => {
+    const { store, theme } = window.__rig;
+    store.set('settings.theme', tid);
+    const end = Date.now() + 15000;
+    for (;;) {
+      // main.js sets `current` when a switch starts and `pending` resolves when it shows: let the store's
+      // subscriber run, then wait for the switch it started
+      await new Promise((res) => setTimeout(res, 0));
+      await theme.pending;
+      if (theme.current === tid || Date.now() > end) return theme.current;
+      await new Promise((res) => setTimeout(res, 50));
+    }
+  }, id);
+  if (shown !== id) throw new Error(`theme ${id} did not land (showing ${shown})`);
+  const left = await settleTransitions(page);
+  if (left) throw new Error(`theme ${id}: ${left} CSS transition(s) still running after 5 s`);
+}
+
+/**
  * Real app/ exposed through a throw-away directory: every entry of app/ is a symlink to the real one, only
  * index.html is a copy with one extra `<script type="module" src="./__it/probe.js">` after the app's own
  * bootstrap. The CSP (script-src 'self') allows it because the probe is served from the same origin.

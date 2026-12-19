@@ -84,13 +84,11 @@ test('fitTouch: soft playing lands on FIT_SOFT_TARGET (15 %), hard on full; ligh
   near(at(avg, avg.soft), T.FIT_SOFT_TARGET, 1e-3, 'average: soft notes land on the target');
   assert.ok(avg.touch.shape > 1.5 && avg.touch.shape < 1.8, `average player ≈ the hard preset (${avg.touch.shape})`);
   // light-touch board: soft ≈ 20, hard never past ≈ 90 → reaches full at 90, lighter than the average fit
-  // 1.1.2: full is reached at the hardest hard notes (90th percentile), not the median, so harder still gets louder
   const light = T.fitTouch([18, 20, 22, 21, 19, 20], [88, 90, 92, 91, 89, 90]);
-  assert.equal(light.touch.top, 92);
+  assert.equal(light.touch.top, 90);
   assert.ok(light.touch.shape < avg.touch.shape, JSON.stringify(light));
   near(at(light, light.soft), T.FIT_SOFT_TARGET, 1e-3, 'soft notes land on the target');
-  near(at(light, 92), 1, 1e-12, 'the hardest hard notes reach full');
-  assert.ok(at(light, light.hard) < 1 && at(light, light.hard) > 0.95, 'the median hard note is just below full');
+  near(at(light, light.hard), 1, 1e-12, 'hard notes reach full');
   // heavy hand: soft ≈ 60 → heavier than the average fit, still inside the shape range
   const heavy = T.fitTouch([58, 60, 62, 61, 59, 60], [127, 127, 126, 127, 127, 127]);
   assert.ok(heavy.touch.shape > avg.touch.shape && heavy.touch.shape <= T.TOUCH_RANGE.shape.max, JSON.stringify(heavy));
@@ -104,25 +102,6 @@ test('fitTouch: soft playing lands on FIT_SOFT_TARGET (15 %), hard on full; ligh
   const odd = T.fitTouch([40, 41, 39, 127, 40], [120, 121, 5, 122, 120]);
   assert.equal(odd.soft, 40);
   assert.equal(odd.hard, 120);
-});
-
-test('fitTouch 1.1.2: a spread of hard notes keeps headroom above the median (FP-10 "hard notes not louder")', () => {
-  assert.equal(T.FIT_TOP_PERCENTILE, 0.9);
-  const r = T.fitTouch([30, 32, 28, 31, 29, 30], [85, 95, 98, 100, 105, 110]);
-  assert.equal(r.hard, 99);
-  assert.equal(r.touch.top, 110, 'full at the hardest note, not the median 99');
-  const c = T.compileTouch(r.touch);
-  assert.ok(T.touchAt(c, 105) > T.touchAt(c, 99) && T.touchAt(c, 110) > T.touchAt(c, 105), 'harder is louder');
-  // nearest rank: with 3..9 notes the 90th percentile is the hardest note; input order and junk don't matter
-  const few = T.fitTouch([40, 40, 40], [120, 121, 122]);
-  assert.equal(few.touch.top, 122);
-  assert.equal(T.fitTouch([40, 40, 40], [122, 'x', 120, 0, 121, 128]).touch.top, 122, 'unsorted, junk dropped');
-  assert.equal(T.fitTouch([40, 40, 40], [100, 100, 100, 100]).touch.top, 100, 'all equal = the old top');
-  assert.equal(T.fitTouch([40, 40, 40], [20, 100, 101, 102, 100, 101]).touch.top, 102, 'a low outlier changes nothing');
-  // a single accidental slam sets top (the cost of p90 over 6 notes; the result text then names it, see Settings)
-  assert.equal(T.fitTouch([40, 40, 40], [90, 91, 90, 92, 91, 127]).touch.top, 127);
-  // 10 notes: the 9th
-  assert.equal(T.fitTouch([40, 40, 40], [91, 92, 93, 94, 95, 96, 97, 98, 99, 100]).touch.top, 99);
 });
 
 test('fitTouch: too few notes or soft = hard is refused with a reason', () => {

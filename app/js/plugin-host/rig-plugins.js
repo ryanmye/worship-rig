@@ -1,0 +1,122 @@
+// Lane PL4 (PLUGINS-PROPOSAL §5, §4.3): window.rig.plugins, what Settings › Plugins (views/settings-plugins.js)
+// calls. Main-page code (not the plugin side's app/js/native-plugin/, PL4 review N10). A classic document-start
+// script for the Mac app's main page, but NOT one of app/js/native-shell/*.js: Swift
+// injects it only while the developer switch is on (RigHost.attachPlugins, after the shell script), so with the switch
+// off the page has no plugin code, no rig.plugins and no Plugins category (PL2's "nothing loads", extended to the UI).
+// The phone remote never sees any of it (remote-ops.js has no plugin op; RigShellRouter answers rig:// main frames
+// only).
+//
+//   rig.plugins.list()                 → {plugins:[…], problems:{id: why}, safeStart, api}  (RigPlugins.list)
+//   rig.plugins.install()              → {ok, id, version} | {ok:false, cancelled} | {ok:false, error, code}
+//                                        a folder picked in the native panel, copied and hashed off the main thread,
+//                                        installed disabled (PL2 review S1)
+//   rig.plugins.reload(id)             → the same, from the folder it was installed from
+//   rig.plugins.approve(id, version, permissions) → {ok} | {ok:false, error}   the permission sheet's Enable: the
+//                                        version and the permissions it showed (the host refuses others: review N1)
+//   rig.plugins.setEnabled(id, on)     → {ok} | {ok:false, error:'needs approval'}
+//   rig.plugins.start(id) / stop(id)   → {ok} | {ok:false, error}
+//   rig.plugins.remove(id)             → {ok} | {ok:false, error}   the plugin's folder, data and secrets (never what
+//                                        it added to My Samples / My Pads / patch packs)
+//   rig.plugins.settings(id)           → {ok, fields, values, secrets:{key: isSet}, version}   never a secret's value
+//   rig.plugins.saveSettings(id, values, secrets, unset) → {ok} | {ok:false, error, key}   `unset`: plain fields
+//                                        left empty, dropped (an optional host or number: review N7)
+//   rig.plugins.logs(id)               → {lines:[{at, level, text}]}   cleaned and redacted by the host
+//   rig.plugins.onChange(cb)           → unsubscribe; cb() when a plugin's state, status or logs changed (coalesced)
+//   rig.plugins.watch(on)              → Settings › Plugins is on show or not: Swift pushes changes only while
+//                                        it is (review N9)
+// Lane PL3 (an importer's picks and runs; RigPluginImports, the same rigShell, registered only with the switch on):
+//   rig.plugins.grants(id)             → {grants:[{index, pick, label, types, picked}]}   picked: the name, or null
+//   rig.plugins.pickGrant(id, index)   → {ok, picked} | {ok:false, cancelled} | {ok:false, error}   the open panel
+//   rig.plugins.revokeGrant(id, index) → {ok}   index omitted: every pick; a running importer stops (`revoked`)
+//   rig.plugins.scan(id)               → {ok, items, pages} | {ok:false, code, error}   starts it if need be
+//   rig.plugins.importItems(id, keys)  → {ok, imported, failed, installed, error}
+//   rig.plugins.cancelImport(id)       → {ok}
+//   rig.plugins.importState(id)        → {state, items, installed, bytes, files, aborted}
+// Lane PL7 (the integration kind; RigPluginIntegrations / RigPlugins):
+//   rig.plugins.invoke(id, name)       → {ok} | {ok:false, code, error}   a learned pedal or MIDI button on
+//                                        `plugin:<id>:<name>` (controller.js): the host sends action.invoke if
+//                                        `name` is one of the running integration's exports (5/s, not paused)
+//   rig.plugins.pauseAll(on)           → {ok, paused}   Pause all plugins: running integrations stop, none starts
+//   list(): `paused`, and each running integration's `net` {open, connecting, lastAddress, lastError}
+//   rig.plugins.hasExport(control)     → true while `plugin:<id>:<name>` is an export of an installed, enabled,
+//                                        approved integration (sync: controller.js asks on every learned press).
+//                                        Swift pushes the list (__rigShell.pluginExports) on each install, remove,
+//                                        enable and approval; the first one is asked for here (pl7-skeptic S1)
+(function () {
+  'use strict';
+  var w = window;
+  var rig = w.rig;
+  var shell = w.__rigShell;
+  if (!rig || rig.shell !== 'native' || rig.platform !== 'macos' || !shell || typeof shell.call !== 'function') return;
+  if (rig.plugins) return; // injected once per document
+
+  var cbs = [];
+  shell.pluginChanged = function () {
+    cbs.slice().forEach(function (cb) {
+      try { cb(); } catch (e) { console.warn('[rig] plugin change handler failed', e); }
+    });
+  };
+  var str = function (v) { return typeof v === 'string' ? v : ''; };
+  // pl7-skeptic S1: the export controls a learned button may fire now (a key learned to one that is gone plays again)
+  var live = Object.create(null);
+  var pushed = false;
+  var setLive = function (list) {
+    live = Object.create(null);
+    (Array.isArray(list) ? list : []).forEach(function (c) { if (typeof c === 'string') live[c] = true; });
+  };
+  shell.pluginExports = function (list) {
+    pushed = true;
+    setLive(list);
+  };
+  try {
+    Promise.resolve(shell.call('pluginExports')).then(function (r) {
+      if (!pushed && r && Array.isArray(r.controls)) setLive(r.controls);
+    }, function () {});
+  } catch (e) { /* an older host: no export is live */ }
+  var obj = function (v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+  var byId = function (m) { return function (id) { return shell.call(m, { id: str(id) }); }; };
+
+  rig.plugins = Object.freeze({
+    list: function () { return shell.call('pluginList'); },
+    install: function () { return shell.call('pluginInstallFromFolder'); },
+    reload: byId('pluginReload'),
+    approve: function (id, version, permissions) {
+      return shell.call('pluginApprove', { id: str(id), version: str(version), permissions: obj(permissions) });
+    },
+    setEnabled: function (id, on) { return shell.call('pluginSetEnabled', { id: str(id), on: on === true }); },
+    start: byId('pluginStart'),
+    stop: byId('pluginStop'),
+    remove: byId('pluginRemove'),
+    settings: byId('pluginSettings'),
+    saveSettings: function (id, values, secrets, unset) {
+      return shell.call('pluginSetSettings', { id: str(id), values: obj(values), secrets: obj(secrets),
+        unset: Array.isArray(unset) ? unset.filter(function (k) { return typeof k === 'string'; }) : [] });
+    },
+    watch: function (on) { return shell.call('pluginWatch', { on: on === true }); },
+    logs: byId('pluginLogs'),
+    grants: byId('pluginGrantList'),
+    pickGrant: function (id, index) {
+      return shell.call('pluginGrantPick', { id: str(id), index: typeof index === 'number' ? index : -1 });
+    },
+    revokeGrant: function (id, index) {
+      var b = { id: str(id) };
+      if (typeof index === 'number') b.index = index;
+      return shell.call('pluginGrantRevoke', b);
+    },
+    scan: byId('pluginImportScan'),
+    importItems: function (id, keys) {
+      return shell.call('pluginImportRun', { id: str(id),
+        keys: Array.isArray(keys) ? keys.filter(function (k) { return typeof k === 'string'; }) : [] });
+    },
+    cancelImport: byId('pluginImportCancel'),
+    importState: byId('pluginImportState'),
+    invoke: function (id, name) { return shell.call('pluginInvoke', { id: str(id), name: str(name) }); },
+    pauseAll: function (on) { return shell.call('pluginPauseAll', { on: on === true }); },
+    hasExport: function (control) { return typeof control === 'string' && live[control] === true; },
+    onChange: function (cb) {
+      if (typeof cb !== 'function') return function () {};
+      cbs.push(cb);
+      return function () { cbs = cbs.filter(function (f) { return f !== cb; }); };
+    },
+  });
+})();

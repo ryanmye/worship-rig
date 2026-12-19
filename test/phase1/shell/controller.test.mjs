@@ -32,7 +32,9 @@ test('start(): engine.start then selectSong sequence: prepare → commit → tra
   assert.equal(engine.of('commit')[0][1], engine.of('prepare')[0][1], 'commit(token)');
   assert.deepEqual(engine.of('setRouting')[0][1], { modWheel: song.patch.modWheel, expression: song.patch.expression, volume: song.patch.volume, bend: song.patch.bend, swell: song.patch.swell });
   assert.deepEqual(engine.of('drone.setKey')[0].slice(1), [song.hearIn, { minor: false }]);
-  assert.deepEqual(engine.of('drone.configure')[0][1], song.drone, 'mode + options + params');
+  // DRONEPAD (D62): + the pad instrument, null = none (the native core keeps an absent one)
+  assert.deepEqual(engine.of('drone.configure')[0][1], { ...song.drone, instrument: null, padSpeed: 1 },
+    'mode + options + params (DRONEPAD instrument, DRONESPEED padSpeed)');
   assert.equal(engine.of('drone.configure')[0][1].mode, 'synth');
   const preloads = engine.of('preload');
   assert.ok(preloads.some((c) => c[1].length === 1), 'neighbour preload (first song has only a next)');
@@ -44,7 +46,7 @@ test('start(): engine.start then selectSong sequence: prepare → commit → tra
   assert.equal(ctl.status.songId, song.id);
 });
 
-test('selectSong race: double-tap Next → only the latest commits; old keeps playing meanwhile', async () => {
+test('selectSong race: double-tap Next never skips a song (Lane S, S1 risk 1); the latest request commits', async () => {
   const { engine, store, ctl } = await setup({ engineOpts: { manual: true }, noAwait: true });
   await tick();
   engine.pending.shift().resolve(); // initial song
@@ -52,14 +54,18 @@ test('selectSong race: double-tap Next → only the latest commits; old keeps pl
   engine.clear();
   const ids = store.navIds();
   const p1 = ctl.nextSong();
-  const p2 = ctl.nextSong();
-  assert.equal(store.get().settings.currentSongId, ids[2], 'selection moves immediately (UI shows loading)');
+  const p2 = ctl.nextSong(); // during the load: steps from the song you hear, i.e. the one already on its way
+  assert.equal(p2, p1, 'the second press is the same request');
+  assert.equal(store.get().settings.currentSongId, ids[1], 'selection moves immediately (UI shows loading)');
   assert.equal(ctl.status.loading, true);
+  assert.equal(engine.pending.length, 1, 'one prepare');
+  // a newer, different request (an Edit row) while it loads: the newest wins
+  const p3 = ctl.selectSong(ids[2], { index: 2 });
   const [a, b] = engine.pending.splice(0);
   assert.equal(a.patch, store.getSong(ids[1]).patch);
   assert.equal(b.patch, store.getSong(ids[2]).patch);
   b.resolve(); // newer finishes first
-  assert.equal(await p2, true);
+  assert.equal(await p3, true);
   a.resolve(); // stale one finishes later → must not commit
   assert.equal(await p1, false);
   const commits = engine.of('commit');
@@ -241,11 +247,17 @@ test('learned controls: button on CC ≥ 64 (edge), note-mapped button, fader pi
   await tick();
   assert.equal(store.get().settings.currentSongId, before, 'ignored when disabled');
   store.set('settings.programChange', true);
+  midi._inject([0xc0, 5]); // Lane S (D6): a PC cues by default; GO switches
+  await tick();
+  assert.equal(store.get().settings.currentSongId, before, 'cued, not switched');
+  assert.deepEqual(ctl.status.cue, { id: ids[5], index: 5 });
+  store.set('settings.programChangeAction', 'switch'); // the 1.x behaviour, by choice
   midi._inject([0xc0, 5]);
   await tick();
   await tick();
   assert.equal(store.get().settings.currentSongId, ids[5]);
   assert.equal(ctl.status.songId, ids[5]);
+  assert.equal(ctl.status.cue, null, 'switching to the cued entry spends the cue');
 });
 
 test('computer keyboard: notes C4..E5, z/x octave, repeat ignored, focus rules, space sustain, blur releases', async () => {
@@ -476,6 +488,26 @@ test('Electron auto-backup of the library via rig.backupNow', async () => {
   assert.equal(backups.length, 1);
   assert.equal(backups[0].app, 'worship-rig');
   assert.equal(backups[0].songs[store.navIds()[0]].name, 'Changed');
+});
+
+test('UI6-U6 skeptic F4: lastBackupAt() is the last backup written, not a failed attempt (read only)', async () => {
+  let fail = true;
+  let t = 1000;
+  const rig = { isElectron: true, onMenu: () => () => {},
+    backupNow: async () => (fail ? { error: 'disk full' } : { path: '/x' }) };
+  const { ctl, store, timers } = await setup({ rig, now: () => t });
+  assert.equal(ctl.lastBackupAt(), null, 'none yet');
+  store.set(`songs.${store.navIds()[0]}.name`, 'Changed');
+  await tick();
+  timers.runTimeouts();
+  await tick();
+  assert.equal(ctl.lastBackupAt(), null, 'a failed backup is not "backed up just now"');
+  fail = false;
+  t = 5000;
+  await ctl.backupNow();
+  assert.equal(ctl.lastBackupAt(), 5000);
+  t = 9000;
+  assert.equal(ctl.lastBackupAt(), 5000, 'reading it changes nothing');
 });
 
 test('missing engine methods degrade to a single warning (no throw)', async () => {

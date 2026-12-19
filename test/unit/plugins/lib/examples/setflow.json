@@ -1,0 +1,12 @@
+{ "api": "1.0", "id": "com.ryanmye.setflow", "name": "SetFlow", "version": "1.0.0", "kind": "integration",
+  "minRig": "2.1.0", "entry": "main.js", "author": "Ryan", "license": "PolyForm-Noncommercial-1.0.0",
+  "permissions": {
+    "read": ["song", "setlist", "snapshot", "library.index"],
+    "actions": ["cueSong", "go", "selectSong", "scenes.go", "transposeBy", "swell", "fadeOutAll"],
+    "net": [{ "proto": "ws", "host": "$setting:host", "port": 5280, "scope": "lan" }],
+    "exports": [{ "name": "next", "label": "SetFlow: Next" }, { "name": "vamp", "label": "SetFlow: Vamp" }] },
+  "integration": { "keepPlayingOnDisconnect": true },
+  "settings": [
+    { "key": "host", "type": "lan-host", "label": "SetFlow host", "required": true },
+    { "key": "followKey", "type": "bool", "label": "Follow the key", "default": true },
+    { "key": "sectionMap", "type": "map", "label": "Section → snapshot", "default": { "verse": 1, "chorus": 2 } }] }

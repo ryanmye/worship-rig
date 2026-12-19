@@ -141,20 +141,12 @@ const median = (a) => {
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
-/** Share of the hard notes at or below the velocity that reaches full level (1.1.2; nearest rank). */
-export const FIT_TOP_PERCENTILE = 0.9;
-const percentile = (a, p) => {
-  const s = a.slice().sort((x, y) => x - y);
-  return s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))];
-};
 const velocities = (a) => (Array.isArray(a) ? a : []).map(Number).filter((v) => v >= 1 && v <= 127);
 
 /**
- * Fit a curve to the player's touch: their hardest playing (the FIT_TOP_PERCENTILE of the hard notes) reaches the
- * loudest output (top = that velocity), and their soft playing (median) lands on FIT_SOFT_TARGET of the output range,
- * by choosing the exponent. min / max are kept from `base` (the curve being replaced), so a floor the player set
- * survives a re-fit. 1.1.2 (Ryan, FP-10: "hard notes not getting louder"): top was the hard median, so about half of
- * a player's hard notes already sat at full and playing harder changed nothing.
+ * Fit a curve to the player's touch: their hard playing (median) reaches the loudest output (top = that velocity),
+ * and their soft playing (median) lands on FIT_SOFT_TARGET of the output range, by choosing the exponent. min / max
+ * are kept from `base` (the curve being replaced), so a floor the player set survives a re-fit.
  * @param {number[]} soft  velocities of the "play softly" notes
  * @param {number[]} hard  velocities of the "play hard" notes
  * @param {object} [base]  current spec (min / max kept)
@@ -169,7 +161,7 @@ export function fitTouch(soft, hard, base) {
   if (s.length < FIT_MIN_NOTES || hd.length < FIT_MIN_NOTES) return { ok: false, reason: 'few', soft: sm, hard: hm };
   if (hm - sm < FIT_MIN_SPREAD) return { ok: false, reason: 'same', soft: sm, hard: hm };
   const b = normalizeTouch(base);
-  const top = Math.round(clampTo(Math.max(hm, percentile(hd, FIT_TOP_PERCENTILE)), TOUCH_RANGE.top));
+  const top = Math.round(clampTo(hm, TOUCH_RANGE.top));
   const x = Math.min(0.98, Math.max(0.02, sm / top));
   const lo = Math.min(b.min, b.max);
   const span = Math.max(b.min, b.max) - lo;
@@ -188,6 +180,9 @@ export function fitTouch(soft, hard, base) {
  * loud. 1 keeps the built-in spans (multi-layer −10 dB, single layer −24 dB from velocity 0 to full); 2 doubles them
  * around DYN_PIVOT, so soft notes get quieter AND the hardest notes louder than today's full (the master ceiling
  * still catches peaks). Device-local: it is about this player's keyboard and room.
+ * TOUCH (D43) = 1.1.2 (915f496, the same rule and constants, so a 1.1.2 backup sounds the same in 2.0): the cap went
+ * from 3 to 6; past DYN_UP_MAX the multi-layer span widens downwards only (60 dB at 6×, the hardest note stays at the
+ * +5 dB of 3×), and the single-layer span stops at 3× (72 dB). The UI shows it in dB (dynamicsDb).
  */
 export const DYN_RANGE = Object.freeze({ min: 1, max: 6, default: 1, step: 0.05 });
 /**
@@ -200,6 +195,9 @@ export const DYN_UP_MAX = 3;
 const DYN_WIDE_SPAN = 20;
 /** Touch level that keeps its loudness at any range: velocity ≈ 96 of 127, where the sampler trims are calibrated. */
 export const DYN_PIVOT = 0.75;
+/** Built-in spans (dB from velocity 0 to full at range 1): multi-layer samplers, single-layer samplers. */
+export const DYN_SPAN_MULTI_DB = 10;
+export const DYN_SPAN_SINGLE_DB = 24;
 
 /**
  * @param {unknown} v
@@ -214,7 +212,8 @@ export function validDynRange(v) {
  * Note gain in dB for a touch level. range 1 = −spanDb · (1 − v) exactly (the pre-range formula); a wider range adds
  * spanDb · (range − 1) · (v − DYN_PIVOT): below the pivot quieter, above it louder. Past DYN_UP_MAX (3×) the
  * multi-layer span keeps widening downwards only (−spanDb · (range − 3) · (1 − v)); the single-layer span stops at 3×.
- * Values up to 3 give exactly the 1.1.1 numbers.
+ * Values up to 3 give exactly the 1.1.1 numbers. TOUCH (D43): copied from 1.1.2 (915f496) as it is, operation for
+ * operation; native/core/src/inst/sampler.cpp velocityDb mirrors it.
  * @param {number} v01 touch level 0..1
  * @param {number} spanDb the instrument's built-in span (10 multi-layer, 24 single layer)
  * @param {number} [range] settings.dynamicRange (1..6)
@@ -226,6 +225,25 @@ export function velocityDb(v01, spanDb, range = 1) {
   const base = -spanDb * (1 - v01) + spanDb * (r - 1) * (v01 - DYN_PIVOT);
   if (range <= DYN_UP_MAX || spanDb >= DYN_WIDE_SPAN) return base;
   return base - spanDb * (range - DYN_UP_MAX) * (1 - v01); // 1.1.2: downward only past 3×
+}
+
+/**
+ * Soft-to-loud span in dB (velocity 0 to full) of an instrument kind at a range: the number the UI shows.
+ * @param {number} range settings.dynamicRange
+ * @param {number} [spanDb] DYN_SPAN_MULTI_DB (default: the shown number) or DYN_SPAN_SINGLE_DB
+ * @returns {number}
+ */
+export function dynamicsDb(range, spanDb = DYN_SPAN_MULTI_DB) {
+  return velocityDb(1, spanDb, range) - velocityDb(0, spanDb, range);
+}
+
+/**
+ * The range that gives a multi-layer span of `db` (the UI's dB slider → settings.dynamicRange), validated.
+ * @param {number} db
+ * @returns {number|null}
+ */
+export function rangeOfDynamicsDb(db) {
+  return fin(db) ? validDynRange(db / DYN_SPAN_MULTI_DB) : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

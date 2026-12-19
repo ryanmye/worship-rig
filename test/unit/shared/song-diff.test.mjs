@@ -117,6 +117,20 @@ test('song key, tempo, swell time and drone switches are watched; a drone source
   assert.equal(got.size, 6);
 });
 
+test('DRONEPAD (skeptic S6): a new pad instrument for the drone is a change; absent and null are the same', () => {
+  const { s, b } = edit((s) => {
+    s.drone.instrument = { type: 'sampler', id: 'user:test-pad' };
+  });
+  assert.deepEqual([...changedPaths(s, b)], ['drone.instrument']);
+  const other = structuredClone(s);
+  other.drone.instrument = { type: 'synth', id: 'warm-pad' };
+  assert.deepEqual([...changedPaths(other, s)], ['drone.instrument']);
+  const cleared = structuredClone(b);
+  cleared.drone.instrument = null;
+  assert.equal(changedCount(cleared, b), 0);
+  assert.equal(changedCount(b, cleared), 0);
+});
+
 test('reverting (copying the snapshot back) → an empty set', () => {
   const { s, b } = edit((s) => {
     s.patch.slots[0].octave = 2;

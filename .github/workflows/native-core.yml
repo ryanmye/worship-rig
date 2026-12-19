@@ -1,0 +1,299 @@
+# Native engine core (native/core): build + ctest on Linux and macOS, plus an ASan/UBSan + TSan job.
+# The golden WAVs ctest compares against are git-ignored (native/golden/out/), so the `goldens` job regenerates the
+# ones the passing set needs (native/core/tests/golden_ids/*.ids) with the web engine in the pinned Chromium, caches
+# them by the manifest + id-list hash and hands them to the test jobs as an artifact (WAVE0B_REVIEW V11). Committed
+# audio (smoke/, stimuli/, pcm/) is used as checked in. UNVERIFIED until pushed: written on a box without GitHub
+# Actions; the YAML is parse-checked and `node tools/golden/ci-goldens.mjs --out-dir <dir>` was run locally.
+name: native-core
+
+on:
+  push:
+    paths:
+      - 'native/core/**'
+      - 'native/golden/**'
+      - 'native/contract/**'
+      - 'tools/golden/**'
+      - 'app/**'
+      - 'native/apple/**'
+      - 'native/devhost/**'
+      - 'tools/mac/**'
+      - 'test/phase2/remote/**'
+      - 'test/phase2/remote-full/**'
+      - 'test/phase2/pw-browser.mjs'
+      - '.github/workflows/native-core.yml'
+  pull_request:
+    paths:
+      - 'native/core/**'
+      - 'native/golden/**'
+      - 'native/contract/**'
+      - 'tools/golden/**'
+      - 'app/**'
+      - 'native/apple/**'
+      - 'native/devhost/**'
+      - 'tools/mac/**'
+      - 'test/phase2/remote/**'
+      - 'test/phase2/remote-full/**'
+      - 'test/phase2/pw-browser.mjs'
+      - '.github/workflows/native-core.yml'
+  # D59: a one-off mac-check on another runner (`-f mac_runner=macos-26`); a dispatch run skips every other job
+  workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: 'runs-on label for mac-check'
+        type: choice # mac26-skeptic N1: a typo'd free-text label would sit queued for ~24 h
+        options: [macos-15, macos-26]
+        default: macos-15
+
+env:
+  # must equal native/golden/manifest.json chromiumPin.version (ci-goldens.mjs refuses any other browser)
+  GOLDEN_CHROMIUM_VERSION: 157.0.8103.78
+
+jobs:
+  goldens:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Golden cache key (pinned Chromium + manifest + the ids ctest compares)
+        id: key
+        run: |
+          m='${{ hashFiles('native/golden/manifest.json') }}'
+          i='${{ hashFiles('native/core/tests/golden_ids/*.ids') }}'
+          echo "key=goldens-${GOLDEN_CHROMIUM_VERSION}-${m}-${i}" >> "$GITHUB_OUTPUT"
+      - name: Golden cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: native/golden/out
+          key: ${{ steps.key.outputs.key }}
+      - name: Install Playwright (no browser download) and the pinned Chrome for Testing headless shell
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install-deps chromium
+          exe=$(npx --yes @puppeteer/browsers@3.2.6 install "chrome-headless-shell@${GOLDEN_CHROMIUM_VERSION}" \
+            --path "$RUNNER_TEMP/cft" --format '{{path}}' | tail -n 1)
+          test -x "$exe"
+          echo "GOLDEN_CHROMIUM=$exe" >> "$GITHUB_ENV"
+      - name: Render the goldens ctest needs
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          node tools/golden/ci-goldens.mjs --list
+          node tools/golden/ci-goldens.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: goldens
+          path: native/golden/out
+          retention-days: 3
+
+  build-test:
+    if: github.event_name != 'workflow_dispatch'
+    needs: goldens
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: goldens
+          path: native/golden/out
+      - name: Install ninja
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sudo apt-get update && sudo apt-get install -y ninja-build
+          else
+            brew install ninja
+          fi
+      # N-6: the link-local accept side of hostkit-remote-reserve2 binds a server to 169.254.77.2 and skips without
+      # that address (canBind). lo holds no 169.254 address on the runner: add it (only when absent, so a real failure
+      # of `ip addr add` still fails the job). Linux only; macOS skips that case as before.
+      - name: Link-local alias for the hostkit reserve test (169.254.77.2 on lo)
+        if: runner.os == 'Linux'
+        run: |
+          if [ -z "$(ip -4 -o addr show dev lo to 169.254.77.2/32)" ]; then sudo ip addr add 169.254.77.2/32 dev lo; fi
+          ip -4 addr show dev lo
+      - name: Configure (release)
+        run: cmake --preset release
+        working-directory: native/core
+      - name: Build
+        run: cmake --build build/release
+        working-directory: native/core
+      - name: Test (unit, rt, golden)
+        run: ctest --output-on-failure
+        working-directory: native/core/build/release
+        env:
+          TMPDIR: ${{ runner.temp }}
+
+  sanitizers:
+    if: github.event_name != 'workflow_dispatch'
+    needs: goldens
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: goldens
+          path: native/golden/out
+      - name: Install ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      # N-6: the link-local accept side of hostkit-remote-reserve2 binds a server to 169.254.77.2 and skips without
+      # that address (canBind). lo holds no 169.254 address on the runner: add it (only when absent, so a real failure
+      # of `ip addr add` still fails the job).
+      - name: Link-local alias for the hostkit reserve test (169.254.77.2 on lo)
+        run: |
+          if [ -z "$(ip -4 -o addr show dev lo to 169.254.77.2/32)" ]; then sudo ip addr add 169.254.77.2/32 dev lo; fi
+          ip -4 addr show dev lo
+      - name: ASan + UBSan
+        run: |
+          cmake --preset asan
+          cmake --build build/asan
+          cd build/asan && ctest --output-on-failure
+        working-directory: native/core
+        env:
+          TMPDIR: ${{ runner.temp }}
+      # runtime suites + the Model's control / audio thread pairs (wave-3 integrator: model, song, t00c, voice-limit,
+      # sleep, perform, perform_carry, perform_ports, wheels, drone*; CORE3: core3, the build worker), as the integrators
+      # run TSan locally
+      - name: TSan (runtime + model suites)
+        run: |
+          cmake --preset tsan
+          cmake --build build/tsan
+          cd build/tsan && ctest --output-on-failure \
+            -R "queues|offline|bridge|realtime|runtime|soak|clock|rec|meter|click-record|offline-midi|model|song|t00c|voice-limit|sleep|perform|wheels|drone|core3|synth|organ"
+        working-directory: native/core
+        env:
+          TMPDIR: ${{ runner.temp }}
+
+  # Apple compile check, MAC_CHECK.md tier 0 (no Mac needed): the RigCore.xcframework slices (build-core.sh) and the
+  # Swift/C shell for WorshipRig-macOS and WorshipRig-iPad (iOS Simulator), compile only, through the same script the
+  # Mac push agent runs (tier 1). check-out/summary.json lists the first 80 compiler errors per stage, so the cloud can
+  # fix Swift without a Mac. The probe needs a real output device: it stays on Ryan's Mac. UNVERIFIED until pushed.
+  mac-check:
+    runs-on: ${{ inputs.mac_runner || 'macos-15' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install xcodegen and ninja (cmake is on the image)
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          brew install xcodegen ninja
+          command -v cmake >/dev/null || brew install cmake
+      - name: tools/mac/check.sh --stage tools,apple-mac,apple-sim
+        run: bash tools/mac/check.sh --rev HEAD --stage tools,apple-mac,apple-sim --out check-out
+      # E4: the app's first launch, UI-less (`Worship Rig --self-test`, MAC_CHECK.md "Self-test"): it launches the app
+      # the step above built (same revision, same cache dir), with the null audio output and the migration fixture.
+      # A second check.sh run, so the compile result above keeps its own pass/fail. First green on v2-native at
+      # 3e1d006 (run 45556580456, 12/12 checks in 10.8 s), so a failure now fails the job.
+      - name: tools/mac/check.sh --stage selftest (app first launch)
+        id: selftest
+        if: ${{ !cancelled() }}
+        # PLCI: 8, was 5: the app's watchdog is 240 s (90 + 75 for the plugin rows + 75 for PL8's page rows),
+        # check.sh's outer timeout 275 s, and a failed run adds up to 90 s of `log show` (webkit.log)
+        # PL8 (skeptic S1, as E4 above): the page rows and plugins-setflow-gate were made on a Mac (run here only twice,
+        # run 47885093956 and its re-run, both reported), so here
+        # (check.sh sees GITHUB_ACTIONS=true and passes RIG_SELFTEST_CI=1) the five that time WebKit are reported, not
+        # required: "marker": "ci-reported" in selftest.json. page-hold-plugins times no WebKit work and stays required
+        # (PL8B, skeptic R2-3). Flip the five to required (empty RigSelfTestCI.ciReportedRows) only once they pass
+        # here, not after any green run: they only warn (BACKLOG "PL8's reported-only page rows failed on CI").
+        timeout-minutes: 8
+        run: bash tools/mac/check.sh --rev HEAD --stage selftest --out check-out/selftest
+      - name: Self-test result
+        if: ${{ !cancelled() }}
+        env:
+          SELFTEST_OUTCOME: ${{ steps.selftest.outcome }}
+        run: |
+          d=check-out/selftest
+          echo "outcome: $SELFTEST_OUTCOME"
+          if [ -s "$d/selftest.json" ]; then cat "$d/selftest.json"; else echo "no selftest.json (see $d/selftest.log)"; fi
+          [ ! -f "$d/selftest.log" ] || tail -n 60 "$d/selftest.log"
+          # PL8: a reported (not required) row that failed here, visible on the run page
+          grep -E '^selftest: warn \(ci-reported\) ' "$d/selftest.log" 2>/dev/null | head -n 6 |
+            while IFS= read -r l; do
+              echo "::warning title=Self-test row reported on CI (PL8)::${l:0:900}"
+            done || true
+          if [ "$SELFTEST_OUTCOME" != success ]; then
+            first="$(grep -m1 -E '^selftest: FAIL ' "$d/selftest.log" 2>/dev/null || true)"
+            echo "::error title=Mac app self-test::${first:-the self-test did not pass; see the mac-check artifact}"
+          elif [ ! -s "$d/selftest.json" ]; then
+            # SKIPPED (no built app: the compile step failed) exits 0; say so rather than look green (E4 review E8)
+            echo "::warning title=Mac app self-test::did not run (SKIPPED: see stages.selftest in $d/summary.json)"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-check
+          path: check-out
+          retention-days: 14
+
+  # Full remote §9 step 10: the two remote suites (the D34 basic page and the full page, each against the real native
+  # server, rig-remote-dev) in WebKit, Safari's engine; the phones' browser floor is Safari / iOS 17.5 (O3). Its own
+  # job, not a build-test step. Required since 2026-11-30, after green runs on 591775f, cd45bce and 4c2e010 (the
+  # 972e0ee failure was a test bug, fixed in 933f011).
+  # Playwright's browsers are not cached (no job here caches them; test.yml downloads its Chromium the same way).
+  remote-webkit:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      RIG_PW_BROWSER: webkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright WebKit
+        run: npx playwright install webkit
+      - name: Install ninja
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: brew install ninja
+      - name: Build rig-remote-dev (the release preset, as build-test)
+        run: |
+          cmake --preset release
+          cmake --build build/release --target rig-remote-dev
+          echo "RIG_REMOTE_DEV=$PWD/build/release/rig-remote-dev" >> "$GITHUB_ENV"
+        working-directory: native/core
+      # each suite exits 0 with "(skipped)" when it finds no server or no Playwright: that is a failure here, and so
+      # is a run that did not drive WebKit (its "(browser: webkit …)" line)
+      - name: test/phase2/remote/run.mjs (WebKit)
+        run: |
+          mkdir -p test/logs
+          set -o pipefail
+          node test/phase2/remote/run.mjs 2>&1 | tee test/logs/remote-webkit.log
+          grep -q '(browser: webkit' test/logs/remote-webkit.log
+          ! grep -q 'SKIPPED' test/logs/remote-webkit.log
+      - name: test/phase2/remote-full/run.mjs (WebKit)
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p test/logs
+          set -o pipefail
+          node test/phase2/remote-full/run.mjs 2>&1 | tee test/logs/remote-full-webkit.log
+          grep -q '(browser: webkit' test/logs/remote-full-webkit.log
+          ! grep -q 'passed (skipped)' test/logs/remote-full-webkit.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: remote-webkit-logs
+          path: |
+            test/logs
+            test/phase2/remote/screenshots
+          if-no-files-found: ignore
+          retention-days: 14

@@ -31,11 +31,13 @@ app/js/views/edit/
   shell.js              mountEdit(el, ctx), mountSinglePanel(el, ctx, id, opts), registerPanel(id, def), EditState
   lib.js                shared helpers: h, icon, iconButton, sentence, createBinder, section, wordSlider, BLOCKS,
                         relOf, droneKeyText, chorusWord, TARGET_LABELS, BEND_LABELS, …
+  learn-menu.js         2.x step 5 (O-AW-ML): right-click / long-press a [data-bind] slider bound to a continuous
+                        param → Learn MIDI knob / Forget (shell core; opt out with data-no-learn)
   styles-edit-v2.css    linked from index.html; only @imports: base.css first, then panels/*.css (§4)
   base.css              tokens, layout, tabs, wiring, panel frame, shared widgets
   CONTRACT.md           this file
   panels/index.js       the registered list (integrator-owned)
-  panels/slot.js   + slot.css          block 'slot:0'..'slot:3'   (sound panel; Advanced = ctx.C.eqKeyboard + Sustain)
+  panels/slot.js   + slot.css          block 'slot:0'..'slot:15'  (sound panel; Advanced = ctx.C.eqKeyboard + Sustain)
   panels/drone.js  + drone.css         block 'drone'
   panels/effects.js + effects.css      block 'effects'
   panels/master.js + master.css        block 'master'             (incl. Wheels & pedal)
@@ -65,6 +67,16 @@ test/phase2/edit-v2/
 
 - **Blocks** (`lib.BLOCKS`, in tab order):
   - `slot:0` Keys, `slot:1` Pad, `slot:2` Extra, `slot:3` Bass. Panel `slot`, opts `{slot:i}`.
+  - UIA (native DECISIONS D3): a song has 1..16 slots, so the slot blocks are `slot:0` .. `slot:<n-1>` for the
+    song's n (`lib.blocksFor(n)`; `lib.BLOCKS` = the 4-slot list; `lib.slotBlock(i)`; `blockOf` knows
+    `slot:0`..`slot:15`). Past the four roles a slot is 'Sound 5' … 'Sound 16' (`params.slotName`), coloured
+    `--slot-<i>` (styles.css mixes the theme's four role colours). The shell rebuilds the tab row when the count
+    changes (a selection past it moves to the last slot) and remounts the Effects and Master panels, whose
+    "goes in" chips / wheel targets are one per slot. More than four slot tabs scroll sideways (`.ev2-slottabs.scroll`),
+    the selected one scrolled into view. "Slots n" in the rig bar adds a slot (empty, selected with
+    `{focus:'instrument'}`) or removes the last one after a question (store `addSlot` / `removeSlot`). On an engine
+    that plays fewer slots (`controller.engineSlots()`, the web engine: 4), the slot panel's title says the slot is
+    silent here and plays on the 2.0 engine.
   - `drone`
   - `effects` and `master`. These are "shared" and styled neutral steel (`--fx`).
 - `lib.SONG_BLOCK` is `song`. It has no tab.
@@ -309,7 +321,7 @@ builds the same markup for in-body lines (the Effects tab's three lines).
   of buttons with `aria-pressed`.
 - **Menus** ("Change instrument ▾", "⋯ Song", "Vibe"):
   - a `role=menu` of `role=menuitem` buttons with ↑/↓/Home/End between items
-  - open → focus the first item
+  - open → focus the first item (MENU900: "Change instrument" focuses the current instrument's row)
   - Esc (through `ctx.onEscape`) closes the menu and returns focus to its button
   - an outside click closes it
   - while open, `ctx.markDialog(true, '<token>')`
@@ -360,9 +372,28 @@ builds the same markup for in-body lines (the Effects tab's three lines).
 - Sub-line: "Piano · sampled (Salamander) · click an underlined word to jump to its control".
 - Action "Change instrument ▾" is a menu of instruments grouped by engine group:
   - Order: `INSTRUMENT_GROUPS` (copy edit.js's list, which includes 'Guitar & Plucks'), then unknown groups A–Z,
-    then 'My Samples' last. `category:'pluck'` without a group → 'Guitar & Plucks'.
+    then the user libraries. `category:'pluck'` without a group → 'Guitar & Plucks'.
   - Hide `synth:drone-osc` and `it.hidden` unless the instrument is the current one.
-  - A missing instrument shows "<id> (not available)".
+  - A missing instrument shows "<id> (not available)" on top. It is never Recent and never the search's ↓ / Enter
+    target (menu900-skeptic S1).
+  - MENU900 (`components/instrument-catalog.js`): My Samples instruments are grouped by library (only a manifest
+    `group` "Library / Category" names one, e.g. "Sunday Keys / Pads"; else "My Samples": Ryan, imports stay under My
+    Samples), then category, as folds (`.ev2-slot-mfold`, `aria-expanded`, → / ←). Folded unless the library has
+    ≤ 12 sounds or holds the current one. Long lists draw 100 rows, then a "Show 100 more" item. "Recent" (≤ 8,
+    localStorage `worship-rig.recentInstruments`) on top when there are more than 60 instruments.
+  - Each My Samples row carries a source tag (`small.ev2-slot-mi-src`): "GarageBand" / "Logic" / "Sunday Keys" from
+    the name's suffix (then left off the name), else the group's library, else the pack's folder
+    (`controller.userSamplePacks()`); built-ins none. The tag is searched; the row's value is unchanged.
+  - Each row is a `div.ev2-slot-mrow`: the item, then a star (`button.ev2-slot-mstar[data-star][aria-pressed]`,
+    tabindex -1, mouse / touch) that toggles `settings.favoriteInstruments` (`store.set`; refused when full: a toast
+    says so). Starred instruments go first in every group, win search ties, and a "Favorites" group
+    (`.ev2-slot-mfavs`) sits on top, above Recent, when the search is empty. A star changes only itself; the menu
+    re-sorts when the mouse leaves it or it is rebuilt (fold, search, reopen), keeping its scroll and the focused
+    star's copy in the same group.
+  - A search row (`input.ev2-slot-msearch`, `data-own-escape`, put in on the first open) above the list: every word
+    in the name, library or category; a letter typed on a row goes there; ↓ goes to the first result, Enter picks it
+    (with no text: focuses the current row, picks nothing); the first Esc empties it, the next closes the menu. Keys
+    stop there, except with ⌘ / Ctrl held (⌘. still panics, ⌘E, ⌘R).
 - Picking an instrument:
   - into an empty slot → `ctx.set('slots.<i>', defaultSlot(i, ref))` (ui-edit "empty a slot and fill it again": Extra
     role default `sends.delay = 0.2`)

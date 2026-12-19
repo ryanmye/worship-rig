@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'none'; img-src 'none'; style-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Worship Rig importer</title>
+</head>
+<!-- Lane N6b: the native Mac app's GarageBand / Logic importer page. Never shown: RigImporter.swift loads it in a
+     hidden, on-demand WKWebView of its own (its own WebContent process, as 1.x's utilityProcess), and the main window
+     talks to it only through Swift (window.rig.garageBand*, app/js/native-shell/80-importer.js). Chrome and Electron
+     never load it. Modules: js/native-exs/*.js and the importer core's whitelisted /exs/*.mjs (RigSchemeHandler). -->
+<body>
+<script type="module" src="./js/native-exs/exs-host.js"></script>
+</body>
+</html>

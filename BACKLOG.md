@@ -1,7 +1,7 @@
 # BACKLOG — ideas and deferred work (kept so nothing is lost)
 
 Owner: cloud session writes it; either side may propose lines via `.cloud-outbox/status.md` (`BACKLOG: …`) or an
-inbox file. Items move to COORDINATION.md "In flight" when scheduled. Last updated 2026-11-03 (v1 gate ticked
+inbox file. Items move to COORDINATION.md "In flight" when scheduled. Last updated 2026-11-22 (2.x section added; v1 gate ticked
 against the status log).
 
 Legend: **S/M/L** effort · **who** = which side is the natural owner (cloud = implementation, local = Mac/hardware).
@@ -60,6 +60,365 @@ Done in the cloud, waiting on the Mac checks and Ryan's answers in `reviews/v11-
       races.
 - [ ] Mac verification + CI green on macos-14 + version 1.1.0 + tag (Ryan's word).
 Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Planning Center, daily hook, disk streaming.
+
+## 2.0.x — sound library expansion (Ryan, 2026-11-22: after 2.0 ships, not in 2.0)
+
+- [ ] **Optional sound packs: strings, brass, woodwinds, acoustic bass.** Only CC0 sources, verified 2026-11-22:
+      - **VSCO 2 Community Edition.** Strings, woodwinds and brass. "Creative Commons 0 (i.e. public domain)";
+        github.com/sgossner/VSCO-2-CE says CC0-1.0.
+      - **Karoryfer CC0 libraries** (license as listed on sfzinstruments.github.io): String Cyborgs (violin family),
+        Bigcat Cello, Meatbass and D. Smolken Double Bass (double bass), and Ergo (electric upright bass).
+      - **VCSL** (CC0), for anything the above miss.
+
+      Not used:
+      - University of Iowa MIS. It says "used for any projects, without restrictions" but names no license and grants
+        no redistribution. Only with the authors' written OK.
+      - Anything marked commercial or CC Sampling Plus, and every Karoryfer library whose license isn't confirmed.
+- [ ] **Not in the default download (Ryan).** The app ships with today's 23 sets. The site's download page gets a
+      checkbox per pack, so people pick which packs to download. The packs install like a My Samples pack. Building
+      on the A-list "optional extra packs" line:
+      - The site page is static, so either each ticked box starts its own download or the page builds one zip.
+      - **The app installs a downloaded pack itself (Ryan: yes).**
+        - Mac: Settings › My Samples › Add pack…, or drag the pack file onto the window.
+        - iPad: the same Add pack button opens the Files picker, and a pack can also be opened from the Files app.
+      - **Maybe:** a button in the app that downloads packs straight from the same pages, as a checklist inside the
+        app (Ryan: "idk", undecided). It would reuse the site's pack list; decide before building.
+      - **Where the packs are hosted is undecided.** The rule below keeps the samples out of the git repository.
+        GitHub Release assets are not in the repository, but check with Ryan before uploading any.
+- [ ] **Rule (Ryan, 2026-11-22): the pack sample files never go into the git repository.**
+      - Claude may download the CC0 libraries listed above for Ryan's own use and to build the packs: into
+        `sound-packs/` (git-ignored, like `user-samples/`), or onto Ryan's Mac under `~/Music/Worship Rig/Samples/`.
+      - Only code, manifests and docs are committed: pack build scripts, per-pack manifest rows, `LICENSES.md`
+        attribution, and the site's pack list. The sample audio is never committed, in any format.
+- [ ] **Per pack:** a sampler manifest row per instrument, plus sustain loops or long samples (see D: looped
+      ~3 s GM samples sounded bad). Trim and encode to a per-pack size target, level-match with `tools/calibrate.mjs`,
+      run an audition pass, and have Ryan listen. Ensemble string and brass swells built from solo samples need
+      layering. Judge them by ear before shipping. **M per pack, cloud + Ryan's ears**
+
+### 2.0.x: engineering leftovers (E2 triage, 2026-12-01; reasons in native/docs/reviews/E2-triage.md)
+
+Each needs its own check (fixture, parity or Mac measurement). Most are unreachable or inaudible; two can be heard
+(e2-skeptic): the T15 drawbar rebuild (live input waits up to ~60 ms per drawbar step on this box; unmeasured on the
+Mac), and W3A R5 (a `user:` sampler param set in one song carries into the next song that leaves it out; 1.x does the
+same). The third, T14 monoSwitch legato on a stolen voice, was fixed for 2.0 (lane MONO, Ryan 2026-12-02;
+CONTRACT_CHANGES "MONO: mono line after a stolen voice").
+- [ ] **Re-strike under the pedal cuts the old note (Ryan, 2026-12-03: "after 2.0"; first sound change after the
+      tag, D13).** Striking a note the sustain pedal holds fades the old voice in 30 ms (SPEC §3.2; the re-strike in
+      `audio.js` and in native `perform.cpp`). Ryan hears it most when a loud note is followed by a soft one: the
+      loud tail stops dead and only the soft note is left. A real piano re-strikes a string that is still ringing.
+      Proposal: let the old voice release over ~250 ms [guess, tune by ear], cap same-note voices at 2–3, and keep
+      30 ms for steals and PANIC. Native core and JS engine together, fixtures / goldens updated, by-ear check. **S–M**
+- [ ] **Core, measure first:** CORE3 O6 (one 148 ms first `cache estimate`; in-memory path, not reproduced); T15
+      drawbar change rebuilds 8 PeriodicWaves (~60 ms) on the control thread (CORE3 builder item 3).
+- [ ] **Core, cache / prepare edges:** CORE2A O3 (`prepare` waits for reused samplers still loading), O4 (load after
+      a future-`when` commit; raw bridge only), O5 (`ThreadPool::pending()` counts re-posted copies; nothing reads
+      it); CORE1 open 2 (`setEpochSource` unset on the realtime cache: safe by reading, untested); T06 empty
+      `protect` list = no protection.
+- [ ] **Core, audio path (fixture each):** T14 tape realtime lead; W3B wash
+      `SetFeedback` at `frameOf(t)`; T16 O4 `DroneUnit::later` cap; T05 `LofiUnit` 32-apply counter, R4 / R5; W3A R5
+      `user:` sampler key reset; T11a bit-exact custom PeriodicWave; CORE3 O2 follow-up / O4 / O5.
+- [ ] **Shim / test hooks:** CORE2B N1 (`release` null vs undefined; no reader), N4 (`getParam` test hook off the
+      control thread).
+- [ ] **UI (today's Edit, cosmetic):** UIA O4 wiring strip columns, UIA O6 820×1180 sideways overflow.
+- [ ] **Engine comment (after the D13 freeze):** `app/js/engine/audio.js` `setDynamicRange` JSDoc still says
+      `range 1..3`; the range is 1..6 since 1.1.2 / TOUCH (D43, D44). main's 5473b04 fixed it on 1.x; MAINMERGE
+      kept the engine byte-identical (mainmerge-skeptic). Comment only, no behaviour.
+- [ ] **Drone: a failed pad retry at a new Speed still glides the fallback synth in two cases (DRONESPEED skeptic
+      round 3, P7 and R3-N1; native/docs/reviews/dronespeed-skeptic.md, lane doc "Known, not fixed").** Both need a
+      pad too short at the new speed; each Speed move then dips 2–3 dB for 1–2 s. (1) Low-resource mode with the
+      fallback frozen into a loop. Fix idea (the skeptic's, from reading the code, not built): let `synthHolds`
+      count a non-fading `frozen_` in the key; `start()` has already cleared `sendMuted_` by then, so that path
+      must set it again or the next thaw leaves the live synth without its reverb send. (2) Chord follow on the
+      fallback: hold when `follow_.voices` is non-empty and the key is unchanged. Core only, a drone_speed test
+      each. **S**
+- [ ] **iPad narrow windows: Split View, Slide Over and Stage Manager (lane PORTRAIT skeptic F2; U9 item 41).** 2.0
+      keeps `UIRequiresFullScreen` with all four orientations, so the iPad app is always full screen. iPadOS 26
+      says the key is deprecated and will be ignored. Before that happens, give the iPad window a minimum size
+      (`.frame(minWidth:minHeight:)` with `.windowResizability(.contentMinSize)` is macOS-only in
+      `WorshipRigApp.swift` today; whether iPadOS 26 honours it is unverified) and a narrow layout for what is
+      left. Measured in Chromium at 2025f830: portrait-shaped windows under about 1110 pt tall gave the faders
+      0 px of track (585 × 820, 678 × 1024, 507 × 694), and at 375 px the page scrolled both ways. Then drop the
+      key. **M**
+- [ ] **Tests: DOM-only toast clears (U7CFIX skeptic R1-1).** 12 clears still empty `#toasts` without the app, the
+      U7c ghost-toast bug: settings run.mjs (2), shots.mjs, v6.mjs; ui-core slots.mjs, scenes.mjs, run.mjs (2);
+      edit-v2 harness.mjs, integration.test.mjs, integration-widths.test.mjs; themes run.mjs. Switch them to
+      `clearToastsInPage` (test/integration/lib.mjs). ui-core scenes.mjs's "Scene 1 updated" wait has the U7c shape
+      (latent, not failing). **S**
+- [ ] **Toasts: a confirmation dropped behind stale warnings (U7CFIX skeptic Q7, Ryan's call).** Two "Perform lock is
+      on" warnings (7 s) on screen, then unlock and Delete: the "Deleted …" toast (with its backup hint) is trimmed
+      the moment it appears (round4-perform P8). Options: take the lock warnings down when Lock turns off, or never
+      make the toast just added the trim victim. **S**
+- [ ] **PL8's reported-only page rows failed on CI: understand both before the CI flip (REDPL8 skeptic R1-6).** They
+      are the only CI evidence on the lag governor so far, and both failed on macos-15 in run 47885093956 (708eddff)
+      and again in its re-run (attempt 2): (1) `page-hidden-governor` shape 3 (60 ms page tasks for 2 s) refused 3
+      of 5 acts, then 4 of 6, against "all": acts get through a loaded page on that WebKit; (2) `page-hidden-tasks`'
+      remote-off control saw no wait ≥ 50 ms in 25 s (max 1.0 ms, then 4.0 ms), so on CI the row can't show that
+      the hold matters. On the mini both pass (9 of 9 refused; the control's nap after 6.4 s). Emptying
+      `RigSelfTestCI.ciReportedRows` (PL8 S1's flip) waits on these. **S–M**
+      If `page-hidden-governor` ever fails on a Mac, read the failing act in selftest.json `pageHidden.governor.
+      loadReadings`: an age over 250 ms right after an age under 100 ms is the known margin (PL8B skeptic R2-1), not a
+      host-fix regression.
+- [ ] **Self-test, FYI (REDPL8 skeptic R1-8; harmless):** RigSelfTest.swift's menu-bar probes compare a fractional
+      `nowMs()` with the page's whole-ms `Date.now()` stamps (`t >= since`), the bug class REDPL8 fixed in
+      `page-hidden-flood`. It can't misfire there (the event comes over 1 ms after `since`); use
+      `RigSelfTestClock.pageStampMs()` if it is touched. **XS**
+- [ ] **remote-full's failure diagnostic: gaps (REDPL8 skeptic R2-1, R2-2, R2-3, R2-5).** (1) check.sh keeps
+      `webkit.log` only on a failure, so no CI run gives a baseline for MAC_CHECK's `plugins-flood` count. (2)
+      fake-mac.mjs `tapPage` hooks `__remote` after `transport.start()`, so each page load's first state (`connecting`,
+      `unpaired`, `blocked`) is never recorded. (3) Pages made from their own contexts in run.mjs (step 10, landscape,
+      S6 pairing name, S6-1 module-fail, steps 6-7, S5 build) are not tapped. (4) The R1-7 source check in
+      selftest-scripts.test.mjs fails on a harmless `: Double` annotation and passes with a decoy `pageStampMs()` line;
+      match the whole `late` line or ban `timeIntervalSince1970` in the file. **S**
+- [ ] **PL8: flip the four page-hidden-* rows and plugins-setflow-gate to required on CI once they pass on macos-15**
+      (PL8B, skeptic R2-3; native/docs/reviews/pl8-hostfix-skeptic.md "Round 2"). On GitHub Actions
+      `page-hidden-tasks`, `-governor`, `-flood`, `-reload` and `plugins-setflow-gate` are reported, not required
+      (marker `ci-reported`), because they time WebKit and had only run on a Mac. Not after any green run (a failed
+      reported row is only a `::warning`): once a macos-15 run of `.github/workflows/native-core.yml` passes them all
+      ("PL8's reported-only page rows failed on CI" above has the two that haven't), empty
+      `RigSelfTestCI.ciReportedRows` and the list in `native/apple/tests/plugins/selftest-ci.swift` /
+      `test/unit/selftest/selftest-scripts.test.mjs`. `page-hold-plugins` is already required there. **S**
+- [ ] **MIDIFB: carry the all-ports fallback over the menu-bar bus** (skeptic R1-3;
+      native/docs/reviews/midifb-skeptic.md). In the fallback (only a virtual port, e.g. an IAC bus) the Mac / Electron
+      popover's status line (views/mini.js `statusLine`, from controller `menuBarState().midi`) reads "Sound OK · 4 ms ·
+      IAC Driver Bus 1", while the main lamp says "Listening: IAC Driver Bus 1". Bus contract v1 carries only
+      `{connected, name}` and is frozen (`shared/bus.js`). Add an optional `midi.fallback` (validated, ignored by older
+      readers) and have the popover say "Listening: <port>". Contract change, CONTRACT_CHANGES entry. **S**
+- [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
+      organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
+
+### 2.0.x: deferred by default (Ryan, 2026-12-05: "use defaults")
+
+- [ ] **Full-window instrument picker:** after 2.0. The v6 chooser stays a dialog.
+- [ ] **Preview on the iPad remote's chooser:** after 2.0. PREVIEW (WALKTHROUGH item 2) is Mac and browser only;
+      the remote's chooser applies at once, as before.
+- [ ] **Sunday Keys drones (Tonic maps):** none converted for 2.0. Options for later: the "Mid" voicing of all 111
+      (about 4 GB, a guess), a shortlist, or all (25–30 GB). The pad drone (D62) already plays converted pads.
+- Also kept as they are: the Local Network prompt text; TAPGO's merged defaults (lock still switches, one
+  library-wide setting under Perform view, the brief "cued" flash on the iPad); A2 stays preview; the plugins repo
+  stays local (not on GitHub); PL8 stays held until Ryan releases it; tier 2 is reattached by hand after a reboot
+  (no login item).
+
+### 2.0.x: D64: remove the classic screens (2.0.x, needs Ryan's go)
+
+V6ONLY (D64): v6 is the only layout from 2.0; the classic Perform (`views/perform.js`), Edit (`views/edit/shell.js`
+and its panels) and today's Settings look stay in the code behind the test-only `?ui6=0` (`app/js/ui-layout.js`).
+Removing them is 2.0.x and needs Ryan's go. With them go `?ui6=0`, `__rig.setUiV6` / `setUiV6Override`, main.js's
+swap code (`swapPerform`, `applyEditV6`, `applyPerformV6`), Settings' `syncV6` off branch, and `test/classic-ui.mjs`.
+
+- [ ] **Suites that load the classic screens with `?ui6=0`** (all through `test/classic-ui.mjs`; grep it): ui-core
+      (`run.mjs`, `scenes.mjs`, `slots.mjs`); edit-v2 (`integration.test.mjs`, `integration-enter.test.mjs`,
+      `integration-widths.test.mjs`, and the classic half of `integration-menu900*.test.mjs`); settings (`run.mjs`
+      app and fixture modes, `mac.mjs`, `plugins.mjs`, `sound2.mjs`, the boot of `v6.mjs`); chart (`run.mjs`, the
+      classic half; `v6.tests.mjs` is v6); themes (`bootApp`); native-shell (`native-shell.pw.mjs`, which flips to v6
+      with `__rig.setUiV6` for its v6 checks); migration-1x (`browser.pw.mjs`); shell (`patch-packs.pw.mjs`); and
+      the v6 suites' flag-off / purity checks: ui-v6 (`run.mjs` flag off + purity, `cvd2.tests.mjs`), ui-v6-edit
+      (`run.mjs` flag off + purity, `snapres.tests.mjs`, `layout-fu2.tests.mjs`), ui-v6-bank (two flag-off boots),
+      ui-v6-ipad (LAMPS' today's layout, the flag-off Start here check). Not affected (no layout, or already
+      layout-neutral; checked by running them on the v6 default): eq (fixture), mini, native-midi, chrome-fallback,
+      electron-full, the unit devhost tests, shell's other browser / Electron files.
+      Each either moves to v6 (its behaviour checked on the v6 screens) or is deleted with the screen it covers.
+- [ ] **Gaps: behaviour checked only through the classic screens** (best effort, from the suites above; port these to v6
+      before deleting the suites): the settings suite, the largest (about 120 behaviour tests in `settings/run.mjs`, app
+      and fixture modes, plus `mac.mjs` importer and Delete sounds, `plugins.mjs`, and `sound2.mjs` stored Sound
+      settings to the bridge engine; `settings/v6.mjs` only checks the controls exist in the v6 Settings, not what they
+      do, skeptic V6ONLY #5); ui-core's FR-1 Start card at 1280 × 800, Perform's Chart toggle size and the first-run
+      autoplay overlay; ui-core's every-factory-song sound check from the setlist strip, next / prev, Lane S cue + GO
+      and TAPGO from the setlist chips, fader drag → `engine.getParam` + localStorage, key grid → drone key, transpose
+      display, PANIC with held + pedalled voices, the H-v2 Perform LOCK table, REC with the OPFS sink, scenes and
+      slot-strip layout (`scenes.mjs`, `slots.mjs`); edit-v2's real-app integration (changed dots against Perform's
+      Revert snapshot, Enter handling, widths); migration-1x's Settings › Import / Import latest backup / native first
+      launch through the UI (the v6 Settings reuses the same DOM, but no suite clicks it there); native-shell's Settings
+      Library / Import / About wording checks; the themes suite (boot mirror, runtime switch frames, compositor layers,
+      picker, Quick › This Mac › Theme) on today's screens only; chart's lazy load and `?chart=` boot on today's
+      Perform; patch packs' Settings › My Samples Rescan + Song bank add (ui-v6-bank covers the v6 browser, not this
+      list).
+
+### 2.0.x: remote-lane nits (NITS triage, 2026-12-02; reasons in native/docs/reviews/nits-triage.md)
+
+The full remote stays off by default; none of these is reachable with it off.
+- [ ] **D55 history:** R2-N1 (a song's own pinned versions are never let go for that song's save; ~2.4 MB libraries
+      only; the budget planner needs its own review).
+- [x] **Swift, cosmetic:** R2-N6 (`RigSelfTest.swift` `remoteV2Held`, `heldOK`, `heldParts` still say "held"; rename
+      in the next lane that builds it). Done (lane-r2n6): now `remoteV2Live`, `liveOK`, `liveParts`; CI mac-check
+      builds it.
+- [ ] **Reserve, measure or review first:** N-2 (busiest-token tie between 3-socket phones; reasoned only), N-3 (up
+      to 256 proofs from a /23 or larger; the /22 class), N-5 (clear a proven strike on a successful pair; changes the
+      strike bound, needs a PoC), N-8 (`held` off by one slot for one turn).
+- [x] **CI:** N-6 (add `sudo ip addr add 169.254.77.2/32 dev lo` to the Linux test jobs so the link-local accept
+      side of `hostkit-remote-reserve2` runs). Done, lane N6: CONTRACT_CHANGES "N6: CI link-local alias".
+- [ ] **CI, TSan:** no hostkit ctest runs under TSan (the `-R` list in native-core.yml matches none of the 33), yet
+      `remote_server.cpp` has a poll thread plus atomics and mutexes. Measure `ctest -R hostkit` under the tsan preset
+      (time on 2 CPUs, reports) before adding it (n6-skeptic K-3).
+- [ ] **METER nits (meter-skeptic-2, verdict MERGE):** N1 a test with uneven tick spacing to pin the 10 ms
+      `METER_SLACK_MS` (setting it to 0 passes every test today); N2 track the pulse subscription so a source that
+      returns no unsubscribe isn't re-subscribed on each `subs` notice (unreachable today); N3 make `remote-v2-meters`
+      also check that the page really was hidden or throttled; N5 `performance.now()` for the meter gate instead of
+      `Date.now`. **S, cloud**
+- [ ] **METER-NITS review nits (meter-nits-skeptic, verdict MERGE):** N-R2 add two edge-tick cases so the jitter
+      test pins 16 ms, not 12–18.5; N-R3 tie `METER_SLACK_MS` to the 30 Hz tick rate (comment or assert across
+      remote-host.js / bridge-engine.js / meter.h); N-R4/N-R6 wording ("until dispose", "≤ 15 Hz"); N-R5 guard the
+      throw-after-subscribe double subscription (harmless today); N-R7 let `meterwatch` poll up to 1 s for
+      `document.hidden`; N-R8 cosmetic. Also, pending Ryan: an optional `remote-v2-meters-isolated` check
+      (hidden + throttled, not required). **S, cloud**
+- [ ] **OUT per-pair compressor setting** (D59, Ryan: "yes compressor option would be nice"): each extra output pair
+      already has its own master chain with the glue compressor; add a per-pair setting (on/off or amount) in
+      Settings › Audio › Output names. Engine is frozen on the web side; native core + UI. **M, Mac**
+- [x] **Pack validator `maxSec`** (sk-mainstage trial, 2026-12-02): the My Samples pack validator's schema list lacks
+      `maxSec`, which the engine and server honour; a pack with `maxSec` is flagged. Add it, with a failing-first test.
+      **S** — done in lane CONVFIX (also `undampedFrom`; and the 500-pack scan cap, now 2000 with an error line).
+- [ ] **Self-test reporting (mac26fix-skeptic N2–N4):** a timed-out self-test is reported as "N required check(s)
+      failed" (check.sh:810/822, native-core.yml:216) instead of the timeout; warn when a passing run uses more than
+      ~75 % of the 90 s budget; round `at`/`ms`/`seconds` in selftest.json. **S**
+- [ ] **Native switch to a `maxSec` sampler waits for the long decode** (CONVFIX): sampler.js starts on the
+      neighbour preload's legacy-cap copy and upgrades in the background; SamplerService::build requests the long key
+      only, so a prepare waits ~0.5–1 s per converted instrument (church grand: 0.42 s decode on 2 threads).
+      Porting it needs voices to keep the legacy buffer across the table swap. **M, core**
+- [x] **Desktop sample memory at Sunday Keys sizes** (CONVFIX; HALFMEM): church grand 369 MB f32, Juno saw pad
+      186 MB; the desktop cache is 700 / 1050 MB, so a switch between two such songs passed the hard cap (refused
+      samples, silent notes). Ryan chose int16 per instrument: manifest `"storage":"int16"` (CONTRACT_CHANGES
+      "## HALFMEM"), written by the converter for the large ones; pads ≥ 20 MB decoded are int16 too.
+- [ ] **My Samples follow-ups (convfix-skeptic N2, N3, N5, N6):** N2 `validate-pack.mjs:111/162` checks a whole pack
+      against 120 MB, so a category pack (`sunday-keys-pad/`, ~11 MB per instrument) fails past ~10 instruments
+      unless `--max-mb 0`: check per instrument. N3 packs-cap.test.mjs:60 doesn't check "once" for the song-pack scan.
+      N5 the cap error says "more than 2000" even when the next folder isn't a pack, and the native launch scan only
+      logs it (shown after Rescan). N6 each remote snapshot carries the instrument list (~355 KB at 900, ~790 KB at
+      2000, of snapshotMax 4 MB): add to the S-A sizing. **S**
+- [ ] **HALFMEM N8 (halfmem-skeptic round 2):** `refreshPinJobs` doesn't re-key `lowResSavedPins_`, so a `maxSec`
+      change by a rescan while low-resource mode is on leaves the old key pinned after release (until the next
+      "replace" preload). Apply the same old→new key map; also run the pin-budget check on the re-key's `pinAdd`. **S, core**
+- [x] **Flaky: hostkit-remote-v2-review "B1 / B2.3" (CI ubuntu ee7a5720, 5 == 6):** test_remote_v2_server.cpp:930 counts
+      the page's "packs" requests right after q2's rate-limited reply, with no `t.pump(100)` (line 925 has one), so q1's
+      forward can still be in flight on a slow runner. Fix: pump, or wait for the count with a timeout. **XS**
+      Done (LINUXCI): bounded wait for the forwards; it failed twice in a row on ubuntu.
+- [ ] **TOUCH3B follow-ups (touch3b-skeptic N1..N6):** N1 an offer pushed out of the 2-toast stack (two warnings up,
+      or three keyboards released at once when Settings opens) is spent unseen: leave the keyboard waiting if its toast
+      is not still up. N2 count "shown" only after ~2 s on screen. N3 add an assertion for the Edit → Perform take-down
+      (`applyView`). N4/N5 the TOUCH3B tests' cleanup should restore the view it found and not cascade after a failure.
+      N6 CONTRACT_CHANGES failing-first base id. **S**
+- [ ] **MENU900 follow-ups (menu900-skeptic N3, N7, N8, R2-N3, R3-N1..N3):** R3-N1 a hand-made pack with a
+      free-form id ("My Piano", non-ASCII) plays but can't be starred (`FAVORITE_INSTRUMENT_RE`): allow any id the
+      scanners accept, or map to a safe key. R2-N3/N7 keyboard-reachable stars need the combobox/listbox rework.
+      R3-N2 an open phone chooser doesn't refresh favorites; R3-N3 v6 chooser rebuild moves focus from the footer
+      buttons to search; N3 v6 doesn't unfold small libraries; N8 letters on an open picker don't play. **S–M**
+- [ ] **DELSOUNDS follow-ups (delsounds-skeptic N4, N6, S2 / R2-S1 remainder):** N4 an undo after several deletes from one
+      pack is a puzzle: every rewrite trashes a file named `manifest.json` (Finder renames clashes) with nothing saying
+      which pack it came from. Renaming it "<pack> manifest.json" before the Trash was weighed and left: Put Back would
+      then restore it under that name, beside the new list, so undo needs a rename by hand instead of one Replace.
+      Better: write the removed entry and the pack slug into the sound folder (`.delsounds-entry.json`) before it goes,
+      for a later Restore. Also check on Ryan's Mac whether `trashItem(at:)` records Put Back at all (MAC_CHECK item
+      32). N6 unticking one alone sound in a pack that mixes alone and shared-folder sounds leaves a shared-folder
+      sound ticked by itself, which the confirm step then can only refuse ("delete the whole pack instead"): untick
+      its group too, or say so before Move to Trash. S2 remainder: `trash()` takes a path (NSFileManager), so a link
+      swapped in for the pack folder between the last check and that call sends the swapped-in file to the Trash
+      (recoverable, never overwritten; the new list is written by folder descriptor). On a volume without
+      `RENAME_EXCL` or hard links (exFAT) the new list goes in with a plain rename after `fstatat` finds no
+      manifest.json: a writer racing between those two calls is overwritten (round 2, R2-S1). SMB untested. **S**
+- [ ] **PL2 follow-ups (pl2-skeptic N2, N5, N7, R2-N4; seams):** ~~N7 Install from folder copies and hashes up to 64 MiB
+      on the main thread~~ (done in PL4: `RigPluginStore.stageAsync` / `commit`). N5 spec §15 "switching the developer
+      switch off disables unsigned plugins": in 2.0 the switch off means no host at all; persisting a disabled state
+      across off→on is PL6 (signing, 2.1). R2-N4 a `storageSet` after `remove` rebuilds the memory cache entry, so a
+      reinstall of the same id would inherit it (~~fence it when PL4 adds Remove~~: done in PL4, fenced until the next
+      install). N2 DNS lookups are invisible to the self-test's loopback listener, so a new kind of resolver leak would
+      go unseen. The sandbox relies on private WebKit switches that fail closed when missing; re-run plugins-escape on
+      every macOS/WebKit update. The scheme-gate numbers (20/s, burst 100, 2 reads, wait listed+100) and the flood
+      thresholds are measured on the mini, not derived. PL3 owns the `/~f/` stream caps and abort handling (outside the
+      2-read gate) and the importer paging rules. **S–M**
+- [ ] **PL5 host follow-ups (found by plugin #1, worship-rig-conversion 553c78b plugin/NOTES.md; unverified causes):**
+      (1) `Blob.stream()`/`arrayBuffer()`/`Response(blob)` reject with NotReadableError in plugin pages (measured; cause
+      guessed: the content rule list blocks WebKit's `blob:` loads). Ruling: keep the fail-closed rule list and document
+      it in spec §2. (2) out.write's 8 MiB/s byte limit (`bigBytesRate`) is in neither api.md §12 nor the welcome's
+      limits, the SDK doesn't pace bytes, and the refusal says "over 100 messages a second". (3) A refused commit's
+      message is `out.commit: exists: …` but api.md says it "starts `exists`". (4) The commit allowlist has no
+      `storage`, so half-memory is a no-op for imported instruments. (5) `convert` takes no quality options (AAC at the
+      encoder default, ~-60 dB from the CLI). (6) Staged files can't be read back. (7) 2000 files per run means about 10
+      plugin restarts and rescans for the full Sunday Keys library. (8) A commit never replaces an item, and importers
+      can't see My Samples ids before committing. **S–M**
+- [ ] **PL4 follow-ups (pl4-skeptic R2-N1, nit; unverified):** R2-N1 the launch init-disable of a plugin enabled
+      without an approval (PL2-era state) is only an NSLog line: return the disabled ids from `pluginList` and show one
+      line in the category (like safe start) or a launch toast. Nit: after View › Reload Window the host keeps pushing
+      `pluginChanged` every 0.3 s while a plugin logs until the new page shows and hides the Plugins category once; reset
+      the watch on page load. S1 limit: a brand-new runner (relaunch, Remove + reinstall) starts with the stored secret
+      only, so an old token the plugin kept in its storage is not masked. Unverified: nobody has opened Settings ›
+      Plugins in the running app or clicked the native folder panel (MAC_CHECK "Plugins (developer switch)"). Spec
+      questions 1-10 for PL1 are in native/docs/lanes/PL4-LANE.md. **S**
+- [ ] **PL3 follow-ups (pl3-skeptic R2-1..R2-4, security-midway N1/N7, N9; unverified):** R2-1 `ulimit -f` rounds up
+      to 1024-byte blocks, so a convert output can pass its cap by up to 1023 bytes before the refusal. R2-2 a
+      conversion's reservation is released before its output is counted (a brief quota gap; still refused or aborted).
+      R2-3 an importer start can block the main thread up to 2 s per pick on a hung volume and strands a thread per
+      hung open; a skipped pick shifts later handles (PL1: `index` on each handle). R2-4 a child whose start time can't
+      be read is recorded as (0, 0) and never matched at launch cleanup. N9 the AudioToolbox probe takes ~5 s on a
+      200 MB file of tiny MP3 frames (off main; cap its time). Leftover cleanup runs only while the developer switch is
+      on. Settings › Plugins has no picker or scan/import UI for importers yet (PL4's Run button is the seam). Not
+      verified: NSOpenPanel click, a network or second volume, a real crash, the 1 h import timeout at full length,
+      afconvert hitting RLIMIT_FSIZE inside the app. Spec questions for PL1: native/docs/lanes/PL3-LANE.md. **S–M**
+- [ ] **Snapshot size, S-A:** `snapshotMax` (4 MB UTF-8) against library caps in UTF-16 characters: a library with
+      more than ~1.3 M CJK characters (charts and chart history together) can't be mirrored, and the phones then
+      never load, silently. Unlikely (~270–400 all-Chinese charts with a full history budget), not impossible.
+
+## 2.x — the big update after 2.0 (Ryan, 2026-11-22; nothing here gates 2.0)
+
+- [ ] **WorshipTools chart import.** Import a song's chart from WorshipTools. Pull out its tempo and its key, and its
+      sound or arrangement cues where the chart has them. Use them to add the song to a setlist with that tempo and
+      key, and suggest slot sounds. Open questions:
+      - What WorshipTools actually exports (ChordPro, PDF or an API) has not been checked yet. Find out first.
+      - Which "sounds" a chart carries. Probably only the key, tempo and time signature, plus any section or
+        instrument notes.
+
+      Related: the A-list items "Chord / lyric / chart display on Perform" (ChordPro import) and "Planning Center
+      Services import" share the parsing and the add-to-setlist path. **M–L, cloud**
+- [ ] **Smoother setlist UI and song switching.** Make moving between songs in a set quicker and less error-prone on
+      stage. Details still to be decided with Ryan. Builds on 2.0's background sample loading (CORE2A: the old song
+      plays until the new one is loaded; the newest switch wins), and could preload the next song in the set.
+      **M, cloud + Ryan hands-on**
+- [ ] **2.1: SetFlow follower (D39).** Rig joins a SetFlow host (github.com/andteklin/setflow, the MD's live arrangement
+      tool) as a read-only LAN client, like a musician's phone, and follows it: the song loaded (linked once, or by
+      title) and its performance key (transpose; the drone follows per D26.1a), the section type (verse / chorus /
+      bridge → a snapshot per type), vamp (hold, or an optional pad swell), end (a song-end fade, not PANIC) and the
+      setlist's next song. Talks to SetFlow's WebSocket only; no SetFlow code is copied (the repo has no licence).
+      Tolerates unknown fields and keeps playing if SetFlow drops. Native app: local-network permission. Later, on its
+      own: SetFlow ChordPro → the 2.0 chord chart (shares the WorshipTools/ChordPro parsing above). **M, cloud**
+      Also (Ryan, 2026-11-28):
+      - **Rig as the controller.** Rig's pedal / pads / buttons send NEXT, PREVIOUS, REPEAT, VAMP, JUMP <section>, END
+        to SetFlow (`POST /api/session/commands` or the WebSocket `command` message), for when the keys player is the
+        MD. Two modes: SetFlow's approved-clicker path (NEXT/PREVIOUS only, the MD's Control View stays conductor), or
+        full conductor (`POST /api/session/control`). SetFlow has no auth, so full control is opt-in and visible.
+      - **Import a SetFlow setlist.** `GET /api/setlists/:id` → each item's song, arrangement and performance key;
+        `GET /api/songs/:id` for title/artist/key/tempo; `/api/arrangements/:id/chordpro` for the arranged chart.
+        Rig makes (or links) a song per item and a setlist in that order, with key and tempo, and the chart once the
+        chord-chart import exists. Imported charts are licensed content: local only, never in git or uploads.
+- [ ] **Multiple audio outputs (Sunday Keys gap, Ryan 2026-11-28).** Route each slot / the drone / the click to its
+      own output pair on a multi-output interface (pads to their own desk channel). Native core + Windows host; the
+      Chrome version keeps one device. **M, cloud + Ryan hands-on**
+- [ ] **Arpeggiator and Easy Chord (Sunday Keys gap).** MIDI effects per slot: an arpeggiator synced to the song tempo
+      / click, and Easy Chord (one key plays a chord in the song's key). Engine-side, so after the 2.0 tag (D13).
+      **M, cloud**
+- [ ] **Plugin hosting (Sunday Keys gap).** Host Audio Unit v2/v3 instruments on the Mac and AUv3 on the iPad as a slot
+      type (VST3 on Windows later). Biggest of the three: the native core mixes them with its own voices. **L, cloud +
+      Ryan hands-on**
+- [ ] **Ideas from Sunday Keys (Ryan, 2026-12-02: "put them in 2.x as backlog ideas").** These come from a read-only
+      look at Sunday Keys 2.6.0 on the Mac mini. They are ideas and design only: no Sunday Sounds audio, presets or
+      assets are copied or committed (their terms forbid making libraries or instruments from their products). Before
+      building any of them, check what 2.0 already has (drone D26, Easy Transpose, MIDI Learn, A-list "Song scenes").
+      Sizes are guesses.
+      - **Tonic-style key drone.** Build it from one long looped drone per sound (Sunday Keys uses 55–69 s, recorded in
+        one key) on 12 key pads, pitch-shifted at most ±6 semitones. Add Brightness and Shimmer knobs, 12–24 s
+        attack/release, velocity choosing the timbre, and a **Patch Lock** that saves the drone settings into each song.
+        Compare with our drone (D26). **M, cloud**
+      - **Up to 5 snapshots per song with timed transitions** (beats, bars or seconds). This extends the A-list "Song
+        scenes" row and the SetFlow section → snapshot idea. **M, cloud**
+      - **Layer ranges drawn on the keyboard.** Show each slot's key range as a coloured bar over an on-screen keyboard,
+        and set a range by playing its lowest and highest notes. **S–M, cloud**
+      - **Per-slot chain:** a MIDI-effect slot (arpeggiator / Easy Chord / octave, see the row above), 3 audio-effect
+        slots, and one **Live Control** knob per slot mapped to a chosen parameter. **M, cloud**
+      - **Play In / Hear In:** separate transposes per song, one for the key you play in and one for the key the band
+        hears. Check against Easy Transpose first. **S, cloud**
+      - **MIDI learn on nearly every control, plus a MIDI monitor view** for checking hardware on stage. **S–M, cloud +
+        Ryan hands-on**
+      - **Output buses by instrument type** (pads, keys, bass…), for the multiple-outputs row above. **folds into that
+        row**
+      - **Effects gap checklist** from their list: shimmer reverbs and several halls, rotary speaker, cabinet and mic
+        modelling. Compare with our fx presets, and the v1 cut of true shimmer / choir. **M, cloud**
+- [ ] More 2.x items: Ryan is still thinking. Add them here as they come.
 
 ## A. Features Ryan asked for or floated, not yet built — ALL v1.1+ (Ryan 2026-09-30: "don't make the app too complex"; nothing in A gates v1)
 - Menu-bar mode v1.1: global hotkeys (`globalShortcut`) for next/prev mode, panic, master ±; Touch Bar strip; multiple
@@ -149,9 +508,10 @@ Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Plannin
   - Replace the Electron-only parts: menu bar/tray, global hotkeys, GarageBand importer, the local server (serve the
     app from the bundle), recordings via the Files app. Library sync with the Mac via export/import (iCloud Drive)
     to start.
-  - Distribution: TestFlight / App Store needs an Apple Developer account ($99/yr). **Licensing check first:** the app
-    is GPL-3.0-only and the FSF considers GPL incompatible with App Store terms. Ryan owns the code, so he can dual
-    license or add an App Store exception. Musyng Kite stays CC BY-SA (attribution in-app).
+  - Distribution: TestFlight / App Store needs an Apple Developer account ($99/yr). Licensing: 2.0 is PolyForm
+    Noncommercial 1.0.0 (D38), not GPL, so the FSF's GPL / App Store conflict no longer applies; Ryan, as the only
+    copyright holder, can still grant Apple's terms if needed (D37: no App Store for now). Musyng Kite stays CC BY-SA
+    (attribution in-app).
   - Rough size: L (shell + MIDI bridge + iOS memory profile + touch-sized Perform layout), plus testing on real
     devices. **L, cloud (web/shell) + local (Xcode, devices)**
   - **Platform decision lives here** (cloud, 2026-11-04): stay on Electron for the Mac in 1.x. Tauri / a WKWebView
@@ -224,3 +584,7 @@ Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Plannin
 - Always-wired 8-band EQ per slot: 1.5× the CPU; engaged-only chain with crossfade instead.
 - Cutting held notes on song switch to free memory faster: violates the gapless rule; soft cap instead (L-10).
 - Bundling GarageBand/Logic conversions: Apple-licensed personal content; local-only forever.
+
+## 2.y: Record ideas (Ryan, 2026-11-26)
+- Capture something you played at the desk. This comes after the instrument controls are simplified (D14).
+  Keep this thread open.

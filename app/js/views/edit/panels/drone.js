@@ -5,9 +5,20 @@
 import { keyName } from '../../../shared/music.js';
 import { droneOnMode } from '../../../shared/song-diff.js';
 import { h, setText, createBinder, wordSlider, changedDot, changeText, editedSince, droneKeyText } from '../lib.js';
+import { outputPick } from '../output-pick.js'; // OUT (D42): Output (native only)
 
 const PREFIXES = ['drone'];
 const SOURCE_LABEL = { synth: 'Synth', files: 'My Pads' };
+// DRONEPAD (D62): a pad instrument is chosen in the new Edit (views/v6/edit/drone.js); this panel only names it and
+// can go back to the synth drone (song.drone.instrument applies while the mode is 'synth')
+const hasPad = (s) => s.drone?.mode === 'synth' && !!s.drone?.instrument;
+/** DRONESPEED (D63): the pad's Speed as text ("1×" when absent; the store keeps 0.5..2). Skeptic N2: no "(as
+ *  recorded)" here, the label's own bracket follows it. */
+const padSpeedText = (s) => {
+  const v = typeof s.drone?.padSpeed === 'number' ? s.drone.padSpeed : 1;
+  return `${Math.round(v * 100) / 100}×`;
+};
+const sourceLabel = (s) => (hasPad(s) ? 'Pad' : SOURCE_LABEL[s.drone?.mode] || s.drone?.mode || 'Synth');
 
 // droneKeyText lives in lib.js (hv2-edit-integrate: the shell's default drone tab uses it too); re-exported.
 export { droneKeyText };
@@ -21,10 +32,18 @@ const fadeWord = (v) => (v < 2.5 ? 'Quick' : v < 8 ? 'Smooth' : 'Slow');
 const pctText = (v) => `${Math.round(Number(v) * 100)}%`;
 const secText = (v) => `${Number(v).toFixed(v < 10 ? 1 : 0)} s`;
 
-/** The three notes (edit.js droneNote): off / My Pads / synth. */
-function noteText(s) {
+/**
+ * The notes (edit.js droneNote): off / My Pads / pad instrument (DRONEPAD) / synth.
+ * @param {object} s  song
+ * @param {(ref:object) => string} [padName]
+ */
+function noteText(s, padName = (r) => r.id) {
   const m = s.drone?.mode;
   if (m === 'off') return 'The drone is off for this song.';
+  if (hasPad(s)) {
+    return `Plays the pad instrument ${padName(s.drone.instrument)} in ${keyName(s.hearIn, s.minor)} (chosen in the `
+      + 'new Edit; the browser plays the synth drone). Chord follow only works with the synth drone.';
+  }
   if (m === 'files') {
     return 'Plays the pad file for this key from your My Pads folder (Settings). Chord follow only works with the '
       + 'synth drone.';
@@ -54,8 +73,10 @@ export default {
     };
 
     // ---- ON STAGE: ON tile, source, level
+    // D26.1: the drone as it plays (a snapshot may hold its ON / sound); ctx.set puts the tap on top of it
+    const heard = () => (ctx.view ? ctx.view() : ctx.song());
     const setOn = (on) => {
-      const s = ctx.song();
+      const s = heard();
       if (!s) return;
       if (!on) {
         if (s.drone.mode !== 'off') lastSource.set(s.drone.mode);
@@ -76,7 +97,8 @@ export default {
     }
     tile.el.classList.add('ev2-drone-tile');
     tile.el.dataset.droneOn = '';
-    binder.fn(['drone.mode', 'hearIn', 'minor'], (s) => {
+    binder.fn(['drone.mode', 'hearIn', 'minor'], (own) => {
+      const s = heard() || own;
       tile.set(s.drone.mode !== 'off');
       tile.setSub?.(droneKeyText(s));
     });
@@ -90,7 +112,10 @@ export default {
         { value: 'files', label: 'My Pads', title: 'Pad files from your My Pads folder (Settings)' },
       ],
       onChange,
-    }), { read: (s) => (s.drone.mode === 'off' ? null : s.drone.mode) });
+    }), { read: (own) => {
+      const s = heard() || own;
+      return s.drone.mode === 'off' ? null : s.drone.mode;
+    } });
     source.el.classList.add('ev2-drone-src');
     const srcDot = changedDot('Source changed since the song was loaded');
 
@@ -98,6 +123,9 @@ export default {
       path: 'drone.gain', label: 'Level', color, onChange,
     }));
     level.el.classList.add('ev2-drone-level');
+    // OUT (D42): the drone's output pair; built only where the engine has output pairs (not Chrome)
+    const outPick = binder.track(outputPick(ctx, { path: 'song.drone.output', read: (song) => song.drone?.output,
+      testid: 'ev2-drone-out', what: 'the drone', anchor: level.el }));
 
     // ---- THE SOUND ITSELF
     const ws = (addr, o) => binder.ctl(addr, (onChange) => wordSlider({ color, ...o, onChange }));
@@ -128,15 +156,29 @@ export default {
     const minorPad = sw('song.drone.minorUsesRelativeMajorFile', 'Minor keys use the major pad',
       'For a minor key with no pad file, use the relative-major pad');
     const note = h('p.ev2-hint.ev2-drone-note', { 'aria-live': 'polite' });
+    // DRONEPAD (D62): a pad instrument set in the new Edit; this goes back to the synth drone
+    const padName = (ref) => {
+      const it = (ctx.instruments?.() || []).find((x) => x.ref && x.ref.type === ref.type && x.ref.id === ref.id);
+      return it ? it.name : ref.id;
+    };
+    const padOff = h('button.btn.ghost.ev2-drone-padoff', {
+      type: 'button', text: 'Use the synth drone', 'data-testid': 'ev2-drone-padoff', hidden: true,
+    });
+    padOff.addEventListener('click', () => ctx.set('song.drone.instrument', null));
+    // DRONESPEED (D63): the pad's Speed, read-only here (set in the new Edit › Drone › My Pads)
+    const speed = h('p.ev2-hint.ev2-drone-speed', { 'data-testid': 'ev2-drone-speed', hidden: true });
 
     binder.fn(['drone', 'hearIn', 'minor'], (s) => {
-      const files = s.drone.mode === 'files';
+      const files = s.drone.mode === 'files' || hasPad(s); // DRONEPAD: a pad instrument does not follow chords
       follow.t.setDisabled?.(files);
       follow.t.el.classList.toggle('disabled', files);
       follow.t.el.title = files
         ? 'Chord follow only works with the synth drone'
         : 'The synth drone follows the chords you play';
-      setText(note, noteText(s));
+      setText(note, noteText(s, padName));
+      padOff.hidden = !hasPad(s);
+      speed.hidden = !hasPad(s);
+      setText(speed, hasPad(s) ? `Pad speed: ${padSpeedText(s)} (set in the new Edit).` : '');
     });
 
     // ---- footer
@@ -153,14 +195,15 @@ export default {
           tile.el,
           h('div.ev2-drone-row', { dataset: { focus: 'source' } },
             h('span.ev2-drone-lbl', {}, srcDot, 'Sound'), source.el),
-          level.el),
+          level.el, outPick.el),
         col('The sound itself', 'A held chord in the song key under everything you play.', 'sound',
           h('div.ev2-drone-sliders', {}, ...sliders.map((x) => x.el))),
-        col('Options', null, 'options', follow.row, cont.row, minorPad.row, note)),
+        col('Options', null, 'options', follow.row, cont.row, minorPad.row, note, speed, padOff)),
       foot);
     el.replaceChildren(root);
     // OFF: the sound controls stay editable (you can shape it before turning it on) but read as resting
-    binder.fn(['drone.mode', 'drone.gain'], (s) => {
+    binder.fn(['drone.mode', 'drone.gain'], (own) => {
+      const s = heard() || own;
       root.classList.toggle('off', s.drone.mode === 'off');
       // v11-polish: `.audible` = on and above −∞ (Sanctuary's / Nave's window lights on it, not on the mode)
       root.classList.toggle('audible', s.drone.mode !== 'off' && Number(s.drone.gain) > 0.0005);
@@ -194,7 +237,7 @@ export default {
       const srcTok = off
         ? { text: 'off', control: () => tile.el, title: 'Turn the drone on' }
         : {
-          text: SOURCE_LABEL[s.drone.mode] || s.drone.mode,
+          text: sourceLabel(s),
           control: () => source.el,
           changed: editState.isChanged('drone.mode'),
           title: 'Go to the drone sound',
@@ -240,6 +283,6 @@ export default {
    */
   tab(song) {
     const off = song.drone?.mode === 'off';
-    return { name: droneKeyText(song), sub: off ? '· off' : `· ${SOURCE_LABEL[song.drone?.mode] || 'Synth'}`, off };
+    return { name: droneKeyText(song), sub: off ? '· off' : `· ${sourceLabel(song)}`, off };
   },
 };

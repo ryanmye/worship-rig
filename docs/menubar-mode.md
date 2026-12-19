@@ -68,6 +68,15 @@ key to wake"), not as a fault.
 everything else by the controller. `nextScene` / `prevScene` (v11-scenes, still v 1) step the current song's scenes
 (own levels → 1 → 2 → 3 → 1 / back to the own levels); a song without scenes ignores them. The state then carries
 the optional `scene: {n, count}` (only while the song has scenes; `n` 0-based, null = the song's own levels).
+
+Remote lane (D45, 2026-11-28; `v` stays 1; native/docs/lanes/REMOTE.md), all optional:
+- `state.scene.name`: the playing snapshot's name (D25, ≤ 40 code points); absent while none plays or it has no name.
+- `state.locked`: Perform Lock (`settings.performLock`). The controller always sends it.
+- `command.via`: only `'remote'`, set by the native relay for the browser remote's commands, never by a page. The
+  controller then accepts only `prevSong`, `nextSong`, `prevScene`, `nextScene`, `panic` and `droneToggle`, and under
+  Lock only `panic` (refusals emit `bus-refused`); bus.js does not answer a `hello` that carries it.
+- `droneToggle.on` (boolean): set the drone on / off instead of flipping it (already there = nothing). The remote
+  always sends it, so a doubled or retried press can't flip the drone twice.
 `nextSong` / `prevSong` (v11-decisions, still v 1; sent by the global hotkeys) step the current setlist (else the
 library) exactly like Perform's → / ← and the footswitch: the same gapless switch, and the first / last song is the
 end (no wrap). `nextMode` / `prevMode` stay the popover's and the Tray's ‹ › through the menu-bar modes (wrapping).
@@ -239,3 +248,212 @@ is throttled to ≤ 4/s); after 1.5 s the published state counts again.
 - **Self-test** (`RIG_SELFTEST=1`, `v11` in the JSON line): real registration with ⌃⌥⇧F9–F12,
   `RIG_FAKE_TAKEN_HOTKEY` makes one "taken", presses via the registrar's `fire()` (the function the accelerator
   callback calls), including a press under test (reported, no bus command) and a cancelled test.
+
+## Native side: as built (2.0 Mac shell, lane N7)
+
+Contract v1 is unchanged: the same messages, caps and ids as the Electron side above. What differs is how the native
+Mac app (`native/apple`, WKWebView) carries them. Swift was written on Linux and is compiled only by CI `mac-check`.
+
+**Files.** `native/apple/Sources/Shared/RigMenuBar.swift` (status item, its menu, the popover, the window, the Dock
+icon, the pump), `RigLoginItem.swift` (SMAppService, the login launch), `RigBus.swift` (the one hub: local fan-out
+and `localCommand`), `RigPower.swift` (`menubar` reason), `RigApp.swift` / `RigAppDelegate.swift` / `RigMenus.swift` /
+`RigHost.swift` / `RigShellRouter.swift` (hooks). Page side: `app/js/native-shell/90-menubar.js` (main page) and
+`app/js/native-mini/00-mini.js` (the popover's own document-start script). The relay's rules are
+`app/js/shared/bus-relay.js`, a pure model of the Swift, tested under node against
+`test/phase2/mini/fixtures/bus-messages.json` (`test/unit/native-shell/menubar.test.mjs`).
+
+**`window.rig` on the main page (macOS only; the iPad has none, so Settings shows no menu-bar rows there).**
+`setMenuBarMode(on)`, `getMenuBarState()`, `setLoginItem(on)`, `onMenuBarState(cb)` as in 1.x, plus
+`getLoginItem()` → `{openAtLogin, status}` (what Settings › Open at login reads when Settings opens; 1.x's Settings
+looked for that shape too). Non-booleans answer `{error:'expected a boolean'}` before reaching Swift.
+`getMenuBarState()` is 1.x's `{on, popoverOpen, loginItem, windowVisible, tray, menuBarMode, windowDestroyed,
+trayBounds, trayHidden}` plus `loginItemStatus` (`enabled` | `notRegistered` | `requiresApproval` | `notFound`).
+`trayBounds` (the L-30 diagnostic) is the status item's window frame in AppKit screen coordinates: origin at the main
+screen's bottom left, y up. 1.x's `tray.getBounds()` is top left, y down (y = main height - (y + height) here).
+`busPublish` answers `{ok, seq}` like 1.x (it answered `{ok}` before N7).
+
+**The popover's page.** `rig://app/mini.html` in a second WKWebView: the main view's website data store (so
+localStorage, the theme mirror, is shared) and scheme handler, `inactiveSchedulingPolicy .throttle` (1.x let the
+hidden popover throttle; a shown one is never inactive), and its own user content controller holding only
+`app/js/native-mini/*.js` and a `rigShell` router for four methods (`miniCommand`, `miniLastState`, `getMenuBarState`,
+`miniClose`), answering only the main frame of `rig://app`. It has no `rig` handler (it cannot reach the core) and no
+`busPublish`. Its `window.rig` is `{isElectron:false, shell:'native', platform:'macos', mini:true, miniSubscribe,
+miniCommand, getMenuBarState, onMenuBarState}`; `miniSubscribe` keeps preload.js's seq rule (a state is taken only
+when its seq is newer than the last one that subscriber took; the last state is asked for on subscribe). Esc that the
+page left alone (mini.js takes it while its key sheet is open) closes the popover. Only rig://app/mini.html loads in
+it; http(s) links open in the browser; a WebContent crash reloads it (not after 3 in 60 s).
+
+**The hub.** `RigBus` stays the one hub (REMOTE-FULL §4.16). Every valid publish still goes to the browser remote;
+a publish that differs from the last one also bumps `seq` and goes to the status menu and, while the popover is on
+screen, to the popover (`__rigShell.miniState(json, seq)`); a hidden popover gets the newest state when it is shown.
+A state equal to the last one costs no seq and no push. Commands from the popover and the status menu go through
+`RigBus.localCommand`: `rig_bus_check_command` (bus.js's rules, 4 KB), then a command carrying `via` is refused
+(`via is set by the relay only`: the relay marks the browser remote's commands, a page never does), `openMain` is the
+shell's (show + focus the window, Dock icon back), everything else goes to the page as `__rigShell.bus(json)`, the
+same path the remote's commands take, and so to `rig.onBusCommand` and the controller.
+
+**A hidden page (finding 9).** CI mac-check measured a hidden page's 100 ms timer at 6 of 20 ticks in 2 s. In
+menu-bar mode the main page is usually hidden, so nothing here waits on one of its timers:
+- commands go in by `evaluateJavaScript`, which a throttled page still runs at once;
+- the page's leading-edge publish is a message (no timer); the trailing one that bus.js holds back for its 250 ms
+  throttle is pulled by the shell: `__rigShell.busPump()` → `controller.publishState({immediate: true})` (not
+  `force`), which now flushes a held send even when the state is unchanged and sends nothing when nothing is new. The
+  shell pumps 50 ms and 300 ms after every local command, and every 250 ms while the popover is open, on its own run
+  loop (`.common` mode);
+- RigPower's `menubar` reason adds `.latencyCritical` to the app's activity only while the popover or the status menu
+  is open or a command's pumps are due: those are the moments the shell's own timers carry the state. Not for the
+  mode's whole life (as n5-skeptic N5 asked for the app's life): when nothing is open nothing of ours runs on a timer,
+  and a hidden page's throttling is WebKit's, in the WebContent process, which no activity of the app reaches; that
+  is why the two points above exist.
+The self-test step `menubar-hidden` measures this with the main window closed and then ordered out, without the
+runner's own activity (MAC_CHECK "Self-test").
+
+**Status item and menu.** A square `NSStatusItem` with 1.x's `build/trayTemplate{,@2x}.png` (bundled by project.yml; a
+template image, so it follows the menu bar's appearance; SF Symbol `pianokeys` if missing). Left click toggles the
+popover; right click, ⌃-click or ⌘-click shows the menu. The menu is 1.x's `trayMenuTemplate`: "Now: <name>  (<key>)"
+(or "Worship Rig is starting…" / "No song selected"), the modes (≤ 12, the current one checked),
+Previous, Next, Panic (all notes off), Low-resource mode (checked when on), Open Worship Rig, Quit Worship Rig. It is
+rebuilt only when what it shows changes, only while the mode is on, and never while it is open (a change waits until it
+closes). Names are cut by grapheme cluster, and only C0 controls and DEL become spaces. No "Memory: N MB" line (Ryan,
+2026-11-29: dropped from the native menu; the Electron tray above keeps 1.x's). Quit is `NSApp.terminate`: N5's quit path (the recording question, the last backup).
+
+**Popover.** `NSPopover`, 320×440, `.transient` (an outside click closes it, as 1.x's hide on blur; a click on the
+icon that just closed it does not reopen it, 0.3 s), under the icon; with the icon hidden (below) or the mode off
+(Rig › Open menu-bar panel) it hangs from an invisible 1 pt window at the top right of the screen under the pointer;
+one opened with the mode off drops its page when it closes.
+NSPopover draws its own frame and arrow around mini.html's card (1.x's window was transparent). Shown / closed send
+the menu ids `popoverShown` / `popoverHidden` (status only, never `windowShown`), in every mode, as 1.x.
+
+**The window.** SwiftUI owns the main window and its delegate, so close-to-hide is SwiftUI's close: in menu-bar mode
+the window closes (`rig:window-visible` false, `windowHidden`), `applicationShouldTerminateAfterLastWindowClosed`
+says no (N5's `keepsRunningWithoutWindow`), the page and its web view stay in RigHost (audio is native and keeps
+playing), a library backup is written as on a real close (M5; from the window's willClose, whatever its visibility
+was), and the Dock icon goes (activation policy
+`.accessory`). Open Worship Rig, `openMain`, a Dock click, a second launch and Rig › Show Worship Rig bring the Dock
+icon back and open a window that takes the same web view (N5's `openWindow(id: "main")` path), or restore a
+minimised one. The Dock icon goes only while the window is closed: a minimised window keeps its tile (1.x hid the
+Dock icon on hide-to-menu-bar only). Turning the mode off removes the status item and the popover's page and opens a
+closed window again. Window ids: `windowShown` / `windowHidden` while the mode is on (deduped; the current one, forced,
+on every `setMenuBarMode(true)`), `windowFollowDocument` on `setMenuBarMode(false)`, and `rig:window-visible` sent
+again (forced) on every `setMenuBarMode`. Quit from the status menu with the window closed, then Cancel at the
+recording question: the window stays closed (1.x left a hidden window hidden).
+
+**Persistence and launch.** The mode is kept in UserDefaults `rig.menuBarMode.v1` (1.x `rig-shell.json`), so the status
+item comes up before the page boots; the page's `setMenuBarMode` at start is the truth. Open at login is
+`SMAppService.mainApp.register()` / `unregister()`; when macOS answers `requiresApproval` (the user switched Worship Rig
+off in System Settings › General › Login Items), System Settings opens there and the call answers the state with
+`loginItemStatus: 'requiresApproval'`; Settings turns its switch off and says to allow Worship Rig there. A login launch
+(`keyAELaunchedAsLogInItem` on the open-application event) or `--hidden`, with the mode on, closes the first window
+once, so the app starts in the menu bar. Whether SMAppService launches still carry that event on an ad-hoc signed app is
+[U] (MAC_CHECK step 4 item 22).
+
+**Tray hidden (L-30).** `RigMenuBar.trayIsHidden(frame, screens)` is 1.x `tray-visibility.js`'s rule in AppKit
+coordinates: hidden when the status item's window has no frame or an empty one, is parked at the origin (the main
+screen's top left: the Apple menu is there, so a real item never is), or lies below or left of the screen it belongs
+to; also when the item is not visible. An auto-hidden menu bar or a full-screen Space slides the item above the
+screen's top: that is not hidden (n7-skeptic S2; test/unit/native-shell/menubar.test.mjs checks the rule against
+1.x's on a grid of frames). Checked 0.5 s
+and 3 s after the item is made, on screen changes, on app activation and on every menu-bar state change; `trayHidden`
+/ `trayShown` go out only for a change that still holds 1 s later. Main.js's toast and Settings' note are unchanged.
+
+**Low-resource** is the controller's, unchanged: menu-bar mode plus a hidden window turns it on; the popover opening
+does not end it.
+
+**Self-test** (`RIG_SELFTEST=1`, no status item, Dock or login-item changes, the setting never read or written):
+`menubar`, `menubar-tray`, `menubar-hidden`, `menubar-latency` (not required), `login-item` (not required, read
+only), `menubar-off`. See MAC_CHECK "Self-test".
+
+## Native side: global shortcuts (2.0 Mac shell, lane N8)
+
+The same feature as "Global hotkeys" above: the same seven actions, standard keys, settings, statuses
+(`HotkeyStatus {on, paused, keys:{<id>:{accelerator, state}}}`), press-to-test and bus commands. What differs is
+who does the registering. Swift was written on Linux and is compiled only by CI `mac-check`.
+
+**Permissions: none.** Carbon `RegisterEventHotKey` needs no Accessibility, Input Monitoring or other prompt. It is
+what Electron's `globalShortcut` uses on the Mac, so 1.x's behaviour carries over. `NSEvent` global monitors would
+need Accessibility and can only watch a key, not take it.
+
+**Files.** `app/js/native-shell/60-hotkeys.js` holds the page side: 1.x's state machine from `global-hotkeys.js`,
+ported into the shell's document-start script, with its core on `__rigShell.hotkeysCore`.
+`native/apple/Sources/Shared/RigHotkeys.swift` holds the OS side, a `RigShellFeature` with one method. RigHost
+registers it, and its `pageDidCommit` and `webContentDidTerminate` call into it. `project.yml` links Carbon.
+
+**The split.** The page decides everything 1.x's main did: off, none, paused, the R-4 rule, a repeated combination,
+test mode with its 10 s safety, and the master step from the value sent last. One change makes one Swift call:
+
+- `hotkeysApply {accs, doc}`: Swift unregisters every hot key it holds, then registers each accelerator in order.
+  The reply is `{states: ['ok' | 'taken' | 'invalid', …], codes: [OSStatus…], held}`.
+  - `eventHotKeyExistsErr` (−9878) gives `taken`. Any other failure, and anything Swift's own parser refuses, gives
+    `invalid`. Swift checks the shape and R-4 again, because it never trusts the page.
+  - The swap happens in one main-thread turn, so no press can see half of it.
+  - The page runs one swap at a time, each with the newest config.
+- `doc` is the document's token (`__rigShell.hotkeysDoc`). After a main-frame commit, Swift asks the new page for its
+  token. If it is not the one that made the registrations, Swift lets them all go. This covers a reload and the crash
+  page: a page that never mirrors its settings again cannot leave combinations taken system-wide. A WebContent crash
+  lets them go at once, and quitting frees them with the process.
+
+**A press.** The Carbon handler (`kEventHotKeyPressed`) runs on the main thread. RigHotkeys evaluates
+`__rigShell.hotkey(acc)` in the page. evaluateJavaScript reaches a hidden, throttled page at once, as N7's commands do,
+so presses work with the window closed in menu-bar mode.
+- The page turns the press into the bus command and puts it into its own bus (`__rigShell.bus`, the path a remote or
+  popover command takes), so `shared/bus.js` checks it again.
+- It answers the command type, or `null` (unknown, swallowed by a test, no master yet). On a command, Swift runs N7's
+  pumps (`RigBus.afterLocalCommand`), so the popover and the remote see the new state at once.
+- The master keys step from the controller's current `menuBarState().master`, not from a published state.
+- The Carbon handler is installed once per process and never removed. It reaches RigHotkeys only through a static
+  weak reference, so no object pointer goes into Carbon.
+
+**Keys are physical positions**, not the current layout's characters.
+- Settings records a combination from `KeyboardEvent.code` (`shared/hotkeys.js acceleratorFromEvent`). WebKit derives
+  that from the same virtual key code that RigHotkeys registers (`kVK_ANSI_*`). So the key you press when recording is
+  the key that is registered, on every layout (German, French, Dvorak…). This is read from WebKit's code, not seen
+  on a Mac yet: MAC_CHECK step 4 item 24 has a non-US layout check.
+- Mapping through `UCKeyTranslate` would register whatever key types `]` now. On a German layout no key does (it is
+  ⌥6), and the registered key would no longer match the one recorded.
+- The cost: Settings shows the US name (⌃⌥⌘]) where the key cap says ü or +. 1.x did the same.
+- F21–F24 and `Plus` have no Mac key and give `invalid`.
+
+**1.x and 2.0 at once** (n8-skeptic N7). Both apps register the same standard combinations, and an imported library
+brings `settings.hotkeys` with it, shortcuts on included. macOS reports neither app to the other, so with both running
+every press acts in both: ⌃⌥⌘] steps the songs in 1.x and in 2.0. Quit 1.x (the migration steps already say to), or
+turn its Global shortcuts off. `eventHotKeyExistsErr` does not cover this (it is about this process), so 2.0 cannot
+detect it.
+
+**What macOS reports.** As in 1.x (L11-3, L11-9), another app's registration of the same combination is not reported:
+both apps get the press, and Settings' press-to-test is the way to find a clash. `eventHotKeyExistsErr` comes back
+for a combination this process already holds; the self-test's `hotkeys-exists` records what each macOS does.
+macOS 15.0–15.1 refused ⌥-only and ⌥⇧-only combinations (−9868, `invalid`). R-4 already needs two of ⌃ ⌥ ⌘ or a
+function key, so only ⌥(⇧) plus a function key was affected. None of the app's own menu shortcuts (⌘. ⌘⇧F ⌘E ⌘R ⌘,
+⌘⇧I) passes R-4, so a global shortcut can never take one; a unit test reads RigMenus' table to check this.
+
+**Review fixes (n8-skeptic).**
+- S1: the main page's router (`RigShellRouter.allowed`) answers only messages from rig://app's main frame, for every
+  method. A subframe or another main-frame document (the crash page) gets `not allowed`. Every caller is the main
+  page, because the shell scripts are injected into the main frame only.
+- N1: a malformed swap (more than 16 entries, one over 80 characters, or not a string) lets go of the old keys before
+  it answers `{error}`, so Swift never holds keys the page thinks are gone.
+- N2: if the Carbon handler cannot be installed, the swap registers nothing and answers `{error}`. The page then
+  shows every row as `invalid` ("This combination can't be used") and logs a warning.
+- N3: one combination under two spellings (`Alt+Control+…` and `Control+Alt+…`, `Cmd` and `Command`, `Enter` and
+  `Return`) is one combination, in the page (`comboKey`) and in Swift (the parsed `Combo`). The second is `invalid`
+  and Carbon is never asked about it.
+- N4: after a commit, a failed check of the page's token is asked once more, then the keys are kept. Only an answer
+  that is not the owner's token lets them go.
+- N8: keypad Enter is no longer recorded. `Return` is the main Return key's position, so a combination recorded on
+  keypad Enter never fired from it. The recorder now ignores keypad Enter, as it ignores a modifier alone.
+
+**Settings.** The Global shortcuts block in Settings › Mac › Menu bar mounts because `rig.setHotkeys` exists
+(settings.js). n0-skeptic O2: `settings-mac.js isMacPlatform` takes the native shell's `'macos'` as well as Electron's
+`'darwin'`, so the rows show ⌃⌥⌘ symbols and the "macOS can't tell" hint. The iPad has none of these members.
+
+**Self-test** (`RIG_SELFTEST=1`), steps:
+- `hotkeys`: parse cases; a Carbon register, released and registered again; then through the page: one swap
+  (ok / ok / invalid from Swift / invalid from the page / none) holding two hot keys, a press reaching the page's
+  bus, a press under test reaching only onHotkeyTest, the commit check keeping this document's keys, pause and off
+  holding none.
+- `hotkeys-exists` (not required).
+- `hotkeys-synth` (not required): a real key press posted with CGEvent, only with `RIG_SELFTEST_SYNTH=1` (CI never
+  sets it) and when `CGPreflightPostEventAccess` says the app may post events. It never asks.
+- `hotkeys-frame` (not required): a hidden subframe's `hotkeysApply` is refused and registers nothing (S1).
+
+See MAC_CHECK "Self-test".

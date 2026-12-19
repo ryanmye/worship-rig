@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worship Rig remote</title>
+<style>
+  body {
+    margin: 0; padding: 24px; font: 17px -apple-system, Helvetica, Arial, sans-serif; background: #111; color: #eee;
+  }
+  a { color: #f0c36a; }
+</style>
+</head>
+<body>
+<!--
+  The full remote's browser detector (D49 R10 / O3; native/docs/lanes/REMOTE-FULL.md §4.12). Served at `/` while the
+  full page is on (bus v2 and the static route), so the QR code's URL (http://<Mac>:<port>/#p=<code>) keeps working:
+  a browser with CSS light-dark() (Safari / iOS 17.5+, Chrome 123+, Firefox 120+) and module scripts goes to `/full/`,
+  anything else to `/basic/` (the D34 page). The fragment (the pairing code) goes along. ES5 only, inline (the basic
+  page's CSP), nothing fetched; test/phase2/remote-full checks it parses as ES5.
+-->
+<p id="msg">Opening the remote…</p>
+<p><a id="full" href="/full/">Full remote</a> · <a id="basic" href="/basic/">Basic page</a></p>
+<noscript><p>Scripts are off: use the <a href="/basic/">basic page</a>.</p></noscript>
+<script>
+(function () {
+  var hash = window.location.hash || '';
+  var full = false;
+  try {
+    full = !!(window.CSS && window.CSS.supports && window.CSS.supports('color', 'light-dark(#000, #fff)')) &&
+      'noModule' in document.createElement('script');
+  } catch (e) {
+    full = false;
+  }
+  var to = (full ? '/full/' : '/basic/') + hash;
+  document.getElementById('full').href = '/full/' + hash;
+  document.getElementById('basic').href = '/basic/' + hash;
+  try {
+    window.location.replace(to);
+  } catch (e) {
+    window.location.href = to;
+  }
+})();
+</script>
+</body>
+</html>

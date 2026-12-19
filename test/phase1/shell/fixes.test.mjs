@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { createRequire } from 'node:module';
-import { createStore, memoryStorage, migrate, STORAGE_KEY, BACKUPS_KEEP, PERSIST_RETRY_MS } from '../../../app/js/store.js';
+import { createStore, memoryStorage, migrate, STORAGE_KEY, BACKUPS_KEEP, PERSIST_RETRY_MS, SCHEMA } from '../../../app/js/store.js';
 import { createController, SECONDARY_MESSAGE } from '../../../app/js/controller.js';
 import { MidiInput } from '../../../app/js/midi.js';
 import { FACTORY_SONGS } from '../../../app/js/presets.js';
@@ -93,21 +93,17 @@ test('H1: corrupt library + failing backup write → the raw library is never ov
   assert.equal(JSON.parse(st.getItem(STORAGE_KEY)).songOrder.length, FACTORY_SONGS.length);
 });
 
-test('H1 / 1.1.1 (D8): a future-schema library is kept, with no backup written (none can fail or prune)', () => {
-  const raw = JSON.stringify({ schema: 2, songs: {} });
+test('H1: future-schema library with a failing backup is kept too', () => {
+  const raw = JSON.stringify({ schema: SCHEMA + 1, songs: {} }); // UIA: SCHEMA is 2 now
   const st = memoryStorage({ [STORAGE_KEY]: raw });
   const setItem = st.setItem;
-  const removeItem = st.removeItem;
-  const touched = [];
-  st.setItem = (k, v) => (k.includes('.backup-') ? (() => { throw quotaError(); })() : (touched.push(k), setItem(k, v)));
-  st.removeItem = (k) => (touched.push(`rm ${k}`), removeItem(k));
+  // D8: a newer library is a kept copy (`.kept-`), not a rotation backup
+  st.setItem = (k, v) => (/\.(backup|kept)-/.test(k) ? (() => { throw quotaError(); })() : setItem(k, v));
   const s = createStore({ storage: st, idGen: idGen(), requestIdle: null, warn: () => {}, autoFlush: false });
-  assert.equal(s.loadInfo.newerLibrary.schema, 2);
-  assert.equal(s.loadInfo.readOnly, false, 'nothing to lock: the newer library is never a write target');
+  assert.equal(s.loadInfo.status, 'future-schema');
   s.set('settings.view', 'edit');
   s.persistNow();
   assert.equal(st.getItem(STORAGE_KEY), raw);
-  assert.deepEqual([...new Set(touched)], [`${STORAGE_KEY}.1x`]);
 });
 
 test(`H1: backup keys are capped at ${BACKUPS_KEEP}; on quota the oldest are pruned and the write retried`, () => {

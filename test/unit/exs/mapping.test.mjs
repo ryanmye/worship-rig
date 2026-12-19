@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { parseExs } from '../../../tools/exs/parser.mjs';
 import { writeExs } from '../../../tools/exs/writer.mjs';
 import { flatName, slugify, classify, planInstrument, subsampleNotes, zoneSlice, sourceKey, planSegments, manifestEntry, estimateBytes, PIANO_RE } from '../../../tools/exs/mapping.mjs';
+import { legacySlug, slugLoses, nameHash, ID_MAX } from '../../../tools/exs/mapping.mjs';
+import { createHash } from 'node:crypto';
 import { parseNoteName } from '../../../app/js/shared/music.js';
 import { normalizeManifest } from '../../../app/js/engine/sampler.js';
 
@@ -28,6 +30,79 @@ test('slugify', () => {
   assert.equal(slugify('Steinway Grand Piano'), 'steinway-grand-piano');
   assert.equal(slugify('  Bösendorfer / Imperial!! '), 'bosendorfer-imperial');
   assert.equal(slugify('***'), 'instrument');
+});
+
+// EXSID: the 1.x slugify, frozen here, so "ASCII names keep their id" is checked against what 1.x really did
+const slugify1x = (name) => {
+  const s = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  return s || 'instrument';
+};
+const sha8 = (s) => createHash('sha1').update(s.normalize('NFC')).digest('hex').slice(0, 8);
+const FOLDER_SAFE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+// 50 typical GarageBand / Logic instrument names (Sampler, EXS, Instrument Library; names as Apple ships them)
+const GB_NAMES = [
+  'Yamaha Grand Piano', 'Steinway Grand Piano 2', 'Steinway Piano 2', 'Grand Piano', 'Classical Grand',
+  'Record Collection Grand', 'Rise Above Piano', 'Small Amped Acoustic Piano', 'Upright Jazz Bass', 'Flea Market Wurli',
+  'Lullaby Vibes', 'Bright Suitcase', 'Classic Electric Piano', 'Vintage B3 Organ', 'Church Organ', 'Studio Strings',
+  'Pizzicato Strings', 'Chamber Strings Ensemble', 'Cello Solo', 'Violin Section Legato', 'Boys Choir',
+  'Choir Aahs & Oohs', 'Classic Rock Organ', 'Muted Electric Guitar', 'Steel String Acoustic', 'Nylon Shimmer',
+  'Fingerstyle Electric Bass', 'Liverpool Bass', 'Muted Trumpet', 'French Horns', 'Trombone Section', 'Tuba Solo',
+  'Flute Solo', 'Clarinet Solo', 'Alto Sax', 'Tenor Sax Breathy', 'Celesta', 'Glockenspiel', 'Marimba',
+  'Xylophone', 'Tubular Bells', 'Music Box', 'Harp', 'Harpsichord', 'Koto', 'Steel Drums', 'Accordion',
+  'Mellotron Flute 1', 'Analog Pad 02 (Warm)', 'Bösendorfer Imperial Grand',
+];
+
+test('EXSID slugify: every name that maps fully to ASCII keeps its 1.x id', () => {
+  assert.equal(GB_NAMES.length, 50);
+  const fixtures = ['test-grand-piano.json', 'test-strings.json'].map((f) => fixture(f).name);
+  const others = ['Test Grand Piano', 'Test Strings Ensemble', 'Test Keys', 'Steinway D-274', 'Broken', 'Elsewhere',
+    'Sneaky', 'Piano', 'x', 'Flügel', 'Crème Brûlée Keys', 'ﬁne Ｐｉａｎｏ ①', 'Piano 🎹', 'Piano ½',
+    '  Bösendorfer / Imperial!! ', '***', '', '   ', null, undefined, 'a'.repeat(100), 'Grand-Piano--', `${'ab '.repeat(25)}`];
+  for (const n of [...fixtures, ...others, ...GB_NAMES]) {
+    assert.equal(slugLoses(n), false, JSON.stringify(n));
+    assert.equal(slugify(n), slugify1x(n), JSON.stringify(n));
+    assert.equal(legacySlug(n), slugify1x(n), JSON.stringify(n));
+  }
+  assert.equal(slugify('Steinway Grand Piano'), 'steinway-grand-piano');
+  assert.equal(slugify('  Bösendorfer / Imperial!! '), 'bosendorfer-imperial');
+  assert.equal(slugify('Analog Pad 02 (Warm)'), 'analog-pad-02-warm');
+  assert.equal(slugify('***'), 'instrument');
+  assert.equal(slugify(''), 'instrument');
+  assert.equal(slugify('a'.repeat(100)), 'a'.repeat(60));
+});
+
+test('EXSID slugify: names that lose letters or digits get "-" + 8 hex of SHA-1(NFC name)', () => {
+  // pinned: a change to the hash input would move every such pack to a new folder
+  assert.equal(slugify('ピアノ'), 'instrument-64c02412');
+  assert.equal(nameHash('ピアノ'), sha8('ピアノ'), 'the pure SHA-1 = node:crypto');
+  const cases = {
+    'ピアノ': 'instrument', '钢琴': 'instrument', '피아노': 'instrument', 'Рояль': 'instrument', 'Πιάνο': 'instrument',
+    'بيانو': 'instrument', 'פסנתר': 'instrument', 'पियानो': 'instrument', 'Piano 钢琴': 'piano', 'Piano 小': 'piano',
+    'Grand Пиано 2': 'grand-2', 'Großer Flügel': 'gro-er-flugel', 'Łódź Organ': 'odz-organ', '日本ピアノ 3': '3',
+    '🎹': 'instrument', '🎹🎸': 'instrument', '♪': 'instrument',
+  };
+  const ids = new Set();
+  for (const [n, base] of Object.entries(cases)) {
+    const id = slugify(n);
+    assert.equal(slugLoses(n), true, n);
+    assert.equal(id, `${base}-${sha8(n)}`, n);
+    assert.match(id, FOLDER_SAFE, n);
+    assert.ok(id.length <= ID_MAX, n);
+    ids.add(id);
+  }
+  assert.equal(ids.size, Object.keys(cases).length, 'all different (1.x: "instrument" ×10, "piano" ×2)');
+  assert.notEqual(slugify('Piano 钢琴'), slugify('Piano 小'));
+  // the hash is over NFC, so the NFD spelling a file system may hand back gives the same id
+  for (const n of ['ピアノ', 'Großer Flügel', '피아노']) assert.equal(slugify(n.normalize('NFD')), slugify(n), n);
+  // very long: the suffix stays inside the 60-character cap, with no dangling '-'
+  const long = `${'x'.repeat(80)} 钢琴`;
+  assert.equal(slugify(long), `${'x'.repeat(51)}-${sha8(long)}`);
+  const dashy = `${'ab-'.repeat(30)}钢`;
+  assert.equal(slugify(dashy).length <= ID_MAX, true);
+  assert.match(slugify(dashy), FOLDER_SAFE);
+  assert.equal(slugify(`${'あ'.repeat(300)}`), `instrument-${sha8('あ'.repeat(300))}`);
 });
 
 test('classify: category, group and release τ from the name', () => {

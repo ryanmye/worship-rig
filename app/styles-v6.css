@@ -1,0 +1,352 @@
+/* UI v6 Perform (D16–D22; native/docs/lanes/UI6-build-plan.md U1; mockup native/docs/design/mockups/perform-v6.html,
+   mock_v6.py / mock_v5.css / mock_v6.css). Linked only while settings.uiV6 is on (views/v6/perform.js loadV6Css), and
+   every selector sits under .v6. Colours are the theme's tokens (Sanctuary v2 is the reference; the fallbacks are
+   Classic's), so the view follows every theme. The shared components (ON tile, fader, chips, hold buttons, keys) keep
+   their own styles.css / theme rules; this file lays them out. */
+@import url('./styles-v6-keyboard.css'); /* U2: the keyboard with range bars (views/v6/keyboard.js) */
+@import url('./styles-v6-sidebar.css'); /* U3: the right sidebar and its modules (views/v6/sidebar/) */
+@import url('./styles-v6-left.css'); /* U4: the left panel (Quick + wheel) and the Quick panel (views/v6/left.js) */
+@import url('./styles-v6-bank.css'); /* U7a: the Song bank browser and the Trying banner (views/v6/bank/) */
+@import url('./styles-v6-dialogs.css'); /* U7c: MIDI Learn on Perform, Arrange, Save snapshot, the song menu */
+@import url('./styles-v6-ipad.css'); /* U8a: iPad landscape / portrait fixes and the stacked portrait rows */
+@import url('./styles-v6-states.css'); /* U8a: edge states on the v6 stage (the first-run Start here card) */
+
+/* ---- U8b (all 8 themes): colour tokens every v6 surface reads, so no rule carries a dark-only literal. On .v6 and on
+   v6 Settings (.v6-st, its own view). The light themes get their own values below (html[data-mode="light"]).
+   --v6-sh / --v6-scrim  overlay shadows and dialog scrims (a theme's --sh first; #000c was black on paper)
+   --v6-danger          danger AS TEXT: no theme has --danger-text, and the #ffb3ad fallback was 1.4:1 on paper;
+                        --danger itself is 3.8:1 on Studio's sheet. Mixed toward the text colour it reads ≥ 4.5:1 in
+                        both modes (U8b audit)
+   --v6-cmix            how much of a position colour (--c) goes into text drawn in it, the rest is --text: 70 % on
+                        dark, 40 % on paper (the mockup's lime and pink were 1.8:1 as text on Daylight Day)
+   --v6-tint-text       the accent as text on an accent-tinted fill (4.3:1 on Sanctuary Day as plain --accent-text)
+   --v6-field-line      text fields' and selects' border: ≥ 3:1 on the panel they sit on (WCAG 1.4.11; --line-2 is
+                        1.5–2:1 in every theme)
+   --v6-star            a favourite's ★ (Edit's chooser): the theme's amber (--warn) mixed toward the text as --v6-cmix
+                        does a position colour (IPADFIX: a literal #f5c542 was 1.1–1.5:1 on the day themes' tiles) */
+:is(.v6, .v6-st) {
+  --v6-sh: var(--sh, #000c);
+  --v6-scrim: color-mix(in srgb, #000 45%, transparent);
+  --v6-danger: color-mix(in oklab, var(--danger) 70%, var(--text));
+  --v6-ok: var(--ok, #9ccf66);
+  --v6-cmix: 70%;
+  --v6-tint-text: color-mix(in oklab, var(--accent-text, var(--accent)) 78%, var(--text));
+  --v6-field-line: color-mix(in oklab, var(--muted) 58%, var(--line-2));
+  --v6-star: color-mix(in oklab, var(--warn) var(--v6-cmix), var(--text));
+  /* skeptic UI6-U8b F2: a popover's / the Quick sheet's drop shadow darkens the words beside it, ink and background
+     alike. On the dark themes the builder's 0 8px 20px at 55 % of #000c took a strip's "Octave normal" beside Space /
+     ⋯ to 3.2–4.2:1 (Classic, Sanctuary, Ember, Nave; 1280 and 1180 × 820) and the keys' labels beside Quick to
+     4.4:1 (Ember, 1180 × 820). Dark: a tight 20 % shadow (the sheet colour and its line carry the edge there); paper
+     keeps the builder's (18 % brown: nothing under it fails) */
+  --v6-pop-sh: 0 2px 6px color-mix(in srgb, var(--v6-sh) 25%, transparent);
+  --v6-qs-sh: var(--v6-pop-sh);
+}
+html[data-mode="light"] :is(.v6, .v6-st) {
+  --v6-pop-sh: 0 8px 20px color-mix(in srgb, var(--v6-sh) 55%, transparent);
+  --v6-qs-sh: 0 2px 8px color-mix(in srgb, var(--v6-sh) 50%, transparent);
+  --v6-sh: var(--sh, #3b2a1a2e);
+  --v6-scrim: color-mix(in srgb, #2a1d12 30%, transparent);
+  --v6-ok: var(--ok, #3a732c);
+  --v6-cmix: 40%;
+}
+
+.v6 {
+  /* positions 4..6 of the mockup's POS_COL (the first four are the theme's --slot-0..3): views/v6/lib.js slotColor.
+     U8b: the pink a step lighter (the strip's ON label in dark ink was 4.4:1 on Studio's pink); the light themes get
+     their own sets below (D15: colour by position stays, per theme) */
+  --v6-pos-4: #ee84b2; --v6-pos-5: #c9d867; --v6-pos-6: #6f9cf0;
+  --v6-gap: 10px;
+  --v6-cap: var(--label, var(--muted));
+  --v6-book: var(--font-book, var(--font-display));
+  --v6-sheet: var(--sheet, var(--panel-2));
+  --v6-sheet-line: var(--line-sheet, var(--line-2));
+  height: 100%; display: flex; flex-direction: column; gap: var(--v6-gap); padding: var(--v6-gap) 14px 12px;
+  position: relative; min-height: 0;
+}
+/* U8b: the day themes' positions 4..6 in their own families. Sanctuary Day's tiles are deep glass under cream ink
+   (its --slot-0..3 are #a63d02 #006e46 #02648c #7847a6): the same depth, ON 7.6–8.4:1. Daylight Day's are pastels
+   under dark ink: ON ≥ 5.9:1 */
+html[data-theme="sanctuary-day"] .v6 { --v6-pos-4: #a8336a; --v6-pos-5: #5f6b00; --v6-pos-6: #3a57b0; }
+html[data-theme="daylight-day"] .v6 { --v6-pos-4: #f08fb8; --v6-pos-5: #c9d867; --v6-pos-6: #86b0f4; }
+.v6.locked { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--warn) 70%, transparent);
+  border-radius: var(--radius); }
+.v6 .ic { display: block; flex: none; }
+.v6 .btn, .v6 .seg, .v6 .key-btn { min-height: 44px; }
+.v6 .v6-cap { color: var(--v6-cap); font: 650 13px var(--v6-book); font-variant-caps: all-small-caps;
+  letter-spacing: .05em;
+  text-transform: lowercase; white-space: nowrap; }
+.v6 .chip { min-height: 44px; padding: 4px 14px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--panel-2);
+  font-weight: 600; white-space: nowrap; position: relative; }
+.v6 .chip.plate { background: linear-gradient(var(--plate-top, var(--accent)), var(--plate-bot, var(--accent)));
+  color: var(--accent-ink); border-color: transparent; }
+.v6 .chip.dash { border-style: dashed; background: transparent; }
+/* skeptic UI6-U1 F4: Update / Save as new were 36 px tall; every stage target is 44 px (DESIGN_PHILOSOPHY) */
+.v6 .link { background: none; border: 0; color: var(--accent-text, var(--accent)); text-decoration: underline;
+  min-height: 44px; min-width: 44px;
+  padding: 0 4px; font-weight: 600; }
+.v6 .link:disabled { opacity: .5; text-decoration: none; }
+.v6 .ghost { min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: transparent;
+  font-size: 13.5px; font-weight: 600; }
+.v6 .ghost.warn { color: var(--v6-danger); }
+.v6 .ghost:disabled { opacity: .45; }
+
+/* ---- U8b: text fields and selects show their edge (WCAG 1.4.11: ≥ 3:1; --line-2 was 1.5–2:1 in every theme). Not
+   while focused: each field's own focus rule (border → --focus / --accent) still shows */
+:is(.v6, .v6-st) :is(input:is([type="text"], [type="search"], [type="number"], :not([type])), select,
+  textarea):not(:focus) { border-color: var(--v6-field-line); }
+/* skeptic UI6-U8b F1: a field's hint is text too (WCAG 1.4.3). Unstyled, Chromium draws it #757575: 2.7–3.1:1 on the
+   dark themes' fields, 3.7–4.5:1 on paper (the bank's and the chooser's search, Edit's "Find a song…") */
+:is(.v6, .v6-st) :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+
+/* ---- song bar */
+.v6 .v6-songbar { flex: none; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 6px 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.v6 .v6-song { font: 800 26px/1.15 var(--v6-book); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 300px; min-width: 60px; flex: 0 1 auto; }
+.v6 .hold-btn.v6-keybtn { min-height: 44px; padding: 0 12px; border-radius: 10px; display: inline-flex;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel-2));
+  color: var(--accent-text, var(--accent)); }
+.v6 .v6-keybtn .hb-body { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; }
+.v6 .v6-key-t { font: 800 22px/1 var(--v6-book); }
+.v6 .v6-playin { color: var(--accent-text, var(--accent)); font-weight: 700; font-size: 14px; white-space: nowrap; }
+.v6 .v6-playin[hidden] { display: none; }
+.v6 .v6-trn { display: flex; align-items: center; gap: 6px; }
+.v6 .hold-btn.v6-sq { min-width: 44px; min-height: 44px; padding: 0; border-radius: 10px; font-size: 22px;
+  font-weight: 700; }
+.v6 .v6-tval { width: 34px; text-align: center; font: 800 20px/1 var(--font-display);
+  font-variant-numeric: tabular-nums; }
+.v6 .v6-tval.shift { color: var(--accent-text, var(--accent)); }
+.v6 .v6-spc, .v6 .v6-snapchip { display: inline-flex; align-items: center; gap: 7px; padding: 0 12px;
+  font-weight: 700; white-space: nowrap; }
+.v6 .v6-snapchip { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); }
+.v6 .v6-snapchip[hidden] { display: none; }
+.v6 .v6-edot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.v6 .v6-edot[hidden] { display: none; }
+.v6 .v6-gap { flex: 1 1 0; min-width: 0; }
+.v6 .v6-chord { flex-direction: row; align-items: baseline; gap: 6px; padding: 0 6px; }
+.v6 .v6-chord .chord-caption { color: var(--v6-cap); }
+.v6 .v6-chord .chord-name { font-size: 22px; min-width: 2.2ch; }
+.v6 .v6-notes-btn { display: inline-flex; align-items: center; gap: 6px; }
+.v6 .v6-notes-btn.has-notes::after { content: ''; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent); }
+.v6 .v6-setbtn { display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  padding: 3px 12px;
+  line-height: 1.2; max-width: 210px; }
+.v6 .v6-setbtn small { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 100%; }
+
+/* ---- snapshots row */
+.v6 .v6-snaps { flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; min-width: 0; }
+.v6 .v6-snaps[hidden] { display: none; }
+.v6 .v6-snap-list { display: contents; }
+.v6 .v6-dirty { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.v6 .v6-dirty[hidden] { display: none; }
+.v6 .v6-dirty[hidden] + .v6-fold { margin-left: auto; }
+.v6 .v6-fold { min-width: 44px; padding: 0; font-weight: 800; }
+
+/* ---- board: left panel slot · strips · right sidebar slot */
+.v6 .v6-board { flex: 1 1 auto; display: flex; gap: var(--v6-gap); min-height: 0; position: relative; }
+.v6 .v6-slot-ph { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px;
+  border: 1.5px dashed var(--line-2); border-radius: 12px; color: var(--faint); font-size: 12.5px; font-weight: 600;
+  text-align: center; padding: 8px; }
+.v6 .v6-slot-ph small { font-size: 11.5px; }
+.v6 .v6-left { width: 84px; }
+.v6 .v6-stripsarea { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.v6 .v6-sfade { flex: 1 1 auto; min-height: 0; display: flex; position: relative; }
+.v6 .v6-strips { flex: 1 1 auto; display: flex; gap: var(--v6-gap); min-width: 0; min-height: 0;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.v6 .v6-stripsarea.scroll .v6-strips { scroll-snap-type: x proximity; padding-bottom: 8px;
+  overscroll-behavior-x: contain; }
+.v6 .v6-stripsarea.scroll .v6-sfade::after { content: ''; position: absolute; top: 0; bottom: 8px; right: 0;
+  width: 48px;
+  pointer-events: none; background: linear-gradient(90deg, transparent, var(--bg)); transition: opacity .2s; }
+.v6 .v6-stripsarea.scroll.atend .v6-sfade::after { opacity: 0; }
+
+/* the strip: today's channel strip (styles.css .slot), in the mockup's order */
+.v6 .v6-strip { flex: 1 1 0; min-width: 150px; max-width: 230px; gap: 8px; padding: 10px; }
+.v6 .v6-stripsarea.few .v6-strip { max-width: 300px; }
+.v6 .v6-stripsarea.scroll .v6-strip { flex: 0 0 calc((100% - 4 * var(--v6-gap) - 70px) / 5); max-width: none;
+  scroll-snap-align: start; }
+.v6 .v6-strips > .v6-strip[hidden] { display: none; }
+.v6 .v6-strips .fader.vertical input[type="range"] { touch-action: pan-x; }
+.v6 .v6-who { display: flex; align-items: center; gap: 7px; min-height: 24px; min-width: 0; }
+.v6 .v6-ico { flex: none; width: 8px; height: 22px; border-radius: 3px; background: var(--c); }
+.v6 .v6-nm { font: 700 17px/1.15 var(--v6-book); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-width: 0; }
+.v6 .v6-strip .ontile .ot-label { display: none; } /* the tile reads ● ON / OFF; the strip's name is above it (D15) */
+.v6 .v6-strip .ontile .ot-state { margin-left: 4px; font-size: 14px; }
+.v6 .v6-body { flex: 1 1 auto; min-height: 0; display: flex; }
+.v6 .v6-mods { gap: 6px; }
+.v6 .v6-mods .mchip { min-height: 44px; }
+.v6 .v6-btns { display: grid; grid-template-columns: 1fr 44px; gap: 6px; }
+.v6 .v6-btns .btn { padding: 0 8px; }
+.v6 .v6-more { font-size: 20px; font-weight: 800; line-height: 1; }
+.v6 .v6-more.open { background: linear-gradient(var(--plate-top, var(--accent)), var(--plate-bot, var(--accent)));
+  color: var(--accent-ink); }
+/* the step panel opens below the name + ON tile, so the tile stays a one-tap mute (perform.js polish-2A) */
+.v6 .v6-strip > .step-panel, .v6 .v6-strip > .step-panel[data-dir="cover"] { top: 90px; }
+.v6 .v6-strip.empty-v6 .v6-nm { color: var(--faint); font-style: italic; }
+.v6 .v6-strip.empty-v6 :is(.ontile, .v6-body, .v6-mods) { opacity: .35; }
+/* skeptic UI6-U1 F1: no level to read on an empty slot */
+.v6 .v6-strip.empty-v6 .fader-value { visibility: hidden; }
+/* U8b: the dimmed strips dim their graphics; their words go to --muted (opacity took the name and the dB under
+   4.5:1 on paper: 3.6:1 on both day themes) */
+.v6 .v6-strip.muted .v6-ico { opacity: .7; }
+.v6 .v6-strip.muted .v6-nm { color: var(--muted); }
+.v6 .v6-strip.silent .v6-body { opacity: 1; } /* styles.css .slot.silent .slot-body dims it all */
+.v6 .v6-strip.silent :is(.v6-ico, .v6-body .fader-track) { opacity: .55; }
+.v6 .v6-strip.silent :is(.v6-nm, .fader-value) { color: var(--muted); }
+/* the sustain pedal shows on every strip it holds (perform.js v11-polish L4) */
+.v6.pedal-down .v6-strip:not(.empty-v6) .sus-chip.on { border-color: var(--text); color: var(--text); }
+.v6.pedal-down .v6-strip:not(.empty-v6) .sus-chip.on .mc-led { background: var(--text);
+  box-shadow: 0 0 8px var(--text); }
+.v6.pedal-down .v6-strip.muted .sus-chip.on { border-color: var(--muted); }
+
+/* D23.2: move an instrument by its ⠿ grip (strips-row.js); the line shows where it lands; colours follow position */
+.v6 .v6-strip .v6-who { padding-right: 26px; }
+.v6 .v6-grip { position: absolute; top: 6px; right: 5px; width: 28px; height: 28px; display: flex; align-items: center;
+  justify-content: center; border-radius: 7px; color: var(--faint); font-size: 17px; line-height: 1; cursor: grab;
+  touch-action: none; user-select: none; -webkit-user-select: none; z-index: 2; }
+.v6 .v6-grip::after { content: ''; position: absolute; inset: -8px; } /* a 44 px target */
+.v6 .v6-grip:hover { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
+.v6 .v6-grip[hidden] { display: none; }
+.v6 .v6-stripsarea.reordering .v6-strips { scroll-snap-type: none; }
+.v6 .v6-stripsarea.reordering, .v6 .v6-stripsarea.reordering * { cursor: grabbing; }
+.v6 .v6-strip.reorder-src { z-index: 5; box-shadow: 0 12px 30px var(--v6-sh); outline: 2px dashed var(--accent);
+  outline-offset: 2px; }
+.v6 .v6-strip.reorder-src .v6-grip { color: var(--text); }
+.v6 .v6-dropline { position: absolute; top: 0; bottom: 8px; width: 4px; border-radius: 2px; background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); z-index: 6; pointer-events: none; }
+.v6 .v6-dropline.same { opacity: .35; }
+.v6 .v6-dropline[hidden] { display: none; }
+
+.v6 .v6-add { flex: 0 0 120px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px;
+  border: 1.5px dashed var(--line-2); border-radius: 12px; background: transparent; color: var(--muted);
+  font-weight: 600;
+  text-align: center; padding: 8px; }
+.v6 .v6-add-plus { color: var(--text); }
+.v6 .v6-add.slim { flex: 0 0 56px; padding: 0; }
+.v6 .v6-add.slim .v6-add-t { display: none; }
+.v6 .v6-stripsarea.few .v6-add { flex: 1 1 0; max-width: 300px; }
+.v6 .v6-add[hidden] { display: none; }
+
+/* > 5 instruments: name pills (lit = on screen; tap = scroll to it). The button is the 44 px target; the pill inside
+   is the mockup's 28 px .mmp. */
+.v6 .v6-pills { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; margin: -8px 0 -6px;
+  min-width: 0;
+  overflow: hidden; }
+.v6 .v6-pills[hidden] { display: none; }
+.v6 .v6-pill { flex: 0 1 auto; min-width: 44px; height: 44px; padding: 0; border: 0; background: none; display: flex;
+  align-items: center; overflow: hidden; }
+.v6 .v6-pill-t { display: block; height: 28px; line-height: 26px; padding: 0 10px; border-radius: 14px;
+  white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--c) 40%, var(--line));
+  color: color-mix(in oklab, var(--c) var(--v6-cmix), var(--text)); font-size: 12px; font-weight: 700; }
+/* U8b: "on screen" is the fill and the border (an opacity of .7 on the others took their words under 4.5:1) */
+.v6 .v6-pill.vis .v6-pill-t { background: color-mix(in srgb, var(--c) 22%, var(--panel-2)); border-color: var(--c); }
+.v6 .v6-pill[hidden] { display: none; }
+.v6 .v6-pills-h { margin-left: auto; flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+/* ---- bottom row: keyboard · Revert · Fade out · PANIC · Lock */
+.v6 .v6-bottom { flex: none; height: 96px; display: grid; grid-template-columns: minmax(0, 1fr) 128px 112px 128px 118px;
+  gap: var(--v6-gap); }
+.v6 .v6-keys { padding: 7px 9px 8px; display: flex; flex-direction: column; gap: 4px; min-height: 0; min-width: 0; }
+.v6 .v6-bottom .btn, .v6 .v6-bottom .hold-btn { height: 100%; min-height: 44px; border-radius: var(--radius);
+  font-size: 16px;
+  font-weight: 700; padding: 0 8px; }
+.v6 .v6-bottom .hold-btn .hb-cap { top: auto; bottom: calc(100% + 8px); }
+.v6 .v6-bottom .hold-btn .hb-ring { display: none; }
+.v6 .btn-panic .panic-k { font-size: 11.5px; }
+.v6 .hold-btn.holding { color: var(--warn); }
+.v6 .btn-panic.holding { color: #fff; }
+
+/* ---- popovers (⋯, Sing it in, Space); the setlist / notes rules below are the sidebar modules' (U3) */
+.v6 .v6-pop { position: absolute; z-index: 25; width: 300px; padding: 12px; border-radius: 12px;
+  background: var(--v6-sheet);
+  border: 1px solid var(--v6-sheet-line); display: flex;
+  /* U8b: shorter and lighter: under the 18 + 40 px black one the strips' ON labels beside a popover fell to 3.5:1 */
+  box-shadow: var(--v6-pop-sh); /* skeptic UI6-U8b F2: the token (dark: tighter, lighter) */
+  flex-direction: column;
+  gap: 10px; text-align: left; }
+.v6 .v6-pop-h { font: 800 18px var(--v6-book); }
+.v6 .v6-pop-h span { color: var(--muted); font: 400 14px var(--font); }
+.v6 .v6-pop-p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.4; }
+.v6 .v6-pop-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13.5px;
+  color: var(--muted); }
+.v6 .v6-pop-foot b { color: var(--text); }
+.v6 .v6-pop-foot .btn { margin-left: auto; }
+.v6 .v6-prow { display: flex; gap: 8px; }
+.v6 .v6-prow > * { flex: 1 1 0; }
+/* the strip's ⋯ menu opens beside its strip (mockup .pop; lib.js popover `beside`) */
+.v6 .v6-more-pop { width: 280px; }
+.v6 .v6-keypop { width: 430px; }
+.v6 .v6-keypop .key-btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.v6 .v6-rooms { display: flex; flex-direction: column; gap: 4px; }
+.v6 .v6-room { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 6px 10px;
+  gap: 1px;
+  line-height: 1.25; }
+.v6 .v6-room small { font-size: 12px; color: var(--muted); font-weight: 400; }
+.v6 .v6-room.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.v6 .v6-spacepop { width: 340px; }
+.v6 .v6-notes-t { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 15px; line-height: 1.5;
+  background: var(--well, var(--panel)); border-radius: 10px; padding: 10px 12px; user-select: text;
+  -webkit-user-select: text; }
+.v6 .v6-notes-t.empty { color: var(--faint); font-style: italic; }
+.v6 .v6-slist { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
+.v6 .v6-sl { min-height: 44px; display: grid; grid-template-columns: 22px 1fr auto; column-gap: 6px;
+  align-items: center;
+  text-align: left; padding: 3px 10px; }
+.v6 .v6-sl .n { color: var(--faint); font-size: 12px; }
+.v6 .v6-sl b { font: 700 15px var(--v6-book); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v6 .v6-sl .k { color: var(--accent-text, var(--accent)); font-weight: 800; }
+.v6 .v6-sl small { grid-column: 2 / 4; font-size: 11px; color: var(--muted); }
+.v6 .v6-sl small:empty { display: none; }
+.v6 .v6-sl.now { background: linear-gradient(var(--plate-top, var(--accent)), var(--plate-bot, var(--accent)));
+  color: var(--accent-ink); border-color: transparent; }
+.v6 .v6-sl.now :is(.n, .k, small) { color: var(--accent-ink); }
+.v6 .v6-sl.cued { border-color: var(--accent); }
+.v6 .v6-go { flex: 2 1 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  text-align: left;
+  min-height: 52px; padding: 4px 10px; min-width: 0; }
+.v6 .v6-go small { font-size: 11px; font-weight: 800; color: var(--ok); }
+.v6 .v6-go b { font: 700 14px var(--v6-book); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 100%; }
+.v6 .v6-go.cued { border: 2px solid var(--accent); }
+
+/* ---- the hidden chart view (D7) on the v6 board */
+.v6 .v6-board.chv-host { position: relative; }
+
+/* the folded snapshots chip shares the song bar: below 1366 px its caption and the chord's give the song name room */
+@media (max-width: 1366px) {
+  .v6.snaps-folded :is(.v6-snapchip .v6-cap, .v6-chord .chord-caption) { display: none; }
+}
+
+/* ---- narrower windows (iPad landscape 1180, 1024): the side columns give way first (U8 does the real iPad layout) */
+@media (max-width: 1240px) {
+  .v6 .v6-song { max-width: 220px; font-size: 22px; }
+  .v6 .v6-chord .chord-caption { display: none; }
+}
+/* ---- short windows (skeptic UI6-U1 F3): at the Mac app's minimum window (1024 × 700, a ~672 px page) with > 5
+   instruments the name pills took the fader down to a 58 px track, under its 80 px input, so the thumb covered the dB
+   readout (today's Perform keeps 141 px there). Tighter gaps and padding give the fader the room back; every target
+   stays 44 px. */
+@media (max-height: 760px) {
+  .v6 { --v6-gap: 6px; padding: 6px 12px 8px; }
+  .v6 .v6-songbar { min-height: 52px; padding: 3px 10px; }
+  .v6 .v6-snaps { min-height: 44px; }
+  .v6 .v6-stripsarea { gap: 4px; }
+  .v6 .v6-strip { gap: 5px; padding: 7px 8px; }
+  .v6 .v6-who { min-height: 20px; }
+  .v6 .v6-nm { font-size: 15px; }
+}
+@media (max-width: 1100px) {
+  .v6 .v6-left { width: 64px; }
+  .v6 .v6-setbtn small { display: none; }
+}

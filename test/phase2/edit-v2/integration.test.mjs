@@ -17,6 +17,7 @@ import os from 'node:os';
 import { chromium } from 'playwright';
 import { ROOT, SHOTS } from './harness.mjs';
 import { MIDI_PERMISSIONS, pinTheme } from '../../integration/lib.mjs';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 const require = createRequire(import.meta.url);
 const { createServer } = require(path.join(ROOT, 'server.js'));
@@ -105,7 +106,7 @@ before(async () => {
   page.on('response', (r) => {
     if (r.status() >= 400) httpErrors.push(`${r.status()} ${r.url()}`);
   });
-  await page.goto(`${origin}/`, { timeout: 30000 });
+  await page.goto(classic(`${origin}/`), { timeout: 30000 });
   await until(() => !!(window.__rig && window.__rig.views), null, 30000);
   await until(() => window.__rig.engine.ctx && window.__rig.engine.ctx.state === 'running', null, 30000);
   await ev(() => window.__rig.viewsReady);

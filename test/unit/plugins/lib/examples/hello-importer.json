@@ -1,0 +1,22 @@
+{
+  "api": "1.0",
+  "id": "com.example.hello-importer",
+  "name": "Hello importer",
+  "version": "1.0.0",
+  "author": "Ryan Ye",
+  "description": "Imports a folder of WAV files named by note (C3.wav, F#4.wav…) as one My Samples instrument.",
+  "kind": "importer",
+  "minRig": "2.0.0",
+  "entry": "main.js",
+  "license": "MIT",
+  "permissions": {
+    "read": [{ "pick": "folder", "label": "A folder of WAV files named by note", "types": [".wav"] }],
+    "write": ["samples"],
+    "convert": true,
+    "quotaGB": 2
+  },
+  "importer": { "outputs": ["samples"] },
+  "settings": [
+    { "key": "release", "type": "number", "label": "Release (s)", "min": 0, "max": 5, "default": 0.3 }
+  ]
+}

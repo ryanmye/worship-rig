@@ -711,8 +711,14 @@ test('slot: v11-touch — Custom touch curve, sparkline shows the active curve, 
     await t.ev(() => window.__rig.store.setKeyboard('@computer', { touch: { shape: 0.5, min: 0, max: 1, top: 90 } }));
     await t.until((s) => document.querySelector(s).dataset.from === 'the on-screen keys', spark);
     assert.match(await t.page.textContent(`${t.host} .ev2-slot-rnote2`), /Normal follows the on-screen keys’ own touch/);
+    // TOUCH (D43): calibration points take the place of the {touch} curve, here as in the controller
+    await t.ev(() => window.__rig.store.setKeyboard('@computer',
+      { velocity: { in: [0, 64, 127], out: [0, 20, 127] } }));
+    await t.until((s) => document.querySelector(s).dataset.cal === 'points', spark);
+    assert.equal(await t.page.getAttribute(spark, 'data-from'), 'the on-screen keys');
     await t.ev(() => window.__rig.store.setKeyboard('@computer', null));
     await t.until((s) => document.querySelector(s).dataset.from === '', spark);
+    assert.equal(await t.page.getAttribute(spark, 'data-cal'), '');
     assert.equal(await t.page.textContent(`${t.host} .ev2-slot-rnote2`), '');
     // v11-review-fixes R-7: two keyboards listened to ('All'): status.midi.name joins them, but each has its own curve
     await t.ev(() => {
@@ -1039,6 +1045,60 @@ test('slot: Advanced — pan/transpose/voices/bend/pedal, width/EQ by hasParam, 
   }
 });
 
+test('slot: OUT (D42) Output — none in Chrome; with output pairs it writes slots.<i>.output, names, not-here note',
+  async () => {
+    const t = await page();
+    await fresh(t, 'factory:sunday-pad-piano', 'slot:0');
+    const row = `${t.host} [data-testid="ev2-slot-out-0"]`;
+    try {
+      // the web engine (Chrome): no row at all, so the DOM is as before OUT
+      assert.equal(await t.ev(() => document.querySelectorAll('#view-edit .ev2-out').length), 0);
+      assert.equal(await t.ev(() => window.__rig.controller.outputRouting().available), false);
+      // an engine with output pairs (the 2.0 core on a 4-channel interface): the controller hears it on the next
+      // engine statechange and the row appears under the strip
+      await t.ev(() => {
+        const e = window.__rig.engine;
+        e.outputsAvailable = true;
+        e.outputPairs = () => ({ available: true, channels: 4, pairs: 2, deviceId: 'test-uid' });
+        e.__outs = [];
+        e.setOutputs = (o) => e.__outs.push(o);
+        e.dispatchEvent(new CustomEvent('statechange', { detail: {} }));
+      });
+      await t.until((sel) => !!document.querySelector(sel), row, 8000);
+      assert.ok(await t.ev((sel) => document.querySelector(sel).previousElementSibling
+        ?.classList.contains('ev2-slot-osb'), row));
+      const opts = () => t.ev((sel) => [...document.querySelector(`${sel} select`).options].map((o) => o.textContent),
+        row);
+      assert.deepEqual(await opts(), ['Main', 'Out 3–4', 'Out 5–6 (not on this output)',
+        'Out 7–8 (not on this output)']);
+      const id = (await t.song()).id;
+      await t.page.selectOption(`${row} select`, '2');
+      await t.until((x) => window.__rig.store.getSong(x).patch.slots[0].output === 2, id);
+      await t.until(() => window.__rig.engine.__outs.some((o) => o.slots[0] === 2));
+      assert.match(await t.page.textContent(`${row} .ev2-out-note`), /plays on Out 3–4, with its own effects/);
+      // the interface's name for the pair (Settings) shows in the picker
+      await t.ev(() => window.__rig.store.setOutputName('test-uid', 2, 'Pads to FOH'));
+      await t.until((sel) => [...document.querySelector(`${sel} select`).options]
+        .some((o) => o.textContent === 'Out 3–4: Pads to FOH'), row);
+      // a pair this interface lacks: kept, and said
+      await t.page.selectOption(`${row} select`, '3');
+      await t.until((sel) => document.querySelector(sel).classList.contains('warn'), row);
+      assert.match(await t.page.textContent(`${row} .ev2-out-note`), /no Out 5–6: this sound plays on Main/);
+      await t.page.selectOption(`${row} select`, '1');
+      await t.until((x) => !('output' in window.__rig.store.getSong(x).patch.slots[0]), id);
+      await t.screenshot('slot-output');
+      t.assertNoConsoleErrors();
+    } finally {
+      await t.ev(() => {
+        const e = window.__rig.engine;
+        delete e.outputsAvailable;
+        delete e.outputPairs;
+        delete e.setOutputs;
+        e.dispatchEvent(new CustomEvent('statechange', { detail: {} }));
+      });
+    }
+  });
+
 test('slot: Advanced › Sustain — Release (pedal up) + Pedal hold under the EQ, sentence, store → engine', async () => {
   const t = await page();
   {
@@ -1246,6 +1306,104 @@ test('slot: round3-edit m1/m2/m3 — off shelf reads 0 dB, "Sound edited" copy, 
     });
     t.assertNoConsoleErrors();
   }
+});
+
+test('slot: KBD (D42) Played from — none in Chrome; with noteSources Keyboard / Channel write the slot', async () => {
+  const t = await page();
+  await fresh(t, 'factory:sunday-pad-piano', 'slot:0');
+  const row = `${t.host} [data-kbd="0"]`;
+  try {
+    // the web engine (Chrome): no row at all, so the DOM is as before KBD
+    assert.equal(await t.ev(() => document.querySelectorAll('#view-edit [data-kbd]').length), 0);
+    assert.equal(await t.ev(() => window.__rig.controller.keyboardRouting().available), false);
+    // an engine that routes by source (the 2.0 core): the controller sees it on its next tick and the row appears
+    // under the range
+    await t.ev(() => {
+      window.__rig.engine.noteSources = true;
+    });
+    await t.until((sel) => !!document.querySelector(sel), row, 8000);
+    assert.ok(await t.ev((sel) => document.querySelector(sel).previousElementSibling
+      ?.classList.contains('ev2-slot-range'), row));
+    const kbOpts = () => t.ev((sel) => [...document.querySelector(`${sel} [data-kbd-field="keyboard"]`).options]
+      .map((o) => o.textContent), row);
+    assert.equal((await kbOpts())[0], 'Any keyboard');
+    // a keyboard the song names that isn't plugged in: kept as a choice, and said
+    const id = (await t.song()).id;
+    await t.setParam(`songs.${id}.patch.slots.0.keyboard`, 'Imaginary Keys');
+    await t.until((sel) => document.querySelector(sel).classList.contains('warn'), row);
+    assert.ok((await kbOpts()).includes('Imaginary Keys (not connected)'));
+    assert.match(await t.page.textContent(`${row} .ev2-from-note`), /Imaginary Keys isn’t connected/);
+    // the channel picker writes slots.0.channel; Any clears it
+    await t.page.selectOption(`${row} [data-kbd-field="channel"]`, '3');
+    await t.until((x) => window.__rig.store.getSong(x).patch.slots[0].channel === 3, id);
+    await t.page.selectOption(`${row} [data-kbd-field="keyboard"]`, '');
+    await t.until((x) => !('keyboard' in window.__rig.store.getSong(x).patch.slots[0]), id);
+    assert.match(await t.page.textContent(`${row} .ev2-from-note`), /Only Channel 3 plays this sound/);
+    await t.page.selectOption(`${row} [data-kbd-field="channel"]`, '');
+    await t.until((x) => !('channel' in window.__rig.store.getSong(x).patch.slots[0]), id);
+    await t.screenshot('slot-kbd');
+    t.assertNoConsoleErrors();
+  } finally {
+    await t.ev(() => {
+      delete window.__rig.engine.noteSources;
+    });
+  }
+});
+
+// TOUCH2 (D48): Response › Fixed shows "Plays at" (views/edit/layer-input.js layerFixed) and nothing else does; it
+// writes slots.0.fixedVelocity (100 = absent); the real web engine plays the layer flat at that value through the
+// controller's 'custom' curve (min = max = value / 127) while the store keeps 'fixed'; the keyboard's curve has no say
+test('slot: TOUCH2 (D48) Fixed › Plays at — only while Fixed; the engine plays it at its own value', async () => {
+  const t = await page();
+  await fresh(t, 'factory:sunday-pad-piano', 'slot:0');
+  const resp = bindSel(t, 'slots.0.velocityCurve');
+  const sel = '[data-testid="fixed-velocity-0"]';
+  const spark = `${t.host} .ev2-slot-spark`;
+  assert.equal(await t.ev(() => document.querySelectorAll('#view-edit .layer-fixed').length), 0, 'none unless Fixed');
+  await t.click(`${resp} button[data-value="fixed"]`);
+  await t.untilEngine('slots.0.velocityCurve', 'fixed');
+  await t.until((x) => !!document.querySelector(x), sel);
+  // right under the Response choices, at 100
+  assert.ok(await t.ev(() => document.querySelector('#view-edit .layer-fixed').previousElementSibling
+    ?.classList.contains('segmented') || document.querySelector('#view-edit .layer-fixed').parentElement
+    .classList.contains('ev2-slot-respctl')));
+  assert.match(await t.page.textContent(`${t.host} .layer-fixed`), /Plays at.*100 of 127/s);
+  // the keyboard's own curve does not reach a Fixed layer
+  await t.ev(() => window.__rig.store.setKeyboard('@computer', { velocity: { in: [0, 127], out: [0, 30] } }));
+  await t.ev((x) => {
+    const inp = document.querySelector(x);
+    inp.value = String(Math.round(((70 - 1) / 126) * Number(inp.max)));
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }, sel);
+  await t.until(() => window.__rig.store.currentSong().patch.slots[0].fixedVelocity === 70);
+  assert.equal(await t.ev(() => window.__rig.store.currentSong().patch.slots[0].velocityCurve), 'fixed');
+  await t.untilEngine('slots.0.velocityCurve', 'custom');
+  const lvl = () => t.ev(() => {
+    const e = window.__rig.engine;
+    const sc = e.slots[0];
+    const k = e._slotTouch(sc, sc.cfg);
+    return [1, 64, 127].map((v) => k.lo + k.span * v);
+  });
+  await t.until(() => {
+    const e = window.__rig.engine;
+    return Math.abs((e.getParam('slots.0.touch.min') ?? 0) - 70 / 127) < 1e-12;
+  });
+  assert.deepEqual(await lvl(), [70 / 127, 70 / 127, 70 / 127], 'every velocity plays 70/127');
+  assert.equal(await t.page.getAttribute(spark, 'data-curve'), 'fixed');
+  assert.match(await t.page.textContent(`${t.host} details[data-sec="slot0-adv"] .ev2-sec-sum`), /Fixed touch \(70\)/);
+  await t.screenshot('slot-touch2-fixed');
+  // double click = 100: absent in the store, the engine's own 'fixed' (100/127) again
+  await t.page.dblclick(sel);
+  await t.until(() => !('fixedVelocity' in window.__rig.store.currentSong().patch.slots[0]));
+  await t.untilEngine('slots.0.velocityCurve', 'fixed');
+  assert.deepEqual(await lvl(), [100 / 127, 100 / 127, 100 / 127]);
+  // leaving Fixed removes the row
+  await t.click(`${resp} button[data-value="normal"]`);
+  await t.untilEngine('slots.0.velocityCurve', 'normal');
+  await t.until((x) => !document.querySelector(x), sel);
+  await t.ev(() => window.__rig.store.setKeyboard('@computer', null));
+  t.assertNoConsoleErrors();
 });
 
 test('slot: full view at 1024×700 and 1440×900 — fits, no overflow; focus on mount and on update', async () => {

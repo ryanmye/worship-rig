@@ -35,6 +35,7 @@ import { THEMES, DEFAULT_THEME_ID, THEME_MIRROR_KEY, byId } from '../../../app/j
 import { voiceText } from '../../../app/js/shared/voice.js';
 import { parseThemeSelectors, classesOf, deadClassFinder } from './css-selectors.mjs';
 import { walkMini } from '../mini/theme-lib.mjs';
+import { classic } from '../../classic-ui.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -122,7 +123,7 @@ page.setDefaultTimeout(60000);
 const ev = (fn, arg) => page.evaluate(fn, arg);
 
 async function bootApp(url = `${origin}/`) {
-  await page.goto(url);
+  await page.goto(classic(url)); // classic screens: removed with the classic code (D64)
   await waitRigReady(page, { timeout: 120000, what: '[themes] window.__rig.ready' });
   const overlay = await page.$('#overlay-start:not([hidden])');
   if (overlay) await overlay.click();
@@ -396,7 +397,8 @@ try {
     await T('Settings › Appearance: pickable themes only, current checked, click + arrows write settings.theme', async () => {
       const mark = errors.length;
       await storeTheme('studio');
-      await ev(() => window.__rig.ctx.openSettings());
+      // 2.0 Settings restructure: themes live in the Look category (one category at a time)
+      await ev(() => window.__rig.ctx.openSettings({ section: 'look' }));
       await page.waitForSelector('[data-testid="setting-theme"]', { state: 'visible' });
       const cards = await ev(() => [...document.querySelectorAll('[data-testid="setting-theme"] [role=radio]')]
         .map((c) => ({ id: c.dataset.themeId, checked: c.getAttribute('aria-checked'), tab: c.tabIndex,
@@ -471,11 +473,15 @@ try {
         await ev(() => window.__rig.theme.pending);
         await page.waitForFunction((tid) => document.documentElement.dataset.theme === tid, id);
         await ev(() => window.__rig.ctx.closeSettings());
+        // 2.0 Settings restructure: the theme cards now sit over Perform's setlist chips, so the pointer left on the
+        // card would compare a :hover chip; park it on the window's corner for every snapshot
+        await page.mouse.move(0, 0);
         await ev(() => document.fonts.ready);
         await sleep(400);
       };
       await storeTheme('classic');
       await ev(() => window.__rig.store.set('settings.view', 'perform'));
+      await page.mouse.move(0, 0);
       await sleep(400);
       const base = await look();
       assert.ok(Object.keys(base).length > 100, `walked ${Object.keys(base).length} entries`);
@@ -595,7 +601,20 @@ try {
           invalid: [...invalid].map((i) => ({ selector: sels[i].part, resolved: checks[i], line: sels[i].line })),
           skipped: sels.filter((s) => !s.match).map((s) => ({ selector: s.part, line: s.line, why: s.why })),
         };
-        for (const t of group) fs.writeFileSync(path.join(HERE, `coverage-${t.id}.json`), JSON.stringify(report, null, 1));
+        for (const t of group) {
+          // Settings review item 5 (E2): a run that finds the same coverage leaves the tracked file alone (it only
+          // rewrote the `generated` stamp, a diff in every worktree that ran the suite)
+          const file = path.join(HERE, `coverage-${t.id}.json`);
+          let prev = null;
+          try {
+            prev = JSON.parse(fs.readFileSync(file, 'utf8'));
+          } catch {
+            prev = null;
+          }
+          const strip = (r) => JSON.stringify({ ...r, generated: '' });
+          const same = prev && strip(prev) === strip(report);
+          if (!same) fs.writeFileSync(file, JSON.stringify(report, null, 1));
+        }
         console.log(`    ${group.map((t) => t.id).join('+')}: ${report.total} selectors, ${report.unmatched} unmatched `
           + `(${report.unmatchedPct} %), ${dead.length} with dead classes, ${invalid.size} invalid`);
         assert.deepEqual(errorsSince(mark), [], 'console errors / HTTP ≥ 400 during the walk');

@@ -3,7 +3,7 @@
 import { createStore } from './store.js';
 import { FACTORY_SONGS } from './presets.js';
 import { AudioEngine } from './engine/index.js';
-import { MidiInput } from './midi.js';
+import { MidiInput, midiListen } from './midi.js';
 import { Recorder } from './recorder.js';
 import { createController, engineLatency } from './controller.js';
 import { mountPerform } from './views/perform.js';
@@ -15,10 +15,17 @@ import {
   resolveThemeId, themeAttrs, THEME_MIRROR_KEY, effectiveThemeId, lightSiblings, LIGHT_AUTO_KEY,
 } from './shared/themes.js';
 import { mirrorShellSettings } from './shell-mirror.js';
+import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
+import { sameCurve } from './shared/velocity-cal.js';
+import { uiV6On, setUiV6Override } from './ui-layout.js'; // V6ONLY (D64)
 
 const $ = (id) => document.getElementById(id);
 const rig = globalThis.rig || null;
 const isElectron = !!(rig && rig.isElectron);
+// lane N0: the native 2.0 app (app/js/native-shell). MIDI there comes from CoreMIDI through the bridge: no browser
+// permission prompt, so it gets the app's MIDI texts, not Chrome's
+const nativeShell = !!(rig && rig.shell === 'native');
+const appMidiText = isElectron || nativeShell;
 
 // ------------------------------------------------------------------------------------------ toasts
 const TOAST_MS = { info: 4500, ok: 4000, warn: 7000, error: 10000 };
@@ -32,10 +39,14 @@ const TOAST_RANK = { info: 0, ok: 0, warn: 1, error: 2 };
  * @param {string} msg
  * @param {'info'|'ok'|'warn'|'error'} [kind='info']
  * @param {{ms?:number, action?:{label:string, run:()=>void}}} [opts]
+ * @returns {{dismiss():void}|null} a handle that takes this toast down early (U7c-flake: a caller whose later result
+ *   makes it untrue, as a song menu Delete retry after "Could not make a backup first"); null when nothing is shown
  */
 function toast(msg, kind = 'info', opts = {}) {
   const text = String(msg ?? '').trim();
-  if (!text || !toastsEl) return;
+  if (!text || !toastsEl) return null;
+  // only this toast: once it has gone, a later one with the same words is not taken down by an old handle
+  const handle = (entry) => ({ dismiss: () => (liveToasts.get(text) === entry ? dismiss(text) : undefined) });
   const k = TOAST_MS[kind] ? kind : 'info';
   const ms = opts.ms ?? TOAST_MS[k];
   const arm = (fn) => (Number.isFinite(ms) && ms > 0 ? setTimeout(fn, ms) : null); // ms 0 / Infinity = stays
@@ -45,7 +56,7 @@ function toast(msg, kind = 'info', opts = {}) {
     setText(existing.countEl, `×${existing.count}`);
     clearTimeout(existing.timer);
     existing.timer = arm(() => dismiss(text));
-    return;
+    return handle(existing);
   }
   const countEl = h('span.toast-count');
   const el = h('div.toast', { role: k === 'error' ? 'alert' : 'status', class: k, 'data-kind': k }, h('span.toast-msg', { text }), countEl);
@@ -71,6 +82,7 @@ function toast(msg, kind = 'info', opts = {}) {
     }
     dismiss(victim);
   }
+  return handle(entry);
 }
 function dismiss(text) {
   const e = liveToasts.get(text);
@@ -257,6 +269,12 @@ let lastFocus = null;
 let lastFocusKb = false; // was the opener keyboard-focused (:focus-visible) when Settings opened
 
 const locked = () => !!store.get().settings.performLock;
+// TOUCH3 / TOUCH3B (D51, D60): the starter-curve offers shown in this page, the ones still on screen, and whether
+// Perform is what's on screen (Settings is a modal over it: while it's open, Perform isn't showing). See
+// offerKeyboardModels.
+const modelOffersShown = new Set();
+const modelOfferToasts = new Set();
+const performShowing = () => !settingsOpen && store.get().settings.view !== 'edit';
 // onboarding O13: Edit and ⚙ are disabled under Perform lock, and a disabled button gets no click; Chromium still
 // sends pointerdown, so a tap on one says why instead of doing nothing
 const LOCKED_TAP_TEXT = 'Perform lock is on — hold Lock to unlock, then edit.';
@@ -292,9 +310,15 @@ function applyView(name) {
   els.edit.hidden = v !== 'edit';
   document.body.dataset.view = v;
   viewSwitch.set(v);
+  if (performShowing()) hideModelOffers(); // TOUCH3B (D60)
 }
 
 function openSettings(opts = {}) {
+  // UI v6 U7a (D17): with the v6 Perform the Song bank is the browser over the stage, not today's list in Settings
+  // (Edit v6's Song bank…, the 'rig-open-settings' event); flag off this is today's path
+  if (opts && opts.section === 'bank' && performIsV6 && typeof performView?.openBank === 'function') {
+    return openBank(opts);
+  }
   // round4-perform P4: an unfolded banner strip ("Open Settings" is one of its actions) must not stay over the modal
   setBstripOpen(false);
   if (locked()) {
@@ -314,6 +338,7 @@ function openSettings(opts = {}) {
     } catch (err) {
       console.warn('[ui] settings open failed', err);
     }
+    offerKeyboardModels(); // TOUCH3B (D60): a starter-curve offer that waited out Perform comes now
     queueMicrotask(() => {
       const f = els.settings.querySelector('[autofocus], button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
       if (f && typeof f.focus === 'function') f.focus({ preventScroll: true });
@@ -329,6 +354,20 @@ function openSettings(opts = {}) {
   return true;
 }
 
+/**
+ * UI v6 U7a (D17): open the Song bank browser over the v6 stage, closing Settings and leaving Edit first. Without the
+ * v6 Perform: today's Song bank list in Settings.
+ * @param {{mode?:'bank'|'library', focus?:boolean}} [opts]
+ * @returns {boolean}
+ */
+function openBank(opts = {}) {
+  if (!(performIsV6 && typeof performView?.openBank === 'function')) return openSettings({ section: 'bank' });
+  closeSettings();
+  if (store.get().settings.view !== 'perform' && !setView('perform')) return false;
+  performView.openBank({ mode: opts.mode, focus: !!opts.focus });
+  return true;
+}
+
 function closeSettings() {
   if (!settingsOpen) return;
   settingsOpen = false;
@@ -340,6 +379,7 @@ function closeSettings() {
   } catch (err) {
     console.warn('[ui] settings close failed', err);
   }
+  if (performShowing()) hideModelOffers(); // TOUCH3B (D60)
   const f = lastFocus;
   const kb = lastFocusKb;
   lastFocus = null;
@@ -353,7 +393,7 @@ function closeSettings() {
 // getBaseline: Perform's Revert snapshot (perform.js savedSnapshot), so Edit's changed dots count against the same
 // song state as Perform's Revert (views/edit/CONTRACT.md §3.6). performView is assigned below; Edit mounts later.
 const ctx = {
-  store, controller, engine, midi, recorder, rig, isElectron, toast, openSettings, closeSettings, setView,
+  store, controller, engine, midi, recorder, rig, isElectron, toast, openSettings, closeSettings, setView, openBank,
   quickButton: $('btn-quick'),
   getBaseline: () => {
     try {
@@ -362,6 +402,32 @@ const ctx = {
       return null; // before mountPerform ran
     }
   },
+};
+// REMOTE-FULL §4.8 (R5; §9 step 2): the Mac's Revert snapshot as remote-host takes it (createRemoteHost({baseline:
+// ctx.macBaseline}), wired with the rest of the native remote in step 8): the mounted Perform's savedSnapshot, a change
+// whenever the v6 Perform takes a new one (ctx.onBaselineChange) or Perform is swapped, and that Perform's Revert. So
+// ctl.baseline {id, rev} is exactly the snapshot behind the Mac's own "n changed". Not ctx.baseline: that one is the
+// remote's (a v6 Perform given it uses it instead of its own).
+const baselineSubs = new Set();
+ctx.onBaselineChange = () => {
+  for (const cb of [...baselineSubs]) {
+    try {
+      cb();
+    } catch (err) {
+      console.warn('[ui] baseline listener failed', err);
+    }
+  }
+};
+ctx.macBaseline = {
+  get() {
+    const s = ctx.getBaseline();
+    return s && typeof s.id === 'string' ? { id: s.id, song: s } : null;
+  },
+  onChange(cb) {
+    baselineSubs.add(cb);
+    return () => baselineSubs.delete(cb);
+  },
+  revert: () => (typeof performView?.revert === 'function' ? performView.revert() : false),
 };
 
 // ------------------------------------------------------------------------------------------ top bar
@@ -652,6 +718,15 @@ let readyTimer = null;
 function songsLoaded() {
   const ids = store.navIds();
   let done = 0;
+  // Lane S: the per-song answer lives in the controller now (the setlist chips show it too); same cache reads
+  if (typeof controller.songReady === 'function') {
+    for (const id of ids) {
+      const r = controller.songReady(id);
+      if (r === null) return null;
+      if (r) done += 1;
+    }
+    return { done, total: ids.length };
+  }
   try {
     const cache = engine.cache;
     const samplers = engine.registry?.samplers;
@@ -706,8 +781,77 @@ controller.addEventListener('menu', (e) => {
 let lastView = null;
 let lastLock = null;
 let lastSongId;
+// D24.7 "Esc always panics" (settings.escPanics, per device; absent = off). Off is today's rule: Esc closes what is
+// open on Perform first (overlay.js), lets go of a focused control (below), and only then panics (controller). On:
+// one Esc on Perform panics at once, whatever is open there (a strip's step panel, a v6 popover, the Quick sheet, the
+// range pick, a focused control), and that overlay still closes as today: the press does both. Settings and the Edit
+// view keep their Esc (close / cancel, never panic); ⌘. / Ctrl+. are unchanged. A window capture listener that runs
+// before overlay.js's and is only there while the setting is on, so with it absent the app is today's (no listener).
+let escPanicsOn = false;
+let escClosedSettings = null; // the Esc that just closed Settings (its window listener can run before this one)
+// skeptic UI6-small F1: typing keeps its Esc, as with every hotkey today (controller.js isTextControl): a text field,
+// an IME composition. So does a modal dialog on Perform (the chart view's Add chart: role=dialog aria-modal), like
+// Edit's and Settings' dialogs: Esc cancels it and never panics. A range (fader, wheel) is a "focused control": it
+// panics. Then today's rule runs (the overlay closes, or the first Esc lets go of the field).
+const ESC_TEXT_TYPES = new Set(['text', 'search', 'email', 'number', 'password', 'tel', 'url', '']);
+function escTyping(e) {
+  if (e.isComposing) return true;
+  // the key's target first, as the controller's keyEl (a field that blurred itself on this key was still typed in)
+  const t = e.target;
+  const el = t instanceof Element && t !== document.body && t !== document.documentElement ? t : document.activeElement;
+  if (!el || el === document.body) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA') return true;
+  return el.tagName === 'INPUT' && ESC_TEXT_TYPES.has(String(el.type || '').toLowerCase());
+}
+function escModalOpen() {
+  for (const el of document.querySelectorAll('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) {
+    if (!el.closest('[hidden]') && el.getClientRects().length > 0) return true;
+  }
+  return false;
+}
+function escPanicKey(e) {
+  if (e.key !== 'Escape' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (settingsOpen || e === escClosedSettings || store.get().settings.view !== 'perform') return;
+  const html = document.documentElement;
+  if (html.hasAttribute('data-hotkey-capture') || html.hasAttribute('data-gb-import')) return;
+  if (escTyping(e) || escModalOpen()) return;
+  // the controller's Esc and the blur-first rule below stand down (one panic per press); overlay.js still closes
+  e.preventDefault();
+  if (!e.repeat) controller.panic();
+}
+function applyEscPanics(on) {
+  if (on === escPanicsOn) return;
+  escPanicsOn = on;
+  window[on ? 'addEventListener' : 'removeEventListener']('keydown', escPanicKey, true);
+}
+// U-CVD (DECISIONS D32): "Colour-blind colours" (settings.cvd 'rg' | 'by', per device; absent = Off) is a class on
+// <html>: styles.css swaps every theme's --slot-0..15 for a palette designed for that type and shows each
+// instrument's number. The localStorage mirror lets themes/boot.js set the class before first paint. Starts from what
+// boot.js did, so with the setting absent and no mirror nothing is touched (Off is today's app).
+const CVD_MIRROR = 'worship-rig.cvd';
+const htmlCls = document.documentElement.classList;
+let cvdShown = htmlCls.contains('cvd-rg') ? 'rg' : htmlCls.contains('cvd-by') ? 'by' : null;
+function applyCvd(v) {
+  const want = v === 'rg' || v === 'by' ? v : null;
+  if (want === cvdShown) return;
+  if (cvdShown) htmlCls.remove(`cvd-${cvdShown}`);
+  if (want) htmlCls.add(`cvd-${want}`);
+  cvdShown = want;
+  try {
+    if (want) localStorage.setItem(CVD_MIRROR, want);
+    else localStorage.removeItem(CVD_MIRROR);
+  } catch {
+    /* storage blocked: the class still follows the store; the next boot starts Off until the store applies */
+  }
+}
+// C-SHIP (D33): chord charts follow their switch here too (Settings › Perform), armed with the chart section below
+let chartArmed = false;
+let lastChartOn = store.get().settings.chartView !== false;
 function onSettings(state) {
   const st = state.settings;
+  applyEscPanics(st.escPanics === true);
+  applyCvd(st.cvd);
+  if (chartArmed) onChartSettings(state);
   if (st.performLock !== lastLock) {
     lastLock = st.performLock;
     document.body.classList.toggle('perform-locked', !!st.performLock);
@@ -764,7 +908,20 @@ const MIDI_PENDING_TEXT_ELECTRON = 'MIDI is taking a while to start. The compute
 const midiDeniedText = () => say('midiDenied');
 function renderMidiStatus(s) {
   const m = s.midi || {};
-  if (m.connected) {
+  const listen = midiListen(m);
+  if (listen.state === 'listening') {
+    // MIDIFB: the all-ports fallback (no keyboard picked; the toast says NO_KEYBOARD_HINT) is amber and names the
+    // port(s) it listens to, never green: the iPad's lone "Network Session 1" is not a keyboard
+    setLed(midiLed, 'warn');
+    // skeptic R1-1: a state, not a device name, so it keeps .off (styles.css shows .off words at every width, where a
+    // bare name is hidden at <= 1250 px). Narrow windows show just "Listening" (.midi-port hidden at <= 1400 px); the
+    // port stays in the tooltip, Settings and the Start here card.
+    const words = `Listening: ${listen.label}`;
+    if (midiName.textContent !== words) {
+      midiName.replaceChildren('Listening', h('span.midi-port', { text: `: ${listen.label}` }));
+    }
+    midiName.classList.add('off');
+  } else if (m.connected) {
     setLed(midiLed, 'ok');
     setText(midiName, m.name || 'Connected');
     midiName.classList.remove('off');
@@ -787,8 +944,11 @@ function renderMidiStatus(s) {
     setText(midiName, 'Waiting…');
   }
   const pending = !!(m.pending || m.reason === 'pending');
-  $('midi-status').title = m.connected ? `MIDI input: ${m.name}` : pending ? MIDI_PENDING_TEXT
-    : m.reason === 'denied' && !isElectron ? midiDeniedText()
+  $('midi-status').title = listen.state === 'listening'
+    ? `No keyboard picked: listening on ${m.name || listen.label}`
+    : m.connected ? `MIDI input: ${m.name}` : pending
+    ? nativeShell ? MIDI_PENDING_TEXT_ELECTRON : MIDI_PENDING_TEXT
+    : m.reason === 'denied' && !appMidiText ? midiDeniedText()
       : m.reason === 'failed' ? 'MIDI could not start — unplug and replug the keyboard'
         : m.reason ? `MIDI unavailable (${m.reason})` : 'MIDI input';
 }
@@ -806,7 +966,7 @@ controller.onStatus((s) => {
   // pending is not a failure: no "could not start" toast, and midiHintShown stays free for a later denial
   if (pending && !midiPendingShown) {
     midiPendingShown = true;
-    if (isElectron) toast(MIDI_PENDING_TEXT_ELECTRON, 'info', { ms: 10000 });
+    if (appMidiText) toast(MIDI_PENDING_TEXT_ELECTRON, 'info', { ms: 10000 });
     else if (!midiPromptHintShown) toast(MIDI_PENDING_TEXT, 'info', { ms: 10000 });
   }
   // round4-perform P7: the "starting" toast goes as soon as MIDI has answered (the lamp says the rest)
@@ -816,7 +976,7 @@ controller.onStatus((s) => {
   }
   if (!midiHintShown && !pending && m.reason && m.reason !== lastStatus?.midi?.reason) {
     midiHintShown = true;
-    if (m.reason === 'denied') toast(isElectron ? 'MIDI access was denied.' : midiDeniedText(), 'warn', { ms: 10000 });
+    if (m.reason === 'denied') toast(appMidiText ? 'MIDI access was denied.' : midiDeniedText(), 'warn', { ms: 10000 });
     else if (m.reason === 'unsupported') toast('This browser has no Web MIDI. Use Chrome or the Worship Rig app to play a MIDI keyboard.', 'warn', { ms: 10000 });
     else toast('MIDI could not start. Unplug and replug the keyboard, then reload.', 'warn');
   }
@@ -858,6 +1018,47 @@ controller.addEventListener('warn', (e) => {
 controller.addEventListener('statechange', (e) => {
   if (e.detail?.state === 'restarted') toast(e.detail.auto ? 'Sound was restarted automatically.' : 'Sound restarted.', 'ok');
 });
+// TOUCH3 (D51): the first time a keyboard whose MIDI name names a model of shared/keyboard-models.js connects (and it
+// plays no curve of its own), one toast offers that model's starter curve. Shown once per device: `modelOffered` is
+// saved with the keyboard when the toast appears, so ignoring it is an answer too (Settings › Your keyboards › Touch…
+// keeps the model menu). Nothing under Perform lock or in a second window: the offer waits for the next connection.
+// TOUCH3B (D60, touch3-skeptic Q1): nor while the Perform view shows (classic or v6), where "Use its curve" would
+// change the touch mid-song. Such a keyboard is left as it was (no `modelOffered`, not in modelOffersShown), so the
+// offer comes on its next connection outside Perform (Edit) or when Settings opens: the second because a keyboard
+// plugged in on Perform usually stays plugged in, and Settings is where its touch lives. An offer still up when
+// Perform shows again (Settings closed onto it, Edit → Perform) is taken down; it was shown, so it stays answered.
+function offerKeyboardModels() {
+  if (locked() || controller.status?.instance === 'secondary' || performShowing()) return;
+  const kbs = store.get().settings.keyboards || {};
+  for (const i of midi.inputs || []) {
+    if (!i || !i.name || i.state === 'disconnected' || i.virtual || modelOffersShown.has(i.name)) continue;
+    const model = starterOffer(i.name, kbs[i.name], i.manufacturer);
+    if (!model) continue;
+    modelOffersShown.add(i.name);
+    store.setKeyboard(i.name, { modelOffered: true });
+    const t = toast(`This looks like ${aModel(model)}: start from its touch curve?`, 'info', { ms: 20000,
+      action: { label: 'Use its curve', run: () => useStarterCurve(i.name, model) } });
+    if (t) modelOfferToasts.add(t);
+  }
+}
+/** TOUCH3B: Perform is showing again: take down the offers still up (a gone toast's dismiss does nothing). */
+function hideModelOffers() {
+  for (const t of modelOfferToasts) t.dismiss();
+  modelOfferToasts.clear();
+}
+function useStarterCurve(name, model) {
+  if (locked()) return;
+  const w = starterWrite((store.get().settings.keyboards || {})[name], model);
+  if (!store.setKeyboard(name, w.apply)) return;
+  toast(`${name} starts from the ${model.name} curve. ${MODEL_CAVEAT}`, 'ok', { ms: 12000, action: { label: 'Undo',
+    run: () => {
+      // only while that curve still plays (a later edit in Settings is not undone from here)
+      const now = (store.get().settings.keyboards || {})[name];
+      if (sameCurve(now?.velocity, w.apply.velocity)) store.setKeyboard(name, w.undo);
+    } } });
+}
+midi.addEventListener('devices', offerKeyboardModels);
+
 controller.addEventListener('pads-restored', (e) => {
   const n = e.detail?.count;
   if (Number.isFinite(n)) toast(`My Pads reconnected: ${n} key${n === 1 ? '' : 's'}.`, 'ok', { ms: 3000 });
@@ -885,6 +1086,16 @@ function focusedControl() {
   if (!el || el === document.body || el === document.documentElement) return null;
   return el.matches?.('button, input, select, textarea, summary, [role="button"], [role="radio"], [role="slider"], [role="spinbutton"], [contenteditable=""], [contenteditable="true"], [tabindex]') ? el : null;
 }
+// S-review S7: Enter = GO (controller) only on Perform with no dialog open; the controller checks the view and
+// body.settings-open itself, this covers the other dialogs (a stray Enter with nothing focused in one never GOes)
+// fixenter: e.target too, as the controller reads it: a field that blurred itself on this Enter (its commit) was the
+// focused control, so its Enter is not "stray" and keeps its default action (a dialog form's submit).
+document.addEventListener('keydown', (e) => {
+  if ((e.key !== 'Enter' && e.code !== 'NumpadEnter') || e.defaultPrevented) return;
+  const t = e.target;
+  const fromControl = t instanceof Element && t !== document.body && t !== document.documentElement;
+  if (popupOpen() && !focusedControl() && !fromControl) e.preventDefault();
+});
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
   const view = store.get().settings.view;
@@ -909,9 +1120,15 @@ window.addEventListener(
     // v11-electron: Esc while recording a global shortcut cancels the recording only (views/settings-mac.js);
     // v11-importer: Esc in the GarageBand import dialog closes that dialog only (views/settings-import.js)
     const html = document.documentElement;
-    const owned = html.hasAttribute('data-hotkey-capture') || html.hasAttribute('data-gb-import');
+    // UI v6 U6: while the v6 Settings search box holds text, Esc clears it first (views/v6/settings.js)
+    const owned = html.hasAttribute('data-hotkey-capture') || html.hasAttribute('data-gb-import')
+      || html.hasAttribute('data-settings-search');
+    // skeptic UI6-U7c F3: an Esc while Settings is open is Settings' alone; overlay.js lets the Perform modes that
+    // stay open under Settings (v6 MIDI Learn, Arrange: `underModal`) keep it (only an expando, nothing else reads it)
+    if (settingsOpen && e.key === 'Escape') e.rigSettingsEsc = true;
     if (settingsOpen && e.key === 'Escape' && !owned) {
       e.preventDefault();
+      escClosedSettings = e; // D24.7: this Esc was Settings' (escPanicKey may run after this listener)
       closeSettings();
     }
   },
@@ -927,11 +1144,13 @@ document.addEventListener('click', (e) => {
 
 // Don't cut the sound (or a take) by closing / reloading the tab (UX M2). Chrome: armed once audio has run.
 // Electron asks natively only while recording (its will-prevent-unload dialog is recording-specific), so there the
-// guard stays recording-only.
+// guard stays recording-only. n0-skeptic F3: so in the native app, which has no tab to close (the core keeps sounding
+// through a reload) and no public WKWebView beforeunload prompt to show the question with.
 let audioHasRun = false;
 window.addEventListener('beforeunload', (e) => {
   if (engine.ctx && engine.ctx.state === 'running') audioHasRun = true;
-  const guard = recorder.isRecording || (!isElectron && audioHasRun && controller.status.instance !== 'secondary');
+  const guard = recorder.isRecording
+    || (!isElectron && !nativeShell && audioHasRun && controller.status.instance !== 'secondary');
   if (guard) {
     e.preventDefault();
     e.returnValue = '';
@@ -939,12 +1158,255 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 // ------------------------------------------------------------------------------------------ mount views
-const performView = mountPerform(els.perform, ctx);
+// UI v6 (D22; V6ONLY, D64): the v6 Perform (views/v6/perform.js, mounted by applyUiV6 below) is the only layout.
+// uiV6On() (ui-layout.js) is true unless the URL has the test-only ?ui6=0, which mounts today's Perform and loads
+// nothing of views/v6/ (removed with the classic code, D64). A stored settings.uiV6 is ignored but kept; nothing
+// switches the layout at runtime but the __rig.setUiV6 test hook, which stores nothing.
+let performView = uiV6On() ? null : mountPerform(els.perform, ctx);
+let performIsV6 = false;
 // Quick settings sheet (H-v2): Perform only; the sheet is non-modal, so the keys keep playing while it is open
 $('btn-quick').addEventListener('click', () => {
   if (store.get().settings.view !== 'perform') return;
-  performView.toggleQuick();
+  performView?.toggleQuick();
 });
+
+// Chord charts (D7; C-SHIP / native DECISIONS D33: they ship in 2.0; views/chart/, views/v6/chart/; CONTRACT_CHANGES
+// "C-SHIP (D33)"). settings.chartView absent = on, false = off (Settings › Perform › Chord charts, ?chart=1 /
+// ?chart=0, __rig.setChartView(true|false)); it applies at once and is this machine's. On, Perform shows the chart's
+// entry at once: today's "Chart" toggle, or the v6 sidebar's Chart module (views/v6/sidebar/modules.js
+// chartPlaceholder). The chart itself (its modules, stylesheets, DOM, store listeners) loads only when it is used:
+// that entry tapped (v6 Edit's Chart and the Notes module's Chart go through it), a current song with a chart, or a
+// chart this device left up (today's `open`, the v6 stage). Off, nothing of it exists.
+let chartView = null; // the mounted chart (views/chart/index.js or views/v6/chart/chart.js)
+let chartPending = null;
+let chartStub = null; // {destroy()}: the entry while the chart is not loaded
+const chartOn = () => store.get().settings.chartView !== false;
+/** views/chart/core.js CHART_PREFS_KEY (not imported: that loads the chart). */
+const CHART_PREFS_KEY = 'worship-rig.chart';
+function setChartView(on) {
+  store.set('settings.chartView', on ? null : false);
+  return on ? loadChart() : applyChartView(); // the DevTools / ?chart=1 switch loads it at once, as before
+}
+/** Has this device left the chart up (it comes back at boot as before), or does the current song have one? */
+function chartWanted(v6) {
+  if (store.currentSong()?.chart) return true;
+  try {
+    const p = JSON.parse(localStorage.getItem(CHART_PREFS_KEY) || 'null') || {};
+    return v6 ? p.stage === true && p.placement !== 'side' : p.open === true; // v6/chart/chart.js: absent = stage
+  } catch {
+    return false;
+  }
+}
+/** Charts on: the entry (and the chart when it is wanted); off: neither. */
+function applyChartView() {
+  if (!chartOn()) {
+    chartStub?.destroy();
+    chartStub = null;
+    chartView?.destroy();
+    chartView = null;
+    return Promise.resolve(false);
+  }
+  if (chartView) return Promise.resolve(true);
+  armChartStub();
+  return chartWanted(performIsV6) ? loadChart() : Promise.resolve(false);
+}
+/** The chart's entry on the mounted Perform, before the chart is loaded (C-SHIP: nothing else of it runs). */
+function armChartStub() {
+  const mounts = performView?.chartMounts;
+  if (chartStub || chartView || !mounts) return;
+  if (mounts.v6) {
+    const side = mounts.v6.side;
+    side.addModule(mounts.v6.placeholder((then) => useChart(then)));
+    chartStub = { destroy: () => side.removeModule('chart') };
+    return;
+  }
+  const toggle = h('button.btn.chv-btn.chv-toggle', { type: 'button', text: 'Chart', 'aria-pressed': 'false',
+    'data-testid': 'chart-toggle', title: 'Show this song’s chord chart' });
+  const onClick = (e) => {
+    if (e.detail > 0 || e.pointerType) queueMicrotask(() => toggle.blur()); // Space = sustain (blurAfterPointer)
+    useChart((view) => view.open());
+  };
+  toggle.addEventListener('click', onClick);
+  mounts.after.after(toggle);
+  chartStub = {
+    toggle,
+    release: () => toggle.removeEventListener('click', onClick), // index.js takes the button over
+    destroy() {
+      toggle.removeEventListener('click', onClick);
+      toggle.remove();
+    },
+  };
+}
+/** The entry was used: load and mount the chart, then `then(view)`. */
+function useChart(then) {
+  loadChart().then((ok) => {
+    if (ok && chartView && typeof then === 'function') then(chartView);
+  });
+}
+/** Load and mount the chart on the mounted Perform; resolves to whether it is mounted. */
+function loadChart() {
+  if (!chartOn()) return Promise.resolve(false);
+  if (chartView) return Promise.resolve(true);
+  // UI v6 U7b: on the v6 Perform the chart is views/v6/chart/ (a sidebar module or the stage); today's view otherwise
+  const v6 = performIsV6;
+  chartPending ||= (v6 ? loadModule('./views/v6/chart/chart.js', 'mountChartV6')
+    : loadModule('./views/chart/index.js', 'mountChartView')).then((mount) => {
+    chartPending = null;
+    const mounts = performView?.chartMounts; // UI v6 (U1): none while Perform is being swapped
+    if (mount && mounts && !!mounts.v6 !== v6 && chartOn() && !chartView) {
+      return loadChart(); // Perform was swapped while the module loaded: the other one
+    }
+    if (!mount || chartView || !chartOn() || !mounts) return !!chartView;
+    armChartStub(); // a Perform swapped meanwhile has no entry yet
+    const stub = chartStub;
+    chartStub = null;
+    stub?.release?.();
+    try {
+      // the v6 chart takes the placeholder module's place (sidebar addModule); today's takes the toggle over
+      chartView = mount(ctx, stub?.toggle ? { ...mounts, toggle: stub.toggle } : mounts);
+    } catch (err) {
+      console.warn('[ui] mountChartView failed', err);
+    }
+    if (!chartView) {
+      stub?.destroy(); // never two entries: a fresh one
+      armChartStub();
+    }
+    return !!chartView;
+  });
+  return chartPending;
+}
+/** onSettings (main.js's one settings listener): the switch flipped, or a chart arrived on the current song. */
+function onChartSettings(state) {
+  const on = state.settings.chartView !== false;
+  if (on !== lastChartOn) {
+    lastChartOn = on;
+    applyChartView();
+  } else if (on && chartStub && !chartView && !chartPending && state.songs[state.settings.currentSongId]?.chart) {
+    loadChart();
+  }
+}
+{
+  const q = new URLSearchParams(location.search).get('chart');
+  if (q === '1' || q === '0') {
+    store.set('settings.chartView', q === '1' ? null : false);
+    lastChartOn = chartOn();
+  }
+  if (performView) {
+    if (q === '1') loadChart();
+    else applyChartView();
+  }
+  chartArmed = true;
+}
+
+// UI v6 (D22, U1): swap Perform for views/v6/perform.js and back. The chart view (mounted on Perform's mount points)
+// is taken down first and put back on the new Perform.
+let v6Pending = null;
+/** Test hook (__rig.setUiV6): swap the layout on this page; stores nothing (D64). Removed with the classic code. */
+function setUiV6(on) {
+  setUiV6Override(on);
+  return applyUiV6();
+}
+function swapPerform(mount, isV6) {
+  chartView?.destroy();
+  chartView = null;
+  chartStub?.destroy(); // C-SHIP: the entry belongs to that Perform
+  chartStub = null;
+  // skeptic UI6-small F4 (UI6-U1 O4): the new Perform takes over the Revert snapshot (Edit's changed dots too)
+  let carried = null;
+  try {
+    carried = performView?.savedSnapshot ?? null;
+  } catch {
+    carried = null;
+  }
+  performView?.destroy();
+  performView = null;
+  ctx.carrySnapshot = carried;
+  try {
+    performView = mount(els.perform, ctx);
+    performIsV6 = isV6;
+  } catch (err) {
+    console.warn('[ui] Perform mount failed', err);
+    if (isV6) {
+      performView = mountPerform(els.perform, ctx); // never leave the stage empty
+      performIsV6 = false;
+    }
+  } finally {
+    delete ctx.carrySnapshot;
+  }
+  ctx.onBaselineChange(); // R5: another Perform holds the snapshot now
+  applyChartView();
+}
+// UI v6 U5a: Edit follows the layout too (views/v6/edit/edit.js mountEditV6 ⇄ views/edit/shell.js mountEdit). The
+// boot mount below asks uiV6On() itself; a __rig.setUiV6 flip (test hook, D64) swaps the mounted Edit here.
+let editIsV6 = false;
+let editBooted = false;
+let editSwap = null;
+function loadEditV6() {
+  return import('./views/v6/edit/edit.js').then(async (mod) => {
+    await mod.loadV6EditCss();
+    return mod.mountEditV6;
+  }).catch((err) => {
+    console.warn(`[ui] ./views/v6/edit/edit.js not available: ${err && err.message}`);
+    return loadModule('./views/edit/shell.js', 'mountEdit'); // never leave Edit empty
+  });
+}
+function applyEditV6() {
+  if (!editBooted) return Promise.resolve(editIsV6);
+  const on = uiV6On();
+  if (on === editIsV6 && editView) return Promise.resolve(editIsV6);
+  editSwap ||= (on ? loadEditV6() : loadModule('./views/edit/shell.js', 'mountEdit')).then((mount) => {
+    editSwap = null;
+    if (uiV6On() !== on) return applyEditV6(); // flipped again meanwhile
+    if (!mount) return editIsV6;
+    try {
+      editView?.destroy();
+    } catch (err) {
+      console.warn('[ui] Edit destroy failed', err);
+    }
+    editView = null;
+    try {
+      editView = mount(els.edit, ctx) || null;
+      editIsV6 = mount.name === 'mountEditV6';
+    } catch (err) {
+      console.warn('[ui] Edit mount failed', err);
+      placeholder(els.edit, 'Edit view failed to load.');
+      editIsV6 = false;
+    }
+    return editIsV6;
+  });
+  return editSwap;
+}
+/** Swap Perform and (U5a) Edit for the flag; resolves, once both are in place, to whether the v6 Perform is on. */
+function applyUiV6() {
+  const edit = applyEditV6();
+  return Promise.all([edit, applyPerformV6()]).then(([, perform]) => perform);
+}
+function applyPerformV6() {
+  const on = uiV6On();
+  if (!on) {
+    if (performIsV6 || !performView) swapPerform(mountPerform, false);
+    return Promise.resolve(false);
+  }
+  if (performIsV6) return Promise.resolve(true);
+  v6Pending ||= import('./views/v6/perform.js').then(async (mod) => {
+    await mod.loadV6Css();
+    return mod.mountPerformV6;
+  }).catch((err) => {
+    console.warn(`[ui] ./views/v6/perform.js not available: ${err && err.message}`);
+    return null;
+  }).then((mount) => {
+    v6Pending = null;
+    if (!uiV6On()) {
+      if (!performView) swapPerform(mountPerform, false);
+      return performIsV6;
+    }
+    if (performIsV6) return true;
+    swapPerform(mount || mountPerform, !!mount);
+    return performIsV6;
+  });
+  return v6Pending;
+}
+if (!performView) applyUiV6();
 
 function placeholder(el, text) {
   el.replaceChildren(h('div.view-placeholder', { text }));
@@ -971,15 +1433,21 @@ els.settings.setAttribute('aria-modal', 'true');
 els.settings.setAttribute('aria-label', 'Settings');
 const viewsReady = Promise.all([
   // H-v2 Edit (views/edit/shell.js; hv2-edit-integrate). The old views/edit.js is retired.
-  loadModule('./views/edit/shell.js', 'mountEdit').then((mountEdit) => {
-    if (!mountEdit) return;
-    try {
-      editView = mountEdit(els.edit, ctx) || null;
-    } catch (err) {
-      console.warn('[ui] mountEdit failed', err);
-      placeholder(els.edit, 'Edit view failed to load.');
-    }
-  }),
+  // UI v6 U5a / V6ONLY (D64): views/v6/edit/edit.js (mountEditV6, the same interface) mounts unless ?ui6=0.
+  (uiV6On() ? loadEditV6() : loadModule('./views/edit/shell.js', 'mountEdit'))
+    .then((mountEdit) => {
+      if (!mountEdit) return;
+      try {
+        editView = mountEdit(els.edit, ctx) || null;
+        editIsV6 = mountEdit.name === 'mountEditV6';
+      } catch (err) {
+        console.warn('[ui] mountEdit failed', err);
+        placeholder(els.edit, 'Edit view failed to load.');
+      }
+    }).finally(() => {
+      editBooted = true;
+      if (uiV6On() !== editIsV6) applyEditV6(); // flipped (__rig.setUiV6) while it loaded
+    }),
   loadModule('./views/settings.js', 'mountSettings').then((mountSettings) => {
     if (!mountSettings) return;
     try {
@@ -998,30 +1466,6 @@ const info = store.loadInfo;
 layoutBanners();
 if (info.status === 'corrupt') toast('Your saved library could not be read, so the factory songs were loaded. The old data was kept as a backup.', 'error', { ms: 14000 });
 else if (info.status === 'future-schema') toast('Your library was saved by a newer version of Worship Rig. It was kept as a backup and the factory songs were loaded.', 'error', { ms: 14000 });
-// 1.1.1 (D8): the main library was saved by 2.0 and is left exactly as it is (store.js SEPARATE_LIBRARY_SUFFIX).
-// One message, two choices: keep using the separate 1.x library this window opened, or quit.
-if (info.newerLibrary) {
-  const by = info.newerLibrary.schema === 2 ? 'Worship Rig 2.0' : 'a newer version of Worship Rig';
-  const quit = () => {
-    window.close();
-    // a browser tab the page did not open stays open; say so instead of looking stuck
-    setTimeout(() => toast('You can close this window now. Nothing was changed.', 'info', { ms: 14000 }), 400);
-  };
-  setBanner('newer-library', {
-    kind: 'danger',
-    short: `This library was saved by ${by}`,
-    text: `This library was saved by ${by}, and Worship Rig 1.1 cannot open it. It is kept untouched: open it again `
-      + `in ${by}. Here you can use a separate 1.x library${info.status === 'fresh' ? ' (the factory songs)' : ''}, `
-      + 'or quit.',
-    actions: [
-      {
-        label: 'Use a separate 1.x library', testid: 'newer-library-separate',
-        run: () => setBanner('newer-library', null),
-      },
-      { label: 'Quit', testid: 'newer-library-quit', run: quit },
-    ],
-  });
-}
 
 let overlayArmed = false;
 function audioRunning() {
@@ -1074,7 +1518,7 @@ engine.addEventListener('statechange', () => {
 });
 
 async function firstRunHints() {
-  if (isElectron || !navigator.permissions?.query) return;
+  if (isElectron || nativeShell || !navigator.permissions?.query) return; // no MIDI permission prompt in the apps
   try {
     const p = await navigator.permissions.query({ name: 'midi' });
     if (p.state !== 'prompt') return;
@@ -1086,6 +1530,11 @@ async function firstRunHints() {
 }
 
 const started = controller.start(); // creates the AudioContext synchronously, then loads the current song
+// O-AW-PP: the boot-time patch-pack read says what it added (Settings' Rescan toasts its own result)
+started.then(() => controller.packsReady).then((r) => {
+  const n = r && Array.isArray(r.added) ? r.added.length : 0;
+  if (n) toast(`Patch packs: ${n} song${n === 1 ? '' : 's'} added to your library.`, 'ok');
+}).catch(() => {});
 firstRunHints();
 // Only show the overlay if the context didn't start on its own (autoplay-allowed launchers and Electron start at once).
 setTimeout(() => {
@@ -1218,8 +1667,79 @@ mirrorMenuBarMode(store.get());
 // v11-electron: settings.hotkeys → globalShortcut, settings.updateCheck → the once-a-day update check (Mac app only)
 mirrorShellSettings({ store, rig });
 
+// Full remote (D49, REMOTE-FULL §4.6 / §4.15, step 8): the Mac side, in the native Mac app only (rig.remote.onRemote,
+// native-shell/40-bus.js); Chrome, Electron and the iPad never request remote-mac.js. It loads remote-host.js only
+// while Settings › Mac › Remote's "Full remote (beta)" is on. Its Revert snapshot is ctx.macBaseline (R5, above; not
+// ctx.baseline, which is the remote page's), read again on each use (remote-mac.js lateBaseline).
+let remoteMac = null;
+if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
+  const changedCount = () => {
+    try {
+      const p = performView?.changedPaths;
+      return Array.isArray(p) ? p.length : null;
+    } catch {
+      return null;
+    }
+  };
+  Promise.all([import('./remote-mac.js'), Promise.resolve(rig.getInfo?.()).catch(() => null)]).then(([m, i]) => {
+    remoteMac = m.startRemoteMac({
+      store, controller, engine, rig, toast, setBanner, changedCount,
+      performRoot: els.perform, // D52: the "Chart updated" chip goes over whichever Perform is mounted
+      openRemoteSettings: () => openSettings({ section: 'remote' }),
+      baseline: () => ctx.macBaseline ?? null,
+      macVersion: typeof i?.version === 'string' ? i.version : undefined,
+    });
+  }).catch((err) => console.warn('[remote] the full remote could not start', err));
+}
+
+// Plugins (lane PL2, native/apple/Sources/Shared/RigPlugins.swift): a plugin's granted `rig.act` arrives here from
+// Swift as __rigShell.pluginAct(from, msg), its `ui.notify` as __rigShell.pluginNotify(name, text), and (lane PL7)
+// an integration's rig.get / rig.subscribe as __rigShell.pluginState(from, req). Native Mac only; Swift calls them
+// only while the developer switch is on, so plugin-actions.js (and its remote-host instance) is never requested
+// otherwise. `from` is Swift's stamp of the installed plugin, never the plugin's own words.
+if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__rigShell
+  && typeof globalThis.__rigShell === 'object') {
+  let pluginActions = null;
+  const loadPluginActions = () => {
+    pluginActions ||= import('./plugin-actions.js').then((m) => m.createPluginActions({
+      store, controller, engine, toast, baseline: () => ctx.macBaseline ?? null,
+      // lane PL7: a watched topic's new value, to Swift (RigPluginIntegrations), which fans it out to subscribers
+      emit: (topic, value) => {
+        Promise.resolve(globalThis.__rigShell?.call?.('pluginStateEvent', { topic, value })).catch(() => {});
+      },
+    }));
+    return pluginActions;
+  };
+  globalThis.__rigShell.pluginAct = (from, msg) => loadPluginActions().then((pa) => pa.act(from, msg), (err) => {
+    console.warn('[plugins] plugin-actions.js could not load', err);
+    pluginActions = null;
+    return { ok: false, error: 'failed' };
+  });
+  // lane PL7: an integration's rig.get / rig.subscribe (Swift checked the permission and the rates first)
+  globalThis.__rigShell.pluginState = (from, req) => loadPluginActions().then((pa) => pa.state(from, req),
+    (err) => {
+      console.warn('[plugins] plugin-actions.js could not load', err);
+      pluginActions = null;
+      return { ok: false, error: 'failed' };
+    });
+  // lane PL8 (midway review M4): the plugin instance's lag governor, read-only, for the self-test (null: none yet)
+  globalThis.__rigShell.pluginLag = () => (pluginActions ? pluginActions.then((pa) => pa.lag(), () => null) : null);
+  globalThis.__rigShell.pluginNotify = (name, text) => {
+    import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${m.cleanPluginText(text, 80)}`))
+      .catch(() => {});
+  };
+}
+
 // test / debugging handle (not an API)
-globalThis.__rig = { store, engine, controller, midi, recorder, ctx, views: { perform: performView, get edit() { return editView; }, get settings() { return settingsView; } }, ready: started, viewsReady, ui: { setBanner, plainMessage, toast } };
+globalThis.__rig = { store, engine, controller, midi, recorder, ctx, views: { get perform() { return performView; }, get edit() { return editView; }, get settings() { return settingsView; } }, ready: started, viewsReady, ui: { setBanner, plainMessage, toast } };
 globalThis.__rig.diag = diag;
+// Chart view (D7, hidden): the switch, and the mounted view (null while off)
+globalThis.__rig.setChartView = setChartView;
+Object.defineProperty(globalThis.__rig.views, 'chart', { get: () => chartView, enumerable: true });
+// UI v6 (D22, U1): the test hook (D64: in memory only), and the mounted v6 Perform (null under ?ui6=0)
+globalThis.__rig.setUiV6 = setUiV6;
+Object.defineProperty(globalThis.__rig.views, 'v6', { get: () => (performIsV6 ? performView : null), enumerable: true });
 globalThis.__rig.meters = { stats: meterClockStats, wake: wakeMeters }; // idle-cpu-ui test hook
 globalThis.__rig.theme = { apply: applyTheme, get current() { return themeApplied; }, get pending() { return themePending; } };
+// full remote (step 8): the Mac side (null outside the native Mac app, or until remote-mac.js loaded)
+Object.defineProperty(globalThis.__rig, 'remoteMac', { get: () => remoteMac, enumerable: true });

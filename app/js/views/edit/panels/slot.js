@@ -26,18 +26,27 @@
 // emptiness or availability changes (ui-edit "store → view updates in place"). Views never call the engine (reads
 // only: listInstruments via ctx; the sparkline evaluates shared/touch-curve.js, the engine's own curve math).
 import {
-  h, setText, icon, getIn, relOf, hasParam, signed, pct, semitones, formatInstrumentParam, BLOCKS, changedDot,
+  h, setText, icon, getIn, relOf, hasParam, signed, pct, semitones, formatInstrumentParam, changedDot,
   changeText, editedSince, LEVEL_KEYS, createBinder, section, wordSlider, spaceNoun, forgetSections,
 } from '../lib.js';
-import { defaultSlot, describe, formatValue } from '../../../shared/params.js';
+import { defaultSlot, describe, formatValue, slotName, MAX_SLOTS } from '../../../shared/params.js';
 import { noteName, parseNoteName } from '../../../shared/music.js';
+import { outputPick } from '../output-pick.js'; // OUT (D42): Output (native only)
 import { SPACE_PRESETS, matchPreset } from '../../../shared/fx-presets.js';
 import { smartSlidersFor, slotPath, wordFor, formatSmart, describeSlot } from '../../../shared/smart-controls.js';
 import { readEq, shelfWrites, eqSummary as mathSummary } from '../../../shared/eq-math.js';
+import { PEDAL_HOLD_TRACK } from '../../../shared/learn.js';
 import {
   COMPILED_PRESETS, LINEAR_TOUCH, COMPUTER_KEYBOARD, compileTouch, touchAt, touchWord,
 } from '../../../shared/touch-curve.js';
+import { keyboardCurve, calAt, validFixed } from '../../../shared/velocity-cal.js';
+import { onThemeChange } from '../../components/eq-palette.js';
 import { say } from '../../components/voice.js'; // v11-polish: the strip foot's words per theme
+import { layerInput, layerFixed } from '../layer-input.js'; // KBD (D42): Played from; TOUCH2: Fixed value
+import {
+  libraryPlaces, userLibraries, searchIndex, searchInstruments, recentInstruments, noteRecentInstrument, SMALL_LIBRARY,
+  BIG_LIST, CHUNK, favoritesFirst, toggleFavorite, favoritesRefused,
+} from '../../components/instrument-catalog.js'; // MENU900
 
 /** "Flat" / "Shaped · 3 bands": eq-math says "Custom · …", a word Edit keeps off screen (polish-2B, ux-round2 #5). */
 const eqSummary = (eq) => mathSummary(eq).replace(/^Custom\b/, 'Shaped');
@@ -140,11 +149,32 @@ export default {
   },
 };
 
+/** How long the Undo toasts of Remove and of an instrument change stay (round3-edit m3). */
+export const UNDO_MS = 8000;
+/**
+ * D23 (U-MOVE-store review O1): an Undo record holds the index of the slot it was made for, and an instrument move,
+ * insert or remove (the v6 Perform's ⋯ / drag, while this Edit stays mounted) inside the Undo's 8 s would put it back
+ * into another instrument. The record follows its slot through store.onSlotMap (`u.i` → the new index, -1 when that
+ * slot itself was removed) until its toast is gone.
+ * @param {object} store
+ * Exported for the v6 Edit's copies of these Undos (views/v6/edit/instrument.js; UI6-U5a review R3).
+ * @param {{songId:string, i:number}} u
+ */
+export function followSlot(store, u) {
+  if (typeof store?.onSlotMap !== 'function') return;
+  const off = store.onSlotMap(({ id, order }) => {
+    if (id === u.songId && u.i >= 0) u.i = order.indexOf(u.i);
+  });
+  setTimeout(off, UNDO_MS + 1000);
+}
+
 /** @returns {{destroy():void, update(opts:object):void}} */
 function mountSlot(el, ctx, opts) {
   const C = ctx.C || {};
   let i = slotIndex(opts);
-  const role = () => BLOCKS[i].role;
+  const role = () => slotName(i); // UIA: Keys … Bass, then 'Sound 5' …
+  /** UIA: a slot past what the engine plays (slots 5..16 on the web engine): stored and shown, silent here. */
+  const silent = () => i >= (typeof ctx.controller?.engineSlots === 'function' ? ctx.controller.engineSlots() : MAX_SLOTS);
   const ROLE = () => role().toUpperCase();
   const P = (k) => `slots.${i}.${k}`;
   const REL = () => `patch.slots.${i}`;
@@ -177,36 +207,161 @@ function mountSlot(el, ctx, opts) {
     type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
   }, chgLabel, icon('down', 14));
   const menuEl = h('div.ev2-slot-menu', { role: 'menu', hidden: true, tabindex: '-1' });
-  // the EQ sparkline (eq-ui integration step 4): hidden while flat; a click opens Advanced at the EQ
+  // MENU900: a search row above the list (only the list is rebuilt, so typing keeps the focus), My Samples by library
+  // then category (components/instrument-catalog.js), folds closed by default, long lists drawn CHUNK rows at a time
+  const searchEl = h('input.ev2-slot-msearch', {
+    type: 'search', placeholder: 'Search sounds', 'aria-label': 'Search sounds', autocomplete: 'off',
+    spellcheck: 'false', 'data-own-escape': '',
+  });
+  const menuList = h('div.ev2-slot-mlist');
+  const searchRow = h('div.ev2-slot-msearchrow', {}, searchEl); // put in on the first open: an unopened menu is empty
+  /** Search text, unfolded libraries / categories ('L' / 'L\u0001C'), and rows drawn per long list (key → n). */
+  const ms = { q: '', libs: new Set(), cats: new Set(), more: new Map() };
+  // the miniEq sparkline (eq-ui integration step 4): hidden while flat; a click opens Advanced at the EQ
   const miniEq = typeof C.eqMiniCurve === 'function'
     ? C.eqMiniCurve({ store: ctx.store, slotIndex: i, onOpen: () => openTone() }) : null;
   if (miniEq) miniEq.el.classList.add('ev2-slot-eqmini');
   const actions = h('div.ev2-slot-actions', {}, miniEq ? miniEq.el : null, chgBtn, menuEl);
   let menuOpen = false;
+  // menu900-skeptic R2-N4: a star changes only itself; the menu re-sorts (starred first, the Favorites group) when the
+  // mouse leaves it or the menu is rebuilt for another reason (a fold, a search, reopening), so the next click at the
+  // same spot still lands on the row under the pointer
+  let menuStale = false;
   /** round4-edit-lib n2: true while the shell runs leave-song (hooks, then the blur of the focused song field) */
   let leavingSong = false;
-  const menuItems = () => [...menuEl.querySelectorAll('[role^="menuitem"]:not([disabled])')];
-  function buildMenu() {
-    const slot = curSlot();
-    const cur = slot ? refKey(slot.instrument) : '';
-    const list = ctx.instruments().filter((it) => {
+  const menuItems = () => [...menuList.querySelectorAll('[role^="menuitem"]:not([disabled])')];
+  const pickerList = () => {
+    const cur = refKey(curSlot()?.instrument);
+    return ctx.instruments().filter((it) => {
       const v = refKey(it.ref);
       return (!HIDDEN_IN_PICKER.has(v) && !it.hidden) || v === cur;
     });
+  };
+  // MENU900 (Ryan): the starred instruments (settings.favoriteInstruments: in the library, so in backups and on the
+  // phones) and the pack folders the source tags fall back to (controller.userSamplePacks, read once per rescan)
+  const favList = () => ctx.store.get().settings?.favoriteInstruments || [];
+  let packMap = null;
+  function loadPacks() {
+    const c = ctx.controller;
+    if (!c || typeof c.userSamplePacks !== 'function') return;
+    Promise.resolve(c.userSamplePacks()).then((m) => {
+      if (!(m instanceof Map) || !m.size || m === packMap) return; // nothing new to tag
+      packMap = m;
+      if (menuOpen) buildMenu();
+    }).catch(() => {});
+  }
+  /** Fold state for a fresh open: the current instrument's library and category open, small libraries open. */
+  function resetMenuState() {
+    const list = pickerList();
+    const cur = refKey(curSlot()?.instrument);
+    ms.q = '';
+    searchEl.value = '';
+    ms.libs.clear();
+    ms.cats.clear();
+    ms.more.clear();
+    for (const lib of userLibraries(list)) {
+      const small = lib.count <= SMALL_LIBRARY;
+      if (small) ms.libs.add(lib.name);
+      for (const c of lib.categories) {
+        const at = c.items.findIndex((it) => refKey(it.ref) === cur);
+        if (small && lib.categories.length > 1) ms.cats.add(`${lib.name}\u0001${c.name}`);
+        if (at < 0) continue;
+        ms.libs.add(lib.name);
+        ms.cats.add(`${lib.name}\u0001${c.name}`);
+        ms.more.set(`${lib.name}\u0001${c.name}`, Math.ceil((at + 1) / CHUNK) * CHUNK);
+      }
+    }
+  }
+  function buildMenu() {
+    const slot = curSlot();
+    const cur = slot ? refKey(slot.instrument) : '';
+    const list = pickerList();
+    const places = libraryPlaces(list, packMap);
+    const favs = new Set(favList());
     const nodes = [];
-    const item = (value, text, checked, title) => h('button.ev2-slot-mi', {
+    const item = (value, text, checked, title, sub, src) => h('button.ev2-slot-mi', {
       type: 'button', role: 'menuitemradio', 'aria-checked': String(checked), tabindex: '-1', title,
       dataset: { value },
-    }, h('i.ev2-slot-mi-check', { 'aria-hidden': 'true' }), h('span', { text }));
+    }, h('i.ev2-slot-mi-check', { 'aria-hidden': 'true' }), h('span', { text }),
+    src ? h('small.ev2-slot-mi-src', { text: src }) : null, // MENU900 (Ryan): the source, quiet; the name ellipsizes
+    sub ? h('small.ev2-slot-mi-where', { text: sub }) : null);
+    // a row: the item, then its star (mouse / touch; not a menu item, so ↑ / ↓ pass it)
+    const itemOf = (it, sub) => {
+      const v = refKey(it.ref);
+      const p = places.get(v);
+      const b = item(v, (p && p.short) || it.name, v === cur, it.license ? `${it.name} — ${it.license}` : it.name, sub,
+        p && p.source);
+      const on = favs.has(v);
+      return h('div.ev2-slot-mrow', {}, b, h('button.ev2-slot-mstar', {
+        type: 'button', tabindex: '-1', 'aria-pressed': String(on), dataset: { star: v },
+        'aria-label': `${on ? 'Unstar' : 'Star'} ${it.name}`, title: on ? 'Remove from Favorites' : 'Add to Favorites',
+        text: on ? '★' : '☆',
+      }));
+    };
+    // a long list: the first rows, then "Show more" (a menu item, so the keyboard reaches it)
+    const chunked = (key, items, mk) => {
+      const n = Math.max(CHUNK, ms.more.get(key) || 0);
+      const out = items.slice(0, n).map(mk);
+      if (items.length > n) {
+        out.push(h('button.ev2-slot-mi.ev2-slot-mmore', { type: 'button', role: 'menuitem', tabindex: '-1',
+          dataset: { more: key } }, h('i.ev2-slot-mi-check', { 'aria-hidden': 'true' }),
+        h('span', { text: `Show ${Math.min(CHUNK, items.length - n)} more (${items.length - n} not shown)` })));
+      }
+      return out;
+    };
+    const fold = (key, text, count, open, level) => h(`button.ev2-slot-mi.ev2-slot-mfold.l${level}`, {
+      type: 'button', role: 'menuitem', tabindex: '-1', 'aria-expanded': String(open), dataset: { fold: key },
+    }, h('i.ev2-slot-mi-caret', { 'aria-hidden': 'true', text: open ? '▾' : '▸' }), h('span', { text }),
+    h('small.ev2-slot-mi-n', { text: String(count) }));
     if (cur && !list.some((it) => refKey(it.ref) === cur)) {
-      nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': 'This song' },
-        item(cur, `${slot.instrument.id} (not available)`, true, 'This instrument is not available on this computer')));
+      const missing = item(cur, `${slot.instrument.id} (not available)`, true,
+        'This instrument is not available on this computer');
+      missing.dataset.missing = ''; // menu900-skeptic S1: never Recent, never the search box's ↓ / Enter target
+      nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': 'This song' }, missing));
     }
-    for (const g of groupOrder(list)) {
-      const items = list.filter((it) => groupOf(it) === g).map((it) => item(refKey(it.ref), it.name,
-        refKey(it.ref) === cur, it.license ? `${it.name} — ${it.license}` : it.name));
-      nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': g },
-        h('div.ev2-slot-mg-head', { 'aria-hidden': 'true', text: g }), ...items));
+    if (ms.q.trim()) {
+      const hits = searchInstruments(searchIndex(list, places), ms.q, favs);
+      nodes.push(h('div.ev2-slot-mg.ev2-slot-mresults', { role: 'group', 'aria-label': 'Search results' },
+        h('div.ev2-slot-mg-head', { 'aria-hidden': 'true',
+          text: hits.length ? `${hits.length} ${hits.length === 1 ? 'sound' : 'sounds'}` : 'No sound has that name' }),
+        ...chunked('\u0002search', hits, (e) => itemOf(e.it, e.where))));
+    } else {
+      // MENU900 (Ryan: "a favorites bar"): every starred instrument, on top
+      const starred = favList().map((v) => list.find((it) => refKey(it.ref) === v)).filter(Boolean);
+      if (starred.length) {
+        nodes.push(h('div.ev2-slot-mg.ev2-slot-mfavs', { role: 'group', 'aria-label': 'Favorites' },
+          h('div.ev2-slot-mg-head', { 'aria-hidden': 'true', text: 'Favorites' }), ...starred.map((it) => itemOf(it))));
+      }
+      if (list.length > BIG_LIST) {
+        const recent = recentInstruments().map((v) => list.find((it) => refKey(it.ref) === v)).filter(Boolean);
+        if (recent.length) {
+          nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': 'Recent' },
+            h('div.ev2-slot-mg-head', { 'aria-hidden': 'true', text: 'Recent' }), ...recent.map((it) => itemOf(it))));
+        }
+      }
+      const builtIn = list.filter((it) => !places.has(refKey(it.ref)));
+      for (const g of groupOrder(builtIn)) {
+        const items = favoritesFirst(builtIn.filter((it) => groupOf(it) === g), favs).map((it) => itemOf(it));
+        nodes.push(h('div.ev2-slot-mg', { role: 'group', 'aria-label': g },
+          h('div.ev2-slot-mg-head', { 'aria-hidden': 'true', text: g }), ...items));
+      }
+      for (const lib of userLibraries(list, places, favs)) {
+        const open = ms.libs.has(lib.name);
+        const kids = [];
+        if (open && lib.categories.length === 1) {
+          kids.push(...chunked(`${lib.name}\u0001${lib.categories[0].name}`, lib.categories[0].items,
+            (it) => itemOf(it)));
+        } else if (open) {
+          for (const c of lib.categories) {
+            const key = `${lib.name}\u0001${c.name}`;
+            const copen = ms.cats.has(key);
+            kids.push(fold(key, c.name, c.items.length, copen, 2));
+            if (copen) kids.push(...chunked(key, c.items, (it) => itemOf(it)));
+          }
+        }
+        nodes.push(h('div.ev2-slot-mg.ev2-slot-mlib', { role: 'group', 'aria-label': lib.name },
+          fold(lib.name, lib.name, lib.count, open, 1), ...kids));
+      }
     }
     if (!list.length) {
       nodes.push(h('p.ev2-hint.ev2-slot-mi-none', { text: 'Instruments appear once sound has started.' }));
@@ -221,19 +376,47 @@ function mountSlot(el, ctx, opts) {
     // round4-edit-lib n3: a rebuild while the menu is open (an 'instruments' event) keeps keyboard focus on the same
     // item instead of dropping it to <body>
     const a = document.activeElement;
-    const had = a && menuEl.contains(a) ? { value: a.dataset.value, action: a.dataset.action } : null;
-    menuEl.replaceChildren(...nodes);
-    if (had) {
-      const items = [...menuEl.querySelectorAll('.ev2-slot-mi')];
-      const next = items.find((x) => (had.value !== undefined ? x.dataset.value === had.value
-        : x.dataset.action === had.action)) || items.find((x) => x.getAttribute('aria-checked') === 'true') || items[0];
+    const had = a && menuList.contains(a)
+      ? { value: a.dataset.value, action: a.dataset.action, fold: a.dataset.fold, more: a.dataset.more,
+        star: a.dataset.star, at: menuItems().indexOf(a), group: groupPathOf(a) } : null;
+    const scrollAt = menuEl.scrollTop;
+    menuStale = false;
+    menuList.replaceChildren(...nodes);
+    menuEl.scrollTop = scrollAt; // a rebuild keeps the place (menu900-skeptic R2-S2); a search puts it back to 0
+    // R2-S2: a star goes back to its copy in the same group (not the Favorites group's copy at the top), without
+    // scrolling; the sound's own row if that copy is gone (unstarred in Favorites)
+    const stars = had && had.star !== undefined
+      ? [...menuList.querySelectorAll('.ev2-slot-mstar')].filter((x) => x.dataset.star === had.star) : [];
+    const star = stars.find((x) => groupPathOf(x) === had.group)
+      || stars.find((x) => !x.closest('.ev2-slot-mfavs')) || stars[0];
+    if (star) star.focus({ preventScroll: true });
+    else if (had) {
+      const items = [...menuList.querySelectorAll('.ev2-slot-mi')];
+      // "Show more" gave way to the rows it drew: the first of them (same place in the list) takes the focus
+      const next = had.more !== undefined ? menuItems()[had.at]
+        : items.find((x) => (had.value !== undefined ? x.dataset.value === had.value
+          : had.fold !== undefined ? x.dataset.fold === had.fold : x.dataset.action === had.action))
+          || items.find((x) => x.getAttribute('aria-checked') === 'true') || items[0];
       next?.focus();
     }
+  }
+  /** The groups a menu element sits in, outermost first ("Sunday Keys › Pads"; Favorites, Recent, a built-in group). */
+  function groupPathOf(el) {
+    const out = [];
+    let g = el.closest('[role="group"]');
+    while (g && menuList.contains(g)) {
+      out.unshift(g.getAttribute('aria-label') || '');
+      g = g.parentElement?.closest('[role="group"]');
+    }
+    return out.join('\u0001');
   }
   function openMenu({ focus = true } = {}) {
     cancelConfirm();
     disarm();
     if (!menuOpen) {
+      if (!menuList.isConnected) menuEl.append(searchRow, menuList);
+      loadPacks();
+      resetMenuState();
       buildMenu();
       menuEl.hidden = false;
       menuOpen = true;
@@ -258,11 +441,67 @@ function mountSlot(el, ctx, opts) {
     else if (menuEl.contains(document.activeElement)) document.activeElement.blur();
     return true;
   }
+  /** Clear the search (Esc in a menu with text in it). @returns {boolean} there was some */
+  function clearMenuSearch() {
+    if (!menuOpen || !ms.q) return false;
+    ms.q = '';
+    searchEl.value = '';
+    ms.more.delete('\u0002search');
+    buildMenu();
+    searchEl.focus();
+    return true;
+  }
   chgBtn.addEventListener('click', (e) => {
     if (menuOpen) closeMenu(e.detail === 0);
     else openMenu({ focus: true });
   });
+  searchEl.addEventListener('input', () => {
+    ms.q = searchEl.value;
+    ms.more.delete('\u0002search');
+    buildMenu();
+    menuEl.scrollTop = 0; // the best matches are at the top
+  });
+  searchEl.addEventListener('keydown', (e) => {
+    // menu900-skeptic S1: ↓ / Enter aim at the search results (not a "(not available)" row drawn above them)
+    const best = () => menuList.querySelector('.ev2-slot-mresults .ev2-slot-mi[data-value]');
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      (best() || menuItems().find((b) => b.dataset.missing === undefined) || menuItems()[0])?.focus();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      // S3: with no query (e.g. right after Esc emptied it) Enter picks nothing; it goes to the current row
+      if (ms.q.trim()) best()?.click();
+      else menuItems().find((b) => b.getAttribute('aria-checked') === 'true')?.focus();
+    } else if (e.key === 'Escape') {
+      if (!clearMenuSearch()) closeMenu(true);
+      e.preventDefault();
+    } else if (e.key === 'Tab') {
+      closeMenu(false);
+    }
+    // typed letters and arrows never reach the computer keyboard / song navigation; S2: ⌘ / Ctrl shortcuts do
+    // (⌘. panics, ⌘E, ⌘R: the Chrome version hears them on document)
+    if (!e.metaKey && !e.ctrlKey) e.stopPropagation();
+  });
   menuEl.addEventListener('keydown', (e) => {
+    if (e.target === searchEl) return;
+    // type-to-search: a letter on a menu row goes to the search box
+    if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      searchEl.value += e.key;
+      searchEl.focus();
+      searchEl.dispatchEvent(new Event('input'));
+      return;
+    }
+    const f = document.activeElement?.dataset?.fold;
+    if (f !== undefined && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if ((document.activeElement.getAttribute('aria-expanded') === 'true') !== (e.key === 'ArrowRight')) {
+        document.activeElement.click();
+      }
+      return;
+    }
     const items = menuItems();
     const k = items.indexOf(document.activeElement);
     let n = -1;
@@ -279,16 +518,55 @@ function mountSlot(el, ctx, opts) {
     e.stopPropagation(); // ↑/↓ are the mod wheel and ←/→ the songs elsewhere
     items[n].focus();
   });
+  menuEl.addEventListener('pointerleave', (e) => { // R2-N4: the mouse left the menu: re-sort now
+    if (menuStale && menuOpen && e.pointerType === 'mouse') buildMenu();
+  });
   menuEl.addEventListener('click', (e) => {
+    const st = e.target.closest && e.target.closest('.ev2-slot-mstar');
+    if (st && menuEl.contains(st)) { // MENU900: star / unstar (a library write: settings.favoriteInstruments)
+      const v = st.dataset.star;
+      const now = !favList().includes(v);
+      if (!ctx.store.set('settings.favoriteInstruments', toggleFavorite(favList(), v))) {
+        ctx.toast(favoritesRefused(favList()), 'warn'); // R2-N1: full (or an id the store doesn't keep)
+        return;
+      }
+      for (const x of menuList.querySelectorAll(`.ev2-slot-mstar[data-star="${CSS.escape(v)}"]`)) {
+        const name = x.getAttribute('aria-label').replace(/^(Un)?star /, '');
+        x.setAttribute('aria-pressed', String(now));
+        x.setAttribute('aria-label', `${now ? 'Unstar' : 'Star'} ${name}`);
+        x.title = now ? 'Remove from Favorites' : 'Add to Favorites';
+        x.textContent = now ? '★' : '☆';
+      }
+      menuStale = true;
+      st.focus({ preventScroll: true });
+      return;
+    }
     const b = e.target.closest && e.target.closest('.ev2-slot-mi');
     if (!b || !menuEl.contains(b)) return;
     const keyboard = e.detail === 0;
+    if (b.dataset.fold !== undefined) {
+      const key = b.dataset.fold;
+      const set = key.includes('\u0001') ? ms.cats : ms.libs;
+      if (set.has(key)) set.delete(key);
+      else set.add(key);
+      if (!keyboard) b.focus(); // a pointer click keeps the place (the rebuild finds it by its key)
+      buildMenu();
+      return;
+    }
+    if (b.dataset.more !== undefined) {
+      const key = b.dataset.more;
+      b.focus();
+      ms.more.set(key, Math.max(CHUNK, ms.more.get(key) || 0) + CHUNK);
+      buildMenu();
+      return;
+    }
     if (b.dataset.action === 'remove') {
       closeMenu(false);
       askRemove();
       return;
     }
     closeMenu(keyboard);
+    if (b.dataset.missing === undefined) noteRecentInstrument(b.dataset.value); // S1: not an id this Mac lacks
     pickInstrument(b.dataset.value);
   });
 
@@ -308,19 +586,24 @@ function mountSlot(el, ctx, opts) {
         instrument: JSON.parse(JSON.stringify(slot.instrument)), params: JSON.parse(JSON.stringify(slot.params || {})),
       };
       if (!ctx.set(P('instrument'), ref)) return;
+      followSlot(ctx.store, captured);
       const next = slotOf(ctx.store.getSong?.(s.id) || ctx.song());
       const toName = next ? displayName(next, metaOf(next)) : ref.id;
       ctx.toast(`${role()} is now ${toName}.`, 'info', {
-        ms: 8000, action: { label: 'Undo', run: () => undoInstrument(captured) },
+        ms: UNDO_MS, action: { label: 'Undo', run: () => undoInstrument(captured) },
       });
     }
   }
   /** Put the captured instrument and its params back (songs.<id>.patch.slots.<i>), unless the slot moved on. */
   function undoInstrument(u) {
     const song = u && ctx.store.get().songs[u.songId];
+    if (u && u.i < 0) {
+      ctx.toast('That sound is no longer in this song, so there is nothing to undo.', 'info');
+      return false;
+    }
     const cur = song && song.patch.slots[u.i];
     if (!cur || refKey(cur.instrument) !== u.to) {
-      ctx.toast(`${BLOCKS[u.i].role} has changed since, so there is nothing to undo.`, 'info');
+      ctx.toast(`${slotName(u.i)} has changed since, so there is nothing to undo.`, 'info');
       return false;
     }
     const restored = { ...JSON.parse(JSON.stringify(cur)), instrument: u.instrument, params: u.params };
@@ -367,9 +650,10 @@ function mountSlot(el, ctx, opts) {
     const captured = { songId: s.id, i, slot: JSON.parse(JSON.stringify(slot)), name };
     if (!ctx.set(`slots.${i}`, null)) return;
     undo = captured;
+    followSlot(ctx.store, captured);
     renderEmptyUndo();
-    const msg = `${name} removed from ${BLOCKS[captured.i].role}.`;
-    ctx.toast(msg, 'info', { ms: 8000, action: { label: 'Undo', run: () => doUndo(captured) } });
+    const msg = `${name} removed from ${slotName(captured.i)}.`;
+    ctx.toast(msg, 'info', { ms: UNDO_MS, action: { label: 'Undo', run: () => doUndo(captured) } });
   }
   /** Write the captured slot back to the song it was removed from (songs.<id>.patch.slots.<i>). */
   function doUndo(u = undo) {
@@ -377,8 +661,13 @@ function mountSlot(el, ctx, opts) {
     const st = ctx.store.get();
     const song = st.songs[u.songId];
     if (!song) return false;
+    if (u.i < 0) { // D23: that (empty) slot was removed since (followSlot)
+      if (undo === u) undo = null;
+      renderEmptyUndo();
+      return false;
+    }
     if (song.patch.slots[u.i]) {
-      ctx.toast(`${BLOCKS[u.i].role} has a sound again, so there is nothing to undo.`, 'info');
+      ctx.toast(`${slotName(u.i)} has a sound again, so there is nothing to undo.`, 'info');
       if (undo === u) undo = null;
       renderEmptyUndo();
       return false;
@@ -505,14 +794,17 @@ function mountSlot(el, ctx, opts) {
       ctl.fader.setMuted?.(!!sl.muted);
       os.classList.toggle('off', !!sl.muted);
     });
-    os.append(
-      h('span.ev2-cap', { text: 'On stage' }),
-      ctl.tile.el,
-      h('div.ev2-slot-osb', {},
-        h('div.ev2-slot-fz', {}, ctl.fader.el),
-        h('div.ev2-slot-mods', {}, ctl.space.el, ctl.echo.el, ctl.octave.el, ctl.sustain.el, ctl.chorus.el)),
-      h('p.ev2-slot-same', { text: say('editStripFoot') }), // v11-polish: Studio's voice; shell.js re-words it
-    );
+    const osb = h('div.ev2-slot-osb', {},
+      h('div.ev2-slot-fz', {}, ctl.fader.el),
+      h('div.ev2-slot-mods', {}, ctl.space.el, ctl.echo.el, ctl.octave.el, ctl.sustain.el, ctl.chorus.el));
+    // OUT (D42): Output (Main, Out 3–4, …) under the strip; built only where the engine has output pairs (not Chrome)
+    const outPick = outputPick(ctx, { path: `slots.${i}.output`, read: (song) => slotOf(song)?.output,
+      testid: `ev2-slot-out-${i}`, anchor: osb });
+    binder.track(outPick);
+    ctl.out = outPick;
+    os.append(h('span.ev2-cap', { text: 'On stage' }), ctl.tile.el, osb);
+    if (outPick.el) os.append(outPick.el);
+    os.append(h('p.ev2-slot-same', { text: say('editStripFoot') })); // v11-polish: Studio's voice; shell.js re-words it
 
     // ============ THE SOUND ITSELF ============
     const noun = (meta && GROUP_NOUNS[meta.group]) || 'sound';
@@ -535,6 +827,7 @@ function mountSlot(el, ctx, opts) {
         format: (v) => formatSmart(spec, v), onChange,
       }), how);
       c.el.dataset.smart = spec.role;
+      if (spec.shelf) c.el.dataset.noLearn = '1'; // O-AW-ML: the legacy shelf row stops acting once the EQ has bands
       wsl.append(c.el);
       return c;
     });
@@ -592,6 +885,10 @@ function mountSlot(el, ctx, opts) {
       h('div.ev2-slot-rbtns', {}, ctl.armLow, ctl.armHigh),
       ctl.armHint);
     ctl.rangeBox = rangeBox;
+    // KBD (D42): Played from (Keyboard / Channel) under the range; built only where the engine routes by source
+    const kbd = layerInput(ctx, { i, slotOf, ns: 'ev2', anchor: rangeBox });
+    binder.track(kbd);
+    ctl.kbd = kbd;
 
     const spark = curveSpark();
     binder.track(spark);
@@ -620,25 +917,31 @@ function mountSlot(el, ctx, opts) {
       const sl = curSlot();
       if (!sl) return;
       const a = activeCurve(sl);
-      const key = JSON.stringify([a.c, a.curve, a.from]);
+      const key = JSON.stringify([a.c, a.curve, a.from, !!a.cal]);
       if (key !== sparkKey) {
         sparkKey = key;
-        spark.draw(a.c, a.curve, a.from);
+        spark.draw(a.c, a.curve, a.from, !!a.cal);
       }
       customBox.hidden = a.curve !== 'custom';
       const whose = a.from === 'the on-screen keys' ? 'the on-screen keys’' : a.from === EACH_KEYBOARD
         ? 'each keyboard’s' : `${a.from}’s`;
       setText(respNote, a.from ? `Normal follows ${whose} own touch (Settings).` : '');
     };
-    binder.fn([`${rel}.velocityCurve`, `${rel}.touch`], drawSpark);
+    binder.fn([`${rel}.velocityCurve`, `${rel}.touch`, `${rel}.fixedVelocity`], drawSpark);
     // settings.keyboards (a keyboard's own curve) is outside the song, and the playing keyboard can change; both
     // listeners belong to this body (released with its binder on a rebuild)
-    const offs = [ctx.subscribe(drawSpark), ctx.listen(ctx.controller, 'status', drawSpark)];
+    // skeptic UI6-cvd F3: a theme / Colour-blind colours change recolours --c; redraw the curve in the new colour
+    const respark = () => {
+      sparkKey = '';
+      drawSpark();
+    };
+    const offs = [ctx.subscribe(drawSpark), ctx.listen(ctx.controller, 'status', drawSpark), onThemeChange(respark)];
     binder.track({ destroy: () => offs.forEach((off) => typeof off === 'function' && off()) });
     const play = h('div.ev2-col.ev2-slot-play', {},
       h('span.ev2-cap', { text: 'Where it plays' }),
       h('span.ev2-col-sub', { text: 'Only for this sound.' }),
       rangeBox,
+      kbd.el,
       h('div.ev2-slot-row.ev2-slot-resp', {},
         h('div.ev2-slot-rhead', {},
           h('span.ev2-slot-rh', {},
@@ -647,6 +950,10 @@ function mountSlot(el, ctx, opts) {
         h('div.ev2-slot-respctl', {}, ctl.resp.el),
         customBox,
         respNote));
+    // TOUCH2 (D48): a Fixed layer's own value, under the Response choices (built only while it is Fixed)
+    const fixedRow = layerFixed(ctx, { i, slotOf, anchor: ctl.resp.el });
+    binder.track(fixedRow);
+    ctl.fixed = fixedRow;
 
     // ============ Advanced ============
     const mapped = new Set(specs.map((s) => s.path.replace('slots.<i>.', '')));
@@ -793,9 +1100,12 @@ function mountSlot(el, ctx, opts) {
     if (v < 0.1) return `${Math.round(v * 1000)} ms`;
     return v < 10 ? `${(Math.round(v * 10) / 10).toFixed(1)} s` : `${Math.round(v)} s`;
   };
-  /** Pedal hold slider: 2–30 s on a log track, the top end (≥ HOLD_NATURAL) = 'natural'. */
-  const HOLD_TOP = 40;
-  const HOLD_NATURAL = 31;
+  /**
+   * Pedal hold slider: 2–30 s on a log track, the top end (≥ HOLD_NATURAL) = 'natural'. The track is
+   * shared/learn.js PEDAL_HOLD_TRACK, so a learned knob sits where the thumb does (skeptic midi-learn-any L1).
+   */
+  const HOLD_TOP = PEDAL_HOLD_TRACK.top;
+  const HOLD_NATURAL = PEDAL_HOLD_TRACK.natural;
   /**
    * "Sustain" row: two word sliders and one sentence ("Rings 0.8 s after you lift the pedal. With the pedal down it
    * rings to its natural end."). Absent fields mean today's sound: the instrument's release and 'natural'; a
@@ -820,7 +1130,8 @@ function mountSlot(el, ctx, opts) {
       write: (v) => ctx.set(P('release'), v === own0 ? null : Math.round(v * 100) / 100),
     });
     ctl.pedalHold = binder.ctl(P('pedalHold'), (onChange) => slider({
-      label: 'Pedal hold', min: 2, max: HOLD_TOP, curve: 'log', default: HOLD_TOP, ends: ['fades soon', 'natural'],
+      label: 'Pedal hold', min: PEDAL_HOLD_TRACK.min, max: HOLD_TOP, curve: 'log', default: HOLD_TOP,
+      ends: ['fades soon', 'natural'],
       word: (v) => (v >= HOLD_NATURAL ? 'Natural' : 'Fades'), format: (v) => (v >= HOLD_NATURAL ? '' : secs(v)),
       onChange,
     }), {
@@ -888,7 +1199,8 @@ function mountSlot(el, ctx, opts) {
     }
     try {
       toneEq = C.eqKeyboard({
-        store: ctx.store, engine: ctx.engine, controller: ctx.controller, slotIndex: i,
+        // UIA: no engine for a slot it does not play (the editor then draws from the stored EQ, as without one)
+        store: ctx.store, engine: silent() ? null : ctx.engine, controller: ctx.controller, slotIndex: i,
         toast: (msg) => ctx.toast(msg, 'info'),
         compactBelowHeight: 1000, // polish-2B: full layout only where the table still fits under the graph
       });
@@ -958,12 +1270,16 @@ function mountSlot(el, ctx, opts) {
   /**
    * v11-touch: the curve this slot plays with: its preset, its own (custom), or for 'normal' the playing keyboard's
    * own curve from settings.keyboards (the MIDI keyboard the controller is listening to; with none connected, the
-   * on-screen + computer keys' entry), else linear.
-   * @returns {{c:object, curve:string, from:string|null}}
+   * on-screen + computer keys' entry), else linear. TOUCH (D43): a keyboard's calibration points (`velocity`) take the
+   * place of its `touch` (as in the controller); `c` is then the compiled calibration and `cal` is true.
+   * @returns {{c:object, curve:string, from:string|null, cal?:boolean}}
    */
   function activeCurve(slot) {
     const curve = slot.velocityCurve || 'normal';
     if (curve === 'custom') return { c: compileTouch(slot.touch), curve, from: null };
+    // TOUCH2 (D48): a Fixed layer's own value (absent = 100, the preset)
+    const fv = curve === 'fixed' ? validFixed(slot.fixedVelocity) : null;
+    if (fv !== null) return { c: compileTouch({ shape: 1, min: fv / 127, max: fv / 127 }), curve, from: null };
     if (curve !== 'normal') return { c: COMPILED_PRESETS[curve] || LINEAR_TOUCH, curve, from: null };
     const kb = (ctx.store && ctx.store.get().settings.keyboards) || {};
     const m = ctx.controller && ctx.controller.status ? ctx.controller.status.midi : null;
@@ -971,16 +1287,22 @@ function mountSlot(el, ctx, opts) {
     // up one by one (status.midi.name joins them, "Keystation, nanoKEY", in 'All' mode or the all-ports fallback)
     const sel = m && m.connected && Array.isArray(m.inputs) ? m.inputs.filter((x) => x && x.selected) : [];
     const names = [...new Set(sel.map((x) => x.name || ''))];
+    const ownOf = (n) => {
+      const e = kb[n];
+      const cal = keyboardCurve(e); // TOUCH2: the shaped points, or the keyboard's Fixed value as a flat line
+      if (cal) return { c: cal, cal: true };
+      return e && e.touch ? { c: compileTouch(e.touch) } : null;
+    };
     if (names.length > 1) {
-      const withOwn = names.filter((n) => kb[n] && kb[n].touch);
+      const withOwn = names.filter((n) => ownOf(n));
       if (withOwn.length > 1) return { c: LINEAR_TOUCH, curve, from: EACH_KEYBOARD };
       if (!withOwn.length) return { c: LINEAR_TOUCH, curve, from: null };
-      return { c: compileTouch(kb[withOwn[0]].touch), curve, from: withOwn[0] };
+      return { ...ownOf(withOwn[0]), curve, from: withOwn[0] };
     }
     const name = names[0] ?? (m && m.connected && m.name ? m.name : COMPUTER_KEYBOARD);
-    const own = kb[name] && kb[name].touch;
+    const own = ownOf(name);
     if (!own) return { c: LINEAR_TOUCH, curve, from: null };
-    return { c: compileTouch(own), curve, from: name === COMPUTER_KEYBOARD ? 'the on-screen keys' : name };
+    return { ...own, curve, from: name === COMPUTER_KEYBOARD ? 'the on-screen keys' : name };
   }
 
   /** Tiny velocity-curve graph (x = how hard you play, y = how loud it sounds), drawn in the slot colour. */
@@ -988,10 +1310,14 @@ function mountSlot(el, ctx, opts) {
     const cv = h('canvas.ev2-slot-spark', { width: 128, height: 56, role: 'img', 'aria-label': 'Response curve' });
     return {
       el: cv,
-      /** @param {object} c compiled curve (shared/touch-curve.js) @param {string} curve @param {string|null} from */
-      draw(c, curve, from) {
+      /**
+       * @param {object} c compiled curve (shared/touch-curve.js), or with `cal` a compiled calibration (velocity-cal)
+       * @param {string} curve @param {string|null} from @param {boolean} [cal]
+       */
+      draw(c, curve, from, cal = false) {
         cv.dataset.curve = curve;
         cv.dataset.from = from || '';
+        cv.dataset.cal = cal ? 'points' : ''; // TOUCH: a keyboard's calibration curve
         cv.title = `${TOUCH_HINTS[curve] || ''} Left = soft key press, right = hard.`;
         const g = cv.getContext && cv.getContext('2d');
         if (!g) return;
@@ -1014,7 +1340,7 @@ function mountSlot(el, ctx, opts) {
         g.beginPath();
         for (let v = 1; v <= 127; v += 2) {
           const x = pad + ((v - 1) / 126) * (W - 2 * pad);
-          const y = H - pad - touchAt(c, v) * (H - 2 * pad);
+          const y = H - pad - (cal ? calAt(c, v) / 127 : touchAt(c, v)) * (H - 2 * pad); // TOUCH: points
           if (v === 1) g.moveTo(x, y);
           else g.lineTo(x, y);
         }
@@ -1041,7 +1367,11 @@ function mountSlot(el, ctx, opts) {
     parts.push(`Voices ${VOICE_WORDS[slot.mono] || 'All'}`);
     parts.push(`Pitch bend ${slot.bendEnabled ? 'On' : 'Off'}`);
     const vc = slot.velocityCurve;
-    if (vc && vc !== 'normal') parts.push(`${TOUCH_LABELS[vc] || 'Own'} touch`);
+    if (vc && vc !== 'normal') {
+      // TOUCH2 (D48): a Fixed layer's own value
+      const fv = vc === 'fixed' && Number.isInteger(slot.fixedVelocity) ? ` (${slot.fixedVelocity})` : '';
+      parts.push(`${TOUCH_LABELS[vc] || 'Own'} touch${fv}`);
+    }
     // sustain: only when set (absent = today's sound)
     if (Number.isFinite(slot.release)) parts.push(`Release ${secs(slot.release)}`);
     if (Number.isFinite(slot.pedalHold)) parts.push(`Pedal hold ${secs(slot.pedalHold)}`);
@@ -1152,6 +1482,8 @@ function mountSlot(el, ctx, opts) {
       const what = `${type}${credit && shown !== meta.name ? ` (${credit[1]})` : ''}`;
       sub = `${[groupOf(meta), what].filter(Boolean).join(' · ')} · ${JUMP_HINT}`;
     }
+    // UIA: the one-line note on a slot the web engine does not play
+    if (silent()) sub = `${SILENT_SUB} · ${sub}`;
     const ic = (meta && GROUP_ICONS[meta.group]) || ROLE_ICONS[i] || 'piano';
     setText(chgLabel, slot ? 'Change instrument' : 'Add a sound');
     const key = JSON.stringify([parts, sub, ic, i]);
@@ -1241,6 +1573,7 @@ function mountSlot(el, ctx, opts) {
   });
   ctx.onEscape(() => {
     if (cancelConfirm(true)) return true;
+    if (clearMenuSearch()) return true; // MENU900: the first Esc empties the search box
     if (closeMenu(true)) return true;
     return disarm();
   });
@@ -1296,11 +1629,13 @@ function mountSlot(el, ctx, opts) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-/** @param {{slot?:number}} o @returns {number} 0..3 */
+/** @param {{slot?:number}} o @returns {number} 0..MAX_SLOTS-1 (UIA) */
 function slotIndex(o) {
   const n = Math.round(Number(o && o.slot));
-  return Number.isInteger(n) && n >= 0 && n < BLOCKS.length && BLOCKS[n].panel === 'slot' ? n : 0;
+  return Number.isInteger(n) && n >= 0 && n < MAX_SLOTS ? n : 0;
 }
+/** UIA: the title's note on a slot the web engine does not play. */
+const SILENT_SUB = 'Silent here: it plays on the 2.0 engine';
 const formatAmount = (v) => (Number(v) > 0.0005 ? `${Math.round(Number(v) * 100)}%` : 'off');
 const formatOctave = (v) => (v > 0 ? `+${v}` : v < 0 ? `${MINUS}${-v}` : 'normal');
 const AMOUNT_FALLBACK = [1, 0.75, 0.5, 0.25, 0].map((v) => ({ value: v, label: v ? `${v * 100}%` : 'Off' }));

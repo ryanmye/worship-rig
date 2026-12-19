@@ -1,16 +1,31 @@
-// Settings (SPEC §10 Settings, §13). mountSettings(el, ctx) → { destroy, open(), close() }.
-// A modal panel over the current view. Everything persisted goes through ctx.store.set('settings.*') (the controller
-// reacts: latency → engine.restart, output → setSinkId, mono → setMono, MIDI input → midi.select); transient actions
-// (restart audio, MIDI learn, pads) go through ctx.controller.
+// Settings (SPEC §10 Settings, §13). mountSettings(el, ctx) → { destroy, open({section}), close() }.
+// A modal panel over the current view. 2.0 (native DECISIONS "Settings page restructure"): one category at a time
+// behind a sidebar tab list (SETTINGS_CATEGORIES; a horizontal strip when the dialog is narrow), rarely used rows
+// under an "Advanced" disclosure at the end of their category. Everything persisted goes through
+// ctx.store.set('settings.*') (the controller reacts: latency → engine.restart, output → setSinkId,
+// mono → setMono, MIDI input → midi.select, 2.0 voices / buffer / voice limit → the bridge engine); transient
+// actions (restart audio, MIDI learn, pads) go through ctx.controller.
 import { loadComponents, markDialog } from './_fallback-components.js';
-import { LEARNABLE, ROLE_DEFAULTS } from '../shared/params.js';
+import { LEARNABLE, ROLE_DEFAULTS, SLOT_COUNT, MAX_SLOTS, slotGainIndex, slotName, formatValue, describe }
+  from '../shared/params.js';
+import { isCustomLearn, isLearnablePath, learnLabel, pluginControl, isPluginControl } from '../shared/learn.js';
 import { noteName } from '../shared/music.js';
 import { pickableThemes, resolveThemeId, lightSiblings, byId as themeById, LIGHT_AUTO_KEY } from '../shared/themes.js';
 import { latencyHint } from './components/latencyHint.js';
 import { mountHotkeys, mountUpdates } from './settings-mac.js';
+import { mountRemote } from './settings-remote.js';
 import { mountKeyboards } from './settings-keyboards.js';
 import { clickSettingsOf } from '../shared/click-math.js';
+import { midiListen } from '../midi.js'; // MIDIFB
+import { pairLabel } from './edit/output-pick.js'; // OUT (D42)
 import { mountGarageBandImport } from './settings-import.js';
+import { mountDeleteSamples } from './settings-delete-samples.js'; // DELSOUNDS
+import {
+  POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf, songTapOf,
+} from '../store.js';
+import { searchBank } from '../shared/patch-packs.js';
+import { uiV6On, onUiV6Change } from '../ui-layout.js'; // V6ONLY (D64)
+import { userLibraries, USER_LIBRARY } from './components/instrument-catalog.js'; // MENU900
 
 const C = await loadComponents();
 
@@ -30,9 +45,59 @@ export const LEARN_NAMES = Object.freeze({
   swell: 'Swell',
   nextScene: 'Next scene', // v11-scenes
   prevScene: 'Previous scene',
+  go: 'Go (play the cued song)', // Lane S (D6)
+  cueNext: 'Cue next song',
+  cuePrev: 'Cue previous song',
 });
 /** Rows of the Learn table: params.LEARNABLE, plus 'swell' (the controller accepts it; see CONTRACT_CHANGES shell #4). */
 export const LEARN_ROWS = Object.freeze([...LEARNABLE, ...(LEARNABLE.includes('swell') ? [] : ['swell'])]);
+
+/**
+ * UIC (UIA review O1): the Learn table's rows for a song with `slotCount` slots. LEARN_ROWS (the 1.x rows, so a
+ * 4-slot song's table is unchanged), with 'slots.4.gain' … 'slots.<n-1>.gain' inserted after the Bass level so the
+ * levels stay together. `mapped` (settings.midiLearn) adds the level of a slot past the song's count that already
+ * has a mapping, so it can still be seen and cleared from a smaller song (mappings are per position and stay).
+ * @param {number} [slotCount=SLOT_COUNT] the current song's slot count
+ * @param {object} [mapped] settings.midiLearn
+ * @returns {string[]}
+ */
+export function learnRowsFor(slotCount = SLOT_COUNT, mapped = {}) {
+  const n = Number.isInteger(slotCount) ? Math.min(MAX_SLOTS, Math.max(SLOT_COUNT, slotCount)) : SLOT_COUNT;
+  const extra = [];
+  for (let i = SLOT_COUNT; i < MAX_SLOTS; i++) {
+    const id = `slots.${i}.gain`;
+    if (i < n || (mapped && mapped[id])) extra.push(id);
+  }
+  const at = LEARN_ROWS.indexOf(`slots.${SLOT_COUNT - 1}.gain`) + 1;
+  return [...LEARN_ROWS.slice(0, at), ...extra, ...LEARN_ROWS.slice(at)];
+}
+
+/**
+ * UIC: the Learn table's name for a control ('Keys level' … 'Sound 12 level', 'Next song').
+ * @param {string} id controlId
+ * @returns {string}
+ */
+export function learnName(id) {
+  if (LEARN_NAMES[id]) return LEARN_NAMES[id];
+  const i = slotGainIndex(id);
+  if (i !== null) return `${slotName(i)} level`;
+  // PL7 skeptic S1: a plugin export by its raw parts (the plugin may be gone, so no manifest label)
+  const pc = pluginControl(id);
+  if (pc) return `Plugin ${pc.plugin}: ${pc.name}`;
+  return isLearnablePath(id) ? learnLabel(id) : id; // 2.x step 5: a custom mapping ('Pad reverb send')
+}
+
+/**
+ * 2.x step 5 (O-AW-ML): the custom mappings of settings.midiLearn (any continuous PARAMS path that is not a fixed
+ * row), in mapping order. Settings lists them under the fixed rows, each with Remove.
+ * @param {object} [mapped] settings.midiLearn
+ * @returns {string[]}
+ */
+export function customLearnIds(mapped = {}) {
+  // PL7 skeptic S1: plugin export mappings too, so one whose plugin is gone (or the developer switch off) can be seen
+  // and removed here and in the v6 learned list, not only from Settings › Plugins
+  return Object.keys(mapped || {}).filter((k) => isCustomLearn(k) || isPluginControl(k));
+}
 const LATENCY_OPTS = [
   { value: 'lowest', label: 'Lowest' },
   { value: 'balanced', label: 'Balanced' },
@@ -53,8 +118,51 @@ export const VEL_HINTS = Object.freeze({
 });
 export const LEARN_MESSAGES = Object.freeze({
   'sustain-pedal-reserved': 'That’s the sustain pedal — it always sustains and can’t be mapped. Use another knob, fader, pedal or pad.',
+  'perform-locked': 'Perform Lock is on. Unlock to learn MIDI.', // 2.x step 5 (O-AW-ML rule 6)
+  'panic-control': 'That’s the PANIC control: it stays PANIC. Use another key, pad or pedal.', // PL7 skeptic S2
+  'not-learnable': 'That can’t be moved by a knob. Pick a slider.',
 });
 export const GARAGEBAND_DOC = 'docs/garageband-import.md';
+/**
+ * The privacy policy on the project site (lane-privacy; docs/site/privacy.html). A plain target=_blank link: Electron's
+ * setWindowOpenHandler and the native RigNavigationDelegate open http(s) in the system browser, Chrome opens a tab.
+ */
+export const PRIVACY_URL = 'https://ryanmye.github.io/worship-rig/privacy.html';
+
+/**
+ * 2.0 Settings categories, in sidebar order. `mac`: only in the Mac app (rig.isElectron; the native 2.0 app once it
+ * has a Mac-only feature: lane N0 `macFeatures`); in Chrome its Menu bar section (mini panel, low-resource) sits in
+ * Look instead. `plugins`: only in the native Mac app with the plugin developer switch on (lane PL4).
+ */
+export const SETTINGS_CATEGORIES = Object.freeze([
+  Object.freeze({ id: 'sound', label: 'Sound' }),
+  Object.freeze({ id: 'keyboards', label: 'Keyboards & MIDI' }),
+  Object.freeze({ id: 'samples', label: 'Sounds & Samples' }),
+  Object.freeze({ id: 'look', label: 'Look' }),
+  Object.freeze({ id: 'library', label: 'Library & Backup' }),
+  Object.freeze({ id: 'mac', label: 'Mac', mac: true }),
+  // lane PL4: only with the developer switch on (window.rig.plugins exists only then: plugin-host/rig-plugins.js)
+  Object.freeze({ id: 'plugins', label: 'Plugins', plugins: true }),
+  Object.freeze({ id: 'about', label: 'About' }),
+]);
+/**
+ * open({section}) names that are not a category id or a [data-section] of the page → the [data-section] they mean.
+ * Callers keep their old names (main.js 'backups', perform.js 'pads', quickSheet 'appearance', scenes 'midi' are
+ * data-sections already); these cover the rest of the 1.x vocabulary.
+ */
+export const SECTION_ALIASES = Object.freeze({
+  theme: 'appearance', themes: 'appearance', light: 'appearance', chips: 'perform', 'perform-view': 'perform',
+  backup: 'backups', import: 'backups', export: 'backups', restore: 'backups',
+  output: 'audio', latency: 'audio', polyphony: 'voices', buffer: 'voices', voicelimit: 'voice-limit',
+  dronefreeze: 'drone-freeze', 'freeze-drone': 'drone-freeze',
+  metronome: 'click', 'midi-clock': 'click', touch: 'midi', pedal: 'midi',
+  'computer-keyboard': 'keyboard', 'midi-learn': 'learn', 'my-pads': 'pads', 'my-samples': 'samples',
+  garageband: 'samples', menu: 'menubar', 'menu-bar': 'menubar', hotkeys: 'menubar', shortcuts: 'menubar',
+  'low-resource': 'menubar', lowresource: 'menubar', login: 'menubar', 'mini-panel': 'menubar',
+  update: 'updates', version: 'about', diag: 'diagnostics',
+});
+/** Last category a viewer picked (per browser profile and port, like the theme mirror). */
+export const LAST_CATEGORY_KEY = 'worship-rig.settings.category';
 
 /**
  * Settings › MIDI line while Web MIDI is not available (polish-2A, "## l3" UI follow-up). 'pending' is Chrome's
@@ -64,8 +172,12 @@ export const GARAGEBAND_DOC = 'docs/garageband-import.md';
  * @param {boolean} [electron]
  * @returns {string}
  */
-export function midiStatusText(m, electron = false) {
+export function midiStatusText(m, electron = false, native = false) {
   const reason = m && (m.pending ? 'pending' : m.reason);
+  // lane N0: the native app has no permission prompt (MIDI comes from CoreMIDI through the bridge)
+  if (reason === 'pending' && native) {
+    return 'MIDI is taking a while to start. The computer keys A–; play notes meanwhile.';
+  }
   if (reason === 'pending') return 'MIDI starting… answer the browser’s permission prompt if it appears.';
   if (reason === 'denied') {
     // the app grants MIDI itself (main.js permission handler), so there is no site setting to point at there
@@ -78,11 +190,18 @@ export function midiStatusText(m, electron = false) {
 const AUDIO_EXT = /\.(mp3|wav|ogg|oga|m4a|aac|aif|aiff|flac|webm)$/i;
 
 /** "CC 20 · ch 1" / "Note C4 · any ch" / "—" */
-export function mappingText(m) {
+export function mappingText(m, id) {
   if (!m) return '—';
   const what = Number.isInteger(m.cc) ? `CC ${m.cc}` : Number.isInteger(m.note) ? `Note ${noteName(m.note)}` : '?';
   const ch = m.channel === null || m.channel === undefined ? 'any ch' : `ch ${m.channel + 1}`;
-  return `${what} · ${ch}`;
+  let extra = '';
+  // 2.x step 5: a mapping's own range / direction (`id` given and a learnable path)
+  if (id && isLearnablePath(id) && (Number.isFinite(m.min) || Number.isFinite(m.max))) {
+    const e = describe(id);
+    extra += ` · ${formatValue(id, m.min ?? e.min)}–${formatValue(id, m.max ?? e.max)}`;
+  }
+  if (id && m.invert === true) extra += ' · inverted';
+  return `${what} · ${ch}${extra}`;
 }
 
 /** Pedal polarity from the first CC64 value after "press your pedal": < 64 on press → reversed. */
@@ -133,6 +252,9 @@ const setText = (e, t) => {
   if (e.textContent !== s) e.textContent = s;
 };
 function download(filename, text) {
+  // lane N3 (B2): the native app saves through its own panel; a blob: <a download> could navigate its WKWebView
+  const r = globalThis.rig;
+  if (r && r.shell === 'native' && typeof r.saveText === 'function') return r.saveText(filename, text);
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   const a = h('a', { href: url, download: filename });
   a.style.display = 'none';
@@ -200,6 +322,24 @@ export function mountSettings(el, ctx) {
   const { store, controller, engine, midi } = ctx;
   const rig = globalThis.rig || null;
   const isElectron = !!(rig && rig.isElectron);
+  // lane N0: the native 2.0 app (WKWebView, app/js/native-shell). isElectron keeps meaning the Electron process; the
+  // Mac-app copy and gates read `isApp`, and each native feature is gated on its own window.rig member
+  const nativeShell = !!(rig && rig.shell === 'native');
+  const isApp = isElectron || nativeShell;
+  const appName = nativeShell && rig.platform === 'ipados' ? 'iPad app' : 'Mac app';
+  // the Mac category: Electron always; the native Mac app once a lane gives it a Mac-only feature (N7 menu bar and
+  // login item, N8 global shortcuts, N9 update check). Until then its one row (Low-resource) stays in Look, as in
+  // Chrome
+  // remote lane (D45): the browser remote (rig.remote, Mac app only) is one too
+  const hasRemote = !!(nativeShell && rig.platform === 'macos' && rig.remote
+    && typeof rig.remote.setEnabled === 'function');
+  const macFeatures = isElectron || hasRemote || (nativeShell && rig.platform === 'macos'
+    && ['setMenuBarMode', 'setLoginItem', 'setHotkeys', 'setUpdateCheck'].some((k) => typeof rig[k] === 'function'));
+  // LaneR O1: menu-bar mode needs the shell's tray (Electron; native once N7 adds setMenuBarMode); Chrome has the mini
+  // panel window instead. The native app without it shows neither
+  const menuBarRows = !nativeShell || typeof rig.setMenuBarMode === 'function';
+  const shellBackups = isElectron || (nativeShell && typeof rig.backupNow === 'function');
+  const canPadFolder = isElectron || (nativeShell && typeof rig.choosePadFolder === 'function');
   const toast = (msg, kind = 'info') => {
     if (typeof ctx.toast === 'function') ctx.toast(msg, kind);
   };
@@ -213,6 +353,13 @@ export function mountSettings(el, ctx) {
   const settingBinds = []; // {key, apply(settings)}
   const S = () => store.get().settings;
   let isOpen = false;
+  // UI v6 U6: the v6 Settings (views/v6/settings.js), on unless ?ui6=0 (uiV6On, D64): it restyles this DOM and adds
+  // the category summaries, search and the MIDI Learn / Perform layout categories; null under ?ui6=0 (nothing loaded)
+  let v6 = null;
+  let v6Loading = null;
+  let destroyed = false;
+  let pluginsView = null; // lane PL4: views/settings-plugins.js once the Plugins category was shown (showPlugins)
+  let pluginsLoading = null;
   let statsTimer = null;
   let prevFocus = null;
 
@@ -259,12 +406,56 @@ export function mountSettings(el, ctx) {
     if (isOpen) close();
   };
   const closeBtn = btn('Close', requestClose, { class: 'st-close', 'aria-label': 'Close settings' });
-  const colA = h('div.st-col');
-  const colB = h('div.st-col');
-  const body = h('div.st-body', {}, colA, colB);
+  // 2.0 restructure: a tab list (role=tablist, roving tabindex, arrows move and select) and one tabpanel per category
+  // inside the scrolling .st-body; only the selected panel is shown
+  // lane PL4: Settings › Plugins exists only while Swift gave the page rig.plugins (the developer switch is on). Off:
+  // no category, no DOM, and views/settings-plugins.js is never requested
+  const hasPlugins = !!(nativeShell && rig.platform === 'macos' && rig.plugins
+    && typeof rig.plugins.list === 'function');
+  const cats = SETTINGS_CATEGORIES.filter((c) => (!c.mac || macFeatures) && (!c.plugins || hasPlugins));
+  const uid = titleId.slice(9);
+  const nav = h('div.st-nav', { role: 'tablist', 'aria-label': 'Settings categories', 'aria-orientation': 'vertical',
+    'data-testid': 'settings-nav' });
+  const body = h('div.st-body');
+  const tabs = new Map(); // category id → tab button
+  const panels = new Map(); // category id → tabpanel
+  const advs = new Map(); // category id → its "Advanced" <details>
+  for (const c of cats) {
+    const tab = h('button.st-tab', {
+      type: 'button', role: 'tab', id: `st-tab-${c.id}-${uid}`, 'aria-selected': 'false',
+      'aria-controls': `st-panel-${c.id}-${uid}`, tabindex: -1, 'data-cat': c.id, 'data-testid': `settings-tab-${c.id}`,
+      on: { click: () => showCategory(c.id, { remember: true }) },
+    }, c.label);
+    const panel = h('div.st-panel', { role: 'tabpanel', id: `st-panel-${c.id}-${uid}`, 'aria-labelledby': tab.id,
+      'data-cat': c.id, 'data-testid': `settings-panel-${c.id}`, hidden: true });
+    tabs.set(c.id, tab);
+    panels.set(c.id, panel);
+    nav.append(tab);
+    body.append(panel);
+  }
+  /** Append to a category's panel, before its Advanced disclosure (which stays last). */
+  const place = (cat, ...nodes) => {
+    const panel = panels.get(cat);
+    const adv = advs.get(cat) || null;
+    for (const n of nodes.flat()) if (n) panel.insertBefore(n, adv);
+  };
+  /**
+   * Rows that are rarely changed go in one "Advanced" disclosure at the end of their category (closed at mount; it
+   * stays as the viewer left it, and a deep link into it opens it).
+   */
+  const advanced = (cat, ...nodes) => {
+    let d = advs.get(cat);
+    if (!d) {
+      d = h('details.st-adv', { 'data-adv': cat, 'data-testid': `settings-advanced-${cat}` },
+        h('summary.st-adv-sum', { text: 'Advanced' }), h('div.st-adv-body'));
+      advs.set(cat, d);
+      panels.get(cat).append(d);
+    }
+    d.lastElementChild.append(...nodes.flat().filter(Boolean));
+  };
   const dialog = h('div.st-dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: -1 },
     h('header.st-head', {}, h('h1.st-title', { id: titleId, text: 'Settings' }), closeBtn),
-    body,
+    h('div.st-main', {}, nav, body),
   );
   const backdrop = h('div.st-backdrop', { 'aria-hidden': 'true' });
   el.classList.add('st-host');
@@ -280,6 +471,7 @@ export function mountSettings(el, ctx) {
     const html = document.documentElement;
     if (!isOpen || e.key !== 'Escape' || html.hasAttribute('data-hotkey-capture')) return;
     if (html.hasAttribute('data-gb-import')) return;
+    if (html.hasAttribute('data-settings-search')) return; // UI v6 U6: Esc clears the search box first
     e.preventDefault();
     requestClose();
   }, true);
@@ -356,6 +548,7 @@ export function mountSettings(el, ctx) {
             : ''
           : 'Switching output restarts audio in this browser.',
     );
+    outputNote.hidden = !outputNote.textContent; // an empty line would still take a row gap
   }
   async function askLabels() {
     // Chrome only reveals output labels after a media permission; open and immediately stop a stream.
@@ -416,20 +609,168 @@ export function mountSettings(el, ctx) {
   settingBinds.push({ key: 'click', apply: renderClickSettings });
   settingBinds.push({ key: 'outputDeviceId', apply: () => renderClickSettings() });
 
-  colA.append(
-    h('section.st-section', { 'aria-label': 'Audio' },
+  // ---- OUT (D42): output pairs, native only (controller.outputRouting().available; the Chrome version shows none of
+  // this): the click picks any pair of the interface (a select in place of the 2-way switch), and this interface's
+  // pairs can be named ("Out 3–4: Pads to FOH"; settings.outputNames, kept per interface on this machine)
+  const clickPairSel = h('select.ed-select.st-click-pair', { 'aria-label': 'Click output', hidden: true,
+    'data-testid': 'setting-click-pair' });
+  listen(clickPairSel, 'change', () => {
+    const v = Number(clickPairSel.value);
+    store.setClick({ output: v === 2 ? 'aux' : v > 2 ? v : null });
+  });
+  const pairNames = h('div.st-pair-names', { 'data-testid': 'setting-output-names' });
+  let pairNamesKey = '';
+  const routingNow = () => (typeof controller.outputRouting === 'function' && controller.outputRouting())
+    || { available: false, pairs: 1, names: {}, deviceId: 'default' };
+  // out-skeptic (ui-v6-edit flag-off purity): the OUT rows join the DOM only once the engine has output pairs, so
+  // the Chrome version's Settings DOM is exactly today's (they were built hidden before)
+  function placeOutputs() {
+    if (!pairNamesRow.isConnected && outputNote.parentNode) outputNote.after(pairNamesRow);
+    if (!clickPairSel.isConnected && clickOut.el.parentNode) {
+      const wrap = h('div.st-inline', {});
+      clickOut.el.replaceWith(wrap);
+      wrap.append(clickOut.el, clickPairSel);
+    }
+  }
+  function renderOutputs() {
+    const r = routingNow();
+    const on = !!r.available;
+    if (on) placeOutputs();
+    clickPairSel.hidden = !on;
+    clickOut.el.hidden = on;
+    if (on) {
+      const c = clickSettingsOf(S());
+      const want = c.output === 'aux' ? 2 : Number.isInteger(c.output) ? c.output : 1;
+      const n = Math.min(8, Math.max(2, r.pairs, want));
+      const opts = [];
+      for (let p = 1; p <= n; p++) {
+        const label = p === 1 ? 'With the music'
+          : pairLabel(p, r.names) + (p <= r.pairs ? '' : ' (not on this output)');
+        opts.push(h('option', { value: String(p), text: label }));
+      }
+      clickPairSel.replaceChildren(...opts);
+      clickPairSel.value = String(want);
+      if (want > 1) {
+        clickOutHint.textContent = want <= r.pairs
+          ? `The click plays on ${pairLabel(want, r.names)} only; each sound stays on its own output.`
+          : `This output has no ${pairLabel(want)}, so the click plays with the music for now.`;
+      }
+    }
+    pairNamesRow.hidden = !on || r.pairs < 2;
+    const key = `${r.deviceId}|${r.pairs}`;
+    if (!on || key === pairNamesKey) {
+      for (const inp of pairNames.querySelectorAll('input')) {
+        if (inp !== document.activeElement) inp.value = r.names[inp.dataset.pair] || '';
+      }
+      return;
+    }
+    pairNamesKey = key;
+    const rows = [];
+    for (let p = 2; p <= r.pairs; p++) {
+      const inp = h('input.ed-input.st-pair-name', { type: 'text', maxlength: '40', placeholder: 'Name (optional)',
+        'aria-label': `${pairLabel(p)} name`, dataset: { pair: String(p) }, value: r.names[String(p)] || '' });
+      listen(inp, 'change', () => store.setOutputName(r.deviceId, p, inp.value));
+      rows.push(h('label.st-pair-row', {}, h('span.st-pair-lbl', { text: pairLabel(p) }), inp));
+    }
+    pairNames.replaceChildren(...rows);
+  }
+  const pairNamesRow = row('Output names', pairNames,
+    'Name this interface’s outputs, e.g. “Pads to FOH”. The names stay with this interface.');
+  pairNamesRow.hidden = true;
+  listen(controller, 'output-routing', () => renderOutputs());
+  settingBinds.push({ key: 'click', apply: () => renderOutputs() });
+  settingBinds.push({ key: 'outputNames', apply: () => renderOutputs() });
+
+  // ---- 2.0 Sound (native DECISIONS D1, D2, D4): voices per sound, buffer size, total voice limit. Always stored; the
+  // controller sends them to the 2.0 engine (status.audioConfig.native) and the web engine ignores them, so there a
+  // one-line note says so. The granted buffer and Auto's number come back through controller.status.audioConfig.
+  const sound2Seg = (key, values, label, testid, name = String) => {
+    const c = C.segmented({ label, options: values.map((v) => ({ value: v, label: name(v) })),
+      onChange: (v) => store.set(`settings.${key}`, v) });
+    c.el.dataset.bind = `settings.${key}`;
+    c.el.dataset.testid = testid;
+    comps.push(c);
+    const apply = (s) => c.set(sound2Of(s)[key]);
+    settingBinds.push({ key, apply });
+    apply(S());
+    return c;
+  };
+  const polySeg = sound2Seg('polyphony', POLYPHONY_CHOICES, 'Voices per sound', 'setting-polyphony');
+  const bufSeg = sound2Seg('bufferFrames', BUFFER_FRAMES_CHOICES, 'Buffer size', 'setting-buffer-frames');
+  const limitSeg = sound2Seg('voiceLimit', VOICE_LIMIT_CHOICES, 'Total voice limit', 'setting-voice-limit',
+    (v) => (v === 'auto' ? 'Auto' : v === 'off' ? 'Off' : String(v)));
+  const engineNote = h('p.st-hint.st-engine-note', { 'data-testid': 'settings-engine-note', hidden: true,
+    text: 'Voices, buffer size and the voice limit apply with the 2.0 engine.' });
+  const bufInfo = h('span.st-status.st-buffer-info', { 'data-testid': 'setting-buffer-granted' });
+  const limitInfo = h('span.st-status.st-limit-info', { 'data-testid': 'setting-voice-limit-effective' });
+  // UIB (native DECISIONS D5): settings.droneFreeze, absent = on (1.x: in low-resource mode the drone plays a short
+  // frozen loop instead of the live synth). The controller sends it to the 2.0 engine only; the web engine always
+  // freezes in low-resource mode, so there the row says it applies with the 2.0 engine.
+  const freezeTog = C.toggle({ label: 'Freeze', onChange: (v) => store.set('settings.droneFreeze', !!v) });
+  freezeTog.el.dataset.bind = 'settings.droneFreeze';
+  freezeTog.el.dataset.testid = 'setting-drone-freeze';
+  comps.push(freezeTog);
+  const applyFreeze = (st) => freezeTog.set(st.droneFreeze !== false);
+  settingBinds.push({ key: 'droneFreeze', apply: applyFreeze });
+  applyFreeze(S());
+  const freezeInfo = h('span.st-status.st-freeze-info', { 'data-testid': 'setting-drone-freeze-note',
+    text: 'With the 2.0 engine' });
+  /** @param {object} st controller.status */
+  function renderSound2(st = controller.status || {}) {
+    const a = st.audioConfig || {};
+    const native = !!a.native;
+    engineNote.hidden = native;
+    const want = sound2Of(S());
+    const got = native && Number.isFinite(a.bufferFrames) ? a.bufferFrames : null;
+    // Settings review item 4 (UIB): the rate comes with the engine's report (controller.status), not engine.ctx
+    const rate = Number(a.sampleRate) || 48000;
+    const ms = Number(st.latencyMs) || 0;
+    // D2: the OS may round the request (iPad), so the line shows what the device actually runs at
+    setText(bufInfo, got === null ? ''
+      : `${got === want.bufferFrames ? '' : `Device gave ${got}. `}${(got / rate * 1000).toFixed(1)} ms per buffer`
+        + `${ms ? ` · ${Math.round(ms)} ms to the speakers` : ''}`);
+    const eff = native && Number.isFinite(a.voiceLimitEffective) ? a.voiceLimitEffective : null;
+    setText(limitInfo, eff === null || want.voiceLimit !== 'auto' ? '' : eff === 0 ? 'Auto: no limit here'
+      : `Auto: ${eff} voices on this device`);
+    freezeInfo.hidden = native;
+  }
+  for (const key of ['bufferFrames', 'voiceLimit']) settingBinds.push({ key, apply: () => renderSound2() });
+
+  place('sound',
+    h('section.st-section', { 'aria-label': 'Audio', 'data-section': 'audio' },
       h('h2.st-h2', { text: 'Audio' }),
-      row('Latency', h('div.st-inline', {}, seg('latency', LATENCY_OPTS, 'Latency').el, latencyInfo), 'Lower = more responsive; raise it if you hear crackles. Changing it restarts audio for a moment.'),
-      latencyWarn.el,
-      row('Output device', h('div.st-inline', {}, outputSelect, labelsBtn), null),
+      row('Output', h('div.st-inline', {}, outputSelect, labelsBtn), null),
       outputNote,
-      row('Mono output', tog('monoOutput', 'Mono').el, 'Sum to mono for a single speaker or a mono PA feed.'),
-      row('Audio engine', restartBtn, 'Use if sound stops or after changing audio hardware.'),
+      row('Latency', h('div.st-inline', {}, seg('latency', LATENCY_OPTS, 'Latency').el, latencyInfo),
+        'Lower is snappier. Raise it if you hear crackles.'),
+      latencyWarn.el,
+      row('Audio engine', restartBtn, 'If sound stops, or after plugging in new audio gear.'),
       asleepNote,
-      row('Click output', clickOut.el, 'Where Perform’s Click plays.'),
-      clickOutHint,
-      row('Record the click', clickRec.el, 'Off: recordings have the music only.'),
     ),
+    h('section.st-section.st-voices', { 'aria-label': 'Voices and buffer', 'data-section': 'voices' },
+      h('h2.st-h2', { text: 'Voices and buffer' }),
+      engineNote,
+      row('Voices per sound', polySeg.el, 'Notes one sound can hold at once.'),
+      row('Buffer size', h('div.st-inline', {}, bufSeg.el, bufInfo), 'Frames. Smaller is snappier, larger is safer.'),
+    ),
+    h('section.st-section', { 'aria-label': 'Click', 'data-section': 'click' },
+      h('h2.st-h2', { text: 'Click' }),
+      row('Click output', clickOut.el, null),
+      clickOutHint,
+    ),
+  );
+  const limitRow = row('Total voice limit', h('div.st-inline', {}, limitSeg.el, limitInfo),
+    'All sounds together, so the audio never falls behind. Auto suits this device.');
+  // review: open({section:'voice-limit'}) lands on this row (and opens Advanced), not on Voices and buffer
+  limitRow.dataset.section = 'voice-limit';
+  const freezeRow = row('Freeze drone to save CPU', h('div.st-inline', {}, freezeTog.el, freezeInfo),
+    'In low-resource mode the drone plays a short recorded loop instead of the live synth. Off: always live.');
+  freezeRow.dataset.section = 'drone-freeze';
+  advanced('sound',
+    row('Mono output', tog('monoOutput', 'Mono').el, 'For a single speaker or a mono PA feed.'),
+    limitRow,
+    freezeRow,
+    row('Record the click', clickRec.el, 'Off: recordings have the music only.'),
   );
 
   // =============================================================================================================
@@ -587,23 +928,65 @@ export function mountSettings(el, ctx) {
   const keyboards = mountKeyboards({ store, controller, midi, listen, toast });
   cleanups.push(() => keyboards.destroy());
   settingBinds.push({ key: 'keyboards', apply: () => keyboards.render() });
+  settingBinds.push({ key: 'touchCurves', apply: () => keyboards.render() }); // TOUCH2: the curve library
   settingBinds.push({ key: 'dynamicRange', apply: () => keyboards.render() }); // the Range slider
 
-  // MIDI Learn table
+  // MIDI Learn table. UIC (UIA review O1): one level row per slot of the current song (learnRowsFor), rebuilt when
+  // the song, its slot count or a past-the-count mapping changes; a 4-slot song keeps the 1.x rows.
   const learnBody = h('tbody');
   const learnCells = new Map(); // id → {map, learnBtn}
   const learnNotes = new Map(); // id → message shown in the row for a few seconds (e.g. sustain pedal refused)
   let learningId = null;
-  for (const id of LEARN_ROWS) {
-    const map = h('td.st-map', { text: '—' });
-    const learnBtn = btn('Learn', () => toggleLearn(id), { class: 'st-learn', 'aria-label': `Learn ${LEARN_NAMES[id] || id}`, disabled: !midi });
-    const clearBtn = btn('Clear', () => {
-      if (typeof controller.clearLearn === 'function') controller.clearLearn(id);
-      else store.setMidiLearn(id, null);
-    }, { class: 'st-clear', 'aria-label': `Clear ${LEARN_NAMES[id] || id}` });
-    learnBody.append(h('tr', { dataset: { control: id } }, h('th', { scope: 'row', text: LEARN_NAMES[id] || id }), map, h('td.st-learn-btns', {}, learnBtn, clearBtn)));
-    learnCells.set(id, { map, learnBtn, clearBtn });
+  let learnKey = '';
+  // 2.x step 5 (O-AW-ML): custom mappings (any continuous param, learned from Edit's slider menu) sit in their own
+  // tbody under the fixed rows, each with Remove (the row goes with its mapping)
+  const learnCustomBody = h('tbody.st-learn-custom', { 'aria-label': 'Your parameter knobs' });
+  const learnCustomHead = h('tr.st-learn-group', {}, h('th', { colspan: 3, scope: 'colgroup',
+    text: 'Parameter knobs (right-click a slider in Edit to add one)' }));
+  function syncLearnRows(state = store.get()) {
+    const song = state.songs && state.songs[state.settings.currentSongId];
+    const n = song && song.patch && Array.isArray(song.patch.slots) ? song.patch.slots.length : SLOT_COUNT;
+    const ids = learnRowsFor(n, state.settings.midiLearn);
+    const custom = customLearnIds(state.settings.midiLearn);
+    const key = `${ids.join('|')}#${custom.join('|')}`;
+    if (key === learnKey) return false;
+    learnKey = key;
+    const rowsOf = (list, isCustom) => list.map((id) => {
+      let c = learnCells.get(id);
+      if (!c) {
+        const name = learnName(id);
+        const map = h('td.st-map', { text: '—' });
+        const learnBtn = btn('Learn', () => toggleLearn(id), { class: 'st-learn', 'aria-label': `Learn ${name}`, disabled: !midi });
+        const clearBtn = btn(isCustom ? 'Remove' : 'Clear', () => {
+          if (typeof controller.clearLearn === 'function') controller.clearLearn(id);
+          else store.setMidiLearn(id, null);
+        }, { class: isCustom ? 'st-clear st-remove' : 'st-clear',
+          'aria-label': `${isCustom ? 'Remove' : 'Clear'} ${name}` });
+        // pl7-skeptic R2-4: without rig.plugins (the switch off, or not the Mac app) a plugin mapping can't fire, so
+        // its row offers Remove only: a Learn there would store a mapping that never fires in this build
+        const canLearn = !isPluginControl(id) || !!(rig && rig.plugins);
+        const tr = h('tr', { dataset: { control: id } }, h('th', { scope: 'row', text: name }), map,
+          h('td.st-learn-btns', {}, ...(canLearn ? [learnBtn] : []), clearBtn));
+        c = { tr, map, learnBtn, clearBtn, custom: isCustom };
+        learnCells.set(id, c);
+      }
+      return c.tr;
+    });
+    // cells of rows that left the table are kept (cheap, at most 12) so a pending learn keeps its button
+    learnBody.replaceChildren(...rowsOf(ids, false));
+    for (const id of [...learnCells.keys()]) {
+      if (learnCells.get(id).custom && !custom.includes(id) && id !== learningId) learnCells.delete(id);
+    }
+    learnCustomHead.firstChild.textContent = custom.some(isPluginControl)
+      ? 'Parameter knobs and plugin buttons (right-click a slider in Edit to add a knob)'
+      : 'Parameter knobs (right-click a slider in Edit to add one)';
+    learnCustomBody.replaceChildren(...(custom.length ? [learnCustomHead] : []), ...rowsOf(custom, true));
+    return true;
   }
+  syncLearnRows();
+  cleanups.push(store.subscribe((state) => {
+    if (syncLearnRows(state)) renderLearn(state.settings);
+  }));
   function renderLearn(s = S()) {
     const ml = s.midiLearn || {};
     for (const [id, c] of learnCells) {
@@ -613,7 +996,7 @@ export function mountSettings(el, ctx) {
         c.learnBtn.classList.add('on');
       } else {
         const note = learnNotes.get(id);
-        setText(c.map, note || mappingText(ml[id]));
+        setText(c.map, note || mappingText(ml[id], id));
         c.map.classList.toggle('st-map-note', !!note);
         setText(c.learnBtn, 'Learn');
         c.learnBtn.classList.remove('on');
@@ -658,28 +1041,74 @@ export function mountSettings(el, ctx) {
           }
         }, 6000);
         toast(msg, 'warn');
-      } else if (r) toast(`${LEARN_NAMES[id] || id} → ${mappingText(r)}`);
+      } else if (r) {
+        // skeptic midi-learn-any C1: the learn took the control from a mapping that would have sat dead beside it
+        const took = Array.isArray(r.replaced) && r.replaced.length
+          ? ` (it was ${r.replaced.map(learnName).join(', ')})` : '';
+        toast(`${learnName(id)} → ${mappingText(r)}${took}`);
+      }
       else toast('Nothing was received — press Learn and try again', 'warn');
     }
     renderLearn();
   }
 
-  colB.append(
-    h('section.st-section', { 'aria-label': 'MIDI' },
+  place('keyboards',
+    h('section.st-section', { 'aria-label': 'MIDI', 'data-section': 'midi' },
       h('h2.st-h2', { text: 'MIDI keyboard' }),
       row('Input', h('div.st-inline', {}, midiSelect, midiStatus)),
-      row('Touch', seg('velocitySens', VEL_OPTS, 'Touch sensitivity').el, 'How hard you have to play for full volume.'),
+      row('Touch', seg('velocitySens', VEL_OPTS, 'Touch sensitivity').el, null),
       velHint,
       keyboards.el,
-      row('Sustain pedal', h('div.st-inline', {}, tog('pedalInvert', 'Reversed').el), 'If notes hold when your foot is off the pedal, turn this on — or let the test below decide.'),
+      row('Sustain pedal', h('div.st-inline', {}, tog('pedalInvert', 'Reversed').el),
+        'On if notes hold with your foot off. The test below can decide.'),
       pedalBox,
-      row('Song buttons', tog('programChange', 'Keyboard picks songs').el, 'Lets the keyboard’s program/patch buttons choose songs: 1 = first song in the setlist, 2 = second, …'),
-      row('Clock out', clockSelect,
-        'While the click runs: MIDI clock, start and stop, so a drum machine or delay pedal follows the tempo.'),
-      h('h3.st-h3', { text: 'MIDI Learn' }),
-      h('p.st-hint', { text: 'Press Learn, then move a knob, fader or pedal, or press a key or pad. A hardware fader takes over once you move it past the current level. The sustain pedal can’t be mapped — it always sustains.' }),
-      h('table.st-learn-table', {}, h('thead', {}, h('tr', {}, h('th', { text: 'Control' }), h('th', { text: 'Mapped to' }), h('th', { text: '' }))), learnBody),
     ),
+  );
+  // Lane S (DECISIONS D6): what a Program Change does and the one channel it listens on. O-AW-3: both choices are
+  // written explicitly (absent reads 'switch' while PC is on, a 1.x library); turning PC on writes 'cue' (store.set)
+  const pcAction = C.segmented({
+    label: 'Program buttons',
+    options: [
+      { value: 'cue', label: 'Cue (Go plays it)' },
+      { value: 'switch', label: 'Switch now' },
+    ],
+    onChange: (v) => store.set('settings.programChangeAction', v === 'switch' ? 'switch' : 'cue'),
+  });
+  pcAction.el.dataset.bind = 'settings.programChangeAction';
+  pcAction.el.dataset.testid = 'setting-pc-action';
+  comps.push(pcAction);
+  const applyPcAction = (s) => pcAction.set(programChangeOf(s).action);
+  settingBinds.push({ key: 'programChangeAction', apply: applyPcAction });
+  settingBinds.push({ key: 'programChange', apply: applyPcAction }); // O-AW-3: an absent action reads per on/off
+  pcAction.set(programChangeOf(S()).action);
+  const pcChannel = h('select.ed-select.st-pc-channel', {
+    'aria-label': 'Program Change channel', 'data-testid': 'setting-pc-channel',
+  }, h('option', { value: '', text: 'Any channel' }),
+  ...Array.from({ length: 16 }, (_, i) => h('option', { value: String(i), text: `Channel ${i + 1}` })));
+  pcChannel.dataset.bind = 'settings.programChangeChannel';
+  listen(pcChannel, 'change', () => store.set('settings.programChangeChannel',
+    pcChannel.value === '' ? null : Number(pcChannel.value)));
+  const applyPcChannel = (s) => {
+    const ch = programChangeOf(s).channel;
+    pcChannel.value = ch === null ? '' : String(ch);
+  };
+  settingBinds.push({ key: 'programChangeChannel', apply: applyPcChannel });
+  applyPcChannel(S());
+  advanced('keyboards',
+    row('Song buttons', tog('programChange', 'Keyboard picks songs').el,
+      'The keyboard’s program buttons choose songs: 1 = the first song in the setlist, 2 = the second, …'),
+    row('Program buttons', pcAction.el, 'Cue: the song waits for Go (a footswitch, Enter or the Go button).'),
+    row('Program channel', pcChannel, 'Only this channel picks songs, so another keyboard’s patch change can’t.'),
+  );
+  advanced('sound',
+    row('Clock out', clockSelect, 'MIDI clock while the click runs, so a drum machine or delay pedal follows.'),
+  );
+  const learnSection = h('section.st-section', { 'aria-label': 'MIDI Learn', 'data-section': 'learn' },
+    h('h2.st-h2', { text: 'MIDI Learn' }),
+    h('p.st-hint', { text: 'Press Learn, then move a knob, fader or pedal, or press a key or pad. A fader takes over '
+      + 'once it passes the current level. The sustain pedal always sustains and can’t be mapped.' }),
+    h('table.st-learn-table', {}, h('thead', {}, h('tr', {}, h('th', { text: 'Control' }),
+      h('th', { text: 'Mapped to' }), h('th', { text: '' }))), learnBody, learnCustomBody),
   );
 
   // =============================================================================================================
@@ -725,7 +1154,7 @@ export function mountSettings(el, ctx) {
     return info;
   }
   async function choosePads() {
-    if (isElectron && typeof rig.choosePadFolder === 'function') {
+    if (canPadFolder && typeof rig.choosePadFolder === 'function') {
       const r = await rig.choosePadFolder();
       if (!r || r.error || !r.path) {
         if (r && r.error) {
@@ -734,7 +1163,10 @@ export function mountSettings(el, ctx) {
         }
         return;
       }
-      store.set('settings.padFolder', { kind: 'electron', path: r.path });
+      // D54 (lane N4): the native app's folder is kind 'electron' too: a folder the shell opens by path (the store,
+      // D11 and this view treat both shells alike); `name` is what the iPad shows (its path is a container path)
+      store.set('settings.padFolder', { kind: 'electron', path: r.path, ...(typeof r.name === 'string' && r.name
+        ? { name: r.name } : {}) });
       padSummary(await controller.reloadPads());
       renderPadInfo();
       return;
@@ -791,11 +1223,11 @@ export function mountSettings(el, ctx) {
           ? 'Using the pad files you picked (pick them again after a restart).'
           : 'No My Pads folder yet — songs set to My Pads use the synth drone.'
         : pf.kind === 'electron'
-          ? `Folder: ${pf.path}`
+          ? `Folder: ${nativeShell && rig.platform === 'ipados' && pf.name ? pf.name : pf.path}`
           : `Folder: ${pf.name || 'chosen folder'}${attachedThisSession ? '' : ' — press Reconnect to use it this session.'}`,
     );
     const kids = [
-      btn(pf ? 'Change pad folder…' : isElectron || canFsa ? 'Choose pad folder…' : 'Choose pad files…', choosePads, { class: 'st-pads-choose' }),
+      btn(pf ? 'Change pad folder…' : canPadFolder || canFsa ? 'Choose pad folder…' : 'Choose pad files…', choosePads, { class: 'st-pads-choose' }),
       pf && (pf.kind === 'electron' || !attachedThisSession) ? btn(pf.kind === 'electron' ? 'Reload' : 'Reconnect', reconnectPads, { class: 'st-pads-reload' }) : null,
       pf
         ? btn('Forget', () => {
@@ -823,35 +1255,79 @@ export function mountSettings(el, ctx) {
   }
 
   const importInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Import library file' });
+  // D11: a 1.1.1 file can hold the device settings of the computer it was saved on. They are offered before the
+  // import, with a checkbox: ticked when the file's marker is this computer's, unticked otherwise; never silently.
+  const importOffer = h('div.st-restore.st-import-offer', { hidden: true, 'data-testid': 'import-device-offer' });
   listen(importInput, 'change', async () => {
     const f = importInput.files && importInput.files[0];
     importInput.value = '';
     if (!f) return;
-    const r = store.importJSON(await f.text());
-    toast(r.ok ? `Imported ${r.songIds.length} songs` : r.error || 'That file could not be imported.', r.ok ? 'info' : 'error');
+    const text = await f.text();
+    const check = store.importJSON(text, { replacePristine: true, dryRun: true });
+    const canOffer = typeof controller.inspectDeviceSettings === 'function';
+    const info = check.ok && check.deviceSettings !== undefined && canOffer
+      ? controller.inspectDeviceSettings(check.deviceSettings) : null;
+    if (info && info.ok && info.keys.length) offerDeviceSettings(text, info);
+    else runImport(text, false);
   });
+  function offerDeviceSettings(text, info) {
+    const box = h('input', { type: 'checkbox', 'data-testid': 'import-device-check', class: 'st-import-device' });
+    box.checked = info.sameMachine;
+    const done = () => {
+      importOffer.replaceChildren();
+      importOffer.hidden = true;
+    };
+    importOffer.replaceChildren(
+      h('span.st-restore-q', { text: info.sameMachine
+        ? 'This file also holds the device settings this computer had in Worship Rig 1.x: MIDI input, audio output, '
+          + 'pad folder, keyboards, click and more.'
+        : 'This file also holds device settings from another computer: MIDI input, audio output, pad folder, '
+          + 'keyboards, click and more.' }),
+      h('label.st-import-device-row', {}, box,
+        h('span', { text: ' Also use its device settings here (only ones not set on this computer yet)' })),
+      btn('Import', () => {
+        const use = box.checked;
+        done();
+        runImport(text, use);
+      }, { class: 'st-import-device-go', 'data-testid': 'import-device-go' }),
+      btn('Cancel', done, { class: 'st-import-device-cancel' }),
+    );
+    importOffer.hidden = false;
+  }
+  async function runImport(text, withDevice) {
+    // E5: a whole library (a 1.x export) imported into the untouched factory library replaces it, setlists and
+    // settings included; into an edited library it is merged, as before
+    const r = store.importJSON(text, { replacePristine: true });
+    const n = r.ok ? r.songIds.length : 0;
+    const okText = r.replaced ? `Library imported: ${n} songs, ${r.setlistIds.length} setlists` : `Imported ${n} songs`;
+    toast(r.ok ? okText : r.error || 'That file could not be imported.', r.ok ? 'info' : 'error');
+    if (!r.ok || !withDevice || r.deviceSettings === undefined) return;
+    let d = null;
+    try {
+      d = await controller.applyDeviceSettings(r.deviceSettings, { sameMachine: false });
+    } catch (err) {
+      console.warn('[settings] applyDeviceSettings', err);
+    }
+    if (d && d.ok) {
+      toast(d.applied.length ? `Device settings used: ${d.applied.length}` : 'No device settings were needed: this '
+        + 'computer already has its own.');
+    }
+  }
   const storageNote = h('p.st-hint');
   const li = store.loadInfo || {};
   if (li.status === 'corrupt') setText(storageNote, `The saved library could not be read, so the factory songs were restored. The old data was kept (${li.backupKey}).`);
   else if (li.status === 'future-schema') setText(storageNote, `Your library was saved by a newer version of Worship Rig; it was kept (${li.backupKey}) and a fresh library started.`);
-  // 1.1.1 (D8)
-  if (li.newerLibrary) {
-    setText(storageNote, 'A library saved by a newer version of Worship Rig is kept untouched on this computer. '
-      + 'This is a separate 1.x library.');
-  }
-
-  // D11 skeptic (DS4): an exported library is the file people share, so it carries this computer's device settings
-  // (device names, the pad folder's path with the account name) only when asked, for this export. Backups always do.
-  const exportDevice = C.toggle({ label: 'With this computer’s device settings',
-    title: 'For moving to Worship Rig 2.0 on another computer' });
-  exportDevice.el.dataset.testid = 'export-device';
-  comps.push(exportDevice);
-  const exportDeviceHint = h('p.st-hint', { text: 'Turn on to move to Worship Rig 2.0 on another computer: the file '
-    + 'then also names your MIDI and audio devices and your pad folder. Backups always include them.' });
 
   const backupBox = h('div.st-inline');
   const restoreBox = h('div.st-restore');
   const aboutBox = h('dl.st-about');
+  // lane-privacy: the policy link, the last About row in every build (Chrome, 1.x, the Mac and iPad apps). One node,
+  // moved on each render, so the v6 Settings' control inventory and search see it inside .st-about. Not .st-doc-link:
+  // tests find the GarageBand guide link by that class (first match)
+  const privacyLink = h('a.st-privacy-link', { href: PRIVACY_URL, target: '_blank', rel: 'noopener',
+    'data-testid': 'about-privacy', text: 'Privacy policy' });
+  let aboutInfo = null; // rig.getInfo() of the last renderAbout (Mac app)
+  let manualBackupAt = null; // Back up now's last success (Mac app)
 
   // ---- import latest backup (controller.importLatestBackup; replaces the library after backing it up)
   function restoreIdle() {
@@ -884,7 +1360,8 @@ export function mountSettings(el, ctx) {
       if (e && e !== 'not available' && e !== 'no backup found') console.warn('[settings] importLatestBackup', e);
       toast(
         e === 'not available'
-          ? 'Automatic backups are kept by the Mac app. In Chrome, use Import… with a file you exported.'
+          ? nativeShell ? 'No automatic backups here. Use Import… with a file you exported.'
+            : 'Automatic backups are kept by the Mac app. In Chrome, use Import… with a file you exported.'
           : e === 'no backup found'
             ? 'No backup has been saved yet.'
             : 'The backup could not be imported. Your library was not changed.',
@@ -894,6 +1371,73 @@ export function mountSettings(el, ctx) {
     restoreIdle();
   }
   restoreIdle();
+
+  // ---- restore previous library (D8: controller.restorePreviousLibrary; the kept copies of this browser profile)
+  const previousBox = h('div.st-restore.st-previous');
+  const KEPT_LABEL = {
+    migration: 'kept when 2.0 upgraded it',
+    downgrade: 'set aside when an older version opened',
+    restore: 'replaced by a restore',
+    separate: 'the separate library of Worship Rig 1.1.1',
+  };
+  function previousIdle() {
+    previousBox.replaceChildren();
+    if (typeof controller.listPreviousLibraries !== 'function') return;
+    let n = 0;
+    try {
+      n = controller.listPreviousLibraries({ check: false }).length; // (each copy is only checked when listed)
+    } catch (err) {
+      console.warn('[settings] listPreviousLibraries', err);
+    }
+    if (!n) return;
+    previousBox.append(btn('Restore previous library…', previousList, {
+      class: 'st-restore-previous',
+      title: 'Replace your library with a copy this browser kept (1.x, 2.0, or before a restore)',
+    }));
+  }
+  function previousList() {
+    const rows = controller.listPreviousLibraries();
+    const items = rows.map((e) => {
+      const when = e.savedAt ? new Date(e.savedAt).toLocaleString() : 'in use';
+      const plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+      const what = `${e.version} library · ${when} · ${plural(e.songs, 'song')}, ${plural(e.setlists, 'setlist')} · `
+        + `${KEPT_LABEL[e.kind] || e.kind}`;
+      return h('li.st-previous-row', { 'data-key': e.key },
+        h('span.st-previous-what', { text: what }),
+        e.restorable
+          ? btn('Restore', () => previousAsk(e, what), { class: 'st-previous-restore' })
+          : h('span.st-hint', { text: e.error || 'Cannot be restored here.' }));
+    });
+    previousBox.replaceChildren(
+      h('span.st-restore-q', { text: 'Libraries this browser kept, newest first:' }),
+      h('ul.st-previous-list', {}, ...items),
+      btn('Cancel', previousIdle, { class: 'st-previous-cancel' }),
+    );
+    queueMicrotask(() => previousBox.querySelector('.st-previous-cancel')?.focus());
+  }
+  function previousAsk(e, what) {
+    previousBox.replaceChildren(
+      h('span.st-restore-q', { text: `Replace your whole library with this one (${what})? Your current library is `
+        + 'kept first, so you can restore it the same way.' }),
+      btn('Replace library', () => previousRun(e), { class: 'ed-danger st-previous-confirm' }),
+      btn('Cancel', previousIdle, { class: 'st-previous-cancel' }),
+    );
+    queueMicrotask(() => previousBox.querySelector('.st-previous-cancel')?.focus());
+  }
+  async function previousRun(e) {
+    previousBox.replaceChildren(h('span.st-hint', { text: 'Restoring…' }));
+    let r = null;
+    try {
+      r = await controller.restorePreviousLibrary(e.key);
+    } catch (err) {
+      console.warn('[settings] restorePreviousLibrary', err);
+      r = { ok: false, error: 'failed' };
+    }
+    // a failure is already explained by the controller's warning (toasted by main.js)
+    if (r && r.ok) toast(`Library restored: ${(r.songIds || []).length} songs (${e.version}).`);
+    previousIdle();
+  }
+  previousIdle();
 
   // ---- My Samples (user sample instruments; shell: /api/user-samples, rig.openUserSamplesFolder/rescanUserSamples)
   // onboarding O9: the raw folder path sits inside the "Bringing GarageBand instruments over" disclosure with the
@@ -913,13 +1457,25 @@ export function mountSettings(el, ctx) {
       window.open(new URL(GARAGEBAND_DOC, location.href).href, '_blank', 'noopener');
     }
   });
-  const userSampleCount = () => {
+  const userSampleList = () => {
     try {
       const l = engine && typeof engine.listInstruments === 'function' ? engine.listInstruments() : [];
-      return (Array.isArray(l) ? l : []).filter((x) => x && (x.group === 'My Samples' || String(x.ref && x.ref.id).startsWith('user:'))).length;
+      return (Array.isArray(l) ? l : [])
+        .filter((x) => x && (x.group === 'My Samples' || String(x.ref && x.ref.id).startsWith('user:')));
     } catch {
-      return 0;
+      return [];
     }
+  };
+  const userSampleCount = () => userSampleList().length;
+  /**
+   * MENU900: where the pickers show My Samples instruments, in words: “My Samples”, or the libraries they sit under
+   * (only a manifest group names one: “Sunday Keys” and “My Samples”; components/instrument-catalog.js), A–Z.
+   */
+  const userSamplesWhere = () => {
+    const libs = userLibraries(userSampleList()).map((l) => `“${l.name}”`);
+    if (!libs.length) return `“${USER_LIBRARY}”`;
+    if (libs.length > 3) return `${libs.slice(0, 2).join(', ')} and ${libs.length - 2} more libraries`;
+    return libs.length === 1 ? libs[0] : `${libs.slice(0, -1).join(', ')} and ${libs.at(-1)}`;
   };
   async function userSamplesInfo() {
     const r = globalThis.rig;
@@ -952,14 +1508,15 @@ export function mountSettings(el, ctx) {
     const n = userSampleCount();
     setText(samplesPath, dir ? `Folder: ${dir}` : supported ? 'Your My Samples folder is ready.' : 'My Samples isn’t turned on here.');
     samplesPath.title = dir || '';
-    setText(samplesNote, supported ? '' : 'My Samples isn’t turned on here — start Worship Rig with its normal launcher to use it.');
+    setText(samplesNote, supported ? '' : nativeShell ? 'My Samples isn’t in this version of the app yet.'
+      : 'My Samples isn’t turned on here — start Worship Rig with its normal launcher to use it.');
     samplesNote.hidden = supported;
     setText(
       samplesStatus,
       samplesNeedReload
         ? 'New samples are picked up when Worship Rig restarts — press Reload now (sound stops for a moment).'
         : n
-          ? `${n} sample instrument${n === 1 ? '' : 's'} in the instrument picker under “My Samples”.`
+          ? `${n} sample instrument${n === 1 ? '' : 's'} in the instrument picker under ${userSamplesWhere()}.`
           : 'No sample instruments yet.',
     );
     const kids = [];
@@ -1007,39 +1564,149 @@ export function mountSettings(el, ctx) {
       console.warn('[settings] rescan user samples', err);
       toast('The My Samples folder could not be scanned.', 'error');
     }
+    // O-AW-PP: a pack's songs/ sit in the same folders; reading them here finds a first pack without a restart
+    if (canPacks() && typeof controller.rescanPatchPacks === 'function') {
+      await controller.rescanPatchPacks().catch((err) => console.warn('[settings] rescan patch packs', err));
+      renderPacks();
+    }
     await renderSamples();
   }
+  // ---- Patch packs + Song bank (2.x step 1, DECISIONS O-AW-PP; the bank picker is provisional). Shown only when
+  // the server lists pack songs (controller.patchPacks().enabled), so a setup without packs looks as before.
+  const packsLine = h('p.st-packs-status', { 'aria-live': 'polite', hidden: true });
+  const packsBtns = h('div.st-inline.st-packs', { hidden: true });
+  const bankSearch = h('input.st-bank-search', {
+    type: 'search', placeholder: 'Search title or artist', 'aria-label': 'Search the Song bank',
+  });
+  const bankList = h('ul.st-bank-list');
+  // UI v6 U3: open({section: 'bank'}) (the v6 sidebar's Setlist › + Add song › From the Song bank) lands here, open
+  const bankBox = h('details.st-bank', { hidden: true, 'data-section': 'bank' },
+    h('summary', { text: 'Song bank' }),
+    h('p.st-hint', { text: 'Songs from bank packs are not added on their own. Add the ones you need.' }),
+    bankSearch,
+    bankList,
+  );
+  const canPacks = () => !!(controller && typeof controller.patchPacks === 'function');
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  function renderBank(p) {
+    const items = searchBank(p.bank, bankSearch.value);
+    const rows = items.map((it) => {
+      const bits = [it.artist, it.originalKey && `Key ${it.originalKey}`, it.bpm && `${it.bpm} BPM`, it.timeSig]
+        .filter(Boolean);
+      // skeptic PP-3: every row's button names its song for screen readers (not ten "Add to library"s)
+      const add = it.inLibrary
+        ? btn('In library', () => {}, { class: 'st-bank-add', disabled: true, 'aria-label': `${it.title}: in library` })
+        : btn('Add to library', () => addBankSong(it.packId),
+          { class: 'st-bank-add', 'aria-label': `Add ${it.title} to library` });
+      return h('li.st-bank-item', { 'data-pack-id': it.packId },
+        h('span.st-bank-title', { text: it.title }),
+        h('span.st-bank-meta', { text: bits.join(' · ') }),
+        add,
+      );
+    });
+    const none = p.bank.length ? 'No song matches.' : 'The Song bank is empty.';
+    if (!rows.length) rows.push(h('li.st-bank-none', { text: none }));
+    bankList.replaceChildren(...rows);
+  }
+  function renderPacks() {
+    const p = canPacks() ? controller.patchPacks() : null;
+    const on = !!(p && p.enabled && p.songs > 0);
+    packsLine.hidden = !on;
+    packsBtns.hidden = !on;
+    bankBox.hidden = !(on && p.bankSongs > 0);
+    if (!on) return;
+    const bank = p.bankSongs ? `, ${p.bankSongs} of them in the Song bank` : '';
+    setText(packsLine, `Patch packs: ${plural(p.songs, 'song')} from ${plural(p.packs, 'pack')}${bank}.`);
+    const title = 'Look for new or changed patch pack songs';
+    packsBtns.replaceChildren(btn('Rescan', rescanPacks, { class: 'st-packs-rescan', title }));
+    if (!bankBox.hidden) renderBank(p);
+  }
+  async function rescanPacks() {
+    if (!canPacks() || typeof controller.rescanPatchPacks !== 'function') return null;
+    const b = packsBtns.querySelector('.st-packs-rescan');
+    if (b) b.disabled = true;
+    let r = null;
+    try {
+      r = await controller.rescanPatchPacks();
+    } catch (err) {
+      console.warn('[settings] rescan patch packs', err);
+    }
+    if (r && r.enabled) {
+      const n = r.added.length;
+      const u = r.updated.length;
+      toast(n || u ? `Patch packs: ${plural(n, 'song')} added, ${plural(u, 'song')} updated.`
+        : 'Patch packs: nothing new.');
+    }
+    renderPacks();
+    return r;
+  }
+  function addBankSong(packId) {
+    const r = controller.addFromBank(packId);
+    if (r && r.ok) {
+      const song = store.getSong(r.id);
+      const name = song ? song.name : 'the song';
+      toast(r.existing ? 'That song is already in your library.' : `Added “${name}” to your library.`);
+    } else if (!(r && r.notified)) toast((r && r.error) || 'The song could not be added.', 'error'); // CAP: toasted
+    renderPacks();
+  }
+  listen(bankSearch, 'input', () => canPacks() && renderBank(controller.patchPacks()));
+  listen(controller, 'user-patches', () => isOpen && renderPacks());
+
   // v11-importer (Mac app only): "Import from GarageBand / Logic…" converts instruments in a worker, then Rescans
   const gbImport = rig && typeof rig.garageBandScan === 'function' && typeof rig.garageBandImport === 'function'
     ? mountGarageBandImport({ rig, h, btn, rescan: () => rescanSamples(), host: dialog })
     : null;
   if (gbImport) cleanups.push(() => gbImport.destroy());
+  // DELSOUNDS (Mac app only, R9): "Delete sounds…" moves sounds the user added to the Trash, then Rescans
+  const delSounds = rig && typeof rig.deletableSamples === 'function' && typeof rig.trashUserSamples === 'function'
+    ? mountDeleteSamples({ rig, h, btn, store, toast, rescan: () => rescanSamples(), host: dialog,
+      bankSongs: () => (controller && typeof controller.bankSongs === 'function' ? controller.bankSongs() : []) })
+    : null;
+  if (delSounds) cleanups.push(() => delSounds.destroy());
   async function renderAbout() {
     const rows = [];
     let info = null;
-    if (isElectron && typeof rig.getInfo === 'function') {
+    if (isApp && typeof rig.getInfo === 'function') {
       try {
         info = await rig.getInfo();
       } catch {
         info = null;
       }
     }
-    if (info && !info.error) {
+    aboutInfo = info && !info.error ? info : null; // UI v6 U6: the About summary
+    if (info && !info.error && nativeShell) {
+      // lane N0: the native app has no Electron and no local server (rig://app), so neither row
+      rows.push(['Version', `${info.version || '?'} (${appName})`]);
+      if (info.build) rows.push(['Build', String(info.build)]);
+      if (info.backupsDir) rows.push(['Backups', info.backupsDir]);
+      if (info.recordingsDir) rows.push(['Recordings', info.recordingsDir]);
+      // LIC-F1: the app carries LICENSE, LICENSES.md and the third-party notices in its Licenses folder
+      if (Array.isArray(info.licenses) && info.licenses.length) {
+        rows.push(['Licenses', `PolyForm Noncommercial 1.0.0; ${info.licenses.length} license files (LICENSE, `
+          + 'LICENSES.md, third-party notices) in the app’s Licenses folder']);
+      }
+    } else if (info && !info.error) {
       rows.push(['Version', `${info.version || '?'} (Mac app)`], ['Electron', info.electron || '?'], ['Local server port', String(info.port ?? location.port)]);
       if (info.backupsDir) rows.push(['Backups', info.backupsDir]);
       if (info.recordingsDir) rows.push(['Recordings', info.recordingsDir]);
+    } else if (nativeShell) {
+      rows.push(['Mode', appName]);
     } else {
       rows.push(['Mode', 'Chrome'], ['Local server', location.host]);
     }
-    rows.push(['Library', 'Chrome and the Mac app keep separate libraries — use Export / Import to move songs between them.']);
-    aboutBox.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]));
+    aboutBox.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })]),
+      h('dt', { text: 'Privacy' }),
+      h('dd', {}, privacyLink, ': what stays here and what is sent (opens in your browser)'));
     backupBox.replaceChildren();
-    if (isElectron) {
+    if (shellBackups) {
       backupBox.append(
         btn('Back up now', async () => {
-          // 1.1.1 (D11): a backup carries this machine's device settings for 2.0, as the automatic ones do
-          const r = await rig.backupNow(store.exportJSON({ pretty: false, device: true }));
+          const r = await rig.backupNow(store.exportJSON({ pretty: false }));
           if (r && r.error) console.warn('[settings] backupNow', r.error);
+          else if (r) {
+            manualBackupAt = Date.now(); // UI v6 U6: the Library & Backup summary
+            v6?.refresh?.(); // UI6-U6 skeptic F6: at once, not at the next store write
+          }
           toast(r && !r.error ? 'Backup saved' : 'The backup could not be saved.', r && !r.error ? 'info' : 'error');
         }),
         typeof rig.openFolder === 'function' ? btn('Open backups folder', () => rig.openFolder('backups')) : null,
@@ -1047,22 +1714,27 @@ export function mountSettings(el, ctx) {
     } else backupBox.append(h('span.st-hint', { text: 'Automatic backups (last 10) run in the Mac app. In Chrome, use Export library.' }));
   }
 
-  colA.append(
-    h('section.st-section', { 'aria-label': 'My Pads' },
+  place('samples',
+    h('section.st-section', { 'aria-label': 'My Pads', 'data-section': 'pads' },
       h('h2.st-h2', { text: 'My Pads folder' }),
       padInfo,
       padButtons,
       padStatus,
-      h('p.st-hint', { text: 'Used when a song’s drone is set to My Pads. Put the key in each file name, e.g. “Pad - Eb.mp3” or “Warm Pad F#m.wav”.' }),
+      h('p.st-hint', { text: 'For songs whose drone is set to My Pads. Put the key in each file name, e.g. '
+        + '“Pad - Eb.mp3” or “Warm Pad F#m.wav”.' }),
     ),
-    h('section.st-section.st-samples', { 'aria-label': 'My Samples' },
+    h('section.st-section.st-samples', { 'aria-label': 'My Samples', 'data-section': 'samples' },
       h('h2.st-h2', { text: 'My Samples' }),
-      h('p.st-hint', { text: 'Extra sampled instruments on this Mac (for example GarageBand’s pianos). They appear in the instrument picker under “My Samples”.' }),
+      h('p.st-hint', { text: 'Extra sampled instruments on this Mac, such as GarageBand’s pianos.' }),
       samplesNote,
       samplesBtns,
       samplesStatus,
+      packsLine,
+      packsBtns,
+      bankBox,
       gbImport ? h('div.st-inline.st-gb-entry', {}, gbImport.button) : null,
       gbImport ? gbImport.line : null,
+      delSounds ? h('div.st-inline.st-del-entry', {}, delSounds.button) : null,
       h('details.st-howto', {},
         h('summary', { text: gbImport ? 'More about GarageBand instruments' : 'Bringing GarageBand instruments over' }),
         samplesPath,
@@ -1079,38 +1751,96 @@ export function mountSettings(el, ctx) {
         docLink,
       ),
     ),
-    h('section.st-section', { 'aria-label': 'Perform view' },
-      h('h2.st-h2', { text: 'Perform view' }),
-      row('Chips per sound', performChips.el, 'Under each Perform fader. 2 = Space and Echo only, for a longer fader.'),
-    ),
-    h('section.st-section', { 'aria-label': 'Computer keyboard' },
+  );
+  // C-SHIP (native DECISIONS D33): chord charts ship in 2.0. settings.chartView, per device, absent = on, false = off
+  // (store.js); main.js shows or takes away the chart's entry on Perform when it changes. The hint holds the words a
+  // search finds it by (v6 Settings: chart, chords, ChordPro, lyrics)
+  const chartTog = C.toggle({ label: 'On', onChange: (v) => store.set('settings.chartView', v ? null : false) });
+  chartTog.el.dataset.bind = 'settings.chartView';
+  chartTog.el.dataset.testid = 'setting-chart-view';
+  comps.push(chartTog);
+  settingBinds.push({ key: 'chartView', apply: (st) => chartTog.set(st.chartView !== false) });
+  chartTog.set(S().chartView !== false);
+  const chartRow = row('Chord charts', chartTog.el, 'The Chart button on Perform: paste or import ChordPro or chords '
+    + 'over lyrics; the chords follow Easy Transpose. Off: no Chart button.');
+  chartRow.dataset.testid = 'setting-row-chart-view';
+  // TAPGO (Ryan 2026-12-03, DECISIONS D6 amendment): what a tap on a song in the setlist does. settings.songTapAction
+  // is 'switch' or absent ('cue', D6's default); controller.tapSong reads it. Program Change keeps its own choice
+  const songTap = C.segmented({
+    label: 'Tapping a song',
+    options: [
+      { value: 'cue', label: 'Cue it (press GO to play)' },
+      { value: 'switch', label: 'Play it at once' },
+    ],
+    onChange: (v) => store.set('settings.songTapAction', v === 'switch' ? 'switch' : null),
+  });
+  songTap.el.dataset.bind = 'settings.songTapAction';
+  songTap.el.dataset.testid = 'setting-song-tap';
+  comps.push(songTap);
+  settingBinds.push({ key: 'songTapAction', apply: (st) => songTap.set(songTapOf(st)) });
+  songTap.set(songTapOf(S()));
+  const songTapRow = row('Tapping a song', songTap.el, 'In the setlist. Cue: nothing changes until GO (the Go '
+    + 'button, Enter or a footswitch). Play it at once: the tapped song switches in, as in 1.x. Next, Prev, '
+    + 'footswitches and the keyboard’s program buttons keep their own rules.');
+  songTapRow.dataset.testid = 'setting-row-song-tap';
+  const perfSection = h('section.st-section', { 'aria-label': 'Perform view', 'data-section': 'perform' },
+    h('h2.st-h2', { text: 'Perform view' }),
+    row('Chips per sound', performChips.el, 'Under each fader. 2 = Space and Echo only, for a longer fader.'),
+    songTapRow,
+    chartRow,
+    // V6ONLY (D64): the "Try the new layout (preview)" row (UI6-U1 O3) is gone: v6 is the only layout from 2.0
+  );
+  // D24.7: settings.escPanics, per device, absent = off (today's rule: Esc closes what is open first). main.js
+  // listens for it only while it is on
+  const escTog = tog('escPanics', 'On');
+  escTog.el.dataset.testid = 'setting-esc-panics';
+  const escRow = row('Esc always panics', escTog.el, 'Off: on Perform, Esc first closes what is open (a menu, the '
+    + 'Quick sheet), the next Esc panics. On: Esc on Perform panics at once, menu or sheet open (not while typing '
+    + 'in a box). ⌘. (Ctrl+.) always panics.');
+  escRow.dataset.testid = 'setting-row-esc-panics';
+  place('look', perfSection);
+  place('keyboards',
+    h('section.st-section', { 'aria-label': 'Computer keyboard', 'data-section': 'keyboard' },
       h('h2.st-h2', { text: 'Computer keyboard' }),
       // onboarding O5: the whole map (controller KEY_MAP runs to K O L P ;), and where the notes start
-      row('Play notes', tog('computerKeyboard', 'Enabled').el, 'A W S E D F T G Y H U J K O L P ; = notes from middle C (A = C), '
-        + 'Z/X = octave, Space = sustain, ↑/↓ = mod wheel, ←/→ = previous / next song.'),
+      row('Play notes', tog('computerKeyboard', 'Enabled').el, null),
+      h('p.st-hint', { text: 'A W S E D F T G Y H U J K O L P ; = notes from middle C (A = C), Z/X = octave, '
+        + 'Space = sustain, ↑/↓ = mod wheel, ←/→ = previous / next song.' }),
+      escRow,
     ),
-    h('section.st-section', { 'aria-label': 'Library' },
+    learnSection,
+  );
+  place('library',
+    h('section.st-section', { 'aria-label': 'Library', 'data-section': 'backups' },
       h('h2.st-h2', { text: 'Library & backups' }),
       h('div.st-inline', {},
-        btn('Export library', () => download(`Worship Rig library ${new Date().toISOString().slice(0, 10)}.json`,
-          store.exportJSON({ device: exportDevice.get() })), { class: 'st-export' }),
+        btn('Export library', () => download(`Worship Rig library ${new Date().toISOString().slice(0, 10)}.json`, store.exportJSON()), { class: 'st-export' }),
         btn('Import…', () => importInput.click(), { class: 'st-import' }),
         importInput,
-        exportDevice.el,
       ),
-      exportDeviceHint,
+      importOffer,
+      h('p.st-hint', { text: nativeShell
+        ? 'This app keeps its own library. To bring one from Chrome or Worship Rig 1.x, Export there and Import here.'
+        : 'Chrome and the Mac app keep separate libraries: Export in one, Import in the other.' }),
       storageNote,
       backupBox,
-      restoreBox,
+      h('div.st-inline.st-restores', {}, restoreBox, previousBox),
     ),
-    h('details.st-section.st-diag', { 'aria-label': 'Diagnostics' }, h('summary.st-h2', { text: 'Diagnostics' }), stats),
-    h('section.st-section', { 'aria-label': 'About' }, h('h2.st-h2', { text: 'About' }), aboutBox),
   );
+  const aboutSection = h('section.st-section', { 'aria-label': 'About', 'data-section': 'about' },
+    h('h2.st-h2', { text: 'About' }), aboutBox);
+  const diag = h('details.st-section.st-diag', { 'aria-label': 'Diagnostics', 'data-section': 'diagnostics' },
+    h('summary.st-h2', { text: 'Diagnostics' }), stats);
+  place('about', aboutSection, diag);
 
-  // v11-electron (Mac app only): the "update available" line under About, global shortcuts under Menu bar
+  // v11-electron (Mac app only): the "update available" line in About (its on/off switch in Mac), global shortcuts in
+  // Mac › Menu bar
   const macDeps = { store, rig, h, btn, row, toggle: C.toggle };
   const updates = rig && typeof rig.setUpdateCheck === 'function' ? mountUpdates(macDeps) : null;
-  if (updates) colA.querySelector('.st-section[aria-label="About"]').append(updates.el);
+  if (updates) {
+    updates.el.dataset.section = 'updates';
+    aboutSection.append(updates.el);
+  }
   const hotkeys = rig && typeof rig.setHotkeys === 'function' ? mountHotkeys(macDeps) : null;
   for (const p of [updates, hotkeys]) if (p) cleanups.push(() => p.destroy());
 
@@ -1157,6 +1887,11 @@ export function mountSettings(el, ctx) {
           console.warn('[settings] setLoginItem', r.error);
           toast('Open at login could not be changed.', 'error');
           mbLogin.set(!v);
+        } else if (r && r.loginItemStatus === 'requiresApproval') {
+          // n7-skeptic N10 (native Mac app): registered, but macOS waits for the user's OK (System Settings opened
+          // there); it opens at login only once allowed
+          toast('Allow Worship Rig in System Settings › General › Login Items to open it at login.', 'info');
+          mbLogin.set(false);
         }
       },
     });
@@ -1242,31 +1977,47 @@ export function mountSettings(el, ctx) {
   });
   cleanups.push(() => clearInterval(mbTimer));
   // Chrome: the popover runs as a small window over BroadcastChannel (same origin); the Mac app uses the tray icon
-  const mbOpenMini = isElectron ? null : btn('Open mini panel', () => {
+  const mbOpenMini = isApp ? null : btn('Open mini panel', () => {
     window.open('mini.html', 'worship-rig-mini', 'popup,width=320,height=440');
   }, { class: 'st-mb-open-mini', 'data-testid': 'setting-mb-open-mini' });
-  colB.append(
-    h('section.st-section.st-menubar', { 'aria-label': 'Menu bar', 'data-testid': 'settings-menubar' },
-      h('h2.st-h2', { text: 'Menu bar' }),
-      row('Menu-bar mode', mbMode.el, isElectron
-        ? 'Closing the window keeps the sound running; switch modes from the menu-bar icon. Quit from its menu.'
-        : 'Used by the Mac app. In Chrome, keep this tab open and use the mini panel.'),
-      // onboarding O9: "Modes" defined where it first appears
-      row('Menu-bar songs', h('div.st-inline', {}, mbSetSelect),
-        'The songs (“modes”) the menu-bar icon lets you switch between, up to 6.'),
-      mbTrayHidden,
-      mbModes,
-      row('Low-resource', mbLow.el, 'Only the current song stays loaded and the meters stop. Sound is unchanged. '
-        + 'In menu-bar mode it is on by itself while the window is hidden.'),
-      mbLogin
-        ? row('Open at login', mbLogin.el, 'Start Worship Rig in the menu bar when you log in.')
-        : h('p.st-hint.st-mb-login-hint', { text: 'Open at login is available in the Mac app.' }),
-      mbOpenMini ? row('Mini panel', mbOpenMini, 'Mode buttons, master, drone and panic in a 320×440 window.') : null,
-      hotkeys ? hotkeys.el : null,
+  // 2.0 restructure: Settings › Mac in the Mac app; Chrome has no Mac category, so its Menu bar section (mini panel,
+  // menu-bar songs, low-resource) closes the Look category instead
+  const macCat = panels.has('mac') ? 'mac' : 'look';
+  place(macCat,
+    h('section.st-section.st-menubar', { 'aria-label': menuBarRows ? 'Menu bar' : 'Low-resource mode',
+      'data-section': 'menubar', 'data-testid': 'settings-menubar' },
+    h('h2.st-h2', { text: menuBarRows ? 'Menu bar' : 'Low-resource mode' }),
+    menuBarRows ? row('Menu-bar mode', mbMode.el, isApp
+      ? 'Closing the window keeps the sound running; switch modes from the menu-bar icon. Quit from its menu.'
+      : 'Used by the Mac app. In Chrome, keep this tab open and use the mini panel.') : null,
+    // onboarding O9: "Modes" defined where it first appears
+    menuBarRows ? row('Menu-bar songs', h('div.st-inline', {}, mbSetSelect),
+      'The songs (“modes”) the menu-bar icon switches between, up to 6.') : null,
+    menuBarRows ? mbTrayHidden : null,
+    menuBarRows ? mbModes : null,
+    row('Low-resource', mbLow.el, 'Only the current song stays loaded and the meters stop; the sound is the same.'
+      + (menuBarRows ? ' On by itself while the window is hidden in menu-bar mode.' : '')),
+    mbLogin
+      ? row('Open at login', mbLogin.el, 'Start in the menu bar when you log in.')
+      : nativeShell ? null : h('p.st-hint.st-mb-login-hint', { text: 'Open at login is available in the Mac app.' }),
+    mbOpenMini ? row('Mini panel', mbOpenMini, 'Mode buttons, master, drone and panic in a small window.') : null,
+    hotkeys ? hotkeys.el : null,
     ),
   );
+  if (updates) {
+    if (macCat === 'mac') {
+      place('mac', h('section.st-section', { 'aria-label': 'Updates', 'data-section': 'updates-check' },
+        h('h2.st-h2', { text: 'Updates' }), updates.toggleRow));
+    } else updates.el.prepend(updates.toggleRow); // a window.rig without isElectron: keep the switch by its line
+  }
+  // remote lane (D45): Settings › Mac › Remote, the browser remote (native Mac app only)
+  if (hasRemote && panels.has('mac')) {
+    const remote = mountRemote(macDeps);
+    place('mac', remote.el);
+    cleanups.push(() => remote.destroy());
+  }
   // onboarding O9: the live resource line is a diagnostic, not a setting
-  (colA.querySelector('.st-diag') || colB).append(mbResource);
+  diag.append(mbResource);
   renderMbSets();
 
   // =============================================================================================================
@@ -1361,6 +2112,25 @@ export function mountSettings(el, ctx) {
     themeCards[to].focus();
     themeCards[to].click();
   });
+  // U-CVD (DECISIONS D32): settings.cvd, per device, absent = Off. main.js puts html.cvd-rg / .cvd-by, and styles.css
+  // recolours every theme's instruments and numbers them. The row's data-keywords feed the v6 Settings search.
+  const cvdSeg = C.segmented({
+    label: 'Colour-blind colours',
+    options: [
+      { value: 'off', label: 'Off', title: 'The theme’s own instrument colours' },
+      { value: 'rg', label: 'Red–green', title: 'For red–green colour blindness (deuteranopia, protanopia)' },
+      { value: 'by', label: 'Blue–yellow', title: 'For blue–yellow colour blindness (tritanopia)' },
+    ],
+    onChange: (v) => store.set('settings.cvd', v === 'rg' || v === 'by' ? v : null),
+  });
+  cvdSeg.el.dataset.testid = 'setting-cvd';
+  comps.push(cvdSeg);
+  settingBinds.push({ key: 'cvd', apply: (s) => cvdSeg.set(s.cvd === 'rg' || s.cvd === 'by' ? s.cvd : 'off') });
+  const cvdRow = row('Colour-blind colours', cvdSeg.el, 'Instrument colours that stay apart for that kind of colour '
+    + 'blindness, with each instrument’s number on its range bar and name.');
+  cvdRow.dataset.testid = 'setting-row-cvd';
+  cvdRow.dataset.keywords = 'color blind colorblind colourblind daltonism deuteranopia protanopia tritanopia '
+    + 'accessibility';
   const appearance = h('section.st-section.st-appearance', { 'aria-label': 'Appearance', 'data-section': 'appearance',
     'data-testid': 'settings-appearance' },
   h('h2.st-h2', { text: 'Appearance' }),
@@ -1368,20 +2138,159 @@ export function mountSettings(el, ctx) {
     h('div.st-label', {}, h('span', { text: 'Theme' }),
       h('span.st-hint', { text: 'How the whole app looks. The sound doesn’t change.' })),
     h('div.st-control', {}, themeGrid)),
-  lightRow);
+  lightRow,
+  cvdRow);
   renderLight();
-  colA.insertBefore(appearance, colA.querySelector('.st-section[aria-label="Perform view"]'));
-  /** open({section}): bring that section into view and focus its first control (Quick › This Mac › Theme). */
+  panels.get('look').insertBefore(appearance, perfSection);
+
+  // =============================================================================================================
+  // Categories: selection, keyboard, deep links (open({section})), the remembered last category
+  // =============================================================================================================
+  const readLastCat = () => {
+    try {
+      return localStorage.getItem(LAST_CATEGORY_KEY);
+    } catch {
+      return null; // storage blocked: start at Sound
+    }
+  };
+  const writeLastCat = (id) => {
+    try {
+      localStorage.setItem(LAST_CATEGORY_KEY, id);
+    } catch {
+      /* storage blocked: the choice lasts until the page reloads */
+    }
+  };
+  let current = null;
+  /**
+   * Show one category. `remember`: a viewer's own pick (tab click / arrows), kept for the next open; deep links don't
+   * overwrite it. `focus`: move focus to the tab (keyboard navigation).
+   */
+  function showCategory(id, { remember = false, focus = false } = {}) {
+    const cat = tabs.has(id) ? id : cats[0].id;
+    if (cat !== current) {
+      current = cat;
+      for (const [k, t] of tabs) {
+        const on = k === cat;
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+        t.classList.toggle('on', on);
+        panels.get(k).hidden = !on;
+      }
+      body.scrollTop = 0;
+      dialog.dataset.category = cat;
+      // the strip (narrow layout) scrolls the chosen tab into view; the sidebar always shows them all
+      const t = tabs.get(cat);
+      if (nav.scrollWidth > nav.clientWidth + 1) {
+        const left = t.offsetLeft - nav.offsetLeft;
+        if (left < nav.scrollLeft || left + t.offsetWidth > nav.scrollLeft + nav.clientWidth) {
+          nav.scrollLeft = Math.max(0, left - 16);
+        }
+      }
+    }
+    if (remember) writeLastCat(cat);
+    if (focus) tabs.get(cat).focus();
+    v6?.shown?.(cat, { remember, focus });
+    if (cat === 'plugins') showPlugins();
+    else if (pluginsView) pluginsView.hidden(); // no change pushes while another category shows (PL4 review N9)
+    return cat;
+  }
+  // lane PL4: the Plugins category's module loads the first time the category is shown (never with the switch off)
+  function showPlugins() {
+    if (!hasPlugins) return;
+    if (pluginsView) return pluginsView.shown();
+    pluginsLoading ||= import('./settings-plugins.js').then((m) => {
+      if (destroyed) return;
+      // lane PL7: an integration's exports are learned like the Learn table's buttons (controller.learn)
+      const learn = {
+        start: (id) => (typeof controller.learn === 'function' ? controller.learn(id) : null),
+        cancel: () => controller.cancelLearn?.(),
+        clear: (id) => (typeof controller.clearLearn === 'function' ? controller.clearLearn(id)
+          : store.setMidiLearn(id, null)),
+        mapping: (id) => (store.get().settings.midiLearn || {})[id] || null,
+        text: mappingText,
+        // only when a plugin mapping changed (the store notifies for every change, live levels included)
+        subscribe: (cb) => {
+          const key = () => JSON.stringify(Object.entries(store.get().settings.midiLearn || {})
+            .filter(([k]) => k.startsWith('plugin:')));
+          let last = key();
+          let lastMl = store.get().settings.midiLearn;
+          return store.subscribe(() => {
+            // pl7-skeptic N4: the same midiLearn object (a live level, any other write) is no change
+            const ml = store.get().settings.midiLearn;
+            if (ml === lastMl) return;
+            lastMl = ml;
+            const k = key();
+            if (k !== last) {
+              last = k;
+              cb();
+            }
+          });
+        },
+        messages: LEARN_MESSAGES,
+        name: learnName, // pl7-skeptic S2: what a learn took (`replaced`) is named as the Learn table names it
+      };
+      pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn });
+      place('plugins', pluginsView.el);
+      if (current !== 'plugins' || !isOpen) pluginsView.hidden(); // left (or closed) while the module loaded
+      cleanups.push(() => pluginsView.destroy());
+    }, (err) => {
+      pluginsLoading = null;
+      console.warn('[settings] settings-plugins.js could not load', err);
+    });
+  }
+  listen(nav, 'keydown', (e) => {
+    const ids = [...tabs.keys()];
+    const i = ids.indexOf(e.target?.dataset?.cat);
+    if (i < 0) return;
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    const to = step ? (i + step + ids.length) % ids.length
+      : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    e.stopPropagation(); // arrows are the mod wheel and previous / next song on the computer keyboard
+    showCategory(ids[to], { remember: true, focus: true });
+  });
+  /** review: the narrow layout turns the list into a row (container query), so tell assistive tech which way. */
+  const syncOrientation = () => {
+    if (!isOpen) return;
+    nav.setAttribute('aria-orientation', getComputedStyle(nav).flexDirection === 'row' ? 'horizontal' : 'vertical');
+  };
+  listen(window, 'resize', syncOrientation);
+  /**
+   * open({section}) → the category and the [data-section] it names: a category id, a data-section of the page (the
+   * 1.x names: 'appearance', 'pads', 'backups', 'midi', …) or a SECTION_ALIASES name. Unknown → null.
+   */
+  function resolveSection(name) {
+    if (!name || typeof name !== 'string') return null;
+    if (tabs.has(name)) return { cat: name, sec: null };
+    if (name === 'mac') return { cat: macCat, sec: body.querySelector('[data-section="menubar"]') }; // Chrome: Look
+    const key = /^[\w-]+$/.test(name) ? name : '';
+    for (const n of [key, SECTION_ALIASES[key]]) {
+      const sec = n && body.querySelector(`[data-section="${n}"]`);
+      if (sec) return { cat: sec.closest('.st-panel').dataset.cat, sec };
+    }
+    return null;
+  }
+  /** open({section}): show its category, bring the section into view and focus its first control (Quick › Theme). */
   function revealSection(name) {
-    if (!name) return;
-    const sec = dialog.querySelector(`[data-section="${name}"]`);
-    if (!sec) return;
+    const r = resolveSection(name);
+    if (!r) return false;
+    showCategory(r.cat);
+    const sec = r.sec;
+    if (!sec) return true;
+    const adv = sec.closest('details.st-adv');
+    if (adv) adv.open = true;
+    if (sec.tagName === 'DETAILS') sec.open = true; // UI v6 U3: a section that is a disclosure (Song bank) opens
     setTimeout(() => {
       if (!isOpen) return;
       sec.scrollIntoView({ block: 'start' });
       const f = sec.querySelector('[role=radio][tabindex="0"]') || sec.querySelector('button, select, input');
-      f?.focus({ preventScroll: true });
+      if (f) f.focus({ preventScroll: true });
+      // review: a section with no control (About, Diagnostics) reached while open left focus on a now-hidden
+      // control, i.e. on <body>; keep it in the dialog on that category's tab
+      else if (!dialog.contains(document.activeElement)) tabs.get(r.cat)?.focus({ preventScroll: true });
     }, 0);
+    return true;
   }
 
   // ---- status (latency, MIDI)
@@ -1394,15 +2303,20 @@ export function mountSettings(el, ctx) {
         latencyInfo.classList.toggle('warn', ms > 40);
         latencyWarn.set({ latencyMs: ms, deviceId: S().outputDeviceId });
         const m = st.midi || {};
+        // MIDIFB: the all-ports fallback is not "Connected" (the lamp, Start here and the toast agree)
+        const listen = midiListen(m);
         setText(
           midiStatus,
           !m.available
-            ? midiStatusText(m, isElectron)
-            : m.connected
-              ? `Connected: ${m.name}`
-              : 'No keyboard connected — plug one in (it connects by itself), or play the computer keys A–;.',
+            ? midiStatusText(m, isApp, nativeShell) // n0-skeptic F2: no site settings in either app
+            : listen.state === 'listening'
+              ? `No keyboard picked: listening on ${listen.label}. Plug a keyboard in (it connects by itself).`
+              : m.connected
+                ? `Connected: ${m.name}`
+                : 'No keyboard connected — plug one in (it connects by itself), or play the computer keys A–;.',
         );
-        midiStatus.classList.toggle('warn', !m.connected);
+        midiStatus.classList.toggle('warn', listen.state !== 'keyboard');
+        renderSound2(st);
       }),
     );
   }
@@ -1422,7 +2336,10 @@ export function mountSettings(el, ctx) {
 
   // ---- open / close
   function open(opts = {}) {
-    if (isOpen) return revealSection(opts && opts.section);
+    if (isOpen) {
+      revealSection(opts && opts.section);
+      return;
+    }
     isOpen = true;
     prevFocus = document.activeElement;
     el.hidden = false;
@@ -1435,14 +2352,20 @@ export function mountSettings(el, ctx) {
     renderStats();
     renderAbout();
     renderSamples();
+    renderPacks();
     restoreIdle();
+    previousIdle();
     if (updates) updates.refresh();
     if (hotkeys) hotkeys.refresh();
+    renderSound2();
+    const linked = revealSection(opts && opts.section);
+    if (!linked) showCategory(readLastCat());
+    v6?.opened?.(linked);
+    syncOrientation();
     markDialog('settings', true);
     statsTimer = setInterval(renderStats, 1000);
     queueMicrotask(() => closeBtn.focus());
     el.dispatchEvent(new CustomEvent('settings-open'));
-    revealSection(opts && opts.section);
   }
   function close() {
     if (!isOpen) return;
@@ -1455,6 +2378,10 @@ export function mountSettings(el, ctx) {
     stopPedalTest();
     pedalIdle();
     if (gbImport) gbImport.close();
+    if (pluginsView) {
+      pluginsView.close();
+      pluginsView.hidden();
+    }
     if (hotkeys) hotkeys.cancel();
     keyboards.stop();
     if (learningId) {
@@ -1472,10 +2399,55 @@ export function mountSettings(el, ctx) {
     el.dispatchEvent(new CustomEvent('settings-close'));
   }
 
+  // ---- UI v6 U6: uiV6On() (always, unless ?ui6=0; D64) → views/v6/settings.js enhances this dialog; a __rig.setUiV6
+  // flip (test hook) applies live, also while open, and off puts everything back. One source of behaviour: the v6
+  // module moves and restyles these nodes, it never copies them.
+  const v6Api = {
+    el, dialog, nav, body, closeBtn, tabs, panels, advs, cats, C,
+    store, controller, midi, engine, rig, isElectron, nativeShell, isApp, shellBackups, ctx, toast,
+    showCategory, revealSection, resolveSection, syncOrientation, isOpen: () => isOpen, current: () => current,
+    nodes: {
+      learnSection, perfSection, chartRow, songTapRow, appearance, themeCards, themeGrid, lightRow, bankBox,
+      outputSelect,
+    },
+    renderPacks, learnName, mappingText, velLabel: (v) => (VEL_OPTS.find((o) => o.value === v) || VEL_OPTS[1]).label,
+    latencyLabel: (v) => (LATENCY_OPTS.find((o) => o.value === v) || {}).label || '',
+    about: () => aboutInfo, manualBackupAt: () => manualBackupAt,
+  };
+  function syncV6() {
+    const on = uiV6On();
+    if (on && !v6 && !v6Loading) {
+      v6Loading = import('./v6/settings.js').then(async (mod) => {
+        await mod.loadSettingsCss(); // never paint the v6 Settings unstyled
+        v6Loading = null;
+        if (destroyed || !uiV6On() || v6) {
+          if (!v6) mod.unloadSettingsCss();
+          return;
+        }
+        v6 = mod.enhanceSettings(v6Api);
+      }).catch((err) => {
+        v6Loading = null;
+        document.querySelector('link[data-v6-settings-css]')?.remove();
+        console.warn(`[settings] v6 Settings not available: ${err && err.message}`); // today's Settings stays
+      });
+    } else if (!on && v6) {
+      const x = v6;
+      v6 = null;
+      x.destroy();
+    }
+  }
+  // D64: a stored settings.uiV6 is ignored; only the layout (ui-layout.js) drives this
+  cleanups.push(onUiV6Change(syncV6));
+
   renderLearn();
   renderPadInfo();
   populateOutputs(S().outputDeviceId, false);
   populateMidi();
+  // E2 (ui-v6 purity race): filled at build time like the MIDI input list. Before, it filled only on a midi 'devices'
+  // event after this view subscribed (or on open), so a Settings built after MIDI answered kept an empty select
+  populateClock();
+  showCategory(readLastCat());
+  syncV6();
 
   return {
     open,
@@ -1485,6 +2457,11 @@ export function mountSettings(el, ctx) {
     },
     destroy() {
       close();
+      destroyed = true;
+      if (v6) {
+        v6.destroy();
+        v6 = null;
+      }
       for (const c of cleanups.splice(0)) {
         try {
           c();
@@ -1504,6 +2481,14 @@ export function mountSettings(el, ctx) {
       el.classList.remove('st-host', 'open');
       delete el.__rigCtx;
     },
-    _debug: { startPedalTest, toggleLearn, renderSamples, components: C.__source },
+    /** The category on show ('sound', 'keyboards', …). */
+    get category() {
+      return current;
+    },
+    /** UI v6 U6: the v6 Settings while the v6 layout is on (test hook), else null (?ui6=0). */
+    get v6() {
+      return v6;
+    },
+    _debug: { startPedalTest, toggleLearn, renderSamples, showCategory, resolveSection, components: C.__source },
   };
 }

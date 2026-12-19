@@ -36,6 +36,7 @@ export const DIFF_WATCH = Object.freeze([
   'timeSig', // v11-metronome: the click's time signature (optional; absent = 4/4)
   'patch.swell.seconds',
   'drone.mode',
+  'drone.instrument', // DRONEPAD (D62, skeptic S6): the drone's pad instrument is a sound change, as a slot's
   'drone.chordFollow',
   'drone.continueAcrossSongs',
 ]);
@@ -48,6 +49,8 @@ const SAME = {
   // The drone ON tile writes mode 'off' ↔ 'synth'|'files'; that is a mute, not a change (round-3 fix 2). Only a change
   // of source (Synth ↔ My Pads) counts.
   'drone.mode': (a, b) => a === b || a === 'off' || b === 'off' || a === undefined || b === undefined,
+  // DRONEPAD: absent and null are both "no pad instrument"
+  'drone.instrument': (a, b) => sameValue(a ?? null, b ?? null),
 };
 
 const isObj = (v) => v !== null && typeof v === 'object';

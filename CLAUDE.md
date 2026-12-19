@@ -43,7 +43,8 @@ run them one at a time; `run-all` does that for you.
   controller (store→engine diff) and the UI all read it. To add a param, add the row and implement it in
   `engine.setParam`. The store and controller pick it up without changes; there are tests for exactly that
   (`test/phase1/shell/shell3.test.mjs`).
-- **Store schema** is `SCHEMA = 1`. `migrate()` is idempotent and keeps unknown fields. Optional fields (slot
+- **Store schema** is `SCHEMA = 2` (2.0, UIA: 1..16 slots per song, `slots.0..15`; a schema-1 library migrates with
+  its 4-slot songs unchanged). `migrate()` is idempotent and keeps unknown fields. Optional fields (slot
   `width`/`eq`/`release`/`pedalHold`, `fx.eq`, `fx.comp`) stay absent until they are set.
 - **Factory songs** (`presets.js`) keep stable ids `factory:<slug>`. To add a song:
   1. Append it to `DEFS` with `since: <n>`.
@@ -64,9 +65,11 @@ run them one at a time; `run-all` does that for you.
 - `views/edit/CONTRACT.md` is the reference: module map, the selection model (`ctx.editState`), the panel API and
   ctx, DOM/CSS rules and the test harness. main.js mounts `edit/shell.js` (`mountEdit`); the old `views/edit.js`
   is gone.
-- **Shell** (`shell.js`): the layout, 7 block tabs (Keys · Pad · Extra · Bass · Drone | Effects · Master) with
-  summaries and changed dots, Show wiring, and one ctx per mounted panel. Everything a panel registers through its
-  ctx (subscriptions, listeners, Esc handlers, leave-song hooks) is released when it unmounts.
+- **Shell** (`shell.js`): the layout, one block tab per slot plus Drone | Effects · Master (`lib.js` `blocksFor(n)`;
+  a 4-slot song shows the 1.x 7 tabs Keys · Pad · Extra · Bass · Drone | Effects · Master; UIA: up to 16,
+  scrolling, "Slots n" adds / removes) with summaries and changed dots, Show wiring, and one ctx per mounted panel.
+  Everything a panel registers through its ctx (subscriptions, listeners, Esc handlers, leave-song hooks) is released
+  when it unmounts.
 - **Panels** (`panels/*.js`, one CSS file each): `slot` (Keys/Pad/Extra/Bass), `drone`, `effects`, `master` (incl.
   Wheels & pedal), `song` (Easy Transpose, tempo, notes; opened by the header chips), and the regions
   `song-header`, `setlist`, `bottom`. Panels write through `ctx.set` / store helpers / `controller.*` only.
@@ -94,6 +97,9 @@ run them one at a time; `run-all` does that for you.
     of WAVs to `audition/` (git-ignored). Findings are in `reviews/audition-findings.md`.
 - Sample sources and processing: `tools/samples/*` and `LICENSES.md`. Musyng Kite is **CC BY-SA 3.0**, not MIT, so
   keep attribution and share-alike.
+- Code licence (D38): 2.0+ (`v2-native`) is **PolyForm Noncommercial 1.0.0** (`LICENSE`); 1.x stays GPL-3.0-only
+  (`LICENSE-1.x.md`). New third-party code must be permissive (MIT, BSD, Apache-2.0, zlib, public domain), never
+  GPL / LGPL / AGPL, and gets a row in `LICENSES.md` "Third-party code". Outside contributions: `CONTRIBUTING.md`.
 - My Samples:
   - Scan roots are `<repo>/user-samples/` and `~/Music/Worship Rig/Samples/`; `RIG_USER_SAMPLES` overrides them.
   - The server code is in `server.js` (`scanUserSamples`). The importer is `tools/import-garageband.mjs` (CLI) over
@@ -102,6 +108,18 @@ run them one at a time; `run-all` does that for you.
     modules are packaged, the rest of `tools/` is not).
   - **GarageBand/Logic conversions are Apple-licensed personal content. Never commit them, package them or copy them
     into `app/`.** `.gitignore` and electron-builder `files` both exclude `user-samples/`.
+- Patch packs (2.x step 1, DECISIONS O-AW-PP): `<My Samples root>/<slug>/songs/*.json` (song export files or arrays),
+  optional `pack.json` `{mode:'auto'|'bank'}`. They go through `server.js` `scanUserPatches` → `GET /api/user-patches`
+  (advertised in `/api/health` only when a pack has songs), then `controller.rescanPatchPacks` → `store.topUpPacks`
+  (stable `packId`, records in `meta.packSongs`). Bank songs are added from Settings › My Samples › Song bank. The
+  layout is in `docs/patch-packs.md`. Pack songs are personal content, like My Samples: never commit them.
+- Optional sound packs (2.0.x, BACKLOG "2.0.x"):
+  - These are the CC0 libraries VSCO 2 CE, Karoryfer and VCSL. Download and build them under `sound-packs/`
+    (git-ignored), or onto Ryan's Mac under `~/Music/Worship Rig/Samples/`.
+  - **The sample audio never goes into the git repository**, in any format (Ryan, 2026-11-22). Commit only the build
+    scripts, the manifest rows, `LICENSES.md` attribution and the site's pack list.
+  - The packs are not in the default download. Ask Ryan before uploading any pack anywhere, including GitHub Release
+    assets.
 - Electron env overrides for tests: `RIG_APP_DIR`, `RIG_PORT`, `RIG_PADS_DIR`, `RIG_USER_DATA`,
   `RIG_RECORDINGS_DIR`, `RIG_USER_SAMPLES`, `RIG_GB_LIBRARY` (importer library roots), `RIG_SELFTEST=1`,
   `RIG_DEBUG_PERMS=1`.

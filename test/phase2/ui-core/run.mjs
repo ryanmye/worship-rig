@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { pinTheme } from '../../integration/lib.mjs';
+import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -44,24 +45,53 @@ function watchConsole(p, sink) {
   p.on('pageerror', (e) => sink.push(`pageerror: ${e.message}`));
 }
 
-/** In-page helpers (RMS via engine analysers, waits). */
+/**
+ * In-page helpers (RMS via engine analysers, waits).
+ * UIC (UIB review O1): the suite also runs against the 2.0 BridgeEngine (ui-core-devhost.mjs: the real UI on the
+ * native core). There the Web Audio internals the suite reads (`engine.slots`, AudioNode taps, `pedaled`, `sounding`)
+ * do not exist, so each helper below reads the CONTRACTED member instead when `engine.ctx` is not a
+ * BaseAudioContext (native/contract/engine-api.json `methods`): `getSlotPlayRange(i)` for "slot i is built",
+ * `slotLevel(i)` for a strip's level, `_debugStats()` (the core's 1 s stats: voices, sounding, pedaled) and the
+ * `notes` event for the held notes. Every web-engine branch is the suite's original read, unchanged.
+ */
 const HELPERS = () => {
+  const isBridge = () => {
+    const c = window.__rig.engine.ctx;
+    return !(typeof BaseAudioContext === 'function' && c instanceof BaseAudioContext);
+  };
+  // bridge: the analyser facade writes the latest tick peak at index 0 (contract 6.6), so the level is that peak in
+  // dBFS (an RMS over the 2048-sample buffer would read it 33 dB low)
   const rmsNow = () => {
     const e = window.__rig.engine;
+    const bridge = isBridge();
     let worst = -Infinity;
     for (const an of [e.analyserL, e.analyserR]) {
       if (!an) continue;
       const buf = new Float32Array(an.fftSize);
       an.getFloatTimeDomainData(buf);
-      let s = 0;
-      for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
-      const db = 10 * Math.log10(s / buf.length + 1e-20);
+      let db;
+      if (bridge) {
+        let pk = 0;
+        for (let i = 0; i < buf.length; i++) pk = Math.max(pk, Math.abs(buf[i]));
+        db = 20 * Math.log10(pk + 1e-10);
+      } else {
+        let s = 0;
+        for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+        db = 10 * Math.log10(s / buf.length + 1e-20);
+      }
       if (db > worst) worst = db;
     }
     return worst;
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // bridge: the held notes as the core reports them (`notes` events); the web engine's own Set otherwise
+  let held = new Set();
+  window.__rig.engine.addEventListener('notes', (ev) => {
+    held = new Set((ev.detail && ev.detail.held) || []);
+  });
+  const stats = () => (typeof window.__rig.engine._debugStats === 'function' ? window.__rig.engine._debugStats() : {});
   window.__t = {
+    isBridge,
     rmsNow,
     sleep,
     /** max RMS (dBFS) seen over `ms` */
@@ -101,12 +131,112 @@ const HELPERS = () => {
     },
     slotVoices() {
       const e = window.__rig.engine;
+      if (isBridge()) return Number(stats().voices) || 0; // the core's live voice total
       let v = 0;
       for (const sc of [...e.slots, ...e.retiring]) if (sc) v += sc.inst.liveVoiceCount?.() || 0;
       return v;
     },
+    /** notes held down on the pedal (web: engine.pedaled; bridge: the core's stats.pedaled) */
+    pedaled() {
+      return isBridge() ? Number(stats().pedaled) || 0 : window.__rig.engine.pedaled.size;
+    },
+    /** notes still sounding (web: engine.sounding; bridge: the core's stats.sounding) */
+    sounding() {
+      return isBridge() ? Number(stats().sounding) || 0 : window.__rig.engine.sounding.size;
+    },
+    /**
+     * A param's value in the engine (web: engine.getParam, a test hook). The bridge engine answers it from its mirror
+     * of the core's `get {what:'param'}` (CORE2B, contract minor 5); an engine without getParam gives undefined (the
+     * test then fails on the value, with no page error).
+     */
+    param(path) {
+      const e = window.__rig.engine;
+      return isBridge() && typeof e.getParam !== 'function' ? undefined : e.getParam(path);
+    },
+    /**
+     * The engine's transpose (web: engine.transpose). The bridge engine has no `transpose` member; its contracted
+     * getSlotPlayRange(i).transpose is the engine transpose + 12 × the slot's octave + the slot's own transpose, so the
+     * engine's part is read off the first filled slot (the shim's applied value: it proves the call reached the
+     * engine, as engine.transpose does on the web engine).
+     */
+    transposeNow() {
+      const e = window.__rig.engine;
+      if (!isBridge() || typeof e.transpose === 'number') return e.transpose;
+      const song = window.__rig.store.currentSong();
+      for (let i = 0; i < 16; i++) {
+        const r = e.getSlotPlayRange(i);
+        const sl = song && song.patch.slots[i];
+        if (r && sl) return r.transpose - 12 * (Number(sl.octave) || 0) - (Number(sl.transpose) || 0);
+      }
+      return undefined;
+    },
+    /** clicks the metronome scheduled (web: engine.metronome.stats.ticks; bridge: the core's stats.click.ticks) */
+    clickTicks() {
+      const e = window.__rig.engine;
+      return isBridge() && !e.metronome ? Number(stats().click?.ticks) || 0 : e.metronome.stats.ticks;
+    },
+    /** is the metronome running (web: engine.metronome.running; bridge: the contracted clickState().running) */
+    clickRunning() {
+      const e = window.__rig.engine;
+      return isBridge() && !e.metronome ? !!e.clickState()?.running : e.metronome.running;
+    },
+    /** slot meter taps (web: engine.slotTapCount(); bridge: the core's stats.slotLevelTaps) */
+    slotTaps() {
+      return isBridge() ? Number(stats().slotLevelTaps) || 0 : window.__rig.engine.slotTapCount();
+    },
+    /** the drone's mode in the engine (web: drone.getState(); bridge: the contracted drone.cfg) */
+    droneMode() {
+      const d = window.__rig.engine.drone;
+      return isBridge() && typeof d.getState !== 'function' ? d.cfg.mode : d.getState().mode;
+    },
+    /** is `n` held (web: engine.activeNotes; bridge: the core's last `notes` event) */
+    holds(n) {
+      return isBridge() ? held.has(n) : window.__rig.engine.activeNotes.has(n);
+    },
+    /** is `n` sounding (web: engine.sounding, held or ringing; bridge: held in the core's last `notes` event) */
+    soundingHas(n) {
+      return isBridge() ? held.has(n) : window.__rig.engine.sounding.has(n);
+    },
+    /**
+     * Bridge: resolve once the core's 1 s stats have refreshed `n` times (a stats read after an action then describes a
+     * moment after it, not up to 1 s before); the web engine's reads are live, so nothing to wait for.
+     */
+    async freshStats(n = 1, timeout = 4000) {
+      if (!isBridge()) return true;
+      const t0 = performance.now();
+      let seen = 0;
+      let last = stats().frames;
+      while (performance.now() - t0 < timeout) {
+        await sleep(25);
+        const f = stats().frames;
+        if (f !== last) {
+          last = f;
+          if (++seen >= n) return true;
+        }
+      }
+      return false;
+    },
   };
 };
+
+/**
+ * UIC: rig-devhost serves one page at a time (the newest wins: native/devhost/README.md), so a test that boots the app
+ * in a second page leaves this suite's page without its engine for every later test (the rig-devhost run lost
+ * v11-polish / v11-metronome / v11-decisions that way). Against the bridge engine, reload the page so it is the
+ * newest again and re-install the in-page helpers; against the web engine (server.js serves any number of pages)
+ * nothing happens.
+ */
+async function reattachMainPage() {
+  const bridge = await page.evaluate(() => !!window.__t?.isBridge?.()).catch(() => false);
+  if (!bridge) return;
+  await page.reload();
+  await page.waitForFunction(() => !!window.__rig, null, { timeout: 20000 });
+  if (await page.isVisible('#overlay-start')) await page.click('#overlay-start');
+  await page.waitForFunction(() => window.__rig.controller.status.ready === true, null, { timeout: 90000 });
+  await page.evaluate(HELPERS);
+  await page.evaluate(HOLD_IN_PAGE);
+  await installEventDelay();
+}
 
 /** Toasts are click-through overlays; clear them so screenshots show the controls underneath. */
 async function clearToasts() {
@@ -118,11 +248,88 @@ async function waitSong(id) {
     (sid) => {
       const r = window.__rig;
       const s = r.controller.status;
-      return !s.loading && s.songId === sid && r.store.get().settings.currentSongId === sid && r.engine.slots.some(Boolean);
+      if (s.loading || s.songId !== sid || r.store.get().settings.currentSongId !== sid) return false;
+      const e = r.engine;
+      // UIC: the bridge engine has no `slots` (a Web Audio internal); getSlotPlayRange(i) is non-null for a slot of the
+      // committed song (contracted), i.e. the same "a slot is built" question
+      if (!Array.isArray(e.slots)) return Array.from({ length: 16 }, (_, i) => e.getSlotPlayRange(i)).some(Boolean);
+      return e.slots.some(Boolean);
     },
     id,
     { timeout: 30000 },
   );
+}
+
+/**
+ * E3: wait for engine state that on the bridge arrives by a core event (`notes`, `click`) some ms after the call that
+ * caused it (the web engine changes it synchronously, so there it is true at once). Bounded; the failure says what
+ * never came true, not just "waitForFunction timed out".
+ * @param {string} what  the state, for the failure message
+ * @param {Function} fn  evaluated in the page; truthy when the state holds
+ * @param {*} [arg]
+ * @param {number} [timeout]
+ */
+async function waitState(what, fn, arg, timeout = 5000) {
+  try {
+    await page.waitForFunction(fn, arg, { timeout });
+  } catch (e) {
+    const snap = await page.evaluate(() => ({
+      click: window.__rig.engine.clickState?.() ?? null,
+      holds60: window.__t.holds(60),
+      holds64: window.__t.holds(64),
+    })).catch(() => null);
+    const first = e.message.split('\n')[0];
+    throw new Error(`still not true after ${timeout} ms: ${what} (${JSON.stringify(snap)}): ${first}`);
+  }
+}
+
+/**
+ * E3 stress knobs (bridge only; unset = off). They deliver some of the core's events late, in order, which is what a
+ * loaded box does to the page's read-after-action races, so a test that reads such state without waiting for it fails
+ * here every time:
+ *   RIG_TEST_EVENT_DELAY_MS    `click` events and the `notes` events that release every key (Panic, noteOff)
+ *   RIG_TEST_NOTE_ON_DELAY_MS  the `notes` events that report a held key
+ */
+const EVENT_DELAY_MS = Number(process.env.RIG_TEST_EVENT_DELAY_MS) || 0;
+const NOTE_ON_DELAY_MS = Number(process.env.RIG_TEST_NOTE_ON_DELAY_MS) || 0;
+const DELAY_IN_PAGE = ([ms, onMs]) => {
+  const e = window.__rig.engine;
+  if (!(ms || onMs) || typeof e._onEvent !== 'function') return 'off';
+  if (e.__eventDelay) return 'on';
+  e.__eventDelay = true;
+  const orig = e._onEvent.bind(e);
+  const delayOf = (m) => {
+    if (!m) return 0;
+    if (m.ev === 'click') return ms;
+    if (m.ev === 'notes') return m.held && m.held.length ? onMs : ms;
+    return 0;
+  };
+  // later events queue behind a delayed one, so the order the core sent them in is kept
+  let last = 0;
+  e._onEvent = (m) => {
+    const d = delayOf(m);
+    if (!d && last <= performance.now()) return orig(m);
+    last = Math.max(last, performance.now() + d);
+    setTimeout(() => orig(m), last - performance.now());
+    return undefined;
+  };
+  return 'on';
+};
+/** E3 skeptic: says whether the knobs took, so a run that sets them never passes on knobs that did nothing. */
+async function installEventDelay() {
+  if (!(EVENT_DELAY_MS || NOTE_ON_DELAY_MS)) return;
+  const r = await page.evaluate(DELAY_IN_PAGE, [EVENT_DELAY_MS, NOTE_ON_DELAY_MS]);
+  const how = r === 'on' ? 'on' : 'off: not the bridge engine';
+  console.log(`# E3 event delay knobs (${EVENT_DELAY_MS} / ${NOTE_ON_DELAY_MS} ms): ${how}`);
+}
+
+/**
+ * Lane S (DECISIONS D6): a setlist chip cues its song and GO plays it. "Go to song i from the strip" is therefore a tap
+ * on the chip, then GO when that left a cue (the chip of the playing song cues nothing).
+ */
+async function pickChip(i) {
+  await page.click(`[data-testid=setlist] .setlist-chip[data-index="${i}"]`);
+  if (await page.evaluate(() => !!window.__rig.controller.status.cue)) await page.click('[data-testid=next-song]');
 }
 
 async function currentSong() {
@@ -163,13 +370,21 @@ async function assertSoundAndRelease(label) {
     const t = window.__t;
     const e = window.__rig.engine;
     const c = window.__rig.controller;
-    const taps = e.slots.filter(Boolean).map((sc) => {
+    // UIC: against the bridge engine the strips are the core's; the contracted engine.slotLevel(i) reports each
+    // filled slot's level (the core's per-slot meter, post fader, pre FX, like the web taps below)
+    const bridge = t.isBridge();
+    const live = bridge ? Array.from({ length: 16 }, (_, i) => i).filter((i) => e.getSlotPlayRange(i)) : [];
+    const taps = bridge ? [] : e.slots.filter(Boolean).map((sc) => {
       const an = new AnalyserNode(e.ctx, { fftSize: 2048 });
       sc.strip.pan.connect(an);
       return { an, sc };
     });
     const tapRms = () => {
       let worst = -Infinity;
+      if (bridge) {
+        for (const i of live) worst = Math.max(worst, 20 * Math.log10((e.slotLevel(i)?.rms || 0) + 1e-10));
+        return worst;
+      }
       const buf = new Float32Array(2048);
       for (const { an } of taps) {
         an.getFloatTimeDomainData(buf);
@@ -179,6 +394,10 @@ async function assertSoundAndRelease(label) {
       }
       return worst;
     };
+    if (bridge) {
+      tapRms(); // subscribes the slot meters (contract 6.6: a meter is streamed once read)
+      await t.sleep(150);
+    }
     const tapBefore = tapRms();
     c.perform.noteOn(60, 100);
     let mainPeak = -Infinity;
@@ -210,7 +429,8 @@ async function assertSoundAndRelease(label) {
         /* retired */
       }
     }
-    return { mainPeak, tapPeak, tapBefore, tookMs, sounding: e.sounding.size };
+    if (bridge) await t.freshStats(); // the core's stats come once a second
+    return { mainPeak, tapPeak, tapBefore, tookMs, sounding: t.sounding() };
   });
   assert.ok(r.mainPeak > -50, `${label}: output peak ${r.mainPeak.toFixed(1)} dBFS should exceed −50 dBFS`);
   assert.ok(r.tapPeak > -50, `${label}: the note reaches ${r.tapPeak.toFixed(1)} dBFS on the slot strips within 500 ms (expected > −50)`);
@@ -243,10 +463,11 @@ before(async () => {
   });
   page = await context.newPage();
   watchConsole(page, consoleErrors);
-  await page.goto(base);
+  await page.goto(classic(base));
   await page.waitForFunction(() => !!window.__rig, null, { timeout: 20000 });
   await page.evaluate(HELPERS);
   await page.evaluate(HOLD_IN_PAGE);
+  await installEventDelay();
 });
 
 after(async () => {
@@ -286,7 +507,7 @@ test('every factory song: select from the setlist strip → sound on noteOn(60) 
   const ids = await page.evaluate(() => window.__rig.store.navIds());
   const names = [];
   for (let i = 0; i < ids.length; i++) {
-    await page.click(`[data-testid=setlist] .setlist-chip[data-index="${i}"]`);
+    await pickChip(i);
     await waitSong(ids[i]);
     const s = await currentSong();
     assert.equal(s.index, i);
@@ -299,7 +520,7 @@ test('every factory song: select from the setlist strip → sound on noteOn(60) 
 });
 
 test('next / prev buttons step through the setlist and play', async () => {
-  await page.click('[data-testid=setlist] .setlist-chip[data-index="0"]');
+  await pickChip(0);
   const ids = await page.evaluate(() => window.__rig.store.navIds());
   await waitSong(ids[0]);
   assert.equal(await page.isDisabled('[data-testid=prev-song]'), true, 'prev disabled on the first song');
@@ -316,11 +537,163 @@ test('next / prev buttons step through the setlist and play', async () => {
   assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
 });
 
+test('Lane S (D6): a chip tap cues (nothing changes), GO plays it; ✕ / cued chip clear; Lock cues; PC cues; Enter = GO',
+  async () => {
+    const ids = await page.evaluate(() => window.__rig.store.navIds());
+    await pickChip(0);
+    await waitSong(ids[0]);
+    const ev = (fn, arg) => page.evaluate(fn, arg);
+    const cue = () => ev(() => window.__rig.controller.status.cue);
+    const name0 = (await page.textContent('[data-testid=song-name]')).trim();
+    const seq0 = await ev(() => window.__rig.controller._debug().seq);
+    const chip = (i) => `[data-testid=setlist] .setlist-chip[data-index="${i}"]`;
+    const name2 = await ev((id) => window.__rig.store.getSong(id).name, ids[2]);
+    await page.click(chip(2));
+    assert.deepEqual(await cue(), { id: ids[2], index: 2 });
+    assert.equal(await ev(() => window.__rig.store.get().settings.currentSongId), ids[0], 'the store keeps the song');
+    assert.equal((await page.textContent('[data-testid=song-name]')).trim(), name0, 'Perform keeps the song');
+    assert.equal(await ev(() => window.__rig.controller._debug().seq), seq0, 'no prepare on a cue');
+    assert.equal(await page.getAttribute(chip(0), 'aria-current'), 'true');
+    await page.waitForFunction((sel) => document.querySelector(sel).classList.contains('cued'), chip(2));
+    assert.match(await page.getAttribute(chip(2), 'aria-label'), /: cued, (ready|loading|not loaded)$/);
+    assert.equal(await page.getAttribute(chip(0), 'data-load'), 'playing');
+    const loads = await ev(() => [...document.querySelectorAll('[data-testid=setlist] .setlist-chip')]
+      .map((c) => c.dataset.load));
+    assert.ok(loads.every((l) => ['playing', 'ready', 'loading', 'cold'].includes(l)), `load states ${loads}`);
+    assert.equal(await page.getAttribute('[data-testid=next-song]', 'data-mode'), 'cued');
+    assert.ok((await page.getAttribute('[data-testid=next-song]', 'aria-label'))
+      .startsWith(`Go to cued song: ${name2}`));
+    assert.equal(await page.isVisible('[data-testid=clear-cue]'), true);
+    // the cued chip again clears the cue; so does ✕
+    await page.click(chip(2));
+    assert.equal(await cue(), null);
+    await page.waitForFunction(() => document.querySelector('[data-testid=clear-cue]').hidden);
+    assert.equal(await page.getAttribute('[data-testid=next-song]', 'data-mode'), 'next');
+    await page.click(chip(3));
+    await page.click('[data-testid=clear-cue]');
+    assert.equal(await cue(), null);
+    // Lock: chips still cue (harmless), GO is the deliberate action
+    await ev(() => window.__rig.store.set('settings.performLock', true));
+    try {
+      await page.click(chip(2));
+      assert.deepEqual(await cue(), { id: ids[2], index: 2 });
+      await page.click('[data-testid=next-song]');
+      await waitSong(ids[2]);
+      assert.equal(await cue(), null, 'the cue is spent');
+      assert.equal(await page.getAttribute(chip(2), 'aria-current'), 'true');
+      await page.waitForFunction(() => !window.__rig.controller.status.go);
+      assert.equal(await page.getAttribute('[data-testid=next-song]', 'data-mode'), 'next');
+    } finally {
+      await ev(() => window.__rig.store.set('settings.performLock', false));
+    }
+    // Program Change cues (turning it on writes 'cue', O-AW-3); Enter (nothing focused) is GO
+    await ev(() => window.__rig.store.set('settings.programChange', true));
+    try {
+      await ev(() => window.__rig.midi._inject([0xc0, 4]));
+      assert.deepEqual(await cue(), { id: ids[4], index: 4 });
+      assert.equal(await ev(() => window.__rig.store.get().settings.currentSongId), ids[2]);
+      await ev(() => document.activeElement?.blur());
+      await page.keyboard.press('Enter');
+      await waitSong(ids[4]);
+    } finally {
+      await ev(() => window.__rig.store.set('settings.programChange', false));
+    }
+    // Shift+→ walks the cue, ← / → stay Prev / Next
+    await page.keyboard.press('Shift+ArrowRight');
+    assert.deepEqual(await cue(), { id: ids[5], index: 5 });
+    await page.keyboard.press('ArrowLeft');
+    await waitSong(ids[3]);
+    assert.equal(await cue(), null, 'Prev replaced the cue');
+    // S-review S7: Enter on a focused chip cues it; a second Enter on that still-focused chip GOes (not un-cue)
+    await page.focus(chip(5));
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await cue(), { id: ids[5], index: 5 });
+    await page.keyboard.press('Enter');
+    await waitSong(ids[5]);
+    assert.equal(await cue(), null, 'the second Enter played the cue');
+    // S7: Enter in Edit never changes the song, even with a cue set and nothing focused
+    await ev((id) => window.__rig.controller.cueSong(id, { index: 1 }), ids[1]);
+    await ev(() => window.__rig.store.set('settings.view', 'edit'));
+    try {
+      await ev(() => document.activeElement?.blur());
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(300);
+      assert.equal(await ev(() => window.__rig.store.get().settings.currentSongId), ids[5], 'Edit: Enter is not GO');
+    } finally {
+      await ev(() => window.__rig.store.set('settings.view', 'perform'));
+      await ev(() => window.__rig.controller.clearCue());
+    }
+    assert.deepEqual(consoleErrors, []);
+  });
+
+test('TAPGO: "Play it at once" (settings.songTapAction switch): a chip tap switches; turning it on clears the cue; '
+  + 'GO = next; Lock taps switch (1.x); Enter on a chip switches; PC keeps cueing', async () => {
+  const ids = await page.evaluate(() => window.__rig.store.navIds());
+  await pickChip(0);
+  await waitSong(ids[0]);
+  const ev = (fn, arg) => page.evaluate(fn, arg);
+  const cue = () => ev(() => window.__rig.controller.status.cue);
+  const chip = (i) => `[data-testid=setlist] .setlist-chip[data-index="${i}"]`;
+  await page.click(chip(3));
+  assert.deepEqual(await cue(), { id: ids[3], index: 3 }, 'cue mode first (the default)');
+  await ev(() => window.__rig.store.set('settings.songTapAction', 'switch'));
+  try {
+    await page.waitForFunction(() => !window.__rig.controller.status.cue);
+    await page.waitForFunction(() => document.querySelector('[data-testid=clear-cue]').hidden);
+    await page.click(chip(2));
+    await waitSong(ids[2]);
+    assert.equal(await cue(), null, 'no cue');
+    assert.equal(await page.getAttribute(chip(2), 'aria-current'), 'true');
+    // the playing chip: nothing
+    const seq = await ev(() => window.__rig.controller._debug().seq);
+    await page.click(chip(2));
+    await page.waitForTimeout(200);
+    assert.equal(await ev(() => window.__rig.controller._debug().seq), seq, 'no re-prepare of the playing song');
+    // GO stays usable: the next song
+    assert.equal(await page.getAttribute('[data-testid=next-song]', 'data-mode'), 'next');
+    await page.click('[data-testid=next-song]');
+    await waitSong(ids[3]);
+    // Lock: setlist taps stay live (1.x: they switched)
+    await ev(() => window.__rig.store.set('settings.performLock', true));
+    try {
+      await page.click(chip(1));
+      await waitSong(ids[1]);
+    } finally {
+      await ev(() => window.__rig.store.set('settings.performLock', false));
+    }
+    // Enter on a focused chip switches too
+    await page.focus(chip(4));
+    await page.keyboard.press('Enter');
+    await waitSong(ids[4]);
+    assert.equal(await cue(), null);
+    // Program Change keeps its own choice ('cue', what turning it on writes)
+    await ev(() => window.__rig.store.set('settings.programChange', true));
+    try {
+      await ev(() => window.__rig.midi._inject([0xc0, 6]));
+      assert.deepEqual(await cue(), { id: ids[6], index: 6 });
+      assert.equal(await ev(() => window.__rig.store.get().settings.currentSongId), ids[4]);
+      // a tap replaces that cue with the tapped song, played at once
+      await page.click(chip(5));
+      await waitSong(ids[5]);
+      assert.equal(await cue(), null);
+    } finally {
+      await ev(() => window.__rig.store.set('settings.programChange', false));
+    }
+  } finally {
+    await ev(() => window.__rig.store.set('settings.songTapAction', null));
+    await ev(() => window.__rig.controller.clearCue());
+  }
+  await page.click(chip(1));
+  assert.deepEqual(await cue(), { id: ids[1], index: 1 }, 'back to cue');
+  await ev(() => window.__rig.controller.clearCue());
+  assert.deepEqual(consoleErrors, []);
+});
+
 test('slot fader drag → engine.getParam(slots.1.gain) + store + localStorage; no double-click reset in Perform', async () => {
   const ids = await page.evaluate(() => window.__rig.store.navIds());
-  await page.click('[data-testid=setlist] .setlist-chip[data-index="0"]');
+  await pickChip(0);
   await waitSong(ids[0]);
-  const before = await page.evaluate(() => window.__rig.engine.getParam('slots.1.gain'));
+  const before = await page.evaluate(() => window.__t.param('slots.1.gain'));
   const box = await page.locator('[data-testid=slot-fader-1] input').boundingBox();
   const x = box.x + box.width / 2;
   await page.mouse.move(x, box.y + box.height * 0.5);
@@ -330,7 +703,7 @@ test('slot fader drag → engine.getParam(slots.1.gain) + store + localStorage; 
   await page.waitForTimeout(150);
   const r = await page.evaluate(() => {
     const s = window.__rig.store.currentSong();
-    return { engine: window.__rig.engine.getParam('slots.1.gain'), store: s.patch.slots[1].gain, id: s.id, label: document.querySelector('[data-testid=slot-fader-1] .fader-value').textContent };
+    return { engine: window.__t.param('slots.1.gain'), store: s.patch.slots[1].gain, id: s.id, label: document.querySelector('[data-testid=slot-fader-1] .fader-value').textContent };
   });
   assert.notEqual(r.engine, before, 'engine gain changed');
   assert.ok(r.engine > before, `dragging up raises the gain (${before} → ${r.engine})`);
@@ -345,10 +718,10 @@ test('slot fader drag → engine.getParam(slots.1.gain) + store + localStorage; 
   // focus released after the drag (computer keyboard keeps playing)
   assert.equal(await page.evaluate(() => document.activeElement?.type === 'range'), false);
   // double-click in Perform does NOT reset (UX B2: a double-tap must not jump the level)
-  const beforeDbl = await page.evaluate(() => window.__rig.engine.getParam('slots.1.gain'));
+  const beforeDbl = await page.evaluate(() => window.__t.param('slots.1.gain'));
   await page.dblclick('[data-testid=slot-fader-1] input');
   await page.waitForTimeout(100);
-  assert.equal(await page.evaluate(() => window.__rig.engine.getParam('slots.1.gain')), beforeDbl, 'dblclick leaves the level alone in Perform');
+  assert.equal(await page.evaluate(() => window.__t.param('slots.1.gain')), beforeDbl, 'dblclick leaves the level alone in Perform');
   await page.evaluate(() => window.__rig.store.set(`songs.${window.__rig.store.currentSong().id}.patch.slots.1.gain`, 0.8));
   await page.waitForTimeout(50);
   // the ON tile is the mute (H-v2): toggles to 0 and back (remembering the level); Slot.muted is first-class
@@ -357,7 +730,7 @@ test('slot fader drag → engine.getParam(slots.1.gain) + store + localStorage; 
   const mutedState = await page.evaluate(() => {
     const sl = window.__rig.store.currentSong().patch.slots[1];
     const f = document.querySelector('[data-testid=slot-fader-1]');
-    return { gain: window.__rig.engine.getParam('slots.1.gain'), muted: sl.muted, before: sl.gainBeforeMute ?? sl.mutedGain, color: getComputedStyle(f).getPropertyValue('--fader-color').trim(), card: document.querySelector('[data-testid=slot-1]').classList.contains('muted'), shown: f.querySelector('.fader-value').textContent };
+    return { gain: window.__t.param('slots.1.gain'), muted: sl.muted, before: sl.gainBeforeMute ?? sl.mutedGain, color: getComputedStyle(f).getPropertyValue('--fader-color').trim(), card: document.querySelector('[data-testid=slot-1]').classList.contains('muted'), shown: f.querySelector('.fader-value').textContent };
   });
   assert.equal(mutedState.gain, 0);
   assert.equal(mutedState.muted, true, 'store keeps Slot.muted');
@@ -368,7 +741,7 @@ test('slot fader drag → engine.getParam(slots.1.gain) + store + localStorage; 
   assert.equal(await page.getAttribute('[data-testid=slot-on-1]', 'aria-pressed'), 'false', 'the tile reads OFF');
   await page.click('[data-testid=slot-on-1]');
   await page.waitForTimeout(80);
-  assert.equal(await page.evaluate(() => window.__rig.engine.getParam('slots.1.gain')), 0.8);
+  assert.equal(await page.evaluate(() => window.__t.param('slots.1.gain')), 0.8);
   assert.equal(await page.evaluate(() => window.__rig.store.currentSong().patch.slots[1].muted), undefined, 'unmuted: no mute fields');
   // keyboard: focused fader + ArrowUp nudges, and ← doesn't change the song
   const song = (await currentSong()).id;
@@ -376,7 +749,7 @@ test('slot fader drag → engine.getParam(slots.1.gain) + store + localStorage; 
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowLeft');
   await page.waitForTimeout(80);
-  const k = await page.evaluate(() => window.__rig.engine.getParam('slots.1.gain'));
+  const k = await page.evaluate(() => window.__t.param('slots.1.gain'));
   assert.equal((await currentSong()).id, song, 'arrows on a focused fader do not switch songs');
   assert.ok(Math.abs(k - 0.8) < 1e-9, 'up then left (down) returns to 0.8');
   await page.evaluate(() => document.activeElement.blur());
@@ -384,7 +757,7 @@ test('slot fader drag → engine.getParam(slots.1.gain) + store + localStorage; 
 
 test('key grid → song key (store) → engine.drone.key; displayed key updates', async () => {
   const ids = await page.evaluate(() => window.__rig.store.navIds());
-  await page.click('[data-testid=setlist] .setlist-chip[data-index="0"]');
+  await pickChip(0);
   await waitSong(ids[0]);
   await page.click('[data-testid=key-grid] [data-pc="7"]');
   await page.waitForFunction(() => window.__rig.engine.drone?.key?.pc === 7, null, { timeout: 3000 });
@@ -447,7 +820,7 @@ test('transpose −/+ updates the displayed key, the song and engine.transpose',
   const s0 = await currentSong();
   assert.equal(s0.hearIn, s0.playIn);
   await page.click('[data-testid=transpose-up]');
-  await page.waitForFunction(() => window.__rig.engine.transpose === 1);
+  await page.waitForFunction(() => window.__t.transposeNow() === 1);
   assert.equal((await page.textContent('[data-testid=transpose-val]')).trim(), '+1');
   assert.equal((await page.textContent('[data-testid=song-key]')).trim(), 'Db');
   assert.equal(await page.isVisible('[data-testid=song-playin]'), true, 'shows "you play …" when transposed');
@@ -455,18 +828,18 @@ test('transpose −/+ updates the displayed key, the song and engine.transpose',
   assert.equal(await page.isVisible('[data-testid=song-bpm]'), false, 'the "you play X · BPM" line gives way to the pill');
   await page.click('[data-testid=transpose-down]');
   await page.click('[data-testid=transpose-down]');
-  await page.waitForFunction(() => window.__rig.engine.transpose === -1);
+  await page.waitForFunction(() => window.__t.transposeNow() === -1);
   assert.equal((await page.textContent('[data-testid=transpose-val]')).trim(), '−1');
   assert.equal((await page.textContent('[data-testid=song-key]')).trim(), 'B');
   await page.click('[data-testid=transpose-up]');
-  await page.waitForFunction(() => window.__rig.engine.transpose === 0);
+  await page.waitForFunction(() => window.__t.transposeNow() === 0);
   assert.equal(await page.isVisible('[data-testid=song-playin]'), false);
 });
 
 test('Panic cuts held + pedaled voices', async () => {
   const ids = await page.evaluate(() => window.__rig.store.navIds());
   const idx = await page.evaluate(() => window.__rig.store.navIds().findIndex((id) => window.__rig.store.getSong(id).name === 'Building Swell'));
-  await page.click(`[data-testid=setlist] .setlist-chip[data-index="${idx}"]`);
+  await pickChip(idx);
   await waitSong(ids[idx]);
   const held = await page.evaluate(async () => {
     const c = window.__rig.controller;
@@ -476,16 +849,19 @@ test('Panic cuts held + pedaled voices', async () => {
     await t.sleep(900);
     for (const n of [48, 55, 60, 64]) c.perform.noteOff(n);
     await t.sleep(200);
-    return { level: await t.level(200), voices: t.slotVoices(), pedaled: window.__rig.engine.pedaled.size };
+    const level = await t.level(200);
+    await t.freshStats(); // bridge: a core stats sample from after the keys went up (web: no wait)
+    return { level, voices: t.slotVoices(), pedaled: t.pedaled() };
   });
   assert.ok(held.voices > 0 && held.pedaled > 0, 'pedal holds the chord');
   await page.click('[data-testid=panic]');
   const r = await page.evaluate(async () => {
     const t = window.__t;
     await t.sleep(400);
+    await t.freshStats(); // bridge: the first core stats sample 400 ms or more after Panic (web: no wait)
     const v = t.slotVoices();
     await t.sleep(1100);
-    return { voices: v, level: await t.level(200), pedaled: window.__rig.engine.pedaled.size, pedal: window.__rig.engine.pedal };
+    return { voices: v, level: await t.level(200), pedaled: t.pedaled(), pedal: window.__rig.engine.pedal };
   });
   assert.equal(r.voices, 0, 'no live voices 400 ms after Panic');
   assert.equal(r.pedaled, 0);
@@ -514,7 +890,10 @@ test('REC start/stop changes state, runs the timer and saves (OPFS fallback in h
   if (d) assert.match(d.suggestedFilename(), /^Rig .*\.wav$/);
 });
 
-test('views: Edit switch shows #view-edit; Settings opens/closes; Perform lock (H-v2 LOCK table): live / hold / frozen', async () => {
+test('views: Edit switch shows #view-edit; Settings opens/closes; Perform lock (H-v2 LOCK table): live / hold / frozen', async (t) => {
+  // UIC: a failure inside must not leave Perform locked (it disabled Settings, Edit and the drone for every later
+  // test: one failure was reported as nine in the rig-devhost run); the passing path ends unlocked anyway
+  t.after(() => page.evaluate(() => window.__rig.store.set('settings.performLock', false)));
   await page.click('[data-testid=view-switch] [data-value="edit"]');
   await page.waitForFunction(() => !document.getElementById('view-edit').hidden && document.getElementById('view-perform').hidden);
   assert.equal(await page.evaluate(() => window.__rig.store.get().settings.view), 'edit');
@@ -581,7 +960,7 @@ test('views: Edit switch shows #view-edit; Settings opens/closes; Perform lock (
   await page.click('[data-testid=transpose-up]');
   await page.waitForTimeout(120);
   assert.equal(await page.evaluate(() => window.__rig.store.currentSong().hearIn), keyBefore, 'a tap cannot re-key the song while locked');
-  assert.equal(await page.evaluate(() => window.__rig.engine.transpose), 0, 'a tap on Transpose does nothing while locked');
+  assert.equal(await page.evaluate(() => window.__t.transposeNow()), 0, 'a tap on Transpose does nothing while locked');
   assert.equal(await page.evaluate(() => document.querySelector('.drone-lockline').classList.contains('hint')), true, 'the short tap flashes the hold hint');
   // a 250 ms press is not enough
   await hold(`[data-testid=key-grid] [data-pc="${other}"]`, 250);
@@ -589,7 +968,7 @@ test('views: Edit switch shows #view-edit; Settings opens/closes; Perform lock (
   await hold(`[data-testid=key-grid] [data-pc="${other}"]`);
   await page.waitForFunction((k) => window.__rig.store.currentSong().hearIn === k && window.__rig.engine.drone?.key?.pc === k, other, { timeout: 3000 });
   await hold('[data-testid=transpose-up]');
-  await page.waitForFunction(() => window.__rig.engine.transpose === 1);
+  await page.waitForFunction(() => window.__t.transposeNow() === 1);
   await clearToasts();
   await page.mouse.move(700, 450);
   await page.screenshot({ path: path.join(shots, 'perform-locked.png') });
@@ -598,7 +977,7 @@ test('views: Edit switch shows #view-edit; Settings opens/closes; Perform lock (
   await page.screenshot({ path: path.join(shots, 'perform-locked-1024.png') });
   await page.setViewportSize({ width: 1440, height: 900 });
   await hold('[data-testid=transpose-down]');
-  await page.waitForFunction(() => window.__rig.engine.transpose === 0);
+  await page.waitForFunction(() => window.__t.transposeNow() === 0);
   await hold(`[data-testid=key-grid] [data-pc="${keyBefore}"]`);
   await page.waitForFunction((k) => window.__rig.store.currentSong().hearIn === k, keyBefore);
   // Major/Minor holds too
@@ -640,7 +1019,7 @@ const gainPos = (g) => Math.cbrt(Math.max(0, g) / 2);
 
 test('relative-drag faders: a tap never jumps; movement is a delta; Shift = fine; wheel too', async () => {
   const ids = await page.evaluate(() => window.__rig.store.navIds());
-  await page.click('[data-testid=setlist] .setlist-chip[data-index="0"]');
+  await pickChip(0);
   await waitSong(ids[0]);
   const gain = () => page.evaluate(() => window.__rig.store.currentSong().patch.slots[0].gain);
   const box = await page.locator('[data-testid=slot-fader-0] input').boundingBox();
@@ -822,7 +1201,7 @@ test('banners: stalled sound (48 px Restart), second window, library not saving,
 
 test('Revert: counts the changed switches (not faders / mutes), needs a 600 ms hold, restores fader, key and drone', async () => {
   const ids = await page.evaluate(() => window.__rig.store.navIds());
-  await page.click('[data-testid=setlist] .setlist-chip[data-index="2"]');
+  await pickChip(2);
   await waitSong(ids[2]);
   const s0 = await page.evaluate(() => {
     const s = window.__rig.store.currentSong();
@@ -851,7 +1230,7 @@ test('Revert: counts the changed switches (not faders / mutes), needs a 600 ms h
   // the key (hearIn + playIn) counts once
   await page.click(`[data-testid=key-grid] [data-pc="${(s0.hearIn + 2) % 12}"]`);
   await page.waitForTimeout(120);
-  const changed = await page.evaluate((i) => ({ gain: window.__rig.engine.getParam(`slots.${i}.gain`), hearIn: window.__rig.store.currentSong().hearIn }), s0.i);
+  const changed = await page.evaluate((i) => ({ gain: window.__t.param(`slots.${i}.gain`), hearIn: window.__rig.store.currentSong().hearIn }), s0.i);
   assert.notEqual(changed.gain, s0.gain);
   assert.notEqual(changed.hearIn, s0.hearIn);
   assert.equal(await count(), '2 changed');
@@ -863,7 +1242,7 @@ test('Revert: counts the changed switches (not faders / mutes), needs a 600 ms h
   await page.waitForTimeout(150);
   const r = await page.evaluate((i) => {
     const s = window.__rig.store.currentSong();
-    return { gain: s.patch.slots[i].gain, reverb: s.patch.slots[i].sends.reverb, engine: window.__rig.engine.getParam(`slots.${i}.gain`), hearIn: s.hearIn, mode: s.drone.mode };
+    return { gain: s.patch.slots[i].gain, reverb: s.patch.slots[i].sends.reverb, engine: window.__t.param(`slots.${i}.gain`), hearIn: s.hearIn, mode: s.drone.mode };
   }, s0.i);
   assert.equal(r.gain, s0.gain, 'fader restored');
   assert.ok(Math.abs(r.engine - s0.gain) < 1e-9, 'engine follows');
@@ -883,7 +1262,7 @@ test('header Space / Echo chips apply presets; Vibes sit behind "…"; "Song’s
   await page.waitForTimeout(150);
   const fx = await page.evaluate(() => {
     const s = window.__rig.store.currentSong();
-    return { size: s.patch.fx.reverb.size, ret: s.patch.fx.reverb.returnGain, eng: window.__rig.engine.getParam('fx.reverb.size'), delay: s.patch.fx.delay.returnGain };
+    return { size: s.patch.fx.reverb.size, ret: s.patch.fx.reverb.returnGain, eng: window.__t.param('fx.reverb.size'), delay: s.patch.fx.delay.returnGain };
   });
   assert.equal(fx.size, 0.65);
   assert.equal(fx.ret, 1.15);
@@ -920,7 +1299,7 @@ test('header Space / Echo chips apply presets; Vibes sit behind "…"; "Song’s
 
 test('Next shows the next song name + key; the current chip stays in view; End of set', async () => {
   const ids = await page.evaluate(() => window.__rig.store.navIds());
-  await page.click('[data-testid=setlist] .setlist-chip[data-index="0"]');
+  await pickChip(0);
   await waitSong(ids[0]);
   const exp = await page.evaluate((id) => {
     const s = window.__rig.store.getSong(id);
@@ -930,7 +1309,7 @@ test('Next shows the next song name + key; the current chip stays in view; End o
   assert.ok(nt.startsWith(`${exp} · `), `Next label "${nt}" names "${exp}" and its key`);
   assert.match(await page.getAttribute('[data-testid=next-song]', 'aria-label'), new RegExp(`Next song: ${exp.replace(/[+()]/g, '\\$&')}`));
   const last = ids.length - 1;
-  await page.click('[data-testid=setlist] .setlist-chip[data-index="0"]');
+  await pickChip(0);
   await page.evaluate((i) => window.__rig.controller.selectSong(window.__rig.store.navIds()[i], { index: i }), last);
   await waitSong(ids[last]);
   await page.waitForTimeout(100);
@@ -942,7 +1321,7 @@ test('Next shows the next song name + key; the current chip stays in view; End o
   assert.equal(v.inView, true, 'current chip scrolled into view');
   assert.equal(v.next, 'End of set');
   assert.equal(v.disabled, true);
-  await page.click('[data-testid=setlist] .setlist-chip[data-index="0"]');
+  await pickChip(0);
   await waitSong(ids[0]);
   const back = await page.evaluate(() => {
     const strip = document.querySelector('[data-testid=setlist]').getBoundingClientRect();
@@ -952,11 +1331,19 @@ test('Next shows the next song name + key; the current chip stays in view; End o
   assert.equal(back, true, 'the next two songs are visible after the current one');
 });
 
-test('status lamps: pedal, drone readout / key grid outline when off, Fade-out "Faded" chip, expression row, Ready text', async () => {
+test('status lamps: pedal, drone readout / key grid outline when off, Fade-out "Faded" chip, expression row, Ready text', async (t) => {
   await clearToasts();
+  // UIC skeptic: a failure while the pedal is down must not leave it down (controller.status.pedal stayed true and
+  // round2-ui #1's "Space up = pedal up" failed for it in the rig-devhost runs); the passing path lifts it anyway
+  t.after(() => page.evaluate(() => window.__rig.controller.perform.sustain(false)));
   // pedal
   await page.evaluate(() => window.__rig.controller.perform.sustain(true));
   await page.waitForFunction(() => document.querySelector('[data-testid=pedal-lamp]').classList.contains('down'), null, { timeout: 2000 });
+  // UIC skeptic: the lamp stays lit while the pedal is held, not only for the bridge shim's 400 ms optimistic window
+  // (the rig-devhost run lit it and dropped it after 0.4 s: the core's tick reports `pedal: false` throughout)
+  await page.waitForTimeout(1000);
+  assert.equal(await page.evaluate(() => document.querySelector('[data-testid=pedal-lamp]').classList.contains('down')),
+    true, 'the pedal lamp stays lit while the pedal is held (1 s)');
   await page.evaluate(() => window.__rig.controller.perform.sustain(false));
   await page.waitForFunction(() => !document.querySelector('[data-testid=pedal-lamp]').classList.contains('down'), null, { timeout: 2000 });
   // drone readout + grid outline (the tile shows the key the drone plays)
@@ -1057,16 +1444,16 @@ test('contrast: tokens and live elements meet the stage thresholds', async () =>
 
 test('on-screen keyboard plays through the controller and shows held notes + chord', async () => {
   const ids = await page.evaluate(() => window.__rig.store.navIds());
-  await page.click('[data-testid=setlist] .setlist-chip[data-index="0"]');
+  await pickChip(0);
   await waitSong(ids[0]);
   const key = page.locator('[data-testid=piano] .pkey[data-note="60"]');
   const b = await key.boundingBox();
   await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.85);
   await page.mouse.down();
-  await page.waitForFunction(() => window.__rig.engine.activeNotes.has(60));
+  await page.waitForFunction(() => window.__t.holds(60));
   assert.equal(await key.evaluate((el) => el.classList.contains('held')), true);
   await page.mouse.up();
-  await page.waitForFunction(() => !window.__rig.engine.activeNotes.has(60));
+  await page.waitForFunction(() => !window.__t.holds(60));
   // hold C-E-G for the screenshot: chord readout + highlighted keys
   await page.evaluate(() => [60, 64, 67].forEach((n) => window.__rig.controller.perform.noteOn(n, 90)));
   await page.waitForFunction(() => document.querySelector('.chord-name').textContent.trim() === 'C');
@@ -1694,13 +2081,17 @@ test('polish-1: strip level meters follow the slot, sit beside the fader, stop r
     .querySelector(`[data-testid="slot-level-${i}"] .lvl-cover`)?.style.transform.replace(/[^0-9.]/g, '') || 1)));
   assert.ok(lv.some((c) => c < 0.9), `a sounding slot lifts its bar (covers ${lv.join(', ')})`);
   await page.evaluate(() => window.__rig.controller.perform.noteOff(60));
-  assert.ok(await page.evaluate(() => window.__rig.engine.slotTapCount()) >= 2, 'the engine tapped the read slots');
+  await page.evaluate(() => window.__t.freshStats()); // bridge: a core stats sample from now (web: no wait)
+  assert.ok(await page.evaluate(() => window.__t.slotTaps()) >= 2, 'the engine tapped the read slots');
   const edit = await measure('edit', 'effects');
   assert.deepEqual(edit.per, [0, 0, 0, 0], 'no slot meter reads while Perform is hidden and Edit shows no slot');
-  await page.waitForFunction(() => window.__rig.engine.slotTapCount() === 0, null, { timeout: 5000 });
+  // bridge: a meter nobody reads is unsubscribed after 2 s (+ the 1 s sweep, contract 6.6) and the core's stats come
+  // once a second, so it gets 8 s there; the web engine keeps its 5 s
+  const tapIdle = (await page.evaluate(() => window.__t.isBridge())) ? 8000 : 5000;
+  await page.waitForFunction(() => window.__t.slotTaps() === 0, null, { timeout: tapIdle });
   await page.evaluate(() => window.__rig.ctx.setView('perform'));
   await page.waitForFunction(() => !document.getElementById('view-perform').hidden);
-  await page.waitForFunction(() => window.__rig.engine.slotTapCount() >= 1, null, { timeout: 3000 });
+  await page.waitForFunction(() => window.__t.slotTaps() >= 1, null, { timeout: tapIdle === 5000 ? 3000 : 6000 });
 });
 
 test('round2-ui #12: arrows on the focused notes panel scroll it and never reach the mod wheel / song nav', async () => {
@@ -1756,8 +2147,14 @@ async function selectIndex(i) {
   await page.waitForTimeout(80);
 }
 
-test('H-v2 ON tile = the mute: reflects the store both ways; ON = solid slot colour, OFF = grey + struck through', async () => {
+test('H-v2 ON tile = the mute: reflects the store both ways; ON = solid slot colour, OFF = grey + struck through', async (t) => {
   await selectIndex(0);
+  // UIC: a failure between the tap and the store write below must not leave Sound 1 muted for the later tests (the
+  // muted copy made polish-2A's four-strip probe fail on its wider "OFF" tiles in the rig-devhost run)
+  t.after(() => page.evaluate(() => {
+    const s = window.__rig.store.currentSong();
+    if (s && s.patch.slots[0] && s.patch.slots[0].muted) window.__rig.store.set(`songs.${s.id}.patch.slots.0.muted`, false);
+  }));
   const look = (i) =>
     page.evaluate((x) => {
       const t = document.querySelector(`[data-testid=slot-on-${x}]`);
@@ -1776,7 +2173,7 @@ test('H-v2 ON tile = the mute: reflects the store both ways; ON = solid slot col
   assert.equal(on.state, 'ON');
   // tap → muted in the store and the engine
   await page.click('[data-testid=slot-on-0]');
-  await page.waitForFunction(() => window.__rig.store.currentSong().patch.slots[0].muted === true && window.__rig.engine.getParam('slots.0.gain') === 0);
+  await page.waitForFunction(() => window.__rig.store.currentSong().patch.slots[0].muted === true && window.__t.param('slots.0.gain') === 0);
   const off = await look(0);
   assert.deepEqual({ pressed: off.pressed, bg: off.bg, strike: off.strike, state: off.state, stripOff: off.stripOff }, { pressed: 'false', bg: 'rgb(39, 43, 50)', strike: 'line-through', state: 'OFF', stripOff: true });
   // the range bar over the keyboard goes grey with it
@@ -1819,7 +2216,7 @@ test('H-v2 strip chips write sends.reverb / sends.delay / octave / sustain; "as 
   assert.equal(s1.sends.delay, ec, 'Echo → slots.1.sends.delay');
   assert.equal(s1.octave, -1, 'Octave → slots.1.octave');
   assert.equal(s1.sustain, !s0.sustain, 'Sustain → slots.1.sustain');
-  assert.equal(await page.evaluate(() => window.__rig.engine.getParam('slots.1.octave')), -1, 'engine follows');
+  assert.equal(await page.evaluate(() => window.__t.param('slots.1.octave')), -1, 'engine follows');
   assert.match(await page.textContent('[data-testid=slot-octave-1]'), /Octave\s*−1/);
   // the panel marks the value the song was loaded with, and the chip carries the changed dot
   await page.click('[data-testid=slot-octave-1]');
@@ -1869,7 +2266,7 @@ test('H-v2 Sing it in…: the band hears the tapped key, the hands stay in Play-
   await selectIndex(0);
   const song = () => page.evaluate(() => {
     const s = window.__rig.store.currentSong();
-    return { hearIn: s.hearIn, playIn: s.playIn, drone: window.__rig.engine.drone?.key?.pc, t: window.__rig.engine.transpose };
+    return { hearIn: s.hearIn, playIn: s.playIn, drone: window.__rig.engine.drone?.key?.pc, t: window.__t.transposeNow() };
   });
   // start from D / D like the mockup
   await page.evaluate(() => {
@@ -1898,7 +2295,7 @@ test('H-v2 Sing it in…: the band hears the tapped key, the hands stay in Play-
   s = await song();
   assert.deepEqual({ hearIn: s.hearIn, playIn: s.playIn, t: s.t }, { hearIn: 11, playIn: 2, t: -3 }, 'D → B = −3');
   await page.click('[data-testid=sing-back]');
-  await page.waitForFunction(() => window.__rig.engine.transpose === 0 && window.__rig.store.currentSong().hearIn === 2);
+  await page.waitForFunction(() => window.__t.transposeNow() === 0 && window.__rig.store.currentSong().hearIn === 2);
   await page.keyboard.press('Escape');
   await page.waitForSelector('[data-testid=sing-it-in]', { state: 'detached' });
   await hold('[data-testid=revert-song]');
@@ -1960,6 +2357,7 @@ test('H-v2 two chips per strip (Settings › Perform view): Octave / Sustain bec
   await selectIndex(await richSongIndex());
   const throw4 = await page.evaluate(() => document.querySelector('[data-testid=slot-fader-0] input').getBoundingClientRect().height);
   await page.click('#btn-settings');
+  await page.click('[data-testid=settings-tab-look]'); // 2.0 Settings restructure: Perform view is under Look
   await page.click('[data-testid=setting-perform-chips] [data-value="2"]');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.getElementById('view-settings').hidden);
@@ -2212,7 +2610,13 @@ test('polish-2A responsive (ux-round2 L1 / #1, L-6): six windows — nothing cli
       for (let i = 0; i < 4; i++) if (!s.patch.slots[i]) r.store.set(`songs.${s.id}.patch.slots.${i}`, JSON.parse(JSON.stringify(filled[i % filled.length])));
       return { id: s.id, keep };
     });
-    await page.waitForFunction(() => window.__rig.engine.slots.filter(Boolean).length === 4 && !window.__rig.controller.status.loading, null, { timeout: 30000 });
+    await page.waitForFunction(() => {
+      const e = window.__rig.engine;
+      // UIC: the bridge engine has no `slots`; getSlotPlayRange(i) (contracted) is non-null for a built slot
+      const n = Array.isArray(e.slots) ? e.slots.filter(Boolean).length
+        : Array.from({ length: 16 }, (_, i) => e.getSlotPlayRange(i)).filter(Boolean).length;
+      return n === 4 && !window.__rig.controller.status.loading;
+    }, null, { timeout: 30000 });
     try {
       for (const [w, hgt] of [[1366, 768], [1440, 900], [1024, 700]]) {
         await page.setViewportSize({ width: w, height: hgt });
@@ -2337,10 +2741,16 @@ test('polish-2A banners (ux-round2 L2 / #2): one 32 px strip with a chevron; unf
     assert.ok(btn.height >= 44, `unfolded buttons are 44 px (${btn.height})`);
     await page.screenshot({ path: path.join(shots, 'banner-strip-open-1024.png') });
     await page.evaluate(() => window.__rig.controller.perform.noteOn(64, 90));
+    // E3: the bridge reports a held note by the core's `notes` event, after the call; Esc before it has landed would
+    // test nothing, and the read after it would race the event (CORE2A O1)
+    await waitState('note 64 held (core `notes` event) before Esc', () => window.__t.holds(64));
     await page.keyboard.press('Escape');
     const afterEsc = await geo();
     assert.equal(afterEsc.expanded, 'false', 'Esc folds the strip');
-    assert.ok(await page.evaluate(() => window.__rig.engine.activeNotes.has(64)), 'that Esc did not panic');
+    // a panic would reach the page as `notes {held: []}`, ahead of any core stats frame built after it. Two frames
+    // (E3 skeptic): the first one can have been built before the core read the Esc and still be in flight
+    assert.ok(await page.evaluate(() => window.__t.freshStats(2)), 'core stats frames after Esc');
+    assert.ok(await page.evaluate(() => window.__t.holds(64)), 'that Esc did not panic');
     await page.evaluate(() => window.__rig.controller.perform.noteOff(64));
     // one banner: no count; its action works from the folded strip
     await ui(() => { window.__rig.ui.setBanner('t-warn', null); window.__rig.ui.setBanner('t-info', null); });
@@ -3148,7 +3558,7 @@ test('round4-perform P10: "Sing it in…" and "Back to" keep a saved octave; +7 
       await page.click('[data-testid=key-button]');
       await page.waitForSelector('[data-testid=sing-it-in]');
       await page.click('[data-testid=sing-back]');
-      await page.waitForFunction(() => window.__rig.engine.transpose === 0);
+      await page.waitForFunction(() => window.__t.transposeNow() === 0);
       s = await song();
       assert.deepEqual([s.hearIn, s.oct, s.revert], [2, 0, true]);
       await page.keyboard.press('Escape');
@@ -3346,6 +3756,48 @@ test('critics-fix O3 / O14 / O11 / O13: loading tooltip says "play now"; a suspe
   assert.equal(await page.evaluate(() => [...document.querySelectorAll('#toasts .toast')].some((x) => /hold Lock/.test(x.textContent))), false);
 });
 
+// MIDIFB skeptic R1-6: the real path, not a hand-made status: midi.js with one virtual port → all-ports fallback →
+// controller status (keyboard false) → lamp, card and toast agree; then a hardware port → green
+test('MIDIFB R1-6: one virtual port through midi.js and the controller: amber "Listening", card and toast agree',
+  async () => {
+    await clearToasts();
+    const r = await page.evaluate(async () => {
+      const { midi, controller: c, views } = window.__rig;
+      const realAccess = midi.access;
+      const port = (id, name, manufacturer = '') => ({ id, name, manufacturer, type: 'input', state: 'connected',
+        connection: 'closed', onmidimessage: null });
+      const read = () => ({ midi: { ...c.status.midi, inputs: undefined },
+        led: document.getElementById('midi-led').className, lamp: document.getElementById('midi-name').textContent,
+        card: views.perform.startCard.el.textContent,
+        toasts: [...document.querySelectorAll('#toasts .toast-msg')].map((e) => e.textContent) });
+      try {
+        midi.access = { inputs: new Map([['ns', port('ns', 'Network Session 1')]]) };
+        midi._reattach('select');
+        await new Promise((x) => setTimeout(x, 50));
+        const fb = read();
+        midi.access = { inputs: new Map([['ns', port('ns', 'Network Session 1')],
+          ['ks', port('ks', 'Keystation 49', 'M-Audio')]]) };
+        midi._reattach('select');
+        await new Promise((x) => setTimeout(x, 50));
+        return { fb, kb: read() };
+      } finally {
+        midi.access = realAccess;
+        midi._reattach('select');
+      }
+    });
+    const { fb, kb } = r;
+    assert.deepEqual([fb.midi.connected, fb.midi.fallback, fb.midi.keyboard], [true, true, false]);
+    assert.match(fb.led, /\bwarn\b/);
+    assert.equal(fb.lamp, 'Listening: Network Session 1');
+    assert.match(fb.card, /No keyboard picked yet: Worship Rig is listening on Network Session 1\./);
+    assert.ok(fb.toasts.includes('No keyboard found — listening to all MIDI ports'), fb.toasts.join(' | '));
+    assert.deepEqual([kb.midi.connected, kb.midi.fallback, kb.midi.keyboard], [true, false, true]);
+    assert.match(kb.led, /\bok\b/);
+    assert.equal(kb.lamp, 'Keystation 49');
+    assert.match(kb.card, /Your keyboard is connected/);
+    await clearToasts();
+  });
+
 test('critics-fix "first 60 seconds": Start here card (once, closes on × or the next song) and key letters on the piano',
   async () => {
     const card = '[data-testid=start-card]';
@@ -3373,14 +3825,40 @@ test('critics-fix "first 60 seconds": Start here card (once, closes on × or the
     const connected = await page.evaluate((sel) => {
       const c = window.__rig.controller;
       const real = { ...c.status };
-      c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, connected: true, available: true, name: 'Test Keys' } } }));
+      // MIDIFB: a picked keyboard (not the all-ports fallback the headless page may be in)
+      const kb = { ...real.midi, connected: true, available: true, name: 'Test Keys', fallback: false, keyboard: true,
+        hint: null };
+      c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: kb } }));
       const t = document.querySelector(sel).textContent;
       const letters = document.querySelectorAll('.piano .pkey-letter').length;
+      const led = document.getElementById('midi-led').className;
+      const lamp = document.getElementById('midi-name').textContent;
+      // MIDIFB: the iPad's lone "Network Session 1" = the all-ports fallback: not a connected keyboard anywhere
+      const ns = { id: 'ns', name: 'Network Session 1', manufacturer: '', state: 'connected', kind: 'virtual', rank: 0,
+        virtual: true, selected: true };
+      c.dispatchEvent(new CustomEvent('status', { detail: { ...real, midi: { ...real.midi, available: true,
+        connected: true, keyboard: false, fallback: true, name: 'Network Session 1', inputs: [ns],
+        hint: 'No keyboard found — listening to all MIDI ports' } } }));
+      const fb = { t: document.querySelector(sel).textContent, led: document.getElementById('midi-led').className,
+        lamp: document.getElementById('midi-name').textContent, title: document.getElementById('midi-status').title,
+        letters: document.querySelectorAll('.piano .pkey-letter').length,
+        kbOn: window.__rig.store.get().settings.computerKeyboard !== false };
       c.dispatchEvent(new CustomEvent('status', { detail: { ...c.status } }));
-      return { t, letters };
+      return { t, letters, led, lamp, fb };
     }, card);
     assert.match(connected.t, /Your keyboard is connected/);
     assert.equal(connected.letters, 0, 'no key letters while a MIDI keyboard is connected');
+    assert.match(connected.led, /\bok\b/, 'a real keyboard stays green');
+    assert.equal(connected.lamp, 'Test Keys');
+    const fb = connected.fb;
+    assert.doesNotMatch(fb.t, /keyboard is connected/, 'fallback: the card claims no keyboard');
+    assert.match(fb.t, /No keyboard picked yet: Worship Rig is listening on Network Session 1\. Play it if that’s/);
+    assert.match(fb.t, /A S D F G H J K/, 'Chrome: the computer keys are still offered');
+    assert.match(fb.led, /\bwarn\b/, 'fallback: amber');
+    assert.doesNotMatch(fb.led, /\bok\b/);
+    assert.equal(fb.lamp, 'Listening: Network Session 1');
+    assert.match(fb.title, /No keyboard picked: listening on Network Session 1/);
+    if (fb.kbOn) assert.ok(fb.letters > 0, 'fallback: the computer keys\' letters stay on the piano');
     // the next song closes it for good
     await selectIndex(1);
     assert.equal(await page.isVisible(card), false, 'closed by the first song change');
@@ -3697,7 +4175,8 @@ test('idle-cpu-ui: silent → the meter loop stops (rAF ≤ 1/s, ≤ 5 style rec
   await selectByName('Sunday Pad + Piano', 'synth');
   // ci-3: the switch starts v11-memory's reverb warm-ups for the neighbours' spaces (conv.buffer = blocks the main
   // thread 120–190 ms per unit here, 5–7× on the macos-14 runner): measure the meters once they have landed
-  await page.evaluate(() => Promise.race([window.__rig.engine.fx.reverb.settled(),
+  // UIC: the reverb builds are a web-engine internal (the bridge engine has no `fx`): nothing to wait for there
+  await page.evaluate(() => Promise.race([window.__rig.engine.fx?.reverb.settled() ?? Promise.resolve(),
     new Promise((res) => setTimeout(res, 20000))]));
   await metersRun(10, 10000);
   const droneOn = await uiRates(2000, true);
@@ -3778,7 +4257,8 @@ test('idle-cpu-ui: silent → the meter loop stops (rAF ≤ 1/s, ≤ 5 style rec
   await page.evaluate(() => window.__rig.controller.setLowResource(false));
   await page.waitForFunction(() => !document.documentElement.hasAttribute('data-low-resource'));
   // ci-3: leaving low-resource rebuilds what its trim dropped (reverb units: conv.buffer = on the main thread)
-  await page.evaluate(() => Promise.race([window.__rig.engine.fx.reverb.settled(),
+  // UIC: the reverb builds are a web-engine internal (the bridge engine has no `fx`): nothing to wait for there
+  await page.evaluate(() => Promise.race([window.__rig.engine.fx?.reverb.settled() ?? Promise.resolve(),
     new Promise((res) => setTimeout(res, 20000))]));
   // the bare attribute (as the Mac test set it) works the same, and removing it resumes without a reload
   await page.evaluate(() => document.documentElement.setAttribute('data-low-resource', '1'));
@@ -3881,7 +4361,7 @@ test('L-24: a focus loss never toggles the focused drone tile or commits a hold 
   await page.evaluate(() => window.__rig.ctx.setView('perform'));
   await selectByName('Sunday Pad + Piano', 'synth');
   const mode = () => page.evaluate(() => ({ store: window.__rig.store.currentSong().drone.mode,
-    engine: window.__rig.engine.drone.getState().mode }));
+    engine: window.__t.droneMode() }));
   const setOn = () => page.evaluate(() => window.__rig.store.set(`songs.${window.__rig.store.currentSong().id}.drone.mode`,
     'synth'));
   const focusTile = async () => {
@@ -4098,7 +4578,7 @@ test('v11-polish FR-1: a fresh library at 1280×800 shows the Start card (Notes 
     await pinTheme(ctx2, 'classic');
     const p2 = await ctx2.newPage();
     watchConsole(p2, errs);
-    await p2.goto(base);
+    await p2.goto(classic(base));
     await p2.waitForFunction(() => !!window.__rig?.viewsReady, null, { timeout: 30000 });
     await p2.evaluate(() => window.__rig.viewsReady);
     const card = '[data-testid=start-card]';
@@ -4136,6 +4616,7 @@ test('v11-polish FR-1: a fresh library at 1280×800 shows the Start card (Notes 
     await p2.waitForSelector(card, { state: 'visible', timeout: 10000 });
   } finally {
     await b2.close();
+    await reattachMainPage();
   }
   assert.deepEqual(errs, [], errs.join('\n'));
 });
@@ -4235,12 +4716,30 @@ test('v11-polish: strip pedal light, no EXPERIMENTAL tag on stage, aria-disabled
 });
 
 test('v11-metronome: Perform Click chip — hidden without a tempo; count-in → on; keeps running over Next (held note '
-  + 'kept, new tempo); live under Lock; a song without a tempo stops it', async () => {
+  + 'kept, new tempo); live under Lock; a song without a tempo stops it', async (t) => {
   await selectIndex(0);
   const ids = await page.evaluate(() => window.__rig.store.navIds());
   const ev = (fn, arg) => page.evaluate(fn, arg);
   const chip = '[data-testid=click-toggle]';
   const orig = await ev((x) => x.map((id) => window.__rig.store.getSong(id).tempo), ids.slice(0, 2));
+  // E3: runs on pass and on fail. A failure used to leave the click running and the tempos edited, which made
+  // v11-decisions' first chip click STOP the click instead of starting a count-in (a 30 s cascade)
+  t.after(async () => {
+    await ev(([[a, b], [ta, tb]]) => {
+      const e = window.__rig.engine;
+      const s = window.__rig.store;
+      e.clickStop?.();
+      window.__rig.controller.perform.noteOff(60);
+      window.__rig.controller.perform.noteOff(64);
+      s.setClick({ countIn: null });
+      s.set('settings.performLock', false);
+      s.set(`songs.${a}.tempo`, ta);
+      s.set(`songs.${b}.tempo`, tb);
+      s.set(`songs.${b}.timeSig`, null);
+    }, [ids, orig]);
+    await waitState('click stopped (cleanup)', () => !window.__rig.engine.clickState()?.running);
+    await selectIndex(0);
+  });
   await ev(([a, b]) => {
     const s = window.__rig.store;
     s.set('settings.performLock', false);
@@ -4280,7 +4779,10 @@ test('v11-metronome: Perform Click chip — hidden without a tempo; count-in →
   assert.deepEqual(narrow, { num: true, word: false, text: '100', bpmLine: 'none', label: 'Click on (100 BPM)' });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(150);
-  const st1 = await ev(() => ({ ...window.__rig.engine.clickState(), ticks: window.__rig.engine.metronome.stats.ticks }));
+  await waitState('click running at 100 BPM (core `click` event)',
+    () => { const c = window.__rig.engine.clickState(); return !!c && c.running === true && c.bpm === 100; });
+  await ev(() => window.__t.freshStats()); // bridge: a core stats sample from now (web: no wait)
+  const st1 = await ev(() => ({ ...window.__rig.engine.clickState(), ticks: window.__t.clickTicks() }));
   assert.equal(st1.running, true);
   assert.equal(st1.bpm, 100);
   assert.ok(st1.ticks >= 4, `count-in clicks scheduled (${st1.ticks})`);
@@ -4288,7 +4790,13 @@ test('v11-metronome: Perform Click chip — hidden without a tempo; count-in →
   await ev(() => window.__rig.controller.perform.noteOn(60, 100));
   await page.click('[data-testid=next-song]');
   await waitSong(ids[1]);
-  const st2 = await ev(() => ({ ...window.__rig.engine.clickState(), held: window.__rig.engine.sounding.has(60) }));
+  // E3: the tempo / meter come back in the core's `click` event, the held note in its `notes` event; waitSong sees
+  // neither (the controller status and the slot range can be true first)
+  await waitState('click at 80 BPM, 3/4 and note 60 still held after Next', () => {
+    const c = window.__rig.engine.clickState();
+    return !!c && c.bpm === 80 && c.sig === '3/4' && window.__t.soundingHas(60);
+  });
+  const st2 = await ev(() => ({ ...window.__rig.engine.clickState(), held: window.__t.soundingHas(60) }));
   assert.equal(st2.running, true, 'the click keeps running across the song switch');
   assert.equal(st2.bpm, 80);
   assert.equal(st2.sig, '3/4');
@@ -4307,23 +4815,25 @@ test('v11-metronome: Perform Click chip — hidden without a tempo; count-in →
   await page.waitForFunction(() => window.__rig.controller.status.click.on === true);
   await ev((b) => window.__rig.store.set(`songs.${b}.tempo`, null), ids[1]);
   await page.waitForFunction((c) => document.querySelector(c).hidden && !window.__rig.engine.clickState().running, chip);
-  await ev(([[a, b], [ta, tb]]) => {
-    const s = window.__rig.store;
-    s.setClick({ countIn: null });
-    s.set(`songs.${a}.tempo`, ta);
-    s.set(`songs.${b}.tempo`, tb);
-    s.set(`songs.${b}.timeSig`, null);
-  }, [ids, orig]);
-  await selectIndex(0);
 });
 
 test('v11-decisions: PANIC stops the click (during the count-in and after); the chip reads off; held notes go too',
-  async () => {
+  async (t) => {
     await selectIndex(0);
     const ev = (fn, arg) => page.evaluate(fn, arg);
     const chip = '[data-testid=click-toggle]';
     const id = await ev(() => window.__rig.store.currentSong().id);
     const orig = await ev((a) => window.__rig.store.getSong(a).tempo, id);
+    // E3: a failure here must not leave the click running or the tempo edited for the tests after it
+    t.after(async () => {
+      await ev(([s, tempo]) => {
+        window.__rig.engine.clickStop?.();
+        window.__rig.controller.perform.noteOff(64);
+        window.__rig.store.setClick({ countIn: null });
+        window.__rig.store.set(`songs.${s}.tempo`, tempo);
+      }, [id, orig]);
+      await waitState('click stopped (cleanup)', () => !window.__rig.engine.clickState()?.running);
+    });
     await ev((a) => {
       const s = window.__rig.store;
       s.set('settings.performLock', false);
@@ -4334,15 +4844,21 @@ test('v11-decisions: PANIC stops the click (during the count-in and after); the 
     await page.click(chip);
     await page.waitForFunction((c) => document.querySelector(c).classList.contains('counting'), chip);
     await ev(() => window.__rig.controller.perform.noteOn(64, 90));
+    await waitState('note 64 held (core `notes` event) before Panic', () => window.__t.holds(64));
     await page.click('[data-testid=panic]');
-    await page.waitForFunction((c) => document.querySelector(c).getAttribute('aria-pressed') === 'false', chip);
+    // E3 skeptic: bounded and named (a Panic that leaves the click on used to fail as a bare 30 s timeout)
+    await waitState('Panic turned the click chip off (aria-pressed false)',
+      (c) => document.querySelector(c).getAttribute('aria-pressed') === 'false', chip);
+    // E3: aria-pressed is the page's own state; the core's `notes {held: []}` and `click {running: false}` follow it
+    await waitState('Panic released note 64 and stopped the click (core `notes` / `click` events)',
+      () => !window.__t.holds(64) && !window.__rig.engine.clickState()?.running);
     const a = await ev((c) => ({
       running: window.__rig.engine.clickState().running,
       on: window.__rig.controller.status.click.on,
       counting: window.__rig.controller.status.click.counting,
       cls: [...document.querySelector(c).classList].filter((x) => x === 'on' || x === 'counting'),
       word: document.querySelector(`${c} .click-l`).textContent.trim(),
-      held: window.__rig.engine.sounding.has(64),
+      held: window.__t.soundingHas(64),
       song: window.__rig.store.currentSong().id,
     }), chip);
     assert.deepEqual(a, { running: false, on: false, counting: false, cls: [], word: 'Click', held: false, song: id });
@@ -4351,11 +4867,44 @@ test('v11-decisions: PANIC stops the click (during the count-in and after); the 
     await page.click(chip);
     await page.waitForFunction((c) => document.querySelector(c).classList.contains('on'), chip);
     await page.keyboard.press('Escape');
-    await page.waitForFunction((c) => document.querySelector(c).getAttribute('aria-pressed') === 'false', chip);
+    await waitState('Esc (the Panic key) turned the click chip off (aria-pressed false)',
+      (c) => document.querySelector(c).getAttribute('aria-pressed') === 'false', chip);
+    await waitState('Esc stopped the click (core `click` event)', () => !window.__t.clickRunning());
     assert.equal(await ev(() => window.__rig.engine.clickState().running), false);
-    assert.equal(await ev(() => window.__rig.engine.metronome.running), false, 'no MIDI clock transport left running');
-    await ev(([s, t]) => window.__rig.store.set(`songs.${s}.tempo`, t), [id, orig]);
+    assert.equal(await ev(() => window.__t.clickRunning()), false, 'no MIDI clock transport left running');
   });
+
+test('C-SHIP (D33): the Chart toggle shows after Notes by default (36 px on a mouse), unloaded until tapped; '
+  + 'chart-view O3: 44 px on a touch screen', async () => {
+  const geo = (p) => p.evaluate(() => {
+    const t = document.querySelector('[data-testid="chart-toggle"]');
+    const r = t?.getBoundingClientRect();
+    return t ? { after: t.previousElementSibling?.dataset.testid, h: Math.round(r.height), w: r.width >= 44,
+      shown: t.offsetParent !== null, chart: !!window.__rig.views.chart } : null;
+  });
+  assert.deepEqual(await geo(page), { after: 'notes-toggle', h: 36, w: true, shown: true, chart: false });
+  const errs = [];
+  const ctx2 = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+  try {
+    await pinTheme(ctx2, 'classic');
+    const p2 = await ctx2.newPage();
+    watchConsole(p2, errs);
+    await p2.goto(classic(base));
+    await p2.waitForFunction(() => !!window.__rig?.views?.perform
+      && !!document.querySelector('[data-testid="chart-toggle"]'), null, { timeout: 30000 });
+    if (!(await p2.evaluate(() => matchMedia('(pointer: coarse)').matches))) {
+      console.log('# hasTouch gave no (pointer: coarse) here; the 44 px rule is not checked');
+    } else {
+      const g = await geo(p2);
+      assert.ok(g.h >= 44 && g.w && g.shown, `44 px on touch: ${JSON.stringify(g)}`);
+    }
+    await p2.tap('[data-testid="chart-toggle"]');
+    await p2.waitForFunction(() => !!window.__rig.views.chart?.isOpen, null, { timeout: 15000 });
+  } finally {
+    await ctx2.close();
+  }
+  assert.deepEqual(errs, [], errs.join('\n'));
+});
 
 test('no console errors on the main page', () => {
   assert.deepEqual(consoleErrors, [], consoleErrors.join('\n'));
@@ -4368,7 +4917,7 @@ test('first run without autoplay permission: "Click anywhere to start audio" ove
     const ctx2 = await b2.newContext({ viewport: { width: 1440, height: 900 } });
     const p2 = await ctx2.newPage();
     watchConsole(p2, errs);
-    await p2.goto(base);
+    await p2.goto(classic(base));
     await p2.waitForFunction(() => !!window.__rig);
     await p2.waitForTimeout(900);
     const state = await p2.evaluate(() => window.__rig.engine.ctx?.state);
@@ -4390,6 +4939,13 @@ test('first run without autoplay permission: "Click anywhere to start audio" ove
     await b2.close();
   }
   assert.deepEqual(errs, [], errs.join('\n'));
+});
+
+// UIA (native DECISIONS D3): Perform with 1..16 slots, its own process and browser (a fresh library)
+test('UIA 16 slots (slots.mjs: scrolling strip row, Sound 5..16, silent on the web engine)', () => {
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', path.join(here, 'slots.mjs')],
+    { cwd: repo, stdio: 'inherit', timeout: 300000 });
+  assert.equal(r.status, 0, `slots.mjs exited ${r.status}${r.signal ? ` (${r.signal})` : ''}`);
 });
 
 // v11-scenes: its own process and browser (a fresh library: the scenes it saves never meet this file's checks)

@@ -5,20 +5,22 @@
 // H-v2 layout (design/H-v2/perform.png): song header (KEY ▾ → "Sing it in…"), Transpose, one-tap Space / Echo chips,
 // Chord; setlist row with Prev / Next; Wheel · four strips (ON tile = the mute, fader, Space · Echo · Octave · Sustain
 // chips) · Key & drone (the same ON tile) · Notes; keyboard with range bars · Revert (hold) · Fade out · PANIC · Lock.
+// UIA (native DECISIONS D3): a song has 1..16 strips; more than four scroll sideways (makeStrip / layoutStrips).
 // A white dot marks what changed since the song was loaded (shared/song-diff.js); Revert counts the dots.
 //
 // Lock rule (H-v2 concept §1.3, OK'd by Ryan; the LOCK table below): playing stays live, the song key and Revert need
 // a 600 ms hold, soundcheck settings are frozen.
 import { keyName, transposeSemis, mod12 } from '../shared/music.js';
 import { transposeSemisOf } from '../store.js';
-import { ROLE_DEFAULTS, SLOT_COUNT, isValidPath, formatValue } from '../shared/params.js';
+import { SLOT_COUNT, MAX_SLOTS, isValidPath, formatValue, slotName } from '../shared/params.js';
+import { midiListen } from '../midi.js';
 import { SPACE_PRESETS, ECHO_PRESETS, VIBE_PRESETS, matchPreset } from '../shared/fx-presets.js';
 import { changedPaths, hasChange, droneOnMode, sameValue } from '../shared/song-diff.js';
 import { h, setText, disposer, blurAfterPointer, rafCoalesce } from './components/util.js';
 import { fader } from './components/fader.js';
 import { levelMeter } from './components/levelMeter.js';
 import { toggle, segmented } from './components/buttons.js';
-import { keyGrid, pianoKeyboard, keyLayout } from './components/keys.js';
+import { keyGrid, pianoKeyboard, keyLayout, cvdBadges } from './components/keys.js';
 import { chordReadout, wheelStrip } from './components/readouts.js';
 import { setlistStrip } from './components/setlist.js';
 import { stageName, groupOf } from './components/instrument-groups.js';
@@ -27,10 +29,14 @@ import { stepChip, AMOUNT_STEPS, OCTAVE_STEPS, SUSTAIN_STEPS, formatAmount, form
 import { headerChipRow, SPACE_CHIPS, SPACE_MORE, ECHO_CHIPS, SONG_OWN } from './components/headerChipRow.js';
 import { holdButton } from './components/holdButton.js';
 import { quickSheet } from './components/quickSheet.js';
-import { startCard } from './components/startCard.js';
+import { startCard, isIpadShell } from './components/startCard.js';
 import { KEY_MAP } from '../controller.js';
 import { openOverlay } from './components/overlay.js';
 import { say, onVoiceChange } from './components/voice.js';
+
+/** A shell that rescans a pad folder itself: Electron, and the native app since lane N4 (its rig.listPads). */
+const shellPads = (rig) => !!(rig
+  && (rig.isElectron || (rig.shell === 'native' && typeof rig.listPads === 'function')));
 
 const lerp = (a, b, x) => a + (b - a) * x;
 const MINUS = '−';
@@ -38,6 +44,8 @@ const HOLD_MS = 600;
 const PEDAL_STUCK_MS = 20000;
 const humanize = (id) => String(id || '').replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `${MINUS}${-n}` : '0');
+/** UIA: the one-line note before the strips the web engine does not play (slots 5..16; they play on the 2.0 engine). */
+export const SILENT_NOTE = 'Silent here · these play on the 2.0 engine';
 
 /**
  * What each Perform control does while Perform lock is on (H-v2 concept §1.3; OPTIONS.md decision 2, OK'd).
@@ -48,7 +56,10 @@ const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `${MINUS}${-n}` : '0');
 export const LOCK = Object.freeze({
   live: Object.freeze([
     'slot faders', 'ON tiles', 'drone ON tile', 'drone level', 'wheel', 'Swell', 'strip chips', 'header Space / Echo',
-    'Quick › This song', 'Quick › restart audio', 'Prev / Next / setlist tap', 'Fade out', 'PANIC', 'Click',
+    'Quick › This song', 'Quick › restart audio', 'Prev / Next-Go / setlist tap (cues)', 'Clear cue', 'Fade out',
+    'PANIC', 'Click',
+    // TAPGO: with Settings › Tapping a song on "Play it at once" a setlist tap switches, live as in 1.x
+    'setlist tap (Play it at once: switches)',
     'pad folder Rescan (Mac app, pads loaded)', 'Notes toggle', 'top bar: master volume / REC / Quick',
     'banner: Restart sound / Not now', 'scene numbers', // v11-scenes
   ]),
@@ -72,8 +83,8 @@ export function stepPanelNeed() {
 
 /** Wheel target → short label. */
 export function wheelTargetLabel(target) {
-  const m = /^slots\.(\d)\.gain$/.exec(target || '');
-  if (m) return `${ROLE_DEFAULTS[Number(m[1])]?.name || `Slot ${Number(m[1]) + 1}`} level`;
+  const m = /^slots\.(\d+)\.gain$/.exec(target || ''); // UIA: slots.0..15 ('Sound 5 level')
+  if (m) return `${slotName(Number(m[1]))} level`;
   return (
     {
       'drone.gain': 'Drone',
@@ -159,8 +170,8 @@ export function singItInShift(playIn, pc) {
 }
 
 /** Words for the drone's two character sliders (display only; the value is the PARAMS number). */
-const brightnessWord = (v) => (v < 0.25 ? 'Dark' : v < 0.55 ? 'Soft' : v < 0.8 ? 'Clear' : 'Bright');
-const movementWord = (v) => (v < 0.1 ? 'Still' : v < 0.45 ? 'Gentle' : v < 0.75 ? 'Moving' : 'Restless');
+export const brightnessWord = (v) => (v < 0.25 ? 'Dark' : v < 0.55 ? 'Soft' : v < 0.8 ? 'Clear' : 'Bright');
+export const movementWord = (v) => (v < 0.1 ? 'Still' : v < 0.45 ? 'Gentle' : v < 0.75 ? 'Moving' : 'Restless');
 
 // ---------------------------------------------------------------------------------------------- icons (24×24 stroke)
 const ICONS = {
@@ -191,7 +202,7 @@ const GROUP_ICON = { Piano: 'piano', 'Electric Piano': 'piano', Organ: 'piano', 
  * and shows the hint; a 600 ms hold runs `run(button)`. Unlocked, the buttons work as usual (the gate is off).
  * The progress is the `--hold` custom property on the held button (0..1), like holdButton().
  */
-function holdGate(root, { selector, ms = HOLD_MS, enabled, run, onHint, d }) {
+export function holdGate(root, { selector, ms = HOLD_MS, enabled, run, onHint, d }) {
   let timer = null;
   let raf = 0;
   let btn = null;
@@ -402,20 +413,41 @@ export function mountPerform(root, ctx) {
   const prevBtn = btn('.nav-btn.prev', '◀ Prev', { 'aria-label': 'Previous song', 'data-testid': 'prev-song', 'data-overlay-pass': '' });
   const nextName = h('b.nav-next-name', { 'data-testid': 'next-name', text: '' });
   const nextCap = h('small.nav-next-cap', { text: say('nextCap') });
+  // Lane S (DECISIONS D6, "Cue, then Go"): the Next button is the GO control. Nothing cued: it plays the next song
+  // (1.x). A cued song: "Go" + its name + its load state; a cold one is waited for. The look is provisional (D6).
+  const goLoad = h('small.nav-load', { 'data-testid': 'go-load', text: '' });
   const nextBtn = h(
     'button.btn.nav-btn.next',
     { type: 'button', 'aria-label': 'Next song', 'data-testid': 'next-song', 'data-overlay-pass': '' },
-    h('span.nav-next-text', {}, nextCap, nextName),
+    h('span.nav-next-text', {}, h('span.nav-next-caprow', {}, nextCap, goLoad), nextName),
     icon('chevron', 22),
   );
   blurAfterPointer(nextBtn, d);
+  const clearCueBtn = btn('.cue-clear', '✕', {
+    'aria-label': 'Clear cue', title: 'Clear cue', 'data-testid': 'clear-cue', 'data-overlay-pass': '', hidden: true,
+  });
+  const goBox = h('div.nav-go', {}, nextBtn, clearCueBtn);
   d.listen(prevBtn, 'click', () => controller.prevSong());
-  d.listen(nextBtn, 'click', () => controller.nextSong());
+  d.listen(nextBtn, 'click', () => (controller.go ? controller.go() : controller.nextSong()));
+  d.listen(clearCueBtn, 'click', () => controller.clearCue());
+  /**
+   * Lane S: a chip tap cues (also under Lock: GO is the deliberate action); tapping the cued chip again clears the
+   * cue. S-review S7: Enter / Space on the cued chip GOes instead: the key keeps the focus on the chip, so the
+   * second Enter is "go", not "un-cue" (a pointer tap blurs the chip, so taps keep the toggle).
+   */
+  // TAPGO: with settings.songTapAction 'switch' (Settings › Perform view › Tapping a song) the controller plays the
+  // tapped song at once instead (1.x); the cue rules above are its 'cue' branch
+  const tapChip = (id, index, how) => {
+    if (typeof controller.tapSong === 'function') return controller.tapSong(id, { index, key: !!(how && how.key) });
+    if (typeof controller.cueSong !== 'function') return controller.selectSong(id, { index });
+    if (controller.songState(id, index)?.cued) return how && how.key ? controller.go() : controller.clearCue();
+    return controller.cueSong(id, { index });
+  };
   const setlist = use(
     setlistStrip({
       label: 'Setlist',
       dragNeedsAlt: true, // a sloppy click-drag must not reorder the service (UX S2)
-      onSelect: (id, index) => controller.selectSong(id, { index }),
+      onSelect: tapChip,
       onReorder: (from, to) => {
         if (isLocked()) return;
         const st = store.get();
@@ -427,7 +459,7 @@ export function mountPerform(root, ctx) {
   );
   setlist.el.classList.add('panel');
   setlist.el.dataset.testid = 'setlist';
-  const nav = h('div.p-nav', {}, prevBtn, setlist.el, nextBtn);
+  const nav = h('div.p-nav', {}, prevBtn, setlist.el, goBox);
 
   // ---------------------------------------------------------------- wheel strip
   const wheel = use(
@@ -441,13 +473,26 @@ export function mountPerform(root, ctx) {
   const wheelPanel = h('section.panel.p-wheel', { 'data-testid': 'wheel-strip' }, wheel.el);
 
   // ---------------------------------------------------------------- strips
+  // UIA (native DECISIONS D3): a song has 1..16 slots. The first SLOT_COUNT strips are built here as before; more are
+  // built the first time a song needs them (makeStrip) and kept (hidden) after. Up to 4 strips share the row as
+  // always; with more the row scrolls sideways (.scroll: four strips' width visible, keyboard, wheel and touch), and
+  // a strip that takes focus or a touch scrolls fully into view. On the web engine (4 slots) a one-line note marks
+  // where the silent strips start: they are stored and shown, and play on the 2.0 engine.
   const slots = [];
+  let rbars = null; // the keyboard's range bars (built below; makeStrip adds a bar for each later strip)
+  let rbBadges = null; // UI6-cvd O1: their numbers (colour-blind colours on) placed so none stacks
   const slotsEl = h('section.p-slots', { 'aria-label': 'Instrument slots' });
-  for (let i = 0; i < SLOT_COUNT; i++) {
-    const role = ROLE_DEFAULTS[i];
+  const silentNote = h('div.p-silent-note', { hidden: true, role: 'note', 'data-testid': 'slots-silent-note' },
+    h('span.slot-vt', { text: SILENT_NOTE }));
+  function makeStrip(i) {
+    const role = { name: slotName(i) };
     const ROLE = role.name.toUpperCase();
     const color = `var(--slot-${i})`;
-    const tile = use(onTile({ label: ROLE, color, testid: `slot-on-${i}`, onToggle: (on) => setMuted(i, !on) }));
+    // UIA: past the four roles the tile reads "SOUND 5"; a narrow strip keeps the number ("5 ON", styles.css)
+    const tile = use(onTile(i < SLOT_COUNT
+      ? { label: ROLE, color, testid: `slot-on-${i}`, onToggle: (on) => setMuted(i, !on) }
+      : { label: 'SOUND', sub: String(i + 1), className: 'xslot', title: `Tap to turn ${role.name} on or off`, color,
+        testid: `slot-on-${i}`, onToggle: (on) => setMuted(i, !on) }));
     const instIcon = h('span.slot-icon', {}, icon('wave', 20));
     const inst = h('span.slot-inst', { text: '—' });
     // "↻ wheel 60%": the word is its own span so a narrow strip can drop it (polish-2A, styles.css @container slot)
@@ -540,7 +585,70 @@ export function mountPerform(root, ctx) {
       octave, sustain, empty, emptyWord, gain: null, muted: false,
     });
     slotsEl.append(elSlot);
+    if (rbars) {
+      const rb = h('i.rbar', { hidden: true, style: { '--c': color }, dataset: { slot: String(i) } });
+      rangeBars.push(rb);
+      rbars.append(rb);
+    }
   }
+  for (let i = 0; i < SLOT_COUNT; i++) makeStrip(i);
+  slotsEl.append(silentNote); // hidden (display: none) until a song has slots the engine does not play
+  /** UIA: strips for a song with `n` slots (built once, never removed). */
+  function ensureStrips(n) {
+    while (slots.length < Math.min(MAX_SLOTS, n)) makeStrip(slots.length);
+  }
+  // keyboard (a focused row: ←/→ one strip, Home/End) and the strip in use scrolled into view. The arrows are Prev /
+  // Next song elsewhere, so the row keeps them while it has focus (the controller ignores defaultPrevented keys).
+  d.listen(slotsEl, 'keydown', (e) => {
+    if (e.target !== slotsEl || !slotsEl.classList.contains('scroll') || e.altKey || e.metaKey || e.ctrlKey) return;
+    const step = (slots[0]?.el.getBoundingClientRect().width || 120) + 8;
+    const dx = { ArrowLeft: -step, ArrowRight: step, PageUp: -4 * step, PageDown: 4 * step }[e.key];
+    if (dx !== undefined) slotsEl.scrollBy({ left: dx, behavior: 'smooth' });
+    else if (e.key === 'Home') slotsEl.scrollTo({ left: 0, behavior: 'smooth' });
+    else if (e.key === 'End') slotsEl.scrollTo({ left: slotsEl.scrollWidth, behavior: 'smooth' });
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  // a soft edge on the side(s) the row can still scroll to, so more strips read as "there is more"
+  const edges = rafCoalesce(() => {
+    const on = slotsEl.classList.contains('scroll');
+    const max = slotsEl.scrollWidth - slotsEl.clientWidth;
+    slotsEl.classList.toggle('more-l', on && slotsEl.scrollLeft > 2);
+    slotsEl.classList.toggle('more-r', on && slotsEl.scrollLeft < max - 2);
+  });
+  d.add(() => edges.cancel());
+  d.listen(slotsEl, 'scroll', () => edges.push(), { passive: true });
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => edges.push());
+    ro.observe(slotsEl);
+    d.add(() => ro.disconnect());
+  }
+  const revealStrip = (el) => {
+    if (!slotsEl.classList.contains('scroll') || !el) return;
+    const a = slotsEl.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    if (b.left >= a.left - 1 && b.right <= a.right + 1) return;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  };
+  // keyboard focus reveals at once; a touch / click reveals when it lets go, so a fader drag on a half-shown strip
+  // never has the row slide under the finger
+  let pressed = null;
+  d.listen(slotsEl, 'focusin', (e) => {
+    if (!pressed) revealStrip(e.target.closest?.('.strip'));
+  });
+  d.listen(slotsEl, 'pointerdown', (e) => {
+    pressed = e.target.closest?.('.strip') || null;
+  });
+  const letGo = () => {
+    const el = pressed;
+    pressed = null;
+    if (el) revealStrip(el);
+  };
+  d.listen(document, 'pointerup', letGo);
+  d.listen(document, 'pointercancel', () => {
+    pressed = null; // a pan took over (touch scroll): nothing to reveal
+  });
 
   // ---------------------------------------------------------------- key & drone
   // The drone uses the same ON tile (OPTIONS.md round-3 fix 1); the card keeps the title "Key & drone" because the
@@ -594,13 +702,13 @@ export function mountPerform(root, ctx) {
           if (!qualityGate.justHeld()) lockHint();
           return renderSong(store.get());
         }
-        setSong('minor', !!v);
+        setSongMinor(!!v);
       },
     }),
   );
   quality.el.dataset.testid = 'key-quality';
   const gridGate = holdGate(grid.el, { selector: '.key-btn', enabled: isLocked, run: (b) => setSongKey(Number(b.dataset.pc)), onHint: () => lockHint(), d });
-  const qualityGate = holdGate(quality.el, { selector: '.seg', enabled: isLocked, run: (b) => setSong('minor', b.dataset.value === 'true'), onHint: () => lockHint(), d });
+  const qualityGate = holdGate(quality.el, { selector: '.seg', enabled: isLocked, run: (b) => setSongMinor(b.dataset.value === 'true'), onHint: () => lockHint(), d });
   const droneGain = use(fader({ path: 'drone.gain', label: 'Drone level', compact: true, color: 'var(--drone)', relative: true, resetOnDoubleClick: false, onChange: (v) => sceneLevel('drone.gain', v) || setSong('drone.gain', v) }));
   droneGain.el.dataset.testid = 'drone-gain';
   const brightness = use(fader({ path: 'drone.brightness', label: 'Brightness', compact: true, color: 'var(--drone)', relative: true, resetOnDoubleClick: false, format: (v) => `${brightnessWord(v)} · ${Math.round(v * 100)}%`, onChange: (v) => setSong('drone.brightness', v) }));
@@ -616,7 +724,7 @@ export function mountPerform(root, ctx) {
   const padBtn = btn('.pad-btn', 'Choose folder…', { 'data-testid': 'pad-folder-btn' });
   d.listen(padBtn, 'click', () => {
     const st = store.get().settings;
-    if (padsInfo && padsInfo.total > 0 && ctx.rig?.isElectron && typeof controller.reloadPads === 'function' && st.padFolder) {
+    if (padsInfo && padsInfo.total > 0 && shellPads(ctx.rig) && typeof controller.reloadPads === 'function' && st.padFolder) {
       controller.reloadPads().then((r) => {
         if (r && !r.error) ctx.toast?.(`Pad folder rescanned: ${r.count} key${r.count === 1 ? '' : 's'} found.`, 'ok');
       });
@@ -657,7 +765,7 @@ export function mountPerform(root, ctx) {
   });
   const notesClose = btn('.notes-close', 'Close', { 'aria-label': 'Close notes' });
   // onboarding "first 60 seconds": a one-time Start here card at the top of the Notes panel (components/startCard.js)
-  const start = use(startCard({ onDismiss: () => startGone() }));
+  const start = use(startCard({ ipad: isIpadShell(ctx.rig), onDismiss: () => startGone() }));
   const notesEl = h('section.panel.p-notes', { id: 'perform-notes', 'aria-label': 'Song notes' }, h('div.notes-head', {}, h('span.section-title', { text: 'Notes' }), notesClose), start.el, notesText);
 
   const main = h('div.p-main', {}, wheelPanel, slotsEl, droneEl, notesEl);
@@ -677,8 +785,11 @@ export function mountPerform(root, ctx) {
   piano.el.dataset.testid = 'piano';
   // range bars: where each sound plays (display only, from lowNote/highNote); an OFF sound's bar is grey
   const layout = new Map(keyLayout(PIANO_FROM, PIANO_TO).map((k) => [k.note, k]));
-  const rangeBars = Array.from({ length: SLOT_COUNT }, (_, i) => h('i.rbar', { hidden: true, style: { '--c': `var(--slot-${i})` }, dataset: { slot: String(i) } }));
-  const rbars = h('div.rbars', { 'aria-hidden': 'true', 'data-testid': 'range-bars' }, ...rangeBars);
+  // UIA: one bar per strip; strips built later (makeStrip) add theirs
+  const rangeBars = Array.from({ length: slots.length }, (_, i) => h('i.rbar', { hidden: true, style: { '--c': `var(--slot-${i})` }, dataset: { slot: String(i) } }));
+  rbars = h('div.rbars', { 'aria-hidden': 'true', 'data-testid': 'range-bars' }, ...rangeBars);
+  rbBadges = cvdBadges(rbars);
+  d.add(() => rbBadges.destroy());
 
   const revertCount = h('span.rv-cnt-t', { text: '' });
   const revertBtn = use(
@@ -916,13 +1027,24 @@ export function mountPerform(root, ctx) {
   // ---------------------------------------------------------------- writes
   let shownId = null; // id of the song the view shows
   /** A song field. The frozen / hold rules are enforced by the controls (LOCK); this only needs a song. */
+  // D26.1: a field the playing snapshot holds (a send, the Space / Echo, the drone's ON / sound / key) goes on top of
+  // it (controller.scenes.take / adjust: heard, transient, kept by Save as scene), never into the song
+  const sceneTake = (addr, value) => !!(controller.scenes?.take && controller.scenes.take(addr, value));
   function setSong(field, value) {
     if (!shownId) return false;
-    return store.set(`songs.${shownId}.${field}`, value);
+    const addr = `songs.${shownId}.${field}`;
+    return sceneTake(addr, value) || store.set(addr, value);
   }
   function setSlot(i, field, value) {
     if (!shownId || !store.getSong(shownId)?.patch.slots[i]) return;
-    store.set(`songs.${shownId}.patch.slots.${i}.${field}`, value);
+    const addr = `songs.${shownId}.patch.slots.${i}.${field}`;
+    if (!sceneTake(addr, value)) store.set(addr, value);
+  }
+  /** Major / Minor: the playing snapshot's drone key first (D26.1). */
+  function setSongMinor(minor) {
+    const h0 = shownId ? liveOf(store.getSong(shownId)) : null;
+    if (h0 && controller.scenes?.adjust?.('drone.key', { pc: h0.hearIn, minor: !!minor })) return true;
+    return setSong('minor', !!minor);
   }
   function setSlotGain(i, v) {
     if (!sceneLevel(`slots.${i}.gain`, v)) setSlot(i, 'gain', v);
@@ -950,7 +1072,7 @@ export function mountPerform(root, ctx) {
   }
   /** Drone ON tile: off ↔ the last source (this session), else the snapshot's source, else Synth (round-3 fix 5). */
   function setDroneOn(on) {
-    const s = shownId && store.getSong(shownId);
+    const s = shownId && liveOf(store.getSong(shownId)); // D26.1: the drone as it plays
     if (!s) return;
     if (!on) {
       if (s.drone.mode !== 'off') lastDroneSource = s.drone.mode;
@@ -966,7 +1088,8 @@ export function mountPerform(root, ctx) {
     const s = store.getSong(shownId);
     if (!s) return;
     const semis = transposeSemis(s.playIn, s.hearIn);
-    if (s.hearIn === mod12(pc)) return;
+    if (liveOf(s).hearIn === mod12(pc)) return;
+    if (controller.scenes?.adjust?.('drone.key', { pc: mod12(pc) })) return; // D26.1: the playing snapshot's key
     store.set(`songs.${shownId}.hearIn`, mod12(pc));
     store.set(`songs.${shownId}.playIn`, mod12(pc - semis));
   }
@@ -976,7 +1099,7 @@ export function mountPerform(root, ctx) {
     for (const [path, v] of Object.entries(p.params)) {
       if (!isValidPath(path)) continue; // e.g. an EQ/comp param this build doesn't have
       const target = path.startsWith('master.') ? `songs.${shownId}.patch.fx.master.${path.slice(7)}` : `songs.${shownId}.patch.${path}`;
-      store.set(target, v);
+      if (!sceneTake(target, v)) store.set(target, v); // D26.1: a snapshot's Space / Echo first
     }
   }
   /** Header chip → preset; "Song's own" writes back only that effect from the Revert snapshot (H implementation §2). */
@@ -984,7 +1107,8 @@ export function mountPerform(root, ctx) {
     if (!shownId) return;
     if (id === SONG_OWN) {
       const own = snap && snap.id === shownId ? snap.song.patch?.fx?.[unit] : null;
-      if (own) store.set(`songs.${shownId}.patch.fx.${unit}`, JSON.parse(JSON.stringify(own)));
+      const addr = `songs.${shownId}.patch.fx.${unit}`;
+      if (own && !sceneTake(addr, JSON.parse(JSON.stringify(own)))) store.set(addr, JSON.parse(JSON.stringify(own)));
     } else if (id.startsWith('vibe:')) applyPreset(VIBE_PRESETS, id.slice(5));
     else applyPreset(unit === 'reverb' ? SPACE_PRESETS : ECHO_PRESETS, id);
     renderPresets(store.getSong(shownId)); // a no-op write (same values) still re-syncs the row
@@ -992,19 +1116,34 @@ export function mountPerform(root, ctx) {
 
   // "Revert to saved": the song as it was when it was selected (or when Edit was left)
   let snap = null; // {id, song, json}
+  // REMOTE-FULL §4.8 (R5; round 5 follow-up): as the v6 Perform, say when the Revert snapshot changes, so main.js's
+  // ctx.macBaseline (what remote-host advertises as ctl.baseline) follows this Perform too: H-v2 is the Mac's default
+  const noteBaseline = () => {
+    try {
+      ctx.onBaselineChange?.();
+    } catch (err) {
+      console.warn('[perform] onBaselineChange failed', err);
+    }
+  };
   const takeSnapshot = (song) => {
     snap = song ? { id: song.id, song, json: savedJSON(song) } : null;
+    noteBaseline();
   };
+  // skeptic UI6-small F4 (UI6-U1 review O4): a Perform swapped in by the v6 switch (main.js swapPerform) keeps the
+  // one it replaces' Revert snapshot, so a flip from Settings never makes unsaved changes the new baseline
+  if (ctx.carrySnapshot) takeSnapshot(ctx.carrySnapshot);
+  /** @returns {boolean} reverted (remote-host's `act revert` acks `failed` on false) */
   function revertSong() {
-    if (!snap || !shownId || snap.id !== shownId) return;
+    if (!snap || !shownId || snap.id !== shownId) return false;
     const s = snap.song;
     const cur = store.getSong(shownId);
-    if (!cur) return;
+    if (!cur) return false;
     for (const k of SAVED_FIELDS) {
       if (JSON.stringify(cur[k]) !== JSON.stringify(s[k])) store.set(`songs.${shownId}.${k}`, s[k]);
     }
     if (controller.scenes?.state().n !== null) controller.scenes?.go(null); // v11-scenes: the song's own levels
     ctx.toast?.(`“${s.name}” is back to how it was when you selected it.`, 'ok', { ms: 3000 });
+    return true;
   }
 
   // ---------------------------------------------------------------- reads
@@ -1056,8 +1195,9 @@ export function mountPerform(root, ctx) {
     const locked = !!st.performLock;
     // round2-ui #8: the snapshot follows the controller's *commit* ('songSelected'), not the store's selection
     // request, so a refused/failed load keeps the applied song's snapshot. Leaving Edit makes the edits the baseline.
-    if (!song) snap = null;
-    else if (!snap || (st.view === 'perform' && lastView === 'edit')) takeSnapshot(song);
+    if (!song) {
+      if (snap) takeSnapshot(null);
+    } else if (!snap || (st.view === 'perform' && lastView === 'edit')) takeSnapshot(song);
     lastView = st.view;
     if (st.view !== 'perform') quick.close();
     changed = song && snap && snap.id === song.id ? changedPaths(song, snap.song) : new Set();
@@ -1109,24 +1249,14 @@ export function mountPerform(root, ctx) {
       gap: gapOf(store.neighbors()),
       loadingId: status.loading ? status.songId : null,
       reorderable: !locked,
+      states: chipStates(ids),
     });
     const nb = store.neighbors();
     prevBtn.disabled = !nb.prev;
     // v11-polish: Daylight's "Start of set" on the first song (Classic keeps "◀ Prev", greyed)
     setText(prevBtn, nb.prev ? '◀ Prev' : say('prevStart'));
-    nextBtn.disabled = !nb.next;
     atSetEnd = !nb.next && !!st.currentSetlistId && ids.length > 1;
-    const ns = nb.next ? state.songs[nb.next.id] : null;
-    if (ns) {
-      const k = keyName(ns.hearIn, ns.minor);
-      nextName.replaceChildren(`${ns.name} · `, h('em', { text: k }));
-      nextBtn.title = `${ns.name} · ${k}`;
-      nextBtn.setAttribute('aria-label', `Next song: ${ns.name}, key ${k}`);
-    } else {
-      setText(nextName, 'End of set');
-      nextBtn.title = '';
-      nextBtn.setAttribute('aria-label', 'Next song (end of set)');
-    }
+    renderGo(state);
     // strips (v11-scenes: levels and ON tiles as they sound, the playing scene on top)
     perform.classList.toggle('chips-2', st.performChips === 2);
     const live = liveOf(song);
@@ -1134,12 +1264,12 @@ export function mountPerform(root, ctx) {
     renderScenes();
     // drone
     if (song) {
-      const dr = song.drone;
+      const dr = live.drone; // D26.1: the drone's ON / sound / key as they play (a snapshot may hold them)
       const on = dr.mode !== 'off';
       droneTile.set(on);
       droneMode.set(on ? dr.mode : lastDroneSource || droneOnMode(snap && snap.id === song.id ? snap.song : song));
-      grid.set({ pc: song.hearIn, minor: song.minor });
-      quality.set(!!song.minor);
+      grid.set({ pc: live.hearIn, minor: live.minor });
+      quality.set(!!live.minor);
       droneGain.set(live.drone.gain);
       brightness.set(Number.isFinite(dr.brightness) ? dr.brightness : 0.5);
       movement.set(Number.isFinite(dr.movement) ? dr.movement : 0.3);
@@ -1180,6 +1310,76 @@ export function mountPerform(root, ctx) {
     renderQuick();
   }
 
+  /** Lane S: each nav entry's {load, cued} from the controller (D6 load states); null without the cue API. */
+  function chipStates(ids) {
+    if (typeof controller.songState !== 'function') return null;
+    return ids.map((id, i) => controller.songState(id, i) || null);
+  }
+  const LOAD_TEXT = { ready: 'Ready', loading: 'Loading…', cold: 'Not loaded', playing: '' };
+  /**
+   * Lane S: the GO control. A GO under way names its song ("goes when ready" while its samples load); a cue shows
+   * "Go" + the cued song + its load state; otherwise it is 1.x's Next (the next song after the one you hear).
+   */
+  function renderGo(state = store.get()) {
+    const g = status.go || null;
+    const t = g ? { id: g.id, index: g.index, cued: true }
+      : typeof controller.goTarget === 'function' ? controller.goTarget()
+        : (() => {
+          const n = store.neighbors().next;
+          return n ? { ...n, cued: false } : null;
+        })();
+    const ts = t ? state.songs[t.id] : null;
+    const ss = ts && typeof controller.songState === 'function' ? controller.songState(t.id, t.index) : null;
+    const mode = g ? 'going' : ts && t.cued ? 'cued' : 'next';
+    nextBtn.classList.toggle('cued', mode === 'cued');
+    nextBtn.classList.toggle('going', mode === 'going');
+    nextBtn.dataset.mode = mode;
+    if (ss) nextBtn.dataset.load = ss.load;
+    else delete nextBtn.dataset.load;
+    clearCueBtn.hidden = !status.cue;
+    goBox.classList.toggle('has-cue', !!status.cue);
+    nextBtn.disabled = !ts;
+    setText(nextCap, mode === 'next' ? say('nextCap') : 'Go');
+    const loadText = mode === 'going' ? (g.waiting ? 'Loading… goes when ready' : 'Switching…')
+      : ss ? LOAD_TEXT[ss.load] || '' : '';
+    setText(goLoad, loadText);
+    if (ts) {
+      const k = keyName(ts.hearIn, ts.minor);
+      nextName.replaceChildren(`${ts.name} · `, h('em', { text: k }));
+      nextBtn.title = `${ts.name} · ${k}${loadText ? ` · ${loadText}` : ''}`;
+      const what = mode === 'next' ? 'Next song' : mode === 'cued' ? 'Go to cued song' : 'Going to';
+      nextBtn.setAttribute('aria-label', `${what}: ${ts.name}, key ${k}${loadText ? `. ${loadText}` : ''}`);
+    } else {
+      setText(nextName, 'End of set');
+      nextBtn.title = '';
+      nextBtn.setAttribute('aria-label', 'Next song (end of set)');
+    }
+  }
+  /** Lane S: chips + GO only (status / cue / load changes), without the whole renderSong. */
+  function renderCue() {
+    const st = store.get();
+    setlist.set({ states: chipStates(store.navIds()) });
+    renderGo(st);
+    pollLoads();
+  }
+  // Lane S: the engine has no per-song "decoded" event, so the chips' load states are re-read every 500 ms while the
+  // set is still loading or a cue / GO warms a song, and not at all once everything is ready (idle-cpu-ui)
+  let loadPoll = null;
+  function pollLoads() {
+    const states = chipStates(store.navIds()) || [];
+    const busy = !!status.go || states.some((x) => x && x.load === 'loading')
+      || (!status.ready && states.some((x) => x && x.load === 'cold'));
+    if (busy && !loadPoll) loadPoll = setInterval(renderCue, 500);
+    else if (!busy && loadPoll) {
+      clearInterval(loadPoll);
+      loadPoll = null;
+    }
+  }
+  d.add(() => {
+    if (loadPoll) clearInterval(loadPoll);
+    loadPoll = null;
+  });
+
   function renderLock(locked) {
     lockBtn.el.classList.toggle('on', locked);
     lockBtn.el.setAttribute('aria-pressed', String(locked));
@@ -1213,9 +1413,10 @@ export function mountPerform(root, ctx) {
         row.setChanged(false);
         continue;
       }
-      const m = matchPreset(list, (p) => songFxValue(song, p));
+      const heard = liveOf(song); // D26.1: the Space / Echo as they play (a snapshot may hold them)
+      const m = matchPreset(list, (p) => songFxValue(heard, p));
       const baseM = base ? matchPreset(list, (p) => songFxValue(base, p)) : null;
-      const asSaved = !!base && sameValue(song.patch.fx?.[unit], base.patch.fx?.[unit]);
+      const asSaved = !!base && sameValue(heard.patch.fx?.[unit], base.patch.fx?.[unit]);
       const hasOwn = unit === 'delay' || spaceHasOwn;
       row.set(hasOwn && asSaved && !baseM ? SONG_OWN : m ? m.id : null);
       row.setChanged(hasChange(changed, `patch.fx.${unit}`));
@@ -1283,8 +1484,17 @@ export function mountPerform(root, ctx) {
     const base = song && snap && snap.id === song.id ? snap.song : null;
     const spaceName = song ? matchPreset(SPACE_PRESETS, (p) => songFxValue(song, p))?.name : null;
     let bar = 0;
-    for (let i = 0; i < SLOT_COUNT; i++) {
+    const n = layoutStrips(song);
+    for (let i = 0; i < slots.length; i++) {
       const S = slots[i];
+      const rb = rangeBars[i];
+      if (i >= n) {
+        S.el.hidden = true; // UIA: a slot this song does not have
+        S.gain = null;
+        rb.hidden = true;
+        continue;
+      }
+      S.el.hidden = false;
       const slot = song ? song.patch.slots[i] : null;
       const empty = !slot;
       S.el.classList.toggle('empty', empty);
@@ -1292,7 +1502,6 @@ export function mountPerform(root, ctx) {
       S.fader.setDisabled(empty);
       for (const c of [S.space, S.echo, S.octave, S.sustain]) c.setDisabled(empty);
       S.tile.setDisabled(empty);
-      const rb = rangeBars[i];
       if (empty) {
         setText(S.inst, 'Empty');
         S.inst.title = 'Empty slot (add an instrument in Edit)';
@@ -1364,6 +1573,44 @@ export function mountPerform(root, ctx) {
         bar += 1;
       }
     }
+    // UIA: more than four bars share the strip's height (four rows of 6 px as before up to four)
+    rbars.classList.toggle('dense', bar > SLOT_COUNT);
+    if (bar > SLOT_COUNT) rbars.style.setProperty('--rstep', `${(23 / bar).toFixed(2)}px`);
+    else rbars.style.removeProperty('--rstep');
+    rbBadges?.update();
+  }
+
+  /**
+   * UIA: build / show the strips for the song's slot count; > 4 → the scrolling row; the silent-strip note on an
+   * engine that plays fewer slots than the song has. A song switch starts the row at its first strip.
+   * @returns {number} strips shown
+   */
+  let stripsFor = null;
+  function layoutStrips(song) {
+    const n = song ? Math.min(MAX_SLOTS, song.patch.slots.length) : SLOT_COUNT;
+    ensureStrips(n);
+    const scroll = n > SLOT_COUNT;
+    slotsEl.classList.toggle('scroll', scroll);
+    if (scroll) slotsEl.tabIndex = 0;
+    else slotsEl.removeAttribute('tabindex');
+    slotsEl.setAttribute('aria-label', scroll ? `Instrument slots (${n}; scroll sideways for more)` : 'Instrument slots');
+    const playable = typeof controller.engineSlots === 'function' ? controller.engineSlots() : SLOT_COUNT;
+    const silent = n > playable;
+    silentNote.hidden = !silent;
+    if (silent && silentNote.nextSibling !== slots[playable].el) slotsEl.insertBefore(silentNote, slots[playable].el);
+    for (let i = 0; i < slots.length; i++) {
+      const off = i >= playable && i < n;
+      slots[i].el.classList.toggle('silent', off);
+      if (off) slots[i].el.title = SILENT_NOTE;
+      else slots[i].el.removeAttribute('title');
+    }
+    const key = song ? song.id : null;
+    if (key !== stripsFor) {
+      stripsFor = key;
+      if (slotsEl.scrollLeft) slotsEl.scrollLeft = 0;
+    }
+    edges.push();
+    return n;
   }
 
   function renderWheel() {
@@ -1371,7 +1618,7 @@ export function mountPerform(root, ctx) {
     wheel.set({ value: w.mod, swelling: !!w.swelling, expr: seen.expr ? w.expr : null, vol: seen.vol ? w.vol : null });
     const song = store.currentSong();
     if (song) {
-      for (let i = 0; i < SLOT_COUNT; i++) {
+      for (let i = 0; i < slots.length; i++) {
         const S = slots[i];
         if (S.gain === null) continue;
         const f = slotWheelFactor(song.patch, i, w);
@@ -1429,7 +1676,7 @@ export function mountPerform(root, ctx) {
     const locked = !!st.performLock;
     if (padsInfo && padsInfo.total > 0) {
       setText(padText, `My Pads: ${padsInfo.count} key${padsInfo.count === 1 ? '' : 's'} from ${padsInfo.total} file${padsInfo.total === 1 ? '' : 's'}`);
-      setText(padBtn, ctx.rig?.isElectron && st.padFolder ? 'Rescan' : 'Change…');
+      setText(padBtn, shellPads(ctx.rig) && st.padFolder ? 'Rescan' : 'Change…');
     } else if (st.padFolder) {
       setText(padText, mode === 'files' ? 'Pad folder not connected — using the synth drone' : 'Pad folder chosen (not loaded yet)');
       setText(padBtn, 'Pad folder…');
@@ -1438,7 +1685,7 @@ export function mountPerform(root, ctx) {
       setText(padBtn, 'Choose folder…');
     }
     padStatus.classList.toggle('attention', mode === 'files' && !(padsInfo && padsInfo.count > 0));
-    padBtn.disabled = locked && !(ctx.rig?.isElectron && padsInfo && padsInfo.total > 0);
+    padBtn.disabled = locked && !(shellPads(ctx.rig) && padsInfo && padsInfo.total > 0);
   }
 
   /** v11-scenes: the scene numbers (hidden until the song has a scene). */
@@ -1572,7 +1819,9 @@ export function mountPerform(root, ctx) {
   function partOf(n) {
     const song = liveOf(store.currentSong()); // v11-review-fixes R-6: the playing scene's ON switches
     if (!song) return -1;
-    for (let i = 0; i < SLOT_COUNT; i++) {
+    // UIA: the slots the engine plays (slots 5..16 are silent on the web engine)
+    const k = Math.min(song.patch.slots.length, controller.engineSlots?.() ?? SLOT_COUNT);
+    for (let i = 0; i < k; i++) {
       const sl = song.patch.slots[i];
       if (!sl || slotMuteState(sl).muted) continue;
       const lo = Number.isFinite(sl.lowNote) ? sl.lowNote : 0;
@@ -1605,7 +1854,9 @@ export function mountPerform(root, ctx) {
   let lettersKey = '';
   function renderKeyLetters() {
     const st = store.get().settings;
-    const on = st.computerKeyboard !== false && !status.midi?.connected;
+    // MIDIFB: the all-ports fallback is no keyboard: the computer keys' letters stay up (the card offers them).
+    // Skeptic R1-2: never on the iPad (its built-in "Network Session 1" is always there, and it has no computer keys)
+    const on = st.computerKeyboard !== false && midiListen(status.midi).state !== 'keyboard' && !isIpadShell(ctx.rig);
     const oct = Number(controller.kbOctave) || 0;
     const key = on ? `on:${oct}` : 'off';
     if (key === lettersKey) return;
@@ -1622,7 +1873,7 @@ export function mountPerform(root, ctx) {
       const prevLoading = status.loading;
       const prevSong = status.songId;
       status = s;
-      start.setMidi(!!s.midi?.connected);
+      start.setMidi(s.midi || null); // MIDIFB: keyboard / all-ports fallback (names the port) / none
       renderKeyLetters();
       songBlock.classList.toggle('loading', !!s.loading);
       renderClick();
@@ -1630,6 +1881,7 @@ export function mountPerform(root, ctx) {
         const st = store.get();
         setlist.set({ loadingId: s.loading ? s.songId : null, currentId: st.settings.currentSongId, currentIndex: store.currentIndex(), gap: gapOf(store.neighbors()) });
       }
+      renderCue(); // Lane S: cue / GO / load states (cheap: the chips patch their classes in place)
       if (quick.isOpen) renderQuick();
     }),
   );
@@ -1653,6 +1905,8 @@ export function mountPerform(root, ctx) {
   d.listen(controller, 'action', (e) => {
     const det = e.detail || {};
     if (det.type === 'swell') wheelRaf.push();
+    // PANIC2 N5: a double PANIC stopped the drone: the ON tile brings back that sound (as when the tile turned it off)
+    if (det.type === 'panic' && det.drone === 'stopped' && det.mode) lastDroneSource = det.mode;
     if (det.type === 'panic') {
       piano.releaseAll();
       bendValue = 0;
@@ -1663,6 +1917,11 @@ export function mountPerform(root, ctx) {
     if (det.type === 'fadeOutAll') setFaded(true);
     if (det.type === 'importBackup') {
       takeSnapshot(store.currentSong());
+      renderSong(store.get());
+    }
+    // skeptic PP-1: a patch-pack update replaced the shown song in place (it was unedited); Revert follows it
+    if (det.type === 'packSongsUpdated' && snap && Array.isArray(det.ids) && det.ids.includes(snap.id)) {
+      takeSnapshot(store.getSong(snap.id));
       renderSong(store.get());
     }
   });
@@ -1757,6 +2016,8 @@ export function mountPerform(root, ctx) {
     get savedSnapshot() {
       return snap ? snap.song : null;
     },
+    /** REMOTE-FULL §4.8: Revert to the snapshot (main.js ctx.macBaseline.revert). @returns {boolean} reverted */
+    revert: () => revertSong(),
     /** Test/debug: the paths that carry a "changed" dot (shared/song-diff.js). */
     get changedPaths() {
       return [...changed];
@@ -1772,6 +2033,8 @@ export function mountPerform(root, ctx) {
     },
     openQuick,
     closeQuick: () => quick.close(),
+    /** Chart view (D7, hidden; views/chart/index.js): its toggle goes after Notes, its panel over the stage row. */
+    chartMounts: { after: notesBtn, stage: main },
     get quickOpen() {
       return quick.isOpen;
     },

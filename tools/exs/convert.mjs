@@ -27,7 +27,7 @@ export const hasAfconvert = () => found(AFCONVERT(), ['-h']);
 export const hasFfmpeg = () => found(FFMPEG(), ['-version']);
 
 /** Encoder → formats it can produce. */
-export const FORMATS = { ffmpeg: ['mp3', 'm4a', 'wav'], afconvert: ['m4a', 'wav'] };
+export { FORMATS } from './core.mjs'; // N6a: one table, shared with the importer core
 
 /**
  * ffmpeg arguments for one output file (pure; unit-tested).

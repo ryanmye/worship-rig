@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Worship Rig's plugins (each folder has its LICENSE). Marks .js as ES modules for node --test only."
+}

@@ -21,6 +21,17 @@ export const UPDATE_ERROR_TEXT = Object.freeze({
   'bad-response': 'GitHub sent an unexpected answer. Try again later.',
 });
 
+/**
+ * Is this window.rig the Mac's? Electron reports process.platform ('darwin'), the native Mac shell 'macos'
+ * (n0-skeptic O2: only 'darwin' counted, so the native app showed Ctrl+Alt+Super words and no "macOS can't tell"
+ * hint). No platform at all counts as the Mac, as before: only the Mac apps have setHotkeys.
+ * @param {*} platform window.rig.platform
+ * @returns {boolean}
+ */
+export function isMacPlatform(platform) {
+  return !platform || platform === 'darwin' || platform === 'macos';
+}
+
 /** v11-decisions: actions whose label is voice copy (shared/voice.js); the rest read HOTKEY_ACTIONS' label. */
 const LABEL_VOICE = Object.freeze({ nextSong: 'hotkeyNextSong', prevSong: 'hotkeyPrevSong' });
 const labelOf = (a) => (LABEL_VOICE[a.id] ? say(LABEL_VOICE[a.id]) : a.label);
@@ -48,7 +59,7 @@ function ago(ms, now = Date.now()) {
  */
 export function mountHotkeys(d) {
   const { store, rig, h, btn, row } = d;
-  const mac = (rig.platform || 'darwin') === 'darwin';
+  const mac = isMacPlatform(rig.platform);
   const canTest = typeof rig.testHotkey === 'function';
   const testMs = d.testMs > 0 ? d.testMs : HOTKEY_TEST_MS;
   let status = null; // the last HotkeyStatus from main
@@ -318,7 +329,7 @@ export function mountHotkeys(d) {
 /**
  * "Update available" (Settings › About). Mounted only when window.rig.setUpdateCheck exists (the Mac app).
  * @param {{store: object, rig: object, h: Function, btn: Function, row: Function, toggle: Function}} d
- * @returns {{el: HTMLElement, refresh: () => void, destroy: () => void}}
+ * @returns {{el: HTMLElement, toggleRow: HTMLElement, refresh: () => void, destroy: () => void}}
  */
 export function mountUpdates(d) {
   const { store, rig, h, btn, row } = d;
@@ -356,10 +367,10 @@ export function mountUpdates(d) {
     text: 'When the download has finished: quit Worship Rig, open the .dmg and drag Worship Rig to Applications '
       + '(replace the old one). Your songs stay.' });
   const buttons = h('div.st-inline', {}, download, notes, check);
-  const el = h('div.st-update', { 'data-testid': 'settings-update' },
-    row('Updates', onToggle.el, 'Once a day Worship Rig asks GitHub whether a newer version is out. It never installs '
-      + 'anything by itself.'),
-    line, buttons, how);
+  // 2.0 Settings restructure: the switch lives in Settings › Mac, the status line and its buttons in About
+  // (settings.js places toggleRow; el no longer contains it)
+  const toggleRow = row('Updates', onToggle.el, 'Once a day, from GitHub. Nothing installs by itself.');
+  const el = h('div.st-update', { 'data-testid': 'settings-update' }, line, buttons, how);
 
   function render() {
     const on = store.get().settings.updateCheck !== false;
@@ -380,7 +391,7 @@ export function mountUpdates(d) {
     line.classList.toggle('st-update-new', update);
     download.hidden = !update;
     notes.hidden = !update;
-    check.hidden = s.state === 'unsupported' || !status;
+    check.hidden = s.state === 'unsupported' || !status || !on; // N9: off = no request, Check now included
     check.disabled = busy || s.state === 'checking';
     how.hidden = !(update && opened);
   }
@@ -400,6 +411,7 @@ export function mountUpdates(d) {
   render();
   return {
     el,
+    toggleRow,
     refresh() {
       if (typeof rig.getUpdateStatus === 'function') Promise.resolve(rig.getUpdateStatus()).then(setStatus, () => {});
       render();

@@ -18,7 +18,8 @@
 // Channel pressure / poly aftertouch / clock / active sensing are ignored.
 // MIDI Learn (M2): learn(id, {accept, motion}) — 'fader' takes only a continuous CC, never CC64/66/67 or notes
 // (with motion > 0 the CC must also travel that far first — off by default: one message learns, as the UI expects); 'button' takes a note-on or a switch CC press (value ≥ 64); CC64 (sustain) is never learnable
-// and resolves {error:'sustain-pedal-reserved'} (the pedal message still sustains). Channel-mode CCs 120–127 are
+// and resolves {error:'sustain-pedal-reserved'} (the pedal message still sustains). Fader / button learns skip bank
+// select, data entry and NRPN / RPN CCs (LEARN_STRUCTURAL_CCS). Channel-mode CCs 120–127 are
 // ignored. Messages that don't complete a learn are delivered normally.
 // 'first' input selection is sticky (L8): once resolved it stays on that port while it is connected.
 // midi-default: 'first' = best-ranked HARDWARE port (classifyInput); with none connected it listens to all ports and
@@ -32,8 +33,20 @@
 
 /** CCs never accepted by learn(). */
 export const LEARN_IGNORED_CCS = Object.freeze([120, 121, 122, 123, 124, 125, 126, 127]);
+/**
+ * CCs that are never a knob or a switch: bank select MSB / LSB (0, 32; a program-change pedal sends them first), data
+ * entry MSB / LSB, increment / decrement (6, 38, 96, 97) and the NRPN / RPN numbers (98–101; an NRPN knob sends 99
+ * first, a constant). A fader or button learn skips them and waits for the next CC (skeptic midi-learn-any M1).
+ */
+export const LEARN_STRUCTURAL_CCS = Object.freeze([0, 32, 6, 38, 96, 97, 98, 99, 100, 101]);
 /** Switch-type pedal CCs (sustain, sostenuto, soft): never a fader. */
 export const PEDAL_CCS = Object.freeze([64, 66, 67]);
+/**
+ * learn() kinds. UI v6 U7c: 'control' = the next knob, fader, pedal, key or pad (controller.learnCapture, MIDI Learn on
+ * Perform: the knob first, the target after): like 'any', except that the structural CCs are skipped as for 'fader' /
+ * 'button' (delivered normally), so an NRPN knob is never taken as its CC 99.
+ */
+export const LEARN_ACCEPTS = Object.freeze(['fader', 'button', 'any', 'control']);
 /** Suggested CC travel for learn(…, {motion}) to filter pot jitter (default motion is 0). */
 export const LEARN_MOTION = 8;
 
@@ -61,6 +74,35 @@ const GENERIC_HW_RE = /USB|Keyboard|Piano/i;
 export const REMEMBERED_RANK = 10;
 /** Status hint while no hardware keyboard is connected and every port is listened to. */
 export const NO_KEYBOARD_HINT = 'No keyboard found — listening to all MIDI ports';
+
+// MIDIFB: what the MIDI lamp, the Start here card and Settings say about the keyboard. status.midi.connected means
+// "Rig listens to at least one port"; in the all-ports fallback (no hardware keyboard, NO_KEYBOARD_HINT) that is true
+// too, so a lone virtual port (the iPad's "Network Session 1", the Mac's IAC bus) used to light the lamp green and
+// make Start here say "Your keyboard is connected" while the toast said "No keyboard found". midiListen() is the one
+// reading every view uses: 'keyboard' (a picked port: green), 'listening' (the fallback: amber, names what it listens
+// to) or 'none'. Pure, here rather than in a new file so the page loads no extra module (ui-v6 flag-off purity).
+/**
+ * @typedef {{state:'keyboard'|'listening'|'none', label:string|null, count:number}} MidiListen
+ */
+
+/**
+ * How Rig hears MIDI now, from status.midi (controller). A bare {connected, name} (bus contract v1, older callers)
+ * reads as 'keyboard' when connected, as before.
+ * @param {{connected?:boolean, keyboard?:boolean, fallback?:boolean, name?:string|null,
+ *   inputs?:Array<{name?:string, selected?:boolean, state?:string}>}|null|undefined} m  status.midi
+ * @returns {MidiListen} label: the keyboard's name; in the fallback the one port's name, or "N ports"
+ */
+export function midiListen(m) {
+  if (!m || !m.connected) return { state: 'none', label: null, count: 0 };
+  const fallback = typeof m.keyboard === 'boolean' ? !m.keyboard : !!m.fallback;
+  if (!fallback) return { state: 'keyboard', label: m.name || null, count: 1 };
+  const names = (Array.isArray(m.inputs) ? m.inputs : [])
+    .filter((i) => i && i.selected && i.state !== 'disconnected')
+    .map((i) => i.name || 'MIDI port');
+  const count = Math.max(1, names.length);
+  const label = count > 1 ? `${count} ports` : names[0] || m.name || '1 port';
+  return { state: 'listening', label, count };
+}
 
 const DATA_LEN = { 0x80: 2, 0x90: 2, 0xa0: 2, 0xb0: 2, 0xc0: 1, 0xd0: 1, 0xe0: 2 };
 
@@ -497,6 +539,17 @@ export class MidiInput extends EventTarget {
   /** @returns {boolean} true = message consumed by learn (swallowed) */
   _learnCheck(type, channel, d1, d2, inputId) {
     const l = this._learn;
+    // skeptic UI6-U7c F1: a control the caller wants left alone (the learned PANIC footswitch during a Learn on
+    // Perform capture) is never taken: it is delivered normally, so it still does what it does
+    if (l.pass && (type === 0x90 || type === 0xb0)) {
+      let keep = false;
+      try {
+        keep = !!l.pass(type === 0x90 ? { note: d1, channel } : { cc: d1, channel });
+      } catch {
+        keep = false;
+      }
+      if (keep) return false;
+    }
     if (type === 0x90 && d2 > 0) {
       if (l.accept === 'fader') return false; // a fader can't be a key: play it normally
       this._finishLearn({ note: d1, channel, inputId });
@@ -508,13 +561,14 @@ export class MidiInput extends EventTarget {
       return false; // the pedal keeps sustaining
     }
     if (LEARN_IGNORED_CCS.includes(d1)) return false;
+    if (l.accept !== 'any' && LEARN_STRUCTURAL_CCS.includes(d1)) return false; // M1: delivered normally
     if (l.accept === 'button') {
       if (d2 < 64) return false; // switch release / low knob value: wait for a press
       this._finishLearn({ cc: d1, channel, inputId });
       return true;
     }
     if (l.accept === 'fader' && PEDAL_CCS.includes(d1)) return false;
-    if (l.accept === 'any') {
+    if (l.accept === 'any' || l.accept === 'control') {
       this._finishLearn({ cc: d1, channel, inputId });
       return true;
     }
@@ -536,12 +590,14 @@ export class MidiInput extends EventTarget {
    * {error:'sustain-pedal-reserved', …} when CC64 arrives, or null after the timeout / cancelLearn().
    * The gesture that completes learning is not forwarded as a normal event.
    * @param {string} controlId
-   * @param {{timeoutMs?:number, accept?:'fader'|'button'|'any', motion?:number}} [o]  fader: continuous CC only
-   *        (motion > 0: it must travel that far within the learn first);
-   *        button: note-on or CC press ≥ 64; any: first note-on or CC (CC64/120–127 still excluded)
+   * @param {{timeoutMs?:number, accept?:'fader'|'button'|'any'|'control', motion?:number, pass?:Function}} [o]
+   *        fader: continuous CC only (motion > 0: it must travel that far within the learn first);
+   *        button: note-on or CC press ≥ 64; any: first note-on or CC (CC64/120–127 still excluded); control: as any,
+   *        without the structural CCs (U7c). pass({cc|note, channel}) → true: that message is never taken (it is
+   *        delivered normally; skeptic UI6-U7c F1, the learned PANIC control)
    * @returns {Promise<{cc?:number, note?:number, channel:number, inputId:string, controlId:string, error?:string}|null>}
    */
-  learn(controlId, { timeoutMs = 10000, accept = 'any', motion = 0 } = {}) {
+  learn(controlId, { timeoutMs = 10000, accept = 'any', motion = 0, pass = null } = {}) {
     this.cancelLearn();
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -550,7 +606,8 @@ export class MidiInput extends EventTarget {
           resolve(null);
         }
       }, timeoutMs);
-      this._learn = { controlId, resolve, timer, accept: ['fader', 'button', 'any'].includes(accept) ? accept : 'any', motion: Number(motion) > 0 ? Number(motion) : 0, seen: new Map() };
+      this._learn = { controlId, resolve, timer, accept: LEARN_ACCEPTS.includes(accept) ? accept : 'any', motion: Number(motion) > 0 ? Number(motion) : 0, seen: new Map(),
+        pass: typeof pass === 'function' ? pass : null };
     });
   }
 

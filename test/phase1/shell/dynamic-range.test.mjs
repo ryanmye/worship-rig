@@ -17,12 +17,13 @@ test('velocityDb: range 1 is the old formula; wider = quieter below the pivot, l
     }
   }
   assert.equal(velocityDb(1, 10, 3), 5); // pianos at 3×: +5 dB at the top
-  // 1.1.2: past 3× pianos widen downwards only (60 dB at 6×, the top stays +5 dB); single-layer spans stop at 3×
+  // 1.1.2 / TOUCH (D43): past 3× pianos widen downwards only (60 dB at 6×, the top stays +5 dB); single layer stops
   assert.equal(velocityDb(1, 10, 6), 5);
   assert.ok(Math.abs(velocityDb(1, 10, 6) - velocityDb(0, 10, 6) - 60) < 1e-9);
   assert.ok(velocityDb(0.15, 10, 6) < velocityDb(0.15, 10, 3), 'soft quieter past 3×');
   for (const v of [0, 0.3, DYN_PIVOT, 1]) assert.equal(velocityDb(v, 24, 6), velocityDb(v, 24, 3));
-  // 1.1.2 guards: ≤ 3× is bit for bit the 1.1.1 formula (same operation order); past 3× no v is louder than at 3×
+  // 1.1.2 guards (main 5473b04, kept by MAINMERGE): ≤ 3× is bit for bit the 1.1.1 formula (same operation order);
+  // past 3× no v is louder than at 3×
   const v111 = (v, s, r) => {
     const base = -s * (1 - v);
     return r === 1 ? base : base + s * (r - 1) * (v - DYN_PIVOT);
@@ -54,9 +55,11 @@ test('store: settings.dynamicRange is optional, device-local, clamped; 1 and nul
   s.set('settings.dynamicRange', 1.8);
   assert.equal(s.get().settings.dynamicRange, 1.8);
   s.set('settings.dynamicRange', 7);
-  assert.equal(s.get().settings.dynamicRange, 6, '1.1.2: up to 6×');
+  assert.equal(s.get().settings.dynamicRange, 6); // TOUCH (D43): the cap went 3 → 6 (60 dB for pianos)
+  s.set('settings.dynamicRange', 4.2);
+  assert.equal(s.get().settings.dynamicRange, 4.2);
   s.set('settings.dynamicRange', 'loud');
-  assert.equal(s.get().settings.dynamicRange, 6, 'refused');
+  assert.equal(s.get().settings.dynamicRange, 4.2, 'refused');
   s.set('settings.dynamicRange', 1);
   assert.equal('dynamicRange' in s.get().settings, false, '1 = absent');
   s.set('settings.dynamicRange', 2);

@@ -1,0 +1,14 @@
+# T16 drone fixtures, compared at the manifest tier by ctest golden.t16 (both pass the exact tier: report for
+# promotion with tools/golden/promote.mjs).
+# drone-synth-2keys: C major -> A minor crossfade at 5 s (2 s, two drone-osc layers, same rng stream as JS).
+# drone-synth-stage: brightness .8 (the 9th), movement .7, the stage reverb, drone.gain 0.3 glide 1 s at 4 s.
+drone-synth-2keys
+drone-synth-stage
+# drone-freeze-dry / -wet (D5): the fixture runner posts drone {config: {__freezeTest: <setup>}} (test API) and taps
+# fx.sum: the loop renderDroneLoop makes, played alone from t = 0 (W3B landed the T16 runner diff).
+drone-freeze-dry
+drone-freeze-wet
+# fx-row-sweep (T13's, closes with the drone): the drone part matched from 7.5 s on; the first 3 s needed the lofi
+# curves at call time (W3B: fx.js Lofi.apply swaps its WaveShaper curves when called, the golden page calls every
+# event up front; tests/test_lofi_calltime.cpp).
+fx-row-sweep

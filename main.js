@@ -1429,6 +1429,14 @@ function createWindow(url) {
     },
   });
   const wc = win.webContents;
+  // PANIC2 N2: a held ⌘. repeats Rig › Panic's key equivalent, and a repeat 0.25-0.5 s in would count as a second
+  // PANIC (the drone stops). A repeat is not a press: dropped here, before the menu shortcut (the native app's
+  // RigMenus N1 does the same). The page ignores repeated keys itself (controller.js `e.repeat`).
+  wc.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.isAutoRepeat && input.key === '.' && (IS_MAC ? input.meta : input.control)) {
+      e.preventDefault();
+    }
+  });
   // menu-bar mode launched hidden (login item / --hidden): the page loads and plays, the window stays in the menu bar
   win.once('ready-to-show', () => win && !startHidden && win.show());
   // also covers ⌘H / minimise; on macOS show/hide follow occlusion, so showMain/hideMainToMenuBar send them as well

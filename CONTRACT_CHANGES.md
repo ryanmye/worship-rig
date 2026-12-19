@@ -6770,6 +6770,7743 @@ slot…` (test 31): "Perform reads slot 3 once per clock frame or sleeps (0.25)"
 - **For 2.0:** if the native engine replaces the sampler, keep `velocityDb` as the one gain law (per-note, pivot
   0.75, spans 10 / 24), and keep the setting device-local.
 
+## UIA (2.0 UI wave items 1-3, native DECISIONS D3: 1..16 slots per song; store.js, shared/params.js + scenes.js, controller.js, views/perform.js, views/edit/**, views/components/eq-keyboard.js, styles.css)
+
+What changed (frozen-interface rows: `native/docs/INTERFACE_LOG.md` "## UIA", UIA-1..5):
+- **Store SCHEMA 1 → 2.** A song's `patch.slots` has 1..16 entries (a Slot or null = empty); its length is the slot
+  count. `migrate()` reads schema 1 (and a state without `schema`: hand-written files) exactly as 1.x did, 4 slots
+  per song, padded / cut, so every 1.x song migrates byte for byte (test: the 19 songs of a real 1.x export,
+  `test/phase1/shell/fixtures/uia/library-1x.json`, and every factory song). Schema 2 keeps 1..16 (more are cut;
+  none = a new song's 4). Idempotent; unknown fields kept. `STORAGE_KEY` stays `rig.v1`. Loading a schema-1
+  library that has songs first writes its text to `rig.v1.backup-<ts>` (best effort; `loadInfo.migratedFrom`,
+  `loadInfo.migrationBackupKey`), because 1.1 refuses schema 2 (FutureSchemaError → its own backup + a fresh
+  library). Exports say `schema: 2`; a song file's own schema decides its slot count on import. UIA skeptic: once
+  that copy is written the library is saved back as schema 2 at load (before, an unedited 1.x library stayed schema 1
+  on disk, so every launch wrote another copy and the third pruned older backups of other kinds, `BACKUPS_KEEP` 3).
+- **Slot count API.** `store.addSlot(id?, slot?)` appends an empty slot (or a Slot, normalised with that slot's role
+  defaults), at most 16, and returns its index; `store.removeSlot(id?, i?)` removes slot i (default the last; at
+  least one stays): later slots move down, a wheel / pedal / knob target on the removed slot goes back to the
+  song's default target (`'none'` when that is gone too), targets on later slots follow their slot, scenes drop
+  the entry. Slot paths (`slots.<i>…`, `songs.<id>.patch.slots.<i>…`) address i < the song's count only; wheel
+  targets are `isWheelTarget(t, n)` (= presets.WHEEL_TARGETS at n = 4). A whole `slots` array of another length
+  writes the whole patch (targets re-checked).
+- **Grammar.** `params.MAX_SLOTS = 16`. `parsePath` / `isValidPath` / `expandPaths` take the slot bound as a second
+  argument, default `SLOT_COUNT` (4): app/js/engine, the bridge shim and its mock call them unchanged and see the
+  grammar they were built for (the engine-bridge tests pin `slots.9.gain` before a 16-slot commit as invalid).
+  The store, controller and views pass `MAX_SLOTS`. `describe` / `clamp` / `formatValue` take 0..15. Names past
+  the four roles: `slotName(i)` = 'Sound 5' … 'Sound 16' (`slotRole(i)`: Extra's defaults); `defaultSlot` 0..15.
+  Learn: `isLearnable('slots.<i>.gain')` for i < 16, `learnTargets(n)`; `LEARNABLE` (the Settings rows) unchanged.
+- **Engines.** `controller.engineSlots()` = 16 on the bridge engine (it has the 2.0 setters, or an engine's own
+  `maxSlots`), 4 on the web engine. The web engine never sees a slot past 4: `prepare` / `preload` / estimates /
+  `retainReverb` get the first 4 slots (a 4-slot song's patch object is passed through untouched), a wheel target
+  on a silent slot becomes `'none'` in `setRouting`, and `call('setParam', 'slots.<i>…')` with i ≥ 4 is dropped.
+  The bridge engine gets everything (prepare carries up to 16 slots; T00c already takes them).
+- **Scenes** hold one entry per slot (at least 4, so a 1.x scene keeps its 4).
+- **Perform.** Up to 4 slots: today's row, untouched (pixel-identical: `native/docs/reviews/UIA-shots/`, before vs
+  after at 1440×900 and 820×1180 differ only in the top bar's live meter). Fewer than 4: only the song's strips.
+  More than 4: the row scrolls sideways with four filled strips' width in view (wheel / trackpad, touch with
+  scroll snap, a sideways swipe over a vertical fader pans the row, ←/→/Home/End/PageUp/PageDown on the focused
+  row, which keeps the arrows from switching songs), with a soft edge on the side(s) it can still scroll to; a
+  strip that gets keyboard focus scrolls into view at once, a
+  touched one when the finger lets go; a song switch starts at the first strip. Sound 5.. tiles read "SOUND 5"
+  ("5" in a narrow strip). On the web engine a one-line vertical note before Sound 5 says "Silent here · these play
+  on the 2.0 engine" and those strips dim. Range bars: more than four share the four rows' 23 px.
+- **Edit.** Tabs per song (`lib.blocksFor(n)`); more than four slot tabs scroll the same way, the selected one in
+  view. "Slots n" in the rig bar (over the tabs): Add Sound n+1 (empty, selected, picker open) / Remove the last
+  slot… (asks: "Remove Sound 6 from “Song”? Its sound and settings go with it."). Only the last slot is removed
+  there, so no other slot changes name or colour. Effects' "goes in" chips, Master's wheel targets, the wiring strip
+  and the keyboard legend follow the count. A silent slot's title says so.
+- **Colours.** `--slot-4` … `--slot-15` in styles.css mix the theme's four role colours in oklch (halfway between
+  neighbours, then a quarter / three quarters), so every theme re-colours them with no theme change. UIA skeptic:
+  declared on `:root, body` (Ember and Nave set `--slot-0..3` on body; on `:root` alone the mixes resolved there,
+  with Classic's colours, under those themes).
+
+Not changed: app/js/engine (the oracle), app/js/engine-bridge, presets.js, Settings (its Learn table still lists the
+1.x rows; slot levels past 4 are learnable through `controller.learn('slots.<i>.gain')`).
+
+Measured (2-CPU box shared with other builders; fresh build dirs `native/core/build-uia`, `-clang20`, `-asan`):
+ctest 80/80 on g++ 13 Release, clang++-20 Release (-Werror, 0 warnings) and g++ ASan+UBSan (no report); the 112
+fixtures pass `compare.mjs` / `parity.mjs` (exit 0; 110 at the exact tier as before), g++ and clang++-20 renders
+byte-identical to each other and to the wave-3 integrator's g++ renders (112/112 `cmp`). `node test/run-all.mjs
+--fast`: unit 519 / 0 / 9 skip, engine 98/99 + 1 soft warning (PASS), instruments 143/143, synth-extra 153/153, shell
+263, ui-core 89 (incl. the new `ui-core/slots.mjs`, 6), edit-v2 109 (incl. the new `panels/slots.test.mjs`, 4),
+settings 84/84, eq 27/28 (the known L-21), mini 14/14 + mini-theme 13/14 in that run (a 1654 ms > 1 s re-theme
+timing under the ASan build's load; 14/14 + 14/14 alone after), themes 58/58, chrome-fallback 17/17;
+`node --test test/unit/engine-bridge/*.test.mjs` 118 / 0 / 2 skip. New node tests: `test/phase1/shell/uia-slots
+.test.mjs` (13). Zero console errors in every Playwright file.
+
+## UIB (2.0 UI wave items 4-7: Settings and bridge; native bridge `config {dynamicRange}`, `hello` minor 4; native/contract, engine-bridge/bridge-engine.js + mock-native.js, controller.js, store.js, views/settings.js)
+
+What changed (frozen-interface rows: `native/docs/INTERFACE_LOG.md` "## UIB", UIB-1..6; review `native/docs/reviews/
+UIB.md`):
+- **Bridge (additive, minor 4).** `config {dynamicRange: number}` → `Model::setDynamicRange` (clamped 1..3, 0.01
+  steps, non-finite = 1; the reply echoes the range in force; a non-number is `bad-request`). `hello` answers
+  **minor 4** with the capability `dynamicRange` (minor 1 = T00c polyphony / bufferFrames / slots16, 2 = voiceLimit,
+  3 = droneFreeze). The task named minor 3, written when the core answered 3; `native/contract/README.md` ("additive:
+  bump `minor`, add a capability") makes this change 4, and mock and core agree (`sound-settings.test.mjs` reads
+  `bridge.cpp` and fails if the minor or the caps diverge). Test `unit.bridge_dynrange`: ep-rhodes vel 40 at range 3
+  is 20.9 dB quieter than at range 1, whether the range is sent before the song or to the live sampler.
+- **Contract JSON** (`engine-api.spec.mjs` → `engine-api.json`): `config.args.dynamicRange: 'number?'`, reply
+  `dynamicRange?`; `methods` 63 → 68: `setDynamicRange` (the web engine's `audio.js` method) and the native-only
+  (`nativeOnly: true`) `setPolyphony`, `setVoiceLimit`, `setBufferFrames`, `setDroneFreeze`. `surface.test.mjs` no
+  longer allow-lists the three Sound setters (Settings review item 2).
+- **Shim** (`bridge-engine.js`): `setDynamicRange(range)` (validDynRange, else 1; `config {dynamicRange}`),
+  `setDroneFreeze(on)` (`config {droneFreeze}`; absent = true); `audioconfig` / `_audioCfg` carry `sampleRate`, so
+  Settings turns the granted buffer into ms without reading `engine.ctx` (Settings review item 4).
+- **Mock** (`mock-native.js`): `hello` answers `MOCK_MINOR` 4 and `MOCK_CAPS` (the core's list + 'mock'; it answered
+  minor 0 before, T11 O7); `audio` replies and `state` events carry `bufferFrames` (the request, kept across
+  restarts; `grantFrames` stands in for a rounding device; Settings review item 3); `config {droneFreeze,
+  dynamicRange}` echoed like the core; `get state.dynamicRange`.
+- **Controller** (`restartAudio`): a restart asked for during a restart is no longer dropped (Settings review item
+  1): it sets `restartAgain` and runs once more after a successful restart (cleared after a failed one, so a stale
+  flag cannot chain into an unrelated restart). UIB skeptic R1: the queued request resolves with the follow-up run's
+  result (it resolved `false` at once, so Settings › "Restart audio" pressed during a restart toasted "Audio restart
+  failed" for a restart that was in fact queued) and the follow-up uses the latest request's `opts` (auto or not).
+  `status.audioConfig.sampleRate`. `settings.droneFreeze` → `optional('setDroneFreeze', …)` on change and at start-up
+  when stored `false` (the web engine has no setter: nothing is sent).
+- **Store** (D5): `settings.droneFreeze`: optional boolean, absent = on; a non-boolean is dropped on load and refused
+  on set, `null` resets; device-local (not exported, kept on a replace-import).
+- **Settings** › Sound › Advanced "Freeze drone to save CPU" (deep link `drone-freeze`); on the web engine its note
+  says "With the 2.0 engine".
+
+Measured (UIB skeptic; fresh `native/core/build-uibsk*`, `-j2`, box shared with two builders): fixtures 112/112
+(`compare.mjs`), 110 at the exact tier, g++ / clang-20 renders byte-identical to each other and to the wave-3 renders
+(0/112 differ), `parity.mjs` exit 0; ctest clang++-20 `-Werror` 80/80 and ASan+UBSan 80/80 (no report), g++ 78/80
+under load 7-9 (`rt.realtime` xruns and `unit.runtime` idle ticks; both pass alone, A/B equal against the builder's
+build); `unit.bridge_dynrange` 3/3; `engine-api.json --check` up to date;
+`node --test test/unit/engine-bridge/*.test.mjs` 118 / 0 / 2 skip; `run-all --fast` 11/12 (eq 27/28 = the known
+L-21), settings 84/84. UI parity through
+rig-devhost (item 7): 25/77 raw, unchanged from 25/76 (see `native/docs/PARITY.md` "UI parity" and the UIC section
+below).
+
+## UIC (UI-wave review follow-ups: UIA O1 / O2, UIB O1 / O2 / O4; views/settings.js, engine-bridge/bridge-engine.js + mock-native.js, controller.js, test/phase2/ui-core/run.mjs)
+
+What changed (rows: `native/docs/INTERFACE_LOG.md` "## UIC"). Each item has a test that fails without the fix. The
+"fails without" column was checked against the base file (`35b6e43`, or HEAD for later additions).
+- **Settings › MIDI Learn lists every slot of the current song** (UIA review O1). `settings.learnRowsFor(slotCount,
+  midiLearn)` returns the 1.x `LEARN_ROWS` with `slots.4.gain` … `slots.<n-1>.gain` inserted after the Bass level, so
+  the levels stay together. It also includes the level of a slot past the song's count that already has a mapping, so
+  that mapping can still be seen and cleared (mappings are per position). `learnName(id)` gives the row names
+  ('Sound 6 level'). The table is rebuilt when the song, its slot count or such a mapping changes. A song with 4
+  slots or fewer keeps the 1.x table (14 rows). Test: settings `run.mjs` "MIDI Learn lists a level row per slot of
+  the current song". It grows the song to 6 slots, learns Sound 6 from the table, moves it with the CC (pickup) to
+  +6 dB, shrinks the song back, clears the row and gets the 1.x table back. It fails without the fix: the Sound 6 row
+  never appears.
+- **mock-native takes slots.0..15** (UIA review O2), as the core does (T00c). `set` and `param` use
+  `isValidPath(path, MAX_SLOTS)`. `tick.slots` carries one pair per slot of the song, at least 4 and at most 16, as
+  the contract's tick row says (it was always 4). Tests: engine-bridge `engine.test.mjs` "16-slot songs" (now also no
+  `unknown-param` finding) and "mock-native ticks carry one slot meter pair per song slot".
+- **`restartAudio` queues a request made while the split take resumes** (UIB review O4). `restarting` now stays set
+  until `resumeRecording(part)` has finished (`try/finally`). Before, a request in that window started a second
+  restart, which stopped the take being resumed. A failed restart clears the flag before it reports 'stalled'. Test:
+  `test/phase1/shell/uic-restart.test.mjs`. A restart is asked for while the first restart's `recorder.start` is
+  pending. The test expects no second engine restart, the resuming take not stopped, and the queued request resolving
+  `true` after its own run.
+- **Bridge shim answers the pedal, runtime and click at the call** (UIB review O1, shim side). `sustain`, `setWheel`
+  / `modWheel` (only while the hardware owns the wheel; pickup is native's) / `expression` / `volumeCC`, `swell`
+  (start), `fadeOutAll`, `noteOn` (un-fades) and `allNotesOff` (pedal up, swell ended) update `pedal`,
+  `wheelValues()` and `getRuntimeState()` at once, as audio.js does. A tick that disagrees within `OPTIMISTIC_MS`
+  (400 ms) was built before native saw the call, and the shim ignores it. Once a tick agrees, or after 400 ms, the
+  core's value applies again, for example a hardware pedal on native's direct MIDI path. `clickStop()` sets
+  `clickState().running` and `counting` to false at once. Calls with `{when}` are not mirrored. Tests:
+  `test/unit/engine-bridge/optimistic.test.mjs` (4).
+- **ui-core suite on the bridge engine** (UIB review O1, suite side). Against the bridge engine, when `engine.ctx` is
+  not a `BaseAudioContext`, the in-page helpers read contracted members:
+  - `getSlotPlayRange(i)` for "the song is built" (`waitSong`, the four-strip wait);
+  - `slotLevel(i)` and the analyser facade's peak for the sound check;
+  - `_debugStats()` for voices, `pedaled`, `sounding`, `slotLevelTaps` and `click.ticks`, after a fresh stats sample;
+  - the `notes` events for held notes;
+  - `drone.cfg` for the drone mode;
+  - `getSlotPlayRange(i).transpose` for the transpose.
+
+  Every web-engine read is the suite's original one. Three cleanups stop one failure from cascading: the lock test
+  always unlocks, the ON-tile test always unmutes, and the page reloads after FR-1's second page on the bridge.
+  Measured raw (no adapter) against `rig-devhost`: **25/77 → 70/77**. The suite side alone reaches 65 (A/B with the
+  base shim), and the shim adds the other 5. The 7 left are listed with cause and owner in `native/docs/PARITY.md`
+  "UI parity": 1 core `cache preload` blocking the control thread, 5 with no contracted param read-back, and 1 core
+  tick without `runtime.swelling`.
+- **`CONTRACT_CHANGES` "## UIB"** (UIB review O2) is written above from INTERFACE_LOG UIB-1..6 (minor 4).
+
+Not changed: `app/js/engine` (the oracle), `native/core`, `engine-api.json`, every assertion of the ui-core suite.
+
+Measured (fresh `native/core/build-uic`, `-clang20`, `-asan`, `-devhost`; `-j2`, one at a time, box otherwise idle):
+ctest **80/80** on g++ 13 Release, clang++-20 Release (`-Werror`, 0 warnings) and g++ ASan+UBSan (no sanitizer
+report, `rt.realtime` included); all 112 fixtures rendered with g++ and clang-20 are byte-identical to each other
+(112/112 `cmp`), `compare.mjs` 112/112, `parity.mjs --twin` exit 0 (110 at the exact tier, no unexpected failure).
+`node --test test/unit/engine-bridge/*.test.mjs` 123 / 0 / 2 skip (125 / 0 / 0 with `RIG_DEVHOST` set).
+`node test/run-all.mjs --fast` 11/12: unit 524 / 0 / 9 skip, engine 98/99 + 1 soft warning (PASS), instruments
+143/143, synth-extra 153/153, shell 265, ui-core 90 (web engine, every assertion as before), edit-v2 109, settings
+86/86 (app, fixture, mac, bridge), eq 27/28 (the known L-21 only), mini 14/14, themes 58/58, chrome-fallback 17/17;
+zero console errors. UI parity on `rig-devhost` (no adapter): 70/77 (suite side alone 65/77; UIB 25/77).
+
+UIC skeptic (`native/docs/reviews/UIC.md`): the core's tick never reports the pedal or held notes (`rig_meters.pedal`
+/ `held` are never filled), so on 2.0 `engine.pedal` and the Perform pedal lamp drop 0.4 s after the pedal goes down,
+once the shim's optimistic window ends. ui-core status lamps now also checks that the lamp is still lit 1 s later
+(passes on the web engine, fails on the bridge with that cause) and lifts the pedal in a cleanup hook (its failure
+had also failed round2-ui #1). Raw UI parity on `rig-devhost` over three runs: 68, 68, 66 / 77 (the builder's 70 was
+one run; the spread is timing behind `cache preload`). Owners in `PARITY.md` "UI parity".
+
+## CORE2A (2.0 native core: asynchronous sample loading; native/core/src/samples/**, src/bridge/bridge.{h,cpp}, src/inst/sampler_service.{h,cpp}; no op or reply shape changed)
+
+**Required behaviour (the 1.x web engine, `app/js/engine/audio.js` + `controller.js`).** Decoding never blocks the
+thread that handles input and meters: `decodeAudioData` runs off the main thread. A song switch is `prepare` →
+`commit`: `prepare` builds the new instruments and resolves only when their samples are decoded (`inst.ready`,
+6 parallel decodes per sampler), and the controller commits after that. Until the commit the **old song keeps
+playing**, every note played meanwhile sounds on it at once, scenes and live moves go to it, and the meters keep
+running; the new song takes effect at the commit, complete (no partially loaded sampler). A newer switch supersedes:
+only the latest token commits; the older `prepare` still resolves (the controller drops it, `my !== seq`).
+`preload(patches, {pin})` (neighbours, setlist) runs in the background, resolves when its decodes are done and is
+never dropped; the controller sequences pins (`pinSeq`, `winSeq`, `preloadSeq`) and relies on each preload having
+decoded its songs (`probeSetlist`'s exact estimate, `warmRest`).
+
+**2.0 before.** The bridge answered `cache preload` with `Model::preload` → `CacheServiceImpl::preload`, which pumped
+the cache in a loop on the core's control thread until the workers finished: no tick, no `play`, no `set` for
+0.5-3.1 s per cold song (UIC logs: 10-11 tick gaps over 400 ms per ui-core run, max 2.6-3.1 s, each with a preload in
+flight). `prepare` was answered at once, so the shim committed a sampler whose zone table was partial (often empty).
+
+**2.0 now.**
+- `cache preload` is answered from the control loop's `pump()` (`preloadAsync`); the loop keeps running.
+- realtime `prepare` is answered when none of the new song's sampler samples is still decoding (offline unchanged);
+  a newer `prepare` answers the older waiting ones at once.
+- Decode pool: lowest priority first (0 song switch, 1 preload, 2 re-warm), newest first within a priority; a request
+  that joins a key still queued re-posts its job (claimed once), so the newest switch never waits behind a preload or
+  a superseded switch. Workers run at utility QoS (Apple) / nice 10 (Linux), ARCHITECTURE section 3.
+- A sampler load that finishes before its unit is attached sends its table at the commit (it used to reach the old
+  unit, be refused by instSeq, and leave the new sampler partial for good).
+
+**Numbers (this box, 2 CPUs).** `unit.runtime_preload` (synthetic decoder, 25 ms per sample): a 178-sample preload
+took 4.5 s; before, the largest tick gap was 4.5 s (one tick) and a `play` sent 0.4 s in was answered after 4.1 s;
+now the largest gap is 36 ms (136 ticks at 30 Hz) and the `play` is answered in 0.15 ms. A cold salamander-piano
+`prepare` is answered after 2.3 s with every sample loaded (largest gap 37 ms; before: at once, samples missing). A
+superseded `prepare` is answered at once; vibes (88 samples) prepared 0.3 s after salamander is ready 2.25 s later
+(salamander still loading). ui-core on `rig-devhost --no-adapter`: **77/77 and 76/77** (with CORE2B's tree);
+tick gaps over 400 ms 4-5 per run (were 10-11), max 0.75 s (was 2.6-3.1 s), none with a preload in flight: every
+remaining gap over 150 ms starts within 80 ms of a `prepare` of synth / organ slots (first-use table builds inside
+`Model::prepare`: glass-pad + sub-bass 0.73-0.82 s, gospel + warm-pad 0.48 s, then ~0.1 s for gospel each time; same
+on the base build).
+
+## CORE2B (2.0 native core: tick pedal / held / swelling and param read-back; native/core/src/model/perform*, param_read.*, api/engine.cpp, graph/graph.{h,cpp} (meter lines), bridge/{bridge,schema}.cpp, native/contract/**, engine-bridge/bridge-engine.js + mock-native.js + param-read.js)
+
+What changed (rows: `native/docs/INTERFACE_LOG.md` "## CORE2B"; PARITY "UI parity" rows 2-4, UIC review S1 / O1 / O2 /
+O4).
+
+**Required behaviour (the 1.x web engine).** `engine.pedal` is the effective sustain for as long as the pedal is down
+(`perform.js` `readRuntime` lights the Perform pedal lamp and the strips' pedal lights from it);
+`wheelValues().swelling` is `!!this._swell` until the swell ends or a panic drops it; `engine.getParam(path)` returns
+synchronously what the engine holds for a PARAMS path (`audio.js:1221`: the slot's stored value, the resolved EQ
+band, an instrument param or its catalogue default, `drone.p[key]`, undefined for an empty slot).
+
+**2.0 before.** `Engine::buildTick` wrote `pedal` / `held` from the `rig_meters` snapshot, which nothing filled
+("T14 fills the snapshot's pedal/held" was never done): every tick said `pedal:false, held:0`, so the lamp went dark
+0.4 s after pedal down (when the shim's optimistic window ended; UIC skeptic probe). The tick's `runtime` had no
+`swelling` (contract 6.5 lists it). `getParam` was `notContract` ("tests only"): the bridge had no read-back.
+
+**2.0 now.**
+- **Tick `pedal` / `held`** come from `Perform::pedal()` / `held().size()` (the held physical notes) on the control
+  thread, where the tick is built. `rig_meters.pedal` / `held` are filled too: the control thread publishes both in
+  one relaxed atomic (`Graph::setPerformMeters`, once per control-loop pass and before each offline quantum), and
+  the snapshot fill copies it (wait-free on the audio thread). An API 1.0 caller (`RIG_METERS_SIZE_V1`) gets them.
+- **Tick `runtime.swelling`**: `Perform::tickRuntimeJson()` = `runtimeStateJson()` + `swelling` (the
+  `wheelValuesJson` rule). `get state`'s `runtime` keeps audio.js `getRuntimeState()`'s shape (no `swelling`).
+- **`get {what:'param', path}`** (bridge minor **5**, capability `getParam`): reply `{path, value?}`, `value`
+  absent = undefined; a path outside the grammar = `unknown-param`; no `path` = `bad-request` (schema variant).
+  `model/param_read.cpp` reads the Model's resolved patch in the PARAMS value space: enum rows as member names,
+  booleans, `pedalHold` 0 = `'natural'`, `release` NaN = undefined; slot EQ b-rows / cuts resolved, legacy rows
+  stored or default; instrument params stored (a number written in JS form, not withParam's `900.0`; organ `rotary`
+  index -> name; a boolean row stored as 0/1 -> boolean), else the catalogue's own `default` literal (`percussion:
+  true`, `rotary: "fast"`); `drone.*` from the live `DroneCore`, else the patch. `rig_test_query("getParam:<path>")`
+  (documented in `rig_engine.h`, never implemented) answers the same (`null` = undefined).
+- **Shim `getParam(path)`** (synchronous, as the UI tests read it): a per-path mirror. Order: the core's last `get
+  param` answer, unless a later `setParam` of that path (per-path generation) or a `commit` (epoch) overtook it; else
+  the shim's own `setParam` value since the commit, clamped by `shared/params.js` `clamp` (instrument params as
+  sent); else the committed patch (`engine-bridge/param-read.js` `patchParam`, the audio.js reading). A read that is
+  not a core answer sends one `get param` (one per path and write in flight; `_req` flushes the pending `set`s
+  first, so the core answers after applying them); the next read returns the core's value. `drone.configure` drops
+  the `drone.*` entries (drone.js `configure` sets its params). A core before minor 5: mirror only.
+- Contract: `getParam` moves from `notContract` to `methods` (68 -> 69); the `get` op gains `'param'` / `path`;
+  ENGINE_CONTRACT 1.x row, 1.7, 6.2 (minor 5; a minor-5 core also has CORE2A's preload / prepare timing, which has no
+  shape change of its own), 6.4, 6.6. The mock core answers `get param` like the core and reports minor 5.
+
+**Tests** (not re-run against a base build; each asserts what the base code never produces: a tick `pedal` from the
+never-filled snapshot, a tick `runtime` without `swelling`, `get` without `what:'param'`, a shim without `getParam`):
+- `unit.core2b` (new `tests/test_core2b.cpp`, 7 cases): pedal + two keys -> tick `"pedal":true,"held":2` and
+  `rig_meters` 1 / 2; one key released under the pedal -> `true / 1` at every 0.1 s step from 0.2 to 1.6 s (the UIC
+  probe saw `false` from 0.6 s), `pedaled` 1; pedal up + key up -> `false / 0`; panic lifts the pedal; a V1-sized
+  `rig_meters`; swell -> tick `swelling:true` (and `wheelValuesJson`), `get state` without `swelling`, panic ->
+  false; hello minor 5 + `getParam`; `get param` over 30 paths (slot rows, enums, optional rows, empty slot, EQ
+  resolved / legacy, instrument params stored / catalogue default incl. organ `percussion` / `rotary`, `drone.*`,
+  `rig_test_query`); `unknown-param` / `bad-request` / a commit replaces values; realtime (null host, 256-frame
+  blocks): every tick between the pedal-down and pedal-up replies says `"pedal":true,"held":1` (10 of 10 ticks over
+  1.2 s here), the last tick after pedal up says `false / 0`.
+- `unit.t00c` accepts minor 5 + `getParam`.
+- `test/unit/engine-bridge/get-param.test.mjs` (6): mirror order, one request per path, clamping (`slots.1.gain` 5 ->
+  2, octave -1.4 -> -1, mono 2 -> 'highest'), the set goes out before the `get`, an answer overtaken by a write or a
+  commit is dropped, the mock's replies and errors, `patchParam`; opt-in on `rig-devhost` (`RIG_DEVHOST`): hello minor
+  5, the core confirms clamped values, `engine.pedal` true and `held` 1 at 0.6 / 1.0 / 1.5 s after `sustain(true)`,
+  false / 0 after pedal up, `wheelValues().swelling` true 1 s after `swell(true)` and false after panic.
+  `sound-settings.test.mjs` (mock minor 5 = the core's `kv("minor", 5)`, caps equal) and `surface.test.mjs` (69
+  methods) follow.
+
+**Numbers / gate** (own build dirs, `-j2`, the tree also carrying CORE2A's in-progress files):
+- ctest **82/82** on g++ 13 Release (`build-core2b`, twice: before and after the last CORE2A edits), clang++-20 Release
+  `-Werror` (`build-core2b-clang20`: 82/82; after the last CORE2A edits 81/82 in a `-j2` run next to another
+  lane's ctest, `unit.runtime` "active ticks in 2 s: 40 >= 45", 60 alone twice, `--rerun-failed` passes) and g++
+  ASan+UBSan (82/82, `-j2`, `rt.realtime` included, no sanitizer report; built before CORE2A's last two edits);
+  0 compiler warnings. TSan (`RIG_SANITIZE=thread`): core2b, realtime, runtime,
+  runtime_cache, meter, model, t00c, perform, perform_carry, perform_ports, wheels, sleep, bridge all pass, no report.
+- Fixtures: all 112 g++ renders byte-identical to the UIC skeptic's (`scratchpad/uicsk/r-gcc`, 112/112 `cmp`) and to
+  clang-20's; `compare.mjs` 112/112; `parity.mjs --twin` exit 0 (110 at the exact tier, no unexpected failure).
+- `node --test test/unit/engine-bridge/*.test.mjs`: 128 / 0 / 3 skip; **131 / 0 / 0** with `RIG_DEVHOST` = this
+  build's `rig-devhost`. Settings `SETTINGS_MODES=bridge` 9/9 (zero console.error).
+- UI parity, `ui-core-devhost.mjs --no-adapter`: **77/77, 77/77** (two runs; UIC skeptic 66-68). The 5 read-back tests,
+  Swell and status lamps (pedal lamp still lit after 1 s) pass; no bridge error reply; the two known warns; no
+  sanitizer line; "no console errors on the main page" passes. The factory-song and timing rows also passed, on
+  CORE2A's files (their section has their numbers).
+
+**Skeptic** (`native/docs/reviews/CORE2B.md`, VERIFIED): the gate holds on fresh `build-c2bsk*` dirs (ui-core raw
+77/77 twice; 112/112 fixtures byte-identical to the pre-CORE2 renders); the C++ tests fail on the base behaviour
+(mutation runs). Correction: an absent `pedalHold` reads `'natural'` on the web engine too (`normalizePatch`), so the
+core's answer is right; `param-read.js` `patchParam` (the shim's answer before the core's, and the mock's) returned
+undefined for it and now returns `'natural'`. An absent `release` reads `null` on the web engine and undefined on the
+bridge (nit, no caller).
+
+## CORE3 (2.0 native core: synth / organ units built off the control thread, neighbour prebuilds; native/core/src/model/{build_worker.*,song.*,graph_build.cpp}, src/bridge/bridge.{h,cpp}, src/api/engine.cpp; no op or reply shape changed)
+
+**Required behaviour (1.x, `audio.js` prepare + `controller.js`).** `prepare` builds the new song's instruments while
+the old song plays; the page's main thread (input, scenes, meters) stays responsive; `prepare` resolves once the song
+is built and its samples are decoded; the controller commits then; a newer switch supersedes (only the latest token
+commits, an older prepare still resolves); `commit` connects only. Ryan (CORE2A O2): "play live while loading
+asynchronously, or load neighbouring songs ahead of time". Both are done.
+
+**Where the time went (measured, CORE3 builder, g++ Release, realtime engine at 48 kHz on the null-paced audio
+thread, a `play` posted right after each `prepare`; this 2-CPU box).** Before, the control thread built every fresh
+instrument inside `Model::prepare`:
+- an **organ** costs 60-70 ms every time (`drawbarWaves`: 8 PeriodicWaves of 36 x 4096 floats, 7.8 ms each);
+- the **first use of a wavetable family** per process and rate costs 80-300 ms (`WaveBank::get` grows by rebuilding
+  every family it holds: 262 ms for all of them; `XWaveBank` 201 ms): warm-pad 80, glass-pad 147, sub-bass 304,
+  supersaw-pad 91, shimmer-pad 135, dx-epiano 159 ms in a fresh process;
+- a warm synth 0.3-3 ms, a strip 0.1-0.6 ms, a sampler factory < 1 ms (its decodes are already off-thread, CORE2A),
+  commit 0.1-4.4 ms (FX, drone `songChanged`, wheels), the reverb space is staged on the IR worker;
+- a 16-slot song with 4 organs + 12 synths: 240-294 ms; 16 organs ~1.0-1.6 s.
+So the CORE2A / integrator ui-core gaps (0.3-0.6 s) were cold banks plus organs, on a box busy with Chromium.
+
+**2.0 now (realtime only; offline every unit is still built inline at prepare and no worker thread exists, so
+renders are unchanged).**
+- `SongGraph::prepare` posts each fresh `synth` / `organ` instrument to a build worker (one thread, utility priority)
+  and builds the strips inline; the plan is built when every job is done. The bridge's `prepare` reply waits for the
+  samples (CORE2A) and for the builds; the control loop runs meanwhile (`pumpBuilds` sends the reply, the worker wakes
+  the loop). `commit` takes the units; a commit sent before the reply (a raw client; the shim never does) builds
+  whatever the worker has not started inline and waits for the one it is building: it takes effect at once, as
+  before. A newer `prepare` answers the older at once (CORE2A) and the superseded plan's jobs drop to prebuild
+  priority, so the newest switch is built first; they stay in the prebuilt set for a switch back.
+- Ahead of time: a `cache preload` with a pin (`add`, `replace`, `auto`) of at most 5 songs is what controller.js
+  sends for the songs around the current one after every switch (`pinWindow`: current +-1 in the library, +-2 in a
+  large setlist, `replace`; `preloadNeighbors`: prev / next of a setlist that fits, `add`). The core then also
+  prebuilds those songs' synth / organ units (priority below any switch), skipping slots the playing song would reuse.
+  A switch to one adopts them and builds nothing. Kept LRU in a set capped at **64 MB** (iPad profile 32 MB), charged
+  6 MB per organ and 2.7 MB per synth (measured RSS per instance with warm banks: organ 5.8 MB, synth.js 2.1 MB,
+  synth-extra 2.6 MB): two to four typical neighbours (1-3 heavy slots, 3-18 MB each) or one 16-slot neighbour of 4
+  organs + 12 synths (56 MB). Dropped on memory pressure and on a rate change.
+- Nothing new on the audio thread: units attach through the existing `AttachUnit` path, a never-attached unit is
+  freed by its last owner (worker or control thread).
+- `_debugStats` gains `buildsOffThread`, `buildsAtCommit`, `prebuildHits`, `prebuildPosted`, `prebuildEvicted`,
+  `prebuilt`, `prebuiltMB`, `prebuiltDone`, `buildsPending`.
+
+**Numbers.** Same harness after the change: the `play` posted with each `prepare` is answered in 0.3-12 ms (before:
+up to 304 ms cold, 61-68 ms for every organ song warm, 240-294 ms for the 16-slot song), the largest tick gap per
+switch is 33-41 ms (30 Hz ticks; before up to 304 ms). `unit.core3`, a 16-organ switch during a held note: `play`
+answered in 0.1 ms (base core: 1588 ms), largest tick gap 36-39 ms (base: 1619 ms), reply after 1.0-1.4 s of
+off-thread building; a prebuilt 10-organ neighbour is answered in 3.5-5.8 ms (base: 930 ms; with prebuilds disabled:
+1897 ms). ui-core on `rig-devhost --no-adapter`: see PARITY "UI parity" (CORE3 row).
+
+**Finish pass (CORE3 builder, new cloud session, 2026-11-23).** The old session stopped the builder before its
+review (`native/docs/reviews/CORE3-handoff.md`). Three defects were found and fixed, and the test flake was resolved.
+- **A switch was queued behind a prebuild, and starved on a busy box.** One utility-priority worker (Linux nice 10)
+  served both. A switch's jobs went first in the queue, but they waited for the prebuild in progress. They also ran
+  at utility priority. Next to two busy threads on this 2-CPU box, a 16-organ switch took **13-14 s** instead of 1.1 s.
+  Now the worker has two lanes. Lane 0 runs switches at the default thread priority; lane 1 runs prebuilds at utility
+  priority. A prebuilt unit still queued moves to lane 0. A unit the prebuild lane is building at that moment is not
+  waited for: the switch builds its own copy, and the other copy stays in the prebuilt set (stat `prebuildBusy`).
+  A superseded switch's queued units move to lane 1. Measured on the same box with two busy threads: the 16-organ
+  switch takes 2.1-2.3 s. With a starved prebuild in flight (`unit.core3`, a test hook that holds every lane-1 job
+  5 s), a 4-organ switch is answered in 0.29-0.50 s; the one-lane worker took 5.24 s. Asking for the neighbour that
+  is being prebuilt is answered in 0.61-0.69 s (10 organs, one rebuilt); the one-lane worker took 5.61 s.
+- **The wavetable bank mutex was held while a bank was built.** `WaveBank::get` and `XWaveBank::get` build cold
+  banks in 80-300 ms. The prebuild lane building one held the mutex, so a switch's build, or the control thread at a
+  rate change, waited for a low-priority thread. Now the bank is built outside the mutex. Two threads that miss at once
+  both build the same tables, and the cache keeps the larger bank. No render changed (below).
+- **A `prepare` without an `id` that superseded a waiting one left that one unanswered for good.** The superseded
+  plan's `whenBuilt` callback died with the plan. Now the waiting replies are sent whether or not the newer `prepare`
+  has an id.
+- **The `unit.core3` flake** (macOS CI run 45098812476: `145.813 < 80` at test_core3.cpp:344; the old session's
+  local runs failed 3 of 6) was the test, not the engine. That check timed the superseded prepare C from **before**
+  a 30 ms test-thread sleep and the post of D. C's reply is sent by D's `prepare`, so it cannot go out before D is
+  posted. The control loop was not held: in the same window the tick-gap check (< 100 ms over the whole C / D
+  sequence) passed, and 9 of C's 10 units were already built when D was answered, so D reached the engine late. The
+  145 ms was the runner's late sleep and test thread. The bound is now timed
+  from D's post, and D is posted once a stats round trip shows C prepared. Under TSan, posting D straight behind C put
+  C's own parsing (~130-250 ms) inside the bound. Local failures under load came from the 50 ms switch gap: the idle
+  loop alone shows 48-65 ms gaps next to two busy threads (CFS). The bound is now 50 ms, or 1.3 x the loop's own
+  largest gap over an idle second when that is larger. Still meaningful: before CORE3 that gap was 1.1-1.6 s. Every
+  timing check still fails on the pre-CORE3 build path (mutation M1: inline builds, no prebuild), e.g. the
+  superseded reply 705 ms, `play` mid-switch 1111 ms, switch gap 1141 ms.
+- New `unit.core3` cases:
+  - a switch with a starved prebuild in flight, for an unrelated song and for the very neighbour (fails with the
+    one-lane worker, mutation M2: 5243 / 5614 ms);
+  - a superseding `prepare` without an id (fails without the bridge fix, M3: never answered);
+  - the cap. Two 10-organ neighbours asked for (120 MB): desktop keeps 10 units / 60 MB and evicts 10; the iPad
+    profile keeps 5 / 30 MB and evicts 15. Naming a song again re-orders the set (LRU). Evicted queued jobs are
+    skipped (`buildsPending` reaches 0). Memory pressure empties the set.
+- Where long `prepare` replies come from in ui-core: in a 77/77 run (`--no-adapter`, `--keep-log`), the 6 replies
+  over 150 ms were all sampler songs: salamander piano + warm-pad, 0.5-2.3 s, waiting for their sample decodes
+  (CORE2A). The longest reply of a song with only synth / organ slots was 126 ms (gospel + poly-stab +
+  synth-bass). Tick gaps: max 136 ms, none over 150 ms (CORE2 integration: max 283-329 ms; the CORE3 builder's run
+  ui2: 658 ms).
+
+**Skeptic review (2026-11-24, `native/docs/reviews/CORE3.md`: VERIFIED).** The switch path, supersede, commit,
+teardown and audio-thread claims hold; M1-M3 fail the tests. Three changes, no op or reply shape changed:
+- **Prebuild eviction order (O1).** A pinned `cache preload` names the most wanted song first (controller.js
+  `pinWindow`: current, next, prev, next2, prev2). The prebuilt set stamped its LRU in request order, so over the cap
+  it evicted the Next song's units before prev2's. Now the request's units are stamped in reverse order: the
+  first-named song is kept longest. Measured RSS per prebuilt unit (warm banks, 48 kHz): organ 5.81 MB, synth.js
+  2.14 MB, synth-extra 2.58-2.59 MB, all under the 6 / 2.7 MB charged, so the 64 / 32 MB caps bound real memory.
+- **`unit.core3` timing bound (O2).** The switch tick-gap bound is 50 ms on an idle box (the loop's own largest gap
+  over 2 s <= 40 ms) and 1.5 x that gap on a loaded one (the finish pass's 1.3 x over 1 s failed 1 of 2 runs next to
+  two busy threads: 72.88 vs 72.81 ms). Inline builds (M1) still fail it 18x over on a loaded box (4723 ms).
+- **Instrument catalogue (O3).** The builder report's "`auto-filter-cutoff` depends on binary layout" was an empty
+  catalogue: `inst/catalogue.cmake` embeds `native/contract/engine-api.json` and only warned when it was missing (a
+  `git archive native/core` export), so `findCatalogue` found nothing and every `set slots.<i>.params.*` stopped
+  before the instrument. With the contract present, `b9a0c27` renders all 112 fixtures byte-identical to CORE3.
+  A missing or list-less `engine-api.json` now stops configure.
+
+
+## Chart view (D7, hidden)
+
+Planned for 2.1 (native DECISIONS D7). Built now behind a hidden switch that is off by default. Parser:
+`shared/chart-parse.js` (Lane C2, unchanged here). The UI is provisional: Ryan designs it later.
+
+- **`song.chart`** (store.js). Optional and absent until a chart is added: `{text, format?, key?, name?}`.
+  - `text` is the raw ChordPro or chord-over-lyrics source. It is the only content stored. The parsed model is
+    derived at view time and never stored.
+  - `format` is `'chordpro' | 'plain'`; absent means detect at view time.
+  - `key` is the key the chart is written in, kept only when the source names none. The importer always stores one
+    (default: the song's key).
+  - `name` is the file it came from (≤ 200 characters). Unknown fields are kept.
+  - Written whole only (`songs.<id>.chart`). Nested paths are refused, and null removes it.
+  - `normalizeChart` runs in `normalizeSong`. It drops an empty, non-object or oversized chart, so `migrate()`
+    stays idempotent. **No SCHEMA bump**: the field is optional and older apps keep it as an unknown field.
+  - Charts travel with library export and import (merge and replace), song export, and `duplicateSong`, because they
+    are a song field. Revert (controller `revertSong`) and the changed dots (`song-diff`) don't watch the field.
+- **Size cap.** `CHART_MAX_CHARS = 65536` UTF-16 units (what localStorage counts). `chartError(chart)` gives the
+  message, e.g. "That chart is too large (65 KB). A chart can be at most 64 KB." A chart that would push the
+  library past `LIBRARY_MAX_CHARS` (2 M characters, security S2) is also refused.
+- **`store.setChart(id, chart|null)`** returns `{ok, changed}` or `{ok:false, error}` (the words for the user). New
+  exports: `CHART_MAX_CHARS`, `CHART_FORMATS`, `normalizeChart`, `chartError`.
+- **`settings.chartView`**: `true` or absent (off). False and null are stored as absent; anything else is refused
+  or dropped. (**Superseded by "C-SHIP (D33)"**: absent = on, `false` = off, and the chart loads only when
+  used.) It is in `DEVICE_LOCAL_SETTINGS`: not exported, kept across a replace-import, and not an edit.
+  - Switch: `__rig.setChartView(true|false)` (DevTools; the Mac app's View › Toggle Developer Tools), or open
+    the app with `?chart=1` / `?chart=0` (Chrome). It applies at once. There is no Settings row, so with the flag off
+    Settings is unchanged too.
+  - Off: main.js parses the query string and checks the flag once at boot. Nothing else runs: no module or
+    stylesheet is fetched, and there is no DOM, listener or subscription (the chart suite checks the requests).
+- **Perform mount point** (perform.js, 2 lines): the returned view has
+  `chartMounts: { after: notesBtn, stage: main }`. main.js lazy-imports `views/chart/index.js` `mountChartView(ctx,
+  chartMounts)` while the flag is on. The view puts a "Chart" toggle after Notes and an absolutely positioned panel
+  over `.p-main`, so the head, the setlist row and the keys stay visible. `__rig.views.chart` is the mounted view
+  (`state()`, `open()`, `close()`, `openImport()`) or null.
+- **The key on show** (`views/chart/logic.js` `chartView`) is recomputed on every store change to the current song.
+  - The source key comes from the chart's `{key}`, else `chart.key`, else the song's Play In key.
+  - Mode **Heard** (default) shows the chart in `hearIn`, so Perform's Transpose −/+ and Edit's Hear In move the
+    chords.
+  - Mode **Hands** shows the chart in `playIn`.
+  - Spelling comes from `transposeChart`'s target key: G → Ab gives Db/F and Eb; G → A gives F#m and D/F#.
+- **Song switch.** The chart follows `settings.currentSongId`, the committed song. A cue (lane-s, D6) does not
+  change it, so cueing never swaps the chart. A switch stops auto-scroll and goes back to the top.
+- **Auto-scroll pace.** It covers the scrollable height in the song's length: lines × `BARS_PER_LINE` (2) bars of the
+  song's meter at its tempo (`meterOf`: 6/8 is 2 felt beats a bar), divided by the multiplier (×0.5 to ×2). A song
+  with no tempo scrolls at 72 BPM.
+  - Comment lines don't count. A bare `{chorus}` counts that chorus's lines again.
+  - A manual scroll during auto-scroll moves the position and doesn't stop it. It stops at the end.
+  - Example: 10 lines at 120 BPM in 4/4 last 40 s; over 800 px that is 20 px/s.
+- **Import** (`views/chart/import.js`). Choose a file (`.cho .chopro .chordpro .chord .crd .pro .txt .csv`, ≤ 1 MB) or
+  paste text, then review: the parser's warnings and a summary.
+  - Title, key, tempo and time signature are **offered** as unticked checkboxes when they differ from the song.
+    Nothing is applied unless it is ticked.
+  - A key offer sets Hear In and keeps the Easy Transpose amount (Play In moves with it), like the drone key grid.
+  - Values the song can't hold are not offered, and a note says why: tempo outside 30–300, or a time signature not
+    in `TIME_SIGS`.
+  - A missing tempo is asked for (O-AW-1). A missing key is asked for as "written in".
+  - A WorshipTools song-list CSV adds placeholder songs to the library for titles not already in it (by name). The
+    notes field gets the artist and the CCLI number.
+  - Add, Replace and Remove are frozen under Perform lock. Remove needs a second tap within 3 s.
+  - Esc closes the dialog without a Panic (overlay.js).
+- **View preferences** (open, type step 16–56 px, speed step, mode) belong to this machine, in
+  `localStorage['worship-rig.chart']`, like Edit's section state.
+- Skeptic pass (native/docs/reviews/chart-view.md, V1-V8):
+  - **Mode mismatch** (`chartShift`): when the chart's mode differs from the song's, its tonic is neither Play In nor
+    Hear In, and its relative key is one of them, the chart is matched through its relative key. An Em chart on a song
+    set to G now shows Em C G D, where before it showed Gm Eb Bb F over a G drone. A parallel mismatch (Em on E) keeps
+    the tonic match. Both modes use one pitch class, so Heard − Hands is always the Easy Transpose amount (checked for
+    all 12 × 12 × 2 songs).
+  - Chords and section headings read `--accent-text` before `--accent` (themes/README hook). Daylight Day's chords
+    went from 1.7:1 to 6.1:1. Every pickable theme is now ≥ 4.5:1 for lyric, chord, heading, comment and key text.
+  - Panel buttons, dialog buttons and selects are at least 44 × 44 px, and offer rows are 44 px tall. The Chart toggle
+    stays at 36 px, like Notes and Click in the same row.
+  - The import dialog keeps Tab inside it. A keyboard-opened dialog gives focus back on close, and a tapped one
+    doesn't, so Space = sustain and Esc = Panic stay armed.
+  - Lock coming on closes an open dialog, and `save()` refuses under Lock. `openImport` re-checks after its
+    `await import()`, so a flag-off, song switch or Lock in that window opens no orphan dialog.
+  - The review no longer shows the word "null" when the parser has no warnings (`Element.append(null)`).
+- Tests:
+  - `test/phase1/shell/chart-store.test.mjs` (9): storage, migration, the cap (multi-byte too), export and import,
+    and the flag.
+  - `test/unit/charts/chart-view.test.mjs` (13): keys, the transpose-follow mapping (and mode mismatch), segments,
+    pace, offers and CSV.
+  - `test/phase2/chart/run.mjs` (15, Playwright, the real app; new `chart` suite in run-all). The Esc test counts the
+    controller's `action` panic events, with a positive control. Wrapping `controller.panic` counted nothing, because
+    the Esc handler calls the inner `panic()`.
+
+## Lane S: cue then go (native DECISIONS D6, "Cue, then Go"; controller.js, store.js, shared/params.js, views/perform.js, views/components/setlist.js, views/settings.js, main.js, styles.css; native/contract/engine-api.json regenerated)
+
+Ryan picked mockup C (D6): a setlist tap **cues** a song, and nothing about the playing song changes until **GO**. GO
+comes from the big button, a learned footswitch or Enter. The look is provisional (theme tokens only); a visual pass
+comes later. No engine change (`app/js/engine` untouched); no store SCHEMA bump.
+
+- **Controller (new API).** `cueSong(id, {index})` → bool, `clearCue()`, `go()` → Promise<bool>, `cueNext()`,
+  `cuePrev()`, `songState(id, index)` → `{state, load, cued, going}` (`state`: playing | cued | loading | ready |
+  cold; `load` is the sound side only), `songReady(id)` → true | false | null (null = the engine can't say: no
+  `cache` / `registry.samplers`, a secondary window), `goTarget()` → `{id, index, cued}` | null. `status.cue`
+  (`{id, index}` | null) and `status.go` (`{id, index, waiting}` | null) ride the `status` event. The cue is
+  controller state, not persisted.
+- **Cue.** Changes nothing audible or in the store. It decodes the cued song unpinned (`engine.preload([patch],
+  {pin:'none'})`) when `songReady` says it isn't decoded. Cueing the playing entry clears the cue; a cue is spent when
+  its entry commits (a cue on another song survives a direct switch). A new cue drops a GO that is still waiting.
+- **GO.** Plays the cue (none: the next song after the one you hear). A song that `songReady` reports as not decoded
+  is waited for first (`status.go.waiting`); the store, the screen and the sound stay on the playing song meanwhile,
+  so S1 audit risk 5 (faders showing the new song during a cold load) no longer happens on a GO. The wait is capped
+  at 30 s (`GO_WAIT_MAX_MS`); then it switches anyway (the engine keeps the old song until `prepare` resolves). A
+  warm or unknown song switches in the same tick, exactly as 1.x did, so engines without a cache (the shell fakes)
+  see no change. A direct `selectSong` (Edit row, store, start-up) drops a waiting GO.
+- **Next / Prev** (button, ←/→, menu, learned `nextSong` / `prevSong`, bus) = "GO the neighbour" and replace the
+  cue; GO with nothing cued is Next. **S1 risk 1 fixed:** while a step is on its way (a GO waiting for its samples,
+  or its switch loading), another step in the **same** direction is that same request (same promise, no second
+  prepare), so a double-tap never skips a song. A step the **other** way goes from the song on its way, so Next then
+  Prev comes back (the settings `mac` "global shortcuts" case relies on it); a Prev while a Next still waits for its
+  samples just drops that GO. The `selectSong race` shell test asserted the old skip; it now asserts the fix.
+  (Superseded for Next with a cue set by O-AW-2: see "Follow-ups" below.)
+- **Keys.** Enter / NumpadEnter = GO when nothing is focused (narrowed by S7, "Follow-ups"); Shift+←/→ = cue
+  previous / next (walks from the cue, else the song on its way, else the playing song; walking onto the playing song
+  clears the cue).
+- **Learn.** `LEARNABLE` / `BUTTON_CONTROLS` gain `go`, `cueNext`, `cuePrev` (the Settings Learn table: 14 → 17 rows
+  for a 4-slot song). `engine-api.json` `learnable` regenerated (`build-engine-api.mjs --check` passes).
+- **Program Change.** Two optional settings (absent until set, like `droneFreeze`; not device-local, like
+  `programChange`): `settings.programChangeAction` 'cue' | 'switch' (absent = 'cue': **a PC now cues by default**;
+  'switch' is the 1.x jump; the absent reading is superseded by O-AW-3, "Follow-ups") and
+  `settings.programChangeChannel` 0..15 (absent = any; S1 risk 8). `null` removes
+  either. `store.programChangeOf(settings)` → `{on, channel, action}`. Settings › Keyboards & MIDI › Advanced shows
+  both under "Song buttons".
+- **Perform.** Chips cue (also under Lock: cueing is harmless, GO is the deliberate action); tapping the cued chip
+  again clears it; a ✕ on the GO control clears it too. Each chip carries `data-load` (playing / loading / ready /
+  cold), a dot (ready: `--ok`; not loaded: dashed), `.cued` + a "Cued" tag, and an aria-label with the state in words.
+  The Next button is the GO control (`data-testid=next-song` kept): `data-mode` next | cued | going, `.nav-load`
+  with the target's load state ("Ready", "Not loaded", "Loading… goes when ready"). Chip states are re-read every
+  500 ms only while something loads (or the set isn't ready yet), since the engine has no per-song decoded event.
+- **main.js** `songsLoaded()` (the top bar's "Loading n of N") now counts with `controller.songReady` (same cache
+  reads; it now looks only at the slots the engine plays, `enginePatch`).
+- Tests: `test/phase1/shell/cue-go.test.mjs` (12 node:test cases: cue / GO / Next state machine with a cached fake
+  engine, double Next during a decode and during a prepare, Prev correcting a Next, GO while the cued song loads,
+  the 30 s cap, clear / new cue / direct switch dropping a waiting GO, reprise entries, PC channel + action, learned
+  go / cueNext / cuePrev, Enter / Shift+→); ui-core "Lane S (D6)" (chip cues, GO plays, clear, Lock, PC → cue, Enter, Shift+→, Prev).
+  ui-core's other chip taps go through `pickChip(i)` (tap, then GO when that left a cue).
+- **Skeptic fixes** (native/docs/reviews/S-cue-go.md). S1: a cue, or a GO still waiting for its samples, whose song
+  leaves the nav list (removed from the setlist, deleted, another setlist made current) is dropped on that store
+  change (`dropStaleCue`); before, GO then played a song outside the set (`currentIndex()` −1) and a deleted cue left
+  `status.cue` stale. S2: a dropped or disposed GO clears its 30 s cap timer. S4: the cue marks (ring, "Cued" tag,
+  the GO control's border and caption) read `--accent-text` first (Daylight Day: 1.74:1 → 6.1:1). Tests:
+  `test/phase1/shell/cue-go-review.test.mjs` (8).
+- **Follow-ups** (review S3, S5–S8; DECISIONS O-AW-2, O-AW-3, O-AW-4; builder, pending the skeptic's re-check).
+  - **O-AW-4 / S3, bridge shim** (`engine-bridge/bridge-engine.js`; `app/js/engine` untouched). The core answers
+    `get {what:'sampleStatus', patches}` → `{loaded: bool[], failed: bool[]}` (ENGINE_CONTRACT §6 `get` row,
+    `cache_service.cpp`) but never sends `load {phase:'samples'}`. After each `cache preload` reply the shim now asks
+    `sampleStatus` for that preload's distinct sampler ids (one one-slot patch per id, so the answer is per
+    instrument and indices can't shift) and fills `_loaded` / `cache.entries` / `cache.failed`; `preload()` resolves
+    after that answer, so `controller.songReady` and main.js "Loading n of N" read the decoded state. After a
+    `prepare` reply it asks, without delaying the token, only for samplers not already known decoded. One request
+    in flight; ids asked for meanwhile ride a single follow-up request (deduped). Nothing per tick, chip or read.
+    A short or failed reply is a `warn`, and preload still resolves. The `samples` event is still honoured (mock,
+    a future core). A stale `true` (eviction) is corrected at the next preload that names the song; the core
+    emitting the event stays an open core item (O-AW-4). Test: `test/unit/engine-bridge/sample-status.test.mjs` (5,
+    a core-like fake with no `samples` event).
+  - **O-AW-2 / S5.** With a cue set, `nextSong()` = `go()`: the learned `nextSong`, → / ⌘→, the app menu, the bus
+    `nextSong` (global hotkeys, menu-bar popover) all play the cue the GO control shows. A Next while that GO waits
+    or loads is the same promise (no landing one past the cue). Nothing cued: Next = the next song (D6). `prevSong`
+    with a cue set clears it and steps back (as before). The `cue-go` "Next replaces a cue" test asserted the old
+    behaviour; it now asserts Next GOes the cue.
+  - **O-AW-3 / S6, store.** `programChangeOf`: an absent `programChangeAction` reads `'switch'` while
+    `programChange` is on (every 1.x library keeps the jump) and `'cue'` while it is off (what turning it on writes).
+    `store.set('settings.programChange', true)` from off with no action stored also writes `programChangeAction:
+    'cue'` (one change, both paths notified); a stored choice is never overwritten, and `update()`, import and
+    `migrate()` never fill it in (absent stays absent; `migrate` idempotent). Settings › "Program buttons" writes
+    `'cue'` / `'switch'` explicitly (was `null` for Cue) and re-reads on `programChange` too. New
+    `PC_ACTION_LEGACY = 'switch'` export. No SCHEMA bump.
+  - **S7, Enter.** The controller's Enter = GO now needs `settings.view === 'perform'`, no `body.settings-open`
+    and a `goTarget()`; otherwise the key is left alone (not `preventDefault`ed). main.js `preventDefault`s Enter
+    with a dialog open and nothing focused (`popupOpen`). setlist.js passes `onSelect(id, index, {key})` (set by the
+    chip's own Enter keydown / Space keyup, not `ev.detail`, so a scripted `click()` is still a tap); Perform's
+    `tapChip` GOes on a key activation of the cued chip instead of clearing it (pointer taps keep the toggle).
+  - **S8, warm-up cap.** `warm()` races its `preload {pin:'none'}` against `WARM_MAX_MS` (= `GO_WAIT_MAX_MS`,
+    30 s). On the cap the entry leaves `warming`, so the song reads what `songReady` says (`cold`), and the next cue
+    or GO starts a new preload instead of awaiting the stuck promise. A late settle re-publishes the chip states.
+    The cap timer is cleared when the preload settles and on `dispose()`. A GO on a cold song now holds two 30 s
+    timers (its GO cap and the warm-up cap); the review's S2 test counts both.
+  - Tests: `test/phase1/shell/cue-go-followup.test.mjs` (9). Shell unit 272 → 281, `run-all --only unit` 529 → 534
+    pass (0 fail, 10 skip). Browser-only, written but not run here: ui-core "Lane S" gained the double-Enter chip
+    and Enter-in-Edit checks; settings expects `programChangeAction: 'cue'` after the toggle and after "Cue".
+- **Re-check fixes** (skeptic, `reviews/S-cue-go.md` "Re-check"; numbers there).
+  - **R1, bridge shim.** `reloadManifests()` (a My Samples rescan) now re-asks `get sampleStatus` for every sampler
+    id the shim holds as decoded or failed, before it resolves. The core's rescan invalidates user-sample buffers
+    (`CacheServiceImpl::reloadManifests`), and `prepare` only asks about unknown ids, so a `true` stayed stale until a
+    preload named the song again. Test: `sample-status.test.mjs` (+1, fails without the fix).
+  - **R2, controller.** A cue warm-up whose preload settles after `dispose()` no longer emits a `status` event
+    (`cueDisposed` was checked on the late-settle path only). Test: `test/phase1/shell/cue-go-recheck.test.mjs` (1,
+    fails without the fix).
+  - `native/docs/SHELL.md` G5 now records the `sampleStatus` shape and how the shim polls it; G8 counts the extra
+    `get` traffic.
+- **Fix: Enter in a field that commits by blurring itself GOed** (fixenter, 2026-11-25; regression from 10c3ec7,
+  `reviews/S-cue-go.md` "Still open").
+  - **Symptom.** `edit-v2 --only slot,song` failed on 1959e0f and 6a911cf (2 slot tests, 4 song tests: "Lowest
+    note", tempo). Bisected over `b9a0c27..6a911cf -- app test/phase2/edit-v2`: db15e0e passes song 12/12, 10c3ec7
+    fails 4/12. Earlier gates ran `edit-v2 --only integration`, which never showed it.
+  - **Cause.** The controller's Enter = GO read "nothing focused" from `document.activeElement` when the event
+    reached its document listener. The slot note fields and the song tempo field blur themselves in their own
+    keydown (blur commits, via `change`), so by then body had focus. The Enter committed the value to the playing
+    song and then GOed to the next one, so the test read the next song's value. The real app's Edit hid it
+    (`settings.view` is `'edit'`, so `enterGoes()` is false). The panel harness keeps the store default `'perform'`,
+    and so does any Perform field that commits the same way. main.js's dialog guard had the same blind spot.
+  - **Fix.** `controller.js` `keyEl(e)`: the key's own target (fixed at dispatch) wins over `activeElement`; body,
+    the document, or a fake doc falls back to `activeElement` as before. `onKeyDown` uses it for every branch
+    (`inText`, `onButton`, Enter, Space). main.js's Enter guard leaves an Enter alone when `e.target` was a control.
+    Enter with nothing focused on Perform still GOes. The harness is unchanged on purpose: it is the stricter state.
+  - **Tests.** `test/phase2/edit-v2/integration-enter.test.mjs` (new, 5). Real app: Perform with nothing focused →
+    GO (the control); a number field and a blur-on-Enter text field in Perform and in Settings; Edit's Lowest note
+    and tempo. Harness, with view `'perform'`: Lowest note and tempo. Without the fix, 2 fail (Perform blur field;
+    harness Lowest note). `test/phase1/shell/cue-go.test.mjs` +1 (target = input / number / textarea /
+    contenteditable with body focused → no GO, not consumed; target body → GO); fails without the fix.
+  - **Gate** (one at a time, this box): edit-v2 13/13 files; shell unit, browser and electron (xvfb-run) PASS
+    (1 macOS-only skip); `run-all --only unit` 670 pass, 0 fail, 11 skip; settings 88/88; ui-core 78/78; themes
+    58/58; migration-1x PASS.
+
+## E4: Mac self-test (2.0 Apple shell: `Worship Rig --self-test`; native/apple/Sources/**, tools/mac/check.sh, .github/workflows/native-core.yml; no bridge op, reply or app/js change)
+
+- **What it is.** A UI-less launch mode of the macOS app, for the GitHub Actions `macos-15` runner (no audio device,
+  no MIDI, nobody watching): `"Worship Rig.app/Contents/MacOS/Worship Rig" --self-test`, or `RIG_SELFTEST=1` (the
+  Electron convention). It loads `rig://app/`, waits for the bridge `hello` reply, `__rig.ready`, frames on a null
+  output, a note, the library and (with `RIG_ELECTRON_BACKUPS`) the first-launch migration, prints one JSON line on
+  stdout and exits 0 / 1 within 60 s. Details: `native/docs/MAC_CHECK.md` "Self-test". UNBUILT: no Swift here has
+  been compiled before CI runs it.
+- **Shell interfaces that changed** (Swift-internal; nothing the page or the core sees):
+  - `@main` moved from `WorshipRigApp` to a new `@MainActor enum RigEntry` (WorshipRigApp.swift), which runs
+    `RigSelfTest.run()` (macOS) when asked and `WorshipRigApp.main()` otherwise.
+  - `RigHost.init(selfTest: RigSelfTestHooks? = nil)` replaces `override init()`; `RigHost()` still means the normal
+    app. With hooks: `WKWebsiteDataStore.nonPersistent()`, the `rigSelfTest` message handler and its document-start
+    hook script (first user script), and `rig_host.audio_start[_frames]` / `audio_stop` go to
+    `rig_apple_null_sink` instead of `RigAudio`. New members `selfTest`, `stopNullSink(report:)`, `nullSinkStats()`,
+    `nullSinkPeak(reset:)`. The page's posts and the core's batches pass through `selfTest?.outgoing` /
+    `selfTest?.incoming` (nil in the app: one optional check each).
+  - `RigLibrary`: `autoOffer`, `persistAnswer`, `autoAnswer` (all default to the old behaviour);
+    `offerFirstLaunchImport(done:)` reports its outcome (`staged`, `declined`, `no-backup`, `not-pristine`, …).
+    Without `done`, it runs only when `autoOffer`, exactly as before (one offer, answer stored in UserDefaults
+    `rig.electronImportAnswered.v1`). `RigBackups.scanApplicationSupport` (default true).
+  - `RigPaths.overrideRoot` (nil in the app): recordings and backups under a temporary root.
+  - `RigSchemeHandler.onStatus(url, status)` after every rig:// response; `RigMIDI.clientStatus`.
+  - `RigNavigationDelegate` reports didFinish / didFail / WebContent termination to the hooks.
+- **New C** `native/apple/Sources/Audio/rig_apple_null_sink.{h,c}` (both Apple targets; bridging header): a pthread
+  calls `rig_render(e, planes, 2, block, 0)` once per block duration at 48 kHz (no catch-up after a stall), after
+  reporting `rig_host_audio_started` (id `selftest-null`, latency one block), and counts frames, render errors, late
+  blocks and peak |x|. Measured on the Linux box against the realtime core (`native/apple/selftest/
+  run-null-sink-test.sh`, g++ 13 and clang 20 `-Werror`): hello minor 5, `state running`, 24064 frames in 0.5 s
+  (expected 24000 + one block), 0 late, `audio restart` (stop + start on the device thread) 14336 frames in 0.3 s,
+  silent once stopped, `rig_destroy` 0.7 ms; TSan clean (test harness and sink; the core lib from `build-int-tsan`).
+- **check.sh** gains the stage `selftest` (after `apple-mac`, in the default list; `--quick` unchanged). It launches
+  the app the `apple-mac` stage built in the cache (this run or an earlier one on the same revision), with
+  `RIG_ELECTRON_BACKUPS=<export>/native/apple/selftest/electron-backups`, under an outer 120 s timeout, copies the
+  JSON line to `<out>/selftest.json` and into `summary.json` (`stages.selftest.result`), lists failing checks in
+  `errors`, and copies any new `~/Library/Logs/DiagnosticReports/Worship Rig*` crash report. FAIL also when every
+  check passed but the process exited non-zero (a crash at quit), or crashed before printing. SKIPPED off macOS,
+  without an exported tree, or without a built app. Exercised on Linux with stub `uname`/`xcodebuild`/… and a fake
+  app (pass, required failure, crash at quit, crash before the result, no app, not macOS); shellcheck 0.11 clean.
+- **CI** (`mac-check`): a second `check.sh --stage selftest --out check-out/selftest` step after the compile step,
+  `continue-on-error: true` while new, plus a "Self-test result" step that prints `selftest.json` and the log tail
+  and raises an `::error` annotation on failure. actionlint clean. Expected log line: `selftest   PASS ... N checks,
+  every required one passed, in S s` and `selftest result: {"audio":…,"pass":true,…,"tool":"worship-rig-selftest"}`.
+- **Fixture**: `native/apple/selftest/electron-backups/rig-20261101-120000.json`, a synthetic 1.x-shaped Electron
+  rotation backup (origin tag `http://127.0.0.1:8438`, schema 1, two 4-slot songs derived from factory songs, the
+  first renamed "E4 self-test import", one setlist). Not a real 1.x export (Lane E 5 owns those).
+- Tests: `test/unit/selftest/selftest-scripts.test.mjs` (9): the three JS bodies lifted from the Swift raw strings
+  (page hook counting and inertness, boot probe against the real store, import probe), the fixture's name / origin /
+  schema, and its import through `store.importJSON({replace:true})` (2 songs, schema 2, 4 slots kept, not pristine).
+- **Skeptic review fixes** (`native/docs/reviews/E4-selftest.md`): `RigHost.stopNullSink(report:closing:)`
+  (`closing: true` from the runner's finish refuses any later `audio_start`, E5); `RigSelfTest.run()` is
+  `@MainActor` (E3); the runner holds a `ProcessInfo.beginActivity` token (no App Nap, E4) and sets the window
+  `isRestorable = false`; a non-finite `note` peak is reported, not serialised (E6). check.sh waits 5 s for
+  ReportCrash after a signal exit and keeps the stderr tail next to a crash note (E9). CI: `!cancelled()` instead of
+  `always()`, and a `::warning` when the self-test was SKIPPED (E8).
+
+## Lane E5: 1.x → 2.0 library migration (store.js importJSON, controller.js importLatestBackup, views/settings.js Import…)
+
+This lane verified, with real 1.x exports (`test/fixtures/library-1x`, made by v1.1.0 `c8704a7` and v1.0.0
+`b3d0758`), every path a 1.x library takes into 2.0:
+- the Electron backup file through "Import latest backup";
+- the Settings import of an exported file;
+- the native RigLibrary first-launch route (RigLibrary.swift's contract, run in JS);
+- the iPad Files-picker replace.
+
+Suite: `test/phase2/migration-1x` (34 node:test + 3 Playwright), in run-all as `migration-1x`. Each behaviour change
+below has a test that fails without it.
+
+1. **The import envelope is not kept in the state.** `importJSON` now drops a library file's `app`, `kind`,
+   `exportedAt` and `origin` (`IMPORT_ENVELOPE_KEYS`). Before, a replace import stored them as unknown top-level
+   fields. They were never exported again, so the cruft was harmless, but an export → re-import was never
+   deep-equal (`exportedAt` changed). Unknown fields inside songs, slots, setlists, settings and meta are still kept.
+2. **A JSON object that is not a library is refused.** It needs `songs` (an object or array) or
+   `kind:'library'`; otherwise it gets "That file is not a Worship Rig library or song." Before, `migrate({})` made
+   an empty library, so a replace import of the wrong `.json` (the iPad Files picker offers any `.json`) emptied the
+   library. The current library had been backed up first, but the user saw an empty rig.
+3. **`importJSON(text, {dryRun:true})`** runs every check and changes nothing.
+4. **`importJSON(text, {replacePristine:true})`**: a whole library with songs replaces a pristine factory seed.
+   Settings › Import… passes it and toasts "Library imported: N songs, M setlists". See DECISIONS O-AW-E5.
+5. **`controller.importLatestBackup` checks the file before it backs up.** A truncated, non-JSON, newer-schema or
+   non-library backup now returns `{ok:false, error}` and writes no rotation file.
+   - Before, each failed try wrote a backup of the current library, and the rotation then deleted the oldest good
+     backup. That is main.js's newest 10, and only the newest 3 in the native shell.
+   - Test: [good, good, truncated] in a native folder, 3 tries. Before: both good backups were deleted. Now: the
+     folder is unchanged.
+6. **`controller.importLatestBackup` refuses to replace an edited library it could not back up.** It returns
+   `{ok:false, error:'backup failed'}` and warns "Your current library could not be backed up first, so it was not
+   replaced…". Before, the result of `backupNow()` was ignored: a full disk or a missing shell lost the edits. A
+   pristine seed is still replaced, since there is nothing of the user's in it.
+
+What a 1.x file never carried: 1.x leaves device-local settings out of every backup and export (S3 / Q7). These
+settings stay behind, by design, and the release notes say so:
+- keyboards (touch curves), hotkeys, click, MIDI clock out, dynamic range, audio sleep;
+- MIDI input/output choice, pad folder, menu-bar mode, update check.
+
+## Lane E5 skeptic: importLatestBackup backs up the library as it is replaced, one import at a time
+
+Review: `native/docs/reviews/E5-migration.md` (M1, M2). controller.js only; no store or SCHEMA change.
+- **M1: an edit made during the pre-import backup is backed up.** `backupNow()` serialises the library, then waits for
+  the shell (an IPC round trip in Electron, a `WKScriptMessageHandlerWithReply` reply in the native shell). Before,
+  an edit in that wait (a learned MIDI fader, a scene, a menu-bar command) was in neither the backup nor the imported
+  library. Now the backup is written again while the library content changed under it, up to 3 times.
+  - Content means songs, songOrder, setlists, setlistOrder and every setting that is not device-local, compared by
+    reference (the state is frozen). A device-local write (MIDI input chosen) does not count: no backup carries it and
+    the replace keeps it.
+  - Still changing after 3 backups: `{ok:false, error:'backup failed'}` and the warning "Your library kept changing
+    while it was being backed up, so it was not replaced. Try again." Nothing is replaced.
+- **M2: one `importLatestBackup` at a time.** A call while one runs returns the running call's promise. Before, a
+  second run wrote a second pre-import backup (native rotation: 3), and in the native shell it got
+  `latestAnywhere()` (the staged file is served once), so it could replace the picked library with an older backup.
+- Tests: `test/phase2/migration-1x/skeptic.test.mjs` (17: 16 pass, 1 todo = M3). The two M1 tests and the M2 test
+  fail without the change.
+
+## D8/D9: migration copies and cap
+
+Decisions D8 and D9 (native/docs/DECISIONS.md), from review E5 M4 and M3. These changes touch store.js,
+controller.js and views/settings.js. SCHEMA does not change.
+
+**D8: kept copies (store.js).**
+- **Keys.** Whole libraries that must never be rotated away live in `<key>.kept-<ts>.<kind>.s<schema>[.n]`. 1.1.0
+  prunes `rig.v1.backup-*` to 3 per launch, and this prefix is outside that.
+  - `migration`: the 1.x text, kept before an upgrade. It was a `.backup-` key, so `loadInfo.migrationBackupKey`
+    now names a kept key. An untouched 1.x factory seed (`meta.edited === false`) is no longer copied. 1.x seeds one
+    when it sets a 2.0 library aside, and it holds nothing of the user's.
+  - `downgrade`: a newer-schema library that 2.0 finds (`loadInfo.backupKey`). It was a `.backup-` key.
+  - `restore`: the library that a restore replaced.
+- **Adoption.** At load, before anything can rotate, every readable whole library found in the `.backup-` rotation
+  moves to a kept copy and keeps its timestamp. These are 1.x's set-aside 2.0 libraries and pre-D8 migration copies.
+  A text that is already kept is not stored twice. The rotation then holds only unreadable text, and `BACKUPS_KEEP = 3`
+  still applies to it. `pruneBackups` never deletes a readable library, even when the move did not fit.
+- **Quota policy (tier 2).** There is no count limit. Copies are removed only when a write throws: a new kept copy,
+  or the library save in `persistNow`. Then one kept copy is removed at a time, oldest first, and only one that a
+  newer copy of the same schema supersedes
+  (narrowed by the D8/D9 skeptic, K2 below: "supersedes" means it holds no song or setlist the newer copy lacks). The newest copy of each schema always stays. Each removal raises a
+  `kept-removed` notice. If nothing is superseded, the write fails as before: `keepCurrent` returns `ok:false`, and
+  the save keeps its retry and warning.
+- **API.**
+  - `keptLibraries({check=true})`: newest first, including 1.1.1's separate `<key>.1x` library as kind
+    `separate`. Each row is `{key, kind, savedAt, schema, version:'1.x'|'2.0', songs, setlists, chars, restorable,
+    error?}`. `restorable` comes from a dry-run replace.
+  - `keepCurrent(kind='restore')`: synchronous.
+  - `restoreKept(key, {dryRun})`: only kept keys and `.1x`. It is a replace import, and the copy stays kept.
+  - `onNotice(fn)`: notices raised before the first subscriber are delivered to it.
+  - Exports: `LIBRARY_RESTORE_MAX_CHARS`, `SIZE_WARN_STEP`, `SEPARATE_1X_SUFFIX`, `KEPT_KINDS`, `versionOfSchema`.
+
+**D8: controller.js and Settings.**
+- `listPreviousLibraries(opts)`.
+- `restorePreviousLibrary(key)` follows the E5 rules:
+  1. The copy is dry-run checked first.
+  2. An edited library is backed up first. Where a shell exists, `backUpBeforeReplace()` runs (the E5/M1 loop, now
+     shared with `importLatestBackup`). Then `keepCurrent()` always runs, in the same task as the replace, so the
+     copy is exact.
+  3. If either backup fails, it returns `{ok:false, error:'backup failed'}` and replaces nothing.
+  4. A pristine library is replaced without a backup.
+  5. A read-only or second window refuses with `read-only`.
+  6. It shares `importLatestBackup`'s single-flight promise (M2).
+- `store.onNotice` messages become `warn` toasts.
+- `offerSetAsideLibrary()`: on start, a pristine library with a restorable schema-2 `downgrade` copy gets one
+  warning. It names Settings › Library & backups › Restore previous library….
+- Settings › Library & backups adds **Restore previous library…** next to Import latest backup…. It is shown
+  whenever a copy is kept, Chrome included, and refreshed on open. It lists each copy as "version · date · songs,
+  setlists · how it was kept", then asks to confirm with "Replace library".
+
+**D9: the cap (store.js).**
+- Saves are not capped. A save of more than `LIBRARY_MAX_CHARS` (2 000 000) raises a `library-size` notice
+  `{chars, cap}`: once per store (session), then again whenever the size reaches 1.1× the last warned size.
+- `importJSON` accepts a whole-library replace (`replace`, or `replacePristine` onto a seed) up to
+  `LIBRARY_RESTORE_MAX_CHARS` = 2 500 000. That covers Import latest backup, Restore previous library…, and the
+  user's own exports and backups. A merge or a song file still has to fit 2 000 000. The pre-parse text check is 4×
+  the applicable cap.
+- `setChart`'s D7 refusal is unchanged (tier-2 choice: D9 covers saves, and D7 is an explicit chart rule).
+
+**Tests.**
+- `test/phase2/migration-1x/kept.test.mjs` (new, 16 tests): never rotated, adoption, the rotation never pruning a
+  library, the quota policy (3), the listing, the restore action (5: exact pre-restore copy, refusals, shell backup,
+  pristine, single flight and read-only), the set-aside warning, and D9 (3).
+- `skeptic.test.mjs`: the M3 todo is now a real test (17/17, 0 todo).
+- `downgrade.test.mjs` (+3) uses the real 1.1.0 store on one storage, 2.0 → 1.1 → 2.0 → 1.1 → 2.0, with and without
+  edits in 1.1. After every session, every library snapshot so far must still be restorable in 2.0. It also runs the
+  same sequence with 1.1.1 (`native/docs/patches/v1.1.1-prep.diff` applied to `git archive v1.1.0`).
+- Updated for the key names: phase1 `store`, `fixes` and `uia-slots`; `migrate.test`, where a 1.x seed is not kept.
+- Settings Playwright: +1 test (list → confirm → restored → undo).
+- Results:
+  - migration-1x: 70/70 unit (was 50 + 1 todo) and 3/3 browser.
+  - shell: 291/291 unit and 13/13 browser.
+  - `run-all --only unit`: 663 pass.
+  - settings: 88/88 across 4 modes.
+  - ui-core: 78 + 7 + 6 pass.
+  - Zero console.error.
+
+**Measured.** A `huge` library grown by 12 notes is about 2.02 M characters. Its origin-tagged backup restores under
+the 2.5 M limit, and a merge of it is still refused. Not measured: Chromium's ~5.2 M quota holding a library and its
+kept copies (the quota tests use a stand-in), and WebKit's quota.
+
+## D8/D9 skeptic: lineage-aware quota removal, restore target protected, takeover keeps the 1.x text
+
+Review `native/docs/reviews/D8-D9.md` (K1–K3). store.js and controller.js; SCHEMA unchanged.
+
+- **K2: what "superseded" means.** Before: any older kept copy of a schema with a newer copy of that schema could be
+  removed when a write hit the quota. Copies of one schema are often different libraries (1.1.0 seeds the factory
+  songs each time it sets a 2.0 library aside), so a 300-song 2.0 library could go while a newer factory-seed copy
+  stayed. Now a copy is removable only when every song id and setlist id it holds is also in a newer kept copy of the
+  same schema, or, for a schema-2 copy, in the main library both as stored and as about to be saved. It is then an
+  earlier state of a library that is still kept. The newest copy of each schema still always stays. When nothing
+  qualifies, the write fails as before: `keepCurrent` returns `ok:false` and nothing is replaced, or the save keeps
+  its retry and warning, and the main key keeps the last good save.
+- **K1: the restore target.** `keepCurrent(kind, {protect})`. `restorePreviousLibrary(key)` passes the target, so
+  making room for the pre-restore copy can no longer remove the copy being restored. Before, under quota, it removed
+  it, and the restore then failed with "That library is no longer kept."
+- **K3: `reload()`** (a second window taking over) keeps a `migration` copy of a schema-1 text that 1.1 saved
+  meanwhile, as load does. The 2.0 upgrade is then saved over it. A seed or a text that is already kept is not kept
+  again.
+- **Tests.**
+  - `test/phase2/migration-1x/d8-skeptic.test.mjs` (12 tests): 240 seeded random 1.1.0 / 1.1.1 / 2.0 sequences on
+    one storage, with edits, deletes, crashes and restores (every saved library is still reachable in 2.0 after each
+    session); K1, K2, K3; K4 (open, 1.1.0 only: a waiting 1.1.0 window that takes over saves over 2.0's later
+    edits; 1.1.1 does not); random quota fills (60 seeds); adoption with 40 rotation keys over 4 loads; restore crash
+    points, read-only and second windows, undo; a restore near 2.5 M under a 5.2 M and a 3 M quota; D9 saves and
+    toasts; 1.1.1 = 1.1.0 on 7 profiles without a 2.0 library.
+  - `quota.pw.mjs` (real Chromium, quota measured at 5 241 856 characters): K2 at real size, a 2.47 M restore over an
+    edited library.
+  - `kept.test.mjs`: the two quota-policy tests now use a grown copy of the same library as the newer copy.
+
+
+## Lane F1: the native core emits `load {phase:'samples'}`; native backups skip bad files and keep 10 (native/core/src/samples/cache_service.*, src/bridge/bridge.cpp, app/js/engine-bridge/bridge-engine.js, native/apple/Sources/Shared/RigLibrary.swift; no op, reply or contract-minor change)
+
+- **What changed (core, O-AW-4; ENGINE_CONTRACT 6.5 `load`, SHELL.md G5, review S-cue-go S3 / R7).** The core sends
+  `{"v":1,"ev":"load","phase":"samples","loaded":{<sampler id>: bool}}` itself, from the control thread:
+  - once per `cache preload` whose patches have a sampler, when its decodes are done (before `load {phase:'preload'}`
+    and before the reply; a deferred sampler reads `false`);
+  - once per `prepare` with a sampler slot, when its samples have settled (before the CORE2A / CORE3 reply; at once
+    when they are warm);
+  - at the end of a pin re-warm pass that decoded anything, for every pinned sampler (R7: a pinned decode deferred at
+    the cache cap reads "ready" when it lands, with no further preload).
+
+  `true` means what `get sampleStatus` `loaded` means for a one-slot patch: every sample decoded or failed. No lock,
+  nothing on the audio path, no change to what is decoded or pinned (the status is read only).
+- **Why no minor bump.** The shape was already contract v1 (6.5 and `engine-api.json` `bridge.events`); only the
+  mock sent it. The shim accepts it with or without the event, so a UI does not need to know which core it has.
+- **Shim (bridge-engine.js).** The `get sampleStatus` fallback stays (DECISIONS O-AW-4), with one fix: a `samples`
+  event for an id whose round is in flight re-asks that id once. The round's reply is applied in a microtask, after
+  the rest of its batch, so a reply computed before a decode landed, batched ahead of that decode's event, used to
+  win with the older `false`. A prepare whose samplers the event made known now sends no `sampleStatus` (one fewer
+  request per cold switch).
+- **Apple shell (review E5 open items 3, 4; unbuilt here, CI `mac-check` builds it).** `RigBackups.latestAnywhere()`
+  serves the newest file that passes `isLibrary` (parses as a JSON object, as `stage(fileURL:)` checks; a whole
+  library; `schema` absent or ≤ 2). Truncated, newer-schema and non-library files are skipped, so an older good one
+  is offered; the first-launch offer dates that same file; ties in mtime go to the later name. The library rotation
+  keeps 10 (`keepLibrary`, as main.js `BACKUPS_KEEP`; was 3): DECISIONS O-AW-F1 (tier 2, over a separate pre-import
+  file). The E4 self-test fixture has a newer truncated `rig-20261201-120000.json`, so its `migration` step fails if
+  that file is served.
+- **Numbers (2 CPUs shared with another agent, load 3-4, `-j2`, one heavy step at a time).**
+  - ctest g++ 13 Release **72/72** run (the 12 `golden.*` skip: no golden WAVs in this worktree; the renders below
+    cover them). clang++-20 Release `-Werror` **72/72**: `unit.core3`'s 16-organ tick gap read 80 ms > 50 ms once
+    under `-j2` and passed alone (no sampler in that case, so this code does not run there). 0 warnings either way.
+  - ASan+UBSan and TSan on the 10 touched suites (`bridge`, `bridge-conformance`, `core2b`, `core3`, `offline`,
+    `runtime_cache`, `runtime_preload`, `samples_cache`, `samples_service`, `t00c`): **10/10** each, no sanitizer
+    report. One tick-gap bound per build missed once at load ~4 (ASan `core3` 364 > 250 ms; TSan `runtime_preload`'s
+    CORE2A prepare case 287 > 250 ms) and passed on the re-run.
+  - Fixtures: all **112 byte-identical to `4d4f477`** (g++), g++ = clang-20 **112/112**, `parity.mjs --twin` exit 0
+    (112 at the manifest tier, 110 exact: not `synth-dx-epiano`, `bend-modes`, as before).
+  - JS: `node --test test/unit/engine-bridge/*.test.mjs` with `RIG_DEVHOST` **140 / 0 / 0**; `run-all --only unit`
+    **667 pass / 0 fail / 11 skip**; migration-1x **51 + 1 todo / 0**, browser **3 / 0**; selftest-scripts 11/11.
+  - ui-core on `rig-devhost --no-adapter` (once): **78/78**, no bridge error reply, the two known warns, sanitizer
+    none, 3089 inbound requests (3093 at the S re-check).
+- **Timing bounds (tests and CMake only; no engine code, no fixture moved).** On CI's shared `macos-15` runner, where
+  ctest runs serially, `unit.runtime_preload` failed 2 of the last 4 `v2-native` runs: 103 and 125 ms against 100 ms,
+  both in the longest windows (6.7 s and 7.5 s of decoding). The same runs' shorter windows read 43-60 ms. Once,
+  `rt.realtime` failed too, with 6 xruns against 3. Linux passed. These were box noise, not a held loop, so both
+  bounds now scale with the box's own noise (the CORE3 O2 pattern):
+  - `test_runtime_preload.cpp` `gapBound`. `boot()` measures the loop's largest tick gap over 2 idle s. The bound is
+    the stated 100 ms (250 ms sanitized) when that gap is at most 40 ms. Otherwise it is **k = 3 ×** the idle gap,
+    clamped to [100, **250**] ms ([250, 1000] sanitized). The 100 ms rule is itself 3 ticks, so k = 3 reads as "at most
+    two of the loop's own worst ticks missed". CORE3 used 1.5, but these windows run 2-12 s against a 2 s sample, and
+    the tail grows with the window. At macOS gaps of 43-60 ms, k = 3 gives 129-180 ms. The cap keeps a 300 ms hold
+    failing on any box. The bound also covers the input-latency checks (`play` and superseded-prepare replies) and all
+    10 checks, including the O-AW-4 case.
+  - `test_realtime.cpp`. The test now allows `3 + lateWakes` xruns, capped at 50. `lateWakes` counts the host
+    thread's 1.5 ms sleeps that ended more than one quantum (2.67 ms) late. They are counted on the same thread over
+    the same 3 s, but outside `rig_render`, so neither a slow render nor a blocking one can raise the allowance. k is
+    1: a stall must land inside the sub-ms render to cost an xrun, but anywhere in the 1.5 ms sleep to make a wakeup
+    late.
+    - Measured here, idle: xruns 0, late 0-1. Under two `yes` loops: xruns 0-1, late 2-7.
+    - Why not an idle baseline taken first: it misses load that changes during the 3 s.
+    - Why not only `RUN_SERIAL`: CI's ctest is already serial.
+  - CMake: `rt.realtime`, `unit.runtime`, `unit.runtime_cache` and `unit.runtime_preload` are `RUN_SERIAL`, like
+    `unit.core3`. This matters only under local `ctest -j2`.
+  - **Mutations** (env-gated, built in `build-f1`, then reverted: `bridge.cpp` and `engine.cpp` md5 back to their
+    pre-mutation values). Each run was done idle and under two `yes` loops.
+    - A 300 ms sleep in `opPrepare`: the 5 cases that prepare in their window fail, idle (301-324 ms against 100) and
+      loaded (302-318 against 144).
+    - The same sleep in `cache preload`: the other 2 cases fail too (300-302 ms). So every case fails under at least
+      one of the two.
+    - A render that sleeps 3 ms per quantum: 1125-1129 xruns against an allowance of 3-5.
+    - A 4 ms stall every 32nd quantum: 35-36 xruns against 4-5.
+  - **Unmutated runs.** `runtime_preload` and `realtime` pass 5/5 idle (idle gap 34-40 ms, bound 100-121 ms) and 3/3
+    under two `yes` loops (idle gap 44-56 ms, bound 132-168 ms; switch gaps 45-48 ms).
+  - **ctest at `-j2`.** g++ 13 Release: 72/72 run, 12 `golden.*` skipped, twice. clang++-20 Release `-Werror`: 72/72,
+    0 warnings.
+  - **Fixtures.** All 112 `rig_render` outputs are byte-identical to `build-f1/golden-out`. Six clang-20 renders
+    match g++.
+  - **Not verified on macOS here.** Both tests print the idle gap and bound, or the late wakeups and allowance, as a
+    `MESSAGE`. CI's `--output-on-failure` shows them whenever the suite fails, which gives the runner's numbers.
+- **Skeptic review (native/docs/reviews/F1.md), fixes on top.** No op, reply, event shape or engine code changed.
+  - Shim: `_ssAsking` is now a per-id count of rounds in flight (`Map`), not one round's `Set`. A transport that
+    delivers a queued event inside `post()` (the sync loopback; the core's own transports never do) re-entered
+    `_refreshSampleStatus` before `_ssBusy` was set, so two rounds ran at once and the later round's Set replaced the
+    earlier one's: an event behind the earlier round's older reply was not re-asked. Found by the new seeded fuzz
+    (`test/unit/engine-bridge/sample-status-fuzz.test.mjs`, 2 × 600 interleavings; both modes failed before the fix,
+    first at seeds 174 and 100258; 0 after; a control run with the re-ask disabled diverges).
+  - Swift: Yes on the first-launch offer stages the Electron file the dialog dated (`stageOfferedAndImport`), not
+    `latestAnywhere()`, which also reads the app's own rotation; `payload` skips a file whose size is over `maxBytes`
+    before reading it. JS stand-in and a migration-1x test (fails on the old stand-in) updated.
+  - `test_realtime.cpp`: the xrun allowance cap is 20 (was 50), and a separate check allows at most 4 of the 8
+    note-on render calls (and the next two) to carry an xrun, whatever the load. Measured: a 4 ms block per note-on
+    gave 8 xruns and passed the old check at 5+ late wakeups (allowance 9 under two `yes` loops, 46 under four); a
+    4 ms stall every 32nd quantum (35 xruns) passed it under four `yes` loops (allowance 36-44). Clean runs: 0-2
+    xruns, 0-1 note xruns, idle, under two and under four `yes` loops.
+
+## D11: 1.x device-local settings come over from 1.1.1 (store.js, controller.js, views/settings.js, RigLibrary.swift)
+
+- **The block.** 1.1.1 writes an optional top-level `deviceSettings` = `{v: 1, install, settings}` into its backups
+  and Settings › Export library (its CONTRACT_CHANGES "1.1.1: device-local settings…"; the patch is
+  `native/docs/patches/v1.1.1-prep.diff`). `settings` = 1.1's 13 `DEVICE_LOCAL_SETTINGS`; `install` = 32 random hex
+  digits kept per origin in localStorage `rig.install`. The file stays schema 1; **no SCHEMA bump** on either side.
+- **store.js.**
+  - `importJSON` (whole-library path) takes the block out of the library like the envelope keys and returns it as
+    `result.deviceSettings` (replace, pristine replace, merge and `dryRun` alike). It never enters the state, and
+    2.0 never writes a block (2.0 has no newer machine to move to; its own backups stay as before).
+  - `DEVICE_BLOCK_SETTINGS` (the 13 1.x keys), `DEVICE_SELECTIONS` (outputDeviceId, padFolder, midiInputId,
+    midiInputName, midiClockOut), `validDeviceSetting(k, v)` (2.0's own `SETTINGS_VALIDATORS` / `normalizeSettings`;
+    2.0-only keys such as `polyphony` are refused), `readDeviceSettings(raw)` → `{v, install, settings, dropped}` or
+    null (not an object, no settings, `v` ≠ 1), `deviceSettingUnset(settings, k)` (absent or the default; the MIDI
+    input pair is unset while `midiInputId` is 'first').
+  - `applyDeviceSettings(values)` writes only unset settings, checked again at write time; `keyboards` merges per
+    name (this machine's entry wins). Device-local writes are not edits: a pristine library stays pristine.
+  - `machineMarkers()` = this origin's `rig.install` (1.1.1 Chrome on the same origin) plus the remembered ones in
+    `rig.install.known` (newest first, at most 8); `rememberMachineMarker(id)`. 2.0 never creates `rig.install`.
+- **controller.js.**
+  - `applyDeviceSettings(raw, {sameMachine})`: validates (unknown / invalid keys dropped, one warning naming them),
+    skips selections this machine already has (no check, no note), then checks the rest: the MIDI input by name,
+    then id, among connected inputs (stored with this app's id for it); the clock output by name; the audio output
+    in `enumerateDevices()`; an Electron pad folder only when `rig.getInfo().padsRoot` is that path; an FSA pad
+    folder never (its handle belongs to the origin that picked it). Missing ones are skipped with one warning line
+    ("Not found on this computer, so left as they are: …"). `sameMachine` remembers the marker. Read-only or
+    secondary windows apply nothing.
+  - `importLatestBackup` applies the block after a successful import when the file came from this machine's backups
+    (`backupFromThisMachine`: `via` 'backups' or 'first-launch', or Electron with no `via`). Otherwise (`via`
+    'picked', or a shell that does not say) it applies nothing and warns once to use Settings › Import…. The result
+    carries `device: {ok, applied, kept, skipped, dropped, error?}`.
+  - `inspectDeviceSettings(raw)` → `{ok, sameMachine, keys, dropped}` for the Settings offer.
+- **views/settings.js.** Import… runs a dry run first. A file with a block shows one row: what it holds, a checkbox
+  "Also use its device settings here (only ones not set on this computer yet)", **Import** and **Cancel**. The box is
+  ticked only when the marker is this computer's. Nothing is applied before Import, and never without the box.
+  Files without a block import exactly as before.
+- **RigLibrary.swift (unbuilt).** `latestBackup` payloads say how they were found: `via` = 'backups' (its own or the
+  Electron folder), 'first-launch' (the first-launch stage) or 'picked' (File › Import Library Backup…, AirDrop,
+  Open in). `lib.mjs nativeShell` mirrors it.
+- **Fixtures.** `tools/gen-library-1x-fixtures.mjs --from <worktree>` runs a worktree's code as it is on disk
+  (uncommitted patch included). `test/fixtures/library-1x/v1.1.1/` = `rich`, `pristine` and the new `devices` (all 13
+  settings, an Electron pad folder `/Volumes/Rig/Pads`), made by the v1.1.1-prep worktree on v1.1.0 `c8704a7`. Every
+  file is under 72 KB.
+- **Limits.** The marker is per origin: a 1.1.1 Chrome export reads as "another computer" in the native app unless
+  that app already imported a backup from the same origin. (The "set back to default" limit is closed by DS1 below.)
+- **Tests.** `migration-1x/device-settings.test.mjs` (13), `downgrade.test.mjs` +3 (1.1.0 ignores the block; the
+  pre-D11 2.0 build keeps it as an unknown field; the patched 1.1.1 store's block reads here), `d8-skeptic.test.mjs`
+  random sequences now also export with the block in 1.1.1 and take it in in 2.0 (second RNG stream, so the D8
+  sequences are unchanged), `browser.pw.mjs` +3 (native first launch with a 1.1.1 backup; Settings › Import… ticked
+  for this computer, unticked for another, ticked by hand).
+
+## D11 skeptic fixes (review `native/docs/reviews/D11.md`)
+
+- **DS1, no overwrite after "back to the default".** `store.set` / `store.update` record each device-local setting
+  this machine changes (not `midiInputName`, which the controller writes for the chosen input) in localStorage
+  `rig.device.touched` (`DEVICE_TOUCHED_KEY`, outside the library, per origin; a keyboard counts per name as
+  `keyboards:<name>`). `deviceSettingUnset(settings, k, touched?)` is false for a touched key, and
+  `store.applyDeviceSettings` / `controller.applyDeviceSettings` pass `store.deviceSettingsTouched()`. A keyboard
+  changed or deleted here is never added back. A read-only window keeps the record in memory only. Limit: changes
+  made before this build (pre-D11 2.0) were not recorded.
+- **DS2, iPad.** The iPad's Backups folder is open in Files, so anything can be put there. RigLibrary.swift tags
+  `latestAnywhere()` there as `via: 'files'` (macOS stays 'backups'), and `backupFromThisMachine` refuses any payload
+  while `rig.platform === 'ipados'` (1.1.1 never runs on an iPad). `lib.mjs nativeShell` mirrors the Swift change.
+- **DS3, a stored block.** 1.1.0 and pre-D11 2.0 keep an imported 1.1.1 file's block as an unknown top-level field,
+  so a stored `rig.v1` (or a kept copy) could hold one. `migrate()` now drops `deviceSettings`, so it never enters the
+  state on load, `reload()`, `update()` or `restoreKept()`. `importJSON` reads the block from the file itself.
+- **DS4, privacy (1.1.1 side).** 1.1.1's Settings › Export library writes the block only while its new toggle **With
+  this computer's device settings** is on (off by default). Backups always carry it. The fixture generator turns the
+  toggle on, so `v1.1.1/*.export.json` is that opted-in file (regenerated).
+- **DS5, UI.** The Import… offer row has 44 px targets (the label row around the checkbox, Import, Cancel) and
+  `[hidden]` now hides it (`.st-restore`'s `display: flex` beat the attribute).
+- Tests: `device-settings.test.mjs` +4 (DS1 ×2, DS2, DS3), `downgrade.test.mjs` +1 (real 1.1.0 stores a block, 2.0
+  loads without it), the patched-1.1.1 browser test (no block by default, the block with the toggle).
+
+## Lane F2: `load {phase:'samples'}` on eviction, trim and rate changes; Swift `isLibrary` refuses a BOM (native/core/src/samples/buffer_cache.*, cache_service.*, src/api/engine.cpp, native/apple/Sources/Shared/RigLibrary.swift; no op, reply, event-shape or contract-minor change)
+
+- **What changed (core; DECISIONS O-AW-F2, review F1 open item 1, SHELL.md G5).** The F1 event is now also sent when
+  a sampler's `loaded` state changes because buffers left the cache or the rate changed:
+  - `BufferCache` records the url of every entry that leaves the lookup path (`deleteEntry`: eviction at the cap,
+    `trim`, `trimUnpinned`, `invalidate`, `supersede`; `setEngineRate`'s move to `stale_`) and counts `finish()`
+    calls (`landed()`).
+  - `CacheServiceImpl` keeps `reported_`, the last `loaded` the shim was told per sampler id (every `emitSamples`,
+    and `get sampleStatus` for a one-sampler patch, the shim's request shape). These are the "known" samplers.
+  - `emitSampleChanges()` runs once per control-loop turn (before `emitTick`), and offline after each post and each
+    host call. It re-reads the known samplers that use a dropped url, or after `onRateChanged` all of them at every
+    turn where a decode landed, until none is in flight. It sends **one** event naming only the ids whose value
+    moved. An idle turn costs two compares; a buffer dropped and decoded again within one turn sends nothing.
+  - Control thread only (the cache is control-thread state). No lock, nothing on the audio thread or the decode
+    workers. No eviction, pin, LRU or decode rule changed: the status is read only.
+- **Why "known" ids only.** A sampler the shim never heard about reads not-loaded there anyway; naming it would add
+  facade entries no preload asked for. The fuzz below checks that the core's per-tick diff against its own last word
+  leaves every known sampler at the truth.
+- **Not reported by this path (by design).** An ordinary decode outside a preload, prepare or re-warm pass (those
+  send their own event; nothing else in the app decodes) and the end of a transient failure's 30 s retry window. A
+  rate change leaves every sampler not loaded at the new rate until something decodes it; that is now reported, but
+  nothing re-warms the pins on a rate change (unchanged, as before F2).
+- **Shim.** Unchanged (the fallback stays, as decided). Its F1 re-ask rule already covers an event that overtakes a
+  `sampleStatus` round.
+- **Apple shell (review F1 open item 3; unbuilt here, CI `mac-check` builds it).** `RigBackups.isLibrary` returns
+  false for data that starts with EF BB BF. Checked here: `store.importJSON('﻿' + library)` answers
+  `{ok:false, error:'That file is not valid JSON.'}` (JSON.parse), the same file without the BOM imports, and main.js
+  (`fsp.readFile(…, 'utf8')`) and the JS stand-in keep the BOM, so they refuse it too. JSONSerialization skipped it, so
+  Swift served a file the store then refused. The check is on the bytes, so it holds whether or not
+  `String(data:encoding:.utf8)` keeps the BOM (not verified here). `stage(fileURL:)` (the iPad picker, an explicit
+  user choice) is unchanged: a BOM'd file picked there is either refused by the store's dry run with that message,
+  before anything is written, or imported if Foundation strips the BOM from the text; which one is unverified.
+- **Tests.**
+  - `samples_service`: eviction at a 75 KiB cap (b's preload says `{b:true}`, the next tick `{a:false}` only; pinned
+    p, unchanged-false c and never-reported d are never named; said once); memory pressure (level 1:
+    `{a:false,b:false}` in one event, level 1 again: none, level 2: `{p:false}`, pins kept); rate change in realtime
+    mode without an Engine (decodes on the pool, `pump()` by hand): `{a:false,b:false}` at the rate tick, `{a:true}`
+    on the later tick where a's new-rate decodes land, then none; a second rate change with nothing in flight: one
+    event, watch ended at once.
+  - `runtime_preload` (real Engine, realtime): `rig_host_memory_pressure(1)` → one `{celesta:false}` (pinned vibes
+    stays), again → none, `rig_host_audio_started` at 44.1 kHz → one `{vibes:false}`, `get sampleStatus` agrees, a
+    preload after it → its own `{vibes:true}` and no second event.
+  - `sample-status.test.mjs` on `RIG_DEVHOST`: playing vibes + an unpinned preloaded celesta; `config
+    {lowResource:true}` (the same `trimUnpinned` as memory-pressure level 1; the devhost has no memory-pressure op)
+    gives exactly `[{celesta:false}]`, celesta's songReady (the controller's own reading of the facade) turns false,
+    vibes stays true, `sampleStatus` agrees; `lowResource:false` sends none.
+  - `sample-status-fuzz.test.mjs`: `ticks` mode, 600 seeds (silent changes plus a per-tick diff of the known ids):
+    `_loaded` = the core's last word and every known sampler = the truth; its control (tick off) leaves a known
+    sampler stale, so the fuzz can fail.
+  - `migration-1x/paths.test.mjs`: the store's BOM refusal, and the stand-in skipping a BOM'd newest backup for the
+    older good one.
+  - Mutation: with the `dropped_` insert in `deleteEntry` removed, both service cases, the `runtime_preload` case and
+    the devhost case fail; md5 restored.
+- **Numbers (2 CPUs shared with another agent, load 2.5-4.4, `-j2`, one heavy step at a time).**
+  - ctest g++ 13 Release (`build-f2`, devhost tree with core tests): **77/77** run (72 core + 5 devhost), 12
+    `golden.*` skipped (no golden WAVs in the worktree; the renders below cover them).
+  - clang++-20 Release `-Werror`: **72/72**, 0 warnings.
+  - ASan+UBSan and TSan, the 11 touched suites (`bridge`, `bridge-conformance`, `core2b`, `core3`, `offline`,
+    `runtime_cache`, `runtime_preload`, `samples_cache`, `samples_service`, `t00c`, `rt.realtime`): **11/11** each,
+    no sanitizer report. One known tick-gap bound per build missed once under load, in cases with no sampler
+    eviction or rate change (ASan `core3` 384 > 250 ms; TSan `runtime_preload` CORE2A cold prepare 340 > 250 ms, as
+    in F1) and passed alone.
+  - Fixtures: all **112 byte-identical to `e3af65b`** (baseline `rig_render` built from `git archive e3af65b`).
+    `parity.mjs --twin` (the main repo's, read-only goldens): exit 0, 112 pass at the manifest tier, 110 exact (not
+    `synth-dx-epiano`, `bend-modes`, as before).
+  - JS: `node --test test/unit/engine-bridge/*.test.mjs` with `RIG_DEVHOST` **146 / 0 / 0** (143 + 2 fuzz + 1
+    devhost); `run-all --only unit` **672 pass / 0 fail / 12 skip**; migration-1x **90 / 0** (paths 16/16).
+  - ui-core on `rig-devhost --no-adapter` (once): **78/78**, no bridge error reply, the two known warns, sanitizer
+    none, 3087 inbound requests (F1: 3095).
+- **Skeptic review (`native/docs/reviews/F2.md`, VERIFIED-PENDING-CI).**
+  - **K1 (fixed).** `invalidate` erased failure marks without recording the url. A sampler whose every sample failed
+    (read `true`) turned `false` with nothing reported.
+  - **K2 (fixed).** A rescan that adds a url to a sampler, or removes the sampler, was missed. Now every invalidated
+    url goes into `dropped_`, and `usesAny` re-reads an id the registry no longer knows.
+  - **Correction.** The transient-failure 30 s window is not a gap. `failed()` does not expire on time; the mark goes
+    only in `requestJob`'s `skipped()`, and that request's preload / prepare / re-warm reports the result.
+  - **Swift.** `stage(fileURL:)` refuses a leading UTF-8 BOM too, so `String(data:)`'s BOM handling never decides an
+    import.
+  - **Stress tests.** Two seeded stresses in `samples_service` (offline 60 × 150 steps, realtime 25 × 120;
+    `RIG_F2_STRESS_SEEDS` for longer runs, 1500 + 1500 seeds run with 0 failures) check that every known sampler
+    converges to the truth after each step, and that each tick sends at most one event naming only the ids that
+    moved. They fail on K1, on each half of K2, and on a `sampleStatus` without the `reported_` update (which no
+    other test catches).
+  - **Numbers.** Idle `emitSampleChanges` costs 3.7 ns. A full re-read of the factory set (23 samplers, 1999 samples)
+    costs 0.78 ms.
+  - **Gate.** Fixtures 112/112 byte-identical to `e3af65b`. g++ 77/77, clang-20 `-Werror` 72/72, ASan 11/11. TSan
+    gave no report, and core3's gap bound flakes under external load with or without F2 (A/B).
+
+## Patch packs (2.x step 1)
+
+FX-gap-analysis step 1 plus the "song settings bank" scope. Rules: DECISIONS O-AW-PP. Layout: `docs/patch-packs.md`.
+
+- **Server (`server.js`).**
+  - New `GET /api/user-patches` → `{app, kind:'user-patches', enabled, patches, packs, errors}`, always 200. Each
+    entry in `patches` is `{packId, pack, file, n, mtime, hash, mode, schema?, song, bank?}`. This is an object, not
+    the bare `[{pack, file, mtime, song}]` array of the brief, so `packs` and `errors` fit beside the list, as in
+    `/api/user-samples/manifest.json`.
+  - `scanUserPatches(roots, {userIds})` reads `<root>/<slug>/songs/*.json` with the My Samples rules: the same
+    roots, sorted, dot-entries skipped, links that leave the root or the pack skipped with an error, and the first
+    root winning a duplicate slug. It also reads an optional `pack.json` `{mode, name}`.
+  - Caps: 1 MB per file, 200 files per pack, 100 songs per file, 2000 songs and 8 MB in all, nesting ≤ 64, and
+    1..16 slots. Malformed or over-cap entries are skipped with a line in `errors`.
+  - The library `id` is dropped. A bare song's `bank` field is lifted next to it. A `user:` id that no My Samples
+    pack has gives a warning, and the song is kept.
+  - `hash` = sha1(schema, song, bank), the first 16 hex digits.
+  - `/api/health` gains `userPatches` (a boolean), and its `features` gain `'user-patches'`, only when some pack has
+    a `songs/*.json`. The check only lists folders. Without packs the response keeps the old `features`
+    (`['user-samples']` or `[]`), plus `userPatches: false`.
+  - The route joins `API_ROUTE_RE`, so it is also answered under a page prefix, and `PRIVATE_ROUTE_RE`, so it needs
+    the S4 key in Electron.
+- **Store (`store.js`).**
+  - `topUpPacks(list)`, `addPackSong(entry, {select})`, `packSongs()` and `packIdOf(songId)`.
+  - New optional `meta.packSongs = {packId: {id, hash, sig}}`, absent until a pack song is added. `migrate` drops
+    bad records and an empty map, so it stays idempotent. There is no SCHEMA bump. A library without packs is
+    byte-for-byte unchanged (this is tested).
+  - A pack entry is normalised exactly like a song file in `importJSON`: its `schema` sets the slot count, and a
+    newer schema is skipped.
+- **Shared (`shared/patch-packs.js`, pure).** `stableStringify`, `hash53`, `songFingerprint`, `normalizeBank`,
+  `validPackEntry`, `searchBank` and `bankMatches`.
+- **Controller.**
+  - `rescanPatchPacks()` asks `./api/health` and asks `./api/user-patches` only when the feature is advertised. It
+    runs only on http(s) and rig://, and a muted second window only reads. It then calls `store.topUpPacks` and
+    emits `'user-patches'`.
+  - `patchPacks()` → `{enabled, songs, packs, bankSongs, bank:[{packId, pack, title, artist?, …, inLibrary}],
+    errors}`. `addFromBank(packId, {select})`.
+  - `packsReady` (a getter): `startPrimary` starts the read without waiting for it, so the first song never waits.
+- **Views.** main.js toasts "Patch packs: N songs added" after boot. Settings › My Samples gets the "Patch packs:
+  N songs from M packs" line with a Rescan button, and a provisional **Song bank** disclosure with a title/artist
+  search and Add to library. All of these are hidden unless the server lists pack songs. My Samples' own Rescan also
+  rescans the packs.
+- **Native (`RigSchemeHandler.swift`).** Health adds `userPatches: false`, and a `/api/user-patches` stub answers
+  an empty list. My Samples isn't served natively yet, so the feature is off there. This is unbuilt on Linux; it
+  compiles only on CI (`mac-check`).
+- **Measured (2-CPU container).**
+  - Without packs: one `/api/health` request at boot (the engine makes its own as well) and zero requests to
+    `/api/user-patches`.
+  - The health check costs a few readdirs, at most 1 + number of packs.
+- **Tests.**
+  - `test/phase1/shell/patch-packs.test.mjs` (25): shared ×4, store ×14 (no-pack no-op, once and idempotent, two
+    boots, schema, update in place, edit protection and undo, mute counts as an edit, delete memory and a gone
+    folder, migrate, export is plain, bad entries, size cap, read-only, bank mode), server ×5 (scan, hash vs mtime,
+    caps, health gating, S4 key), controller ×2 (end to end against a real server, and no feature means no
+    request).
+  - `patch-packs.pw.mjs` (4, real app in Chromium with `RIG_USER_SAMPLES`): no packs means no change; songs are
+    added once across two boots; an edit survives a file change; the Settings line, Rescan and Song bank. Every
+    boot has 0 console errors and 0 responses ≥ 400.
+  - `electron.boot.mjs` +1: in Electron, health advertises the feature and `/api/user-patches` answers 200 behind
+    the key.
+
+## Patch packs: skeptic fixes (O-AW-PP review)
+
+Review `native/docs/reviews/patch-packs.md` (PP-1 to PP-6). No SCHEMA change; no change for a library without packs.
+
+- **PP-1 (controller, Perform).** A pack update in place of the selected song moves the Revert snapshot along:
+  `controller.selected` is re-read and the controller emits `'action'` `{type: 'packSongsUpdated', ids}`, on which
+  Perform re-takes its snapshot. Before, Revert wrote the old pack version back, which then read as an edit and froze
+  the song against every later pack version (at boot too: the pack read lands after the first song is selected).
+- **PP-2 (store.topUpPacks).** An edited song whose content already equals the new pack version (the player exported
+  it back into the pack file) is re-recorded (`hash`, `sig`) without writing the song, so later versions apply again.
+- **PP-3 (Settings).** Rescan, the Song bank summary, search and Add buttons are ≥ 44 px; each Add button's
+  `aria-label` names its song.
+- **PP-4 (shared bankMatches).** Search also folds ø, æ, œ, ß, ł, đ, ð, þ, ı (NFD does not split them).
+- **PP-5 (store).** A new `meta.packSongs` record counts against `LIBRARY_MAX_CHARS` in `topUpPacks` / `addPackSong`.
+- **PP-6 (server).** A duplicate slug in a later root is reported only when that pack has `songs/*.json` (an
+  instrument-only duplicate is My Samples' own log line, not a patch-pack problem toast at every boot). A pack folder
+  name over 200 characters or a song file name over 245 is skipped with its own message (the client's `PACK_ID_RE`).
+- Tests: `patch-packs.test.mjs` +4 (PP-1 end to end, PP-2, PP-4, PP-6), `patch-packs.pw.mjs` +1 (PP-1 in Perform,
+  PP-3 sizes and labels).
+
+## MIDI learn any param (2.x step 5)
+
+FX-gap-analysis "MIDI learn" (step 5); the rules are DECISIONS O-AW-ML. Any continuous PARAMS path (reverb send,
+cutoff, delay feedback, an EQ band's Hz…) can be mapped to a MIDI CC. Additions only: the fixed LEARNABLE rows, their
+stored format and their behaviour are unchanged, `SCHEMA` stays 2, and `migrate()` stays idempotent.
+- **`app/js/shared/learn.js` (new, pure).** `isLearnablePath(path)` (a numeric row with a finite min < max, not
+  bool / enum / step 1 / dynamic; slots 0..15), `isCustomLearn(id)` (learnable and not a fixed row),
+  `learnCurve(path)` ('taper' | 'log' | 'lin', the same curve as Edit's sliders), `ccToValue(path, cc01, m)`,
+  `valueToCc(path, value, m)` (the pickup target; null for a non-number or min = max), `learnFields(key, v)` (min /
+  max finite and clamped to the row, `invert` only `true`; other keys pass unchanged) and `learnLabel(path)`
+  ('Pad reverb send', 'Delay feedback').
+- **store.js.** `normalizeMidiLearn` runs `learnFields` on every entry (load, migrate, import, `settings.midiLearn`
+  writes). `setMidiLearn(id, mapping)` now refuses a new mapping whose id is neither a fixed row nor a learnable path
+  (`slots.0.mono`, `slots.0.octave`, `slots.0.params.x`, `slots.16.*`, a typo), and a note on a custom path (a param
+  takes a CC). Clearing (`null`) still takes any id. Imported odd keys are still kept (skeptic "midiLearn with odd
+  keys").
+- **controller.js.**
+  - `learnedFader(id, value01, m)` handles every learnable path: the current-song value as it sounds (scene on top),
+    the row's default when absent, `ccToValue` / `valueToCc` for the value and the pickup. A slot the song lacks is a
+    no-op, and null / 'natural' is taken over at once. Only `slots.<i>.gain` and `drone.gain` go through
+    `adjustScene`.
+  - A CC now drives every fader mapping on it (`learnedAll`). A button keeps first-match.
+  - `LEARN_WRITE_MS = 20` (exported): a custom path writes at once when 20 ms have passed since its last write, else
+    the latest value is written when the window ends. Fixed rows write every message, as before. `applySong` and
+    `dispose` drop pending writes. Measured (learn-any.test): 61 messages at one instant gave ≤ 2 store notifies.
+  - `learn(id)` returns `{error:'not-learnable'}` for other ids and `{error:'perform-locked'}` under the lock (also
+    when the lock came on during the learn). Re-learning a path keeps its `min` / `max` / `invert`.
+    `onSetting('performLock')` cancels a pending `midi.learn`.
+- **views/settings.js.** Exports `customLearnIds(midiLearn)`. `mappingText(m, id?)` adds the range and
+  " · inverted". `learnName` falls back to `learnLabel`. `LEARN_MESSAGES` has 'perform-locked' and 'not-learnable'.
+  The Learn table gets a second tbody, `.st-learn-custom`, with a group row and one row per custom mapping (Learn,
+  Remove). It is empty when there are none, so the 1.x table is unchanged (17 rows for a 4-slot song).
+- **Edit (`views/edit/learn-menu.js`, new).** `createCore` calls `attachLearnMenu(core, root, appCtx)` and keeps
+  `core.learnMenu`, so both `mountEdit` and `mountSinglePanel` get it. A `contextmenu` on a `[data-bind]` whose
+  address is learnable opens `[data-testid="ev2-learn-menu"]` with Learn (`[data-act="learn"]`, then Cancel) and
+  Forget (`[data-act="forget"]`). The menu closes on Esc (and cancels the learn), on an outside pointerdown, when
+  leaving the view, when the lock comes on, and on unmount. Anything else gets the browser's own menu, as do
+  `[data-no-learn]` controls: the slot's shelf smart sliders, because the legacy `eq.low` / `eq.high` row stops
+  acting once the EQ has bands. CSS is in `base.css` (`.ev2-learn-*`, on the Slots popover's look and theme
+  tokens).
+- **Native.** No change. `BridgeEngine.setParam` takes any PARAMS path (`_validPath`, coalesced per microtask) and
+  the core takes it through `set`. `params.js` is unchanged, so `engine-api.json` is unchanged and
+  `build-engine-api.mjs --check` passes.
+- **Not done:**
+  - No UI for min / max / invert.
+  - Instrument params (`slots.<i>.params.<key>`) are not learnable: their range lives in the instrument list.
+  - The web oracle plays 4 slots, so a knob on slots 5–16 edits the song but is only heard on the native engine.
+- **Tests:**
+  - `test/unit/shared/learn.test.mjs`: 8.
+  - `test/phase1/shell/learn-any.test.mjs`: 11. Store validation; fields on every write path; migrate idempotence
+    and the 1.x format; export / import; linear, log and taper; invert and range; the scope rule; the throttle; one CC
+    on several params; an optional row; learn() and the lock.
+  - `test/phase2/edit-v2/panels/learn.test.mjs`: 3. Right-click the Pad's reverb send → Learn → `_inject` CCs move it
+    in the store and the engine; Forget; switches and shelves are left alone; Esc cancels; the lock; zero
+    console.error.
+  - `test/phase2/settings/run.mjs`: +1 per app / fixture mode. Custom row, re-learn keeps invert, the knob moves the
+    send, Remove.
+
+### Skeptic fixes (review `native/docs/reviews/midi-learn-any.md`)
+- **L1 Pedal hold.** The slider runs log 2..40 s and reads 'natural' from 31 s up. The knob ran on the row's 2..30 s,
+  so it sat up to 0.096 off the thumb and could never get back to 'natural'. `shared/learn.js` exports
+  `PEDAL_HOLD_TRACK = {min: 2, top: 40, natural: 31}`, and the slot panel's slider reads it. `ccToValue` returns
+  `null` (natural: the store removes the field) from 31 s up, and `valueToCc` puts absent / null / 'natural' at the
+  top (pickup there). This is the one row where `ccToValue` can return null. Every other learnable slider agrees
+  with `valueToCc` within 0.0005 (the slider's 1/1000 rounding), measured over every bound slider in Edit.
+- **C1 one control, one kind.** `controller.learn` clears the mappings a new one would contend with: same CC or note,
+  overlapping channel (null = any), and either side a button. Faders still share a CC (rule 4). The result lists them
+  in `replaced` (absent when none). Settings' and Edit's toasts name them. Before, a knob learned on a footswitch's CC
+  sat dead behind the button (first match), while the UI said it was learned.
+- **S1 song switch.** The store selects the next song at once, and the commit (`pickups.clear`, `dropLearnWrites`)
+  waits for the load. Pickups and pending writes now carry the song id. A trailing write made on the old song is
+  dropped if the store has moved on, and a knob picks up again on the new song. Before, the old song's last value
+  landed on the loading song.
+- **M1 midi.js.** `LEARN_STRUCTURAL_CCS = [0, 32, 6, 38, 96, 97, 98, 99, 100, 101]` (bank select, data entry,
+  increment / decrement, NRPN / RPN numbers). A 'fader' or 'button' learn skips them ('any' is unchanged). Before,
+  an NRPN knob learned CC 99, a constant, and a program-change pedal's bank select could be learned as a fader.
+- Tests: `learn.test.mjs` +1 (one assertion changed: `valueToCc(pedalHold, 'natural')` is now 1), and
+  `learn-any.test.mjs` +4 (C1, S1, M1, L1). `settings/run.mjs` saves `<mode>-learn-custom.png`.
+
+## UI v6 U1
+
+The v6 Perform shell and strip (native DECISIONS D16–D22; `native/docs/lanes/UI6-build-plan.md` U1; mockup
+`native/docs/design/mockups/perform-v6.html`). Built behind a hidden switch that is off by default; Edit and Settings
+are today's.
+
+- **`settings.uiV6`** (store.js): `true` or absent, exactly like `settings.chartView`. False and null are stored as
+  absent; anything else is refused or dropped. It is in `DEVICE_LOCAL_SETTINGS`: not exported, kept across a
+  replace-import. No SCHEMA change.
+- **Switch** (main.js): open the app with `?ui6=1` / `?ui6=0`, or `__rig.setUiV6(true|false)` (returns a promise of
+  whether v6 is on). It applies at once and is remembered on this machine. `__rig.views.v6` is the mounted v6 view
+  (null while off); `__rig.views.perform` is now a getter that returns whichever Perform is mounted.
+- **Off = today's app.** main.js reads the query string and the flag once before mounting Perform; nothing of
+  `views/v6/` or `styles-v6.css` is fetched. Measured by the ui-v6 suite against the base build (966b0b4, same
+  server, 1280×800): 103 non-sample requests, 14 store listeners, 4 `setInterval`s, the same window / document
+  listeners by type, the same stylesheets, and 2528 elements with the same tag / id / testid shape (toasts excluded).
+  The only difference is the `__rig.setUiV6` key.
+- **On:** main.js imports `views/v6/perform.js`, waits for `styles-v6.css` (`loadV6Css()`, `link[data-v6-css]`),
+  destroys today's Perform (if mounted) and mounts `mountPerformV6(#view-perform, ctx)`. Off again destroys it (the
+  stylesheet link goes too) and mounts `mountPerform` afresh. The hidden chart view (D7) is taken down and put back on
+  the new Perform's `chartMounts`. A failed import falls back to today's Perform. Three on / off cycles leave the
+  store's listener count where it was at boot.
+- **`mountPerformV6(root, ctx)`** keeps `mountPerform`'s interface for main.js: `savedSnapshot` (Edit's
+  `getBaseline`), `changedPaths`, `toggleQuick` / `openQuick` / `closeQuick` / `quickOpen` (the top-bar Quick button
+  opens today's quickSheet), `chartMounts: {after: Notes button, stage: board}`, `destroy()`. Extra test hooks:
+  `strips`, `snapshots`.
+- **Writes** are today's: `store.set` on the same paths perform.js writes (`slots.<i>.gain` via
+  `controller.scenes.adjust` first, `.muted`, `.sends.reverb`, `.sends.delay`, `.octave`, `.sustain`; the Space
+  room's preset params; Revert's SAVED_FIELDS), `store.addSlot` (Add instrument: an empty slot, then Edit's picker;
+  Duplicate: a copy, appended at the end), `store.removeSlot` (Remove, after a 600 ms hold), `controller.*` for
+  transpose / Sing it in / cue / GO / Prev / Fade out / PANIC / scenes, `ctx.setView('edit', {block, focus})` for
+  Change and Open in Edit. No new store or controller API.
+- **Not wired (shown disabled, title "Coming…")**: ⋯ Earlier / Later. The store has no slot move that carries wheel
+  targets and scenes with the instrument; a whole-array write would leave them on the old position.
+- **Behaviour that differs from today's Perform, by the mockup:** PANIC and Lock need a 600 ms hold both ways (Esc and
+  ⌘. still panic at once); the strip's ON tile shows ● ON / OFF with the instrument's name above it (no role label).
+- **Snapshots** are today's scenes (shared/scenes.js, max 3), shown as "Own levels" + "Scene n". "edited" =
+  a scene plays and `sceneMatches(scene, controller.scenes.view(song))` is false; Update = `scenes.save(n)`, Save as
+  new = `scenes.save(count)`. The fold is per device: `localStorage['worship-rig.v6.snapshots'] = 'folded'`.
+- **Colours by position:** `--slot-0..3`, then `--v6-pos-4..6` (#e46aa0, #c9d867, #6f9cf0, the mockup's POS_COL),
+  repeating every 7 (`views/v6/lib.js slotColor`).
+- Tests: `node test/phase2/ui-v6/run.mjs` (16 checks, ~80 s idle; in run-all as `ui-v6`, phase2) and
+  `test/phase1/shell/ui-v6-store.test.mjs` (the uiV6 store rules). Engine untouched.
+- **Skeptic pass** (`native/docs/reviews/UI6-U1.md`):
+  - An empty strip now shows a zero fader with no dB and every chip off. Before, it kept the values of the instrument
+    that sat there before a Remove (F1).
+  - A ⋯ menu or step panel closes when the song's slot count changes (F2).
+  - Below 760 px of height the stage uses tighter gaps and padding (F3). At 1024 × 700 the fader track is 114 px
+    with 7 instruments, up from 58, and 156 px with 4, up from 102. Today's Perform has 141 px there.
+  - The snapshot row's Update / Save as new are 44 px (F4).
+  - No interface change.
+
+## UI v6 U2
+
+The keyboard with draggable range bars (native DECISIONS D18 "The range colours on Perform's keyboard are draggable",
+"Range uses a real keyboard"; `native/docs/lanes/UI6-build-plan.md` U2; mockups `perform-v6.html` "Drag a colour to
+set its range" / "iPad · pick, then drag a range", `edit.html` "Instrument · Range"). Behind `settings.uiV6` like U1.
+
+- **`views/v6/keyboard.js` `rangeKeyboard(o)`**: one component, two sizes (`KEYBOARD_SIZES`): `'perform'` = today's
+  keys C2–C7 (components/keys.js `pianoKeyboard`: key letters, held notes, glissando) with one bar per instrument;
+  `'range'` = Edit › Range, 88 keys A0–C8, one bar (extra bars are ignored), keys outside the range get `.out`
+  (dimmed), 96 px tall. Options: `onRange(i, 'lowNote'|'highNote', note)` (the write; the component never touches the
+  store), `onNoteOn` / `onNoteOff`, `onPick(i|null)`, `onCoarse(bool)`, `coarse` (forced, harness), `testid`.
+  API: `render({bars:[{i, name, color, lo, hi, off, changed}], locked})`, `setHeld`, `setKeyLetters`, `releaseAll`,
+  `pick(i|null)`, `picked`, `coarse`, `dragging`, `cancelDrag()`, `destroy()`. `rangeText(lo, hi)` gives "C2–C5",
+  "every key", "up to B3", "C4 and up". Not mounted in Edit yet (U5); covered by `test/phase2/ui-v6/keyboard-harness.html`.
+- **Writes** (Perform): `v.setRange(i, field, note)` → `store.set('songs.<id>.patch.slots.<i>.lowNote|highNote', n)`,
+  the fields today's Edit writes for the lowest / highest note (slot.js miniKeyboard / note fields; PARAMS
+  `slots.<i>.lowNote` / `highNote`, 0..127). Only the end that moved is written, so a clipped other end is never
+  rewritten. Refused under Perform lock. No new store / controller API; engine untouched.
+- **When it writes: on release**, one `store.set` per drag (a drag that ends where it began, a press without 4 px of
+  travel, or a `pointercancel` writes nothing). Why not throttled during the drag: every write re-renders the whole
+  v6 Perform (strips, changed set, Revert count) and runs the store → engine diff, on a 2-CPU class machine, while the
+  pointer moves; one write per gesture also makes one clean "changed" step. The label ("Sub Bass · C2–C5") shows the
+  range live meanwhile, so the player sees it; what they cannot do is hear the new split before letting go (today's
+  Edit miniKeyboard writes on every move). ←/→ on a focused handle write once per key press.
+- **Snapping:** an end goes to the nearest key edge of all 12 semitones (a black key's real edge from `keyLayout`),
+  with the pointer's grab offset kept, so a press never jumps. Past the keyboard's outer edge by half a white key the
+  end snaps to 0 / 127 ("every key that way", today's miniKeyboard rule), which is how a range goes back to the whole
+  keyboard from Perform. Clamp: `lowNote ≤ highNote − 1` (strictly lowest < highest, as the task asked; today's Edit
+  allows a one-key range, and a stored one-key range still draws and drags).
+- **Clipped ranges:** an end outside the keys shown draws at the edge, squared, with a dashed handle and an outward
+  arrow (`.clip-l` / `.clip-r`, also today's `.open-l` / `.open-r`); a range wholly outside shows as a stub at that
+  edge. `aria-valuetext` says "…, outside the keys shown".
+- **Pointers:** handles are focusable `role="slider"` spans with `pointer-events: none`; one hit layer (`.v6-rhit`,
+  34 px tall, 14 px past each side) picks the nearest live end by |dx| + |dy| (reach 17 px outward, ≤ 14 px or half
+  the bar inward), so stacked handles at the same key stay reachable. Fine pointers: always live; hover shows the
+  label and an ew-resize cursor. Coarse (`matchMedia('(pointer: coarse)')`, live): Perform size = pick mode (below);
+  Range size = the one bar is live with 26 px handles.
+- **Pick mode (coarse Perform):** tap a strip's name (`.v6-who` becomes `role="button"`, ≥ 44 px target) or a bar →
+  that strip gets `.range-picked` (3 px accent outline) and "changing range"; only its bar shows 26 px handles; the
+  others dim to .3; a hint "Drag the ends of <name> · tap another instrument to switch · tap the keys to finish".
+  Tap the same name again, the keys (that tap plays no note) or Esc to finish; Esc is an overlay (overlay.js, group
+  `v6-range-pick`, outside taps keep it) so it never panics. Song change, lock, a removed slot, hiding the view and a
+  switch to a fine pointer end it.
+- **Changed dots / Revert:** `views/v6/perform.js` `V6_DIFF_WATCH` = `DIFF_WATCH` + `patch.slots.<i>.lowNote` /
+  `highNote`: a range edit counts in Revert's "n changed" and puts a white dot on its bar; Revert restores it (it
+  restores the whole patch, as before). `shared/song-diff.js` is unchanged, so today's Perform and Edit still do not
+  dot a range change (they did not before either: their Revert enables with "levels only"). There is no undo beyond
+  Revert in today's Edit, so none here.
+- **CSS:** `app/styles-v6-keyboard.css`, `@import`ed first by `styles-v6.css` (only linked while v6 is on); every
+  selector under `.v6`. Bar rows: up to 10 px apart, 7 px thick, thinner past 2 instruments, stacked on the keys in a
+  26 px band (U1's was 23 px; the keys lose 3 px).
+- **Flag off:** unchanged (the ui-v6 purity probe against 966b0b4: 103 requests, 14 store listeners, 4 intervals,
+  2528 elements, identical).
+- Tests: `node test/phase2/ui-v6/run.mjs` now 27 checks (U1's 16 after its skeptic pass + 10 for U2 + 1 from the U2 skeptic). Screenshots: `u2-drag-1280.png`,
+  `u2-ipad-pick-1180.png`, `u2-edit-range-harness.png`.
+- **Skeptic (UI6-U2, `native/docs/reviews/UI6-U2.md`)** changed these behaviours:
+  - a touch / pen tap on a strip name picks on `pointerup` (no move > 10 px), and the click it may produce is
+    ignored. Chromium drops the click of a tap within ~0.4 s of a quick touch drag (tap suppression after the
+    drag's fling), so "drag, then tap another instrument to switch" did nothing (F2; it was also the ui-v6 iPad flake);
+  - `perform.js` drops a range drag and the pick when the song's slot count changes (F3) and whenever the view is not
+    Perform (F4), and `keyboard.js` ignores pointer moves on a 0 px wide (hidden) keyboard;
+  - the end clamp keeps the end's start value as a bound, so a stored one-key range (lo === hi) is never moved the
+    wrong way by an arrow or a short inward drag, and `aria-valuemax` of a lowest handle is `max(hi − 1, lo)` (F5);
+  - while an end is being dragged on a coarse pointer, a second finger on the keys plays the note (F6; it used to
+    cancel the drag, end the pick and swallow the note).
+  - Correction to "Snapping" above: the open end (0 / 127) wins once the end is nearer to "half a white key past the
+    edge" than to the edge key, i.e. past a quarter of a white key (≈ 7 px at 1280 × 800, ≈ 3 px on the 88 keys).
+
+
+## UI v6 U3
+
+The right sidebar of the v6 Perform (native DECISIONS D15, D16 "Right sidebar" / "The right sidebar is resizable";
+`native/docs/lanes/UI6-build-plan.md` U3; mockup `perform-v6.html` tabs "Sidebar …", "Everything folded", "iPad
+portrait"). Behind `settings.uiV6` like U1 / U2. No store, controller or engine change.
+
+- **`views/v6/sidebar/sidebar.js` `rightSidebar(v, {modules?, onChange?})`** replaces U1's dashed `.v6-right`
+  placeholder (perform.js mounts it in the board and calls `render(state)`; test hook `__rig.views.v6.sidebar`:
+  `open(id?)`, `collapse()`, `prefs`, `mounted`, `portrait`). One module at a time as tabs (`role="tablist"`, ←/→);
+  only the shown module is mounted, and folding or switching destroys it with its listeners. ⟩ folds it to a 64 px
+  icon rail (one button per shown module; the Drone's shows a live border + its key while on, and its tab a dot);
+  ⟨ opens it on the last tab, an icon on that module.
+- **Module API (D15)**: `views/v6/sidebar/modules.js` `SIDEBAR_MODULES = [drone, setlist, notes]`, each
+  `{id, label, blurb, icon (static SVG markup), badge?(state) → {live, text, title}|null,
+  mount(el, ctx) → {destroy()}}`; `ctx` = the v6 view context (store, controller, engine, ctx, toast, isLocked, snap, `sceneLevel`, `liveOf`, host;
+  the last two are new on `v`) + `size` ('side' | 'wide'). Modules subscribe to what they need themselves. Chart (2.1)
+  or Tone = one more row; a device's saved order gets new modules appended, shown.
+- **Resize**: the grip (`role="separator"`, `aria-valuenow/min/max`) on the left edge; drag or ←/→ (16 px, Shift 64),
+  Home = 200 px, End = widest. Width = `clampWidth(w, board)` = 200 px … `floor(0.62 × board width)`, re-clamped on
+  window resize. A drag below 200 px dims the sidebar (`.will-fold`) and folds it on release, keeping the width it had
+  before (⟨ brings that back); → at 200 px folds too. Default width 280 px (220 px in windows ≤ 1240 px, U1's rule).
+  Strips keep `min-width: 150px`; `strips-row.js` now also shows the name pills and the soft edge (`.overflow`)
+  whenever the row overflows, not only with > 5 instruments.
+- **⋯ customize** (popover): per module a show / hide switch (`role="switch"`; the last shown module cannot be hidden;
+  hiding the shown tab moves to the first shown), ↑ / ↓ and a ⠿ drag to reorder (followed on the document, since moving
+  the row in the DOM releases a pointer capture), and **Starts: Open / Collapsed**.
+- **Per device, never in the library**: `localStorage['worship-rig.v6.sidebar']` =
+  `{open, starts, width (px | null = default), tab, order, hidden}`, normalised on read (`normalizePrefs`: unknown ids
+  dropped, never all hidden, width ≥ 200 or null). "Starts" applies once per page load; a remount in the same page
+  (the v6 switch off / on) keeps the open state the player left. Not in `store` state or `exportJSON()` (tested).
+- **Drone module** = today's Key & drone card (views/perform.js) with the same writes: ON tile → `drone.mode`
+  ('off' ↔ the last source, else the Revert snapshot's, else synth), Synth / My Pads → `drone.mode`, key grid →
+  `hearIn` + `playIn` (transpose kept), Major / Minor → `minor`, Level → `drone.gain` (through
+  `controller.scenes.adjust` while a scene plays), Bright → `drone.brightness`, Move → `drone.movement`, Keep across songs →
+  `drone.continueAcrossSongs`, Follow chords (synth only) → `drone.chordFollow`; the pad-folder line (Rescan / Choose
+  folder… as today) shows while My Pads is the sound and always in the wide panel. Lock = today's LOCK table: tile and
+  Level live, keys and Major / Minor need the 600 ms hold (`holdGate`, now exported from views/perform.js with
+  `brightnessWord` / `movementWord`; no behaviour change there), Synth / My Pads, Bright, Move and the toggles frozen.
+  **Sustain** (a drone pedal hold) does not exist in PARAMS / the store / the engine: shown disabled, "coming".
+  The pad count comes from controller's `pads` event, or `engine.drone.files.size` when the sidebar mounted after it.
+- **Setlist module** = U1's song-bar popover, moved (list with now / cued, a tap cues, a tap on the cued one clears,
+  Prev, GO with "GO · ready" / the cued name; `controller.cueSong` / `clearCue` / `go`, D6 unchanged) + **+ Add song**:
+  From my library → `store.addToSetlist(currentSetlist, id)` (Edit's Library… flow; disabled when the whole library
+  is playing), From the Song bank → `ctx.openSettings({section: 'bank'})` (today's list; disabled without bank songs;
+  U7 replaces it), New song → `store.addSong(null, {name: 'New Song'})` at the end of the library and current setlist,
+  **not selected** (the sound playing never changes from Perform; a toast offers "Edit it"). Under Lock, + Add song is
+  disabled; cueing stays live.
+- **Notes module**: today's notes, read only as on today's Perform, with its keyboard scrolling (round2-ui #12) and the
+  mockup's disabled "Chart · coming in 2.1".
+- **Song bar**: Notes and Setlist now open the sidebar on that module (`aria-pressed` = open on it; a hidden module is
+  shown again); their popovers are gone.
+- **iPad portrait** (`(orientation: portrait) and (max-width: 1024px)`, sidebar.js `PORTRAIT_MQ`): the board becomes a
+  grid, the sidebar a full-width panel under the wheel column and strips (max 340 px tall), no grip, no width; folded,
+  it is one row of icons. Wide containers (≥ 600 px: the portrait panel, or a sidebar dragged wide) lay the Drone out
+  in the mockup's three columns (container queries `v6side` / `v6sb`).
+- **Settings** (one line each): the Song bank `<details>` has `data-section="bank"`, and `open({section})` opens a
+  section that is a `<details>`. Flag-off DOM shape unchanged (attributes are not part of it).
+- **CSS**: `app/styles-v6-sidebar.css`, `@import`ed by styles-v6.css; every selector under `.v6`. U1's `.v6-right`
+  widths and the Notes / Setlist popover widths are gone from styles-v6.css.
+- **Flag off:** unchanged (purity probe against 966b0b4: 103 requests, 14 store listeners, 4 intervals, 2528 elements,
+  identical).
+- Tests: `node test/phase2/ui-v6/run.mjs` now 35 checks (U1 + U2's 24 + 11 for U3 in `sidebar.tests.mjs`), ~2.2 min on
+  the 2-CPU box. Screenshots: `u3-open-1280.png`, `u3-setlist-1280.png`, `u3-customize-1280.png`,
+  `u3-collapsed-1280.png`, `u3-wide-1280.png`, `u3-ipad-portrait-820.png`.
+- **Skeptic (UI6-U3, `native/docs/reviews/UI6-U3.md`)** changed these behaviours:
+  - ⟩, ⟨ and the rail icons pressed from the keyboard (a click with `detail` 0) move the focus to ⟨ after folding and
+    to the open tab after opening (F1); they used to drop it to the page. A pointer click leaves the focus alone, so
+    Space stays the pedal.
+  - The drone module keeps the Synth / My Pads its ON tile turned off per song for the sidebar's life (a `WeakMap` by
+    module ctx), not per mount, so a tab switch or a fold no longer forgets it (F2; today's card keeps it until the
+    song changes).
+  - Tests: ui-v6 is 40 checks (U3 skeptic F1, F2; the U1 "> 5 instruments" check now waits a frame for the pills,
+    which follow the measured overflow since U3).
+
+## Slot insert / move (D23)
+Store + controller half of U-MOVE (native DECISIONS D23 item 2, UI6-build-plan "U-MOVE"). No SCHEMA change, no engine
+change (app/js/engine untouched), no UI wiring yet (v6 Duplicate / ⋯ Earlier / Later / drag come in the UI task).
+- **`store.insertSlot(id = current, after = last, slot = null, {scenesFrom}?) → index | -1`**: a new slot at
+  `after + 1` (`after` -1..count-1; -1 = first). Later slots move up one place. `slot` is normalised like addSlot
+  (Duplicate passes a deep copy of slot `after`); null = an empty slot. Its scene entries are empty (scenes don't cover
+  it, as with addSlot) unless `scenesFrom` names a slot whose entries it copies (Duplicate can then follow the scenes
+  like the original; the UI task decides). -1 when the song is missing, already MAX_SLOTS (16), `after` is not an
+  integer in range, the slot is invalid or `scenesFrom` is not a slot. Nothing is written then.
+- **`store.moveSlot(id = current, from, to) → boolean`**: the slot at `from` ends at `to`, the ones between shift by
+  one. false (nothing written) for bad indices, from === to, or no such song.
+- **What travels with the instrument** (insert: every later slot; move: the moved one and the shifted ones): the Slot
+  object itself (instrument, level / mute, pan, octave, transpose, range, sends, EQ, sustain / pedal hold, params:
+  byte for byte, `normalizeSlot` at the new index changes nothing because a stored slot is complete), each scene's
+  `slots[i]` entry, and every stored slot target `slots.<i>.gain` of `patch.modWheel / expression / volume`. Those are
+  the only slot indices a song stores (chart, drone, fx, swell, bend hold none).
+- **What deliberately does not travel:** `settings.midiLearn` (positional by D23 tier 2 / O-AW-ML rule 2: a learned
+  knob keeps moving "strip i" of whichever song plays), slot colours and role names (by position, D15), and the
+  controller's MIDI pickups / pending learned writes (keyed by the positional path, like the mappings).
+- **One write:** each op is one `put(['songs', id])` + one `changed()`: one notification with the path
+  `songs.<id>`, persisted by the usual debounce, `meta.edited` set as for any song edit. `migrate()` stays idempotent
+  (tested on a moved / inserted library).
+- **Revert / changed dots:** a reorder changes `patch`, so Perform's change count (`savedJSON`) and Edit's changed
+  dots (against `ctx.getBaseline()`) count it. Revert writes `patch` back, which restores the slot order and the wheel
+  targets exactly. Scenes are not a Revert field (v11-scenes), so before D23 a removeSlot + Revert left every scene
+  entry after the removed slot one place off; a move + Revert would do the same. **New: an in-memory slot lineage in
+  the store** (`noteLayout` / `realignFor`): one token per slot, permuted by insert / move / remove and kept by index
+  by every positional write, plus the last 256 slots arrays per song with their tokens. A whole `patch` or
+  `patch.slots` write that equals a recorded layout with other tokens re-orders the song's scene entries by token in
+  the same write (a removed slot's scene entries come back from the last 64 removals). Positional writes (Edit's
+  whole-array write, imports, a Revert older than 256 layout writes) behave exactly as before. A library replace
+  clears the lineage. Nothing new is persisted.
+- **`store.onSlotMap(fn) → unsubscribe`**: `fn({id, order})` runs synchronously after a re-ordering write
+  (insertSlot, moveSlot, removeSlot, a realigning Revert); `order[j]` = old index of new slot j, -1 = new. The normal
+  subscribe() notification still follows in the microtask.
+- **Controller:** no new path for the engine. The store notification goes through `applyDiff` exactly as removeSlot's
+  does: when any slot the engine plays changes instrument it re-prepares the whole patch and commits gaplessly (held /
+  pedalled notes ring out on the retired instruments, new notes play the new layout: the removeSlot precedent);
+  when only same-instrument slots swap places it is a per-index setParam diff (a held note keeps sounding on its
+  channel with that index's new params). `setRouting` follows the moved wheel targets. The web engine still only gets
+  slots 0..3 (enginePatch). New: `onSlotMap` moves the playing scene's transient live moves (`sceneState.tweak`)
+  with their instruments and keeps what `applied` played (`liveBefore`) so the following diff starts from the real
+  engine state. removeSlot gets the same fix.
+- Tests: `test/phase1/shell/slot-move.test.mjs` (10 tests: move shifting both ways, slot / range / sends / EQ /
+  targets / both scenes travel, MIDI learn untouched, bad args and no-ops write nothing, one notification + slot map,
+  persisted + normalise / migrate idempotent, insert + Duplicate + scenesFrom + -1 + default, MAX_SLOTS and bad args,
+  Revert after edits + move + insert gives the snapshot song deep-equal, removeSlot + Revert, positional writes stay
+  positional, controller re-prepare on both engines with routing, same-instrument swap as a param diff, scene live
+  move travelling + controller Revert).
+- **Skeptic (reviews/U-MOVE-store.md), no interface change:**
+  - F1: the layout history no longer drops the oldest entry. `evictLayout` keeps each token run's first and last
+    layout (right after / before a re-order) and the newest, and drops the shortest-lived one in between (a drag's
+    in-between values; each entry records `at` = the store's `now()`). Before, ~4 s of fader drag (256 slot writes)
+    after a move made Revert positional again. Test: move + 600 drag writes + Revert, and a mid-run snapshot.
+  - F2: a recorded layout that is a prefix of the current one (Revert after an insert / Duplicate / add at the end)
+    realigns too, so the scenes are cut to the restored slots in the same write; before, the next add inherited the
+    copy's scene level.
+  - F3: a removed slot's kept scene entries (by scene index) come back only while the song has as many scenes as at
+    the removal; after a scene was deleted the slot comes back uncovered instead of with another scene's level.
+
+
+## UI v6 U4
+
+The left panel of the v6 Perform (native DECISIONS D16 "left sidebar": Quick + today's wheel column;
+`native/docs/lanes/UI6-build-plan.md` U4; mockup `perform-v6.html` "Mac · 5 instruments", "Left · Quick open",
+`mock_v6.py` `wheel()` / `quick_panel()`). Behind `settings.uiV6` like U1–U3. No store, controller, engine or `shared/`
+change; `views/perform.js` and `components/quickSheet.js` are untouched.
+
+- **`views/v6/left.js` `leftPanel(v, {onQuick})`** replaces U1's dashed `.v6-left` placeholder (same element id /
+  `data-testid="v6-left"`, same 84 px / 64 px-below-1100 width). Returns `{el, quickBtn, wheel, render({song, names}),
+  renderWheel(w?), setPedal(down), setQuickOpen(open), destroy()}`; test hook `__rig.views.v6.left`.
+  - **Quick** (`data-testid="v6-quick"`, the top bar's sliders icon): toggles the Quick sheet.
+  - **Wheel column** = today's `components/readouts.js` `wheelStrip` (relative drag, pickup ghost, Expr / Vol rows once
+    seen, ◢ Swell, pedal lamp with "Pedal held" after 20 s, Bend → drone lamp), wired as `views/perform.js` wires it:
+    wheel → `controller.perform.wheel(v)`, Swell → `controller.swell()`; values from `engine.wheelValues()` on the
+    controller's `wheel` / `action` (swell, panic) / `song` events (its own rAF), the bend from MIDI `bend`, the pedal
+    from the shell's existing 150 ms runtime tick + the CC64 listener (`readRuntime` → `left.setPedal`; no new timer).
+  - **What it drives** names the instrument (D15): `v6WheelTarget(song, names)` → "Warm Pad level" for
+    `slots.<i>.gain` (an empty slot: "Instrument n level"); every other target keeps `wheelTargetLabel`'s words.
+    Wraps to two lines in the narrow column instead of "→ Warm…".
+  - **Lock**: nothing in the column is frozen (today's LOCK table: 'wheel', 'Swell', 'top bar: … Quick' are live);
+    inside the sheet, This Mac / All settings / Theme stay frozen as today.
+- **One Quick sheet, two openers** (perform.js): `openQuick(opts?, from?)` / `toggleQuick` take the opener. From the
+  left button the sheet is a 400 px one-column panel beside it, top-aligned, arrow pointing left (`.qs.from-left`,
+  `--qleft` / `--qtop` / `--qy`); from the top bar it drops under that button (`.qs.from-top`, arrow up, clamped inside
+  the view). It floats (absolute in `.v6`, `max-height` to the view's bottom, its body scrolls): the strips never move
+  (tested: `.v6-stripsarea` rect identical). Either button closes it whichever opened it. Both buttons read
+  `aria-expanded="true"` while it is open (quickSheet still owns the top bar's); Esc closes it with no panic and hands
+  focus back to the opener (quickSheet focuses the top bar's, the shell's `onClose` moves it to the left one). Leaving
+  Perform closes it (as today). Same callbacks / `renderQuick` as U1, so TAP, Swell time, Touch, Reversed, the pedal
+  light, Sound OK / restart (hold, or one click when stalled / paused), latency hint, Theme, All settings and **Save as
+  scene 1 · 2 · 3** all stay (the mockup's panel leaves scenes out; kept, not removed).
+- **The sheet's v6 look** (`styles-v6-left.css`, under `.v6 .qs`): one column (This song / This Mac / If something's
+  wrong stacked), 88 px labels, header wraps (title · All settings · ×, then one line). One deviation in wording only:
+  the header's second line is the subtitle while unlocked and "Under Lock: This song still works, This Mac can't be
+  changed" while locked (today shows both side by side; the column has room for one). Today's `max-height` rules still
+  drop the captions in short windows.
+- **Page width** (U1 review, U3 "Known"): `body:has(> #views > #view-perform:not([hidden]) > .v6-perform)
+  { min-width: 0 }` in the v6 sheet, so the v6 Perform no longer scrolls sideways at 820 px; today's
+  `body { min-width: 1024px }` still holds for Edit / Settings and with the flag off (tested: Edit at 820 px computes
+  1024 px). The top bar itself still overflows at 820 px (U8).
+- **Fit**: 1280×800: column 84 × 488, wheel track 220 px. 1024×700: 64 px column, a 44 px one-row Quick, caption
+  hidden (`max-height: 760px`), track ≥ 170 px with 4 or 7 instruments; Swell (44 px), pedal and bend lamps inside.
+  iPad portrait 820×1180: the column at the left of the strips (U3's grid), 64 px, above the sidebar panel.
+- **CSS**: `app/styles-v6-left.css`, `@import`ed by styles-v6.css (after the sidebar's); every selector under `.v6`
+  except the `body:has(… .v6-perform)` page-width rule.
+- **Flag off:** unchanged (purity probe against 966b0b4: 103 requests, 14 store listeners, 4 intervals, 2528 elements,
+  identical).
+- **Skeptic (UI6-U4, 2026-11-26):** `openQuick` now places the sheet through `placeQuick(from)`, which runs again
+  (rAF-coalesced, only while the sheet is open) on window `resize` and on the snapshots fold, so an open sheet stays
+  beside / under its opener after a resize or rotation (F1). The listener exists only while the v6 Perform is mounted.
+  Flag-off purity re-measured against the rebased base ee94331: 105 requests, 15 store listeners, 4 intervals, 2529
+  elements, identical.
+- Tests: `test/phase2/ui-v6/left.tests.mjs` (run by run.mjs): 8 checks, plus "U4 skeptic F1". `run.mjs` also takes `UI6_ONLY=<regex>` to run
+  a subset (the boot tests and the console check always run). Screenshots `u4-{1280x800,1024x700,820x1180}.png` and
+  `u4-quick-*.png`.
+
+## UI v6 U-METRO: Click module + load state in the sidebar (D23.3)
+Native DECISIONS D23.3; UI6-build-plan "Queued small tasks" U-METRO. Behind `settings.uiV6` like U1–U3. No store,
+controller or engine change.
+- **`views/v6/sidebar/metronome.js`** (module id `metronome`, tab label **Click**, today's chip icon), appended to
+  `SIDEBAR_MODULES` (`[drone, setlist, notes, metronome]`). A device's saved layout without it gets it at the end,
+  shown (`normalizePrefs`, unchanged); ⋯ customize lists it like the others.
+- **What it does = today's Click chip** (views/perform.js song block): the ON tile calls `controller.toggleClick()`
+  (start with `settings.click`'s count-in, or stop); its state comes from `controller.status.click` (`on`,
+  `counting` → the sub says "Count-in", as the chip). Without a tempo the tile is disabled (today the chip hides).
+  The tab gets a dot and the rail icon an accent border while the click runs (`badge(state, v)` reads
+  `v.controller.status.click`; the sidebar now re-runs the badges on controller status changes).
+- **Tempo** writes `songs.<id>.tempo`, the path today's Quick sheet writes: **Tap** = the Quick sheet's rule
+  (`tapBpm` imported from `components/quickSheet.js`; a gap > 2 s starts over, last ≤ 4 taps, 30–300, rounded;
+  exported as `tapper()`); **− / +** = 1 BPM a press, held: first repeat after 450 ms, then every 70 ms; Enter /
+  Space on a focused one step once. Disabled with no tempo (Tap sets one) and at 30 / 300.
+- **Read only**: the Quick sheet's echo-sync line, and a setup line `4/4 · count-in 1 bar, then clicking · with the
+  music` (time signature, `settings.click` count-in / after / level, output from status). **Count-in & level…** opens
+  Edit › Song on its click column (`ctx.setView('edit', {block: 'song', focus: 'click'})`), where today's chip title
+  points. Nothing new is settable from the sidebar beyond today's chip + the Quick tempo.
+- **Lock** (perform.js LOCK): the tile (= 'Click'), − / + and Tap (= 'Quick › This song') stay live; Count-in & level…
+  is disabled (Edit is frozen).
+- **Load state** (sidebar.js): today's words, `Loading…` while `controller.status.loading` (the song block's
+  onboarding O2 line) else `Preparing n of m` (`say('loading')`) while `!status.ready` (main.js renderReady, counted with
+  `controller.songReady` over `store.navIds()` as main.js `songsLoaded`, re-counted every 500 ms only while it shows);
+  nothing for a secondary window. Shown as `.v6-sb-load` (role=status) in the sidebar header and, folded, a spinner
+  `.v6-rail-load` at the top of the rail. Placement: with the tabs on their own row (below) it sits left of ⋯ ⟩, so the
+  module never moves when it comes and goes; in a sidebar wide enough for one header row (≥ 310 px with 4 tabs) it is
+  a line above the tabs (the module moves down 28 px while it shows).
+- **Header with four tabs:** 4 × 44 px tabs + ⋯ + ⟩ need 304 px; below 310 px (default 280 px, 220 px ≤ 1240 px
+  windows) the tabs take their own row (U3 did this below 240 px for three), `.v6-sb-h[data-tabs]` + container
+  queries. Cost: the module area is ~50 px shorter at the default width; the Drone module scrolls a little sooner.
+  A player who hides one module (⋯) gets the single row back.
+- CSS: `styles-v6-sidebar.css` (`.v6-metro`, `.v6-mt-*`, `.v6-sb-load`, `.v6-rail-load`, `.v6-spin`; reduced motion
+  stops the spinner and the count-in pulse). Tests: ui-v6 `sidebar.tests.mjs` + 3 checks (Click writes / Lock / Edit
+  link, load state incl. "the module stays put", old layout appended); U3 checks updated for the fourth tab.
+- **Skeptic (native/docs/reviews/UI6-small.md):** F2: a held − / + also stops on window blur and on a song change; −
+  / + step on pointerdown, and a click steps only with `detail === 0` (keyboard / assistive tech), so a press slid off
+  the button no longer swallows the next Enter. F3: beside ⋯ ⟩ the load line is `flex: 1 1 0` and wraps onto two
+  lines inside the 44 px row; at 1024 × 700 (220 px) its text width wrapped ⟩ onto a third row (module −50 px).
+
+## Esc always panics (D24.7)
+Native DECISIONS D24.7 ("or add to settings"); UI6-build-plan queued "Esc setting".
+- **`settings.escPanics`** (store.js): `true` or absent, exactly like `uiV6` / `chartView` (false / null stored as
+  absent; anything else refused; `migrate` drops non-`true`). In `DEVICE_LOCAL_SETTINGS`: not exported, kept across a
+  replace-import, never taken from a file; not an edit. Not in `DEVICE_BLOCK_SETTINGS` (1.x never had it).
+- **Settings › Keyboards & MIDI › Computer keyboard › "Esc always panics"** (`setting-esc-panics`, row
+  `setting-row-esc-panics`), off by default.
+- **main.js `escPanicKey`**: a window keydown capture listener, added / removed from the existing settings
+  subscription (`onSettings`) only while the setting is on, so with it absent there is no listener and Esc is today's
+  (flag-off purity holds). On: Escape without ⌘ / Ctrl / Alt, on the Perform view (today's or v6), Settings closed,
+  not recording a hotkey / in the GarageBand import → `controller.panic()` once per press (auto-repeat ignored) and
+  `preventDefault()`, so the controller's own Esc and main.js's "first Esc lets go of a focused control" stand down.
+- **Choice: panic and still close.** overlay.js is untouched: the top overlay (a strip's step panel, the ⋯ / Sing it
+  in / Space / customize popovers, the Quick sheet, the v6 range pick) still closes on the same press. Reason: the
+  overlay's edits are already written, so closing loses nothing, and leaving it open would leave no key that closes
+  it. Edit and Settings keep their Esc (cancel / close, never panic); ⌘. / Ctrl+. unchanged.
+- Order fix: Settings' Esc listener (window capture, registered at boot) closes Settings before `escPanicKey` runs
+  when the setting was turned on after boot; it marks that event (`escClosedSettings`) so it never panics.
+- Tests: `test/phase1/shell/esc-panics-store.test.mjs`; settings suite (app + fixture) "D24.7 …" (toggle, device-local,
+  Settings' Esc over Edit and Perform, today's Perform with the Quick sheet: on → panic + close, off → close only);
+  ui-v6 "D24.7 …" (v6 popover, Quick sheet, focused control, auto-repeat, Edit / Settings, off again).
+- **Skeptic F1 (native/docs/reviews/UI6-small.md):** `escPanicKey` stands down for typing (a text field / textarea /
+  contenteditable as the key's target, or `isComposing`) and for a visible modal dialog / alertdialog on Perform (the
+  chart view's Add chart); today's rule runs for those (the dialog cancels, the first Esc lets go of the field). Ranges
+  (faders, wheel) still panic. The hint now reads "… menu or sheet open (not while typing in a box)".
+
+## UI v6 preview switch in Settings (UI6-U1 review O3)
+- **Settings › Look › Perform view › "Try the new layout (preview)"** (`setting-ui-v6`, row `setting-row-ui-v6`),
+  hint "Preview of 2.0's new screens; turn off any time." Writes `settings.uiV6` through `store.set` (false → absent).
+- **main.js**: `onSettings` (the existing settings subscription) calls `applyUiV6()` when `settings.uiV6` changes after
+  boot (armed right after the boot mount), so any write swaps Perform live, as `__rig.setUiV6` does (it still does
+  `store.set` + `applyUiV6`; the second call is a no-op). Same in the Mac app (no query string needed).
+- **Flag-off purity**: the ui-v6 purity probe leaves out the two new Settings rows (by their row testids); everything
+  else (requests, window / document listeners, intervals, store listeners, the rest of the DOM, stylesheets) is
+  compared as before.
+- Tests: settings suite "UI6-U1 O3 …" (app: on → the v6 Perform mounts with its stylesheet, off → today's, no `.v6`
+  left; fixture: the store write).
+- **Skeptic F4 (UI6-U1 O4):** a flip keeps the Revert snapshot: `main.js` `swapPerform` hands the old view's
+  `savedSnapshot` to the new mount as `ctx.carrySnapshot` (present only during the mount); `perform.js` and
+  `v6/perform.js` adopt it. Purity check: without the row exclusion the flag-off DOM differs from b163c20 by exactly
+  the two rows' 16 elements.
+
+## UI v6 move + D24 tweaks
+
+The UI half of U-MOVE (native DECISIONS D23.1, D23.2) and the D24 tweaks (D24.2, D24.3, D24.6), plus the small-window
+fit (UI6-U3 review O1, orchestrator tier 2) and the position-keyed protections the store review left open
+(`native/docs/reviews/U-MOVE-store.md` O1, `UI6-U2.md` O3). Behind `settings.uiV6` like U1–U4, except the Edit fixes
+(they hold for any `store.moveSlot` / `insertSlot` / `removeSlot`). No store, controller, engine or `shared/` change;
+no SCHEMA change.
+
+- **⋯ Duplicate** (`views/v6/perform.js` `duplicateSlot`): `store.insertSlot(id, i, deepCopy(slot), {scenesFrom: i})`,
+  so the copy sits right after the original and has the original's scene entries (it follows the snapshots like the
+  original); later instruments move one place right, their wheel targets and scene entries with them. Toast "Added a
+  copy of X next to it." Disabled under Lock, on an empty slot and at 16.
+- **⋯ Earlier / Later** (`strip.js`): `v.moveSlot(i, i ∓ 1)` → `store.moveSlot`; disabled at the ends and under Lock.
+  From the keyboard (a click with `detail` 0) the focus moves to the instrument's ⋯ at its new place
+  (`stripsRow.focusMore`).
+- **Drag to reorder** (`strips-row.js`): each strip has a ⠿ grip (`.v6-grip`, `data-testid="v6-grip-<i>"`, top-right,
+  28 px with a 44 px hit area, `touch-action: none`, `aria-hidden`: the keyboard way is Earlier / Later). A press on it
+  (mouse, pen or touch, no long-press) becomes a drag after 6 px: the strip follows the pointer (`.reorder-src`,
+  dashed outline, shadow), a 4 px accent line (`.v6-dropline`, `data-to`) marks where it lands (past the middle of
+  each other strip), and within 48 px of the row's edge the row scrolls (≤ 18 px a frame; scroll-snap off while
+  dragging). Release = one `store.moveSlot(from, to)` (nothing when `to === from` or the press never moved).
+  Ends unwritten on: Esc (an overlay, group `v6-reorder`: no panic), `pointercancel`, a lost capture, Lock, a song
+  switch, the view leaving Perform, any count change and any `store.onSlotMap` re-order. Hidden under Lock and with one
+  instrument. Test hook `__rig.views.v6.reorder` = `{from, to}` | null.
+- **Colours follow position** (D15): strips are reused by position, so a moved instrument takes its new place's
+  colour (and its range bar's). MIDI-learn mappings stay positional (D23 tier 2), unchanged.
+- **Protections keyed on the order** (`perform.js` + `store.onSlotMap`): a re-order of the shown song (insert, move,
+  remove, a realigning Revert; from v6, Edit or anywhere) synchronously closes every ⋯ menu and step panel and ends
+  fader and reorder drags (`stripsRow.slotMap()`), moves a range drag to its instrument's new index
+  (`rangeKeyboard.remapDrag(order)`; -1 = removed → it writes nothing), and drops that drag and the range pick in a
+  microtask after the store's notification (no store write from inside the store's call). The count-keyed checks (U1
+  F2, U2 F3) stay for positional writes that emit no slot map.
+- **Edit** (today's H-v2, mounted beside v6): `edit/shell.js` remaps `editState.selected` `slot:<i>` → the new index
+  on a slot map of the shown song (a microtask later, so the tabs exist; no `focus`, so nothing opens by itself); a
+  removed selected slot falls back to the count clamp, as before. `edit/panels/slot.js` `followSlot`: the 8 s Undo
+  records of "Remove this sound…" and of an instrument change follow their slot through `store.onSlotMap` for 9 s;
+  removed meanwhile = "nothing to undo". Before, a move inside the 8 s wrote the Undo into the instrument now at that
+  index (Remove: refused as "has a sound again"; instrument change: refused, or wrong slot).
+- **PANIC / Lock** (`bottom.js`, D23.1 "as today"): PANIC is a plain button again (one tap; caption "or Esc"); Lock is
+  today's Perform's: one tap locks, unlocking needs the 600 ms hold (`requireHold: isLocked`, caption "hold to
+  unlock"). Esc / ⌘. unchanged.
+- **Range drags are heard live** (D24.2; `keyboard.js`, supersedes U2's write-on-release). `onRange(i, field, note,
+  phase, expect)`: `'live'` while dragging, at most one per `LIVE_MS` = 50 ms (a trailing timer writes the last
+  position after a pause), `'end'` on release only when it differs from the last live value, `'key'` for ←/→,
+  `'cancel'` when a drag that wrote live is dropped: `note` = the start value, `expect` = the value last written. The
+  shell (`v.setRange`) writes a cancel even under Lock (Lock is one of the cancels) but only while the slot still holds
+  `expect`, so a restore never lands on another instrument after a positional write. Every cancel path restores:
+  `pointercancel`, a slot shift / reorder (on the moved instrument), the view hidden, Lock, a song switch (into the old
+  song), a pick switch. A removed instrument: nothing. `bottom.js` passes the extra arguments through.
+- **Timing (2-CPU box, another agent's suites running, load 2.5–8):** one live write = `store.set` + its notification
+  (the whole v6 render + the store → engine diff) took median 1.7–2.1 ms, p95 2.8–4.7 ms, max 3.2–7.4 ms over 40 writes
+  (3 runs). A 2.0–2.2 s hand-like sweep of two octaves gave 24 writes, gaps ≥ 52 ms (median 71–88 ms, the move rate
+  under load), 0 long tasks (> 50 ms). So the throttle keeps writes to ≤ 20/s at ≤ ~10 % of one CPU.
+- **Pick first on every pointer** (D24.3): `rangeKeyboard` pick mode is `size === 'perform'` (it was coarse pointers
+  only); the strip name is always `role="button"` (`aria-pressed`, Enter / Space pick); a click on a bar picks it; hover
+  handles (`.hot`) only on the picked bar; a pointer cursor (`.v6-rhit.pickable`) over a bar a click would pick; the hint
+  says "click" on a fine pointer, "tap" on a coarse one; handles of unpicked bars are hidden and out of the tab order
+  (U2 O4: 2 tab stops instead of 2 per bar). The keys' finishing tap and Esc work as on the iPad. `pick` no longer ends
+  on a switch to a fine pointer. Edit › Range's 'range' size keeps its single live bar.
+- **Drone** (`sidebar/drone.js`, D24.6): Bright / Move read "Soft · 48%", "Restless · 90%" (today's card's format).
+- **Small-window fit** (`sidebar/sidebar.js`, `strips-row.js`): `SMALL_WINDOW = 1100`: at page start in a window
+  ≤ 1100 px wide (not iPad portrait) the sidebar starts folded unless `prefs.smallOpen` (set by `open()` in such a
+  window; per device in `localStorage['worship-rig.v6.sidebar']`, kept by `normalizePrefs`, absent otherwise); then the
+  usual Starts: Open / Collapsed rule. The Add tile is slim from `ADD_SLIM_FROM = 4` instruments (was 5). Measured at
+  1024 × 700 with 4 instruments: folded → strips 195 px, fader track 156 px, no row or page scroll, no pills; opened →
+  sidebar 220 px, strips 156 px, still no scroll.
+- **CSS**: `styles-v6.css` (grip, drop line, `.reorder-src`, `.reordering`, `.v6-who` right padding),
+  `styles-v6-keyboard.css` (pick-mode rules no longer need `.coarse`; `.v6-who[role=button]` focus ring and hit area on
+  every pointer).
+- **Flag off:** unchanged (ui-v6 purity probe against b163c20: 105 requests, 15 store listeners, 4 intervals,
+  2529 elements, identical).
+- Tests: `test/phase2/ui-v6/move.tests.mjs` (14 checks, run by run.mjs); U1 / U2 checks updated (Duplicate position,
+  Earlier / Later enabled, PANIC / Lock taps, pick before a drag, live values mid-drag, harness writes carry the phase).
+  ui-v6 63/63. Screenshots `move-drag-1280.png`, `move-fit-1024x700.png`, `move-fit-1024x700-open.png`.
+- **Skeptic (reviews/UI6-move.md), no interface change:**
+  - F1 (test): after the rebase onto 715b936 the D24.7 Esc check (lane-small) ran after U2 checks that, with pick first
+    on every pointer, leave a range pick open; the pick takes its own Esc, so the check failed in the full suite
+    (67/68) and passed alone. It now starts with no pick.
+  - F2: an Esc during a range drag ended the pick but not the drag, which kept writing live and committed on release
+    (also with "Esc always panics" on). The pick overlay's Esc now cancels the drag (start value back), as the grip's
+    Esc and every other cancel do. Test: the D24.2 cancel-path check gains Esc and Esc + escPanics.
+  - Timing at 6× CPU throttle: one live write + render median 7.5 ms, p95 18 ms (4 instruments); 9.3 / 25 ms with 16.
+
+## UI v6 U5a
+The v6 Edit's shell and instrument panel (native DECISIONS D15, D18; `native/docs/lanes/UI6-build-plan.md` U5;
+mockup `native/docs/design/mockups/edit.html` "Instrument · Sound / Tone EQ / Range / iPad portrait", "Library
+folded"). Behind `settings.uiV6` like U1–U4. No store, controller, engine or `shared/` change; `views/edit/panels/*`,
+`components/*` and the v6 Perform files are untouched.
+- **main.js**: with the flag on, Edit is `views/v6/edit/edit.js` `mountEditV6(#view-edit, ctx)` (after
+  `loadV6EditCss()`: `styles-v6-edit.css` as `link[data-v6-edit-css]`, plus U1's `styles-v6.css`); off, today's
+  `views/edit/shell.js` `mountEdit`, loaded exactly as before. A flag flip swaps Edit too (`applyEditV6`; destroy, then
+  mount the other); `applyUiV6()` (and so `__rig.setUiV6`) now resolves once both Perform and Edit are swapped. A v6
+  Edit that fails to load falls back to today's. `__rig.views.edit._debug.v6` is true for the v6 Edit.
+- **Same external interface as mountEdit**: `{el, editState, destroy(), _debug}`. `setView('edit', {block, focus})` →
+  `editState.select(block, opts)` with today's block ids (`slot:0..15`, `drone`, `effects`, `master`, `song`) and
+  focus ids (`instrument` opens the picker, `range` the Range category); the changed dots use `ctx.getBaseline()`.
+- **shell.js** exports its core for reuse (exports only, no behaviour change): `createEditCore` (createCore: store
+  fan-out, Revert baseline + `changes`, Esc stack, instruments, held notes, per-panel ctx, `mountModule`),
+  `editPanelFrame` (panelFrame), `editDefaultTab` (defaultTab).
+- **Layout**: root `div.v6.v6-edit.ev2` (`.ev2` so today's widgets / reused panels keep their styles-edit-v2.css look;
+  styles-v6-edit.css undoes the `.ev2` grid). Library column = today's `setlist` module + **Song bank…**
+  (`ctx.openSettings({section:'bank'})`, today's list) with a ⟨ fold to a 56 px rail (⟩), per device in
+  `localStorage['worship-rig.v6.edit'] = {cat, lib:'folded'}` (never in the library). Song header = today's
+  `song-header` module (LIVE, name + rename, KEY + "you play", BPM + Tap, Notes, ⋯ Song) + **Time** (`song.timeSig`
+  select, the song panel's write: 4/4 → null) + **Chart** (only while `settings.chartView` is on; switches to Perform
+  and opens the chart there). Rig tabs: one per instrument (`--c` = `slotColor(i)`, the instrument's name, its dB or
+  "off", "Empty · choose a sound"), changed dot = any V6_DIFF_WATCH change under `patch.slots.<i>`; **+ Add** =
+  `store.addSlot` then the new tab with its picker; Drone / Effects / Master tabs with today's summaries and dots.
+  Keyboard row = today's Edit `bottom` module, its role legend hidden (D15).
+- **Drone / Effects / Master / Song**: today's panels, mounted in today's panel frame inside the v6 card
+  (`.v6e-legacy`), unchanged (U5b gives them the category list).
+- **Instrument panel** (`views/v6/edit/instrument.js` `mountInstrument`): sentence from `describeSlot` with the role
+  dropped and the instrument's name first (D15), its words jump to their category; **Change instrument ▾** = today's
+  grouped picker (same writes: `slots.<i>` = `defaultSlot` into an empty place, else `slots.<i>.instrument`, 8 s Undo;
+  Remove this sound… → `slots.<i>` = null with Undo); the category list (`role=tablist`, ↑/↓ Home/End; a row of tabs
+  at iPad portrait) with each row's state in words and a dot; the chosen category in the middle; the v6 Perform strip
+  (`views/v6/strip.js` `createStrip`, the same component, D15) on the right, mounted only while Edit shows (a hidden
+  second strip would double Perform's test ids and run its meter). Its Change / ⋯ row is hidden in Edit (the mockup's).
+  The strip's writes are the v6 Perform's (gain through `controller.scenes.adjust` while a scene plays, muted,
+  sends, octave, sustain); its ⋯ Duplicate (if shown later) inserts the copy next to the original (`store.insertSlot`,
+  D23).
+- **Categories and their paths** (all today's slot-panel paths; the suite compares the data-bind union with today's
+  slot panel's):
+  - Sound: the three `smartSlidersFor` word sliders (shelf ones through `readEq` / `shelfWrites` → `slots.<i>.eq.*`).
+  - Tone EQ: today's `eqKeyboard`, mounted when the category opens and destroyed when it closes / the instrument or
+    slot changes / unmount (no leaked store listeners, tested over 3 cycles).
+  - Range: U2's `rangeKeyboard({size:'range'})` (88 keys, one bar; a drag writes `slots.<i>.lowNote|highNote` live
+    since D24.2, see "After the rebase" below; its keys play through `controller.perform`), the note boxes
+    (`ctx.songField`, "C3" / MIDI number), Whole keyboard (0 / 127), Set lowest / highest by playing (one-shot on the
+    next held note; Esc / outside tap disarms), Octave stepper (`slots.<i>.octave`).
+  - Touch: `velocityCurve` (Light / Normal / Heavy / Fixed / Own) + Own's `touch.shape|min|max|top` sliders.
+  - Sustain: the pedal switch `slots.<i>.sustain` + Release (pedal up) `slots.<i>.release` / Pedal hold
+    `slots.<i>.pedalHold` (today's tracks and null-on-default rules) and its sentence.
+  - Space & Echo: `sends.reverb|delay|chorus` word sliders + a link to the Effects tab.
+  - Advanced: pan, width, transpose, voices (`mono`), pitch bend, the instrument's own params (+ Reset).
+- **Changed dots**: against `ctx.getBaseline()` with v6 Perform's `V6_DIFF_WATCH` (today's DIFF_WATCH + `lowNote` /
+  `highNote`): Range (lowNote, highNote, octave), Sustain (sustain), Space & Echo (sends) can dot; Sound, Tone EQ, Touch
+  and Advanced never do under today's rule (faders / tone sliders never dot, CONTRACT §3.6).
+- **Category memory**: the chosen category is per device (`cat` above); a jump from a sentence word or `focus:'range'`
+  shows a category without remembering it.
+- **iPad portrait** (`(orientation: portrait) and (max-width: 1024px)`): no library column; the header's ☰ Songs
+  (today's song-header button, `editState.drawer`) opens it over the view (Esc / outside tap close); the categories
+  are a row of tabs; the strip is hidden; `body:has(… .v6-edit) { min-width: 0 }` so 820 px does not scroll
+  sideways (today's Edit, flag off, keeps 1024 px: tested).
+- **Flag off**: unchanged (ui-v6 and ui-v6-edit purity probes vs 715b936: 105 requests, 15 store listeners,
+  4 intervals, 2529 elements of which 1047 in Edit, identical).
+- Tests: `node test/phase2/ui-v6-edit/run.mjs` (16 checks; in run-all as `ui-v6-edit`). ui-v6's U4 iPad check now
+  expects the v6 Edit's `min-width: 0` at 820 px (it asserted today's Edit's 1024 px with the flag on).
+  Screenshots `u5-edit-{sound,eq,range}-1280.png`, `u5-edit-library-folded-1280.png`, `u5-edit-ipad-portrait-820.png`.
+- **After the rebase onto v2-native acfa900** (lane-moveui: D23 moves, D24.2 live range writes, D24.3 pick first;
+  `native/docs/reviews/UI6-U5a.md` R1–R4). Only the docs conflicted (appends, both kept). Behaviour changes:
+  - R1 (live range writes): `instrument.js`'s `onRange` takes `(i, field, note, phase, expect)` and names the song in
+    every write (`songs.<id>.patch.slots.<i>.<f>`, as the v6 Perform's `setRange`). A `cancel` restores into the
+    song the drag wrote, at the drag's (remapped) index, and only while that slot still holds `expect`. `update()`
+    cancels a range or fader drag before it changes `i`. Before, the restore was refused (`k !== i`) and the old
+    instrument kept the half-dragged range. A song switch mid-drag wrote the restore through a §4 `slots.<i>` address,
+    which resolves to the store's current song, already the next one when the leave-song hook runs. Measured with the
+    old cancel: the old song kept 48 (start 36).
+  - R2 (strip): Edit's `stripV.pickRange(i)` selects `slot:<i>` with `{focus:'range'}` (the Range category, not
+    remembered). The name has no `aria-pressed` in Edit (it never picks a bar) and the title "Change which keys play
+    this instrument (Range)". The ⠿ grip is hidden under `.v6e-stage` (no strips-row drag in Edit). Earlier / Later
+    on the rig tabs: not added (the tabs have no context menu; D23 leaves Edit's reordering for later).
+  - R3 (following a move): `mountEditV6` has mountEdit's `store.onSlotMap` handler (the selected `slot:<i>` follows
+    its instrument, after the change notification). `instrument.js`'s Change instrument / Remove Undos use
+    `slot.js`'s `followSlot` (now exported with `UNDO_MS`), with its `u.i < 0` branches. On a slot map the panel
+    remaps a range drag (`remapDrag`), ends the strip's fader drag and chip panels, and cancels the range drag a
+    microtask later. `stripV.moveSlot` selects by hand only on a store without `onSlotMap`.
+  - Tests: ui-v6-edit 21 checks. "Range: … (only that end, live, final value as dragged)" replaces "one end, one
+    write". New: "R1" (instrument switch, song switch, leaving Edit, slot move mid-drag), "R2", "R3" (tab follows;
+    Remove → move → Undo; Change → move → Undo; Undo of a removed instrument writes nothing). R1–R3 fail on the
+    rebased code without these changes. ui-v6's "U-MOVE Edit" check now runs on the v6 Edit (flag on) and on today's
+    Edit (flag off): with the flag on, Edit is the v6 Edit since U5a, so the check as moveui wrote it timed out on
+    `.ev2-slot-chg` and left the page in Edit for the next five checks.
+  - Gates: ui-v6-edit 21/21, ui-v6 68/68, edit-v2 14/14 files (117/117), settings 94/94. Flag-off purity vs acfa900:
+    identical (asserted by both suites; the counts are not printed). Zero console.error. engine / store / controller /
+    shared unchanged; `slot.js` only gains two `export`s.
+
+## UI v6 U6
+
+The v6 Settings (native DECISIONS D21 "easy to navigate and use"; `native/docs/lanes/UI6-build-plan.md` U6; mockup
+`native/docs/design/mockups/settings.html`). Behind `settings.uiV6` like U1–U4. No store schema, engine or `shared/`
+change.
+
+- **Approach: one Settings, enhanced in place.** `views/settings.js` stays the only source of Settings behaviour.
+  While `settings.uiV6` is on it imports `views/v6/settings.js` and calls `enhanceSettings(v6Api)`, which restyles the
+  same dialog (`.v6-st` on `.st-dialog`, `app/styles-v6-settings.css`) and moves / adds nodes. Every change goes in an
+  undo journal (a `disposer`); `destroy()` (flag off, live too, or Settings destroyed) puts today's Settings back. A
+  half-applied enhancement is undone before the error is reported (`enhanceSettings` catches and disposes). The scope
+  is `.v6-st`, not `.v6`: `styles-v6.css`'s own `.v6` rule lays out the v6 Perform's root and would hit the dialog.
+- **`views/settings.js` (flag-agnostic hooks, nothing new runs while off):**
+  - `settingBinds` gains `uiV6 → syncV6` (no new listener). On: `import('./v6/settings.js')`, `loadSettingsCss()`
+    (`link[data-v6-settings-css]`, resolved from the module so the test fixture works too), then enhance. Off:
+    `v6.destroy()`. A flip while loading is honoured, and a failed import leaves today's Settings.
+  - `v6Api` = the internals the enhancer needs (dialog, nav, body, tabs / panels maps, `showCategory`,
+    `revealSection`, `resolveSection`, `syncOrientation`, `C`, the learn / perform / appearance / theme / bank /
+    output nodes, `learnName`, `mappingText`, label helpers, `about()` = the last `rig.getInfo()`,
+    `manualBackupAt()` = the last successful Back up now).
+  - Hooks: `showCategory` calls `v6?.shown(cat, {remember, focus})`; `open()` calls `v6?.opened(linked)` before
+    `syncOrientation()`. Settings' Esc listener stands down while `html[data-settings-search]` is set. Test hook:
+    `settingsView.v6` (the enhancer or null).
+- **main.js (one line):** the Settings Esc listener also stands down for `html[data-settings-search]`, so the first Esc
+  clears the search and the next closes Settings. Separate from lane-u5's `applyEditV6`.
+- **controller.js:** `lastBackupAt()` = when this page last wrote an automatic backup, or null (read only).
+- **Categories:** Sound · Keyboards & MIDI · **MIDI Learn** · Sounds & Samples · **Perform layout** · Look · Library &
+  Backup · Mac (Mac app) · About. New ids `midilearn` and `layout` (tabs `settings-tab-<id>`, panels
+  `settings-panel-<id>`). The tabs / panels Maps are reordered so ↑/↓ follow the list. If the flag goes off while a new
+  category is shown, Settings falls back to Keyboards & MIDI / Look.
+- **Summaries** (`views/v6/settings-summary.js`, pure, unit-tested): one line under each name (`settings-sum-<id>`),
+  e.g. "System default · 42 ms", "Keystation 49 · Normal touch", "3 controls learned", "2 packs · 7 bank songs" (else
+  sample instruments / My Pads), "sidebar open · snapshots shown", "Sanctuary · dark" (Daylight: Day / Stage / Auto),
+  "backed up 4 min ago" (Mac app, once known) / "n songs · automatic backups" / "n songs · Export to back up" (Chrome),
+  "menu bar off · updates on", "Version 2.0.0" / "Chrome". Live: store changes, `controller.onStatus`, MIDI devices,
+  `user-patches`, `rig-theme-light`, coalesced to one frame and only while open. Cost: < 0.1 ms per full set.
+- **Search** (header, `settings-search`, count `settings-search-count`): every word of the query must start a word of a
+  unit's text (label, hint and the control's own words, e.g. theme names or Day / Stage / Auto; plus its section
+  heading and category name; accents and case ignored; "ember" finds Ember, not "remember"). Units are `.st-row`,
+  learn table rows, sidebar module rows, learned controls, the pedal box, Your keyboards, About; a section without rows
+  is searched whole. Categories without a match hide (`.v6-st-nohit`) and the others show a count; inside a panel what
+  does not lead to a match is hidden (`.v6-st-miss`, headings kept); closed disclosures with a match open and close
+  again when the search clears. Typing jumps to the first match (in the shown category if it has one), Enter / Shift+Enter
+  go on / back across categories ("2 of 5"). Esc clears (Settings stays open); closing Settings clears it. No match: the
+  list stays whole and the count says "No match". 2–8 ms per keystroke.
+- **MIDI Learn:** "Learned controls" (`settings-learned`): one row per mapping (`mappingText` → `learnName`) with
+  Forget = a click on that row's own Clear / Remove in today's table (one code path), the D20 rule spelled out
+  (`settings-learn-rule`: a learned knob changes the song like moving it on screen, marked, Revert puts it back), a
+  "Learn a new control" box whose Learn… (`settings-learn-new`) goes to the first Learn button, then today's MIDI Learn
+  section (`data-section="learn"`, moved here). The "tap what it should change on screen" flow of the mockup is U7.
+- **Perform layout:** Right sidebar = `customizeList()` exported from `sidebar/sidebar.js` (the ⋯ popover now uses it
+  too; `prefsWithShown()` holds the "last shown module stays" rule) over `sidebarLayout()`: the mounted sidebar's prefs
+  (changes apply at once) or `localStorage['worship-rig.v6.sidebar']` when no v6 Perform is mounted. Built only while
+  Settings is open (the popover has the same rows and testids; Settings is modal). Snapshots row Shown / Folded
+  (`setting-snapshots-row`) = `snapshots.js` `snapsFolded()` / `setSnapsFolded()` (the mounted row, else
+  `worship-rig.v6.snapshots`). **Left panel and chart rows are left out:** no left-panel setting exists, chart
+  placement does not exist yet, and the chart's text size is a px index read once per chart mount (U7 moves it to %).
+  Look › Perform view (Chips per sound, the preview switch) stays in Look, where Ryan turned the preview on.
+- **Sounds & Samples:** a Song bank card first (`settings-open-bank` → `revealSection('bank')`, today's list; disabled
+  with a hint while there are no bank songs). **Look:** each theme card gets a preview (`span.v6-tprev`, swatches from
+  `shared/themes.js`); the strip is hidden; Day / Stage / Auto is today's row (Daylight only).
+- **iPad portrait (dialog ≤ 780 px, `DRILL_WIDTH`): drill-in.** `dialog[data-v6-drill=list|detail]`: the categories
+  as a full-width list with their summaries, a tap opens one with "‹ Settings" (`settings-back`) and its name
+  (`settings-crumb`) in the header; a deep link opens its category; ↑/↓ on the list move without drilling in. Chosen
+  over a top row because a row of nine two-line tabs at 760 px hides most of them and their state (D21).
+- **Flag off:** nothing of `views/v6/settings.js` / `styles-v6-settings.css` is fetched; the ui-v6 purity probe (DOM,
+  requests, listeners, intervals, store listeners, CSS vs acfa900) is unchanged; an on → off cycle leaves the
+  Settings DOM shape, controls, categories and hidden states as before and the store listener count at boot.
+- **Control-count proof** (settings suite, v6 mode): Chrome, today 119 controls; with the flag flipped on, 116 are the
+  same element and 3 are rebuilt by today's own code on open / close (Test my pedal, Choose pad folder…, Rescan) and
+  matched by signature; all in a category with a visible tab, hidden exactly when today hides them; 139 = 119 + 20 new
+  (2 tabs, Learn…, Open Song bank…, 12 sidebar row buttons, Starts ×2, Snapshots Shown / Folded). Flag on at boot: none
+  missing by signature.
+- Tests: `node test/phase2/settings/run.mjs` gains mode `v6` (`test/phase2/settings/v6.mjs`, 13 checks incl. a Mac-app
+  run on the fixture with a fake rig); `test/phase1/shell/ui-v6-settings.test.mjs` (summaries). Settings 107/107 (all
+  five modes), ui-v6 68/68, ui-core 78/78 (one TAP-timing flake on the first run under load 5–9, green on rerun),
+  edit-v2 14/14, shell unit 363/363. Engine untouched.
+- **Skeptic (2026-11-26, `native/docs/reviews/UI6-U6.md`): VERIFIED after fixes F1–F6.** Interface changes:
+  - `controller.lastBackupAt()` now returns the last automatic backup that was **written**. Before, it returned the
+    last attempt, so a failed backup read "backed up just now" (F4). It is still a read.
+  - views/settings.js: Back up now calls `v6?.refresh()` after a success, and a `null` reply no longer counts (F6).
+  - Search leaves out rows and sections that today's code hides (F1: Daylight's Light row under other themes).
+  - At ≤ 780 px, a keyboard drill-in puts the focus on "‹ Settings" (F2).
+  - Forget is one delegated listener on the learned list, so the journal no longer grows per render (F3).
+  - `.v6-st` reads the accent fill on the dialog (`--v6s-fill`, `--v6s-fill-top`), because Daylight re-points
+    `--accent` to its text amber inside `.ed-btn` (F5: Learn… was 2.6:1).
+  - Settings suite v6 mode: 17 checks. Flag-off purity and the 119 / 139 control-count proof are unchanged.
+
+## UI v6 U5b
+The second half of the v6 Edit (native DECISIONS D15, D18; `native/docs/lanes/UI6-build-plan.md` "U5b"; mockup
+`native/docs/design/mockups/edit.html` "Effects · Space", "Effects · Sends", "Drone", "Master · Wheels & pedal",
+"Master · Volume & output", "Change instrument"). Behind `settings.uiV6` like U1–U5a. No store, controller, engine,
+`shared/`, `main.js`, today's Edit (`views/edit/*`) or v6 sidebar / snapshots change; flag off is unchanged.
+- **Drone / Effects / Master in the category-list frame** (`views/v6/edit/catpanel.js` `catPanel`: the instrument
+  panel's shell and class names — sentence with jump words, `role=tablist` category list with each row's state and a
+  dot, the chosen category in the middle; no strip column). `edit.js` mounts `drone.js` / `effects.js` / `master.js`
+  for those blocks (`.v6e-host[data-panel]`); the Song block stays today's panel in the v6 frame. Focus ids are
+  today's (`effects` reverb / delay / chorus; `master` wheels / tape / tone | eq / glue; `drone` source / level /
+  sound / options) and pick a category without remembering it. The chosen category is per device:
+  `localStorage['worship-rig.v6.edit'].cats = {drone, effects, master}` (unknown ids fall back to the first).
+  - **Drone**: Key & sound = the v6 sidebar's Drone module itself (`views/v6/sidebar/drone.js`, D15; its wide layout
+    by container query `v6sb` on `.v6e-dmod`; its Keep / Follow toggles and pad line are hidden here because they are
+    Behaviour / My Pads; its test ids are renamed `v6e-…` at mount) + today's Width (`drone.width`). My Pads =
+    `song.drone.mode` Synth / My Pads, the pad-folder status and button (Rescan in the Mac app, else Settings › My
+    Pads, as the module), the file-naming hint, `song.drone.minorUsesRelativeMajorFile`. Behaviour = Key fade
+    (`drone.fade`), `song.drone.continueAcrossSongs`, `song.drone.chordFollow` (off with My Pads, as today).
+  - **Effects**: Space (the SPACE_PRESETS choices + Song's own, `applyPreset` / whole-object `patch.fx.reverb`
+    write; Size, Darkness, Pre-delay, Level), Echo (ECHO_CHIPS + Song's own; Timing `fx.delay.sync` with today's
+    BPM / ms note, Time, Repeats, Tone, Level, Ping-pong), **Chorus** (not in the mockup, kept from today's tab: Depth,
+    Speed, Level, and each instrument's `slots.<i>.sends.chorus`), **Sends** (one row per instrument, its position
+    colour and name, Space `slots.<i>.sends.reverb` and Echo `slots.<i>.sends.delay`: the strip chips' paths). The Vibe
+    menu (VIBE_PRESETS) is in the head; "Tape & finish on Master ▸" under the list.
+  - **Master**: Volume & output (`master.volume`; the output and its latency are this computer's, shown read only
+    with "Audio output…" → Settings › Audio; one line says the engine's output ceiling is always on: there is no
+    "Safety limiter" switch to show), **Tape** (not in the mockup, kept: `fx.lofi.*`), Master EQ (`fx.eq.*`) and Glue
+    (`fx.comp.amount`) only when the PARAMS table has them (it does), Wheels & pedal (today's: mod wheel / expression /
+    volume knob targets with From / To, pedal curve, Pitch-bend wheel mode + range — the mockup's "Pitch wheel" —,
+    Swell time, "Sustain pedal also swells the drone"). Wheel targets name the instrument ("Warm Pad level", D15)
+    where today's panel says "Pad level"; the values written are the same.
+- **Every category dot = "changed since the song began"** (orchestrator; UI6-U5a O1): all of the category's paths
+  compared with `ctx.getBaseline()` (song-diff `sameValue`, a leaf's PARAMS default when absent, so an optional field
+  set back to its default does not dot). Instrument (`instrument.js` `instCatChanges`): Sound = the instrument + its
+  smart sliders' values (shelves through `readEq`), Tone EQ = `readEq(eq)`, Range = lowNote / highNote / octave,
+  Touch = velocityCurve / touch, Sustain = sustain / release / pedalHold, Space & Echo = sends, Advanced = pan / width
+  / transpose / mono / bendEnabled + the instrument's own params outside Sound; an instrument added or removed since:
+  Sound only. Drone (`droneChanges`): Key & sound = hearIn / playIn / minor / brightness / movement / width + the
+  source Synth ↔ My Pads; My Pads = minorUsesRelativeMajorFile; Behaviour = fade / continueAcrossSongs / chordFollow.
+  Effects (`effectsChanges`): Space / Echo = `patch.fx.reverb` / `.delay`; Chorus = `patch.fx.chorus` + the chorus
+  sends; Sends = the reverb / delay sends. Master (`masterChanges`): Tape / Master EQ / Glue / Wheels (`modWheel`,
+  `expression`, `volume`, `bend`, `swell`). **Live moves never dot** (today's rule): an instrument's level and ON tile
+  (in no category), the drone's Level and ON tile, the master volume (the top bar's fader). A rig tab's dot = its
+  V6_DIFF_WATCH change (U5a) or any of its categories' dots (memoised on the song / baseline objects).
+- **The bottom row is the v6 Perform's** (`views/v6/edit/bottom.js` `editBottom` over `views/v6/bottom.js`
+  `bottomRow`): range-bar keyboard (`size:'perform'`; its keys play through `controller.perform`, held notes and
+  computer-key letters as on Perform), Revert (hold; puts back SAVED_FIELDS from Edit's baseline = Perform's Revert
+  snapshot, scene back to Own, as Perform's), Fade out, PANIC, Lock. Mounted only while Edit shows (as U5a's strip);
+  `bottomRow(v, {prefix})` gives it its own test ids (`v6e-kbd`, `v6e-piano`, `v6e-revert`, `v6e-fade`, `v6e-panic`,
+  `v6e-lock`, `v6e-bottom`; Perform keeps `v6-…`), so the two rows never share an id (U5a's stage strip keeps
+  Perform's strip ids, scoped by `v6e-stage`: the only duplicates). Its range bars are display only: a bar is changed
+  after picking its instrument (D24.3), which in Edit is the Range category's own 88-key editor (the strip's name
+  opens it, UI6-U5a R2). **Lock** from Edit goes back to Perform and locks it (`v.toggleLock`; Perform lock freezes
+  Edit). Today's Edit keyboard row (`bottom` module) is no longer mounted in the v6 Edit (`_debug.mounted()` still
+  lists 'bottom'). At ≤ 820 px tall windows the row is 84 px in Edit (96 on Perform).
+- **Instrument chooser** (`views/v6/edit/chooser.js` `openChooser`; mockup "Change instrument"; D15: the only place
+  kinds of sound appear): a modal dialog over the whole v6 Edit (`role=dialog`, `aria-modal`, Tab kept inside, Esc /
+  Cancel / a tap on the dim backdrop close it and focus goes back to the opener). Kinds on the left = the groups the
+  engine's list really has (slot.js `groupOf` / `groupOrder`, in plural words: Pianos, Electric pianos, Organs, Pads,
+  Synth keys, Brass & leads, Mallets & bells, Guitars & plucks — 'Guitar' and 'Guitar & Plucks' share it —, Bass, My
+  Samples, Other), each with its count; tiles of the chosen kind ("sampled" / "synth" / "organ"), the current one
+  marked "playing now"; a search box (names across all kinds); "Use <name>" (off until another sound is chosen) /
+  Cancel; Enter on a chosen tile or a double-click uses it. **No ▶ preview**: today's picker, the controller and the
+  engine have no audition of an instrument that is not in a slot. Use = today's picker write (`instrument.js`
+  `pickInstrument`: `slots.<i>.instrument`, or `slots.<i>` = `defaultSlot` into an empty place) with today's 8 s Undo;
+  the note "Keeps its level, Space and Echo, range and Sustain; its own sound settings start fresh." is what
+  store.js does (an instrument write keeps the slot and resets only `params`; tested). "Remove this sound…" moved
+  from U5a's menu into the chooser's footer (today's confirm + Undo). Opens from Change instrument ▾, the empty
+  place's "Choose a sound", the sentence's instrument word, `focus:'instrument'` (+ Add, and the v6 Perform strip's
+  Change, which switches to Edit as before). U5a's grouped menu is gone.
+- **U5a open items**: O3 the rig `tablist` (`v6e-rtablist`) holds only the tabs; "+ Add" and the separator sit beside
+  it in the scrolling row (`v6e-rtabs`), the tablist is `display: contents` and CSS `order` keeps the U5a layout
+  (Chromium's accessibility tree still exposes the tablist with its tabs: tested over CDP). O4 Touch › Feel shows a
+  word (`touchWord`), as today's. O5 a ‹ / › (`v6e-rmore-l|r`, `aria-hidden`, pointer only: ←/→ already move along
+  the tabs) shows at each end with hidden tabs and scrolls; read in a requestAnimationFrame, never while Perform
+  shows. O6 Song bank… shows only when `controller.patchPacks()` has Song bank songs (re-read on 'user-patches').
+- Cost: a range write in Edit (4 instruments, Range open) median 12.5–13.9 ms vs 12.2–13.8 ms on 4c485f5 (2-CPU box,
+  2 runs each; noise level).
+- Tests: `test/phase2/ui-v6-edit/u5b.tests.mjs` (run by run.mjs; 8 checks): the panels' data-bind union equals
+  today's panels' (captured flag off; the Drone module checked by real writes), real preset / Sends / wheel writes;
+  dots per category incl. Sound / Tone EQ / Touch / Advanced, live moves never, rig tabs, Revert clears; the bottom
+  row (no duplicate test id or id outside the stage strip, PANIC / Fade out actions, keys play, Revert count, Lock →
+  Perform, unmounted while Perform shows); the chooser (kinds = the engine's groups, counts, playing now, focus,
+  search, Cancel / Esc / backdrop write nothing, Use writes only `slots.0.instrument` and keeps level / sends / range
+  / Sustain, Undo, Enter, empty place, Remove, Perform's Change); O3–O6; no sideways scroll and every category row in
+  sight at 1280×800, 1024×700, 820×1180; screenshots (`/home/claude/design-out/u5b/` or `UI6E5B_SHOTS`). U5a's checks
+  now go through the chooser; ui-v6's "U-MOVE Edit" picks through it.
+- Gates: ui-v6-edit 29/29, ui-v6 68/68, edit-v2 14/14 files (117/117), settings 94/94, shell unit 357/357. Flag-off
+  purity vs 4c485f5: identical (105 requests, 15 store listeners, 4 intervals, 2529 elements, 1047 in Edit). Zero
+  console.error.
+- Skeptic review (native/docs/reviews/UI6-U5b.md, F1–F6): the chooser opens over Edit's body (`.v6e-body`), not the
+  whole view, so the bottom row (keys, Revert, Fade out, PANIC, Lock) stays live under no backdrop (mockup
+  `.frame.dimmed .ebody`); it closes when its place's instrument changes under it (Revert), and a kind chosen by
+  keyboard keeps the focus. `views/v6/bottom.js` `bottomRow(v, {prefix, barsReadOnly})`: `barsReadOnly` renders the
+  range bars with the keyboard's locked look (no pick, no handles; keys play); the v6 Edit's row passes it, so its
+  bars are display only as described above (before, a tap picked a bar and its ends wrote live without the v6
+  Perform's song-switch / slot-map guards). Dots compare key by key with PARAMS defaults (`catpanel.js`
+  `sameWithDefaults`): an optional object set back to its defaults (`fx.eq`, `fx.comp`, a slot's `touch`) is no
+  change. The Drone module's root test id in Edit is `v6e-dmod-root`. Gates after the review: see the review.
+
+## UI v6 U7a (Song bank)
+
+The Song bank browser over the v6 stage and Try it (native DECISIONS D17; `native/docs/lanes/UI6-build-plan.md` U7;
+mockup `native/docs/design/mockups/song-bank.html`). Behind `settings.uiV6` like U1–U6; with the flag off the app is
+today's (Settings' Song bank list, no browser). No SCHEMA change, no engine change, no `shared/` change.
+
+- **Store: trial songs (`store.js`).** A Song bank song can play without being added:
+  - `startTrial(entry)` → `{ok, id}` puts the entry's song (normalised as `addPackSong` does) in `songs` under
+    `trial:<n>` (`TRIAL_PREFIX`, `isTrialId`, both exported). It does not select it. It records the selection it will
+    replace (`currentSongId`, `setlistIndex`, `setlistGap`, only the keys that exist) for the first of overlapping
+    trials.
+  - **Never library state.** A trial song is not in `songOrder` or any setlist: `addToSetlist`, `set('songOrder')`,
+    `set('setlists.<id>.songIds')` and `normalizeSetlist` leave it out, and `deleteSong` / `duplicateSong` refuse it.
+    `migrate()` drops any `trial:` song, so a reload, a restore or an import never carries one; `update()` keeps the
+    trial songs it was given, and their selection.
+  - **Never saved.** `persisted()` (also `store.persisted()`) = the state without trial songs and, while one is
+    selected, with the selection it replaced. `persistNow`, `exportJSON` (so the Electron backups and Export library,
+    which read it) and `keepCurrent` write `persisted()`. A write that only touches a trial song, or only selects one,
+    schedules no save, and `isEditPath` is false for it, so `meta.edited` / `pristine` never change.
+  - `endTrial(id)` removes a trial song that is no longer selected; `trialIds()`; `packSongPreview(entry)` = the
+    song as the library would take it, frozen, nothing changed (the browser's details).
+- **Controller (`controller.js`).**
+  - `tryBankSong(packId)` → `Promise<{ok, id} | {ok:false, error}>`: `store.startTrial`, then `selectSong(trialId)`.
+    Refused under Perform lock (`'perform-locked'`, like Edit / + Add song) and in a muted second window. A second Try
+    it replaces the trial and keeps the first one's way back. A failed or superseded load drops its trial song.
+  - `backFromTrial()`: selects the song the trial replaced at its setlist entry, with **its own Revert snapshot**
+    (`applySong`'s internal `_baseline`: `selected` and the `songSelected` event's `songSnapshot` are the snapshot
+    taken when that song was first selected), so Revert after Back = Revert before Try it. Allowed under Lock. Live
+    state is a song switch's (own levels, no scene). The previous song gone: the first of the list.
+  - `keepTrial({setlistId?})`: `addFromBank(packId)` (today's add: the same `meta.packSongs` record, O-AW-PP rules
+    3–7), then what the player changed while trying is written over the added song (an edit of it, rule 3: a newer
+    pack version never overwrites it), then `store.addToSetlist` when asked, then `selectSong` (that setlist entry when
+    it is the current setlist). Already in the library: that song is selected, unchanged. Refused under Lock.
+  - Any other song committed (GO, a library row, Program Change, Keep) ends the trial: `applySong` drops every trial
+    song but the committed one and emits **`'trial'`** (`trial()` or null). `trial()` →
+    `{id, packId, title, artist, pack, key, bpm, playing, prev:{id, name}|null}` or null. `bankSong(packId)` =
+    `store.packSongPreview`. `onStore` schedules no backup for a write that only touched a trial song.
+- **Views (`views/v6/bank/`, `styles-v6-bank.css` imported by `styles-v6.css`).**
+  - `bank.js` `songBank(v)`: the browser, absolutely placed over the strips and the sidebar (`--bank-left` = the left
+    panel's edge; iPad portrait: the whole board), which are `inert` and hidden under it; the left panel, keyboard
+    row, Revert / Fade out / PANIC / Lock stay live. An overlay (`openOverlay`, `closeOnOutside: false`): Esc and ×
+    close it, taps outside do not. Header (title, "n songs from n packs in My Samples", Song bank | My library, ×),
+    filters, list (title + In library / Playing badge, artist, a dot per instrument coloured by position (D15), key,
+    BPM), detail (facts Key / Tempo / Time / Snapshots, "original <key>" when the bank's differs, instruments, "Also in
+    this song": only what the body has, tags), actions. Lock: browsing stays, Try it / Add / Add to setlist are
+    disabled. Live while open, rebuilt only when what it shows changed (a signature), and on `'user-patches'`.
+  - `model.js` (pure, unit-tested): rows (key / tempo / time from the song body, the bank metadata as the fallback;
+    O-AW-PP rule 8), filters, options, `alsoIn`. **Tempo bands (U7a's choice): Slow < 80 BPM, Mid 80–114, Fast ≥ 115**;
+    a song without a tempo matches only Any. Search = `searchBank`. Feel: any chosen tag matches (OR); across groups
+    every filter applies (AND). Packs: checkboxes (pack.json `name`, else the folder).
+  - `banner.js` `trialBanner(v)`: "Trying “<title>” · from the Song bank · key · bpm · nothing saved yet" with Keep it
+    · add to library, Add to setlist ▾ (`setlistMenu`, shared with the browser), Back to <previous>; between the
+    snapshots row and the board, hidden without a trial.
+  - My library mode: the library's songs with the same UI; Try it = `controller.selectSong` (a plain switch, not a
+    trial), Add to setlist ▾ (duplicates allowed, as Edit).
+  - `perform.js`: `openBank({mode, focus})` (also on `v`, so the sidebar modules have it), getters `bank`, `banner`;
+    destroying the v6 Perform (the flag going off) goes Back from a trial first.
+- **Entry points.** Setlist › + Add song › From the Song bank (`m.openBank`); v6 Settings › Sounds & Samples › Open
+  Song bank… (`ctx.openBank`; today's list there gets `.v6-st-bankgone`, journalled, hidden and left out of the
+  search); `main.js` `ctx.openBank(opts)` closes Settings and leaves Edit first, and `openSettings({section:'bank'})`
+  routes to it while the v6 Perform is mounted (so Edit v6's Song bank… opens the browser without touching its
+  files). Without the v6 Perform both are today's Settings list.
+- **Flag off:** unchanged. ui-v6's purity probe vs 025d90e: 105 requests, 15 store listeners, 4 intervals, 2529
+  elements, identical; no `__rig` key added. The controller / store additions add no listener, timer or request.
+- **Tests.** `test/phase1/shell/bank-trial.test.mjs` (4: store trial rules incl. storage bytes, export, reload,
+  replace, update, setlists; controller Try / Back / Keep / Lock / GO end to end on a real server),
+  `test/phase1/shell/ui-v6-bank.test.mjs` (5, the model). New suite `test/phase2/ui-v6-bank/run.mjs` (in run-all,
+  15 checks, ~1 min): two bank packs in a temp My Samples; no pack → entries disabled; filters; detail; Add to library
+  = today's record; Add to setlist; Try it with fader / ON moves → localStorage byte for byte, export, `meta.edited`,
+  order and setlists unchanged; Back (song, entry, Revert snapshot), Keep, banner Add to setlist, Lock, reload; v6
+  Settings and Edit's route; My library; 1280 / 1180 / 820 portrait layout; flag off; zero console.error / HTTP ≥ 400.
+  Changed: ui-v6 `sidebar.tests.mjs` (From the Song bank now opens the browser), settings `v6.mjs` (deep link 'bank'
+  opens the browser). Gates: ui-v6-bank 15/15, ui-v6 68/68, settings 111/111, ui-core 78/78, ui-v6-edit 22/22, shell
+  unit 373/373, patch-packs.pw 5/5. Engine untouched. Screenshots: `/home/claude/design-out/u7a/`.
+- **Skeptic (native/docs/reviews/UI6-U7a.md).** Fixed:
+  - F1: while a trial song is selected, list edits reposition the replaced selection (`trialNav`) as M4 does, and
+    deleting that song moves it on to the next one. New `store.trialReturn()` → `{id, index}|null` is Back's target;
+    `trial().prev` follows it.
+  - F2: a pack update during a trial refreshes Back's Revert snapshot (PP-1).
+  - F3: Keep also removes the fields the player removed while trying.
+  - F4: `store.neighbors()` from a trial song steps from the replaced entry (Next no longer goes to the first song).
+  - Gates: bank-trial 8/8 (incl. a 3600-step property against a reference library), shell unit 377/377,
+    ui-v6-bank 16/16, ui-v6 68/68, settings 111/111, ui-core 78/78, migration-1x 107 + 8, patch-packs.pw 5/5.
+
+## UI v6 U7b (chart)
+
+The chord chart (D7, still the hidden 2.1 feature here; D33 / "C-SHIP (D33)" ships it in 2.0) in the v6 layout: a
+right-sidebar module and "on the stage" (native DECISIONS D12, D16 "Chart placement is the player's choice" + "Chart
+text size is one tap away, in percent"; `native/docs/lanes/UI6-build-plan.md` U7; mockups `chart.html`, `dialogs.html`
+"Edit chart"). Only while `settings.uiV6` **and** `settings.chartView` are on. No store, controller, engine or `shared/`
+change; no new setting.
+
+- **Flag combinations.** v6 off + chart on = today's hidden chart view, unchanged (`views/chart/index.js`; its
+  15 checks pass as before). v6 on + chart off = nothing chart-related is fetched, drawn or listened to (tested
+  against the base build's v6: 135 requests, 16 store listeners, 2014 elements, identical). Both on = this.
+  - main.js `applyChartView` (5 lines): on the v6 Perform it lazy-imports `views/v6/chart/chart.js`
+    `mountChartV6(ctx, chartMounts)` instead of `views/chart/index.js`; a Perform swapped while the module loaded
+    retries with the other one. `__rig.views.chart` is the mounted one (the v6 one has `state()` with `v6: true`,
+    `show()`, `setPlacement(p)`, `closeStage()`, `openEdit()`, `panel`, `editor`).
+  - `views/v6/perform.js` `chartMounts` gains `v6: {v, side, board, strips, names}` (one line).
+- **Shared chart core** (refactor, no behaviour change for today's view): `views/chart/core.js`
+  `createChartCore({store, panel, body, sheet, empty, mode, speed, onTools, onView})` = today's render cache (song,
+  chart, keys, mode), auto-scroll loop (rate from `autoScrollRate`), paging and `scrollTo`; plus
+  `CHART_PREFS_KEY` / `readStoredPrefs()` / `writeStoredPrefs(prefs)`. index.js uses it; its saves now merge into
+  the stored object, so the v6 fields survive today's view (and the reverse). `views/chart/import.js`
+  `chartReview(ctx, songId)` = today's review (summary, warnings, unticked offers, "written in", tempo ask, song-list
+  placeholders) and save (`store.setChart` + only the ticked offers, refused under Lock); `openChartImport` builds the
+  same dialog around it (same DOM and test ids).
+- **Pure additions** (`views/chart/logic.js`): `CHART_BASE_PX` (24 = today's default step),
+  `CHART_PCT_STEPS` (50 60 75 90 100 110 125 150 175 200), `CHART_PCT_DEFAULT` (100), `CHART_SIDE_PCT` (75),
+  `pctFromPx`, `validPct`, `stepPct`, `pctPx`, `lineWidthCh`, `longestLineCh`, `fitPct`, `jumpLabel`.
+- **Sidebar module API, late modules** (`views/v6/sidebar/sidebar.js`): `rightSidebar` gains `addModule(m)`,
+  `removeModule(id)`, `refreshBadges()`, `collapse(tab?)`, getters `tab` / `modules`. A module may have
+  `take()` (asked for by a tab / rail icon / `open(id)`: true = it showed itself elsewhere, the sidebar is left as it
+  is), `away()` (showing elsewhere: the sidebar does not land on it) and `width` (px while it shows; a drag on it is
+  kept in `prefs.widths[id]`). `LATE_MODULE_IDS = ['chart']`: `normalizePrefs(raw, ids, late)` keeps a late module's
+  place, hidden state and tab while it is absent and never adds it to a layout that never had it (so a device that
+  never turned the chart on stores exactly what it did); `prefsWithShown(prefs, id, on, ids)` counts registered
+  modules only; `customizeList` lists the registered modules and keeps an absent one's place on reorder;
+  `sidebarLayout().mods` is the live sidebar's list (Settings › Perform layout lists Chart while it is there).
+  With the default two arguments every function behaves as before.
+- **Placement** (`views/v6/chart/chart.js`), per device in today's key `localStorage['worship-rig.chart']`, beside
+  today's fields: `placement` ('side' default | 'stage'), `stage` (up on the stage), `pct` (stage %), `sidePct`
+  (sidebar %, default 75), shared `mode` / `speed`. Never in the library (tested).
+  - **Sidebar**: the Chart module (`blurb` "chord chart, follows the key", note icon), `width: 540` (mockup
+    `.chartw`); its header wraps (title + key line; Heard / Hands · text size · ⤢ Stage; ▶ Scroll − 1.0× + · Edit
+    chart…; jumps).
+  - **Stage**: the strips area hides (`.v6-board.v6-chart-on`), `.v6-chstage` = mini faders + the chart; the sidebar
+    folds to its rail, the rail's Chart lit (badge `live`, accent plate). The Chart tab / rail icon puts it up
+    there; ▤ Strips (`v6-chart-strips`) brings the strips back; ⇥ Sidebar moves it (sidebar opened on Chart);
+    ⤢ Stage moves it back. The Drone etc. icons still open the sidebar beside the stage chart.
+  - **Mini faders** (`views/v6/chart/minis.js`): per instrument ON tile + level fader (dB) + name, through the same
+    view-context calls as the strip (`v.setMuted` → `slots.<i>.muted`, `v.setSlotGain` → `slots.<i>.gain`, via
+    `controller.scenes.adjust` while a snapshot plays); live under Lock; a song switch or slot map ends a drag. Four
+    columns wide (three ≤ 1240 px), then they scroll.
+  - **iPad portrait** (sidebar.js `PORTRAIT_MQ`): "music stand": the mini faders in a row above the chart
+    (horizontal faders) with ▤ Strips at its end; the wheel column and the sidebar panel hide while it is up. A
+    rotation rebuilds the faders. Landscape (1180 × 820) is the Mac layout. At ≤ 1100 px landscape (the Mac's
+    1024 × 700 minimum) two fader columns and "⇥" without its word keep the stage's tools on one row (tested).
+- **Panel** (`views/v6/chart/panel.js`, one component for both places): title + "Key C · written in G · 72 bpm · 4/4"
+  (D12: an Em chart on a G song shows "Key Em", matched through the relative key), Heard / Hands, the text size group,
+  Edit chart…, the placement button, ▶ Scroll / speed, section jump buttons (`jumpLabel`: V1 C V2 C B …; one row,
+  scrolling sideways), the sheet (today's `render.js`) under a reading line at 38 % of its height: the line at it is
+  lit (`.now`), its section is current (heading accent, jump button lit); a jump puts the section's first line on it.
+  ↑ ↓ PgUp PgDn Home End scroll the focused chart (never the mod wheel).
+- **Text size in percent** (D16): 100 % = 24 px (today's default); small A / % / big A always visible, tapping the %
+  or ⌘0 = 100 %; Fit = `fitPct(longestLineCh, one mono cell at 100 %, the body's inner width)`; ⌘+ (= / + / numpad)
+  and ⌘− (Ctrl too) on the shown chart, only on Perform with Settings and every on-screen modal closed and no text
+  field focused; ⌘- or Ctrl-scroll / trackpad pinch (a wheel with ctrlKey) = a step per 60 px of delta; two-finger
+  touch pinch = a step per 18 % change in the fingers' distance (touchmove prevented while pinching; the body is
+  `touch-action: pan-x pan-y`); "Text 150%" shows for 1.3 s. A size change keeps the line at the reading line in
+  place. Stage and sidebar each keep their own percent.
+  - **Migration (once)**: no `pct` stored → today's px index (`font`) becomes the nearest step (16 → 60, 20 → 90,
+    24 → 100, 28 → 110, 34 → 150, 40 → 175, 48 / 56 → 200) and is written; later index changes don't move it. Today's
+    view keeps reading and writing its `font`.
+- **Edit chart** (`views/v6/chart/edit.js` `openChartEditor`, lazy on first use, appended in the v6 view):
+  ChordPro / Chords over words (how the text is read; detected until chosen), Insert section ▾, Choose file… (same
+  limits as today), the text; under it today's review (`chartReview`: offers unticked, never applied unless ticked);
+  on the right the chart as it will show (`chartView` of a draft, live 200 ms after typing); the foot line
+  "Written in G · shown in C (the song’s key) · n problems" (parser warnings + a size error), Remove chart (a second
+  tap within 3 s), Cancel, Save chart. Save with an edit not yet previewed shows the preview first (as today's).
+  Empty song: "Add a chart" (the same dialog, empty). Modal (`aria-modal`; Tab stays inside; Esc closes without a
+  Panic). Lock (chart-view V4): Edit chart… / Add a chart… disabled, `openEdit` refused, Lock coming on closes the
+  dialog, Save / Remove refuse; reading, scrolling, Heard / Hands, the size and the placement stay live.
+- **Elsewhere**: the Notes module's "Chart · coming in 2.1" becomes "Chart · open the chord chart"
+  (`v6-notes-chart`) while the chart flag is on (unchanged while off). The v6 Edit's Chart button clicks the rail's
+  Chart when today's toggle is not there.
+- **CSS**: `app/styles-v6-chart.css` (every selector under `.v6`), linked by chart.js with today's
+  `styles-chart.css` (the sheet's classes) and removed with it. Contrast ≥ 4.5:1 for the sheet, header, jumps and
+  mini names on every pickable theme (tested; the lit jump button is accent text on the plain button: a tinted fill
+  was 4.25:1 on Sanctuary Day).
+- Tests: `test/phase2/chart/v6.tests.mjs` (18 checks, run by `chart/run.mjs` after today's 15 in its own 1280 × 800
+  Sanctuary context; `CHART_V6_ONLY=<regex>`, `CHART_ONLY_TODAY=1`, `U7B_SHOTS=<dir>`); chart suite timeout 9 min
+  in run-all. `test/unit/charts/chart-view.test.mjs` + 4 (percent steps / migration, stepPct, Fit, jump labels).
+  ui-v6's D24.7 Esc check now types into the v6 Edit chart dialog (on the v6 Perform the chart is the v6 one).
+- Gates: chart 33/33, ui-v6 68/68 (flag-off purity vs 8bd0d2f identical), ui-v6-edit 32/32, settings 111/111,
+  shell unit 364/364, unit 685 pass / 0 fail. Engine unchanged.
+- **Skeptic (native/docs/reviews/UI6-U7b.md), orchestrator decisions (tier 2):**
+  - **(a) Default placement = the stage.** `chart.js` `CHART_PLACEMENT_DEFAULT = 'stage'`: a device with no stored
+    `placement` shows the chart on the stage (the Chart tab / rail icon / Notes' Chart put it up there). `placement` is
+    now written only by ⇥ Sidebar / ⤢ Stage (`setPlacement`), never by a size, mode or speed save, so "never chose"
+    stays "never chose". Was: 'side', written with every save.
+  - **(b) Kept as built:** the snapshots row on the stage (foldable), separate stage / sidebar text sizes (100 % /
+    75 %), the Chart tab / rail behaviour (`take()` / `away()`).
+- **Skeptic fixes:** F1 `panel.js`: the chart body lets go of a pointer focus (`:focus-visible` false → blur), so a
+  tap keeps Space = sustain and Esc = Panic; Tab focus and ↑ ↓ PgUp PgDn Home End scrolling are unchanged. F2
+  `panel.js`: a pinch counts only touches that started on the chart (`e.touches` filtered by `wrap.contains(target)`).
+  F3 `edit.js`: no preview over `CHART_MAX_CHARS` ("Too large to show", status "Too large to save"). F4 `edit.js` /
+  `import.js chartReview`: on a trial song (`isTrialId`) the dialog says "trying this song: Keep it to save the chart"
+  and Save toasts "Chart set for this try. Keep it to save it with the song." F5 CSS: Heard / Hands, A / % / A / Fit,
+  ⇥ / ⤢, Edit chart… and the dialog's format buttons ≥ 44 × 44 (wells lose their 2 px padding). Tests: chart suite
+  "U7b skeptic F1…F5" (each fails on e414a0b) and the default-placement checks in "U7b both on".
+- Gates after the skeptic: chart 38/38, ui-v6 68/68, ui-v6-edit 32/32, ui-v6-bank 16/16, settings 111/111, shell unit
+  377/377, chart unit 123/123.
+
+## UI v6 U7c
+
+MIDI Learn mode on Perform, Arrange, the Save snapshot dialog and the song menu (native DECISIONS D14, D15, D20, D23,
+D24, O-AW-ML; new D25; `native/docs/lanes/UI6-build-plan.md` U7; mockup `native/docs/design/mockups/dialogs.html` tabs
+"MIDI Learn on Perform", "Arrange", "Save snapshot", "Song menu (⋯)"). Views behind `settings.uiV6` like U1–U7a. No
+SCHEMA change, no engine change. Flag off: the ui-v6 purity probe against f46bac4 is identical.
+
+- **`shared/scenes.js` (D25).** `SCENE_NAME_MAX = 40`, `sceneNameOf(v)` (a string, control characters and whitespace
+  runs folded to one space, trimmed, cut to 40 code points; null otherwise). `normalizeScene` keeps `name` when
+  `sceneNameOf` gives one and drops it otherwise; a scene with only a name is still null. So the store (whole
+  `songs.<id>.scenes` writes), `migrate()` (idempotent), export / import and `insertSlot` / `moveSlot` (they spread the
+  scene) keep it with no store change.
+- **`controller.js`.**
+  - `scenes.save(n, o?)`: `o.name` names the scene (`sceneNameOf`; '' / null = no name). Without `o.name` an existing
+    scene keeps its name, so Quick's "Save scene n", the row's Update and the bus never drop it.
+  - `learnCapture({timeoutMs}?)` → `Promise<{cc, channel} | {note, channel} | {error} | null>`: the next knob, fader,
+    pedal, key or pad with no target yet (`midi.learn(LEARN_CAPTURE_ID = '(capture)', {accept: 'control'})`). Nothing
+    is stored. Refused under Perform Lock (`perform-locked`; the lock coming on cancels it, as for `learn`);
+    `cancelLearn()` resolves it with null; CC64 resolves `{error: 'sustain-pedal-reserved'}`.
+  - `learn(id, {heard})`: with `heard` (a capture's result) it skips `midi.learn` and checks `heard` as midi.js would
+    for the target's kind (`heardFor`): a fader takes a CC that is not a pedal switch (64 / 66 / 67 → `needs-knob`,
+    64 → `sustain-pedal-reserved`), a button takes a note or a CC. Then the same code as every learn: Lock, the
+    learnable check, min / max / invert kept on a re-learn, C1 conflicts cleared and reported in `replaced`, pickups
+    reset. No new mapping format or rule (O-AW-ML unchanged).
+- **`midi.js`.** `LEARN_ACCEPTS` (exported) adds `'control'`: like `'any'` (a note-on or any CC value), except that
+  the structural CCs (bank select, data entry, NRPN / RPN numbers) are skipped and delivered normally, as for
+  `'fader'` / `'button'` (skeptic midi-learn-any M1).
+- **MIDI Learn on Perform (`views/v6/learn-mode.js`, `learnMode(v)`, `learnOnPerform()`).**
+  - A gold bar under the song bar (`v6-learnbar`): "1 · Move a knob, fader or pad" → "CC 21 moved ✓", "2 · Tap what it
+    should change" → "<target> ✓", Done. Either order works: the second step completes the learn through
+    `controller.learn(id, {heard})`, then the bar starts again for the next control.
+  - Targets (found by the v6 controls' test ids, so no module changed for them): each strip's level fader
+    (`slots.<i>.gain`), Space and Echo chips (`slots.<i>.sends.reverb` / `.delay`), the drone module's Level
+    (`drone.gain`, while that tab shows), the top bar's master fader (`master.volume`), Swell (`swell`), Fade out
+    (`fadeOutAll`), PANIC (`panic`); each kept only if `isLearnable` / `isLearnablePath` says so (octave, sustain, ON
+    tiles and the wheel are not). Outlines: `.v6-learnable` (dashed), `.v6-lpicked` (solid), `.v6-lmiss` (a key / pad
+    or a pedal switch was heard: only actions fit); badge `data-v6-badge` ("CC21", "N36") on learned ones. Body class
+    `v6-learning` (the master fader is outside `.v6`).
+  - While learning, a press / click / Enter on a target only picks it (document capture listeners; a fader does not
+    move, no step panel opens; PANIC panics and picks, skeptic F1 below); everything else plays.
+  - Entry: v6 Settings › MIDI Learn › **Learn on Perform** (closes Settings, shows Perform; Learn… still goes to
+    today's table) and a right-click / Ctrl-click (a Chromium long-press) on a target, which picks it. Toast: "CC 21 →
+    Warm Pad level ✓ · moves stick; Revert undoes them" (D20) for a fader, "… → PANIC ✓" for an action, "(it was …)"
+    when C1 cleared other mappings.
+  - Ends: Done; Esc (an overlay, group `v6-learn`: no panic); Perform lock on (refused under Lock too); leaving
+    Perform (Edit) or the v6 Perform (flag off): the capture is cancelled (only our own: another view's learn is never
+    cancelled). A song switch or a re-order of the song's instruments drops the half-made learn (back to step 1).
+    Nothing moved for `LEARN_IDLE_MS` (5 min): it ends with a toast. Arrange and learn mode never show together.
+  - **D24.7 "Esc always panics" on (builder's choice):** one Esc panics *and* leaves learn mode, as with every other
+    open overlay on Perform; nothing special-cased (a panic loses nothing, and the setting means "Esc always panics").
+- **Arrange (`views/v6/arrange.js`, `arrangeMode(v, {sidebar})`).** The snapshots row's **Arrange** button (U1 left it
+  out; disabled under Lock) shows a bar ("Drag a strip by ⠿ or use ◀ ▶ · drag the sidebar's modules, or ↑ ↓ · colours
+  follow the position · ✕ removes (hold)", Done) and `.arranging` on the v6 root:
+  - strips (`strip.js`): a handle row `v6-arr-<i>`: "⠿ drag" (`.v6-arr-grip`, a grip for strips-row.js's existing
+    drag, which now also takes `.v6-arr-grip`), ◀ / ▶ (`v.moveSlot`, keyboard focus follows via `v.focusArr`), ✕ (hold:
+    `v.removeSlot`); the small ⠿ grip hides;
+  - sidebar (`sidebar.js` `arrange(on)`, getter `arranging`): the body shows `customizeList` (the ⋯ popover's rows:
+    drag ⠿ or ↑ ↓, show / hide) in place of the module, tabs outlined, ⟩ and the resize grip hidden; a folded sidebar
+    opens for it and folds back after (that open is never saved: `save()` writes the open state from before).
+  - Done, Esc (no panic), Lock on, leaving Perform and learn mode end it. No new reorder logic.
+- **Save snapshot (`views/v6/dialogs.js`).** `modalDialog(v, o)`: role=dialog `aria-modal` over a dimmed backdrop
+  (so Esc cancels and never panics, also with D24.7 on: main.js `escModalOpen`), backdrop tap cancels, arrows stay in
+  it, closes on a song switch or a view change. `saveSnapshotDialog(v, {from})` from "+ Save" and the edited line's
+  "Save as new": the name (suggested; maxlength 40), "It keeps" (levels and ON / OFF with the instruments' names, the
+  drone's level, where the wheel is, or "not kept: the wheel drives nothing in this song"), "Not kept: …", then
+  Cancel / Update "<playing>" (only while a snapshot plays) / Save as new (disabled at 3). Update keeps the name unless
+  the field was edited; Save as new takes the field ('' = "Scene n"). Enter = Save as new (at 3: Update). A step to
+  another snapshot closes it. The edited line's Update still saves at once (keeps the name).
+  - `suggestSnapshotName(live, own, names, taken)` (D25 heuristic, exported): the instruments that are on, by position
+    ("A", "A + B", "A + B + n more"; none = "Drone only" / "All off"), then ", louder" / ", softer" when they average
+    more than 1.5 dB (`SUGGEST_DB`) from the song's own levels, else ", drone up" / ", drone down"; cut to 40; " 2",
+    " 3"… when taken. Never a tone word (a snapshot holds no tone).
+  - Row (`snapshots.js`): chips and the fold chip show the name; "+ Save" stays enabled at 3 while a snapshot plays
+    (the dialog then offers Update only); toasts name the snapshot. Lock does not block it (D24.1).
+- **Song menu (`views/v6/song-menu.js`; ⋯ `v6-songmenu-btn` after the song name in `songbar.js`).** A v6 popover:
+  Rename… (`nameDialog`, `store.set('songs.<id>.name')`, maxlength 120, empty refused), Duplicate
+  (`store.duplicateSong`: next to it, not selected, as Edit), Add to setlist ▸ (bank.js `setlistMenu` →
+  `store.addToSetlist`), Export this song… (`store.exportSong` + Edit's `download`, `<name>.rig-song.json`), Reset to
+  as saved (hold) (`v.revertSong`; disabled while `v.isSaved()`), Delete (hold).
+  - **Delete, worded truthfully:** `store.deleteSong` keeps no copy. In the Mac app (`ctx.rig.backupNow`) the menu says
+    "a backup of the library is made first" and runs `controller.backupNow()` first; if it fails nothing is deleted;
+    the toast points to Settings › Library › Import latest backup…. A pristine library (factory songs only) writes no
+    backup (as today). In Chrome it says "no automatic backup in Chrome: Export it first to keep a copy".
+  - Lock: Rename / Duplicate / Add to setlist / Export / Delete disabled ("Perform lock is on: unlock to change the
+    library", as Edit is frozen); Reset stays a hold. A trial song (U7a): Rename / Duplicate / Export / Delete disabled
+    with "Keep it first"; Add to setlist = `controller.keepTrial({setlistId})` (the banner's); closes UI6-U7a review O3
+    for this menu (Edit's own Export is unchanged).
+- **`perform.js`:** `v.names`, `v.isSaved()`, `v.focusArr`, `v.learn`, `v.arrange`; bars mounted after the Trying
+  banner; getters `learn`, `arrange`, `songMenu`. **`settings.js`:** "Learn on Perform" (`settings-learn-perform`)
+  beside Learn… (the control-count proof lists it). CSS: `styles-v6-dialogs.css` (imported by `styles-v6.css`).
+- **Tests.** `test/phase1/shell/scene-names.test.mjs` (6: sceneNameOf, normalizer, store + migrate + export / import
+  + slot moves, save(n, {name}), learnCapture / learn(id, {heard}) incl. structural CCs, kinds, C1, Lock);
+  `test/phase2/ui-v6/dialogs.tests.mjs` (6 checks run by run.mjs) and the U1 snapshot check now going through the
+  dialog; ui-v6-bank +1 (the song menu on a trial song). Screenshots `/home/claude/design-out/u7c/u7c-*.png`.
+- **Not done:** keyboard-only learn targets need focus first (Enter on a focused target picks it, but faders' inputs
+  are not in a learn order); no long-press of our own on iPad (Safari sends no contextmenu: Settings › Learn on
+  Perform is the way there, skeptic O-AW-ML O1 stays open); tabs are not dragged themselves in Arrange (the list in the
+  sidebar body orders them); "Knob 3" / "K1" in the mockup are CC numbers here ("CC 21", "CC21").
+- **Skeptic (native/docs/reviews/UI6-U7c.md).**
+  - **F1, PANIC always works while learning.**
+    - `midi.learn(id, {pass})` takes an optional `pass({cc|note, channel}) → boolean`. A matching note or CC is
+      never taken and is delivered normally.
+    - `controller.learnCapture()` passes the live PANIC mapping (channel null = any), so the PANIC footswitch or pad
+      still panics during a capture. Re-learning that control goes through Settings' table, which has no `pass`.
+    - On Perform, a tap / click / Enter on PANIC in learn mode panics, then picks it. A right-click only picks.
+  - **F2.** A key or pedal switch heard, then a fader tapped: the fader stays picked, the key is forgotten and the
+    capture waits again. A key heard while a fader is picked is refused the same way.
+  - **F3.** `openOverlay({underModal: true})`: the Esc that closes Settings or clears its search (main.js marks it
+    `e.rigSettingsEsc`) leaves such an entry open. Only learn mode and Arrange use it, so flag off is unchanged.
+  - Tests: scene-names.test.mjs +1; ui-v6 76 (+2).
+
+## UI v6 polish batch 1
+
+The queued polish items of `native/docs/lanes/UI6-build-plan.md` ("Queued small tasks"; reviews UI6-U5a P1,
+UI6-U5b O2/O3/O5, UI6-U7a O1–O4, UI6-U7b O1–O3). Views and CSS only: no store, controller, engine, `shared/` or MIDI
+change, no new setting. Flag off is unchanged (ui-v6 and ui-v6-edit purity vs ba64c0a identical).
+
+- **Range label in a frame (U5a P1, `views/v6/keyboard.js`).** `showTip` sets the label's text, colour and top at once
+  and places it (reads `offsetWidth` / `clientWidth`, writes `left`) in one coalesced `requestAnimationFrame`
+  (`rafCoalesce`, the latest bar centre wins), before that frame paints. Before, the read came right after a render's
+  DOM writes and forced a layout on every live range write. Measured (`store.set` of `slots.0.lowNote`, 4
+  instruments, 40 writes each followed by its frame; Perform with bar 0 picked, Edit › Range):
+  - layouts per write (CDP `LayoutCount`): Edit 3 → 2, Perform 2 → 2 (the remaining read now is the frame's own
+    layout, pulled forward inside the rAF);
+  - write task (sync) median at 1×: Edit 5.3–8.0 → 2.6–2.9 ms, Perform 2.8 → 2.1–2.2 ms;
+  - at 6× CPU the box was shared (load 3–9 on 2 CPUs) and the medians swung 10–45 ms run to run for both builds
+    (Edit 17.5 / 41.1 / 42.3 / 45.0 → 15.8 / 23.5 / 26.3 / 40.1 ms): no reliable 6× number here.
+- **Instrument chooser (U5b, `views/v6/edit/chooser.js`, `styles-v6-edit.css`).**
+  - O2: while it is open, a document capture `keydown` listener `preventDefault`s ← / → (plain, Shift, ⌘ / Ctrl)
+    unless the key is typed in a text control (the controller's list), and Enter with nothing focused (GO). The
+    controller skips defaultPrevented keys, so no song change or cue step happens under it, whatever has the focus;
+    the dialog's own tile / kind arrows and the search caret still work. Removed on close. Not covered: global
+    hotkeys (Electron globalShortcut) and MIDI Program Change / learned Next.
+  - O3: a place whose instrument is not in the engine's list shows `v6e-ch-missing`: "<id> (not available) · This
+    instrument is not available on this computer. Pick a sound to replace it." (U5a's menu wording), refreshed with
+    the list.
+  - O5: at window heights ≤ 760 px the backdrop's and dialog's vertical padding and gaps shrink (16 → 8, 14 → 10,
+    12 → 8, kinds 3 → 2 px); the 9 kinds keep their 40 px rows and fit at 1024 × 700 (376 px of 376; was 384 in 360).
+    A missing-instrument line or a tenth kind (My Samples) makes it scroll again.
+- **Song bank (U7a).**
+  - O1: `components/overlay.js` `openOverlay({onEscape})`: an entry may use an Esc itself (true: it stays open; the
+    Esc is still `preventDefault`ed, so it never panics). The bank (`bank.js`) clears its search on an Esc typed in
+    the search box with text; the next Esc closes the browser.
+  - O2 (`bank/banner.js`) **rule: Back after the replaced setlist entry was removed during the trial plays the song it
+    replaced in the gap** (no row lit, Next = the entry that followed the removed one, Prev = the one before), as if
+    the entry had been removed while that song played. The banner reads the saved gap (`store.persisted()`, while
+    `store.trialReturn()` is set) before `controller.backFromTrial()` and writes it back after (`store.set`
+    `settings.setlistIndex` / `settings.setlistGap`), only when Back went to that song in the same list. Before, Back
+    landed on another copy of the song (a reprise) or on the song outside the list (Next = the top). A deleted
+    replaced song is unchanged (Back goes to the song after it, F1).
+  - O3: Export song refuses a `trial:` song (`edit/panels/song-header.js` ⋯ menu and `edit/panels/setlist.js`
+    Library file section, `edit/lib.js` `TRIAL_EXPORT_MESSAGE`: "You are trying this song from the Song bank. Keep it
+    first, then export it."). No file carries a `trial:` id.
+  - O4: Edit v6's Song bank… title: "Opens the Song bank browser over Perform: songs from your patch packs to try or
+    keep".
+- **Chart and Notes (U7b).**
+  - O1 (`v6/sidebar/notes.js`): the Notes body lets go of a focus that is not `:focus-visible` (U7b F1's pattern):
+    a tap keeps Space = sustain and Esc = Panic; Tab and ↑ ↓ PgUp PgDn Home End are unchanged.
+  - O2 (`v6/chart/panel.js` `place()` / `resume(p)`, `v6/chart/chart.js`): ⇥ Sidebar / ⤢ Stage and the iPad rotation
+    rebuild hand the line on the reading line and a running auto-scroll to the panel that takes over (was: top of
+    the chart, scroll stopped).
+  - O3 (`chart/import.js` `trialKeepsLibraryCopy(ctx, songId)`, `v6/chart/edit.js`): kept as built (Keep on a bank
+    song already in the library selects that copy as it is, U7a's rule); the wording says so: title "trying this
+    song: already in your library, so this chart is for this try only", toast "Chart set for this try only: this
+    song is already in your library, and Keep it plays your copy as it is."
+- **Not done:** UI6-U6 O1 / O2 (rotation keeps the open Settings category; a live "n min ago") need
+  `views/v6/settings.js` (lane-u7c's file): left in the plan.
+- Tests (each fails on ba64c0a): ui-v6-edit `polish1.tests.mjs` (P1 counts label layout reads outside a frame
+  around a live write, Edit and Perform: 0; O2 / O3 / O5; U7a O4), ui-v6-bank `polish1.tests.mjs` (U7a O1 / O2 / O3;
+  the D24.7 Esc check's search part now clears, then closes), chart `polish1.tests.mjs` (U7b O1 / O2 / O3).
+- Gates: ui-v6 68/68 (purity identical), ui-v6-edit 37/37 (purity identical), ui-v6-bank 19/19, chart 41/41,
+  settings 111/111 (5 modes), edit-v2 14/14 files, shell unit 377/377; zero console.error / HTTP ≥ 400.
+- **Skeptic (native/docs/reviews/UI6-polish1.md): VERIFIED after one fix.** F1: with Settings opened over the Song
+  bank, the Esc that closed Settings gave the focus back to the bank's search box, where `onEscape` cleared it (on
+  38c664b it closed the browser). The bank's overlay entry is now `underModal: true` (U7c F3), like learn mode and
+  Arrange. Test: ui-v6-bank "polish1 F1" (D24.7 off and on). Gates after the rebase onto 38c664b: ui-v6 76/76 and
+  ui-v6-edit 37/37 (purity vs 38c664b identical), ui-v6-bank 21/21, chart 41/41, settings 111/111, edit-v2 14/14
+  files, shell unit 384/384.
+
+## UI v6 U8a (iPad + edge states)
+
+The v6 screens at iPad sizes (landscape = the Mac layout, portrait stacked; DECISIONS D14) and the edge states on the
+v6 stage (`native/docs/lanes/UI6-build-plan.md` U8; mockups perform-v6.html "iPad portrait · 3", edit.html,
+settings.html, chart.html, song-bank.html). Views behind `settings.uiV6` like U1–U7c. No SCHEMA change, no engine /
+store / controller / shared / main.js change. Flag off: the ui-v6 purity probe against 38c664b is identical (105
+requests, 15 store listeners, 4 intervals, 2529 elements).
+
+- **`app/styles-v6-ipad.css`** (new, imported by `styles-v6.css`):
+  - top bar (today's, so its rules need a mounted v6 Perform: `body:has(.v6-perform)`), every width: the MIDI lamp's
+    words ellipsize inside the lamp (`#midi-status` overflow hidden). They ran on under "Sound OK" at 820 / 1024 px
+    and under "Stopped" at 1280 px with a 42 ms delay (UI6-U5a O7, UI6-U4 O2, UI6-U7c O1). ⚙ keeps 44 px.
+  - ≤ 900 px wide (an iPad in portrait): Quick shows its icon only, the output meter hides, the recording clock shows
+    only while it counts or saves, the ready words only when ready (while loading the sidebar header says
+    "Loading…" / "Preparing n of m"; the lamp stays), the master slider gets 140 px. Measured at 820: brand 28 ·
+    views 127 · Quick 44 · ⚙ 44 · lamps 303 · REC 82 · master 140, page width 820 (was 829, with the lamps on top of
+    each other).
+  - ≤ 900 px: the song bar wraps into two rows (song name full width · ⋯ · Notes · Setlist / Key · Transpose ·
+    Space · snapshot chip · chord). The name had 60 px ("Sun…") and Setlist was cut at 858 px (UI6-U7c O1).
+  - PORTRAIT_MQ: the bottom row is `repeat(4, 1fr)` over two rows (96 / 56 px). The keyboard spans the row (792 px;
+    was ~265 px, UI6-U5b known). The same applies to the v6 Edit's row. The sidebar panel's max-height goes
+    340 → 300 px (240 px under the Learn / Arrange bars), so the faders keep ≥ 96 px of track in Perform, Learn and
+    Arrange. Measured at 820 × 1180 with 4 instruments: 160 / 156 / 108 px.
+  - ≤ 790 px tall (1024 × 768, the Mac's 1024 × 700) while arranging: the strips' 2 × 2 grid hides. The ◀ ▶ ✕ row and
+    the bar had left the fader a 51–58 px track under its 80 px input; it now has 150 / 160 px.
+  - `(pointer: coarse)` (iPad): every control the v6 screens show is ≥ 44 × 44 px (DESIGN_PHILOSOPHY; the Mac's fine
+    pointer keeps today's sizes):
+    - the strip name gets a 44 px `::after` hit area (24 px row; −12 / −8 px, never onto the ON tile);
+    - while arranging, ◀ ▶ ✕ share the strip (5 px padding, 2 px gaps), and the strip's own ⠿ grip drags instead of
+      the "⠿ drag" well;
+    - Quick's theme link and scene buttons (their title row grows to 44 px);
+    - the bank's key / tempo filters, the customize ↑ ↓;
+    - every button / select / text input in the v6 Edit (today's ev2 song header, library column, rig row) and the v6
+      Settings (today's rows; 42 → 44 px). The Edit library column scrolls (`.v6e-libmod` overflow-y auto) now that
+      its foot no longer fits at 1180 × 820.
+    - Exempt, by design: the instrument sentence's words (`.ev2-tok`, inline text that jumps to a category that has
+      its own 44 px tab), range inputs (judged by their tracks), the range handles (the keyboard's hit layer).
+  - `@container v6side (max-width: 259px)`: five or more sidebar tabs wrap onto a second row. With the chart view on,
+    the fifth tab (Chart) ran out of the default 220 px sidebar and off the screen at 1180 × 820 (5 × 44 px tabs need
+    ~234 px). This dates from U7b.
+  - Chart on the stage at portrait: each mini fader puts the name on a line of its own above ON · fader · dB (it was
+    beside a 60 px track and broke mid-word: "War / m").
+- **`views/v6/lib.js` `popover`:** a popover is kept inside its host on the right too. The song bar's ⋯ sits at the
+  right of row 1 in portrait, and its 280 px menu ran 21 px off the screen.
+- **Edge states.** Today's shared chrome is unchanged and shows over the v6 stage: the top bar's lamps, the banner
+  strip, the start overlay and toasts. That covers MIDI not allowed / no device, sound stopped / restarting / asleep /
+  paused, the muted second window and a full storage refusing a save (D10). The v6 parts:
+  - **first run:** `views/v6/start.js` `startBand(v)`. Today's `components/startCard.js` card goes under the song bar,
+    in the slot of the trial / learn / arrange bars, with the same key (`worship-rig.start-card`), the same × and the
+    same "first song change after it was on screen" rule. The keyboard line follows MIDI.
+    `startCard({songBar: true})` words the second line for v6: "→ or NEXT in the Setlist = next song. Space in the
+    song bar changes the room." Without `songBar` the card is today's, word for word. CSS in the new
+    `app/styles-v6-states.css`.
+  - **empty library:** `start.js` `emptyLibrary(v)`. The strips area says "No songs in your library", with New song
+    (`store.addSong`, then `controller.selectSong`), Song bank… (only when packs have bank songs) and Restore a
+    backup… (Settings › Library & Backup). New song is frozen under Lock. Today's Perform shows "No song" and four
+    empty slots there. The sidebar no longer says "Loading…" with no song (the controller's `loading` stays up with
+    nothing selected; today's song block shows that "Loading…" too).
+  - **Perform lock, one look:** a frozen control looks like today's disabled button (opacity .45 all told, no
+    pointer). Arrange (.5) and the drone's Synth / My Pads (.2, a dimmed group around dimmed buttons) now match. The
+    strip name, which picks the range Lock freezes, gets `aria-disabled`, no pointer cursor and the title "Perform
+    lock is on: unlock to change which keys play it". It keeps full strength (it is the instrument's name), and its
+    own title (the v6 Edit's "(Range)") comes back on unlock.
+  - `perform.js`: getter `start` (the band; `start.card.reset()` shows it again), `.no-song` on the board.
+- **Queued polish.**
+  - UI6-move O3 (`sidebar.js`):
+    - Until the player opens or folds the sidebar in this page, the small-window rule is decided per orientation.
+      Portrait shows the panel, landscape ≤ 1100 px folds, and both are re-decided on every rotation.
+    - Only the rail's ⟨ and its module icons latch `smallOpen`: `open(id, deliberate)`, where `deliberate` is true
+      for those. The song bar's Notes / Setlist and the chart's placement open the sidebar for now only.
+  - UI6-move O2 (`strip.js`, `perform.js` `v.focusPicked`): Enter / Space on a strip name focuses the picked bar's
+    low handle. When that keyboard pick ends (Esc, the keys, a song switch), the focus goes back to the name: the
+    keyboard's repaint had dropped it to `<body>`. A pointer pick leaves the focus alone (Space stays the pedal).
+  - UI6-U6 O1 (`views/v6/settings.js`): a rotation keeps the place. Going wide shows the narrow dialog's category;
+    coming back narrow shows it drilled in, or the list when the player was on the list and picked nothing while
+    wide. A focused list row hands the focus to "‹ Settings", as F2.
+  - UI6-U6 O2: while the v6 Settings is open its summaries are read again every 30 s (`setInterval`, cleared on
+    close). That covers "backed up n min ago" and an automatic backup.
+- **Tests.** `test/phase2/ui-v6-ipad/run.mjs` (new, in run-all as `ui-v6-ipad`), 27 checks:
+  - every v6 screen at 820 × 1180 and 1180 × 820 in an iPad context (hasTouch, isMobile, DSF 2): no sideways page
+    scroll, no control cut by a box that does not scroll, no overlapping top-bar items / lamps / song-bar items,
+    every control ≥ 44 px (an `::after` hit area counts);
+  - Perform also at 1024 × 1366, 1366 × 1024 and 1024 × 768; portrait 4-across with the panel open or folded, 7
+    scrolling in their row only;
+  - rotation keeping Quick (on its button), the sidebar tab, a range pick, the bank's song, Edit's category, the
+    chart's placement and size;
+  - Settings O1 / O2, move O2 / O3;
+  - the edge states (first run, loading, MIDI denied / no device, stalled + Restart, asleep, paused overlay in a
+    browser without the autoplay flag, Lock's one look, a second window, storage full, empty library);
+  - flag-off wording; zero console.error / HTTP ≥ 400.
+- **Screenshots:** `/home/claude/design-out/u8a/`: `u8a-<screen>-820.png` / `-1180.png`, `u8a-perform-<w>x<h>.png`,
+  `u8a-state-*-1280.png` (and `-820` for several states), before-shots in `pre/`.
+- **Skeptic (2026-11-26, `native/docs/reviews/UI6-U8a.md`): VERIFIED after three fixes.**
+  - F1: the top-bar rule above made a MIDI problem's words shrinkable. At 820 px, once the sounds were ready, "All 19
+    ready" took their room: "Not allowed yet" showed 0/101 px.
+    - Now `#midi-status` and `.midi-name.off` don't shrink. `#ready-status` / `.ready-text` shrink and ellipsize
+      instead.
+    - At ≤ 900 px `.tb-status:has(.midi-name.off) .ready-text` is hidden.
+    - The MIDI words show whole at 820 … 1280. At 1280 the ready words lose ~9 px only while MIDI has a problem.
+  - F3: `.v6.v6-perform:has(> :is(.v6-start, .v6-trybar):not([hidden])) .v6-side { max-height: 240px }` at
+    PORTRAIT_MQ, as under Learn / Arrange. At 820 × 1180 the fader track goes from 66 to 126 px on a first run, and
+    from 59 to 119 px while trying.
+  - F2: the empty card's Restore a backup… is disabled under Lock (Settings refuses there), like ⚙.
+
+## UI v6 U8b (themes)
+
+All 8 themes on every v6 screen (native/docs/lanes/UI6-build-plan.md U8, the themes half; U8a does the iPad layouts
+and edge states). Colour only: theme tokens and v6 colour declarations, no layout, view, store or engine change.
+Flag off: today's screens differ only by the three theme-file fixes below (each a contrast fix there too).
+
+- **The audit (`tools/themes/audit-lib.mjs`).** shoot.mjs's measuring code, moved so today's shoot and the v6 shoot
+  judge colour with one copy. Text: every visible run's computed colour vs the median background behind it, 4.5 : 1
+  (3 : 1 large), disabled exempt (as before). New in the lib (all of them also apply to today's shoot):
+  - runs cut to their clipping / scrolling ancestors (a strip scrolled out of view was measured on the page);
+  - the voice bridge's `::after` words hit-tested like the text runs (under Settings' scrim they counted);
+  - closed `<details>` skipped (`checkVisibility`: today's Settings › Sound › Advanced "Auto" was 1.0 : 1);
+  - text under an overlay's drop shadow measured on the rendered pixels (ink and background are both darkened);
+  - `fades` (exempt under an edge fade that means "scroll for more": the v6 strips' 48 px right fade);
+  - `ui: true` (WCAG 1.4.11): every visible focusable control (one per look) focused in keyboard modality, its focus
+    indicator (outline, ring shadow, a focus-within wrapper's border, a `::before` / `::after`, its own border or
+    fill; a decoration already there unfocused does not count) vs what is behind it, 3 : 1, and "nothing changes" =
+    fail; text fields' and selects' edge (border or fill vs outside, 3 : 1; a bare input is measured on its wrapper);
+    v6 switches' thumb vs track (3 : 1). Buttons with words need no edge (1.4.11 Understanding). `boundaryExempt`
+    lists fields found otherwise: Edit's song name (a title with a ✎).
+  - shoot.mjs: `--only settings` shoots today's Settings, every category.
+- **The v6 tour (`tools/themes/v6-tour.mjs`, CLI `shoot-v6.mjs`, suite `ui-v6-themes`).** 1280 × 800, a fresh context
+  per theme, the theme pinned before boot, `?ui6=1`, a temp My Samples bank pack (two invented songs). 38 states:
+  Perform 2 instruments (held notes) with the sidebar on Drone / Setlist / Notes / Click, 7 instruments, scrolled to
+  the end with one muted, the rail folded; Quick, range pick, ⋯, Space, + Add song, Arrange, MIDI Learn (one learned
+  badge), Save snapshot, song menu, Lock; Song bank browse and trying; Edit Sound / Range / Tone EQ / chooser / Drone /
+  Effects › Sends / Master; Settings, each category + search; chart (settings.chartView) on the stage, in the
+  sidebar, Edit chart. Contact sheets (Perform, Edit, Settings, Song bank) with `--sheets` / `UI6T_SHEETS`.
+- **Tokens (styles-v6.css, on `.v6` and `.v6-st`; light values under `html[data-mode="light"]`).**
+  `--v6-sh` (a theme's `--sh`, else `#000c` dark / `#3b2a1a2e` paper), `--v6-scrim` (black 45 % / brown 30 %),
+  `--v6-danger` (`--danger` 70 % + `--text`: no theme has `--danger-text`; its `#ffb3ad` fallback was 1.4 : 1 on
+  paper and `--danger` 3.8 : 1 on Studio's sheet), `--v6-ok`, `--v6-cmix` (share of a position colour in text drawn
+  in it: 70 % dark / 40 % paper; plain `--c` was 1.8–2.4 : 1 on paper), `--v6-tint-text` (`--accent-text` 78 % +
+  `--text`, for the accent on its own tint: 4.0–4.3 : 1 on Sanctuary Day), `--v6-field-line` (`--muted` 58 % +
+  `--line-2`, ≥ 3 : 1 on every theme's panel; `--line-2` was 1.5–2.0 : 1).
+- **Positions (D15 kept).** `--v6-pos-4` `#e46aa0` → `#ee84b2` (the ON label in dark ink was 4.4 : 1 on Studio).
+  Sanctuary Day gets deep glass for 4..6 (`#a8336a #5f6b00 #3a57b0`, cream ink 7.6–8.4 : 1, like its own slots),
+  Daylight Day pastels (`#f08fb8 #c9d867 #86b0f4`, dark ink ≥ 5.9 : 1). Theme tokens: `--slot-3` Studio `#b37fd2` →
+  `#bd90d9`, Nave `#b073da` → `#bc8ae0`, Daylight Day `#a883d4` → `#b495db` (ON in the ink window 4.3–4.4 → 5.0–5.3).
+- **Rules.** Fields / selects / textareas under `.v6` / `.v6-st` take `--v6-field-line` while not focused (the bank
+  and Settings search wrappers too); focus rings in `--focus` where they were `--accent` (strip names, range handles,
+  chart body, sidebar grip, Quick's theme / scene buttons, Settings' theme cards, bank search); Settings' tab ring
+  2 px outside (inside, it lay on the chosen tab's accent edge: 2.0–2.8 : 1); Learn's dashed outline and Arrange's
+  tab outline go solid `--focus` when focused (focus showed nothing); Save snapshot's name ring solid `--focus` (was a
+  35 % accent ring, 1.2–2.5 : 1) and its border `--accent-text`; v6 switches: ON thumb `--accent-ink` (a light thumb
+  on amber was 1.2–1.8 : 1), OFF track `--text` 52 % on paper (was 1.3 : 1); silent / muted strips dim the colour bar
+  and fader track and put the name and dB in `--muted` (opacity took them to 3.2–3.7 : 1 on paper; `.v6-body` resets
+  styles.css's `.slot.silent .slot-body` opacity); name pills: "on screen" = fill + border, no opacity .7; drone key
+  on the rail, Edit's instrument name and the chooser's "playing now" in `--v6-cmix`; Edit's chosen category summary
+  mixed toward `--text`; the picked range bar's ring in `--text` (`#fff8` vanished on paper); every overlay shadow /
+  scrim from the tokens; v6 popovers' shadow `0 8px 20px` at 55 % and the Quick sheet's `0 2px 8px` at 50 % (at
+  1280 × 800 the sheet's foot reaches the keys; the old shadows took the keys' labels to 2.1 : 1 and the strips' ON
+  labels beside a popover to 3.5 : 1).
+- **Daylight theme file.** `.st-engine-note` takes `--dl-warn-text` (UI6-U6 O3: 1.88 : 1 on Day, today's Settings
+  too); the EQ band / cut fields keep their `--focus` border when focused (the theme's border rule hid it: no focus
+  shown, today's Edit too); the EQ display's focus ring `#7cc4ff` (Day's ink-blue was 2.5 : 1 on the walnut bezel).
+- **Numbers (the final tool on dcb2f06 → this lane; text · rings · edges, 38 states each):** Classic 13 · 16 · 45 →
+  0, Sanctuary 11 · 7 · 44 → 0, Sanctuary Day 94 · 16 · 42 → 0, Daylight Stage 6 · 19 · 44 → 0, Daylight Day 101 · 50 ·
+  46 → 0, Studio 18 · 16 · 44 → 0, Ember 14 · 7 · 44 → 0, Nave 17 · 7 · 45 → 0; totals 274 · 138 · 354 → 0 · 0 · 0,
+  0 console errors / HTTP ≥ 400, all 38 states reached in every theme (~4 290 text runs, ~1 163 rings, ~47 edges
+  per theme). Today's screens (shoot.mjs perform, quick, edit, eq, settings, mini at 1440 × 900): 1 real fail before
+  (Daylight Day's engine note) → 0 in all 8 themes.
+- Gates: ui-v6-themes 8/8 themes clean (557 s on the shared 2-CPU box), themes 58/58 (coverage JSON: only Daylight's
+  file changed, 2 new selectors, both matched), ui-v6 76/76 (flag-off purity vs dcb2f06), settings 111/111 (app,
+  fixture, mac, bridge, v6). No engine file touched.
+- **Skeptic (2026-11-26, native/docs/reviews/UI6-U8b.md): VERIFIED after fixes.**
+  - F1: v6 field hints were the UA's `#757575` (2.7–4.5 : 1), so `:is(.v6, .v6-st) ::placeholder` is now
+    `--muted`.
+  - F2: popover / Quick shadows on the dark themes darkened the words beside them to 3.2–4.4 : 1, so there are new
+    tokens `--v6-pop-sh` / `--v6-qs-sh`:
+    - dark: `0 2px 6px`, 25 % of `--v6-sh`;
+    - paper: the builder's values.
+  - F3: the Start here card and a Learn / Arrange bar together left the faders a 61 px track (none with 7
+    instruments) at 820 × 1180. The card is now hidden while either mode is on, at every size.
+  - Audit (`audit-lib.mjs`):
+    - field words (placeholder, value, select) are read;
+    - every run under an overlay's shadow is judged on its drawn ink (a shadow-off frame gives the darkening);
+    - runs a third covered by another element and controls clipped out of their scroller are skipped.
+  - Tour (`v6-tour.mjs`):
+    - three sizes: 1280 × 800, and the iPad's 820 × 1180 / 1180 × 820 (touch, MIDI refused, `IPAD_STATES`);
+    - U8a's Start here card and empty library (with its lock line), Effects' Vibe menu and the portrait song drawer;
+    - waits for every sound to be ready.
+  - `ui-v6-themes` takes about 24 min; its run-all timeout is now 50 min.
+
+## Snapshots remember Space / Echo / drone (D26.1)
+U-SNAP (native DECISIONS D26.1, widens D25; UI6-build-plan "Queued small tasks"). A song scene ("snapshot") now also
+holds each instrument's Space / Echo sends, the song's Space room and Echo, and the drone's ON / sound / key. Core data:
+no SCHEMA change, every new field optional, engine untouched (app/js/engine and the golden fixtures unchanged).
+- **What a scene holds (`shared/scenes.js`; header comment rewritten).** All optional, each checked on its own:
+  - `slots[i] = {gain, muted?, sends?}`; `sends = {reverb?, delay?}` = `slots.<i>.sends.reverb / .delay` (`SCENE_SENDS`;
+    not the chorus). An entry is still the slot's level first: sends without a gain make no entry.
+  - `drone = {gain?, mode?, keyShift?}`; `mode` ∈ 'off' | 'synth' | 'files' (`SCENE_DRONE_MODES` = presets.js
+    DRONE_MODES: ON / OFF and Synth / My Pads are one field in the song, so in the scene too); `keyShift =
+    {semis 0..11, minor?}` (D26.1a): a key chosen in the Save snapshot dialog, above the song's key (`minor` absent
+    = the song's own). Before D26.1 the drone entry needed a gain; now any valid field makes it.
+  - `fx = {reverb?: {size, damp, predelay, returnGain}, delay?: {time, feedback, pingpong, tone, sync, returnGain}}`
+    (`SCENE_FX`): exactly the rows SPACE_PRESETS / ECHO_PRESETS write, so a scene holds the preset (or a "Custom"
+    setting) and its level. The app stores no preset id (the pickers match values, `matchPreset`), so neither does a
+    scene.
+  - Normaliser (`normalizeScene`): numbers clamped to their PARAMS row (as `gain` always was), a non-finite number,
+    a non-boolean `pingpong`, a `sync` / `mode` outside its enum, a key without an integer `pc` and a boolean `minor`
+    are dropped (never coerced); unknown fields are dropped. An fx row or a drone field alone is a usable scene; a
+    name alone still is not (D25). Idempotent; a pre-D26.1 scene normalises to itself.
+- **Drone key (DECISIONS D26.1a).** By default a snapshot holds no key: its drone follows the key the song is played
+  in. A key chosen in the Save snapshot dialog is stored as `keyShift` relative to the song's key, so an Easy
+  Transpose moves it too. Applying it sets `hearIn = own + semis` (and `minor` when given) and moves `playIn` with
+  it, so the transpose (`transposeSemis`) and the instruments' pitch never change: exactly the key grid's write.
+  (A first cut stored an absolute key on every save; replaced.)
+- **Capture** (`captureScene(live, {wheel, keyShift})`, from `controller.scenes.save(n, {name?, keyShift?})`): every
+  filled slot's sends, the drone's gain / mode and the song's SCENE_FX rows, always; `keyShift` only when the dialog
+  gives one (`null` = follows the song's key), or, without one, when the playing snapshot has a chosen key (its key
+  as heard is kept: Quick's Save scene n, the row's Update). A save whose chosen key differs from what plays moves
+  the drone there at once (`sceneMove`). So Save / Update pins the sends, Space / Echo and drone ON / sound (a later
+  edit of the song's own Space no longer reaches that scene, as with levels); an old scene keeps meaning "as the
+  song has it" for every field it lacks.
+- **Apply** (`applyScene(song, mergeScene(scene, tweak))`; `controller.live`). The controller's scene change is now
+  `sceneMove(from, to)`:
+  - slot and drone levels: `setParam(path, v, {glide: SCENE_GLIDE_SEC})`, as before;
+  - sends and the Space / Echo levels (`mixOf`: `slots.<i>.sends.reverb/.delay`, `fx.reverb/delay.returnGain`):
+    **stepped in the controller**, `SCENE_STEP_SEC` = 50 ms, 10 plain `setParam`s per path over 0.5 s, each smoothed
+    by the engine row's τ 15 ms (the web engine's virtual-wheel glide steps the same way). Reason: both engines take
+    `glide` for `slots.<i>.gain` / `drone.gain` only (ENGINE_CONTRACT setParam; native `SongGraph::faderMove`), and the
+    engine is the golden oracle. A step's fraction is max(step / 10, elapsed / 0.5 s) on `o.now`, so a throttled
+    timer gives fewer, bigger steps and still ends on time. Any other `setParam` of that path (a live move, a diff)
+    ends its glide; the next scene change starts from where the glide is; a song switch, an instrument re-prepare
+    commit and dispose end them all;
+  - Space room / Echo settings (`fxSettingsOf`: size, damp, predelay, time, feedback, pingpong, tone, sync): plain
+    `setParam`, the same calls the Space / Echo pickers cause (reverb size / damp: the engine's debounced, crossfaded
+    unit swap; predelay: its two-line crossfade; delay time / sync: the second line; tested equal to the manual
+    change);
+  - drone ON / sound / key: `applySongLevel(to', from)` → `applyDrone`, the manual path (key: `setKeyContext` +
+    `drone.setKey` crossfade over the drone's fade; mode: `drone.configure` with the level held where it is, then the
+    level glides). Tested equal to the key grid's and the ON tile's calls.
+  - Never `prepare` / `commit` / `allNotesOff` / `noteOff` / `fadeOutAll` / `sustain` (a held note survives).
+  - The instrument re-prepare's R-2 catch-up also re-sends the fx rows and glides the mix levels of a scene step made
+    during the load.
+- **Live moves stay transient.** `controller.scenes.adjust(path, v)` takes (when the playing scene holds the field,
+  `sceneHolds`) `slots.<i>.sends.reverb/.delay`, `fx.reverb.<row>` / `fx.delay.<row>`, `drone.mode`, `drone.key`
+  (`{pc, minor?}`, only while the snapshot has a chosen key; kept as its keyShift) besides the levels; the engine gets what a manual change of that field sends (`applyParamDiff` +
+  `applySongLevel`). Learned MIDI knobs on those rows go there first (`SCENE_LEVEL_RE`), and the bus' `droneToggle` /
+  `droneKey` too (they read the drone as it plays). `mergeScene(scene, tweak)`: the tweak wins field by field.
+- **A view's store write under a scene (`absorbEdits`, in `applyDiff`).** Today's views write sends, the Space / Echo
+  pickers, the drone ON tile / Synth-My Pads straight to the store (only levels go through
+  `scenes.adjust`). Without help a scene holding that field would keep playing its value and the tap would be silent.
+  So when the song's own value of a field the playing scene holds changes, the new value goes on top of the scene
+  (the tweak): heard at once, dropped at the next scene change; the store write itself stays a song edit (changed
+  dot, Revert undoes it), as it is today. Slots are paired through the slot map (a re-order is not an edit). Levels
+  are not absorbed (unchanged: a level write under a scene that holds it is not heard). Since the views below go
+  through `scenes.take` first, this is only the fallback for paths that still write the store (other views, imports,
+  a learned knob on a row outside SCENE_LEVEL_RE). Its limit: a write equal to the song's own value changes nothing
+  in the store, so the controller never sees it.
+- **Other controller reads of "the drone as it plays":** `menuBarState().droneOn / droneKey` (the popover), the
+  pad-folder restore after an audio restart (`restorePads`).
+- **Slot moves (D23).** Per-instrument entries carry their sends inside the slot entry, so insertSlot (`scenesFrom`
+  copies them too), moveSlot, removeSlot and the Revert lineage move them with no store change. `onSlotMap` now also
+  records the order (composed over several re-orders before one notification) for `absorbEdits`.
+- **Save snapshot dialog (`views/v6/dialogs.js`).** "It keeps": each instrument's level and ON / OFF; each
+  instrument's Space and Echo; "Space and Echo: Space: Hall · Echo: Dotted Eighth, with their levels" (preset names as
+  the song bar matches them, else Custom); "The drone: ON / OFF, sound and level, and its key" with "on · My Pads" /
+  "off" and a key choice (D26.1a: "Follows the song’s key (C major)", the default, or one of 24 keys; preselected =
+  the key that plays when a snapshot with a chosen key plays); the wheel row as before. "Not kept: the sounds themselves, octave, sustain, range, tone
+  (EQ), the chorus, lofi and master, and the drone's brightness and movement." No CSS change; the name suggestion is
+  unchanged (still levels only).
+- **Export / import / migrate / 1.x / patch packs.** Nothing new in the store: whole `scenes` writes, `migrate()`,
+  library and single-song export / import go through `normalizeScenes`. A 1.x library's scenes migrate exactly as
+  before. Patch-pack fingerprint (O-AW-PP rule 3): saving a richer scene changes `scenes`, so it counts as an edit,
+  as any Save did; normalisation of an untouched pack song is unchanged, so its fingerprint is too.
+- **Exported (`shared/scenes.js`):** `SCENE_STEP_SEC`, `SCENE_SENDS`, `SCENE_FX`, `SCENE_DRONE_MODES`, `mergeScene`,
+  `sceneHolds`, `absorbEdits`, `mixOf`, `fxSettingsOf`, `paramDiff`. Changed: `tweakScene` (new paths),
+  `sceneMatches` (also compares the sends / fx / drone fields the scene has; snapshots.js' "edited" dot follows).
+- **Tests.** `test/phase1/shell/scene-snap.test.mjs` (12): normaliser (bad values, idempotent, old scenes unchanged);
+  capture / apply / chosen relative key / sceneMatches; merge / tweak / sceneHolds / absorbEdits (incl. slot pairing);
+  Save captures; a scene change = the manual change for the room / echo rows and the drone key / mode (same engine
+  calls), levels glide, sends / returns in 10 even steps ending on the value, no prepare / commit / note off / fade,
+  a held note survives, the song never written; drone key = the key grid's calls, OFF = the ON tile's; an old scene
+  leaves sends / fx / drone alone; adjust transient (sends, fx rows, drone key / mode, the bus, a learned knob), Save
+  keeps it, the next change drops it; a view's store write heard (absorbEdits) and Revert; glide cancel / restart /
+  song switch / dispose; move / insert (scenesFrom) / remove + Revert with the entries' sends; migrate / export /
+  import / 1.x / junk; 24 random sequences × 30 ops against a model (the fake engine's state = `scenes.view` on every
+  scene field; scene ops never restart; saved = capture of what played; a changing store write is heard). Mutation
+  checks: disabling absorbEdits or the drone half of sceneMove fails the model test. Updated for the richer capture:
+  `test/unit/shared/scenes.test.mjs` (2 expectations), shell `scenes.test.mjs` / `slot-move.test.mjs` (1 each, the
+  entries' sends stripped before comparing levels), ui-core `scenes.mjs` (1), ui-v6 `dialogs.tests.mjs` (It keeps).
+- Gates: shell unit 396/396, unit 685/685 (12 skipped, as before), ui-core 77/78 then `scenes.mjs` 6/6 after its
+  shape fix, ui-v6 76/76 (flag-off purity identical), edit-v2 14/14 files, settings 111/111 (5 modes),
+  migration-1x unit 107/107 and browser 8/8 (one Settings-import toast timeout on the first run, passed on rerun,
+  unrelated). Engine, bridge, native core, golden fixtures and CSS untouched.
+- **Views (closes the gap above; coordinator follow-up on lane-snap).** Every view that writes a field a snapshot can
+  hold now offers the write to the playing snapshot first and shows the song as it plays for those fields:
+  - `controller.scenes.take(addr, v) → boolean` (new): `shared/scenes.js sceneFieldOf(addr)` maps a store address
+    (current-song grammar, `song.<rel>`, `songs.<id>.<rel>`) to a scene field: `slots.<i>.sends.reverb/.delay`,
+    `fx.reverb/delay.<row>` (SCENE_FX), a whole `patch.fx.reverb/delay` object ("Song's own": taken only when the
+    snapshot holds every row it writes), `drone.mode`. Taken = `adjustScene` (heard, transient, kept by Save /
+    Update, dropped at the next change; nothing written); else the view writes the store as before. The key is not
+    an address (hearIn / playIn are also Easy Transpose's): key grids and Major / Minor call
+    `scenes.adjust('drone.key', {pc, minor?})` first.
+  - v6: song bar Space chip + picker (`songbar.js` currentRoom reads `v.liveOf`; `perform.js` `applySpace` /
+    `setSlot` take first, so the strips' Space / Echo steps too), sidebar Drone module (ON tile, Synth / My Pads, key
+    grid, Major / Minor, its pad line; also inside v6 Edit › Drone), v6 Edit › Effects and the instrument's Space /
+    Echo (both through the Edit shell's panel ctx, below), v6 Edit › Drone › My Pads source. The v6 Quick sheet holds
+    none of these fields. The sidebar rail's Drone badge still shows the song's own ON / key (`badge(state)` has no
+    controller).
+  - Flag off: today's Perform (`setSong` / `setSlot` / the Space and Echo rows' `applyPreset` and "Song's own" /
+    `setDroneOn` / `setSongKey` / Major / Minor take or adjust first; the drone card, the Space / Echo rows show the
+    live song), Edit v2 (all panels through the shell's ctx: `ctx.set` = take first, `ctx.valueOf` and the binder's
+    default read show `ctx.view()` for scene fields; the Effects panel, the slot panel's Space / Echo chips, the
+    Drone panel's ON tile / source / its `.off` look).
+  - Edit shell (`views/edit/shell.js`, both Edit views): `pctx.view()`, `pctx.sceneField(addr)`, and a refresh of the
+    scene fields' bindings on the controller's `scene` event (a snapshot change or a move on top changes what they
+    show without a store write). Purity: no window / document listener, interval or store listener added (the
+    controller listener is an EventTarget's), no new request (shared/scenes.js was loaded already).
+  - So under a snapshot Edit's Space / Echo / drone controls edit the snapshot (transiently, as Perform), not the
+    song; on the song's own levels (no snapshot) Edit edits the song as before.
+- **Copy.** `shared/voice.js` sceneSaveTitle ("Save what you hear now as scene n: levels, ON switches, Space and
+  Echo, the drone and the wheel"), sceneEditHint, sceneEditSub ("Saved sounds to step through …"). Save snapshot's
+  name suggestion (`suggestSnapshotName(live, own, names, taken, prev)`): when the levels and ON switches are those of
+  `prev` (the playing snapshot, else the song) and only the Space / Echo / drone differ, the name says that: "Hall",
+  "Hall + Dotted Eighth", "Drone D", "Drone off", "Drone Dm pads" ("Own Space" / "Own Echo" for no preset).
+- **Tests (views + D26.1a).** `scene-snap.test.mjs` 13 (+1: `scenes.take` address forms, whole unit, not-held
+  fields, another song, "Stage under Hall" heard and not written; the model test now also saves with chosen keys /
+  "follows" and checks the engine's drone mode / key after every op). Mutation check: dropping the drone move after a
+  save with a chosen key fails the model test. ui-v6 `snap.tests.mjs` (4): song bar Space under Hall, the Drone
+  module's key / Major-Minor / ON tile, a strip's Space and v6 Edit › Effects (heard, song not written, next change
+  drops, Update keeps), the dialog's key choice (default follows; chosen 5 up minor kept relative and heard; Update
+  back to follows); ui-core `scenes.mjs` +1 (flag off: Space row, key grid, ON tile, Edit v2 › Effects).
+- Gates (lane tip, one at a time): shell unit 397/397, unit 685/685 (12 skipped), ui-core 78/78, ui-v6 81/81 and
+  ui-v6-edit 37/37 (flag-off purity identical in both: requests, listeners, intervals, store listeners, DOM, CSS),
+  edit-v2 14/14 files, settings 111/111 (5 modes), migration-1x 107/107 + 8/8. ui-v6-ipad: no such suite on this
+  branch (it is lane U8a's). Engine, bridge, native core, golden fixtures and CSS untouched.
+- **Review fixes (UI6-snap, native/docs/reviews/UI6-snap.md).**
+  - F1 `controller.js` saveScene: the move after a save goes from what was heard to `live(saved)`, not
+    `live(applied)` (during an instrument re-prepare `applied` lacks the new scene; the save glided the whole mix to
+    that song's own levels / Space / Echo). Test `test/phase1/shell/scene-snap-review.test.mjs` (7).
+  - F2 `views/v6/edit/edit.js` stripV.setSlot: `controller.scenes.take` first, as v6 Perform's (v6 Edit's
+    instrument strip wrote the song; a step equal to the song's own value was silent).
+  - F3 Edit v2 › Effects send chips and v6 Edit › Effects › Sends read `ctx.view()` (they read the song's own).
+  - F4 `styles-v6-dialogs.css`: the Save snapshot key choice (`.v6-keeps-key`, `.v6-savesnap-key`) gets a 44 px
+    control (it was 22 px tall: ui-v6-ipad's touch rule failed 4 of 28, the open dialog cascading). So the lane's
+    "no CSS change" no longer holds: this one rule block in the v6 dialogs file (linked only with the flag on).
+  - Gates after: shell unit 404/404, unit 685/685 (12 skipped), ui-core 78/78, ui-v6 82/82 and ui-v6-edit 37/37
+    (flag-off purity identical), ui-v6-ipad 28/28, ui-v6-bank 21/21, edit-v2 14/14 files, settings 111/111,
+    migration-1x 107/107 + 8/8.
+
+## UI v6 U-EDITRANGE (Edit's range bars draggable)
+
+DECISIONS D26.2 (D18 "Same for every screen with the bottom keyboard"): the range bars above the v6 Edit's bottom-row
+keyboard are draggable exactly like Perform's. Views only: no store, controller, engine, `shared/` change. Flag off is
+unchanged (the v6 Edit and its bottom row only exist with the flag on).
+
+- **New `views/v6/range-guard.js` `rangeGuard({store, kb, view, blur?})`**, factored out of `views/v6/perform.js`
+  (the same code, moved): `setRange(i, field, note, phase, expect)` (keyboard.js `onRange`: lock refuses all but a
+  `'cancel'` restore, the restore only while the slot still holds `expect`, written to the song the bars show),
+  `sync(state)` (on every store change, before the bars render: a song switch, a slot count change or another view
+  drops a drag, start value back, and the pick), `slotMap({id, order})` (`store.onSlotMap`: the drag follows its
+  instrument, then drag and pick are dropped in a microtask) and `songId`. Perform calls them at the same points of
+  its render, in the same order (song-switch closes, then the range drop, then the reorder drag on a hidden view), so
+  its behaviour is unchanged: ui-v6 (incl. every D24.2 cancel path) green without a test change.
+- **`views/v6/edit/bottom.js`** uses the same guard (`view: 'edit'`) and mounts `bottomRow` without `barsReadOnly`
+  (dropped from `views/v6/bottom.js`: no caller left). Pick first on every pointer (D24.3: a press on an unpicked bar
+  only picks it; another bar switches; the keys or Esc finish), live throttled writes (D24.2, ≤ 1 per 50 ms + the
+  release value), one commit per drag (the release writes only when it differs from the last live write; Revert puts
+  the snapshot back). The strip's name in Edit still opens Range (UI6-U5a R2), so a bar is picked from the bar itself.
+- **Cancel paths in Edit**, each putting the start value back on the song and instrument it wrote: Esc (the pick's
+  overlay, UI6-move F2), pointercancel, a window `blur` (`rangeGuard({blur: true})`: only the Edit row opts in;
+  Perform has no blur cancel today and keeps none), leaving Edit, a song switch (the restore goes to the old song, not
+  the one selected meanwhile: the guard's own song id, as Perform's `shownId`; the old Edit `setRange` read the current
+  song), Lock (keyboard.js `render({locked})`; the Edit stays shown under a store-written Lock, its bars locked), an
+  Add / Remove, a move (follows the instrument), the flag going off (unmount).
+- `mountEdit()._debug.bottomKb()` (test hook): the row's range keyboard, null while Edit is hidden.
+- **Timing** (2-CPU box, another agent's suite running): a 1.2 s drag gave 20 live writes, gaps ≥ 40 ms; one write in
+  Edit (`store.set` + notification: the v6 Edit, the hidden v6 Perform, the store → engine diff) median 2.8 ms, p95
+  7.8 ms, max 8.4 ms over 40 writes.
+- Tests: ui-v6-edit `editrange.tests.mjs` (pick first, live + one commit + dot + Revert, nine cancel paths, Lock, 16
+  instruments); skeptic U5b F4 now asserts the press only picks (it asserted display only).
+
+## UI v6 polish batch 2
+
+The queued "Polish batch 2" of `native/docs/lanes/UI6-build-plan.md` (UI6-polish1 O1 / O2, UI6-U8a O1, the
+orchestrator's 1280 × 800 title screenshot). No engine change. Flag off is unchanged (ui-v6 and ui-v6-edit purity).
+
+- **v6 Perform overlays stay open under Settings (UI6-polish1 O1).** overlay.js `underModal` (U7c F3) is now set by
+  the v6 Quick sheet, the v6 strips' step panels, every `views/v6/lib.js` popover (song bar Key / Space, ⋯ menus, the
+  sidebar's and the bank's menus), `views/v6/dialogs.js` `modalDialog` (Save snapshot, Rename) and the range pick
+  (keyboard.js, Perform and the v6 Edit's row). The Esc that closes Settings over one of them is Settings' alone; the
+  next Esc is the overlay's (with "Esc always panics" on it also panics, D24.7, except in a dialog, whose name field
+  has the focus, as before). `components/quickSheet.js` and `components/stepChip.js` take a new
+  `underModal` option (default false), so today's Perform is unchanged: its Esc still closes Settings and the Quick
+  sheet at once (test). Not opted in: the strip reorder drag (an Esc during a drag under Settings is not a path).
+- **Back into the gap is the controller's (UI6-polish1 O2).** The UI6-U7a O2 rule (Back lands the replaced song in
+  the gap of its setlist entry when that entry was removed during the trial) moved from `views/v6/bank/banner.js`
+  (`removedEntry` / `keepGap`) into `controller.backFromTrial` (`trialGap` read before the switch, `keepTrialGap`
+  after it resolves true: the same two `NAV_SETTINGS` writes, at the same moment). So every Back follows it, the
+  v6 Perform's `destroy()` on a flag flip mid-trial included (before, that one landed on the reprise). The banner's
+  Back is now just `controller.backFromTrial()` and its error toast. Tests: shell `bank-trial` "polish batch 2 O2";
+  ui-v6-bank "polish2 O2" (flag flip). The existing ui-v6-bank "polish1 U7a O2" passes unchanged.
+- **Back from a trial begun in an empty library (UI6-U8a O1).** `controller.backFromTrial()` with no library song
+  to go back to (`songOrder` empty) now ends the trial there: drops a waiting GO, writes `settings.currentSongId` =
+  null (the empty library's selection; the store accepts it as any write of it, no store change), `store.endTrial`s
+  the trial songs, clears the trial and emits `'trial'` null, and returns `{ok: true, empty: true}`. The v6 Perform
+  then shows the empty-library card again and the banner goes. Before, it returned "There is no song to go back to."
+  (toasted) and the trial stayed. Saved state: no song, `currentSongId` null (the trial selection's `setlistIndex`
+  −1 stays, i.e. no position). As after deleting the last song, the engine keeps the last sound loaded (the keys
+  still play the trial's instruments until a song is added); no engine call was added for this. Tests: shell
+  `bank-trial` "U8a O1" (then Try it + Keep from there), ui-v6-bank "polish2 U8a O1" (banner Back, card back, no
+  toast).
+- **v6 Edit's song name ellipsizes (orchestrator screenshot).** At 1280 × 800 the name field (today's song-header
+  module, `field-sizing: content`, `flex: 0 1 auto`) shrank to 189 px for a 220 px name, but its ellipsis class
+  (`long`, song-header.js `fitName`) is only re-checked on a rename or typing, so it stayed `text-overflow: clip`:
+  "Sunday Pad + Pia". `views/v6/edit/edit.js` re-runs the same check (wider than the field by > 2 px, the caret's
+  slack) in a frame whenever the field's size (ResizeObserver) or the name (binder `fn(['name'])`, input) changes,
+  and a cut name's title is "“<name>” · click to rename" (else today's "Song name: click to rename"). v6 only:
+  today's Edit and its header module are untouched. Measured with "Sunday Pad + Piano": 1280 × 800 ellipsis
+  (189 px field), 1180 × 820 and 820 × 1180 fit (179 px, the ≤ 1250 px 19 px font), 1024 × 700 ellipsis (68 px).
+  The chips keep their size (the name gives way). Test: ui-v6-edit "polish2" (three sizes, a resize back, a long
+  rename and back).
+
+## U-SNAP follow-up (UI6-snap O1 / O2 / O5)
+
+The queued "U-SNAP follow-up" of `native/docs/lanes/UI6-build-plan.md`. No engine, store or controller change. Flag
+off: today's Edit gets the line too (O1), made only the first time a scene plays in Edit, so the flag-off purity
+probes (ui-v6, ui-v6-edit: requests, listeners, store listeners, DOM shape at rest) are identical.
+
+- **Edit says it is changing the snapshot (O1).** While a snapshot plays on the song Edit shows, the song header
+  (`views/edit/panels/song-header.js`, used by today's Edit and, with `{v6: true}`, by the v6 Edit) shows one line
+  under its chips: "Changing snapshot “<name>” for now: Update keeps it, Own levels edits the song" (v6; today's
+  Edit: "Changing scene “Scene n” …", D25: names are v6 only). Words: `shared/voice.js` `sceneEditLine({noun, name})`
+  (the two `[..]` are the buttons, Update first), `sceneEditUpdateTitle`, `sceneEditOwnTitle`. **Update** =
+  `controller.scenes.save(n)` and the toast "“<name>” updated." (the snapshots row's Update; never blocked by Lock,
+  D24.1, as the row); **Own levels** = `controller.scenes.go(null)` (the row's Own levels). It follows the controller's
+  `'scene'` / `'song'` events and the song's `scenes`; hidden when none plays, and the LIVE hint ("… saved with it")
+  gives way meanwhile. Layout: the header region (`.ev2-head.ev2-snapping`) stacks the chips row and the line;
+  today's Edit grows its header grid row by 22 px meanwhile (`:has()`, 50 px on a coarse pointer), the v6 Edit's
+  header grows by itself. Squeezed in beside the chips (first cut) it took the song name's room and ran to 4–6 lines
+  at 1280 px. Measured, the line one 19 px row: v6 Edit header 58 → 64 px at 1280 × 800, 1180 × 820, 1024 × 700
+  (98 → 120 px at 820 × 1180, where it already wraps); today's Edit 52 → 74 px at 1280 × 800, 58 → 80 px at 1440 ×
+  900, 48 → 70 px at 1024 × 700. On a coarse pointer the words are 44 px targets (line 46 px). Tests: ui-v6-edit
+  "UI6-snap O1/O2" (text, under the chips, Update keeps a change and the name, Own levels, the row's path), "UI6-snap
+  O1: the line fits" (1180 × 820, 820 × 1180, a 40-character name); ui-core scenes.mjs "UI6-snap O1" (flag off).
+- **Summaries read the song as it plays (O2).** v6 Edit › Effects' Sends row ("n of m in the Space",
+  `views/v6/edit/effects.js`) and the instrument's Space & Echo row (`instrument.js` `renderNav`, `categorySummary` gets
+  the slot of `ctx.view()` for that row only) now read `ctx.view()`, as their controls do since UI6-snap F3. Test:
+  ui-v6-edit "UI6-snap O1/O2" (1 of 3 in the Space and 90 % under a snapshot holding Keys' Space 90 % over the song's
+  25 %; fails before for each summary).
+- **Save snapshot's drone row (O5).** The row's title is now "The drone: ON / OFF, sound and level" (it said "…, and
+  its key" while the key choice under it defaults to "Follows the song’s key (C major)"); the choice is labelled "Its
+  key". Test: ui-v6 dialogs "U7c Save snapshot".
+
+## Empty-library silence; PANIC stops an orphaned drone (UI6-er O1)
+
+The queued "Empty-library silence" of `native/docs/lanes/UI6-build-plan.md`. `controller.js` only; no engine, bridge
+or view change.
+
+- **An empty library is silent.** When `settings.currentSongId` becomes null and `songOrder` is empty (the last song
+  deleted, Back from a trial begun in an empty library, an empty library imported), `onStore` calls
+  `silenceEmptyLibrary`: the drone off (`drone.configure({mode: 'off'})`, the ON tile's path and the drone's own fade)
+  when the engine's drone was left on, then `fadeOutAll()` (Fade out's path: `engine.fadeOutAll(6)` and the
+  `'action'` `fadeOutAll` the views show as faded). Once per empty spell (reset when a song is selected again). Not
+  when no song has played in this engine yet (a fresh engine is silent; the views do not show "Faded"). A song added
+  afterwards is selected and its drone configured as any selection (`applySongLevel` force); as after Fade out, the
+  master comes back on the next note. An audio restart (`afterRestart` / `restorePads`) re-applies the applied song's
+  drone only while a song is selected, so a restart in the empty library no longer brings the last song's drone back
+  (the first cut of this lane missed that path; test below).
+- **PANIC and the drone: the root cause.** PANIC never touched the drone: `engine.allNotesOff` leaves it by contract
+  (SPEC, ENGINE_CONTRACT; 1.1.0 release notes "The drone keeps going, as before"), and the controller's drone state
+  was only the song's (`applied` / `live()`; `menuBarState().droneOn` reads the current song, so it is false with no
+  song). A drone left sounding with no song behind it had no control at all. Now the controller also keeps
+  `droneSent`, the mode the engine's drone was last configured with (recorded in `droneCall` for every `configure`,
+  whoever sends it; reset with a fresh engine), and `droneOffIfOrphaned()` turns the drone off when `droneSent` is on
+  and no selected song (with its snapshot) wants it. PANIC calls it after its existing steps. **Unchanged:** a drone
+  the song or its snapshot has on keeps going under PANIC (1.x behaviour), and PANIC's calls, order and timing are
+  as before whenever no drone is orphaned (`[allNotesOff]`, then the held / pedal / swell / click state; a probe
+  against v2-native ea7fb9c on three scenarios gave byte-identical calls and events). An orphaned drone costs one
+  `drone.configure({mode:'off'})` after `allNotesOff`.
+- **Native bridge.** Both paths send `drone {config: {mode: 'off'}}` (a partial SongDrone, as `restorePads` does; the
+  core's `DroneCore::configure` sets only the fields present) and `play {e: 'fade', seconds: 6}`. Against
+  `MockNative` (the contract validator): no finding, no warning.
+- Tests: shell `empty-silence.test.mjs` (delete: drone off then fade, once, and again after a new song; drone off: a
+  fade only; an empty library at start: nothing; PANIC under a song's drone and a snapshot's drone: `[allNotesOff]`;
+  PANIC with an orphaned drone (its off failed once): `[allNotesOff, drone.configure off]`, then today's again; the
+  bridge; a restart in the empty library; 5 of 6 fail before), `bank-trial.test.mjs` "UI6-er O1" (Back); ui-v6-bank
+  "polish2 U8a O1" (the web engine's drone and fade after delete and after Back, the on-screen PANIC); ui-core
+  scenes.mjs "UI6-er O1" (today's Edit ⋯ Song › Delete on the last song, Perform's faded chip, Esc).
+- **Skeptic UI6-fu F1: the same library brought back played no drone.** The empty-library step now also clears
+  `targetId` (as `backToEmpty` already did). Before, the deleted song stayed the requested one, so a library restored
+  over the empty one with the same song ids (Settings › Restore previous library, an Import… that replaces, a backup)
+  went down onStore's "same song, edited" branch: `applyDiff` against the deleted song found the same drone mode and
+  sent nothing, and the drone the empty step had turned off stayed off under a song whose drone, menu bar and tiles
+  said ON (web engine, measured: `drone.cfg.mode` 'off', `menuBarState().droneOn` true; a note brought the master
+  back but not the drone). Now that song is selected like any other (prepare, commit, drone configured). Test: shell
+  `empty-silence.test.mjs` "UI6-fu F1" (a replace import and `restorePreviousLibrary`; fails before).
+
+## U-CVD (colour-blind colours, DECISIONS D32)
+
+Settings › Look › Appearance › **Colour-blind colours: Off / Red–green / Blue–yellow**, in today's Settings and
+(the same row, restyled) the v6 Settings. Off is the default and is today's app exactly.
+
+**Store.** `settings.cvd`: `'rg'` (red–green: deutan / protan) | `'by'` (blue–yellow: tritan) | absent (Off). New
+export `CVD_TYPES`. Device-local exactly like `escPanics`: in `DEVICE_LOCAL_SETTINGS` (not exported, a replace-import
+keeps this machine's, an import never brings one), not a library edit. `store.set('settings.cvd', v)`: `'rg'` / `'by'`
+stored; `null` / `undefined` / `false` / `'off'` = absent; anything else refused (false). `migrate()` drops any other
+value and stays idempotent. No SCHEMA bump. Test: `test/phase1/shell/cvd-store.test.mjs`.
+
+**Applying it.** main.js `applyCvd` (in the existing `onSettings` subscription: no new store listener) puts
+`html.cvd-rg` / `html.cvd-by` and mirrors the value to `localStorage['worship-rig.cvd']`; `app/themes/boot.js` reads
+the mirror and sets the class before first paint (index.html and mini.html). With the setting absent and no mirror
+nothing is written or read beyond one `localStorage.getItem`. A stale mirror is cleared by the store's value.
+
+**CSS (all in `app/styles.css`, every selector under `html.cvd-rg` / `html.cvd-by`, so Off matches nothing).**
+- Per theme id × type, `--slot-0..7` (and `--cvd-ink`, the theme's lamp ink) on html and body (Ember and Nave set
+  their lamps on body). `--slot-8..15` repeat 0..7. The block between `cvd:palettes begin` / `end` is written by
+  `tools/themes/cvd-design.mjs` and checked by `tools/themes/cvd-check.mjs`.
+- v6: `--v6-pos-4..6` → `--slot-4..6` and `--v6-cvd-0..7` → `--slot-0..7` on `.v6` (0,3,1). `views/v6/lib.js`
+  `slotColor(i)`: positions 0..6 return the same strings as before; from 7 it returns
+  `var(--v6-cvd-<i mod 8>, <today's seven-cycle colour>)`, so with cvd on position 7 has its own colour (the seven
+  cycle made 7 = 0) and with it off the computed colour is unchanged.
+- The non-colour cue: `[data-slot="i"]` / `[data-block="slot:i"]` get `--cvd-n` (i + 1) and `--cvd-i`. Each range bar
+  (`.rbar[data-slot]::before`: v6 Perform, v6 Edit › Range, today's keyboard) shows a 13 px badge in the lamp colour
+  with the lamp ink, at its start, staggered 16 px per position so stacked bars' badges don't cover each other; the
+  v6 strip's name and the v6 Edit tab's name get the same badge before the text. Absolutely placed / inline in a
+  single-line ellipsised name: no box moves (ui-v6 asserts strips, name rows, bars and the keyboard keep their
+  rects). Today's strips and Edit tabs keep their words (KEYS, PAD…, SOUND 5) as the cue.
+
+**Palettes and numbers** (`node tools/themes/cvd-check.mjs`). Thresholds: under Machado 2009 (severity 1.0) every pair
+of slots 0..7 ≥ 10 OKLab ΔE×100 (`rg`: the worse of deutan and protan); neighbours (0–1 … 6–7 and 7–0, since 8
+repeats 0) ≥ 0.08 in OKLab L, normal and simulated; the theme's lamp ink ≥ 4.5 : 1 on each colour, flat and in the ON
+label's window (the theme's window colour composited over the lamp: Classic ink 18 %, Nave 19 %, Studio / Daylight
+14 %, Sanctuary cream 22 %, Ember cream 32 %, Sanctuary Day plum 22 %). The design search kept margins (ΔL ≥ 0.09,
+ink ≥ 5.2 flat / 4.9 in the window) and pulled slots 0..3 toward each theme's own hues (orange, green, blue, purple).
+
+| theme | type | slots 0..7 | min ΔE sim (pair, kind) | ΔE normal | min ΔL (pair) | ink flat / window |
+|---|---|---|---|---|---|---|
+| classic | rg | `#ffb73e` `#80a55a` `#81c0ff` `#908dff` `#fff37e` `#e4b1ac` `#fddbff` `#b98cb3` | 11.3 (1–7, deutan) | 12.7 | 0.093 (2–3) | 6.80 / 4.90 |
+| classic | by | `#ffb87f` `#00b363` `#7dc5ff` `#a586ff` `#d4ff94` `#bd9600` `#00fff8` `#ff707e` | 11.5 (1–2, tritan) | 16.3 | 0.097 (2–3) | 6.81 / 4.91 |
+| sanctuary | rg | `#ffa2a1` `#009878` `#00c2fc` `#9f74ce` `#fff26b` `#bdb500` `#b8f1ff` `#d76500` | 11.5 (1–7, protan) | 18.6 | 0.115 (0–1) | 5.21 / 6.85 |
+| sanctuary | by | `#ffa77f` `#009968` `#00b6ed` `#a16fd5` `#c4d5ff` `#aab800` `#00fdd1` `#c97000` | 12.1 (0–5, tritan) | 18.0 | 0.090 (2–3) | 5.21 / 6.84 |
+| sanctuary-day | rg | `#a95113` `#094500` `#1368cc` `#4800af` `#00776e` `#001864` `#513f61` `#420028` | 11.5 (4–6, deutan) | 16.7 | 0.100 (5–6) | 5.20 / 7.09 |
+| sanctuary-day | by | `#b84300` `#005c2a` `#00719e` `#5a008f` `#9b49a3` `#00175c` `#800036` `#381900` | 11.5 (0–4, tritan) | 18.0 | 0.102 (1–2) | 5.21 / 7.07 |
+| daylight-stage | rg | `#ffc26c` `#00af78` `#60c6ff` `#a385ff` `#edfd00` `#f07700` `#b3fffa` `#ff81b9` | 10.7 (2–7, deutan) | 17.3 | 0.090 (2–3) | 6.20 / 4.90 |
+| daylight-stage | by | `#ffbd7c` `#80a600` `#b1c9ff` `#c67be4` `#d2ff7c` `#00bfb8` `#00feef` `#ff7480` | 11.6 (1–3, tritan) | 17.2 | 0.118 (7–0) | 6.21 / 4.91 |
+| daylight-day | rg | `#ffaea6` `#7da936` `#72caff` `#a788ff` `#8ffffb` `#d5c700` `#fff19d` `#ed72af` | 11.5 (1–5, protan) | 15.2 | 0.090 (0–1) | 6.18 / 4.91 |
+| daylight-day | by | `#ffaf7d` `#00b36a` `#6dcaff` `#b983f7` `#8bffe0` `#afd244` `#ffdcff` `#f66e98` | 11.6 (2–4, tritan) | 16.8 | 0.092 (2–3) | 6.18 / 4.90 |
+| studio | rg | `#ffbb72` `#62ab73` `#68c8ff` `#a687ff` `#bafdff` `#ff89ba` `#f0fa63` `#ff6e19` | 10.6 (1–7, protan) | 16.5 | 0.092 (2–3) | 6.20 / 4.90 |
+| studio | by | `#ffb793` `#04b261` `#6ac9ff` `#a988ff` `#fff558` `#c19400` `#b6fff7` `#ff6781` | 11.8 (5–7, tritan) | 17.4 | 0.091 (2–3) | 6.21 / 4.91 |
+| ember | rg | `#ffaa68` `#009d69` `#91c4ff` `#d380b7` `#eafb76` `#7382ff` `#00ffe8` `#f25300` | 11.4 (2–3, deutan) | 18.0 | 0.091 (2–3) | 5.21 / 7.36 |
+| ember | by | `#ffa88b` `#2a9e3b` `#72cdff` `#e65ea4` `#afce3c` `#a088ff` `#c5ffd2` `#ae8157` | 11.6 (3–7, tritan) | 18.0 | 0.102 (4–5) | 5.24 / 7.75 |
+| nave | rg | `#ffbc9f` `#00b46a` `#4cceff` `#ab88ff` `#befcff` `#ff7217` `#ecfb6f` `#ff7ab8` | 10.3 (1–7, deutan) | 17.0 | 0.090 (2–3) | 6.95 / 4.90 |
+| nave | by | `#ffb482` `#00b76a` `#00e6fc` `#a58aff` `#c8ffd0` `#bd9800` `#cdc3ff` `#ff708c` | 11.5 (5–7, tritan) | 16.1 | 0.105 (7–0) | 6.94 / 4.91 |
+
+For comparison, today's Classic lamps (0..3 + the v6 positions, 7 = 0) under `rg`: ΔE 0 (7 vs 0) and 0.6 deutan
+(Extra vs Bass, Ember's note). The ink-in-window floor (≈ 4.9) sets the dark themes' lightness range at about
+L 0.67–0.95, which is why their palettes are light and fairly saturated; Sanctuary Day's cream ink caps its lamps at
+about L 0.5, so its palettes are deep.
+
+**Settings.** Today's Settings: a segmented control (`data-testid="setting-cvd"`, values `off` / `rg` / `by`) in the
+row `setting-row-cvd` under Theme / Light, hint "Instrument colours that stay apart for that kind of colour
+blindness, with each instrument’s number on its range bar and name." The row's `data-keywords` (color blind,
+colorblind, deuteranopia, protanopia, tritanopia …) feed the v6 Settings search (`views/v6/settings.js` reads a row's
+`dataset.keywords`). `lookSummary({…, cvd})` adds " · red–green colours" / " · blue–yellow colours".
+
+**Tests.** shell unit `cvd-store.test.mjs`; unit `test/unit/shared/cvd-palettes.test.mjs` (runs the check for 8 themes
+× 2 types, checks the inks / windows it judges by are still in the theme files, the maths, and that every cvd rule in
+styles.css is guarded by the class); ui-v6 `cvd.tests.mjs` (8 instruments: class, mirror, every strip / bar in the
+palette colour with position 7 its own, numbers ≥ 4.5 : 1, no layout shift, Off back to exactly the same computed
+values; v6 Edit tabs and Edit › Range; boot.js from the mirror on mini.html; a stale mirror cleared); settings
+(today's row in app + fixture modes: device-local, not an edit, today's strips recoloured and range bars numbered,
+Off restores; v6: found by "colour blind" / "color blind" / "tritanopia" / "blue yellow", Look summary);
+ui-v6-themes: after the 8 themes × 3 sizes, Colour-blind colours `rg` and `by` on Sanctuary, Daylight Day and Studio
+at 1280 × 800 over the states that draw instrument colours (`--cvd rg,by | only | none`, `--cvd-themes`). The
+ui-v6 purity probe leaves `setting-row-cvd` out of the DOM comparison, like the other two Settings rows.
+
+Gates (lane-cvd, 2-CPU box, one suite at a time): shell unit 406/406; unit 689 pass / 0 fail (701, 12 skipped);
+ui-v6 85/85 (flag-off purity identical: 105 requests, 15 store listeners, 4 intervals, 2529 elements); ui-v6-edit
+37/37 (purity identical, 1047 in Edit); ui-v6-ipad 29/29; settings 114/114 (app, fixture, mac, bridge, v6); ui-core
+78/78; themes 58/58; ui-v6-themes 30/30 clean in 2124 s (the 8 × 3 sizes plus Sanctuary / Daylight Day / Studio × rg,
+by: +459 s); the other five themes × rg, by with `--cvd only` 10/10 clean (738 s, not part of the default run);
+edit-v2 14/14 files. 0 console.error / HTTP ≥ 400.
+
+**Skeptic review (UI6-cvd, native/docs/reviews/UI6-cvd.md).**
+- F1: a range bar's number is clamped to its bar: `left: clamp(0px, 2px + i × 16px, 100% − 20px)` (was the bare
+  stagger, which put position 7+'s number past the end of a short bar, over the keyboard or another bar). Bars under
+  ≈ 20 px (a range clipped at the keyboard's edge) may still overhang. Test: ui-v6 "U-CVD skeptic F1".
+- F2: the numbers carry empty alt text (`content: var(--cvd-n) / ''`, inside `@supports (content: 'x' / '')`), so the
+  accessibility tree is the same as Off (it was: strip button "2 Warm Pad", Edit tab "1 Grand Piano −1.9 dB", the
+  "Instrument ranges" group "1 2 3…"). Test: ui-v6 "U-CVD skeptic F2" (aria snapshots Off = on).
+- F3: `eq-palette.js` `onThemeChange` also fires on a change of html's `class` (Colour-blind colours), so the EQ
+  canvases (Tone EQ plot / keyboard, the mini curve) re-read the slot colour; today's Edit response curve
+  (`panels/slot.js` curveSpark) subscribes to it too (also on a theme switch, which it missed before). Before, a live
+  toggle left them in the old colour until the next rebuild. Tests: ui-v6 "U-CVD skeptic F3" (v6 Tone EQ), settings
+  [app] "U-CVD skeptic F3" (today's response curve).
+
+## C-SHIP (D33)
+
+The chord chart ships in 2.0 (native DECISIONS D33, replacing D7's "2.1"; D7 step 1 only: PDF attachments and real
+notation stay after 2.0). On by default, with a switch per device; nothing of it loads before it is used; chart-view
+review O1, O3, O4 and O7 fixed. No engine change (`app/js/engine` untouched), no SCHEMA bump, no controller change.
+
+- **`settings.chartView`** (store.js): absent = **on**, `false` = off. Still in `DEVICE_LOCAL_SETTINGS` (not
+  exported, kept across a replace-import, not an edit). `store.set('settings.chartView', true | null)` stores absent,
+  `false` stores false, anything else is refused. Migration: `normalizeSettings` keeps `false` and drops anything
+  else, so the hidden 2.0 builds' `true` (on) becomes absent (still on); idempotent.
+  - `?chart=1` / `__rig.setChartView(true)` = on (absent) **and load now** (the dev switch, as before; skeptic: on
+    a v6 boot `?chart=1` only turns charts on, since the v6 Perform mounts after this check; the chart then loads
+    by the usual rules);
+    `?chart=0` / `__rig.setChartView(false)` = `false`. Both apply at once.
+- **Settings › Perform › "Chord charts"** On / Off (`setting-row-chart-view`, toggle `setting-chart-view`, writes
+  `v ? null : false`). Today's Settings: Look › Perform view, after Chips per sound. The v6 Settings moves the same
+  node into Perform layout › Perform (journalled, back on destroy). The hint carries the search words: chart, chords,
+  ChordPro, lyrics. main.js follows the switch live from its existing settings listener (`onSettings` →
+  `onChartSettings`; no new store listener).
+- **Shown by default; loaded when used** (main.js "Chord charts"). With charts on, Perform gets the chart's entry at
+  once and nothing else:
+  - today's Perform: a "Chart" toggle after Notes (`chart-toggle`, the same classes as the view's), made by main.js;
+    `views/chart/index.js` takes that button over when it mounts (`mounts.toggle`), so place and focus stay;
+  - the v6 Perform: a Chart sidebar module placeholder (`views/v6/sidebar/modules.js` `chartPlaceholder(use)`, the
+    shared face `CHART_MODULE` {id, label, blurb, icon, width 540}, `storedChartPlacement()`), registered with
+    `side.addModule`; `views/v6/chart/chart.js` registers the real module, which **replaces a `placeholder` in place**
+    (sidebar.js `addModule`: same tab and rail buttons, remounted where the placeholder showed). The placeholder's
+    `take()` / `away()` follow the stored placement (absent = stage), so the first tap goes where the chart would.
+    `views/v6/perform.js` `chartMounts.v6.placeholder` hands main.js the factory (no new module request).
+  - The chart (views/chart/* or views/v6/chart/*, styles-chart.css, styles-v6-chart.css, its DOM, store listeners,
+    window listeners) loads on: a tap on the toggle / the Chart tab / rail icon (v6 Edit's Chart button and the Notes
+    module's Chart go through those), the sidebar opening on Chart, a current song with a chart (at boot, or when one
+    arrives: checked in `onSettings`, O(1)), or a chart this device left up (today's `open`, the v6 `stage` with the
+    stage placement, read from `localStorage['worship-rig.chart']`).
+  - Off: no entry, no chart (as the flag-off build was).
+  - The v6 Edit's Chart button and the Notes module's "Chart · open the chord chart" show unless charts are off; the
+    "Chart · coming in 2.1" text is gone everywhere.
+- **O1 PANIC over the chart dialogs.** While today's import dialog or the v6 Edit chart dialog is open, `body` has
+  `chart-dlg-open` and styles.css lifts `.btn-panic` (today's Perform and the v6 bottom row) to `position: relative;
+  z-index: 61`, over the z 60 backdrop (no ancestor of PANIC makes a stacking context; checked with
+  `elementFromPoint`). A tap panics and the dialog stays open. ⌘. / Esc unchanged. (The U5b F1 idea: PANIC is never
+  under a dialog's backdrop. Settings, z 50, still covers it, as before.)
+  - C-SHIP skeptic F2: with PANIC above the backdrop, a dialog that reached PANIC's row put PANIC over its own
+    controls (v6 Edit chart at 1024 × 700, 92vh: PANIC covered Cancel and part of Remove chart; today's import
+    review at 1024 × 700 reached 21 px under it). `views/chart/import.js` `keepClearOfPanic(host)` (both dialogs):
+    while one is open its host gets `--chart-dlg-clear` = the window height below PANIC's top + 8 px (0 when no
+    PANIC shows in the lower half; follows resizes, one window `resize` listener while open); the host pads its
+    bottom by it and the dialog's max-height is `min(90vh | 92vh, 100vh − clear − 16px)`, so it centres above
+    PANIC's row. Tests: chart suite "C-SHIP skeptic F2" (today's import with a long paste, 1024 × 700 and 1280 × 800)
+    and "U7b (C-SHIP skeptic F2)" (v6 Edit chart at 1024 × 700, 1280 × 800, 1440 × 900, and after a resize); both
+    fail before.
+- **O3** The toggle's look moved from styles-chart.css to styles.css (`.song-sub .chv-toggle`, so the placeholder and
+  the view's button look the same): 36 px on a mouse like Notes and Click, `@media (pointer: coarse)` 44 px.
+  - C-SHIP skeptic F1: pressed and under the mouse (right after the click that opened the chart) Studio's cap hover
+    (`.btn:hover`, a dark gradient) replaced the accent under the accent ink: 1.33 : 1 at the gradient's worst stop.
+    styles.css keeps the accent on `:is(:hover, :active)` of the pressed toggle. Test: chart suite "C-SHIP skeptic
+    F1" (every theme: idle, pressed, pressed + hover ≥ 4.5 : 1; fails before).
+- **O4** `store.addSong` / `store.duplicateSong` check the library size before writing (`songOverflows`: the library
+  JSON + the new song's + 64 for the id in the order / setlist). Orchestrator call (tier 2, a note under DECISIONS
+  D33; the builder's first cut refused past 2 MB, which contradicted D9's "a save past 2,000,000 characters warns but
+  is not refused"):
+  - past `LIBRARY_MAX_CHARS` (2,000,000) an add / duplicate is an ordinary save: it goes through, and the save warns
+    with the same `library-size` notice as any save past the cap (once a session, then at +10 %);
+  - past `LIBRARY_RESTORE_MAX_CHARS` (1.25×, 2,500,000) it returns `null`, writes nothing, and sends a
+    `library-full` notice ("“<name>” was not added: the library would be 2.5 MB, and a backup over 2.5 MB cannot be
+    restored. …", `{chars, cap}`) that the controller toasts like D8/D9's. So the library's own backup always stays
+    restorable by adding songs; it can still pass 2.5 MB by edits (D9, warned).
+  - Callers: the WorshipTools CSV placeholders stop at the first refusal and count what was added; the v6 song menu
+    no longer adds its own "Could not duplicate" for a full library. The other callers already handled a null id.
+  - migration-1x fixtures: back to the base's `addSong` builders (`d8-skeptic` `bigLib`, the D9 test, `quota.pw.mjs`
+    `grow`, the 2.47 M copy), each now throws if an add is refused instead of looping (the builder's first cut made
+    `bigLib` loop forever). `quota.pw.mjs`'s grow-until-full loop fills 100 blank songs' notes (edits), since new
+    songs stop at 2.5 M before this origin's ~5.24 M quota does. D9 tests (`d8-skeptic`, `kept.test.mjs`) assert each
+    add past 2 MB goes through. Tests: shell unit `chart-store.test.mjs` "C-SHIP (chart-view O4 per D9)" (fails on
+    the first cut: duplicates past 2 MB go through and are saved with the `library-size` warning, the refusal comes
+    inside 2.5 MB, a refused add / duplicate writes nothing, the export restores).
+- **O7** `views/chart/import.js` `fileTooLargeMessage(bytes)`: "That file is too large (1.5 MB). A file can be at
+  most 1 MB (a song list), and a chart at most 64 KB." (was "A chart can be at most 64 KB"), in both dialogs.
+- **Purity** (measured on the factory library, which has no charts; 1280 × 800):
+  - today's UI vs the base build (36ef998, `?chart=0`: 105 requests, 15 store listeners, 4 intervals, 2529
+    elements): charts off identical; charts on identical requests, window / document listeners, intervals, store
+    listeners and stylesheets, the DOM + the Chart toggle only (ui-v6 "flag-off purity"; ui-v6-edit the same with
+    today's Edit);
+  - v6 vs the base build: charts off identical in everything chart-related; charts on vs off on the branch: the same
+    148 requests, 19 store listeners, 3 intervals and window / document listeners; +10 elements = the Chart tab and
+    rail icon (chart suite "U7b v6 on, chart off …").
+- Tests: shell unit `chart-store.test.mjs` (the switch's values / migration / replace-import, the O4 refusals);
+  chart suite (boot with charts on and no charts, a tap loads it on the same button, O1 PANIC over the import
+  dialog, O7 message, `?chart=` both ways, the lazy rules, v6 purity re-based); ui-v6 (the Chart module by default,
+  unloaded; Notes' Chart; PANIC over the Edit chart dialog; purity both ways); ui-v6-edit (the Chart button; purity
+  both ways); settings (the row in both UIs, the search words, live on / off); ui-core (the toggle by default, 36 px,
+  44 px on touch, a tap loads it); migration-1x (fixtures above).
+- **v6 Edit header at 1024 × 700**: with the Chart button shown by default the header overflowed by ~35 px
+  (ui-v6-edit fit checks); at ≤ 1100 px wide the "Time" caption hides (the select keeps its aria-label) and the
+  header's gaps go 10 → 6 px (styles-v6-edit.css).
+- Gates (ba4dfbc, one at a time, `tools/cloud/gates.mjs`): shell unit 415/415, unit 685 pass / 0 fail / 12 skip,
+  chart 44/44, ui-v6 85/85, ui-v6-edit 44/44, ui-v6-ipad 29/29, ui-v6-bank 23/23, settings 114/114, ui-core 79/79,
+  edit-v2 14/14 files, ui-v6-themes 24/24 themes clean; migration-1x PASS after the fixture fix (ca7fe5e).
+
+## FU2: empty-library fade only when held; Edit keeps the snapshot line's room; layout quirks (UI6-fu O1–O3)
+
+Lane-fu2 (native/docs/lanes/UI6-build-plan.md "Queued small tasks", reviews UI6-fu.md O1–O3 and its two layout
+quirks). `app/js/engine/` is untouched.
+
+- **O1, option (b): the empty-library step fades only while something is held.** `controller.silenceEmptyLibrary`
+  still turns the drone off once per empty spell (droneOffIfOrphaned), and calls `fadeOutAll` (with its 'action')
+  only when a key is held by any source (`heldCount`) or the sustain pedal is down (`pedalDown`, status.pedal) at
+  that moment. With nothing held, the deleted song's voices are release tails that end by themselves, and the master
+  is no longer left faded under the next song until its first note (skeptic: `fadeGain` 0 after the empty step,
+  through an added or restored song and a footswitch Next). Tests: shell `empty-silence.test.mjs` "UI6-fu O1 (b)"
+  (nothing held: drone off only, no "Faded", the next song added not faded, in a fake engine that models the fade;
+  key / pedal / MIDI key held: drone off then Fade out; both fail before the change where they should); the older
+  tests hold a key where they meant the fade. Browser: ui-v6-bank polish2 (nothing held: `faded` false in the web
+  engine after the delete and after Back), ui-core scenes "UI6-er O1" (a key held: today's faded chip).
+- **O2: both Edit views keep the snapshot line's room while the shown song has a snapshot.** `song-header.js`: the
+  line (`edit-snapline`) is made once a song shown has a scene, and stays laid out: `.ev2-head.ev2-snapres` keeps its
+  room; with none playing it is `.ev2-snapidle` (visibility hidden, so neither focusable nor read; words of its first
+  snapshot as the stand-in); a snapshot starting writes it afresh (role=status speaks it). `.ev2-snapping` still
+  means "one plays". `hidden` now means "no snapshots": a song without them has today's header (no element until a
+  song has them, so flag-off purity is unchanged). The line is one line at every width (the words before Update
+  ellipsize, the whole line in its title), so the reserved height never depends on a name.
+  Measured (probe, every visible element of #view-edit outside the line, meters aside): a snapshot starting moved
+  the rig 22 px (today's Edit, mouse) / 50 (touch) and 6 / 37 px in the v6 Edit (22 / 49 at 820 × 1180); now 0 px,
+  also snapshot → a 40-character-named snapshot and Own levels. Header heights without snapshots as before (52 / 48 /
+  58 / 98 / 112 px). Tests: ui-v6-edit `snapres.tests.mjs` (both Edits; 1280 × 800, 1024 × 700 mouse, 820 × 1180
+  touch; fails before: no `.ev2-snapres`), `snapline.tests.mjs` and ui-core scenes (the idle line, the rig's top
+  unchanged).
+- **O3: shell `bank-trial.test.mjs` "skeptic F1–F3" is deterministic.** Root cause: Node's fetch (undici) keeps the
+  socket to the test server alive; server.js closes an idle one after 5 s (`keepAliveTimeout`). "random sequences"
+  is synchronous and held the event loop 5–17 s on the 2-CPU box, so the next boot's `/api/health` or
+  `/api/user-patches` went out on the half-closed socket and failed ("Could not read the patch packs: fetch failed",
+  a warning nobody saw); the bank list stayed empty and `addFromBank` said "no longer in the Song bank". Reproduced
+  2/2 with two busy loops beside it. Fix (test file only): "random sequences" yields once per seed; the file's fetch
+  sends a request that fails at the network level once more on a new connection, as Chromium does on a reused
+  keep-alive socket (the app runs there); `boot()` asserts the pack was read, with the warnings. Ablation under the
+  same load: yield only 2/2 pass, retry only 2/2, neither 0/2. 5 full-file runs plain and 5 under load: 11/11 each.
+- **Layout quirk: the v6 Edit's ⋯ Song past the header.** At 1024 × 700 on a coarse pointer the header row was 4 px
+  wider than the header; with the Chart button (D33: on by default) 47 px with a mouse, 74 on touch. Below 1100 px
+  (styles-v6-edit.css), beside C-SHIP's give-ways in the same media query (no "Time" caption, 6 px gaps; after the
+  rebase onto C-SHIP the lane's own caption rule was dropped as a duplicate), the key chip's "· you play …" may
+  ellipsize (title and aria-label carry it whole). Skeptic FU2 F1: with flex-shrink .1 against the name's 1 the chip
+  shrank in proportion, so the played key itself was under the ellipsis at every width up to 1100 (1100 mouse: the
+  name still 151 px wide). Now the name takes the squeeze until its 6ch (`flex-shrink: 1000` ≤ 1100 px), and the v6
+  chip's text is two spans, `.ev2-song-playw` "· you play " and `.ev2-song-playk` (the key and octave word): the
+  words give way first, the key last (1024 touch with the Chart button and an octave word only). Today's Edit keeps
+  one text node. Test: ui-v6-edit "FU2 skeptic F1" (1024 / 1040 / 1064 / 1100, mouse / touch, chart on / off, C and
+  F#m −1 oct). Measured: fits at 1024 (mouse, touch, chart on / off); at 1101 touch with the chart,
+  1 px spare. Above 1100 px nothing changes. Test: ui-v6-edit `layout-fu2.tests.mjs` "UI6-fu ⋯ Song" (1024, 1101,
+  1180, 1280; mouse / touch; chart on / off; nothing gives way at 1280).
+- **Layout quirk: today's Edit in an 820 px window.** The body's 1024 px minimum made it 1004 px wide, its right side
+  (the Range column, Effects / Master tabs, PANIC) past the edge. Below 1024 px and only while today's Edit is the
+  visible view (styles.css, `body:has(> #views > #view-edit:not([hidden]) > .ev2:not(.v6-edit))`): no minimum, and
+  the top bar's lamps get the v6 rules for that width (a lamp whose words don't fit is cut, not drawn over the next;
+  the meter and an idle recording clock go). The flag-off Perform keeps its 1024 px minimum. Test: ui-v6-edit
+  `layout-fu2.tests.mjs` (820 × 1180 mouse / touch: Edit 820 wide, nothing past the edge, PANIC on screen, lamps
+  apart; Perform's minimum still 1024 px).
+
+## CVD2: range-bar numbers never stack; the changed dot clear of the tab number; a muted number grey (UI6-cvd O1, O5, O6)
+
+- **O1: each range bar's number is placed in JS.** `views/components/keys.js`: `placeBadges(bars, W)` (pure
+  geometry) places each badge in number order at the spot nearest the old stagger (2 px + i × 16 px from the bar's
+  start) that overlaps no badge already placed on a row it touches (badge 13 px + 1 px ring, 14 / 20 px wide):
+  first wholly on its bar's visible part; then still reaching ≥ 4 px onto it; then anywhere on the keyboard, nearest
+  its bar. `cvdBadges(box)` measures one keyboard's `.rbar[data-slot]` in the next animation frame and writes
+  `--cvd-x` (px from the bar's start); styles.css uses `left: var(--cvd-x, <F1's clamp>)`. Only while Colour-blind
+  colours are on: Off measures, schedules and writes nothing (a value left from On is removed), so Off is today's
+  page. It re-runs on a bar change (v6 `paintBar` / `layoutBars`, today's `renderSlots`), a resize (ResizeObserver,
+  only while on) and the setting (one MutationObserver on html's class). In keys.js because both keyboards already
+  load it: a new module would be a new request with the setting Off (flag-off purity compares requests). Edit ›
+  Range (one bar) keeps CSS's 4 px. Tests: unit `test/unit/shell/cvd-badges.test.mjs` (long bars keep the stagger;
+  16 instruments with pairs of identical octaves, fifths, three on one octave at 700 / 900 / 1180 px; edge slivers;
+  all 16 on one octave never overlap); ui-v6 `cvd2.tests.mjs` "CVD2 O1" (v6 keyboard at 1280 / 1180 / 820 and after
+  a range write; today's keyboard, flag off, at 1280 / 1024: 16 instruments, 9–14 in identical one-octave pairs, 15
+  / 16 mostly off the keys; every number inside the keyboard, touching its bar, none overlapping on touching rows;
+  Off writes nothing). Before: "9" and "10" at the same x in both keyboards.
+- **O5: the v6 Edit tab's changed dot never covers its number.** With the numbers on, `.v6e-rt-name` gets 8 px of
+  right padding (the dot's room), so the name's text, number included, ends before the dot. The ~45 px tabs of the
+  review's screenshot did not reproduce on this tree (tabs ≥ 116 px; the number at 10–36 px, the dot at 99–107 px);
+  what did is the dot over the end of the name. Test: ui-v6 "CVD2 O5" (16 tabs, every one changed, 1280 / 1024: the
+  dot and the name's content box never meet).
+- **O6: a muted instrument's number goes grey.** Today's keyboard: the bar's own grey (the themes' `.rbar.off`,
+  inherited) with the theme's text colour. The v6 keyboard's muted bar keeps its lamp colour (pre-existing:
+  `.v6 .v6-kbd .v6-rbar` out-ranks every `.rbar.off`; only its handles go grey), so there the number is `--muted`
+  with `--bg` on it. Measured ≥ 4.5 : 1 in all 8 themes (ui-v6 "CVD2 O6"). The bar itself is unchanged (changing it
+  would change cvd-Off pixels). Skeptic FU2 F2: today's bar grey under `--text` was 3.60 : 1 in Daylight Stage (it
+  had been measured in Sanctuary only), so today's keyboard now uses the same `--muted` + `--bg` rule (≥ 4.5 : 1 in
+  all 8: ui-v6 "CVD2 O1: today's keyboard" loops the themes).
+
+## N10: the 2.x native release build; release.yml (Electron) only for v1.* (B3, NATIVE-GAPS row 1f)
+
+Prepare only: nothing was tagged, dispatched or published, and none of it has run on macOS (written on Linux).
+
+- **release.yml** runs for `v1.*` tags only: `push: tags: ['v1.*']` (was `v*`), plus a job-level guard on both jobs
+  (`build`: not a tag or a `refs/tags/v1.` tag; `release`: `refs/tags/v1.` and push / release / dispatch with
+  dry_run off). main's 261ea8d (`release: published` trigger, reuse an existing release) is folded in with the same
+  v1 gate, so the 2.0 merge into main can take this file as is. 1.x behaviour is unchanged.
+- **release-native.yml** (new): `v2.*` tag pushes, `v2-native` pushes that change the release files, and
+  `workflow_dispatch` (`publish`, `latest`, default off). `mac` builds, signs, packs and self-tests; `ipad` archives
+  the iPad app unsigned (continue-on-error); `release` runs only for dispatch + publish + a `v2.*` tag + green `mac`,
+  and makes a pre-release unless `latest`. Assets: `Worship-Rig-arm64.dmg`, `Worship-Rig-arm64.zip` (the names
+  update-check.js `pickAsset` offers; no x64), `SHA256SUMS`, the starter library.
+- **native/apple/scripts/package-release.sh** (new): the Release build + ad-hoc signing (as build/afterPack.js) +
+  gates (bundle id, numeric version / `--expect-version`, arm64 only, web app present, no My Samples / sound-pack
+  content, Signature=adhoc, app ≤ 480 MB with a warning above 400, zip and dmg each hold an app that verifies) +
+  zip / dmg / SHA256SUMS / release.json / release-summary.md / app-path.txt. Linux: shellcheck clean and a stub run
+  (fake codesign / hdiutil / ditto / lipo / PlistBuddy) of the `--app` path; `PLISTBUDDY` overrides the PlistBuddy
+  path for that.
+- **tools/mac/check.sh `--app <path>`**: the `selftest` stage launches the given app (the Release build) instead of
+  looking for apple-mac's Debug build, and doesn't require apple-mac to have passed in the same run.
+- **native/apple/project.yml**: both targets' Info.plist set `CFBundleShortVersionString: $(MARKETING_VERSION)` and
+  `CFBundleVersion: $(CURRENT_PROJECT_VERSION)` explicitly (XcodeGen's generated plist may otherwise carry its own
+  default; unverified which), so the bundle, About and the release check agree with project.yml.
+- **tools/release/release-notes.mjs** (new): the release body from `docs/release-notes-<version>.md` (banner, "Editor's
+  notes", `<!-- -->` comments stripped; relative links to `github.com/<repo>/blob/<tag>/…`; a sha256 list);
+  `--require-final` (the publish job) refuses a file still carrying the banner or "Editor's notes".
+- Tests: `test/unit/release/release-workflows.test.mjs` (in the `unit` suite, 9 tests): the workflows' tag filters
+  and job `if:`s evaluated per event (push / release / dispatch × v1 / v2 / v3 / v10 tags and branches; no v2 path
+  into release.yml, release-native publishes only on dispatch + publish + v2 tag), asset names vs `pickAsset`, the
+  project.yml version keys, the notes stripping. Mutation-checked: reverting release.yml to `v*` or dropping either
+  half of release-native's publish guard fails it.
+- N10 skeptic fixes (native/docs/reviews/N10.md):
+  - F1: `release-notes.mjs` decides "run as a script" by realpath. The string compare of `import.meta.url` with
+    `argv[1]` skipped `main()` when reached through a symlink: empty stdout, exit 0, so `--require-final` passed a
+    draft. The release job also refuses a body without its "Files (sha256)" section.
+  - F2: `absoluteLink()` (exported): links resolve inside the repo at the tag (`/x` is repo-root-relative; `../` past
+    the root throws). WHATWG URL resolution had made `/x` → `github.com/x` and `../../x` → `github.com/<repo>/blob/x`.
+  - F3–F5: `package-release.sh` also bans Apple / pack audio and instrument types (`.caf .aif .m4a .wav .flac .sfz
+    .aupreset .band .logicx` …, `pack.json`) anywhere in the bundle and requires every file of `Resources/app` and
+    `Resources/docs` to be tracked in git (a GarageBand conversion is an `.m4a`/`.mp3`); the 480 MB gate compares KB
+    like build-lint (whole MB let 480.0–480.99 MB through); find / git errors fail with a message. Tests: 12.
+
+## NMA: MIDI keyboards in the native Mac / iPad app (NativeMidiAccess over BRIDGE v1)
+
+WKWebView has no Web MIDI, so on the native app `midi.js` reported "unavailable" and no message reached the engine;
+nothing in app/js sent `midi listen`, so RigMIDI connected no CoreMIDI source either (MIDI Learn, Program Change,
+touch fitting, the MIDI lamp and the clock-out choice all hung on it).
+
+- **New `app/js/engine-bridge/native-midi.js`** (`NativeMidiAccess`, `installNativeMidi(engine, {nav})`): the Web
+  MIDI surface midi.js and midi-clock.js read (inputs / outputs Maps, `statechange` with `.port` on the access and
+  the port, `onmidimessage` / `midimessage` `{data: Uint8Array, timeStamp}`, `send(data, ts)`, `open` / `close`,
+  `sysexEnabled: false`). Installed by `engine-bridge/select.js` (shell), `boot-mock.js` and `boot-devhost.js` only
+  when `navigator.requestMIDIAccess` is absent: Chrome, Electron and the devhost in Chrome keep their own Web MIDI,
+  and the Web build never loads the file (main.js imports `engine/index.js`; flag-off purity unchanged). midi.js is
+  unchanged.
+- **Wire** (contract 5 / 6.4 / 6.5, no new op or field): the first `midi listen` (`ids: []`) is a request whose
+  reply `{ports}` is the port snapshot (the shell's first `ports` event goes out before the page exists). Then
+  `midi listen {ids}` = exactly the inputs midi.js attached (handler set / listener / `open()`), sent
+  fire-and-forget once per microtask and only when the set changed: 'first' → the chosen keyboard, 'all' → every
+  port, a device → that one, hot-plug re-attaches follow. Not "all + filter in JS": unselected sources would cross
+  the bridge, CoreMIDI would connect virtual ports midi.js ignores, and the v1.1 direct path plays what the core
+  forwards. A `ports` event is diffed: new ports appear, a known port missing from it goes 'disconnected' and stays
+  in the map (Chrome's behaviour); a reply snapshot never overwrites a `ports` event that arrived after the request.
+  `msg.ts` (engine s) → page ms through the last tick (`EngineClock` {t, perf}); no clock, a stale map (> 1 s old)
+  or a future time → now. `output.send(data, ts)` → `midi send {port, data, when?}` (`when` only for a time ahead
+  of now); TypeError / InvalidAccessError (SysEx) / InvalidStateError as Web MIDI. `requestMIDIAccess({sysex:true})`
+  rejects. A message for a port with no handler (in flight across a listen change) or malformed is dropped
+  (`access.stats.dropped`).
+- **midi-clock.js: `sink.portId`** = the chosen output name (null = off), set by `setOutput`. BridgeEngine's
+  `setClockSink` already sent `config {midiClock:{port: fn.portId ?? 'auto'}}`; without it the native clock went to
+  the first output instead of the chosen one (SHELL.md G4). The core resolves the port by id, then by name. The Web
+  Audio engine ignores the property.
+- **MockNative MIDI** (`mock-native.js`): stands in for core + shell: `midiPorts` option and
+  `globalThis.__bridgeMockMidiPorts` (boot-mock), `midiSetPorts` / `midiPlug` / `midiUnplug` (emit `ports`),
+  `midiIn(id, data, {ts})` (forwards only from a listened, present input, as RigMIDI connects only listened
+  sources), `listen` replies `{ports}` with no event (was: a hard-coded "Mock Keys" `ports` event and `ports: []`;
+  nothing sent `listen` before), `send` logs to `midi.sent` and replies `{sent}`, `route` replies `{on}`, an unknown
+  action is `bad-request`.
+- **Native: no change.** `midi_service.cpp` already had listen / ports / msg / send (ctest "service: …"), RigMIDI
+  already connects the listened ids and republishes on hot-plug.
+- Tests: unit `test/unit/engine-bridge/native-midi.test.mjs` (12: install rules, snapshot, real midi.js in every
+  selection mode, hot-plug both ways, timestamps, stale reply, failed listen and retry, drops, send and its errors,
+  midi-clock.js); opt-in `native-midi-devhost.test.mjs` (the adapter against the real core in rig-devhost:
+  RIG_DEVHOST=<binary>); new suite `native-midi` (`test/phase2/native-midi/run.mjs`, ~10 s: the real app on
+  bridge-mock with Web MIDI deleted: lamp, note → `play on/off`, pedal, MIDI Learn → next song, Program Change cue,
+  hot-unplug releases both held notes and falls back, re-plug plays, clock-out name in `config.midiClock`, zero
+  console errors, contract-valid wire; and a page with Web MIDI does not get the adapter). Only a Mac / iPad can
+  check CoreMIDI, latency and Bluetooth MIDI: MAC_CHECK.md part B2.
+- NMA skeptic (native/docs/reviews/NMA.md):
+  - F1: `installNativeMidi` now calls `engine.allNotesOff()` right after `hello` (one `play {e:'panic'}` per page
+    boot, only where the adapter installs: no Web MIDI). The core outlives the page: after a `location.reload()`
+    (Settings › My Samples "Reload"; only a web-content crash made the shell post a panic) it still sounded the old
+    page's notes and held its sustain, and the new controller (nothing held, pedal up) dropped their key-ups and the
+    pedal lift, so they stuck. On a first boot nothing sounds; the drone is untouched (allNotesOff's contract).
+  - Engine test server (`test/phase1/engine/server.mjs`) answers `/__tests/api/health` (no features): harness.html
+    loads the controller, whose relative `./api/health` 404'd: the `engine` suite's one console error, pre-existing
+    on origin/v2-native 7e92df4 (99/99 checks passed there).
+
+## core3f (CORE3 prebuild lane: a switch takes its prebuilt units in one step)
+
+- **Flake.** macos-15 `unit.core3` failed at test_core3.cpp:353 `CHECK(busy <= 1)` twice (run 45885049507 on
+  f46bac4, 2026-11-26 19:40Z; run 45963347960, 2026-11-27 08:10Z), both "switch back to B: 8 adopted, 2 in the
+  prebuild lane's hands".
+- **Root cause (core, a real race; not the test, not a worker count).** `SongGraph::startFresh` promoted a song's
+  prebuilt jobs one slot at a time. Lane 1 (one utility-priority thread, FIFO) could finish its job between two
+  slots and pop the song's next queued one, which the next slot then found "in the prebuild lane's hands" and built
+  a second time. Two on the 3-core runner; up to every unit of the song when the control thread is slow between
+  slots (preempted, or inline sampler builds in a mixed song). The build worker always has two threads (one per
+  lane), whatever `hardware_concurrency`; only the sample decode pool scales with it (1 here, 2 on macos-15), and
+  this case has no sampler.
+- **Fix.** `BuildWorker::holdPrebuilds` / `releasePrebuilds` (RAII `PrebuildHold`, nests): while held, lane 1
+  starts no new job; the one it is building runs on. `SongGraph::prepare` and the rate-change rebuild
+  (`onRateChanged`) hold it over their slot loop, so at most the one job lane 1 had when the switch began is
+  duplicated (the documented contract). The superseded plan's queued jobs (discard) cannot start under it either.
+  No change to offline renders (no worker offline); the web engine is untouched.
+- **Test hook.** `BuildWorker::testSwitchSlotWaitMs` (tests only, 0 = off): after each off-thread slot of a switch,
+  the control thread waits until lane 1 has started another job, for as long as it could (queued work, not held;
+  held, 1/100 of the time, so that a hold lane 1 ignores fails too: skeptic S1, 5/5 FAIL at 1-4 adopted / 6-9 busy).
+  A fixed sleep was not deterministic here: lane 1 at nice 10 is starved on a loaded box. New case "core3f: a switch
+  takes its prebuilt units in one step": the unfixed core **0 adopted, 10 busy** (5/5 runs), fixed 9 / 1 (5/5). The
+  test `Rt` also takes `RIG_TEST_DECODE_THREADS` (decode pool size) for the worker-count sweep. INTERFACE_LOG
+  CORE3-16.
+
+## CAP (UI6-cship O1: one size rule for every add)
+
+- **What.** DECISIONS D9 + the orchestrator's O4 note under D33, now for every add: `addSong`, `duplicateSong`,
+  `setChart`, `addPackSong` (Song bank, also Keep it) and `topUpPacks` (pack top-up, adds and in-place updates).
+  An add that takes the library past `LIBRARY_MAX_CHARS` (2,000,000) goes through and its save warns
+  (`library-size`, D9); one that would take it past `LIBRARY_RESTORE_MAX_CHARS` (2,500,000) is refused, writes
+  nothing, and sends a `library-full` notice (the controller toasts it). Before: a chart, a Song bank add and a pack
+  top-up were refused past 2 MB.
+- **How.** store.js `restoreCapRefusal(size, what)` (the one rule; `songOverflows` uses it); `chartLibrarySize`
+  replaces `chartOverflows`. `setChart` returns the notice text as `error` ("The chart for “X” was not saved: the
+  library would be 2.6 MB, and a backup over 2.5 MB cannot be restored. …"), which the chart dialogs show inline;
+  a raw `set('songs.<id>.chart')` past the restore cap is refused silently (setChart is the path that explains).
+  `addPackSong` returns `{ok:false, error, notified:true}`: Settings › Song bank, the v6 bank sheet and the trial
+  banner skip their own error toast for a `notified` refusal (the notice is toasted already; the same text twice
+  would show as one toast "×2"). `topUpPacks` keeps its `skipped` lines ("the library is full; not added" /
+  "not updated", tried again next time) and sends one notice per call ("The patch pack song “X” was not added: …",
+  or "N patch pack songs were not added: …").
+- **Not changed.** A merge import (`importJSON` without replace) still refuses past 2 MB: D9 grants 1.25× to a
+  replace / restore only.
+- Tests: shell unit `chart-store.test.mjs` "CAP: a chart past 2 MB …", `patch-packs.test.mjs` "CAP: pack top-up …",
+  "CAP: a pack update …", "CAP: Song bank add …" (all four fail on the old store).
+
+## core3f T3 (runtime_preload: a held control loop vs a runner stall)
+
+- **Flake.** macos-15 `unit.runtime_preload` failed at test_runtime_preload.cpp:314 `CHECK(gap < rt.bound)`,
+  `301.5 < 156.083` (run 45940152991, 2026-11-27 04:33Z; and :373 `168.6 < 131.3` in run 45813422147): the largest
+  tick gap while a cold salamander-piano `prepare` decoded (4.7 s window).
+- **Root cause: the runner, not the engine.** In the same job the next case's idle measurement (nothing loading or
+  building) showed a **242.8 ms** gap; macOS idle samples are otherwise 40-60 ms (one 33 ms tick + timer slack).
+  Here, idle or under three busy loops, the window never exceeded 60 ms and no control-loop iteration reached 10 ms;
+  idle, 2 of 300 windows still showed 116 / 143 ms gaps with no long iteration (the old check fails both). A tick gap
+  alone cannot tell the loop held by its work (the CORE2A defect) from the process not being scheduled.
+- **Fix.** `Engine` records every realtime control-loop iteration of `kLongIterationMs` (10 ms) or more, from its
+  wake to its flush (the last 256: `Engine::longIterations()`; stats `loopIterMaxMs`, the longest since start).
+  Two `steady_clock::now()` per iteration; the mutex only for a long one or a read. runtime_preload's
+  `checkLive(from, to, what)` replaces its seven tick-gap checks: no iteration overlapping the window may reach the
+  bound (fails a held loop, lock waits included: wall time); a gap past the bound with no long iteration is reported
+  as the box and fails only past `kStallCapMs` (1 s; 3 s sanitized). Each window's message gives the gap, where it
+  starts and the longest iteration, so a CI failure says which it was.
+- **Proof.** A 350 ms SIGSTOP inside the cold-salamander window: old test 3/3 FAIL (362-382 ms gaps), new 3/3 pass
+  ("the tick gap is the box"). Mutation, a 300 ms sleep in the control loop while it handles that `prepare`: new
+  test 2/2 FAIL (iteration 302 ms). Loops: the case 300x g++ idle, 100x clang-20 under three busy loops (load ~10;
+  11 box gaps up to 692 ms), the suite 30x g++: all pass; ASan 8/8, TSan 8/8 with 0 warnings.
+- **Residual risk.** Iteration time is wall time, so an iteration preempted on a loaded box counts as held (up to
+  158 ms seen at load ~10, still under the load-adapted bound). The same check would suit test_core3's tick-gap
+  bounds (not changed here).
+
+## N1: patch packs and the Song bank in the native app (rig_hostkit; NATIVE-GAPS §2 "N1", D35 wave 1)
+
+Why: the native shell answered `/api/health` with `userPatches: false` and an empty `/api/user-patches`, so the Song
+bank was empty in the Mac / iPad app. app/js needed no change (controller.rescanPatchPacks already speaks `rig:`).
+
+- **New C library `rig_hostkit`** (`native/core/include/rig/rig_hostkit.h`, `src/hostkit/`, its own static target,
+  not linked into `rig_core`; yyjson from `rig_third_party`). Pure, reentrant, `[any]` thread, may block on file I/O:
+  - `char *rig_hostkit_scan_patches(const char *roots_json, const char *user_ids_json)`: server.js
+    `scanUserPatches(roots, {userIds})` as `JSON.stringify` writes it. `user_ids_json` NULL / `"null"` = no `user:`
+    check, else a JSON array of `user:<id>` refs.
+  - `char *rig_hostkit_user_patches_json(roots, ids)`: the `/api/user-patches` body (`{app, kind, enabled: true,
+    patches, packs, errors}`).
+  - `int rig_hostkit_has_patches(const char *roots_json)`: server.js `hasUserPatches` (the health flag).
+  - `void rig_hostkit_free(char *)`.
+  - Ported line for line: listPackDirs (realpath, links out of a root, earlier root wins a slug, 500 packs),
+    packSongFiles, readPackJson, checkPatchEntry, userRefsOf, deeperThan, within, every cap and message; Node's fs error
+    texts (libuv's table, e.g. `ENOENT: no such file or directory, realpath '<path>'`); `path.resolve` / `path.join`.
+  - Not yyjson's raw numbers (the NATIVE-GAPS plan): JS semantics are modelled instead, because the pack hash is sha1
+    of `JSON.stringify([schema, song, bank])`: an iterative JSON.parse with V8's grammar and V8's SyntaxError texts
+    (positions in UTF-16 units, `(line l column c)`, the 10-character context of "Unexpected token"), repeated keys
+    (first position, last value), array-index keys first, doubles (yyjson's correctly rounded reader; overflow =
+    Infinity) written as Number#toString (`std::to_chars` shortest: macOS 13.3 / iOS 16.3+, inside the 14.5 / 17.5
+    floors), lone surrogates kept (WTF-8) and escaped as `\udxxx`; Node's UTF-8 decoding (WHATWG U+FFFD), `.length`,
+    `.slice(0, n)`, `.trim()` in UTF-16 units.
+  - Sorting (`localeCompare(b, undefined, {numeric: true, sensitivity: 'base'})` over libuv's strcmp-ordered
+    readdir): a primary-weight model of ICU root generated from Node's own collator
+    (`tools/hostkit/gen-collation.mjs` → `collation_table.inc`, 3218 runs, 176 expansions, Hangul as jamo, Nd digits
+    as numbers; Node 22.23.5 / ICU 78.3). Regenerate it when Electron's / Node's ICU moves (the parity test notices).
+  - Divergences kept: a FIFO / device named `pack.json` reads as empty (server.js blocks on it forever); a name
+    sorted outside the modelled blocks (or using number forms, Suzhou numerals, `ŀ`) may order differently.
+- **rig-devhost `--user-samples DIR`** (repeatable): `/api/health` → `userSamples: true`, `userPatches` and
+  `features: ['user-samples'(, 'user-patches')]` per request; `/api/user-patches` from hostkit (`user:` not checked);
+  `/api/user-samples` with `dir` / `roots` (no instrument scan). Without the flag: unchanged, plus
+  `/api/user-patches` → the server's `enabled: false` empty list instead of a 404.
+- **Apple shell** (unbuilt here; mac-check compiles it): `RigPaths.userSampleRoots` (self-test temp root first, then
+  `RIG_USER_SAMPLES`, else Mac `~/Music/Worship Rig/Samples`, iPad `Documents/Samples`, created at launch so Files
+  shows it) and `userSampleRootsJSON`; `RigSchemeHandler` `/api/health` now `userSamples: true`, `userPatches` from
+  `rig_hostkit_has_patches`, features `['native', 'user-samples'(, 'user-patches')]`, `/api/user-patches` from
+  `rig_hostkit_user_patches_json`, both on the scheme handler's concurrent queue; `/api/user-samples` → `enabled:
+  true`, `dir` = the first root (Settings shows "Folder: …" and a Rescan button); the manifest stays empty (no audio
+  over `rig://`; lane N2). Bridging header includes `rig_hostkit.h`; `build-core.sh` builds `rig_core rig_hostkit`
+  (its `.a` joins `librig_core_all.a`). Self-test step `packs` (MAC_CHECK "Self-test").
+- Tests: ctest `unit.hostkit-json`, `unit.hostkit-text`, `unit.hostkit-scan` (rig_hostkit_tests: 15 cases, 132
+  assertions; pack.json variants, links, dangling / loop links, BOM, too large, nested, caps, unicode slugs, the
+  surrogate cut of `.slice(0, 40)`, roots and duplicates) and `unit.hostkit-parity` (node, below);
+  `unit.devhost-relay` gains the `--user-samples` case; `test/unit/selftest` runs `packsProbe` on the real store.
+- Measured (this box, Node 22.23.5, g++ 13 Release):
+  - parity, byte for byte: 20065 generated JSON texts (15475 valid, 4590 invalid: stringify output and SyntaxError
+    text identical for all), 3000 strings (decode / length / slice / trim), 9000 realistic names (identical order),
+    two generated trees: "main" (342 songs, 25 packs, 59 errors; with a `user:` id list 61) and "caps" (2000 songs,
+    8 MB cap, 3 errors), and server.js's real `/api/user-patches` / `/api/health` over HTTP: identical.
+  - exotic names (every modelled block, Hangul, emoji; 3000): 21 adjacent inversions against ICU.
+  - Playwright on rig-devhost (`songbank-devhost.test.mjs`, the real UI v6 on the native core): no pack = no
+    request and the entry disabled; packs + Rescan = the auto song once, 2 bank songs; Try it, Keep, Settings'
+    folder line: 4.8 s, 0 console errors, 0 HTTP ≥ 400.
+
+## n1-skeptic: iPad folder name; parity 'edge' tree (review of lane N1)
+
+- **Size cap (F2): superseded.** The review found `store.topUpPacks` / `addPackSong` refusing past 2 M (against D9
+  and the D33 O4 note); origin/v2-native's lane CAP (44a72d6, "one size rule for every add") fixed the same thing in
+  the meantime, so the review's own store.js change was dropped before merge.
+- **iPad (O3).** `/api/user-samples` `dir` / `path` on the iPad is "On My iPad › Worship Rig › Samples" (the Files
+  name, `RigPaths.userSamplesShownName`) instead of the container path; `roots` keeps the real path. The Mac and any
+  `RIG_USER_SAMPLES` / self-test root are unchanged.
+- **Parity, more classes** (`test/unit/hostkit/corpus.mjs` `buildEdgeTree`, run by parity.test.mjs as variant
+  'edge'): a root that is a link (every pack then reported again from the real root), folder and file names that are
+  not UTF-8 or carry `"`, `\`, U+0001, tab, new line; exactly 1048576 bytes (read) and 1048577 (skipped); 400,000
+  levels of nesting (nested too deeply), 100,000 unterminated, too deep then a syntax error (the syntax error wins);
+  `.slice(0, 40)` and the pack name's `.slice(0, 120)` cut inside a surrogate pair; a 246- vs 245-unit file name
+  (248 / 247 bytes); `songs` as a file and as a link; a song linked from the pack folder, to a folder, through a file
+  (ENOTDIR); repeated `id` / `bank` keys; `__proto__` envelopes; NFC / NFD twin folders; mtimes of −4999.5 ms and
+  −0.4 ms (Math.round → −4999 and 0) and 2100-01-01 + 0.5 ms; the 500-folder cap ending the listing (a later root
+  too). 24 songs, 13 packs, 28 errors: identical to server.js, byte for byte.
+- Self-test `packs` (Swift): the pass condition is split into one Bool per term (type-checker time; no behaviour
+  change). patches.h's header comment no longer claims V8's SyntaxError texts are not reproduced (F1).
+
+## N0: the native shell surface (window.rig as injected files, capability flags, getInfo; NMA review O3 / O5)
+
+NATIVE-GAPS §2 "N0", §0 findings 3 and 4; LaneR O1; NMA review O3, O5.
+
+- **`window.rig` in the native app is a set of JS files, not a Swift string.** `app/js/native-shell/NN-*.js`,
+  classic scripts (no module syntax), one per feature: `00-core.js` (`__rigNative` queue, `__rigShell` core:
+  `native`, `platform`, `shellVersion`, `menu(id)`, `menuReady()`, `call(m, args)`; `window.rig` with the flags and
+  `onMenu`), `10-library.js` (`backupNow`, `latestBackup`), `20-info.js` (`getInfo`). Swift `RigShellScripts`
+  (RigShellRouter.swift) injects `window.__rigShellConfig = {keepsAwake, menuOwnsShortcuts, platform};` then every
+  file in name order, joined by `"\n;\n"`, at document start (after the self-test hook). The files live in app/
+  because app/ is already a folder reference in both targets (the plan's `native/apple/Resources/shell/` would have
+  needed a new resource phase). Chrome and Electron never request them: no page imports them (UI6 purity unchanged;
+  the native-shell suite asserts no request).
+- **One message handler, one Swift feature per method set.** `rigShell` is now `RigShellRouter`
+  (WKScriptMessageHandlerWithReply): `{m}` → the `RigShellFeature` that registered `m` (`RigLibrary`: backupNow /
+  latestBackup; `RigInfo`: getInfo); an unknown `m` answers `{error:'unknown method m'}` as before. RigLibrary lost
+  its polyfill string and its own WK handler conformance; its methods' behaviour is unchanged. `call()` never
+  rejects: `{error}` for no handler, a rejected reply, a thrown postMessage or a null reply; `m` can no longer be
+  overridden by an argument named `m`.
+- **Capability flags.** `rig.shell === 'native'` means "the Mac / iPad app"; `rig.isElectron` keeps meaning "the
+  Electron process" (recorder sink, heartbeat, ports, M5 other library). `rig.menuOwnsShortcuts` and
+  `rig.keepsAwake` are **false** in the native app until lane N5 binds the menu key equivalents and holds the
+  display-sleep assertion (the plan had `menuOwnsShortcuts` true on the Mac: that would have left ⌘. ⌘E ⌘R ⌘⇧F
+  dead). The controller honours both (`menuOwnsShortcuts` skips its ⌘ keys, `keepsAwake` skips navigator.wakeLock);
+  Electron behaves as before (`isElectron` implies both).
+- **`rig.getInfo()`** (native): `{version, build, shell:'native', platform, os, userData, port:0, portChanged:false,
+  otherLibrary:null, padsRoot:null, userSamplesDir:null, userSampleRoots, recordingsDir, backupsDir}` (1.x shape
+  without `electron`; `padsRoot` stays null until N4, so the D11 pad check keeps its "not here" path).
+  n0-skeptic, after the N1 merge: `userSampleRoots` are RigPaths.userSampleRoots; `userSamplesDir` stays null on
+  purpose, so Settings › My Samples reads its folder line from N1's /api/user-samples (the iPad's Files name).
+- **`__rigShell` is merged into, never replaced** (finding 3). Native: `installShellHook` assigns `recording()` /
+  `library()` into the shell's object; `stop()` deletes only those two, and only while they are still its own.
+  Electron: replaced and deleted as before.
+- **Settings in the native app** (settings.js, v6/settings.js, settings-summary.js `aboutSummary({app})`):
+  - About: `Version 2.0.0 (Mac app | iPad app)`, `Build`, `Backups`, `Recordings` from getInfo; no Electron or
+    local-server rows; without getInfo `Mode: Mac app`. The v6 About summary says `Version …`, its Library summary
+    "automatic backups" (backupNow exists).
+  - Library & Backup: Back up now (rig.backupNow) instead of "Automatic backups … run in the Mac app. In Chrome, use
+    Export library."; "This app keeps its own library. To bring one from Chrome or Worship Rig 1.x, Export there and
+    Import here." instead of "Chrome and the Mac app keep separate libraries…".
+  - LaneR O1: without `rig.setMenuBarMode` (until N7) the Menu-bar section becomes "Low-resource mode": no
+    Menu-bar mode, Menu-bar songs, modes line or tray-hidden hint, no "Open mini panel" button (its `window.open` is
+    dropped by the shell), no "Open at login is available in the Mac app." The Low-resource hint drops its
+    menu-bar-mode sentence.
+  - The **Mac category** appears in the native Mac app only once it has a Mac-only member (`setMenuBarMode`,
+    `setLoginItem`, `setHotkeys`, `setUpdateCheck`: N7–N9); until then the section sits in Look, as in Chrome. (The
+    plan said "Mac category for the native Mac app": it would have held one row.)
+  - MIDI "starting" text (Settings line, lamp title, toast) and the denied text: the app's ("MIDI is taking a while
+    to start…"), not the browser's permission-prompt text; main.js's first-run MIDI permission probe is skipped.
+    My Samples, unsupported: "My Samples isn't in this version of the app yet." (not "start Worship Rig with its
+    normal launcher"). "No automatic backups here" for a 'not available' import.
+  - Pad folder gates (settings Choose / Rescan, perform.js, v6 sidebar and Edit drone) read "Electron, or the native
+    shell with `rig.choosePadFolder` / `rig.listPads`" (both absent until N4: no change today).
+  - Chrome and Electron: byte-identical copy and DOM (Electron's rows are gated on `isElectron` exactly as before).
+- **Shell-side release on every page load (NMA O5).** `RigNavigationDelegate.webView(_:didCommit:)` →
+  `RigHost.pageDidCommit()` posts `[{play panic}, {rec stop}]` (the crash path's pair, now `RigHost.releasePage`) on
+  every main-frame commit: a reload (Settings › My Samples "Reload"), the crash reload, the first load. The drone is
+  kept (allNotesOff's contract); `rec stop` makes SHELL.md's "a reload stops the recording" true (only the crash path
+  did it). The event pump is not cleared there, unlike the crash path: didCommit may arrive after the new page's
+  `hello`, whose reply must not be dropped. The page's own `allNotesOff` after `hello` (NMA F1) stays.
+- **NativeMidiAccess first-listen retry (NMA O3).** A first `midi listen` that fails with a retryable code
+  (`timeout`, `busy`, `not-started`, `internal`) is retried after `LISTEN_RETRY_MS` = 1, 2, 4, 8 s, then at every
+  `ports` event (a hot-plug, which is what the "unplug and replug" hint asks for) until one succeeds;
+  `requestMIDIAccess()` stays pending meanwhile, which the controller already shows as "MIDI starting" (L-3: a late
+  answer still wires the inputs up). Other codes (`protocol`, `bad-request`, `unsupported`, `closed`, …) reject at
+  once as before. `dispose()` stops a pending retry. `stats.listenRetries` counts them. Options `timers` (default
+  the engine's) and `retryMs`.
+- **Self-test step `shell`** (RigSelfTest.swift `shellProbe`, required): `rig.shell === 'native'`, `isElectron`
+  false, `getInfo().version` = the bundle's CFBundleShortVersionString, `__rigShell.menu` / `menuReady()` present
+  and true, and the controller's `recording` / `library` merged in.
+- Tests (Linux): unit `test/unit/native-shell/polyfill.test.mjs` (12: the files in a vm over a fake rigShell, as
+  RigShellScripts builds the script; flags, merge, menu, injected twice, a foreign window.rig, call errors, library,
+  info, and the Swift side's dirName / separator / declared methods), `test/unit/native-shell/fake-shell.mjs` (shared
+  by every suite below), `test/unit/selftest` (+1: shellProbe), `test/unit/engine-bridge/native-midi-retry.test.mjs`
+  (5); shell-unit `test/phase1/shell/native-shell.test.mjs` (7: merge / unmerge, menu ids, shortcuts and wake lock
+  per flag, Electron and Chrome unchanged); new suite **`native-shell`** (`test/phase2/native-shell/run.mjs`: the
+  real app on bridge-mock with the real shell files: flags, merged `__rigShell`, a shell menu id opens Settings, no
+  Mac category, "Low-resource mode", About, Library copy and Back up now through the shell, no Chrome phrases in any
+  panel, the v6 summaries, iPad wording, Chrome's copy kept; zero console.error, no HTTP ≥ 400);
+  `migration-1x/browser.pw.mjs` now runs the real shell files over a fake Swift side (was a hand-written copy of the
+  polyfill).
+- Swift (unbuilt here: compiled only by CI mac-check): RigShellRouter.swift (new: `RigShellFeature`,
+  `RigShellRouter`, `RigShellScripts`, `RigInfo`), RigHost.swift, RigLibrary.swift, RigNavigation.swift,
+  RigSelfTest.swift. tree-sitter-swift 0.7.4 parses all twelve Shared/*.swift files with 0 ERROR nodes (before and
+  after). Mac / iPad checks: MAC_CHECK.md step 4 item 16, step 5, self-test table.
+
+## N3: file import and export in the native Mac / iPad app (release blocker B2; NATIVE-GAPS row 1b, finding 8)
+
+NATIVE-GAPS §2 "N3", finding 8; MAC_CHECK "B2"; LaneR F2; n0-skeptic O1.
+
+- **`rig.saveText(name, text)`** (native only, `app/js/native-shell/30-files.js`) → `rigShell {m:'saveFile', name,
+  text}` → `{saved:true, name, path?}` | `{canceled:true}` | `{error}` (`busy` while another panel is open, `file too
+  large` above 64 MiB, `nothing to save`). Swift `RigFiles` (new RigFiles.swift, a RigShellFeature): the Mac shows
+  NSSavePanel as a sheet with the suggested name, then writes atomically on a utility queue (`path` = the chosen
+  file; a write error also shows an alert); the iPad writes a temp file and presents
+  `UIDocumentPickerViewController(forExporting:asCopy:true)` (Files, AirDrop via the share sheet; no `path`). The
+  name is sanitised in Swift (`/ \ :` and control characters → `-`, no leading dot, ≤ 200 characters, fallback
+  "Worship Rig export.json"). `saveFile` also takes `{base64}` instead of `text` (binary, used by the listener below).
+  `RigFiles.saveDir` (`RIG_SAVE_DIR`, the self-test) saves there without a panel.
+- **Both `download()` helpers try it first**: views/settings.js (Settings › Export library) and views/edit/lib.js
+  (Edit's Export library / Export song, the v6 song menu's Export this song…) return `rig.saveText(...)` when
+  `rig.shell === 'native'` and the member exists; otherwise the `<a download>` blob path, unchanged (Chrome:
+  `globalThis.rig` undefined; Electron: no `shell`). The callers' toasts ("Library exported", "Exported …") still
+  show at once, as in Chrome, also if the panel is then cancelled.
+- **No export can load a page any more** (finding 8, n0-skeptic O1: a main-frame commit replaces the UI and, since
+  N0, posts `play panic` + `rec stop`, which ended a recording):
+  - 30-files.js listens to `click` on `window` in the capture phase: a click on an `<a download>` (the target or an
+    ancestor) whose href is `blob:` or `data:` has its default prevented and its content read at once (`fetch`) and
+    saved through `saveFile`: text types (`text/*`, JSON, JS, XML, `+json` / `+xml`) as text, anything else as
+    base64. A read or save failure is a `console.warn`, never `console.error`. Links without `download`, `http(s)` /
+    `rig:` downloads and clicks already prevented are left alone.
+  - RigNavigation: an `<a download>` WebKit still sees on `rig:` / `blob:` / `data:` (`shouldPerformDownload`, e.g. a
+    detached anchor whose click never reaches `window`) is answered `.download`; `didBecome download` hands the
+    WKDownload to RigFiles, which writes it to `<tmp>/rig-files/<uuid>/<name>` at once (a revoked blob cannot race the
+    panel), then the save panel / Files picker moves or copies it. A main-frame (or new-window) `blob:` / `data:`
+    navigation that is not a download is **cancelled** (was `.allow`); subframes may still load them.
+- **Import**: `<input type=file>` (Settings › Import…, Edit's Import…, the chart's Import file, pad files) gets an
+  NSOpenPanel on macOS through `WKUIDelegate.webView(_:runOpenPanelWith:initiatedByFrame:completionHandler:)` on
+  RigNavigationDelegate (LaneR F2: no panel at all before), as a sheet, with the page's multiple / directory flags.
+  WebKit passes no accept list, so the panel offers every file and the page checks the file as in Chrome. The iPad
+  shows WebKit's own picker. No JS change. Pad files still give `blob:` URLs the core cannot open (lane N4).
+- **Recordings** never use a download in the native app: recorder.js returns NativeRecorder for a BridgeEngine and
+  the core writes the WAV (SHELL.md G10). `downloadBlob` (OPFS / memory sinks) is Chrome-only; the listener covers it
+  anyway.
+- **Self-test step `files`** (required; RigSelfTest.swift `filesProbe`, `stepFiles`, after `packs`): with a
+  recording started through `controller.record()`, `rig.saveText` and an in-page `<a download>` blob click each
+  write the exact UTF-8 bytes (é ü — 💡) into `<temp>/Saves`, a plain `location.href = blob:` is cancelled, and
+  there is no main-frame commit (new hook `pageCommitted`), the same URL and the same page afterwards.
+  `files-recording` (required when the recording started): it is still running. `files-download` (not required): a
+  detached `<a download>` arrives as a WKDownload with the exact bytes.
+- Tests (Linux): unit `test/unit/native-shell/files.test.mjs` (10: saveText shape and replies, one capture listener,
+  blob / data / child-of-anchor clicks, base64 byte for byte, what is left alone, warn-only failures, not installed
+  outside the native shell, the Swift method / cap); `polyfill.test.mjs` method list + `saveFile`;
+  `test/unit/selftest` +1 (filesProbe in node over the real shell files); `native-shell` suite +1 test (B2: with a
+  recording running on MockNative, Settings › Export library, Edit's Export library / Export song, the v6 song
+  menu's Export and two raw `<a download>` clicks (a WAV blob, a data: URL) all reach `saveFile` with the right
+  name and text / bytes; no Playwright download, no main-frame load, no `rec stop` sent until the test stops the
+  take; Settings › Import… reads a picked file) and the Chrome test now checks Export library is still a download
+  with the store's JSON. A mutation run with 30-files.js disabled fails 6 of the 7 B2 subtests.
+- Swift (unbuilt here; CI mac-check compiles it): RigFiles.swift (new), RigNavigation.swift, RigHost.swift
+  (`files`, registered on the router), RigSelfTest.swift. tree-sitter-swift 0.7.4: 0 ERROR nodes in all thirteen
+  Shared/*.swift files. Mac / iPad checks: MAC_CHECK.md step 4 item 5, step 5, the self-test table.
+
+### N3 skeptic fixes (n3-skeptic, 2026-11-28; native/docs/reviews/n3-skeptic.md)
+
+- **F1 toasts wait for the panel**: new `afterSave(result, fn)` (views/edit/lib.js) runs `fn` at once when
+  `download()` returned nothing (a browser download: Chrome / Electron unchanged, still synchronous) and, in the
+  native app, only when the reply is `{saved}`. Edit's Export library ("Library exported") and the v6 song menu's
+  Export this song… ("Exported …") use it, so a Cancel in the save panel / Files picker leaves no toast. The other
+  export callers show no toast. The line above "toasts still show at once" no longer holds in the native app.
+- **F2 file names by bytes**: `RigFiles.safeName` caps at `maxNameBytes = 240` UTF-8 bytes (APFS's limit is 255
+  bytes, not characters; the old 200-character cap let a 200-character CJK name reach 600 bytes, and cut the
+  `.rig-song.json` off a long ASCII one). It keeps the suffix from the first dot whose tail is ≤ 24 bytes with no
+  space (`.rig-song.json`, `.json`) and shortens the part before it.
+- **F3 iPad picker dismissed by a swipe**: the export picker's presentation delegate answers like Cancel
+  (`presentationControllerDidDismiss`), so `busy` cannot stay set if the picker is swiped away without
+  `documentPickerWasCancelled` [U] (it answers once either way).
+- **Listener**: also `auxclick` with button 1 (a middle-click fires no `click`; Chromium downloads it), and an SVG
+  `<a>` (href is an `SVGAnimatedString`) is read through its `href` attribute. Not covered, by design: anchors inside
+  a *closed* shadow root (composedPath hides them; the app has no shadow DOM) and detached anchors (RigNavigation's
+  `.download` / cancel is the belt).
+- **F4 a failed read is handed to WebKit**: the listener prevents the click's default before it knows whether
+  `fetch(blob:)` works from a `rig://` page (NATIVE-GAPS / LANE Q1 [U]); a failed read used to save nothing. It now
+  clicks a detached copy of the anchor (`handOff`): that click never reaches `window` (no loop) and WebKit's own
+  `<a download>` handling makes it a WKDownload (RigNavigation `.download` → RigFiles), never a page load. Chromium
+  check (fetch forced to fail): one download `hand.json`, no main-frame navigation, one warn. The self-test's
+  `filesProbe` records the listener's warnings (`files.probe.fileWarns`, counted in the `files` detail), so a Q1
+  failure shows even when the hand-off still writes `N3 click.json`.
+- Tests: files.test.mjs 10 → 14 (SVG anchor, `afterSave`, auxclick, the hand-off); selftest filesProbe: no
+  warnings; native-shell B2 +1 subtest (a `{canceled}`
+  reply: no "Exported" toast, checked with a MutationObserver; fails with `afterSave` mutated to always toast).
+
+## Remote lane: bus v1 additions and the C++ bus checks (D45, 2026-11-28)
+
+What changed (native/docs/lanes/REMOTE.md §2.1–2.3; bus contract stays v1, every addition optional):
+- `shared/bus.js`: `state.scene.name` (string, ≤ `SCENE_NAME_MAX` = 40 code points), `state.locked` (bool); commands
+  may carry `via: 'remote'` (any other value is refused: the controller compares with `===`, so an ignored `'Remote'`
+  would have skipped the Lock gate); `droneToggle.on` (bool, absolute). A `hello` with `via` is not answered by the
+  bus (it would bypass the 250 ms throttle). New exports: `REMOTE_VIA`, `SCENE_NAME_MAX`.
+- `controller.js`: `menuBarState()` adds `locked` and `scene.name` (through `sceneNameOf`, so a bad name can't make
+  the whole state invalid); `handleCommand()` refuses `via:'remote'` commands outside D34's list, and all but `panic`
+  under Lock, before `noteActivity` (a refused command doesn't wake sleeping audio); `droneToggle` honours `on`.
+- `native/core` (rig_hostkit): `rig_bus.h` `rig_bus_check_state` / `rig_bus_check_command` (0 valid, 1 invalid with a
+  reason, -1 internal error; never throw) = bus.js `stateError` / `commandError` behind Electron main.js's caps
+  (64 KB / 4 KB in UTF-16 units), plus a depth bound of 16 that bus.js doesn't have.
+- Why: the browser remote (D34) needs the snapshot name and Lock, a Lock gate the controller enforces itself, and a
+  drone command a retry can't double; the Mac relay (RigBus.swift) checks every message with the C++ port.
+- Numbers: parity corpus 680 states / 2,400 commands, identical reasons (`unit.hostkit-bus-parity`); the skeptic's
+  extra corpus (166 / 217 raw-byte cases: invalid UTF-8, surrogates, 1e999, -0, depth 3000) 0 mismatches; a scratch
+  bus.js with one more `AUDIO_STATES` value now fails the parity test (it didn't before review S1). Electron's
+  `validateBusState` ignores the new fields; no existing test pins the state's key set.
+
+## Remote lane: the browser remote, its server and the shell's bus (D34, D45, D46; 2026-11-28)
+
+What changed (native/docs/lanes/REMOTE.md):
+- `native/core` (rig_hostkit): `rig_remote.h`, an HTTP / WebSocket server for one page, off until started: local
+  network peers only (loopback, RFC 1918, link-local, CGNAT, ULA), `Host` must be an IP literal, `localhost` or a
+  `.local` name (DNS rebinding), `Origin` absent or `http://<Host>` (no CORS; the token is a header, never a cookie),
+  6-digit pairing code → 128-bit token in memory only, 5 wrong codes per IP per minute, 20 in total rotate the code and
+  pause pairing (60 s, doubling to 1 h; Settings' "New code" ends it), 10 commands/s per phone, 30 requests/s per IP,
+  16 connections (4 per IP), Lock (from the bus state) refuses all but PANIC, a repeated command id within 30 s runs
+  once. Routes: `GET /`, `POST /api/pair`, `GET /api/state[?since=seq]` (long poll ≤ 10 s), `POST /api/cmd`, `GET /ws`.
+  `rig-remote-dev` runs it on stdin / stdout for tests. Vendored: Nayuki's QR Code generator (MIT).
+- `app/remote/index.html`: the page (ES5, plain CSS, one file; WebSocket, then long polling after two failed opens).
+- `app/js/native-shell/40-bus.js`: `rig.busPublish`, `rig.onBusCommand` (so the controller's bus uses the shell in the
+  native app instead of BroadcastChannel) and `rig.remote` (macOS). Swift: `RigBus.swift`; the self-test has a `remote`
+  step (MAC_CHECK.md).
+- `app/js/views/settings-remote.js` + 6 lines in settings.js: Settings › Mac › Remote (D46).
+- Why: D34 (a stripped-down remote for old phones), with every decision in C++ tested on Linux; Swift only relays.
+- Numbers (Linux, this box): hostkit remote suites 36 cases / 1,100+ assertions incl. 8,000 random inputs into each
+  parser and real loopback sockets; test/phase2/remote 11/11 (acorn ES5 parse + Chromium against the real server);
+  page 17 KB; long poll answers a change in < 100 ms; an unchanged long poll is held 10 s.
+
+## TOUCH (D43): Pianoteq-style keyboard calibration and Dynamics in dB (shared/velocity-cal.js (new), shared/touch-curve.js, store.js, controller.js, views/settings-keyboards.js, views/components/velocity-editor.js (new), styles-settings.css; native sampler.{h,cpp} + song.cpp + bridge comments, engine-api.spec.mjs, mock-native.js comment; tools/golden page.js + fixtures.mjs + coverage.mjs, native fixture_runner.cpp)
+
+Ryan, 2026-11-28, on his Roland FP-10: soft notes too loud, hard notes don't get louder; "copy what proven apps do"
+(Pianoteq's two parts) instead of "another simplified version just with more variables". Spec: native/docs/lanes/
+IO-2.0.md "Lane TOUCH". `git diff a28f0b3 -- app/js/engine` is empty.
+
+**1. Per-keyboard calibration curve** (`app/js/shared/velocity-cal.js`, pure)
+- A curve is `{in: number[], out: number[]}`: 2..12 points, every number 0..127 (2 decimals), inputs strictly rising,
+  outputs never falling (flat stretches allowed, as in the FP-10 community curve). Piecewise linear, flat outside the
+  points. `checkCurve` refuses with a reason (count, range, "must rise", "can't play quieter"), never repairs.
+- **Text format**: Pianoteq's `Velocity = [in…; out…]`. `parseVelocity` also takes the bracketed part alone, the two
+  rows without brackets, any case, `=` or `:`, commas and / or spaces; it refuses exponents, signs, nested brackets,
+  a third row. `formatVelocity` writes `Velocity = [0, 1, 18, …; 0, 0, 30, …]`; a string in that form comes back
+  byte for byte (test), and every preset round-trips.
+- **Evaluation** in the controller, before the engine: `calVelocity` rounds to a whole velocity (the 2.0 bridge
+  carries integers: `bridge-engine.js` noteOn), and **0 = a silent note: nothing is sent** (the note-off then finds
+  nothing held, so no engine call either). The engine gets the calibrated velocity on the linear curve (2-argument
+  `noteOn`, no `{touch}`); slots on soft / hard / fixed / own still apply their curve after it, as before. The
+  calibration replaces the Touch setting for that keyboard, like a v11-touch `{touch}` curve did. Cost: `calVelocity`
+  61–79 ns per note-on (node, 7 and 12 points, 3 runs each), next to ≈ 6 µs for a stubbed engine note-on.
+- **Presets**: Linear `[0, 127; 0, 127]`, Light / Heavy = the old soft (v^0.6) / hard (v^1.6) sampled at
+  0, 1, 4, 10, 20, 34, 52, 74, 100, 127 (within 0.8 velocity of the old curves everywhere), Fixed `[0, 127; 100, 100]`.
+- **Assistant** (`fitCalibration`), five steps × 6 notes (at least 3), median per step:
+  silence → 0, p → 32, mp → 48, f → 96, fff → 120 (Pianoteq's linear-curve reference points are p 32 / mf 64 /
+  f 96; mp is halfway p..mf). Full level (127) is reached at `fff + 7 · (fff − f) / 24` (the f → fff slope carried on),
+  or at 127 when that is past the top; an fff median ≥ 126.5 (a board that tops out) plays 127 there. So a note harder
+  than the player's fff median still gets louder, and a light board that never sends 127 reaches full level at its
+  hardest notes (test: fff median 92, hardest 98 → 127 at 98; the old fit put full level at 92). Refusals: `few`,
+  `same` (every median within 2: the computer keys), `order` (a step not ≥ 2 above the one before).
+  Example: medians 6 / 30 / 48 / 80 / 104 → `Velocity = [0, 6, 30, 48, 80, 104, 111; 0, 0, 32, 48, 96, 120, 127]`.
+- **Storage**: `settings.keyboards[<device name>].velocity` (device-local with the rest of `settings.keyboards`, so
+  never in an export; no SCHEMA bump). `store.setKeyboard(name, {velocity})` refuses an invalid curve (returns false,
+  nothing written); `normalizeKeyboards` drops one on load (a hand-edited file), keeps the rest of the entry;
+  `migrate()` idempotent (test). An existing `{shape, min, max, top}` `touch` keeps playing exactly as before
+  (raw velocity + `{touch}`); Settings writes `{velocity, touch: null}` only when the player changes the curve. An
+  entry with both (hand-edited) plays the points.
+- **Controller**: `rebuildTouch` compiles `velocity` (else `touch`) per input id and for `@computer`;
+  `keyboardNoteOn` is the one MIDI / on-screen path; the computer keys send velocity 100 through the `@computer`
+  curve. `controller.recentVelocities(name)`: the last 200 raw velocities per device (a `Uint8Array` ring, ≤ 64
+  devices), for the histogram; `captureTouch` unchanged (the editor's one listener feeds the readout and the assistant).
+- **Editor** (Settings › Keyboards & MIDI › Your keyboards › Touch…, `components/velocity-editor.js`; the same nodes
+  in the old layout and the v6 Settings): a 0..127 × 0..127 graph with grid at 32 / 64 / 96, the reference diagonal
+  (`--line-2`), a 16-bin histogram of the keyboard's last 200 notes, the curve, draggable points (pointer; arrow keys
+  ±1, Shift ±5, on a focused point, which is `role=slider`; Delete removes; double click adds), the live marker and
+  "Last note: 64 → plays 94" / "→ silent"; numbers per point (refused input is marked `aria-invalid` with the reason
+  and nothing saved); Add point (the widest gap); presets; "Pianoteq text" with Copy (clipboard, else selected) and
+  Use pasted; Calibrate… (the five prompts, the medians marked on the preview, "Use this"). Theme tokens only; the
+  points carry a `--text` ring so they read in both colour-blind modes and on the Day themes (v6 test). The old
+  Feel / Softest / Loudest / Full volume at sliders and the two-step "Fit to my touch" are gone from the UI
+  (`fitTouch` stays exported and tested).
+- **Edit › slot › Response** (`views/edit/panels/slot.js` `activeCurve`): a slot on Normal draws the playing keyboard's
+  calibration points in its sparkline (`data-cal="points"`), as it drew a `{touch}` curve, with the same "Normal
+  follows …" line (edit-v2 slot "v11-touch" test extended).
+
+**2. Dynamics in dB** (`shared/touch-curve.js`)
+- `DYN_RANGE.max` 3 → **6**. Shown as one number in dB, Pianoteq's Dynamics: the span from velocity 0 to full on a
+  multi-layer (piano) sound = 10 dB × range (slider 10..60 dB, step 0.5 dB; the store keeps the multiplier, 2
+  decimals, absent = 1). The hint gives the single-layer span and the loud-end lift. Decision: one dB number for the
+  pianos (what the player tunes), not a multiplier; the single-layer number is shown beside it.
+- **The rule past 3 is 1.x 1.1.2's** (`915f496`, orchestrator 2026-11-28: a 1.1.2 backup must sound the same in
+  2.0): `velocityDb` is that commit's function byte for byte (`DYN_UP_MAX` 3, `DYN_WIDE_SPAN` 20). Ranges ≤ 3 are the
+  1.1.1 formula (unit test over every 0.01 step 1..3 and every velocity: bit-identical). Past 3 the multi-layer span
+  widens **downwards only**, `− spanDb · (range − 3) · (1 − v)`: pianos 30 / 45 / 60 dB at 3 / 4.5 / 6, the hardest
+  note stays at the +5 dB of 3×, velocity ≈ 96 plays 7.5 dB quieter at 6× than at 1–3×. Spans ≥ 20 dB (single layer,
+  24 dB) stop at 3× (72 dB, +12 dB top; they would reach 144 dB at 6×). The first cut of this lane capped
+  `spanDb · r` at 72 dB and kept the pivot, so the piano top rose to +12.5 dB at 6× and an fff chord drove the master
+  ceiling ≈ 19 dB; it was replaced by the 1.1.2 rule before hand-back (no second rule kept).
+- Native: `kDynRangeMax` 6 (`sampler.h`); `SongGraph::setDynamicRange` and the sampler op clamp 1..6; `sampler.cpp`
+  `velocityDb` mirrors the 1.1.2 function operation for operation (`kDynUpMax`, `kDynWideSpan`). mock-native and the shim use `validDynRange` (now 1..6). The bridge field and
+  `hello` stay as UIB made them (no minor bump): the field is the same, the reply echoes the range in force, and the
+  app ships its UI and core together. `engine-api.spec.mjs` text says 1..6 (`engine-api.json --check` up to date).
+- **Fixtures** (web oracle → native): new `setup.dynamicRange` (page.js `setDynamicRange` before the song;
+  `fixture_runner.cpp` `config {dynamicRange}`), five new exact-tier fixtures (`addedBy: 'TOUCH'`,
+  `tests/golden_ids/touch.ids`, COVERAGE op "setDynamicRange"): `dyn-range-salamander-piano` / `dyn-range-ep-rhodes`
+  (the sampler-<set> events at range 6, slot tap, slot gain 0.3) and `dyn-peak-r1` / `-r3` / `-r6` (dry salamander
+  chords, tap `out`). Native g++ vs the goldens: ep-rhodes max|diff| **2.98e-8**; salamander **5.84e-5** (the set's own residue:
+  the range-1 `sampler-salamander-piano` is 1.51e-4 with the same PCM, ≈ 7e-5 of its peak); dyn-peak-r1 / r3 / r6
+  6.0e-5 / 6.3e-5 / 5.6e-5. The level change range 6 vs range 1 per
+  note (dyn-range vs sampler-salamander-piano, gain removed), web vs native: |Δ| ≤ **1.7e-6 dB** on all five notes
+  (≈ 2e-7 in amplitude). The 112 existing fixtures render byte-identical to the base build (112/112 `cmp`), and their
+  manifest entries are unchanged (the goldens were rendered with `--only dyn-`; this Chromium is the playwright
+  `chromium-1194` build of the pinned 157.0.8103.78, the pin object is left as it was).
+- **Peaks through the master ceiling** (web engine, default master −6 dB, dry; `.probe/peaks.mjs` in the lane
+  worktree): peak dBFS before the catcher (`fx.master`) → at the output:
+
+  | sound, vel | range 1 | range 3 | range 4.5 | range 6 |
+  |---|---|---|---|---|
+  | salamander 7-note chord C2–C5, 127 | +5.9 → −1.37 | +10.9 → −1.02 | +10.9 → −1.02 | +10.9 → −1.02 |
+  | same, 110 | +4.6 → −1.47 | +6.9 → −1.30 | +4.9 → −1.45 | +2.9 → −1.63 |
+  | same, 127, reverb send 0.3 | +6.3 → −1.31 | +11.3 → −0.96 | +11.3 → −0.96 | +11.3 → −0.96 |
+  | salamander C4 alone, 127 | +1.1 → −1.87 | +6.1 → −1.41 | +6.1 → −1.41 | +6.1 → −1.41 |
+  | salamander C4 alone, 110 | −0.2 → −2.03 | +2.1 → −1.77 | +0.1 → −1.99 | −1.9 → −2.75 |
+  | ep-rhodes 7-note chord, 127 (stops at 3) | −1.4 → −2.28 | +10.7 → −1.07 | +10.7 → −1.07 | +10.7 → −1.07 |
+
+  Past 3× nothing gets louder: the ceiling sees no new peak (never above −0.96 dBFS here; asymptote −0.3), and the
+  loud notes it already caught at 3× (fff chords ≈ 12 dB into it) are where they were. Below fff the notes get
+  quieter. The golden `dyn-peak-r6` holds this on both engines.
+- **Tests**: `test/unit/shared/velocity-cal.test.mjs` (new, 9: parse / format round trip, refusals, evaluation,
+  presets, the assistant incl. a light board and a saturating board, refusals, dB dynamics = the 1.1.2 rule +
+  bit-identity ≤ 3);
+  `test/phase1/shell/touch-cal.test.mjs` (new, 6: no curve = today's calls, calibrated path, silent notes, curve
+  over `{touch}`, @computer, recentVelocities, store validation / migrate / export); `dynamic-range.test.mjs` and
+  engine-bridge `sound-settings.test.mjs` (cap 6); native `unit.bridge_dynrange` (ranges past 3 against the 1.1.2
+  law, within 2e-3 dB through the whole output chain: measured ≤ 5.3e-4, the per-sample ratio of two renders wanders
+  ±0.03 dB after the voice; ep-rhodes 6 = 3 bit for bit) and `unit.song` (clamp 9 → 6); settings "Your keyboards"
+  (rewritten: Dynamics dB, paste / copy, refused input, numbers, keys, drag, Add, presets, assistant same / ok, the
+  old curve still plays, Back to standard, Remember / Forget) in the app and fixture modes, `sound2.mjs` (dB slider →
+  `config {dynamicRange}` 2, 6), v6 "TOUCH" (search finds dynamics / pianoteq / calibrate, the editor under
+  `.v6-st`, colour-blind rg / by, Daylight Day).
+- **Needs Ryan's FP-10** (MAC_CHECK step 4 item 17): Key Touch Light vs Medium, the assistant with real keys, a pasted
+  community FP-10 curve, and how 30 / 45 / 60 dB feel (at 60 dB a medium-loud note plays 7.5 dB quieter than at
+  1–3×: the master may want raising).
+- **touch-skeptic fixes** (native/docs/reviews/touch-skeptic.md):
+  - F1: `calVelocity` silences only an output of exactly 0 (Pianoteq's rule). A positive output plays at least
+    velocity 1. Before, outputs under 0.5 rounded to silence: the Heavy preset (old 'hard' v^1.6 as points) silenced
+    key velocities 1–3, which the old curve played. Test: Heavy sounds at every velocity 1..127.
+  - O2: `parseVelocity` refuses an empty field between commas (`0, , 127` was read as two points), and says "text
+    after its closing ]" for `Velocity = [...];` or a trailing note (before: "missing its closing ]").
+  - O3: ui-v6 flag-off purity leaves out only `[data-testid="settings-keyboards"] .st-kb-edit` (each keyboard's
+    hidden Touch editor), so the block's heading, Dynamics row and keyboard rows are compared again.
+  - F2: ui-v6-edit's own flag-off purity check gets the same two filters (it failed on the two new modules).
+  - O8 (a flake from before this lane): migration-1x "D11 Settings › Import… from this computer" reads every added
+    toast. The 2-toast stack could push "Device settings used" out before the poll saw it.
+  - Test: a silent note under the pedal, on re-strike, as a duplicate note-on and across two keyboards sends no
+    engine call; a sounding note whose curve turns silent while held still gets its note-off.
+
+## N2: My Samples sound in the native Mac / iPad app (rig_hostkit samples scanner, core list, window.rig folders)
+
+NATIVE-GAPS §2 "N2", rows 1a (manifest, `/api/user-samples`, rescan, Open folder) and 1b (openFolder, revealFile,
+openDoc); §3 Q5 answered. Why: the native core never got a My Samples manifest (`rig_config.user_manifest` NULL,
+`RigPaths.userSamplesManifest` nil) and server.js's manifest holds `/user-samples/<token>/…` URLs the core cannot
+read, so packs made by 1.x or the CLI did not play in 2.0, and bank songs with `user:` slots were silent.
+
+- **rig_hostkit, My Samples scanner** (`src/hostkit/samples.{h,cpp}`): a port of server.js `scanUserSamples` and
+  `rewriteUserInstrument` (safeRel, safeExt / safeNotes S5, within, earlier roots win a pack name and an id, links
+  out of a root reported, 500 packs, 4 MiB manifests, the three manifest forms), JS object semantics through
+  js_json (spread / assignment key order, array-index keys first, `files.__proto__ = "x"` dropped as the prototype
+  setter does, `String(id)` in messages), every message server.js's (Node's fs and V8's SyntaxError texts). Sample
+  locations are absolute file paths (`<pack real dir>/<rel>`) where server.js writes URLs. N1's Node fs / path
+  helpers moved from patches.cpp to `fs_node.{h,cpp}` unchanged (fsReaddir gained an optional `scandir` error).
+  New C API (rig_hostkit.h):
+  - `rig_hostkit_scan_samples(roots_json, manifest_path)`: scans; with a path, writes the core's manifest there
+    (temp file + rename, folder created); returns 1.x's rescan answer `{count, instruments:[{id, name, pack}], packs:
+    [{slug, dir, count}], roots, errors}` plus `manifest`, `written`, `writeError?`;
+  - `rig_hostkit_user_samples_manifest_json(roots)`: the `/api/user-samples/manifest.json` body (paths);
+  - `rig_hostkit_user_samples_info_json(roots, dir)`: the `/api/user-samples` body (Settings' summary);
+  - `rig_hostkit_user_patches_checked_json(roots)`: `/api/user-patches` with `user:` refs checked against a fresh
+    sample scan (server.js rescanUserPatches; N1's routes passed NULL ids).
+  Divergences kept (samples.h): a rel with a lone-surrogate escape is unsafe (skipped; server.js's encodeURIComponent
+  throws and fails the whole scan); JSON nested deeper than 256 levels reads as null below that; a FIFO manifest
+  reads as empty. Lone surrogates in names reach the core's file and the scan summary as U+FFFD (yyjson and
+  JSONSerialization both refuse them; one would have cost the core the whole manifest); route bodies keep the escape.
+- **Core: `get instruments` lists the My Samples samplers.** It returned the static catalogue (engine-api.json)
+  only, so a `user:` sampler played but was in no picker and Settings counted 0. `CacheService::userCatalogueJson`
+  (new virtual, default "") writes each loaded `user:` def as tools/build-engine-api.mjs writes a factory sampler
+  (sorted keys: `decodeOpts`, `gainTrimDb`, `group`, `hidden`, `layers`, `name`, `params` release / tone,
+  `range`, `ref`, `samples`, `widthDefault` when not 1; integral numbers as integers), in manifest order
+  (`SampleRegistry::userOrder`); `InstrumentServiceImpl::listJson` puts them after the last factory sampler, as the
+  web registry's `_all()` does. With no user def the reply is `catalogueJson()` byte for byte (golden and conformance
+  untouched). Only `get instruments` changed; no op, field or event.
+- **window.rig** (native only, `app/js/native-shell/50-samples.js` → Swift `RigSamples`, a RigShellFeature), 1.x's
+  names and shapes so Settings and the controller use them unchanged: `userSamplesDir()` → `{path, exists, roots}`;
+  `rescanUserSamples()` → `{count, instruments, packs, roots, errors}` | `{error}` (scan, write
+  `RigPaths.userSamplesManifest`, `rig_set_paths`; the controller then sends `engine.reloadManifests()`);
+  `openUserSamplesFolder()` → `{ok, path}` (creates the folder; README.txt, 1.x's text adapted, only when it is new);
+  `openFolder(kind)` (recordings | backups | userSamples; `pads` → `{error:'no folder'}` until N4; other kinds =
+  recordings, as 1.x); `revealFile(path)` (Mac only; S6: inside Recordings or Backups, `{error:'not allowed'}` /
+  `'not found'`); `openDoc(name)` (`^[a-z0-9-]{1,64}$`; Mac: the bundled `docs/<name>.md` via a temp copy, as
+  main.js; iPad and `readme`: GitHub). iPad: Files at the folder through `shareddocuments://` [U]; no revealFile.
+- **Shell** (Swift, unbuilt here): `RigPaths.userSamplesHome` (first root) and `userSamplesManifest` (Mac
+  `~/Library/Application Support/Worship Rig Native/user-samples.json`, iPad Application Support, self-test
+  `<temp>/user-samples.json`). `RigHost` loads the page only after `RigSamples.launchScan` (scan on a serial utility
+  queue, `rig_set_paths` on the main thread), capped at 3 s: a later scan still lands and asks the page to rescan
+  (`__rigShell.menu('rescanUserSamples')`). `RigSchemeHandler`: `/api/user-samples`, `/api/user-samples/manifest.json`
+  and `/api/user-patches` from hostkit on its queue. `getInfo().userSamplesDir` = the home folder on the Mac (1.x);
+  null on the iPad (Settings then reads `/api/user-samples`: the Files name, n1-skeptic O3). Self-test step
+  `samples` (+ `samples-note`, not required): MAC_CHECK "Self-test".
+- **rig-devhost `--user-samples`** does what the shell does: the launch scan writes `<tmp>/rig-devhost-<pid>/
+  user-samples.json` (removed at exit) = `rig_config.user_manifest`; `/api/user-samples/manifest.json` (the
+  controller's request without window.rig) rescans, rewrites, `rig_set_paths` and answers the manifest;
+  `/api/user-samples` and `/api/user-patches` as above.
+- Not built: the iPad extra folder by bookmark (tier 2 [E]); Rig menu items Open My Samples Folder / Rescan (N5).
+- Tests (Linux; measured on this 2-CPU box at ca2aa6b / 43455d5):
+  - parity (`test/unit/hostkit/samples-parity.test.mjs`, ctest `unit.hostkit-samples-parity`, generated trees in
+    `samples-corpus.mjs`, server.js's URLs mapped to paths): "main" (two roots, hand-made cases + 160 seeded random
+    manifests: 88 instruments, 146 packs, 409 errors, 135 sample locations), "caps" (500-pack cap, a 4 MiB manifest
+    read and one byte more refused: 500 / 500 / 1 error), "edge" (a root that is a link, a non-UTF-8 folder, 200-deep
+    JSON, quote / backslash / tab / new-line / NFC + NFD names, an unreadable manifest: 19 / 19 / 41): identical byte
+    for byte; the three routes over HTTP and 1.x's rescan answer identical. Mutation check: letting
+    `files.__proto__` through fails 3 of 5;
+  - ctest `unit.hostkit-samples` (4 cases: paths with spaces / non-ASCII, server.js's message texts, lone
+    surrogates, the write failure) and `unit.hostkit-core` (2: the core reads hostkit's manifest under
+    `…/Music/Worship Rig/Samples 漢/Keys Ü/piano soft/C4.wav`, lists `user:keys-ü` in the catalogue shape after the
+    factory samplers, a generated sine sounds offline (peak 0.168); a pack added later is listed after rescan +
+    rig_set_paths + `get instruments {reload}` and sounds; a lone-surrogate name does not lose the manifest);
+  - devhost `devhost-relay` +1 case (launch scan listed, `/api/user-samples`, checked `/api/user-patches`, a live
+    rescan through the manifest route, the temp folder removed at close): devhost_tests 22/22;
+  - Playwright on rig-devhost (`samples-devhost.test.mjs`, the real UI v6 on the native core, generated WAVs):
+    launch list and the pickers' "My Samples" group, Settings' count, Rescan live (no Reload), C4 / A4 on each new
+    sampler peak 0.22–0.24 on the meter over a 0.02–0.09 floor, a bank song with a `user:` slot sounds in Try it with
+    no pack error; 9 s, 0 console errors, 0 HTTP ≥ 400. songbank-devhost, engine-bridge/devhost and
+    native-midi-devhost still pass;
+  - unit `test/unit/native-shell/samples.test.mjs` (5), polyfill's method list, selftest `samplesProbe` (its WAV
+    checked sample by sample, its pack through server.js, the check phase against the real store); native-shell
+    Playwright +1 test (Settings › My Samples through the shell, openDoc, Open backups folder, the iPad's members);
+  - ctest g++ Release 91/91 and clang++-20 Release (-Werror) 91/91 with the golden comparisons live (the reference
+    WAVs linked in): 112 renders byte-identical across g++, clang++-20 and g++ ASan. g++ ASan + UBSan 90/91: only
+    `unit.core3`'s wall-clock tick-gap bounds (346–752 ms vs 250 at load 3.6–7.9); the base's own ASan build fails
+    the same bounds at the same load, and the Release builds pass it.
+  - Swift: tree-sitter-swift 0.7.4 parses all 14 `Shared/*.swift` files with 0 ERROR nodes (compiled only by CI
+    mac-check).
+
+## n2-skeptic: realpath decoding, late launch scan, the listing checked against the web registry (review of lane N2)
+
+- **rig_hostkit `fsRealpath` decodes as Node (F4).** It returned raw bytes, while Node's `fsp.realpath` returns a
+  string decoded as UTF-8 (invalid bytes → U+FFFD).
+  - **What broke:** a pack link to a non-UTF-8 folder inside the root, or a root that is a link to one.
+    - server.js skips it silently (the decoded path's stat fails).
+    - hostkit scanned it and wrote invalid UTF-8 into the rescan answer (Swift JSONSerialization refuses it: "the
+      scan failed", no rig_set_paths) and into the core's manifest (yyjson refuses it: every `user:` sampler lost).
+  - **The fix:** decoding is the identity for valid UTF-8. N1's patch-pack parity is unchanged.
+  - **Parity `edge` tree:** + those two links, + a pack `Hash #2 50% ?q` with rels `p%20q#x?y` / `a%41/b#c.wav`.
+    The counts are now 20 instruments / 20 packs / 42 errors / 23 sample locations, still identical to server.js.
+  - **main and caps:** unchanged (88 / 146 / 409, 500 / 500 / 1).
+- **The page is asked to rescan after a late launch scan only when it can hear it (F2).**
+  - `RigSamples.lateRescanJS` polls `__rigShell.menuReady()` (250 ms, ≤ 30 s), then sends `menu('rescanUserSamples')`
+    once.
+  - Before, `menu()` dropped the id if the controller had not yet called `rig.onMenu`.
+- **`openDoc` name rule** is checked byte by byte (F3). ICU's `$` in `^[a-z0-9-]{1,64}$` also matched before a final
+  new-line.
+- **native-shell `40-samples.js` → `50-samples.js`** (F1): the remote lane's `40-bus.js` holds 40.
+- **The listing is checked against the web registry:** `test/unit/hostkit/samples-shape.test.mjs` (opt-in
+  `RIG_DEVHOST`).
+  - It compares rig-devhost's `get instruments` `user:` entries with app/js/engine's `InstrumentRegistry` on
+    server.js's scan of the same packs (build-engine-api.mjs's fields).
+  - The packs cover clamped release / gainTrim / widthDefault, a category group, an explicit group, decodeOpts, a
+    files map, MIDI-number notes, and `#` / `%` / `?` in folder names.
+  - **Result:** 5 of 5 deep-equal, and the whole list in the same order.
+- **ctest `hostkit-core`'s round trip** now runs under `…/Samples 漢 #1 50%/…`: `#` and `%` reach the core's path
+  join literally, and the sample sounds.
+
+## Remote lane: UI skeptic fixes (close code 4002, rig_remote_clear_state, PANIC outside the bucket; 2026-11-28)
+
+What changed (review: the UI skeptic's B1, S1–S9, N1, N2, N4, N5, N9, N10):
+- WebSocket close codes: `4001` still means "this token is unknown" (wrong, forgotten, evicted: pair again); a socket
+  that sends no auth message within 5 s is now closed with **`4002` "auth timeout"** (was 4001), and the page simply
+  reconnects (S5: a slow network or iOS suspending the page showed a paired phone the pair screen).
+- `rig_remote.h`: **`rig_remote_clear_state(rig_remote*)`**: the main page went away; the view goes back to
+  `{"seq":n,"ready":false}` (seq advances, so long polls and WebSockets get it at once) and every command but PANIC
+  answers `not-ready` until the next `rig_remote_publish_state`. RigBus calls it when a main-frame load starts
+  (restored if that load fails before committing) and when the WebContent process dies (S6: a reload left phones
+  "Connected" with the old song, and commands were acked and dropped). The not-ready view now carries the current
+  seq (was always `seq:0`), so a page can long-poll while not ready. `rig-remote-dev` takes a `clear` line.
+- **PANIC is exempt from the per-token command bucket** (10/s, burst 20): it is idempotent and must get through right
+  after a burst of taps; the per-IP request limit (30/s) still bounds it. Rate-limited replies now carry the command
+  `id`, and a repeated id is answered from the dedupe cache before the bucket is touched (N1).
+- The page (`app/remote/index.html`, still ES5 / plain CSS, 29.5 KB): taps cancel on a > 10 px move or a lift outside
+  the button; PANIC is pinned to the bottom (`position: fixed`), names cut to 2 lines, a compact layout under 520 px
+  height; WebSocket liveness (ping 10 s, dead after 25 s of silence), XHR watchdogs (8 s, long poll 15 s), commands
+  retried with the same id, PANIC retried on 429; only auth-stage WebSocket failures (or failures while HTTP works)
+  move it to polling, which tries the WebSocket again every 30 s; `?since=<seq>` once any view arrived; auto-pair
+  once per code; `hashchange` pairs. Settings › Mac › Remote lists every address (QR for the first).
+- Numbers (Linux): skeptic repros now: a 200 px drag from "Song ▶" sends nothing (sent `nextSong`); PANIC fully on
+  screen at 320x372 / 320x460 / 375x553 / 568x212 with a long name and Lock (its top was at 442–539 px); 1 POST
+  /api/pair for a wrong code plus 6 keys (was 6); ≤ 2 /api/state requests in 3 s with no state (was 63); a black-holed
+  WebSocket reads "Reconnecting…" and is replaced within ~27 s (was "Connected" after 45 s); a 4.5 s Wi-Fi drop is
+  green again on the WebSocket ~6 s after it ends (was stuck polling); PANIC after a 24-tap burst arrives < 800 ms
+  over WebSocket and HTTP (was 1,521 ms). hostkit-* 61 cases / 1,264 assertions (+3 cases), test/phase2/remote
+  23/23 (+12 tests).
+- Round 2 (the skeptic's re-review R1–R11): the server relays **at most one PANIC per 200 ms** (`Limits::
+  panicCoalesceMs`); a PANIC inside that window, from any phone, is acked `{ok:true}` and remembered for dedupe but not
+  posted to the page again (R7: PANIC skips the bucket, so only the per-IP limit bounded it). The page: taps follow
+  one finger by `identifier` (a resting thumb blocked every tap, PANIC included: R1); PANIC fires on any lift within
+  20 px of it, however far it slid (R3); the control screen is a fixed box whose controls scroll inside it above the
+  PANIC bar, so the document never scrolls and iOS Safari never shrinks its bars (R2); a socket is dead only when a
+  ping goes 10 s unanswered, and a timer gap > 3 s pings first (R4: a 30 s or 60 s gap reopened a live socket);
+  `WS_ACK_MS + CMD_TRIES × (CMD_MS + CMD_RETRY_MS)` = 27.6 s, checked in the suite against `dedupeMs` (R6). RigBus
+  restores a parked state only on the failure of the navigation that parked it (R5). Numbers: hostkit-* 62 cases;
+  test/phase2/remote 28/28; the skeptic's n1 (thumb + PANIC, 14 px slide) now `["panic"]`, n2 (20/30/60 s gaps)
+  1 WebSocket open each, n4: the document is exactly the viewport at all 6 sizes.
+- Follow-up (third review Q1–Q5): **PANIC coalescing is no longer a 200 ms window** (`Limits::panicCoalesceMs` is
+  gone). A PANIC is acked `{ok:true}` without being queued again only while the previous one is still waiting in the
+  server's queue; once the host has taken it (`Service::panicHandedOut`, called where RemoteServer hands its queue to
+  the command hook), the next PANIC always goes, so a PANIC the page lost (reloading) is never masked. In practice:
+  copies queued in the same server turn collapse; the per-IP request limit bounds the rest. Page: a touch
+  within 100 ms of a scroll of the controls, or during which they scroll, is not a press (Q2); `#ctl` always overflows
+  by 1 px (Q1); `unpaired(token)` clears storage only when it still holds the failing token (Q4). The suite's page
+  cap is 40 KB (page 33.6 KB). hostkit-* 62 cases; test/phase2/remote 30/30.
+
+## CI fix-forward after N2 / TOUCH (red on 58251182 and e2c7574)
+- `golden.touch`, `dyn-peak-r3`: native vs Chromium max|diff| was 2.02e-4 against the exact tier's 2e-4, the same on
+  every CI platform. The dyn-peak fixtures are 7-note fff salamander chords through the master ceiling. The
+  salamander set's web / native residue scales with the peak (about 7e-5 of it), and these are the loudest fixtures
+  in the suite.
+  - Fixtures can now set `exactMaxAbsDiff` (tools/golden/fixtures.mjs → render.mjs). It widens only the exact tier's
+    absolute bound.
+  - The three dyn-peak fixtures use 3e-4. Their level stays, because the ceiling at ranges 1/3/6 is what they test.
+- `unit.hostkit-samples-parity` on macos-15: APFS refuses folder names that aren't valid UTF-8 (EILSEQ). The edge
+  corpus now builds those entries only where the file system accepts them, so the parity check compares the tree that
+  was built.
+
+## N5: the Mac menu bar, quit / window lifecycle, keep-awake (native shell; NATIVE-GAPS §N5, REMOTE-FULL §4.14)
+
+Files: `app/js/native-shell/35-app.js` (new), `app/js/controller.js` (quit hook), native `RigMenus.swift`, `RigApp.swift`,
+`RigAppDelegate.swift`, `RigPower.swift` (new), `WorshipRigApp.swift`, `RigHost.swift` / `RigLibrary.swift` /
+`RigBus.swift` / `RigSelfTest.swift` (additive). Swift unbuilt until CI mac-check.
+
+- **`__rigShellConfig` flips** (RigHost.shellConfig): Mac `{menuOwnsShortcuts: true, keepsAwake: true}`, iPad
+  `{menuOwnsShortcuts: false, keepsAwake: true}`. The controller (unchanged, lane N0's gates) then leaves ⌘. ⌘E ⌘R
+  ⌘⇧F to the native menu on the Mac and asks for no `navigator.wakeLock` on either.
+- **Menu bar** (`RigMenus` table → SwiftUI `RigCommands`): App › Settings… ⌘,; File › Import Library Backup… ⇧⌘I
+  (kept); **Rig**: Panic ⌘., Fade Out All ⌘⇧F | Next Song / Previous Song (titles show ⌘→ / ⌘←, nothing bound: the
+  page handles them, text fields keep their arrows, as 1.x `registerAccelerator:false`) | Perform / Edit ⌘E, Record ⌘R |
+  Restart Audio | Open My Samples Folder, Rescan My Samples | Import Latest Backup…; **View**: Reload Window (after
+  AppKit's Enter Full Screen); **Help**: Open README, Importing GarageBand Sounds, Open Recordings Folder, Open Backups
+  Folder (replacing SwiftUI's empty "Worship Rig Help"). `page` items send the 1.x id through
+  `RigLibrary.emitMenu` → `__rigShell.menu(id)` → `controller.onMenu` (no new ids); `shell` items call the existing
+  RigSamples / RigLibrary members. SwiftUI's `.textEditing` group (Find › Use Selection for Find ⌘E) is removed so ⌘E
+  is Perform / Edit's; Cut / Copy / Paste / Undo stay. The iPad gets the Rig commands without the four page-handled
+  shortcuts and without the Mac-only items. n/a: Show Worship Rig / Open menu-bar panel (N7), Toggle DevTools (no
+  WebKit API; `defaults write com.ryanmye.worshiprig.native RigInspectable -bool true` makes a Release build
+  inspectable from Safari › Develop).
+- **Import Latest Backup…** (`RigLibrary.confirmLatestBackup`, 1.x confirmImportBackup's words): an alert names
+  `latestAnywhere()`'s file, date and origin; Import stages that file (`via: 'backups'`, D11) and sends
+  `importLatestBackup`, so the file imported is the one named although the controller first writes a newer rotation
+  file. No backup: "No library backup found yet."
+- **Quit** (`RigAppDelegate.applicationShouldTerminate` → `RigApp.prepareQuit`, 1.x finishClose): `.terminateLater`;
+  `__rigShell.quitQuery()` (1.5 s) → `{hooked, recording, library}`; recording → alert "A recording is in progress."
+  [Cancel (default)] [Stop Recording and Quit] → `__rigShell.quitStop(3000)`, which awaits the controller's new
+  **`__rigShell.stopRecording()`** (native shell only; Electron's hook keeps exactly `recording` / `library`) →
+  `RigBackups.write(library)` (M5) → reply. No page answer or a failed stop: the core's `rec stop` is posted and the
+  reply waits 0.3 s (the control thread closes the WAV). Last window closed → quit (`…AfterLastWindowClosed` true
+  unless N7's `RigAppDelegate.keepsRunningWithoutWindow`); Cancel then reopens the window (`openWindow(id: "main")`).
+  Reopen from the Dock restores a minimised window. A second ⌘Q while asking is `.terminateCancel`.
+- **`rig:window-visible`** (`RigApp`, `windowState` shell method; `__rigShell.windowVisible(v, force)`): NSWindow
+  occlusion / miniaturize / willClose and app hide, coalesced 150 ms, sent on change; the page starts visible and a
+  (re)loaded page asks `windowState` on `load`. iPad: background / foreground. `RigApp.onVisibility` is N7's hook for
+  windowShown / windowHidden.
+- **RigPower** (refcounted reasons): `display` (taken in RigHost.init for the app's life: IOPM
+  PreventUserIdleDisplaySleep "Worship Rig"; iPad `isIdleTimerDisabled`), `remote` (RigBus while the server runs:
+  PreventUserIdleSystemSleep "Worship Rig remote"), and while any is held `ProcessInfo.beginActivity([.userInitiated,
+  .latencyCritical])` (no App Nap). The web view gets `inactiveSchedulingPolicy = .none`.
+- iPad background: the same query without a prompt, `RigBackups.write` under a background task (skipped when the
+  library equals the last one written this way). Chrome window check (tier 2): 4 s after launch, `GET
+  http://127.0.0.1:8437/api/health` (RIG_CHROME_PORT), `clientSeenMsAgo < 45000` → 1.x's warning.
+- Self-test (`RigSelfTest`): new checks `power` (+ `power-os`, not required: IOPMCopyAssertionsByProcess names),
+  `menu` (flags, quit hooks, the compiled shortcut table, Rig › Panic → onMenu → `play panic` to the core), `quit`
+  (Cancel keeps the take; Stop Recording and Quit stops it, a new WAV > 44 bytes, the backup file exists), `window` /
+  `window-timers` (not required: orderOut → `rig:window-visible` false, 100 ms timer cadence while hidden).
+- Numbers (Linux, node 22): test/unit/native-shell 7 new tests (`app.test.mjs`), 2 new controller tests
+  (`test/phase1/shell/native-shell.test.mjs`), `appProbe` in `test/unit/selftest`; files.test's listener count now
+  ignores 35-app.js's `load` listener.
+
+## n5-skeptic: the quit path never leaves a take open; window reopen; Edit menu (review of lane N5)
+
+- **S1** `RigApp.finishQuit` always posts the core's `rec stop` before the reply and waits until the core's `rec`
+  event says stopped (≤ 1 s, at least 0.3 s), whatever the page said. `__rigShell.quitQuery().recording` now means a
+  take that is starting, recording or stopping: the controller's native-only hook gains **`recordingState()`** (the
+  recorder's `state`), and the query gains `state`. `quitStop` reports `stopped: false` when `stop()` resolved with
+  an `error` or something is still busy afterwards.
+- **S4** Swift follows the core's own recording state from the `rec` events it hands to the page
+  (`RigApp.sawCoreEvents`, called in `RigHost.flush`; only texts holding `"ev":"rec"` are parsed): a hung page still
+  gets "A recording is in progress", and Stop then goes straight to the core.
+- **S2** `RigApp.mainWindowIsGone()` (the window SwiftUI closed, from `willClose`, or one neither on screen nor in the
+  Dock) decides both the Cancel-after-close reopen and the Dock reopen, which now opens a fresh window
+  (`openWindow(id: "main")`) instead of fronting a closed one.
+- **S5** the Edit menu gets back what `.textEditing` held, without Find: Spelling and Grammar (Show, Check Document
+  Now), Substitutions (Show Substitutions), Transformations, Speech (1.x's editMenu had Speech), sent down the
+  responder chain to the WKWebView. On/off toggles stay in their panels (a SwiftUI button has no check mark). The
+  iPad drops `.textEditing` too (N8, UIKit's Find ⌘E [U]).
+- Nits: held-key repeats of a menu shortcut are ignored (N1); `quitApproved` lasts 2 s (N2: an aborted logout asks
+  again); every backup write runs on the one `RigBackups.io` queue (N3; RigLibrary's io is that queue); the iPad's
+  background backup is at most one per 120 s and only when the library changed (N4); RigPower's activity is
+  `.userInitiated` only (no `.latencyCritical`) and the `remote` reason's comment says why it is kept although
+  `display` already keeps the system awake (N5); controller.js's shortcut comment updated (N6); the ⌘→ / ⌘← hints
+  are added to the Mac's titles from `RigMenus.hints`, not stored in the table, and never on the iPad (N7).
+- **S3** test/phase2/native-shell: a test with the shipped Mac flags (menu owns ⌘E ⌘R ⌘. ⌘⇧F, `toggleView` once,
+  `windowState` asked once on load, no wake lock, quitQuery / windowVisible / quitStop on a MockNative take).
+
+## Full remote: bus v2 (D49; native/docs/lanes/REMOTE-FULL.md §4.3–§4.7, §9 steps 2–4 and the Mac half of 9; 2026-11-28)
+
+Unreviewed, part of feature full-remote. Everything is off by default: nothing loads remote-host.js yet, and the
+native server speaks v2 only after `rig_remote_set_v2(r, 1, …)`, which nothing calls yet. The basic page (D34) and
+bus v1 are unchanged.
+- **store.js** (additive): `canonicalPath(path)` (resolvePath joined: current-song aliases → `songs.<id>.…`, null
+  when it does not resolve); `withIds(ids, fn)` (the helpers mint the given ids in order; each `(song|set)_[a-z0-9]
+  {6,24}`, unique and new, ≤ 8; a missing / wrong-kind id throws `RangeError` before any write); `createStore({mirror:
+  true})` never persists, and `applyMirror(set, del)` writes `[path, value]` pairs raw (reserved keys refused), one
+  notification, `meta.edited` untouched; on an ordinary store it refuses.
+- **controller.js**: `handleCommand(cmd, {tier})`: `tier:'trusted'` lifts only the Lock rule for `via:'remote'`
+  commands; the command list stays D34's. The bus still calls `handleCommand(cmd)`.
+- **shared/remote-ops.js** (new, pure): tiers, page commands → bus v1, `setPathError` (canonical `songs.` /
+  `setlists.` paths only; settings an allowlist: `monoOutput`, `performLock`; so no DEVICE_LOCAL_SETTINGS key, nav
+  key or `view` at any tier), `HELPERS` / `ACTIONS` with argument shapes (no `when`, no restart options, no
+  current-song defaults), `MAC_ONLY_HELPERS` (incl. `setClick`: it writes `settings.click`, device-local), `GETS`,
+  `tierError`.
+- **shared/meter-feed.js** (new, pure): `{"t":"m","o":[L,R],"s":[[pk,rms],…],"f":"<b64 of 96 bands>"}`; levels Uint8
+  in 0.5 dB steps from 0 dBFS (240 = −120 dB = silence), spectrum 96 log bands 20 Hz–20 kHz (max of L and R).
+  ≈ 60 bytes for out + 2 slots, ≈ 200 with the spectrum (tested < 220).
+- **app/js/remote-host.js** (new): `createRemoteHost({store, controller, engine, publish, reply, baseline,
+  screenLocked, onEdited, macVersion, now, timers})` → `{receive(from, msg), snapshot(), flush(), lastEditor(id),
+  seq, subs, dispose()}`. Acks `{t:'ack', id, ok, error?, ret?}`; a refused `set` carries `ret:{value}` (the Mac's
+  value: a refused write sends no patch). Patches `{t:'patch', seq, by, cause, set, del}`: the Mac's own changes
+  coalesced to one per 50 ms (`by:'mac'`), a remote op's published before its ack. `ctl` on change, ≤ 10/s. Dedupe
+  per device, 30 s, 128 ids. Edited from: `onEdited` at most once per device per song per 30 s; the line clears on
+  Revert and on a song change. Meter reader every 66 ms, only for what the server's `subs` union asks, nothing in
+  low-resource. `mirrorState`: the snapshot and patches never carry DEVICE_LOCAL_SETTINGS or `settings.view` (R13;
+  the Mac's folders, MIDI devices, keyboards stay on the Mac).
+- **Native** (`rig_remote.h`, additive): `rig_remote_set_v2(r, enabled, fn, ctx)` (before start only),
+  `rig_remote_v2_publish`, `rig_remote_v2_reply`, `rig_remote_allow` / `deny` / `set_control` / `remove`,
+  `rig_remote_set_screen_locked`; `rig_remote_info_json` gains `"v2":true`, `"devices":[…]`, `"pending":{…}|null`
+  only while v2 is on. `rig-remote-dev --v2` with stdin lines `v2pub`, `v2reply`, `allow`, `deny`, `control`,
+  `remove`, `screenlock`, and stdout `v2 {"from":…,"msg":…}`.
+- Wire (REMOTE-FULL §4.7) as planned, plus: `{"t":"ping"}` → `{"t":"pong"}`; `{"t":"trust","pending":true,
+  "check":n,"sec":n}` / `{"t":"trust","pending":false}` (expired or Not now); server notices to the page with
+  `from.device` null: `{"t":"need","what":"snapshot"}` and `{"t":"subs","meters":{…}}`; `welcome` carries `name`.
+- Limits (R8): control messages ≤ 4 KB, trusted ≤ 256 KB (a bigger frame closes 1009); per device: every message
+  120/s burst 240 (over it: close 1008), op / act 40/s burst 80, cmd 10/s burst 20, PANIC 5/s burst 10 of its own,
+  messages over 16 KB 2 per 10 s, `get snapshot` 1 per 5 s; page publishes ≤ 512 KB (snapshots ≤ 4 MB); ring 256
+  patches / 1 MB; `m` held (newest kept) while a device has more than 32 KB queued; a device's out cap rises to the
+  snapshot's size + 256 KB while one drains. A v2 socket is exempt from the per-IP request bucket (30/s) — its own
+  buckets apply — but not from the per-IP connection limits.
+- Numbers (Linux, g++ release): hostkit-remote-v2 10 cases / 165 assertions, hostkit-remote-v2-server 12 / 264,
+  hostkit-remote-v2-e2e 1 (node), every other hostkit suite unchanged; node test/unit/remote 40 tests.
+
+## busv2-review fixes (full remote)
+
+The security review of bus v2 (2 blockers B1–B2, 9 should-fix S1–S9, 9 nits) and Ryan's decisions on its three
+questions (Q1–Q3), on lane-busv2-fix from 778cefc. Still off by default (nothing calls `rig_remote_set_v2` or loads
+remote-host.js); v1 and the basic page are unchanged except one new pairing error, which only v2 can produce.
+- **controller.js** (N6, Q1): `handleCommand(cmd)` takes one argument again (it is the bus's `onCommand` callback, so
+  nothing the bus might pass can lift the Lock). New `handleRemoteCommand(cmd, tier)` for remote-host only
+  (`via:'remote'` commands; `'trusted'` lifts only the Lock rule). `tryBankSong(packId, {tier})` and
+  `keepTrial(o, {tier})`: `tier:'trusted'` lifts their own 'perform-locked' refusal. remote-host passes the option
+  after the row's fixed args, so no message can supply it. MIDI Learn and toggleView stay locked for everyone.
+- **remote-host.js** (B1): `ctl.status` is `remoteStatus(status)`, an allowlist: audio (a state word), loading,
+  ready, recording, songId, cue {id, index}, go {id, index, waiting}, click {on, counting, available}, lowResource,
+  library {readOnly}. Gone from every device: midi (port names, ids, hint), click.midiClock / output, otherLibrary
+  (path), library.persistError / readOnlyReason, memory, instanceMessage, audioConfig, wakeLock, pedal.
+  songs / scenes / goTarget / trial / baseline / engineSlots / mac are picked by field too. `ev` only for
+  `songSelected {id}` and the actions panic, fadeOutAll {seconds}, swell {active}, click {on}, revertSong {id},
+  packSongsUpdated {ids} (`remoteEvent`); no `warn` text, no importBackup / restoreLibrary / deviceSettings /
+  toggleView. String return values of helpers and actions, `bankSong` and the snapshot's `inst` get absolute paths
+  (`/Users/`, `/Volumes/`, `~/`, `C:\`…) cut to `…` (`scrubPaths`).
+- **Song bank** (Q2): `get packs` / `get bankSong` are trusted-only, in the native gate and in `tierError`
+  (`GETS_BY_TIER`: control `snapshot` only; 'not-trusted'). The packs answer is `packsView`: {enabled, songs, packs,
+  bankSongs, problems (a count), bank: [{packId, pack, title, artist?, ccli?, originalKey?, bpm?, timeSig?, tags?,
+  inLibrary}]}; no `errors` text, `packList` dirs, `entries` or `file`. Control devices keep the whole library,
+  trial songs included (device-local keys stripped).
+- **remote-ops.js** (S4, N4, N5): `DEPTH_MAX` 32: a `set`'s path segments + its value's depth ≤ 32
+  (`setValueOf`); 'any' / 'slot' / 'song' args ≤ 28 (`ARG_DEPTH_SLACK` 4); own `__proto__` / `constructor` /
+  `prototype` keys dropped at every level (`cleanValue`, iterative). `fadeOutAll` takes 'secs?', clamped to
+  0.1..60 s. moveSong / moveSetlist / selectSong {index} were already clamped or checked by the store / controller.
+- **Dedupe** (S9): remote-host remembers only `ok` acks (REMOTE.md §2.3): a cmd refused 'locked' or an op refused
+  'not-trusted' / 'invalid' runs when retried with the same id.
+- **Tier at execution** (S6): `createRemoteHost({tierOf})` (wired to the new `rig_remote_v2_tier(r, device)`: 2
+  trusted, 1 control, 0 gone): read when a message runs; a device made control meanwhile runs as control (never
+  above the stamp); a gone one's message is dropped unanswered. In C++ the page queue holds device ids and `from` is
+  built at hand-out from the registry; Remove and Forget all purge the device's queued messages.
+- **Budgets** (B2; v1's per-IP 30/s guarantee for v2 sockets): every full base (any hello, `get snapshot`) and a
+  catch-up over 64 KB cost the device's snap token (1 per 5 s, shared by its sockets); a hello the bucket can't
+  pay waits (no patches) and gets its base from the cache when it can; `get snapshot` is answered 'rate-limited'.
+  A repeated hello keeps the socket's name. The page is asked `{"t":"need"}` once while a device waits, again only
+  after 5 s without a snapshot or for a new page (clearState); a hello no longer resets it. `get packs` /
+  `bankSong` 2/s burst 4 per device. `trust` 1 per 5 s burst 2 (over: `{"t":"trust","pending":b,…,
+  "error":"rate-limited"}`). Registry changes notify Settings at most every 250 ms (`infoMinMs`). Per device at most
+  32 messages / 1 MB handed to the page and not answered (an ack through `rig_remote_v2_reply` frees one; 10 s
+  expiry; PANIC exempt; op / act / cmd / get without a valid id are not forwarded): over, 'rate-limited'. A control
+  device's messages count against v1's per-IP bucket (30/s, burst 60, shared with its HTTP and v1 traffic); a
+  trusted device's against a per-address bucket of 120/s burst 240; over either the socket closes 1008. The Mac
+  page's work per control device is thus ≤ 10 cmd + 5 PANIC per second and one `need` per 5 s; nothing it sends
+  can queue more than 32 messages ahead of the Mac's own input.
+- **Feed** (B2.7, S4, N1): snap and patch are classified from their head only (`{"t":"snap","seq":n,` as
+  JSON.stringify writes it; t and seq first, a closing `}`), so a 4 MB snapshot is not parsed on the calling thread
+  and a deeply nested library still publishes (300 deep tested); ctl / ev / m (≤ 512 KB) are parsed whole at depth
+  512. `Feed::setSnapshot` returns false when the snapshot is no base, and `publishV2` then returns false and sends
+  it nowhere; one it takes goes to waiting devices with the ring's later patches and the ctl.
+- **Eviction** (S1): v2 messages and hellos use `tokenValid` (they refresh `lastUsed`). With v2 on, a new pairing
+  never evicts a trusted device's token or a token with an open socket or long poll; when all 8 are kept it is
+  refused: 403 `{"error":"too-many-phones"}` (the basic page explains it). `PairResult::evicted` names the dropped
+  token. With v2 off, D45's plain LRU as before.
+- **Allow** (S2): `rig_remote_allow(r, device, check)` (was `(r, device)`): refused unless `check` is the request's
+  number, and within 1 s of another Allow / Not now (`decisionGapMs`). `rig_remote_info_json` adds
+  `"requests":[{device, name, address, check, sec}]` (every pending request, earliest expiry first); `pending` (the
+  banner) gains `address`. Names: `cleanName(raw, ua, max, marks)` drops C0/C1, Cf (soft hyphen, ZWSP/ZWNJ/ZWJ,
+  LRM/RLM, bidi controls, word joiner, BOM, tags…), Zl/Zp, the other default-ignorables (CGJ, Hangul fillers,
+  variation selectors), noncharacters and private use; other spaces become one ' '; ≤ 3 combining marks per base;
+  trimmed before the 40-code-point cut and after it (N7). Uniqueness ("#2") compares `nameSkeleton` (marks dropped,
+  ASCII / Latin-1 / fullwidth case-folded, common Cyrillic and Greek look-alikes and apostrophe look-alikes mapped).
+- **Trust requests** (S3): the check number is drawn at a device's first request and kept for its session (dropping
+  or asking again never re-rolls it). Not now and expiry start a cooldown: 30 s, doubling to 8 min, reset by Allow;
+  a request in it answers `{"t":"trust","pending":false,"error":"wait","waitSec":n}`.
+- **One close path** (S5, Q3): Remove, pairing eviction and Forget all record the token's end reason under the lock
+  ("removed" | "evicted" | "forgotten"); the token sweep sends `{"t":"bye","reason":…}` to each v2 socket of it and
+  closes 4001 with the same reason in the close frame. `OutItem::Bye` and the forget loop's separate bye are gone.
+  A v2 message or hello on a token gone meanwhile gets the same (S8: `v2Hello` checks the token under the lock).
+- **Address** (S7): v2 tokens are bound to the full peer address (`c.ip`), not the IPv6 /64. Socket-count and accept
+  limits stay per /64. v1 paths (`/api/cmd`, `/api/state`, a v1 WebSocket) are not bound (D34 control only, refused
+  under Lock), as before.
+- **Also**: no state (a reloaded Mac page) counts as locked for control in the v2 gate (N2); the page gets the
+  message as the gate parsed it, re-serialized (`Message::json`, N3); `OutItem::tier` (N9). rig-remote-dev:
+  `allow <device> <check>`, `tier <device>`.
+- Numbers (Linux, g++ release): hostkit-remote-v2 15 cases / 240 assertions, hostkit-remote-v2-server 13 / 281,
+  hostkit-remote-v2-review 15 / 1088 (the reviewer's PoCs as tests, fake clock), hostkit-remote-service 19 / 530; all
+  hostkit 112 / 3107; node test/unit/remote 52 tests. The review's poc_server: 0 snapshots for 40 hellos (was 40),
+  1 `need` in 0.7 s (was 48), the busy trusted device not evicted, 1 check number in 40 rolls (was 37), 0 / 200
+  control `get packs` forwarded (was 200), 0 / 150 Removes without bye (was 6 / 150), the 119-deep snapshot
+  published; its leak / dedupe PoCs no longer reproduce.
+
+## KBD (D42): assign a layer to a keyboard / MIDI channel (native core perform.{h,cpp}, sleep.{h,cpp}, model.h, bridge.cpp + schema.cpp; engine-api.spec.mjs + json; bridge-engine.js, mock-native.js; store.js, controller.js; views/edit/layer-input.js (new), panels/slot.js + slot.css, v6/edit/instrument.js, styles-v6-edit.css)
+
+Spec: native/docs/lanes/IO-2.0.md "Lane KBD", DECISIONS D42. Native only in 2.0: `git diff origin/v2-native...HEAD --
+app/js/engine` is empty, and the Chrome version never builds the pickers.
+
+**Store** (no SCHEMA bump; CLAUDE.md "Store schema")
+- `slots.<i>.keyboard`: a MIDI device name (string, 1..KEYBOARD_NAME_MAX = 120 characters, not blank), kept by name
+  as the device reports it (ids change on a re-plug; the `midiInputId` rebind and `settings.keyboards` match by name
+  too). `slots.<i>.channel`: an integer 1..16. Both optional; absent = Any. `store.set` takes null / '' (and channel
+  0) as Any (the field goes), refuses anything else; `normalizeSlot` drops a bad value from a hand-edited file and
+  never adds one; `migrate()` idempotent (test). They travel with the song (exports, backups, snapshots of the slot).
+- **Not PARAMS rows** (decision): a keyboard name is a free string (PARAMS rows are numbers, bools and enums), the
+  filter the engine needs depends on which keyboards are connected (the fallback below), and a PARAMS row would reach
+  the web engine's `setParam`, which must not change. The store validates them in `validatePatch` / `normalizeSlot`
+  (`validLayerKeyboard` / `validLayerChannel`), and the controller sends the resolved filters as their own bridge
+  message (`song {inputs}`).
+
+**Engine contract** (additive: hello `minor` 5 → **6**, capability **`noteSource`**; `CONTRACT_VERSION` stays 1.0.0 as
+for minors 2..5; engine-api.json regenerated: 71 methods)
+- `play {e: 'on'|'off'|'pedal', from: {port, keyboard?, channel?}}`: the note's / pedal's source. `port` = the
+  controller's input id ('@kb' / '@ui' = the computer keys and the on-screen keys), `keyboard` = the device name,
+  `channel` 1..16 (absent = none). Without `from` a call is source-less, exactly as before.
+- `song {inputs: [{keyboard?, channel?}|null × 16]}` = `engine.setLayerInputs(list, {when})` (native-only method):
+  each layer's filter, as the controller resolved it. null / {} / junk = Any.
+- `engine.noteSources` (native-only property, shim-local): true once hello listed `noteSource`.
+- Methods doc: noteOn's `o.from`, noteOff / sustain `{from}`; the mock answers minor 6 with `noteSource`, nets sources
+  at note level, keeps `inputs` and ORs the pedals.
+
+**Native core** (`model/perform.cpp` "per-source notes")
+- With `from`, the controller no longer nets the sources; the engine does:
+  - **No filter on any layer** (every layer on Any): note-level netting across sources, which is what controller.js
+    heldCount / updatePedal did. The first source's note-on calls the unchanged `noteOnTouch`, the last source's
+    note-off the unchanged `noteOff`, and the sustain is the OR of the inputs' pedals through the unchanged `sustain`.
+    So the sound is bit for bit today's. Test `unit.kbd` "every layer on Any": a pad + a mono organ, two keyboards
+    sharing a note, two pedals, the computer keys, a second channel, rendered with `from` vs the controller's old
+    netted source-less calls: **L and R `memcmp`-identical** (2.0 s rendered).
+  - **A filter on some layer**: a source plays only the layers that accept it (`keyboard` empty or equal to the
+    source's name, and `channel` 0 or equal). A layer's voice of a note is one voice with its own holders: the same
+    note from a second accepting keyboard joins it (no re-strike), and only the last holder's note-off releases it,
+    so it never cuts itself off. A released note goes under **its own input's pedal only**; an input's pedal-up
+    releases what it holds (and, when the sustain as a whole goes up, what was pedaled under it before filters came
+    on). The pedal readout / pedal swell / quietFor follow the OR of the inputs.
+  - Switching between the two with notes held (a song change): voices started without filters take the note's
+    sources as their holders at the next filtered press; a switch to filtered releases notes pedaled under an input
+    whose pedal is already up. `unit.kbd` "filters switched on and off with notes held: nothing sticks".
+  - A duplicate note-on from the same source (the controller drops those, so one means a lost step, e.g. after a
+    restart) strikes again, as a source-less duplicate does. Panic clears every source's notes and pedals.
+  - The sleep queue carries the source (`SleepCall::src`), so a filtered call made while asleep replays in order.
+  - Interned sources / inputs (port + channel), at most 4096; past that a call plays source-less.
+  - Not covered: the native MIDI direct path (`midi route`, midi_route.cpp) still plays source-less (as Any). No JS
+    sends `midi route` today; if it is turned on later, it needs to pass `NoteFrom` too.
+- `unit.kbd` (10 cases): hello / schema; Any = legacy bit-exact; two inputs to their own layers (name, channel, the
+  computer keys on Any only); the same note on both keyboards; the pedal on one keyboard doesn't hold the other's;
+  unplug mid-note (the controller's releaseSource: note-offs, then the input's pedal up); a mono layer shared by two
+  keyboards; duplicate = re-strike; flips with notes held; an input's pedal up while the sustain held; panic.
+
+**Controller** (`controller.js`, the note path only)
+- `sourceMode()`: true when `engine.noteSources` (latched while anything is held or pedaled, so a hello that answers
+  mid-note never splits a note-on and its note-off across the two paths). Then `noteOnFrom` / `noteOffFrom` send
+  every source's call with `{from}` (still dropping a same-source duplicate), and `updatePedal` sends each input's
+  pedal change (`sustain(down, {from: {port, keyboard}})`); `status.pedal` stays the OR. MIDI channels go 0..15 →
+  1..16. The web engine keeps the old path (test: two keyboards, one note, two pedals → one noteOn, one sustain).
+- Layer filters (`applyLayerInputs`, called from `applySongLevel` and on every MIDI `devices` event; re-sent when
+  `noteSources` turns true): one entry per slot. A layer set to a keyboard Rig doesn't hear goes out as Any, so a
+  song never goes silent, with one warning per keyboard until it is back: not connected → "<name> isn't connected,
+  so the layers set to it play from any keyboard."; connected but not listened to (Keyboards & MIDI on First / one
+  device) → "Rig isn't listening to <name> … Choose All inputs …". The channel filter always applies. An unchanged
+  list is not re-sent.
+- `controller.keyboardRouting()` → `{available, inputs: [{name, listened}], mode: 'all'|'first'|'device'}` and a
+  `keyboard-routing` event for the pickers.
+
+**UI** (`views/edit/layer-input.js`, shared)
+- "Played from": Keyboard (Any keyboard, the connected keyboards, and a named one that isn't plugged in shown as
+  "<name> (not connected)") and Channel (Any channel, 1..16). Under Where it plays › Keyboard range (old layout) and
+  under Range › Octave (v6); the v6 Range row's changed dot counts both fields. A note says "Only FP-10 · channel 2
+  plays this sound.", or why it plays from any keyboard (marked `.warn`, the `--warn` token; the words carry it for
+  the colour-blind modes). Built only while `keyboardRouting().available`: in Chrome no row exists (DOM unchanged;
+  the purity checks of ui-v6 / ui-v6-edit allow the one new module request, as TOUCH's).
+- Tests: edit-v2 `slot` "KBD (D42) Played from" (none in Chrome; with `noteSources` the row appears under the range,
+  the not-connected choice and note, the Channel / Any writes); ui-v6-edit `kbd.tests.mjs` (Range); shell-unit
+  `kbd.test.mjs` (store, both controller paths, unplug, filters + warnings, song switch); unit
+  `engine-bridge/kbd.test.mjs` (contract, `from` on the wire, `setLayerInputs`, pedal OR, mock netting).
+
+**Measurements**
+- **Fixtures**: all 117 rendered by the lane's `rig_render` are `cmp`-identical to a build of the base (c64aa857,
+  `native/core` + `native/contract` + `app/js` from `git archive`) rendering the same manifest: **117/117 with g++ 13
+  Release and 117/117 with clang++-20** (both against the g++ base). The fixtures send no `from`, so they take the
+  unchanged source-less path; the "every layer on Any" `unit.kbd` case covers the `from` path's equivalence.
+- **ctest**: g++ Release 95/95 (unit.core3's 100 ms tick-gap bound failed once at 104 ms with two other agents'
+  builds on the 2-CPU box; a quiet rerun passed). clang++-20 `-Werror`: 0 warnings, 95/95 after `unit.core2b`'s
+  hello check went from `minor == 5` to `>= 5` (as test_t00c.cpp already did). ASan + UBSan (g++ RelWithDebInfo):
+  the suites the lane touches (kbd, perform, perform_carry, perform_ports, sleep, bridge, core2b: 66 cases, 73 916
+  assertions) pass with no sanitizer report. The golden.* ctests skip in a lane worktree (native/golden/out is
+  git-ignored and not rendered here); the byte identity above stands in for them.
+- **Cost** (control thread, a note-on + note-off pair through `rig_post` incl. the JSON parse, 2 synth layers, offline
+  engine, 4000 pairs, 3 runs, the box shared with other agents' builds; scratch bench, not committed): source-less
+  47.1 µs, `from` without filters 46.9 µs, `from` with filters 51.7 µs on the quietest run (the first runs were 2–3×
+  that under load for all three). The per-source bookkeeping is within the noise unfiltered and ≈ 5 µs (≈ 10 %)
+  filtered; nearly all of a pair is the instruments' note start and the JSON.
+- **Open (Ryan)**: with a filter set anywhere in a song, a pedal holds only its own keyboard's notes, also on Any
+  layers (the spec's rule). A player with one pedal on the main keyboard who wants it to hold an Any pad played from
+  the second keyboard would need "the pedal holds Any layers from every keyboard": a one-line rule change in
+  `releaseSrc` (use the sustain as a whole for a voice on an Any layer), if he asks for it after MAC_CHECK step 4
+  item 20.
+
+## kbd-skeptic (KBD review, native/docs/reviews/kbd-skeptic.md)
+
+- **F1, controller `afterRestart`**: with a noteSources engine (the 2.0 core) the held notes are no longer cleared at
+  an audio restart. The core keeps its notes and per-source holders across `audio restart` / `output` (engine.cpp
+  `requestAudio`, `hostAudioStarted` reset nothing in Perform), so clearing them left a stale holder: the same note
+  from another keyboard joined it silently and the key-up never reached the core. The web engine path is unchanged
+  (its AudioContext is new). shell-unit `kbd.test.mjs` "kbd-skeptic F1" ×2.
+- **`unit.kbd-fuzz`** (native/core/tests/test_kbd_fuzz.cpp): every layer on Any, 6 random multi-keyboard streams
+  (5 sources, pedals per input, unplugs, fades, panics, a per-keyboard `{touch}`) render L/R `memcmp`-identical to
+  the pre-KBD netted calls; filters switched at random while notes are held (12 seeds, probe layers with pedalHold,
+  sustain off, mono) leave no voice without its note-off.
+- MAC_CHECK: the KBD item is step 4 item **20** (N2 took 18, N5 19).
+
+## small2: licence notices in the native app (LIC-F1), the engine's version (native/VERSION), js_tanh (LIC-F2)
+
+- **Licence notices** (lic-skeptic Q4): the Mac and iPad apps carry a `Licenses` folder (Mac `Contents/Resources/
+  Licenses`, iPad bundle root) with `LICENSE`, `LICENSES.md` and every licence text the "Third-party code" table names
+  for shipped code, at their repo paths (12 files today; doctest, acorn and miniaudio are not shipped).
+  `native/apple/scripts/stage-licenses.sh` reads the table (`--list`, `<dir>`, `--check <dir>`); `build-core.sh`
+  stages `native/apple/build/Licenses`; `project.yml` copies it into both targets as a folder reference;
+  `package-release.sh` and release-native.yml's iPad job fail unless every file is in the built app byte for byte.
+  New files so every shipped row names one: `native/core/src/num/LICENSE.fdlibm` (js_tanh's Sun notice) and
+  `native/core/third_party/dr_libs/LICENSE` (the dual licence at the end of both headers, verbatim).
+- **getInfo** (native shell, `RigInfo`): new `licenses: [String]`, the folder's files (relative, sorted; [] if
+  absent). Settings › About in the native app adds a `Licenses` row when it is non-empty. Electron / Chrome: no change.
+- **Engine version**: `rig_version_string()` = `worship-rig-core <native/VERSION> (<git short sha>)`, today
+  `worship-rig-core 2.0.0 (…)`, was `worship-rig-core 0.1.0-skeleton (…)`. It is the hello reply's `engine` field and
+  the self-test's / rig-probe's `core`. `native/VERSION` is the one 2.x version; CMake reads it (`project(rig_core
+  VERSION …)`, `RIG_VERSION` define) and stops at configure if `project.yml` `MARKETING_VERSION` differs;
+  release-native.yml's Version step and `package-release.sh` check native/VERSION = MARKETING_VERSION = tag = bundle.
+  Nothing parses the string (the JS only shows it; tests matched the `worship-rig-core` prefix).
+- **js_tanh.cpp** rewritten from fdlibm (LIC-F2), output bits unchanged: 0 of 4.0e8 inputs differ from the previous
+  port (g++ 13, clang 20); `tests/num_tanh_test.cpp` pins a digest. Details in `native/core/src/num/README.md`.
+
+## small2-skeptic: Web Audio per-file notices, the licence table's format, tanh pins
+
+- **`native/core/third_party/chromium/NOTICE.webaudio`** (new, shipped in the apps' `Licenses` folder): the
+  WebKit-era Chromium files the Web Audio ports come from carry their own copyright lines and BSD texts, not
+  Chromium's `LICENSE` (Chromium Authors): Google 2010 (biquad, delay, reverb, audio_param, audio_utilities,
+  audio_buffer_source_node), Google 2011 (dynamics_compressor), Google 2012 (periodic_wave, oscillator_node), Google
+  2013 (up/down_sampler), Intel 2012 (direct_convolver), under three texts (BSD-2 "Apple Inc.", BSD-2 / BSD-3 "Apple",
+  BSD-3 "Google Inc."). Copied from Chromium 157.0.8103.78, comment markers removed. The licence folder now holds 13
+  files.
+- **LICENSES.md "Third-party code" table**: `stage-licenses.sh` ships every backticked path in a row's last cell (it
+  took only the first), accepts a row without the closing pipe, CRLF and aligned separators (`|:---|`). A shipped row
+  with no backticked file, or naming a file that is not in the checkout, still fails the script.
+- **`tests/num_tanh_test.cpp`**: a second case pins ±0, ±inf, NaN-in → NaN-out, and the bits on both sides of every
+  branch threshold (2^-55, 2^-54, 0.25 ln2, 0.75 ln2, 1, two k cuts, 22) plus subnormals and DBL_MAX, measured on the
+  previous port. The skeptic's own old-vs-new probe: 0 of 106,800,160 inputs differ (exact bits, NaN payloads
+  included; g++ 13 and clang 20 at `-O3 -ffp-contract=off`, and g++ with `-ffp-contract=fast -march=haswell`), and
+  this box's glibc `::tanh` agrees on all of them.
+
+## busv2-review round 2 (full remote)
+
+The re-review of the fixes (REVIEW-2: 0 blockers, S2-1–S2-3, N2-1–N2-8), on lane-busv2-fix2 from daaacb5. Still off
+by default; v1 and the basic page unchanged except a v1 PANIC over the per-IP budget, which now goes (N2-1).
+- **Pairing lockout** (S2-1): with v2 on, pairing never evicts a trusted device or a v2 device with an open socket;
+  everything else, including a basic-page token with a live v1 socket, is LRU-evictable again (round 1 kept any
+  token with an open socket, so 8 code holders could block every new phone, unlisted). Pairings get an id ("p1"…);
+  `rig_remote_info_json` adds `"basic":[{"id","address","usedSec"}]` (pairings that never said hello: no device), and
+  `rig_remote_remove_pairing(r, id)` / `Server::removePairing` ends one (its sockets close 4001; a v2 one gets bye
+  "removed"). rig-remote-dev `unpair <id>`. `'too-many-phones'` now needs 8 trusted / connected v2 devices.
+- **act panic** (S2-2): `{"t":"act","fn":"panic"}` with no args is PANIC exactly as `cmd panic` (`Message::isPanic`):
+  the panic bucket only, never the op bucket, the in-flight cap, the per-IP budget or remote-host's time budget, and
+  no id needed. PANICs are handed to the page ahead of the messages queued with them.
+- **Catch-up and the baseline** (S2-3): the free catch-up's 64 KB counts the ctl too. `ctl.baseline` is `{id, rev}`
+  (rev changes with the song); the song is `{"t":"get","what":"baseline"}`, trusted only (C++ gate and
+  `GETS_BY_TIER`), answered `{id, rev, song}` (≤ 400 K characters). A 200 KB baseline no longer rides every ctl.
+- **PANIC and the per-IP budget** (N2-1): a v2 message over the per-address budget is refused 'rate-limited' (up to
+  twice the budget; then the socket closes 1008) instead of closing at once; PANIC skips that budget. v1: an authed
+  WebSocket's PANIC over the per-IP budget goes from a socket allowance (5/s, burst 10); everything else closes 1008
+  as before.
+- **Returns** (N2-2): every HELPERS / ACTIONS row has `ret` ('none' | 'bool' | 'int' | 'id' | 'scalar' | 'result' |
+  'record'); `shapeReturn` builds the ack's `ret` from it. `record` → `{ok, recording?, cancelled?, error?}` (no
+  path, no filename); 'result' → `{ok, id?, existing?, selected?, empty?, notified?, error?}`; an error that is not a
+  code (`^[a-z][a-z0-9-]*$`) is 'failed'; strings elsewhere only when id-like. `scrubPaths` remains on the snapshot's
+  `inst` and `get bankSong` only, now case-insensitive and catching file:, UNC and %-encoded paths.
+- **Names** (N2-3): kDropped / kMarks / kFold are generated from the UCD (`tools/hostkit/gen_name_tables.py` →
+  `remote_v2_names.inc`, Unicode 15.1): all Cc / Cf / Zl / Zp / Co / Cs, the default-ignorables and U+2800; every
+  Mn / Me mark (capped at 3 per base); NFKC-to-one-ASCII-letter folding in the skeleton; Armenian look-alikes and
+  more apostrophes. Not UTS 39.
+- **Allow** (N2-4): unchanged C API; `rig_remote_allow(r, device, check)` already takes whatever number Settings got
+  from the person, so a "type / pick the number on the phone" Settings needs no core change (Ryan's call).
+- **tierOf** (N2-5): `createRemoteHost` throws without `tierOf`.
+- **Feed head** (N2-6): remote-host writes snap / patch through `feedFrame` (`{"t":…,"seq":n,` first); a snap /
+  patch the server refuses for its head sends the page `{"t":"refused","what":"publish"}` once per page, which
+  remote-host warns about once.
+- **Cost** (N2-7): per device, heavy helpers / actions (`heavyOp` = `HEAVY_OPS`: addSong, duplicateSong, deleteSong,
+  resetToFactory, addSetlist, deleteSetlist, setChart, addFromBank, tryBankSong, keepTrial, backFromTrial) 2/s, burst
+  4, in C++; remote-host's `BUDGET`: remote messages may take 100 ms of main thread per second per device (burst 200)
+  and 200 ms per second in all (burst 400), else 'rate-limited' before they run: the Mac keeps ≥ 80 %.
+- **In flight** (N2-8): an entry older than 10 s stops counting only once the page answered one handed out after it;
+  clearState drops them all. A page that answers nothing gets at most 32 messages per device, ever (round 1: 32 more
+  every 10 s).
+- Numbers (Linux, g++ release): hostkit-remote-v2 16 / 253, -server 13 / 281, -review 15 / 1088, -review2 7 / 243,
+  -service 19 / 530; all hostkit 120 / 3363; node test/unit/remote 57. The reviewer's poc2: 0 ctl frames for 50 free
+  hellos with a 200 KB ctl (was 50), the new phone pairs past 8 held v1 sockets (was too-many-phones), PANIC after 70
+  subs reaches the page (was closed 1008), every look-alike folds and the Tibetan stack keeps 3 marks, act panic
+  reaches the page past a full cap (was 0), 32 ops at the page after 10 s unanswered (was 64); its scrub PoC: all ten
+  record() spellings come back `{"ok":true}`. cost.mjs: 58 ms for 80 heavy ops; the heavy bucket allows 2/s.
+
+## busv2-review round 3 (full remote)
+
+The third review (REVIEW-3: 0 blockers, S3-1–S3-3, N3-1–N3-8; verdict: fit to build the page and Settings on once
+S3-1 is fixed), on lane-busv2-fix3 from cf5622f. Still off by default; the basic page is unchanged.
+- **PANIC at every tier** (S3-1): `remote_v2.cpp gate()` returns "go on" for `Message::isPanic()` before any tier
+  or Lock rule, and `tierError` lets `{t:'act', fn:'panic'}` (args absent, null or `[]`) through at every tier and
+  Lock. A control device's `act panic` now reaches the page under Perform Lock, the screen lock and no state.
+  `act panic` with arguments is an ordinary act (trusted only).
+- **PANIC first and last** (S3-2): at hand-out the page still gets PANICs first; then the batch in order; then, if
+  any device message was queued before the last PANIC, `{"t":"cmd","cmd":"panic"}` (no id: never answered from
+  dedupe) right after the last of them. One write of droneOn, startClick, panic reaches the page as panic,
+  droneOn, startClick, panic.
+- **Canonical PANIC** (N3-3): the page gets `{"t":"cmd","id":…,"cmd":"panic"}` or `{"t":"act","id":…,"fn":"panic",
+  "args":[]}` (id only when sent), not the message as sent.
+- **Cost** (S3-3): `heavyOp` / `HEAVY_OPS` gain selectSong, cueSong, go, nextSong, prevSong, cueNext, cuePrev,
+  restartAudio, record (2/s, burst 4 per device). remote-host: `BUDGET` is now per device 100 ms/s (burst 200),
+  trusted pool 200 ms/s (burst 400), control pool 50 ms/s (burst 100); `SERIAL_ACTIONS` (the song changes plus
+  restartAudio, record, tryBankSong, keepTrial, backFromTrial) are one in flight per device until the promise
+  settles, and each costs at least `SERIAL_MIN_MS` 40 of the budget (its work between awaits can't be timed);
+  `LAG_TICK_MS` 100 / `LAG_MAX_MS` 50: while remote messages arrive a tick measures timer lateness, and non-PANIC
+  remote work is refused 'rate-limited' while it is over 50 ms. The reviewer's PoCs: with a 12 ms re-render, 8
+  control phones at 10 Next/s leave a trusted device's fader edits 100 / 100 ok (was 52 refused); 40 sequential
+  selectSong with 20 ms of async work: 8 run in a simulated second (was 40).
+- **v1 PANIC allowance** (N3-1): only for a payload with `"cmd":"panic"` and no `"t"`. **PANIC lane** (N3-2): only
+  for PANICs the gate passes (all of them, with S3-1).
+- **Connections** (N3-4): `Server::kOverflow` 2: with the caps full, a socket from a trusted device's bound address
+  is accepted as overflow; authenticated as that trusted device it stays and the oldest authed socket of a
+  non-trusted token closes 1013 "full"; otherwise it closes 1013 (unauthenticated after 1.5 s too).
+  `Registry::trustedAt(address)`.
+- **Name tables** (N3-5): the generator exits non-zero unless Unicode 15.1.0 and Python 3.13;
+  `test/unit/remote/name-tables.test.mjs` compares the committed table with its output (skipped without
+  python3 3.13).
+- **ctl** (N3-7, N3-8): `ctl.trial` drops `pack` and `packId`; `ctl.baseline.rev` moves on `baseline.onChange` or a
+  new id (no serializing of the song for the ctl); `get baseline` serializes it.
+- N3-6 (a lockout by eight connected v2 devices that re-pair after each Remove): documented in REMOTE-FULL, not
+  built.
+- Numbers (Linux, g++ release): hostkit-remote-v2-review3 6 cases / 272 assertions; all hostkit 126 / 3635; node
+  test/unit/remote 67 (+ e2e 1).
+
+## busv2-review round 4 (full remote)
+
+The focused fourth review (REVIEW-4: 0 blockers, S4-1, S4-2, N4-1–N4-4), on lane-busv2-fix4 from 7615839. Still off
+by default; the v1 basic page is unchanged (30/30 browser suite).
+- **cmd song changes** (S4-1): `heavyOp` counts `cmd nextSong` / `prevSong` (both tiers; the bucket the act forms
+  use: 4, then 2/s per device); `nextSnapshot` / `prevSnapshot` stay on the cmd bucket. remote-host: `SERIAL_CMDS`
+  `['nextSong', 'prevSong']` are charged `SERIAL_MIN_MS` (40 ms) and held per device until the switch settles,
+  through the new **`controller.switchPromise()`** (the GO waiting or the switch loading, else null; additive).
+  A message charged at least `SERIAL_MIN_MS` needs that much budget left; `BUDGET.controlBurstMs` 100 → 50.
+- **Governor** (S4-2): busy time through a MessageChannel post (`createRemoteHost({probe})` for tests), every 100 ms
+  while remote messages arrive and on a message when the reading is older; `LAG_CONTROL_MS` 25 for control,
+  `LAG_MAX_MS` 50 for trusted, `LAG_FRESH_MS` 250 (an older reading counts as none). Timer lateness no longer counts.
+- **Overflow connections** (N4-1): anything but the `/ws` upgrade on an overflow connection is answered 503
+  (Retry-After: 2); one not upgraded within 1.5 s is dropped.
+- **Refused PANIC** (N4-2): a PANIC refused by its bucket sets `Device::panicOwed`; the hand-out adds one canonical
+  PANIC (no id) after everything handed out that turn, at most one per device per turn.
+- N4-3, N4-4: documented in REMOTE-FULL. MAC_CHECK step 4 item 19 gains "full remote, trusted under screen lock".
+- Numbers (Linux, g++ release): hostkit-remote-v2-review4 3 cases; all hostkit 129 / 3777; node test/unit/remote
+  70 (+ e2e 1). The reviewer's poc4: `cmd nextSong` 4 of 10 at the page (was 10 of 10). governor.test.mjs (real
+  timers, NCTL=3, WORK_MS=40): trusted fader ops ok 59, refused 1 (was 20 of 43); timers 1 s late and idle: 25 / 25
+  ok (was 6). The fake-clock test of the same case refuses none.
+
+## N7: menu-bar mode and Open at login (native shell)
+
+NATIVE-GAPS §N7 (rows 1c reopen / visibility, 1d menu-bar, bus relay, login item); docs/menubar-mode.md contract v1
+unchanged, its "Native side: as built" section is the reference. Swift unbuilt until CI mac-check.
+
+Files: new `native/apple/Sources/Shared/RigMenuBar.swift`, `RigLoginItem.swift`, `app/js/native-shell/90-menubar.js`,
+`app/js/native-mini/00-mini.js`, `app/js/shared/bus-relay.js`, `test/phase2/mini/fixtures/bus-messages.json`,
+`test/unit/native-shell/menubar.test.mjs`; edited `RigBus.swift`, `RigPower.swift`, `RigApp.swift`,
+`RigAppDelegate.swift`, `RigMenus.swift`, `RigHost.swift`, `RigShellRouter.swift`, `RigSelfTest.swift`,
+`native/apple/project.yml`, `app/js/controller.js` (one branch of `publishState`), tests.
+
+- **`window.rig` (Mac main page only)**: `setMenuBarMode(on)`, `getMenuBarState()`, `setLoginItem(on)`,
+  `onMenuBarState(cb)` (1.x shapes) and new `getLoginItem()` → `{openAtLogin, status}`. `getMenuBarState()` adds
+  `loginItemStatus`; its `trayBounds` is in AppKit coordinates. Non-booleans → `{error:'expected a boolean'}` in JS.
+  Settings › Mac › Menu bar now shows its rows in the native Mac app (the N0 gate: they appear because
+  `rig.setMenuBarMode` exists); the iPad has none of these members.
+- **`__rigShell`** (Swift → page): `menuBarState(text)` on both pages; `busPump()` on the main page;
+  `miniState(json, seq)` and `lastSeq` (diagnostics) in the popover.
+- **`rig.busPublish` reply**: `{ok:true, seq}` (was `{ok:true}`; 1.x answered `{ok, seq}`).
+- **RigBus** (the one hub, REMOTE-FULL §4.16): `seq` counts publishes that differ from the last state; those go to
+  `onLocalState` (status menu, popover). The remote still gets every publish (its Lock self-test relies on that).
+  `localCommand(json)`: `rig_bus_check_command` (4 KB, bus.js's rules), a command carrying `via` refused ("via is set
+  by the relay only"), `openMain` to the shell, the rest to `__rigShell.bus` (the remote's path). JS model:
+  `shared/bus-relay.js` (`checkBusState` / `checkBusCommand` = cap 65536 / 4096 UTF-16 units, JSON, depth 16, bus.js;
+  `createRelay`; `createSeqFilter`).
+- **controller `publishState({immediate: true})`** with an unchanged state now calls `bus.flush()` (sends a held
+  trailing state; nothing when none is held). Before, an unchanged state returned without flushing, so a held
+  trailing send waited on bus.js's timer. The shell's pump calls it that way; for `hello` (which also passes
+  `immediate`) nothing changes: bus.js has already sent the last state and dropped the held one before the
+  controller runs.
+- **Hidden-page throttling (finding 9; CI: 6 of 20 ticks of a 100 ms page timer in 2 s, window ordered out)**:
+  commands go in by evaluateJavaScript; the shell pumps (`busPump`) 50 ms and 300 ms after every local command and
+  every 250 ms while the popover or the status menu is open (`.common` run-loop mode); RigPower reason `menubar` (held
+  while the mode is on) begins the activity with `[.userInitiated, .latencyCritical]` instead of `[.userInitiated]`;
+  `snapshot()` gains `menubar` and `latencyCritical`.
+- **Popover**: NSPopover 320×440, `.transient`, a second WKWebView on `rig://app/mini.html` (main view's data store and
+  scheme handler, `inactiveSchedulingPolicy .none`, its own content controller: only `app/js/native-mini/*.js` and a
+  `rigShell` router for `miniCommand`, `miniLastState`, `getMenuBarState`, `miniClose`; no core handler). Pushes only
+  while shown; the newest on show. `popoverShown` / `popoverHidden` menu ids. Reopen guard 0.3 s after a close.
+- **Status item**: 1.x's template icon (`build/trayTemplate{,@2x}.png`, now bundled by project.yml), the 1.x menu
+  (≤ 12 modes), rebuilt only on a visible change; memory = the app process's phys_footprint rounded to 5 MB.
+- **Window and Dock**: close in menu-bar mode = SwiftUI close + keep running (`keepsRunningWithoutWindow`), a library
+  backup, activation policy `.accessory` while the window is closed; `showMain` (Open Worship Rig, openMain, Dock
+  click, second launch, Rig › Show Worship Rig) restores `.regular` and opens / restores the window. Window ids as 1.x
+  (`windowShown` / `windowHidden` while on, forced on `setMenuBarMode(true)`; `windowFollowDocument` on off;
+  `rig:window-visible` re-sent, forced, on every `setMenuBarMode`: new `RigApp.resendVisible()`).
+  `RigApp.mainWindowClosed()` (new) decides the Dock.
+- **Rig menu**: Show Worship Rig, Open menu-bar panel (1.x ids `showWorshipRig` / `openMenuBarPanel`, macOnly).
+- **Login item**: `SMAppService.mainApp` register / unregister; `requiresApproval` → System Settings › Login Items opens
+  and the call answers an error. Start hidden: `keyAELaunchedAsLogInItem` on the open event, or `--hidden`, with the
+  mode on: the first window is closed once per launch. Mode kept in UserDefaults `rig.menuBarMode.v1`.
+- **Tray hidden (L-30)**: `trayIsHidden(frame, screens)` (none / empty / no screen / not at the screen's top / at its
+  left edge, or `isVisible` false); checks at 0.5 s and 3 s, on screen change, activation and state changes; 1 s hold.
+- **Self-test** (no status item, Dock, login-item or setting writes: `managesApp` / `persist` false): `menubar`,
+  `menubar-tray` (7 frames), `menubar-hidden` (20 commands at 100 ms with the window ordered out: all must arrive and
+  be answered; a trailing state through the pump within 3 s), `menubar-latency` (not required: command p95 ≤ 250 ms,
+  round trip p95 ≤ 300 ms, trailing ≤ 400 ms), `login-item` (not required, read only), `menubar-off`. Adds about
+  5-6 s to the run [E] (budget unchanged, 60 s). The first CI run gives the real latencies (`menubarHidden`).
+- **Numbers (Linux, 2026-11-29)**: `test/unit/native-shell` 53 tests (menubar.test.mjs 9: 14 state and 19 command
+  fixtures through the relay model, the popover script's seq order against `createSeqFilter`, end to end bus.js mini
+  → polyfill → relay → 40-bus.js → bus.js main); `test/unit/selftest/selftest-scripts.test.mjs` 18 (the two new
+  probes); `test/phase1/shell/menubar.test.mjs` 21 (the flush on `immediate`); `test/phase2/native-shell` PASS
+  (Settings › Mac › Menu bar through the shell; a shell without the members keeps the N0 gate); `test/phase2/mini`
+  14/14 + mini-theme 14/14 on the BroadcastChannel path, unchanged; settings PASS. No latency was measured on Linux.
+
+## N7 review fixes (n7-skeptic, native/docs/reviews/n7-skeptic.md)
+
+Corrections to "N7: menu-bar mode and Open at login (native shell)" above; Swift still unbuilt until CI mac-check.
+
+- **S1 `__rigShell.busPump()`** calls `controller.publishState({immediate: true})`, not `{force: true, immediate:
+  true}`: a pump on an unchanged state sends nothing (was a full publish each time: the JSON, the IPC, two parses, a
+  remote wake), and the controller's "unchanged + immediate → flush" branch is the one that runs. The phase1 test now
+  drives the real document-start busPump against the real controller: the held state goes out once, 4 more pumps
+  send nothing.
+- **S2 tray hidden** is 1.x `tray-visibility.js`'s rule in AppKit coordinates (no / empty frame; parked at the main
+  screen's top left; below or left of its screen). Dropped: "on no screen" and "not at the top of its screen", which
+  flagged an auto-hidden menu bar or a full-screen Space (the item slides above the screen) and raised `trayHidden`.
+  `menubar-tray` has 9 frames with 1.x's answers; a node test runs the rule against 1.x on 363 frames.
+- **S3 `menubar-hidden`**: the main window is closed as menu-bar mode closes it (willClose, the web view in no window,
+  a new window takes it back), then ordered out (10 commands, reported); the runner's own `.latencyCritical` activity
+  is ended for the step. 20 `master` commands 150 ms apart after a warm-up; arrivals and answers matched by value
+  (was: any publish between two sends). Trailing state: B 30 ms after A must reach RigBus within 200 ms with the pump
+  (bus.js's own hold is ~220 ms, so only the pump can) and later than 200 ms with the pump off (negative control,
+  `RigMenuBar.pumpEnabled`, self-test only). `menubar-latency` (not required): every command answered, command p95 ≤
+  250 ms, answer p95 ≤ 300 ms. RigBus `onPublishForTest` now passes the JSON. About +4 s to the run [E].
+- **N8 RigPower `menubar`** is held while the popover or the status menu is open, or while a command's pumps are due
+  (≤ 300 ms after it), not for as long as the mode is on. The shell's timers only carry state at those moments; a
+  hidden page's throttling is WebKit's and no activity of the app reaches it.
+- **Settings › Open at login** (N10): `setLoginItem(true)` answering `loginItemStatus: 'requiresApproval'` (registered,
+  waiting for the user's OK; System Settings opened) is no longer an error: Settings turns the switch off and toasts
+  "Allow Worship Rig in System Settings › General › Login Items to open it at login."
+- **Smaller**: the menu key built in typed steps (N1); menu names by grapheme cluster, only C0 and DEL as controls (N2);
+  the close backup and the Dock from `RigApp.onClose` (willClose), not a visibility change (N3); Cancel after a
+  status-menu Quit leaves a window closed to the menu bar closed (N4); the menu is not rebuilt with the mode off or
+  while open (rebuilt on close; the 250 ms pump runs for the popover only) (N5); a popover opened with the mode off
+  drops its page when it closes (N6); the popover's `inactiveSchedulingPolicy` is `.throttle` (N7); the popover router
+  also checks the origin's host (N9); comment paths, `trayBounds` coordinates documented, the self-test's stand-in
+  window lets go of the popover page before `menubar-off` (N11).
+- **Numbers (Linux, 2026-11-29)**: node `test/unit/native-shell` 54, `selftest-scripts` 18, `phase1/shell/menubar` 21;
+  the Playwright suites in the gate run below.
+
+## Full remote: static route and page core (steps 2, 4, 5)
+
+REMOTE-FULL §9 steps 2 (rest), 4 (static route) and 5, on lane-fullpage from 531aa28. Still off by default: the
+static route needs bus v2 on as well (`rig_remote_set_v2` and the new `rig_remote_set_static`, which nothing calls
+yet: step 8), and nothing loads remote-host.js. With v2 off `/` is the basic page byte for byte (test/phase2/remote
+30/30) and the caps stay 16 / 4.
+- **v6 Perform** (`views/v6/perform.js`, R5): optional `ctx.baseline = {get() → {id, song}|null, onChange(cb) → off,
+  revert()}`: the Revert snapshot comes from it (the remote's mirror) instead of the Perform's own; changed dots,
+  "n changed" and Revert follow it (Revert calls `baseline.revert()`, which runs on the Mac). Without it the Perform
+  takes its own as before and calls `ctx.onBaselineChange()` each time it does. New on the returned object:
+  `revert()` → boolean (`v.revertSong` returns whether it reverted).
+- **main.js** (R5): `ctx.macBaseline = {get, onChange, revert}` over the mounted Perform (`savedSnapshot`, the v6
+  Perform's `onBaselineChange` and every Perform swap, `performView.revert()`; false under H-v2, which has none).
+  Step 8's wiring passes it as `createRemoteHost({baseline: ctx.macBaseline})`, so `ctl.baseline {id, rev}`, `get
+  baseline` and `act revert` are the snapshot behind the Mac's own "n changed". Not named `ctx.baseline` on purpose:
+  that one is the remote's. No new module, request or listener at flag off (ui-v6 purity unchanged).
+- **Native** (`rig_remote.h`, additive): `rig_remote_set_static(r, app_dir, build)` (before start only; 1 = taken; a
+  missing folder or a build id outside `[A-Za-z0-9._-]{1,32}` is refused; NULL / "" turns it off).
+  `Server::setStaticRoot`, `fullOn()`, `maxClients()` / `maxClientsPerIp()`, constants `kMaxClientsFull` 24,
+  `kMaxClientsPerIpFull` 6, `kStaticPerSec` 120 / `kStaticBurst` 400, `kKeepAliveMs` 5000, `kKeepAliveMax` 1000,
+  `kStreamChunk` 64 KB. `HttpRequest.http10` and `httpReason(code)` in remote_net.h (301 added).
+- **remote_static.{h,cpp}** (new, no sockets): `staticRoute(path, build)` → Detector (`/`, `/index.html`), Basic
+  (`/basic/`, `/basic/index.html`), FullIndex (`/full/`, `/full/index.html`), Redirect (`/basic`, `/full` → 301 with
+  the slash), File (`/v/<build>/<rel>`; another build's path is None → 404, never this build's bytes); `staticAllowed`
+  (segments of `[A-Za-z0-9_.-]`, none empty or starting with '.', ≤ 256 chars and 12 segments; js css woff2 svg png;
+  under js/ themes/ fonts/ assets/ icons/ remote/full/, or a root `styles*.css`; never js/engine/, js/worklets/,
+  js/engine-bridge/, js/native-shell/, js/native-mini/, samples/); `StaticFiles` (realpath of the root once, then per
+  request: the file's realpath inside it and itself allowed, so a symlink into the engine or out of the bundle is
+  refused; regular files ≤ 8 MB; `readPage` only for remote/detect.html and remote/full/index.html, ≤ 64 KB);
+  `staticHead`, `fullPageCsp(host)` (§4.10's CSP).
+- **Server** (`remote_server.cpp`), only while `fullOn()` (v2 and a root): GET / HEAD of the routes above answer
+  from the static route; everything else (the API, `/ws`, favicon, POST, OPTIONS) is v1's code path, unchanged.
+  Host (DNS rebinding) and Origin (none or `http://<Host>`) as v1, for GETs too. Static GETs spend their own
+  per-address bucket (120/s, burst 400), not v1's 30/s, and keep their socket (HTTP/1.1 keep-alive; not for HTTP/1.0
+  or `Connection: close`; ≤ 1000 per socket; closed after 5 s idle). Files stream from disk in 64 KB chunks, so no
+  file is ever whole in a client's queue (the 256 KB out cap still holds). Caps 24 total / 6 per address; an idle
+  kept-alive socket can be evicted like an unproven one, a socket mid-file cannot. Pages: the detector and the basic
+  page `no-store` with the basic page's CSP (inline script), the full index `no-cache` with `%RIG_BUILD%` replaced by
+  the build and the full page's CSP, files `public, max-age=31536000, immutable`; no Range (always 200, whole); 404
+  for anything not allowed or missing. A bundle without detect.html serves the basic page at `/`.
+- **rig-remote-dev**: `--static <app dir> [--build <id>]` (default build "dev"; with `--v2`).
+- **Pages** (`app/remote/`): `detect.html` (new, ES5, inline, 1.7 KB): `CSS.supports('color', 'light-dark(#000,
+  #fff)')` and module scripts → `location.replace('/full/' + hash)`, else `'/basic/' + hash`; links to both and a
+  noscript line. `index.html` (the D34 page) is unchanged and stays where RigBus.swift reads it; the server serves it
+  at `/basic/` (and at `/` with v2 off). `full/{index.html, main.js, transport.js, remote-store.js,
+  remote-controller.js, remote-engine.js, shell.js, remote.css}` (new; 20 modules / 433 KB with store.js and its
+  shared/ imports): see REMOTE-FULL Status "Static route and page core".
+- **Wire use** (no change to bus v2): the page sends `{auth}`, then hello after the v1 view; every op / act / cmd /
+  get has an id (`c<n>`), PANIC as `cmd panic` with an id; `get baseline` only when trusted and `ctl.baseline` moved;
+  `get snapshot` on a seq gap, an old feed, a refused helper or a refused set without `ret.value` (retried after
+  5.2 s when 'rate-limited'). D34 song and snapshot changes go as `cmd` at both tiers; the rest as `act` (trusted).
+- **Tests**: ctest `hostkit-remote-static` (5 cases) and `hostkit-remote-static-server` (8 cases: off ×3 modes, the
+  routes and headers, Host / Origin, a 600 KB file to a slow reader and keep-alive, idle close at ~5 s, the caps with
+  idle vs mid-file sockets (a 6 MB file, past the kernel's 4 MB send buffer), the static budget vs v1's, the C API);
+  node `test/unit/remote/full-{transport,store,controller,page}.test.mjs` (26 tests; the page test parses the whole
+  module graph as ES2022 and lints for APIs newer than Safari 17.5); `test/phase2/ui-v6/baseline.tests.mjs` (2, in
+  the ui-v6 suite); `test/phase2/remote-full/run.mjs` (8 Playwright cases, run-all suite `remote-full`).
+- Numbers (Linux, g++ release): hostkit-remote-static 5 cases / 155 assertions, hostkit-remote-static-server 8 / 418;
+  all hostkit 142 / 4350 (was 129 / 3777); node test/unit/remote 96 (was 70 + e2e 1); remote 30/30, remote-full 8/8,
+  ui-v6 97/97. The full page today: 20 modules, 433 KB (store.js and its shared/ imports included), detect.html
+  1.7 KB; a 600 KB file to a 4 KB receive window streams whole (the out queue stays ≤ ~128 KB).
+
+## N7 CI follow-ups
+
+- **mac-check export** (d8c56f0): `tools/mac/check.sh` exports `build/trayTemplate.png` and `@2x`, which N7's
+  `project.yml` bundles from `../../build`. Without them xcodegen failed spec validation and apple-mac / apple-sim
+  died at xcodegen (df965c3, "0 errors captured"). When xcodegen fails, its own error lines are kept now (a09c7b2).
+  First compile at a09c7b2: WorshipRig-macOS 95 s, WorshipRig-iPad 77 s, 0 errors, 1 warning each.
+- **`menubar-hidden` negative control** (`RigSelfTest.trailing`): at a09c7b2 the pump-off run took 176 ms (must be over
+  200; pump on: 31 ms). The fixed 350 ms wait before A was not quiet. Inferred from bus.js's rule, not observed: a send
+  about 44 ms before A held A, and B went out at that send + 250 ms. The page can also publish on its own (the state
+  carries `memoryMB`, for one). Each run now: the pump set (`RigMenuBar.pumpEnabled` false also stops the popover's 250 ms timer), one
+  explicit `busPump` (no bus.js timer or held state left), 300 ms without a publish, A, then B 30 ms after A's publish
+  is seen. The measure is A's send to B's on the page's clock (menubarProbe `pubwatch` / `pubs` wrap `rig.busPublish`),
+  not Swift's arrival times from B's send. bus.js's rule (a send inside 250 ms of the last one waits for that send + 250
+  ms; timers only fire late) puts B at A + 250 ms at the earliest, so `off > 200 ms` (or never) holds by construction,
+  and the relative fallback (`off − on ≥ 100 ms`) is not needed. A run without its quiet (3 s) or A's send (1 s) is
+  tried again, 3 attempts in all; `menubarHidden.trailing` has each run's ms, attempts and A's lag. The deadline stays
+  200 ms.
+- **check.sh selftest count**: the closing `selftest: FAIL in N s` line was counted as a failed check (a09c7b2: "2
+  required check(s) failed" with one in `failed`). It is no longer counted.
+- **Numbers (Linux, 2026-11-29)**: node `selftest-scripts` 19 (+1: pubwatch / pubs / flush), `test/unit/native-shell`
+  54. The Swift is checked by the next mac-check run.
+
+## Full remote: Mac wiring (step 8)
+
+REMOTE-FULL §9 step 8 (lane-remote-mac, from 531aa28; unreviewed). Off by default: Settings › Mac › Remote › **Full
+remote (beta)** (UserDefaults `rig.remote.v2.v1`) and the remote's own switch; with Full remote off nothing loads
+remote-host.js and the server runs bus v1 only, as before. Swift unbuilt until CI mac-check.
+
+Files: new `app/js/remote-mac.js`, `test/unit/remote/{remote-mac,settings-remote}.test.mjs`,
+`test/unit/remote/mini-dom.mjs`; edited `native/apple/Sources/Shared/RigBus.swift`, `RigSelfTest.swift`,
+`app/js/native-shell/40-bus.js`, `app/js/views/settings-remote.js`, `app/js/remote-host.js` (`clearEditor`),
+`app/js/main.js` (the hook), `app/styles.css`, `app/styles-settings.css`, the native-shell unit / Playwright tests and
+`test/unit/selftest/selftest-scripts.test.mjs`.
+- **Shell methods** (RigBus, macOS): `remoteSetFull {on}` (the setting; a running server is stopped and started again
+  with `rig_remote_set_v2`, which is refused while running: pairings end; the `remote` power reason stays held),
+  `remoteAllow {device, check}`, `remoteDeny`, `remoteSetControl`, `remoteRemove {device}`, `remoteRemovePairing
+  {id}` (each answers the info plus `ok`: the server's 1 / 0), `remotePublish {json}`, `remoteReply {device, json}`
+  (answer `{ok}`). Every info (replies and pushes) gains `fullRemote` (the setting) and `screenLocked`.
+- **Shell → page**: `__rigShell.remoteV2(fromJson, msgJson)` (the v2 hook, on the main queue: `from.tier` re-stamped
+  with `rig_remote_v2_tier`, never above the server's stamp, the message dropped when the device is gone; `from.now`
+  = the reading), `__rigShell.remoteTiers(mapJson)` (before every info push and after every Settings action),
+  `__rigShell.remoteScreenLocked(bool)` (DistributedNotificationCenter `com.apple.screenIsLocked` /
+  `screenIsUnlocked`, also sent to `rig_remote_set_screen_locked`, and applied again at each start).
+- **`rig.remote`** (40-bus.js) gains `setFullRemote(on)`, `allow(device, check)` (a number, else `{error}` without a
+  call), `deny`, `setControl`, `setTier(device, 'control')` (anything else `{error}`: only Allow raises a tier, R2),
+  `remove`, `removePairing(id)`, `onRemote(cb(from, msgJson))`, `remotePublish(json)`, `remoteReply(device, json)`,
+  `tier(device)` ('trusted' | 'control' | null, synchronous: the map from pushes, every info's `devices` and each
+  delivery's `now`), `screenLocked()`, `onScreenLocked(cb)`.
+- **`app/js/remote-mac.js`** `startRemoteMac({store, controller, engine, rig, toast, setBanner, openRemoteSettings,
+  baseline, changedCount, macVersion})`: remote-host while `info.on && info.v2` (dynamic import; ≤ 64 messages queued
+  while it loads; disposed when either goes); `requestBanner(info, locked)`; `REVERT_SELECTOR`, `EDITED_ATTR`
+  (`data-edited-from`, drawn by styles.css `.hold-btn[data-edited-from]::after` over the Revert button). main.js
+  starts it only when `rig.remote.onRemote` exists and exposes it as `__rig.remoteMac`.
+- **remote-host**: `host.clearEditor(songId)`; the controller's `action revertSong` ends the "last change" line too.
+- **settings-remote.js** exports `ALLOW_VARIANT` ('confirm', the default; 'pick'), `DECISION_LOCK_MS` (1000),
+  `FULL_REMOTE_HINT`, `requestCards`, `deviceRows`, `basicRows`, `pickChoices`, `tierLabel`, `usedAgo`; `mountRemote`
+  takes `allowVariant`, `now`, `random`, `timers` for tests. Test ids: `setting-remote-full`, `remote-full`,
+  `remote-requests` / `remote-request` (`data-device`) / `remote-req-check` / `remote-req-allow` / `remote-req-deny` /
+  `remote-req-pick` (`data-n`), `remote-devices` / `remote-device` (`data-device`, `data-tier`) /
+  `remote-device-meta` / `-trust` / `-control` / `-remove`, `remote-basic` / `remote-basic-row` (`data-pairing`) /
+  `remote-basic-remove`; banner `banner-remote-request` (+ `banner-remote-request-open`).
+- **Self-test**: `remote-v2`, `remote-v2-lock`, `remote-v2-power` (MAC_CHECK "Self-test"), probe
+  `RigSelfTestScripts.remoteV2Probe`, the fake phone `RigSelfTestSocket`. Between `remote` and `power`; about 1–2 s
+  when it passes [E], ≤ ~30 s of polls if every wait times out.
+- **Swift risk areas for review** (nothing compiled): `rig_remote_v2_fn` as a static closure (no captures; mirrors
+  `onCommand`); `rig_remote_set_v2(r, Int32, Self.onV2, ctx)` always passed the hook (inert while v2 is off);
+  `DistributedNotificationCenter.default().addObserver(forName:object:queue:using:)` with `[weak self]` (Swift 5.9
+  mode, as RigApp's observers); nested `withCString` in `replyV2`; `URLSessionWebSocketTask.receive` /
+  `send(.string)` / `cancel(with:reason:)` and `@unknown default` over its `Message` (macOS 10.15+); the self-test's
+  nested `[self]` closures (RigSelfTestRunner is a final class, main thread only, no actor annotations: the RigFiles
+  precedent); `r["tier"] is NSNull` on a callAsyncJavaScript result. ATS for `ws://127.0.0.1` [U] (the v1 step's
+  `http://127.0.0.1` already passes, if it does).
+- **Numbers (Linux, 2026-11-29, tree 9aa9d3a)**: node `test/unit/remote` 86 (+16: remote-mac 8, settings-remote 8,
+  remote-host's Edited-from case extended), `test/unit/native-shell` 57 (+3), `selftest-scripts` 19 (+1); gates.mjs
+  native-shell 37/37 (+1 test, 7 steps), settings 119/119, unit 913 pass, shell-unit PASS; `test/phase2/remote` 30/30;
+  fixtures clean. Logs: /home/claude/scratch/remote/gates-9aa9d3a-ui.log, rmac-9aa9d3a-{native-shell,settings,unit,
+  shell-unit}.log, rmac-remote-suite.log.
+
+## Full remote: Mac wiring review fixes (remote-mac-skeptic)
+
+Review `native/docs/reviews/remote-mac-skeptic.md` (MERGE-AFTER-FIXES: B1, S1, S2, N1–N10), then the rest of step 8
+after the rebase onto 0c3989c (steps 2, 4, 5). Swift still unbuilt until CI mac-check.
+- **Correction** to "Full remote: Mac wiring (step 8)": its numbers line's "node `test/unit/remote` 86" is
+  `node --test test/unit/remote/*.test.mjs` (Node 22 takes no directory there).
+- **B1, v1 paths under the screen lock** (hostkit): `Service::setScreenLocked(bool)` / `screenLocked()`; while set,
+  every v1 command but PANIC (`/api/cmd`, the v1 WebSocket) answers `{"ok":false,"error":"locked"}` and the view says
+  `"locked":true` (redrawn from the last state, seq + 1). `Server::setScreenLocked` feeds it `on && v2On_` (and wakes
+  the loop, so basic pages get the view at once); `setV2Enabled` re-feeds it. With v2 off: D34 exactly.
+  `Service::locked()` stays Perform Lock only. Two small hunks in `remote_server.cpp` (those two functions).
+- **S1**: selector observers on DistributedNotificationCenter with `suspensionBehavior: .deliverImmediately`
+  (`@objc` `screenDidLock` / `screenDidUnlock`), no block observer. **S2**: `RigBus.sessionScreenLocked()` reads
+  `CGSessionCopyCurrentDictionary()["CGSSessionScreenIsLocked"]` [U key] at the first watch (`sessionReading`);
+  no dictionary = locked until `NSApplication.didBecomeActiveNotification` or an unlock.
+- **N1** `remote-mac.js` `isPanicMessage(msg)`: a full load queue drops the newest non-PANIC for a PANIC (order
+  kept). **N2** Make trusted focuses the card (`tabindex="-1"`) and starts the 1 s lock. **N3** the lock signature
+  is the request cards (device, check, name, address), the device rows (id, tier, name, address, pending) and the
+  basic rows. **N5** `lateBaseline(read)` (exported): remote-host's `baseline` reads main.js's `ctx.macBaseline` on
+  each use. **N6** `REVERT_SELECTOR` = `revert-song`, `v6-revert`; the line is hidden while Revert is held.
+  **N7** a failed restart after switching Full remote keeps `rig.remote.enabled.v1` and says why. **N8** the
+  self-test socket's `maximumMessageSize` is 8 MB. Skipped: **N4** (infos carry no registry version; the tier map is
+  fail-safe either way: min of the stamp, RigBus's reading and the map), **N9** (no sink to fix; a note in REMOTE-FULL
+  Status), **N10** done in MAC_CHECK item 19.
+- **Rest of step 8**: `rig_remote_set_static(r, RigPaths.appDir, RigBus.staticBuild)` before each start, beside
+  `rig_remote_set_v2` (`staticBuild` = CFBundleVersion when it is a valid build id, else the short version, else
+  "dev"); remote-host's baseline is `ctx.macBaseline`. Self-test: `remote-v2-static` (`/` the detector, `/full/` with
+  `/v/<build>/`, `/v/<build>/remote/full/remote.css` 200, `/` the basic page again with v2 off) and
+  `remote-session-lock` (not required); `v2js` / `waitFrame` take a labeled `done:`.
+- **Numbers (Linux, 2026-11-29, tree 1468dfe)**: hostkit ctest 21/21 with g++ release, clang++-20 and ASan+UBSan
+  (new: a Service case and a server case for B1); `node --test test/unit/remote/*.test.mjs` 116 (with
+  step 5's full-* files; ours +5 incl. `screenlock-v1.test.mjs` from the reviewer's PoC, which now gets
+  `{"id":"k1","ok":false,"error":"locked"}`);
+  gates.mjs native-shell 37/37, settings 119/119, unit 943, shell-unit PASS; `test/phase2/remote` 30/30;
+  `test/phase2/remote-full` 8/8; fixtures clean. Logs: /home/claude/scratch/remote/gates-1468dfe-*.log,
+  rmac-1468dfe-{native-shell,settings,unit,shell-unit}.log, rmac-fix-remote-suite.log, rmac-fix-remote-full.log.
+
+## Full remote: round-5 review fixes (static route and page core)
+
+REVIEW-5 (2 blockers B5-1–B5-2, 3 should-fix S5-1–S5-3, 5 nits N5-1–N5-5), on lane-fullpage-fix from a3e6a20.
+Still off by default (the route needs `rig_remote_set_v2` + `rig_remote_set_static`, which nothing calls yet); v1
+and the basic page are unchanged (`/` with v2 off byte for byte, test/phase2/remote 30/30). `remote_service.cpp` is
+not touched.
+- **B5-1 / N5-3 / N5-5** (`remote_server.cpp`, full page on only; `fullVictim`): "unpaired" = every socket but an
+  authenticated WebSocket or a long poll. A kept-alive socket between responses is evictable also while it holds
+  part of its next request, and that request's head must be whole within `kFirstByteMs` (3 s) of its first byte
+  (it used to hold an unevictable slot for 15 s). Any reply that has not moved for `kStallMs` (2 s) is evictable: a
+  mid-file reader or an HTTP/1.0 close-after-file that stopped reading. Unpaired sockets share at most
+  `kMaxUnpairedFull` 12 of the 24 slots, so authenticated WebSockets and pairing always have room. When room is
+  needed, the victim is an evictable unpaired socket from the address holding the most unpaired ones, oldest first;
+  else, forced, the oldest of the busiest address when it holds more than `kMaxUnpairedPerIpFull` (4), or more than
+  one above the newcomer's address. `Client::progressAt` (last bytes out), `reqAt` (first byte of the request in).
+  With the full page off, v1's eviction rule runs exactly as before. The per-address 4 is a soft cap: a browser
+  opens up to 6 sockets for a page load, and Chromium does not retry a request on a fresh socket that was closed, so
+  a hard 4 would fail module loads; sockets past 4 are admitted only while nobody else needs the room, and they are
+  the first to go when someone does.
+- **N5-2**: the static budget (120/s, burst 400) is keyed like the caps: per IPv4 address, per IPv6 /64.
+- **B5-2**: `from` gains `"session":n` (the socket's hello generation, from 1; a repeated hello keeps it).
+  remote-host keys dedupe by (device, session, id) and never answers PANIC (`cmd panic`, arg-less `act panic`) from
+  dedupe. The page numbers requests `c<8 base-36 chars per load>-<n>` (`transport.js` `loadPrefix`), so a reloaded
+  page never reuses ids. A `from` without `session` (an older native build) keys per device as before.
+- **S5-1**: why a token ended (`removed` / `forgotten` / `evicted`) is kept for the service's life (`endedLog_`:
+  sha1 of the token → reason, the 64 newest; cleared by stop). A dead token's WebSocket auth closes 4001 with that
+  reason instead of `not-paired`, so a phone asleep through a Remove is told `removed` and its page blocks
+  auto-pairing. Page: `armQrCode(transport, code)` (transport.js, used by main.js) disarms the link's code on the
+  first welcome as well as on the first unpaired state.
+- **S5-2**: an edit (set or helper) or a resync answered `offline` / `timeout` sets `store.needsBase`, resyncs when
+  the socket is live, and is reported `not-saved` ("Not saved: the Mac did not get that change…"). The next hello
+  then carries `have: null`, so it gets a whole base; `applySnap` clears the flag.
+- **S5-3** (`remote_static.cpp`): folders, the deny list and extensions match without regard to ASCII case, and the
+  opened file's realpath must equal the request's path byte for byte. That refuses every symlink, including one to
+  an allowed file. Each segment must also appear spelled exactly so in its folder's listing (`exactOnDisk`,
+  readdir), so a case variant is refused on APFS whatever case `realpath(3)` reports there. On a case-insensitive
+  volume (the Mac CI's /tmp) the ctest's `JS/` case runs against the real folding. MAC_CHECK step 4 has an "APFS"
+  sub-step to confirm on the Mac.
+- **N5-1**: every served file carries `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline';
+  sandbox` (`kFileCsp`). It takes effect when a file is opened as a document, as with SVG; module scripts, styles
+  and fonts ignore it.
+- **N5-4**: `V2Limits.trustedIdleMs` (default 12 h; 0 = never). A trusted device not heard from for that long (no
+  hello, message or ping; the full page pings every 10 s while open) drops to control, and its sockets get
+  `{"t":"tier","tier":"control"}`. `Device::lastSeen`, `Registry::seen`, `Registry::dropIdleTrust`. The clock
+  starts at Allow.
+- Numbers (Linux, g++ release): hostkit-remote-round5 5 cases (B5-1's three attack modes from 4 addresses: a new
+  pairing answered < 1.5 s, a v1 WebSocket reconnect with PANIC and a v2 reconnect with PANIC < 2.5 s each; the
+  partial head closed at 3 s; S5-1 `removed` / `forgotten` / `not-paired`; N5-4; B5-2 sessions). The reviewer's
+  poc5 on this tree: every mode answers a newcomer at once (was 14.8 s), case variants 404, the removed token's
+  close says `removed`. Node: test/unit/remote 121 after step 8 (round5.test.mjs 6); remote-full 9/9;
+  ui-v6 98/98.
+- **Follow-ups (coordinator, after step 8):**
+  - `act revert` on the H-v2 Perform: `views/perform.js` (H-v2, the Mac's default) now calls
+    `ctx.onBaselineChange()` whenever it takes its Revert snapshot, and returns `revert()` → boolean. So
+    `ctx.macBaseline` (get, onChange, revert) follows either Perform. remote-host acks `act revert` `failed` unless
+    the baseline's `revert()` returned true or a promise: never a silent ok.
+  - The static build id (RigBus.swift `staticBuild`): the marketing version plus the core's git sha, taken from
+    `rig_version_string`'s "(…)" (7 characters), as `2.0.0-abc1234`. Without a sha it is the marketing version alone,
+    and an invalid id becomes "dev"; each candidate is checked against `rig_remote_set_static`'s rule.
+    `CFBundleVersion` is "1" in project.yml (CURRENT_PROJECT_VERSION), so `/v/1/` would never have busted the
+    year-long immutable cache. The sha is the commit the core was built from: package-release.sh builds the core and
+    copies app/ from the same tree, so a release gets a new URL. A dev build with uncommitted app/ edits keeps its
+    URL, so reload with the cache cleared.
+
+## Full remote: round-6 review fixes
+
+REVIEW-6 (0 blockers; S6-1; nits N6-1–N6-3), on lane-fullpage-fix6 from dfdc61c. The feature is still off by
+default. With v2 off, v1 and the basic page are unchanged.
+- **S6-1** (`remote_server.cpp`, full page on only):
+  - Each socket samples its response's send rate about once a second (`Client::noteSent`, `healthy`, `slow`).
+  - "Healthy" means it moved ≥ `kHealthyBps` (16 KB/s) over the last 1–2 s, or it is in its first
+    `kHealthyGraceMs` (1 s).
+  - Forced eviction (`fullVictim` step 2) never takes a healthy transfer. With only healthy ones left, the
+    newcomer is refused (closed unanswered, as when nothing could make room), so a live page load is never cut
+    mid-module.
+  - A response past its first second dripping under 16 KB/s is evictable, as a stalled one is.
+  - Cost of the trade: holding newcomers out now takes ≥ 16 KB/s of real reading per held socket (12 sockets,
+    ≥ 192 KB/s). Trusted devices keep their overflow sockets.
+  - `ServerTimeouts.sendBufferBytes` (tests) sets SO_SNDBUF on accepted sockets, so loopback drains like Wi-Fi.
+- **S6-1** (page): `app/remote/full/boot.js` (new) imports main.js. If any module of the graph fails to load, it
+  reloads the page once, guarded by sessionStorage `worship-rig.remote.full.reloaded`, which a good load clears. A
+  second failure shows "The remote did not load completely" with Try again and Basic page links. Without
+  sessionStorage there is no reload. `index.html` now loads boot.js (one line).
+- **N6-1**: `removed` / `forgotten` end reasons have their own log (`endedFinalLog_`, the newest
+  `kEndedFinalMax` 256, cleared by stop); `evicted` keeps the 64-entry one (`kEndedMax`). A pairing flood that
+  evicts can no longer push out a Remove's reason.
+- **N6-2**: remote-host dedupes only a `from` that carries `session`. One without (an older native build) is
+  processed with no dedupe at all, PANIC included: keyed per device alone, a reloaded page's ids could be answered
+  from the previous page's acks. Retries only ever go on the same socket, so nothing relies on cross-socket
+  dedupe.
+- **N6-3**: `V2Limits.trustedMaxMs` (default 24 h; 0 = off). A trusted device drops to control that long after
+  Allow, however busy it is (a page left open pings every 10 s), and its sockets get
+  `{"t":"tier","tier":"control"}`. Full access again needs a new Allow. `Device::trustedSince`;
+  `Registry::dropIdleTrust` applies both limits.
+- **Numbers** (Linux, g++ release): hostkit-remote-round6, 3 cases:
+  - S6-1 with a 4 KB send buffer: 12 readers at ~256 KB/s from 3 addresses; the newcomer is refused and no transfer
+    is cut. A reader that stops gives way after `kStallMs`, and the page load's 6 MB files arrive whole. Without the
+    fix the same test cuts a page-load socket.
+  - N6-1: 90 pairings, and the removed token still closes 4001 `removed`.
+  - N6-3: a fake clock, 10 s.
+
+  The round-5 B5-1 test now pairs after the 1 s grace: a mid-file reader that moves nothing is evictable from then
+  on. All remote suites: 151 cases / 4603 assertions. node test/unit/remote: 124; remote-full: 10/10.
+
+## Full remote: control-plane reserve (round-6 follow-up)
+
+This closes the round-6 trade-off without raising the 16 KB/s floor. It is on lane-fullpage-fix7 from 4a81051 and
+applies only with the full page on; with v2 off, v1 is unchanged.
+- **Server** (`remote_server.cpp`):
+  - `Server::kReserve` = 4 of the 24 slots never hold unpaired static GETs. Normal sockets get 20
+    (`fullVictim` counts `maxClients() - kReserve` and ignores reserve sockets).
+  - A newcomer enters the reserve (`reserveAdmit`) when normal room is full and nothing may go. The limits are 4 in
+    all, `kReservePerIp` = 1 per address, and the server's 24.
+  - Its head must be whole within `kFirstByteMs` (3 s). Only a pairing POST, a `/ws` upgrade or a v1 `/api/*` call
+    (long polls included) is served. Anything else, a static GET included, gets `503 Retry-After: 2`.
+  - An authed WebSocket or a long poll leaves the reserve and counts as paired. An unauthed WebSocket there gets
+    the 1.5 s auth grace and then closes 1013.
+  - A full reserve, or an address that already holds its one reserve socket, gives up its oldest reserve socket
+    that has not sent a whole head yet (the address's own first). Idle or half-sent connections churn out at the
+    next newcomer and can't hold the reserve; one already being served is never cut.
+  - `Client::reserve` and `Client::headSeen` track this.
+- **Tests**: hostkit-remote-round7. Setup: a 4 KB SO_SNDBUF; 12 healthy static readers at ~256 KB/s from 3
+  addresses; reserve squatters from 4 addresses re-opening a half head every 50 ms. Results:
+  - a pairing from a fresh address succeeds in < 2 s;
+  - the band phone's v1 and v2 reconnects with PANIC each succeed in < 2.5 s;
+  - a static newcomer gets 503 or no room;
+  - no reader is cut;
+  - with the reserve disabled, the pairing fails.
+
+  The round-6 S6-1 case and the caps case now see the reserve: a pairing gets in, and a static GET gets 503.
+
+## Full remote: static build id without git (dfdc61c CI follow-up)
+
+- `RigBus.staticBuild` has a new fallback. When the core reports `(nogit)`, as in tools/mac/check.sh's git-archive export, the id becomes `<marketing>-t<executable mtime, base 36>` instead of plain `<marketing>`. Before this, every such build shared `/v/2.0.0/`, which is cached as immutable for a year. Builds from a checkout keep `<marketing>-<sha7>`, and "dev" is still the last resort.
+- Unreviewed, part of feature full-remote. The proof is CI mac-check's `remote-v2-static` detail, which should read `build 2.0.0-t…`.
+
+## Full remote: views and layouts (steps 6, 7)
+
+Lane remote-views (D49; native/docs/lanes/REMOTE-FULL.md §4.2, §4.5, §4.13, §9 steps 6–7). Off by default with the
+rest of the full remote (nothing changes on the Mac: no file outside `app/remote/full/`, its tests and
+`test/run-all.mjs` was edited; no view, no `app/js/**` module, no C++ or Swift).
+- **Views (R1, §4.2)**: `app/remote/full/views.js` mounts the Mac's own `mountPerformV6`, `mountEditV6` and
+  `mountChartV6` unchanged over the RemoteStore, RemoteController and RemoteEngine, with a ctx shaped like main.js's:
+  `{store, controller, engine, midi: null, recorder: null, rig: null, toast, openSettings, closeSettings, setView,
+  openBank, quickButton: null, getBaseline, baseline}`. `baseline` is step 2's seam (the Mac's Revert snapshot) and
+  `getBaseline` is the mounted Perform's `savedSnapshot` (Edit's changed dots), as on the Mac. **No new ctx seam was
+  needed**: no view file changed. `setView('edit')` is trusted-only; `settings.view` is this device's (R13).
+- **Stylesheets**: the views link `./styles-v6.css` etc. relative to the document, which is `/full/` here and never
+  served. views.js links them first from the build root (`/v/<build>/…`) under the attribute each loader looks for
+  (`data-v6-css`, `data-v6-edit-css`, `data-chart-css`, `data-v6-chart-css`; list: `view-css.js` `VIEW_CSS`), so the
+  loaders find them and add nothing. `index.html` links `styles.css` (the components) before `remote.css`.
+- **Warm-up (risk 5)**: `preload.js` fetches files into the HTTP cache three at a time (`WARM_CONCURRENCY`) before the
+  module loader asks for them: round 6's `boot.js` for the page core (before its `import('./main.js')`; its reload-once
+  rule is unchanged), main.js for the views and their CSS, theme.js for a theme's fonts and images. Why: the views are
+  84 more modules (1.5 MB on disk) and 22 stylesheets (354 KB) over the core's 25 modules (472 KB), and a browser loads
+  a graph on 6 sockets at once. The server allows 6 sockets per address and counts this page's WebSocket among them
+  (`maxClientsPerIp`, round 5 B5-1; round 6 S6-1 refuses a newcomer rather than cut a healthy transfer). Measured before
+  the warm-up: the views' first load next to the open WebSocket got `net::ERR_CONNECTION_RESET` /
+  `ERR_SOCKET_NOT_CONNECTED` on 10–16 modules and never mounted. After it: none. (A page whose HTTP cache is off, e.g.
+  Playwright routing, still fails that way: the cache is what makes it work.) A views load that fails anyway reloads the
+  page once (sessionStorage `worship-rig.remote.full.views-reloaded`, cleared by a good load), then says so: a second
+  `import()` cannot help, Chromium keeps the failed module in the page's module map (measured). The scan follows `import
+  … from` / `export … from` lines and CSS `@import url()`, never a JSDoc `import()` type (full-views.test.mjs: it finds
+  exactly acorn's static graph, 109 modules). Loopback times here: a cold phone page paired and its views mounted in 0.7
+  s; a reload 4.5–5 s, of which ~4 s is the server's 1-per-5-s snapshot token (B2).
+- **Theme (§3.2 local)**: the Mac's theme files name fonts and textures from the root (`url('/fonts/…')`), which the
+  static route never serves. `theme.js` fetches the theme's sheet and puts it in `<style id="theme-css">` with those
+  URLs moved under `/v/<build>/` (CSP `style-src 'unsafe-inline'`). It sets the attributes main.js sets (`themeAttrs`)
+  and the `cvd-rg` / `cvd-by` class. The Mac's files are unchanged. Every font and image the themes name exists under
+  `fonts/` or `themes/` (test).
+- **Lock overlay (§4.3, changed)**: a **control** device's views now see `performLock: true`. The views' Lock look is
+  their read-only look: faders, Add, Arrange and library changes are frozen, while the song, snapshot and drone controls
+  stay live (D34's set). Writes are still refused by remote-store (`not-trusted`). Trusted: `false` as before. Offline:
+  the Mac's. A tier change notifies every view.
+- **Control's drone (D34)**: the v6 Drone module's ON tile writes the current song's `drone.mode`. For a control
+  device, remote-store's new `controlWrite(path, value)` hook (main.js) sends that one write as the page command
+  `droneOff` / `droneOn` instead of refusing it; the Mac's patch brings the tile's new state. Every other control
+  write is still refused.
+- **remote-store fix**: a value the store keeps as absent (an optional field at its default, e.g. a slot's `muted:
+  false`) was sent as `undefined`, which JSON leaves out. The Mac then refused it and kept the old value: a strip's ON
+  tile turned off on the remote and never back on at the Mac. It now goes as given, and the Mac's store drops it the
+  same way. Also new: `store.pending(path)` (a coalesced edit not sent yet).
+- **Layouts (§4.13; `layout.js`, `remote.css`)**: `.rf[data-layout]` is phone < 700 px, tablet 700–1099 px or laptop ≥
+  1100 px. It carries `[data-module]` and `[data-place]` (play | side | edit | bank | panel).
+  - Phone: header · module · tab bar Play · Setlist · Chart · Edit · More (Drone, Click, Notes, Song bank, Record,
+    Settings, Device). A module is one region of the mounted v6 Perform: Play is the song bar, snapshots and strips plus
+    a Previous / Next row (the v6 song bar has no arrows); Setlist, Chart, Drone and Click are that sidebar module, full
+    width; Song bank is the browser alone. Edit is the v6 Edit as one scrolling column with Revert and Fade out pinned.
+    A phone never chose a chart placement, so it gets `placement: 'side'` (the chart is a module).
+  - Tablet / laptop: the v6 layout (its own iPad CSS on a tablet) plus a left rail of every module. A remote panel is a
+    card beside the rail with ✕.
+  - Header on every layout: connection, Control / Full access (a tap opens Device), "Mac locked" / "Mac screen locked",
+    "Edited from <device>" (ctl.edited, not this device's own), Lock / Unlock (trusted; the Mac's real Lock) and PANIC.
+    The v6 bottom row's own Lock and PANIC are hidden on the remote: the header has them.
+  - Under the header, §3.1's banner strip, from the ctl's allowlisted status (no Mac message text): the Mac's sound
+    stalled / restarting (with Restart audio for a trusted device), or its library not saving
+    (`status.library.readOnly`).
+  - Phone Edit's friendly subset: `FRIENDLY_HIDDEN` hides Tone EQ, Touch, Sustain and Advanced (instrument), My Pads and
+    Behaviour (drone), Chorus and Sends (effects), Tape, Glue and Wheels (master). "More…" shows the whole panel. A
+    category the subset hides that was open gives way to the first shown one after a rig-tab switch; Sound's "More tone
+    shaping ▸" opens the whole panel.
+  - Mac-only controls hidden on every remote (`MAC_ONLY_HIDDEN`): Quick › This Mac (Touch, pedal), Range's Set lowest /
+    highest by playing, the EQ's A / B and Copy as text, the drone's My Pads folder, and the computer-key letters. The
+    chart's Stage / Sidebar switch is hidden on a phone (`PHONE_HIDDEN`). Each list is drawn into one `<style>`, and the
+    e2e suite fails if a selector stops matching the real views.
+  - Shortcuts (window keydown, never note keys): ⌘. / Ctrl+. PANIC; Esc as main.js `escPanicKey` (panics on Perform, not
+    while typing, over a modal or in Edit; with this device's `escPanics` the press also panics while something is
+    open); ← / → songs; [ / ] snapshots; ⌘E Perform / Edit; ⌘L Lock (trusted); 1–9 the first nine modules.
+- **The remote's own panels (`panels.js`)**: Notes (the current song's notes in a text box, song-bound
+  `songs.<id>.notes`, 300 ms coalescing, "Saving…" / "Saved on the Mac", read-only for control; the v6 sidebar's Notes
+  module only reads). Record (`controller.record`, the time counted from `status.recording`). Settings: Theme,
+  Colour-blind colours, Chord charts (live), Esc always panics (this device's); Mono output and Restart audio (trusted);
+  Export library (a download of the mirror); this device's name (next hello); About. Device is the core's song card.
+  Settings is the remote's own card, **not** `views/settings.js` with a `remote` profile (§3.9): the Mac view reaches
+  `/api/health`, MIDI, folders, backups and the native shell nearly everywhere, and §3.9 leaves the remote ten rows of
+  it.
+- **Degrading (§4.5)**: spy pass (`?spy=1`, views.js `spyOn`). Driving Perform, every sidebar module, every Edit tab and
+  category (EQ included) and the Quick sheet, on a phone and a laptop, read no controller or engine member the remote
+  lacks except the feature-detected ones (`ENGINE_DETECTED`: getEqResponse, getSlotPlayRange, eqAudition, ctx …;
+  `CONTROLLER_DETECTED`). Learn mode never starts (only Settings enters it, and that is Mac-only). The KBD lane's
+  "Played from" builds nothing here (no source routing). Meters and the EQ spectrum stay blank until step 9 (no
+  `analyserL/R`, `slotLevel` null).
+- Tests: `test/unit/remote/full-views.test.mjs` (10). `test/phase2/remote-full/run.mjs` now has 25 cases (fake Mac in
+  `fake-mac.mjs`, real instrument list) on a phone 390 × 844, a laptop 1440 × 900 and a Control phone: module switcher,
+  Perform (play bar Next, a strip's ON tile), Edit down to an EQ band's dB (phone, More…), the friendly and Mac-only
+  lists matching the real views, a chart file imported on the phone (`setChart`), notes typed, laptop rail and
+  shortcuts, Chord charts off / on and panel ✕, "Edited from", Revert held on the remote, the Lock overlay, Control
+  view-only and its Drone tile (D34), the banner strip and its Restart audio, the spy pass, a views load failing once
+  (one reload), round 6's boot reload (now unrouting after its two failures, so the reloaded page has its HTTP cache),
+  zero console errors and no HTTP ≥ 400 on every page. Every edit is checked on the Mac's store. The suite has a
+  WebKit project when Playwright has WebKit (not on the cloud box). Its run-all timeout is now 10 min.
+
+## Full remote: Ryan's decisions 2026-11-29 (Mac side)
+
+lane-remote-mac2 from origin/v2-native. Swift unbuilt until CI mac-check.
+- **Allow variant**: `settings-remote.js` `ALLOW_VARIANT = 'pick'` (three two-digit numbers, "Which number does the
+  phone show?"; a wrong pick is Not now). 'confirm' stays built and tested (`mountRemote({allowVariant:'confirm'})`).
+  MAC_CHECK item 19's Allow step describes the pick card.
+- **Devices' times** (hostkit, additive): every entry of info's `devices` gains `lastSeenSec` (since its last hello
+  or message), `trustedSinceSec` and `trustEndsSec` (trusted only, else `null`; ends = the earlier of `lastSeen +
+  trustedIdleMs` (12 h) and `trustedSince + trustedMaxMs` (24 h), when the sweep drops it). Built in
+  `remote_v2.cpp` `Registry::devicesJson`; `remote_server.cpp` untouched. Settings shows a `remote-device-times`
+  line ("last seen 2 min ago · full access since 2 h ago · ends in 9 h 58 min"; title names the 12 h / 24 h rule),
+  counts on from when the info was read, and reads `rig.remote.info()` again every `TIMES_REFRESH_MS` (30 s) while
+  the list shows (last seen moves without a registry change). New exports `ago`, `inTime`, `deviceTimes`,
+  `TIMES_REFRESH_MS`; `deviceRows` rows carry the three fields.
+- **N7 status menu**: no "Memory: N MB" line in the native menu (`RigMenuBar.footprintMB` and its item removed; the
+  menu key no longer has the memory part). The `menubar` self-test step also checks no title starts "Memory: ".
+  The Electron tray (docs/menubar-mode.md "Tray", `test/phase1/shell/electron.boot.mjs`) keeps 1.x's line.
+- **Already built** (no change): a 9th pairing is refused 'too-many-phones' when all eight are kept (trusted or with
+  an open socket); otherwise the least recently used idle pairing is evicted (D45). With Full remote on, the screen
+  lock makes the basic page PANIC-only (remote-mac-skeptic B1). An unreadable session lock state at launch counts as
+  locked (S2).
+- **Numbers (Linux, 2026-11-29, tree a6cbc02)**: hostkit ctest 24/24 with g++ release, clang++-20 and ASan+UBSan
+  (the registry case asserts the three fields); `node --test test/unit/remote/*.test.mjs` 136; gates.mjs
+  native-shell 37/37, settings 119/119, unit 964, shell-unit, remote 30/30, remote-full 25/25 PASS; fixtures clean.
+  Logs: /home/claude/scratch/remote/gates-a6cbc02-*.log, rmac2-a6cbc02-*.log, rmac2-remote-suite.log,
+  rmac2-remote-full.log.
+
+## Full remote: views review fixes (remote-views-skeptic)
+
+Review `native/docs/reviews/remote-views-skeptic.md` (MERGE-AFTER-FIXES: B1–B2, S1–S8, N1–N11). Off by default with
+the full remote. Two Mac view files changed, each a leak or a dead end fixed in place (`v6/bank/bank.js`,
+`v6/chart/chart.js`); everything else is `app/remote/full/` and its tests.
+- **B1 (reconnect)**: a null tier (offline, reconnecting) is unknown, not control. `views.onTier` / `layout.onTier`
+  act only on a real `control`; remote-store keeps the last tier the Mac gave (`knownTier`) for the Lock overlay, so a
+  Mac locked during a reconnect never shows a trusted device's views Lock (which closes the chart editor, chart-view
+  V4), and the shell keeps `data-tier`. Back in the foreground the page calls `transport.check()`: a live socket gets
+  a ping and is kept when anything is heard within `T.CHECK_MS` (2.5 s); a silent one is replaced, a dead one
+  reconnects at once (it used to drop a healthy socket on every `visibilitychange`). e2e: Edit open, background /
+  foreground (no reconnect: 0 welcomes), a reconnect with the Mac locked meanwhile: Edit stays; the chart editor
+  with typed text, background / foreground and a reconnect: the text is still there.
+- **B2 (keys)**: songs on ⌘← / ⌘→ (Ctrl off Apple keyboards, `layout.js APPLE`), as the Mac's controller.js, on
+  Perform only; plain arrows belong to the focus. No shortcut but PANIC (⌘. / Ctrl+.) while a field, slider (native
+  range or `role=slider`), select or button has the key (`keyForControl`); the same for 1–9, `[` / `]`, ⌘E, ⌘L. e2e: a
+  focused Brightness slider takes →, ⌘→, ←, 2, ], ⌘E: the slider moved, the song and the module did not.
+- **S1 (Esc)**: only a shown modal counts (`modalOpen`: main.js escModalOpen's `!closest('[hidden]')` and client rects);
+  the mounted Edit's hidden alertdialogs made every Esc a dialog's. e2e: Esc on Perform panics; Esc in the chart
+  editor closes it without a panic.
+- **S2 (refusals, Control)**: a set refused on the page (control, offline, Mac-only path) now notifies every view
+  (`refuseSet`), so a control that moved itself draws the store's value again (e2e: a Control fader nudged with the
+  keys goes back). On a Control device `CONTROL_HIDDEN` hides Save / Update / Save as new snapshot, Arrange, Space,
+  key, transpose, Revert, Fade out, Quick, Click's Tap, Setlist's + Add, Add a chart; `CONTROL_INERT` makes every
+  strip control and the snapshot chips untouchable (the strips still scroll). Both lists are checked against the views.
+- **S3 (Song bank)**: leaving its module closes it (`views.closeBank`); `openBank` only opens a closed one. The bank
+  view itself kept every render's buttons alive: `button(d, …)` put their blur-after-pointer listener on the bank's
+  disposer for the life of Perform, so each open, filter tap and selection added +5 listeners / +10 nodes on the Mac
+  too. Each render now gets its own disposer (filters, list, detail). Measured: 20 open / close cycles 0 / 0 (were
+  +100 listeners / +200 nodes); e2e: 30 visits within +4 listeners / +40 nodes.
+- **S4 (banner)**: the play bar, views and panels sit in `.rf-stage` under the banner, so a banner moves them down.
+  e2e: with the banner up, the Notes heading is under it and is what is drawn at its own position.
+- **S5 (Mac updated)**: the page reloads once per build when the Mac runs another one, then says "The Mac was
+  updated: reload this page" (sessionStorage `worship-rig.remote.full.build-reloaded` holds the build it reloaded
+  from). Signals: `welcome.build` differing from the page's (when the native lane sends it); else a HEAD of the page's
+  own `boot.js` answering 404 at a welcome or an unpaired / blocked state (≤ 1/s, never dropped); a warm-up 404
+  (`warmGraph` now returns `notFound`). e2e: the fake Mac restarted on the same port with build e2e2: the page
+  reloads into e2e2; a welcome naming e2e9 reloads once, the second time it only says so.
+- **S6 (landscape)**: `layoutFor(w, h, coarse)`: phone when the width ≤ 699, the shorter side < 500 (`PHONE_SHORT`), or
+  a coarse pointer ≤ 500 px tall; `.rf[data-orient]`. Phone landscape: the tab bar is a 72 px column on the left,
+  the header 48 px, More opens beside it, the strips' height fits. e2e at 844 × 390 and 932 × 430: phone, landscape,
+  PANIC / tabs / Next in the viewport, the tab bar a column, the strips within the height (screenshots outside the
+  repo: `RF_SHOTS`).
+- **S7 (CSV; Ryan 2026-11-29: hide it on the remote until a batch import exists, no batch path)**: a new optional ctx
+  member, `ctx.songListImport` (`views/chart/import.js` chartReview): `false` makes the review of a CSV song list say
+  "add song lists at the Mac, in the chart import there" with nothing to save, and `save()` adds nothing. The full
+  remote's ctx sets it (views.js); the Mac's ctx lacks it, so its path is unchanged (node test both ways). A chart
+  file or a pasted chart imports from the remote as before. Kept from the first fix because it is right for every op:
+  remote-store sends helpers one at a time, in order, and a set waits while a helper is queued; an op answered
+  `rate-limited` is sent again after `RETRY_MS` × its try (≤ 3 s, ≤ 40 tries) instead of being refused and rolled
+  back (a rate-limited set again with its newest value); a batch of ≥ 3 heavy helpers reports the Mac's acks
+  (`onProgress`). No remote-ops change. e2e: an 8-row CSV picked on the phone: the review says so, Save is disabled,
+  nothing reaches the Mac.
+- **S8**: server side (native lane); the reload case allows 30 s for its base. Measured here before that fix: a
+  reload's views about 4.5 s after the page.
+- **Nits**: N1 the Notes box keeps its song while focused ("Now playing: <song> · tap to switch"); N2 the not-saved
+  toast says the Mac's version comes back in a moment; N3 44 px for the tier badge, Lock, More… / Fewer, Settings'
+  selects and fields, and Edit's column ends 64 px lower so More… covers no row; N4 the strips' height on a phone is
+  `clamp(260px, 100dvh − 210px, 470px)` (landscape `clamp(220px, 100dvh − 120px, 470px)`); N5 `v6/chart/chart.js`
+  forgets a failed editor import; N6 a view stylesheet that fails is a failed views load (reload once, then the
+  message); N10 the play bar says "loading…" while a Next is refused. Not done: N7 (the gate map: coordinator), N8
+  (⌘L / ⌘E / ⌘. reserved by browsers: needs a Mac browser; PANIC never depends on ⌘.), N9 (iOS keyboard and the fixed
+  frame: needs the iPhone), N11 (gzip: server side); N3's 24 px sentence words are the v6 view's own.
+- **Ryan's decisions (2026-11-29)**, as built: S7 above (CSV hidden on the remote, no batch path); an offline edit
+  that was lost takes the Mac's version back and shows the "Not saved" notice (round 5 S5-2, N2's wording); Control
+  devices get "Ask at the Mac for full access" rather than a read-only Edit; the EQ's A / B stays hidden on the
+  remote; notes stay in both places (the remote's Notes panel and Edit › Song); phones get no warning text for now
+  (none was built: no "raise Auto-Lock" hint, §4.12).
+- Tests: unit 140 (full-views 15: reconnect overlay, refusal re-notify, the queue / retry / progress, layout / keys,
+  songListImport; full-transport + check()); remote-full 33.
+
+## Full remote: fix 8 (per-address cap, snapshot budget, welcome build)
+
+Asked for by the views lane and the views review (`native/docs/reviews/remote-views-skeptic.md` S5, S8). Native
+hostkit only; no page change.
+
+- **Per-address cap** (`Server::fullVictim`, full page on): the 6 per address now count that address's unpaired
+  sockets only (static GETs, pairing, a WebSocket before its auth). An authed WebSocket or a long poll still counts in
+  the 24 and as paired for the unpaired room (12), the reserve and the fairness rules. A phone with the full page open
+  gets all 6 sockets for a page load. Paired sockets stay bounded by the tokens (8 × 2) and the 24. v2 off: v1's
+  16 / 4 unchanged.
+- **Snapshot budget** (`Server::v2Base`, S8): the device's snap token (1 per 5 s, burst 1) is now spent only when the
+  page must build a snapshot (`need`: nothing cached that the base can be made from). A base served from the cached
+  snapshot (hello or `get snapshot`), or a catch-up over `kCatchUpFree` (64 KB), takes the new per-device `cached`
+  bucket instead (`V2Limits::cachedPerSec` 0.5, `cachedBurst` 3). That bucket bounds the copies of a snapshot of up to
+  ~3 MB a device can queue: about 1.5 MB/s, not the message bucket's 120/s. The burst of 2 first asked for is not
+  needed, so `snapBurst` stays 1: a reload within 5 s mounts from the cache and never waits for the snap token. The B2
+  guarantee holds: 40 hellos make the page build one snapshot (one `need`), and get 1 + 3 cached copies, then 1 per
+  2 s. The round-1 B2.1 test now counts those, and S2-3's free catch-up is bounded by the cached burst. The page still
+  builds only on `need` (one outstanding, retried after 5 s).
+- **`welcome.build`** (S5, additive): `{"t":"welcome",…,"check":…,"build":"<id>"}`, the build id from
+  `rig_remote_set_static`. It is omitted when no static root is set. A full page whose own build differs reloads.
+  REMOTE-FULL §4.7 and §4.9 are updated.
+- **Measured** (fake Mac `rig-remote-dev --v2 --static`, Chromium, phone viewport, `page.reload()` right after the first
+  base, until `store.seq` is set; 3 reloads): before (6ab8baf) 5134, 5098, 5118 ms (each waited for the snap token).
+  After: 124, 93, 84 ms.
+- Tests (`test_remote_v2_server.cpp`, suite `hostkit-remote-fix8`): an address with an authed WebSocket opens 6 healthy
+  static transfers, all served, and a 7th is refused 503 while the WebSocket stays up. Two reloads at the same instant
+  (fake clock) each get the cached snapshot at once, with one `need`; with nothing cached the snap token rules again.
+  The welcome has `"build":"b1"` with a static root and no `build` without one. With the old rules the first two
+  tests fail (checked).
+- **Ryan's decisions (2026-11-29), added to fix 8:**
+  - *A Remove closes the pairing window.* `Server::removeDevice` and `removePairing` call the new
+    `Service::closePairing()` when they remove something. The window then stays closed until New code. Pair attempts
+    get the existing 403 `pairing-closed` (info `pairingSec` 0), even with the right code. Forget all is unchanged.
+    The full page's "removed" text now says to press New code on the Mac (`transport.js` `endedMessage`, the only page
+    change). The remote-full e2e Remove case now expects the closed-window answer, then New code, then pairs.
+  - *N8: the spectrum (RTA) is for trusted devices only.* C++ **ignores** a control device's `rta`. Its `sub` is not
+    refused and gets no ack. Its levels count, and its `rta` is kept, so it counts once Allow makes the device trusted.
+    The union `subs` sent to the page now has `"rtaBy":[ids]` when `rta` is true (additive). Each socket tracks its
+    tier (welcome, `tier`), and the union is recomputed every turn, so a Make control or a trust expiry drops the
+    spectrum at once. A control subscriber's `m` is sent without `"f"` (`v2::withoutSpectrum`), or not at all when
+    the spectrum is all it holds. remote-host's reader reads `getFloatFrequencyData` only while a device in `rtaBy` is
+    trusted now (`tierOf`, checked on every tick), so the analyser never runs for control, even with a stale or
+    forged union. Levels stay available to control.
+  - *Confirmed as already built (no change):* after a Remove the QR link (`#p=`) only fills in the code and the person
+    taps Pair. There is no POST by itself (remote-full e2e "Remove at the Mac…"; `shell.js` `onState`). Next / Prev
+    while a song is loading is not queued. remote-host holds a device's song change until its switch settles and
+    answers `rate-limited`, and the page says "loading…" and never retries by itself (round 4 S4-1;
+    `full-controller.test.mjs` "a song change refused rate-limited says busy (loading…)…", `remote-host.test.mjs`
+    "round 4 S4-1: a D34 cmd song change is held until its switch settles").
+  - Tests: ctests "Remove (device or pairing) closes the pairing window…" and "N8: a control device's rta is
+    ignored…" (`hostkit-remote-fix8`), `withoutSpectrum (N8)` and `subsJson` (`test_remote_v2.cpp`). The union test
+    now trusts device b before its `rta` counts. S5-1 and N6-1 press New code after their Remove. `remote-host.test.mjs`
+    "N8: the spectrum is read only while a device the union names (rtaBy) is trusted now…".
+  - *Correction (Ryan, relayed 2026-11-29: "two Removes close it"):* the pairing-window rule above is replaced. **Two
+    Removes in a row** close the window until New code, and a single Remove leaves it open. The count is
+    `Service::kRemovesToClose = 2`. "In a row" means no successful pairing and no New code between the two Removes,
+    and New code (or switching the remote on) resets the count. A Remove that finds nothing does not count, and
+    `removeDevice` and `removePairing` count together (`Service::noteRemove()`, which replaces `closePairing()`). The
+    page's "removed" text and the remote-full e2e Remove case are back as they were: after one Remove the phone pairs
+    straight back from the filled-in code. The 403 that the closed-window e2e step caused would also have broken that
+    suite's zero-console-error case. ctest: "two Removes in a row close the pairing window until New code; one does
+    not; a pairing between resets". S5-1 and N6-1 need no New code any more.
+
+## TOUCH2 (D48): a fuller custom touch (shared/velocity-cal.js, store.js, controller.js, views/components/velocity-editor.js + key-balance.js (new), views/settings-keyboards.js, views/settings.js, views/edit/layer-input.js, edit/panels/slot.{js,css}, v6/edit/instrument.js, styles-settings.css, styles-v6-edit.css)
+
+Ryan, 2026-11-28: "add a custom touch but make it more comprehensive. look at how other apps do this", then "add".
+Spec: native/docs/lanes/IO-2.0.md "Lane TOUCH2", DECISIONS D48. Everything is applied in the controller before the
+engine: `git diff origin/v2-native...HEAD -- app/js/engine` is empty, no native code, no PARAMS row, no contract
+change; the golden / fixture folders are untouched (the renders see nothing new). Works the same in Chrome and native.
+
+**1. Shape sliders over the points** (`settings.keyboards[<name>].adjust`, every field optional, defaults absent)
+- `heavier` −25..25 % (SL88 "±25 % relative to the current curve"): a power bend of the output, 127 · (y / 127)^g
+  with g chosen so a note that played 64 plays 64 · (1 − heavier / 100) (Heavier 25: 48; Lighter 25: 80); 0 and 127
+  stay put. Decision: not an input scale (velocity × 1.25), which would cut the top on Heavier (the FP-10 complaint
+  was "hard notes don't get louder"). `spread` −50..50 % (MainStage Velocity Processor Compress / Expand): y → 64 +
+  (y − 64) · (1 + spread / 100), kept in 1..127 for a sounding note. `silentBelow` 0..64 (PianoTuner's cut-off): key
+  velocities under it are silent. `loudest` 1..127 (PianoTuner's maximum): a cap.
+- `adjustCurve(points, adjust)` makes **one shaped curve** from the saved points (the raw velocity is never curved
+  twice): the points, the exact corners where the squeeze / spread meets 1 or 127 and where the cap starts, a point
+  0.01 after each place the curve leaves 0 (a squeeze lifts the softest sounding note at once), a 4-step grid only
+  under a Heavier / Lighter bend, the cut-off as (cut − 1, 0), (cut, …). At most `SHAPED_MAX_POINTS` 64 (35 with a
+  bend, 3–8 without), compiled without the 12-point limit of a saved curve; `calAt` halves its search past 12 points
+  (unit test: equal to the linear walk at every 0.01 step). With nothing set it returns the saved curve itself, so a
+  TOUCH curve plays exactly as before (unit test over every velocity, 6 curves × 5 "unset" spellings).
+- Monotone by construction (each slider is a never-falling map of the output, or of the input for the cut-off); unit
+  test: 6 curves × 508 settings (every corner + 400 random) at every 0.25 step, plus: a note that sounded never turns
+  silent unless the cut-off (or a 0 already in the points) says so, and nothing passes the cap.
+- Stored next to the points: Reset shape removes `adjust` and the points play again. Settings writes `{velocity,
+  touch: null, adjust}` (a slider on a keyboard on the standard touch saves the shown points with it). The graph
+  draws the shaped curve and the saved points dashed under it (`.st-cal-baseline`, `--muted`) while a slider moves
+  (preview on `input`, saved on `change`).
+- Export: a shaped curve may have more points than Pianoteq text read back here (12), so `simplifyCurve` drops the
+  inner point that moves the curve least until 12 are left (monotone stays monotone); the error is reported. Unit
+  test, 1200 random shapes: the cut-off survives, worst error < 3 velocity steps; a curve that fits is unchanged.
+  (touch2-skeptic F1 / F4: the last silent point is never dropped; "< 3" holds on those curves but is no bound, see
+  "touch2-skeptic fixes" below.)
+
+**2. Key balance** (`settings.keyboards[<name>].balance` = `{black?, keys?: {<MIDI note>: n}}`, ±20 velocity steps,
+zero offsets absent)
+- Decision: velocity steps, not %: what the player sees on the readout and what VPC / VelPro show. A key's offset is
+  its own plus the black-key offset (`compileBalance` → an Int8Array(128) per configuration change).
+- Applied in `keyboardNoteOn` to the raw velocity by the MIDI note as the keyboard sends it (`d.note`, before Rig's
+  transpose / octave, which the engine applies later), then the shaped curve, the older `{touch}` or the Touch
+  setting. The result is kept in 1..127: an offset never silences a note by itself; the curve's cut-off (or its own
+  0) still applies to the balanced velocity, which is the player's own rule for soft notes. Also on the KBD
+  per-source path. Not on the computer / on-screen keys (no physical keys; a hand-edited entry is ignored).
+- Even out (`evenOut`, Kawai VPC / VelPro): each played key's median (a key played more than once), the keyboard's
+  median of those, offset = round(median − key − black offset), within ±20 (keys needing more are listed). Only the
+  keys played get a suggestion; Keep merges them (Undo restores the balance before), Discard drops them. At least
+  8 keys. Unit test on a synthetic board (a soft octave −9, black keys +6, a stuck key +30, ±1 noise): every key but
+  the stuck one lands within 1 of the median, with and without a black offset; a key struck three times counts its
+  median; an even board gets nothing.
+- `controller.captureTouch` listeners now also get `note` (the played MIDI note; additive field).
+
+**3. Curve library** (`settings.touchCurves` = `[{name, velocity, adjust?}]`, at most 24, names ≤ 40 characters,
+unique case-blind; `normalizeLibrary` drops a bad entry, never repairs; set whole with `store.set`; empty = absent)
+- In `DEVICE_LOCAL_SETTINGS` (like the keyboards' own curves): never in an export, kept by a replace-import, kept in
+  the local library and its backup rotation. Not in `DEVICE_BLOCK_SETTINGS`: 1.1.1 has no library, so a device block
+  never brings one (as for polyphony).
+- Per keyboard only (no per-layer library, Ryan: "realistically the only difference an instrument would need is a
+  flat curve"). Use copies the curve's points and shape onto the keyboard (and turns its Fixed off); the summary and
+  the list name the saved curve a keyboard plays (same points and shape, so no stale link). Save this curve (points
+  + shape), Save the pasted text (Pianoteq's format, through `parseVelocity`), Copy as text (`curveText`: the shaped
+  curve in ≤ 12 points), Delete.
+
+**4. Fixed**
+- Per keyboard: `settings.keyboards[<name>].fixed` 1..127 (else refused / dropped). Every note from that keyboard
+  plays at it, linear at the engine; the points, shape and balance stay saved underneath (turning Fixed off gives
+  them back). Back to standard clears velocity, touch, adjust and fixed (not the balance: it has Clear all).
+- Per layer: `slots.<i>.fixedVelocity` 1..127, read while `velocityCurve` is 'fixed'; **absent = 100** (100 is stored
+  as absent), so every saved song plays as it did. Validated in `validatePatch` / `normalizeSlot` like KBD's fields
+  (`validLayerFixed`); travels with the song (exports, snapshots). Not a PARAMS row: it would reach the frozen web
+  engine's `setParam` and the native param table. Instead the controller sends a Fixed layer with a value as
+  `velocityCurve 'custom'` + `touch {shape 1, min = max = value / 127, top 127}` (`engineSlot`, used by `enginePatch`
+  and `applyParamDiff`): both engines' `touchAt` give lo + 0 · x = value / 127 for every note, whatever curve the
+  keyboard sends, as 'fixed' gives 100/127. Fixed at 100 / absent goes out unchanged ('fixed'; `enginePatch` returns
+  the stored patch itself when no slot needs it). Back to 100: 'fixed' again and the slot's own touch rows back to
+  their PARAMS defaults. The store keeps 'fixed'.
+- A keyboard's cut-off still keeps a Fixed layer quiet (no note is sent at all): a press the keyboard calls silent is
+  no note (TOUCH's rule, unchanged).
+- UI: "Plays at" (`layer-input.js layerFixed`, a wordSlider 1..127, double click = 100) under Edit › slot › Response
+  (old layout) and v6 Edit › Touch, built only while the layer is Fixed (a song without a Fixed layer has the DOM it
+  had); the sparkline draws it; the v6 Touch summary says "Fixed · 70" and its changed dot counts `fixedVelocity`.
+
+**5. Release velocity: left out.** No Rig instrument uses note-off velocity: `engine/audio.js` `noteOff(note, {when})`
+and the instruments' `noteOff(voice, when)` (voice.js, sampler.js) take none, nor do the native `Perform::noteOff /
+noteOffFrom / noteOffSrc` and `midi_route` `noteOff(note, when)`. midi.js puts the 0x80 velocity on its 'noteoff'
+event and the controller ignores it.
+
+**Measurements** (node, the box shared with a running browser suite, best of 5 × 2 M notes): balance + shaped curve
+per note-on ≈ 0.12–0.22 µs for the 7-point FP-10 curve, 8-point shaped, 35-point Heavier-shaped and + balance (the
+spread is the shared box, not the curve size, after the halving search); next to ≈ 6 µs for a stubbed engine note-on
+(TOUCH). `compileKeyboard` for a Heavier-shaped curve ≈ 76 µs, once per settings change.
+
+**UI** (Settings › Keyboards & MIDI › Your keyboards › Touch…; the same nodes in the old layout and the v6
+Settings): Fixed (toggle + number, refused input marked `aria-invalid`; it replaces the Fixed preset button, so the
+presets are Linear / Light / Heavy; a saved flat curve still reads as the Fixed preset), Shape (four sliders with words, Reset
+shape), Saved curves (list with "(playing)", Use, Copy as text, Delete; Name + Save this curve / Save the pasted
+text), Key balance for MIDI keyboards (`components/key-balance.js`: Black keys slider; the 88-key strip A0..C8 with a
+bar up / down per key, roving focus: ← → pick, ↑ ↓ ±1, Shift ±5, Home / End; playing a key picks it; the picked key's
+slider and Clear key; Even out… / Done / Keep / Discard / Undo; Clear all). The readout shows the balance: "Last note:
+76 (B3 −6 → 70) → plays 58". Theme tokens only; the strip's states differ by shape too (the picked key a `--text`
+ring, the suggestion dashed outlines, a heard key a dot), checked in both colour-blind modes and on Daylight Day.
+The row summary: "Fixed 45", "Own curve · “Heavy stage”", "· shaped", "· key balance".
+
+**Tests**: unit `velocity-cal-touch2.test.mjs` (9: identity when unset, each slider's numbers, monotone over 3048
+curve × setting pairs, export simplification, balance clamps / black keys / never silent by itself, Even out on a
+synthetic uneven board, Fixed and compileKeyboard, the library's validation, the halving search); shell-unit
+`touch2.test.mjs` (8: nothing set = today's calls and the stored patch prepared as is, shaped curves live + reset,
+balance by the physical key under a transposed slot, the per-source path and none on the computer keys, a keyboard's
+Fixed incl. the computer keys and refusals, a layer's Fixed as setParam diffs and back, in a prepared patch on a
+song switch, the store: refused / dropped / clamped, `touchCurves` device-local and set whole, `fixedVelocity`
+travels with the song, `validDeviceSetting`, migrate idempotent); settings `touch2.mjs` in the app, fixture and v6
+runs (Shape / Fixed / Saved curves on the on-screen keys with the engine calls, Key balance + Even out → Keep → Undo
+on a test MIDI port, v6: colour-blind rg / by and Daylight Day); ui-v6-edit `touch2.tests.mjs` (Plays at only while
+Fixed, the write, the engine's flat curve, the summary and changed dot, back to 100); ui-v6 / ui-v6-edit purity
+lists allow the one new module (`components/key-balance.js`; the editor stays hidden and excluded as for TOUCH).
+
+**Needs Ryan's FP-10** (MAC_CHECK step 4 item 23; N7 took 22, OUT 21): how the four sliders feel and which he keeps;
+whether the FP-10's keys need balancing at all (Even out with real playing: a ±1–2 suggestion is the playing's own
+noise); Pianoteq reading a copied curve; a Fixed layer under a touch-following piano.
+
+- **touch2-skeptic fixes** (native/docs/reviews/touch2-skeptic.md):
+  - F1: `simplifyCurve` never drops the last silent point (`out` 0 followed by > 0), so an exported curve is silent
+    for exactly the key velocities the shaped curve is silent for. Before, a crowded shaped curve lost `(cut − 1, 0)`
+    first (a 1-step "error") and every key under the cut-off played 1 in the text: 803 of 393 600 fuzzed curve ×
+    setting pairs, 27 of 4000 random 12-point curves. Unit test `touch2-skeptic F1` (1500 random 12-point curves ×
+    random sliders: silent ⇔ silent at every velocity 1..127; fails on the old code). A `max` < 3 stops instead of
+    looping.
+  - F2: a saved curve's Copy as text puts the shaped curve in the Pianoteq box; Use pasted of exactly that text now
+    saves it with the sliders cleared (it was bent a second time by the keyboard's sliders). Other pasted text keeps
+    the sliders on top, as before.
+  - F3: Calibrate fits the velocities the curve gets in play: the key balance is applied to each note first (it fitted
+    the raw velocities). Even out still hears raw velocities.
+  - F4: the export error has no "< 3 steps" bound: a 12-point saved curve under a slider can't fit in 12 points;
+    worst seen 5.2 steps on random 12-point curves (3.35 with F1's kept point), < 1 on the presets, the FP-10 curve
+    and the assistant's. The UI states the error with every copy.
+  - O1: "Plays at" (a Fixed layer) now says that a press the keyboard's Silent below makes silent stays silent (no
+    note is sent), instead of "its touch curve doesn't apply" alone.
+  - Measured: web engine (golden page, OfflineAudioContext) 'fixed' vs 'custom' flat 100/127: 808 Sub max|diff| 0,
+    Salamander piano 7.2e-7 (its own run-to-run 4.8e-7).
+
+## OUT (D42): multiple / configurable audio outputs (native core graph/unit.h + graph.{h,cpp}, runtime/command.h, model/outputs.cpp (new) + model.{h,cpp} + patch.{h,cpp} + stats.cpp + services.h, fx/reverb* + lofi_unit.h + delay*, click/*, bridge.cpp + schema.cpp, api/engine.{h,cpp}, include/rig/rig_engine.h; native/apple rig_apple_audio.{c,h}; engine-api.spec.mjs + json; bridge-engine.js, mock-native.js; store.js, shared/click-math.js, controller.js; views/edit/output-pick.js (new), panels/slot.js + drone.js + drone.css, settings.js, styles-settings.css)
+
+Spec: native/docs/lanes/IO-2.0.md "Lane OUT", DECISIONS D42. Native only in 2.0: `git diff origin/v2-native...HEAD --
+app/js/engine` is empty, and the Chrome version never builds the pickers.
+
+**Store** (no SCHEMA bump; CLAUDE.md "Store schema")
+- `slots.<i>.output`, `drone.output` (on `song.drone`): the song's **pair number**, 2 = Out 3–4, 3 = Out 5–6, … 8 =
+  Out 15–16; absent = Main (a 1 or null is stored as absent). `store.set` refuses anything else; `normalizeSlot` /
+  `normalizeDrone` drop a bad value from a hand-edited file. Not PARAMS rows (as KBD's fields): the engine applies a
+  layer's pair at the song's commit (it travels in the patch) and the web engine's `setParam` must not see it.
+- `settings.outputNames = {[output device id]: {[pair]: name}}` ("Out 3–4: Pads to FOH"), trimmed, ≤ 40 characters,
+  ≤ 16 interfaces; `store.setOutputName(deviceId, pair, name)`. **Device-local** (DEVICE_LOCAL_SETTINGS): a name
+  belongs to an interface on this machine; never exported or taken from a file (not in DEVICE_BLOCK_SETTINGS).
+- `settings.click.output` also takes 3..8 (`shared/click-math.js` CLICK_PAIRS; 'aux' stays Out 3–4). The web
+  engine's metronome plays any value but 'aux' with the music, as before.
+
+**Engine contract** (additive: hello `minor` → **7** (6 is lane KBD's `noteSource`), capability **`outputs`**;
+`CONTRACT_VERSION` 1.0.0 → **1.1.0**; engine-api.json regenerated)
+- Patch: `slots[i].output` (pair number) is read at `prepare` and applied at that song's `commit`, so a scheduled
+  switch moves the new song's layers at the switch and the old song's tails stay where they were.
+- `song {outputs: {slots: [n|null] (index = slot), drone: n|null}}` = `engine.setOutputs(o, {when})` (native-only):
+  live edits and the drone. Reply `{pairs, channels}` of the device.
+- `click {action:'config', output: 'main'|'aux'|n}`: n = a pair number 2..8 (2 = 'aux'); the reply is still
+  `{output: 'main'|'aux', auxAvailable}` (auxAvailable = the device has that pair).
+- `engine.outputsAvailable` (property) / `engine.outputPairs()` → `{available, channels, pairs, deviceId}`
+  (native-only, shim-local: the hello capability and the state's `channels` / `deviceId`). engine-api.json: 74
+  methods with KBD's (+ setOutputs, outputsAvailable, outputPairs).
+- `get state` has `outputs: {channels, pairs, slots: [16 pair numbers], drone, banks: [pair numbers], bankMissed}`
+  **only** while a > 2-channel device is open or something asks for a pair, so the default state is unchanged.
+- `warn {code:'output'}`: "This audio output has no Out 5–6, so what is routed there plays on Main." once per change
+  of what is missing (not per layer, not per commit); a new device says it again.
+- C API: `RIG_MAX_OUTPUT_CHANNELS` 4 → **16** (additive: a larger maximum). `rig_host.audio_start` now gets
+  `channels = RIG_MAX_OUTPUT_CHANNELS` in realtime (before: the config's 2, so the Mac host never opened 3–4 for the
+  aux click from a normal start); `rig_device_info.channels` / `rig_config.output_channels` 2..16.
+
+**Native core**
+- Graph (`graph/unit.h`, `graph.cpp`): pair 0 = Main = device channels 1–2, pair p = 2p+1..2p+2, 8 pairs. Every pair
+  other than Main has an **FX bank**: copies of Reverb, Delay, Chorus, Lofi and MasterChain in new unit slots
+  `bankSlot(p, fx)` (UnitSlot::Bank0 = 105, Count 105 → 140). A strip / retiring strip / the drone carries a pair
+  (`Op::OutputPair` = 27; a MoveUnit takes it to the retiring channel, an attach into a retiring channel resets it
+  to Main); its output and its sends go to that pair's own sum and send buses, rendered through that pair's bank in
+  the same order as Main (send FX → lofi → master chain). A pair whose bank has no units plays on Main. Main's path
+  is today's code with the same add order, so with everything on Main nothing changes (below).
+- Device channels: Main on 1–2; a live bank on its pair's channels; channels with nothing are zeroed. The aux
+  click goes to its pair only (`ClickRoute` aux bits 8..15 = pair; 0 = 3–4 as before) and is added to that pair's
+  bank output. Before OUT, with more than 4 channels the aux click went to every channel ≥ 3; the Mac host never
+  opened more than 4, so nothing heard changes.
+- Meter (`out_peak`, the tick's `out`) and recorder hear **Main + every pair** (the whole mix) once a bank is live, so
+  the level meter and recordings still have a layer that left Main; without a bank they read `out` as before.
+- Model (`model/outputs.cpp`): requested pairs = the patch's `slots[i].output` + `song {outputs}`; the drone's from
+  `song {outputs}`. Effective pair = the request when the device has it, else Main (+ the warning).
+  - **Fan-out**: every command for an FX primary (params, module ops, detach) is sent again to each live bank,
+    retargeted; Owned payloads through the new `Owned::cloneForCopy()` (ConvUnit: the same shared kernel with fresh
+    state; LofiState: a copy, curves shared), cloned before the primary's is queued. An FX primary rebuilt for a
+    rate change gets fresh bank copies too.
+  - **Provision**: at `prepare` for every pair the new song uses (so the commit's FX moves reach the bank exactly as
+    the primaries), and at `song {outputs}` / a device change. A bank built while the primaries play is the factory
+    from the current patch (the reverb: `ReverbPool::buildReplica`, the active space's kernel in the same render
+    slot; never `buildUnit`, which would reset the pool's mirror), then a resync sent to that bank alone: the value
+    each primary param was last sent (`fxParamLast_`: set handlers' moves, the FX wheels, sleep / fade gains),
+    `Delay.applyAll` and `Lofi.apply`. Fading reverb units are not copied, and a chorus LFO of a bank built mid-song
+    starts at its build (a phase difference between two outputs, inaudible).
+  - **Deprovision**: a bank no slot / the drone uses is detached once it has been quiet (peak < 1e-6) for 0.5 s,
+    checked every 0.5 s (a retiring strip's tail keeps it).
+  - Click: `click {output: n}`; the metronome's 'aux' plays on the chosen pair; the pair must exist (2n channels),
+    else main + the metronome's warning naming the pair ("no outputs 5–6"). `Service::onOutputChannels` re-applies
+    it on a device change.
+- Mac host (`rig_apple_audio.c`): opens min(requested, the device's output channels, 16), at least 2 (was 2, or 4
+  for the aux click); AUHAL maps client channel i to device channel i (TN2091). iPad stays 2 (2.0.x); the null sink
+  stays 2. Not compiled here (CI mac-check).
+
+**Measurements** (Linux cloud box, 2 slow CPUs shared with another lane; native/core/tests/test_outputs.cpp,
+`unit.outputs`)
+- **Everything on Main = today**: the 117 golden fixtures rendered by this lane's `rig_render` are `cmp`-identical
+  to 58251182's (g++ release 117/117; clang++-20 117/117). `unit.outputs`: an 8-channel engine renders
+  channels 1–2 `memcmp`-identical to a 2-channel one (1.5 s, two test voices with reverb / delay / chorus sends, a
+  slot with an explicit `output: 1`), channels 3–8 exactly 0, no bank, no warning; `get state` has no `outputs`.
+- **Outputs summed = the normal mix**: slot 1 on Out 3–4, slot 0 on Main, both sending to reverb / delay / chorus,
+  3 s incl. the tails: max |Main + Out 3–4 − the 2-channel render| = **4.79e-7** (L) / **4.80e-7** (R), peaks 0.040
+  (normal), 0.015 (Main), 0.028 (Out 3–4); the tolerance is 1e-5. The identity holds while the master chain is
+  linear (here: quiet levels, glue off): with the glue or the ceiling working, each pair compresses on its own,
+  which is what separate outputs mean. First attempt was 1e-2 off: a bank built at the commit missed the commit's
+  FX ramps; banks are now provisioned at `prepare`.
+- **Fallback**: a 2-channel device with slots on Out 3–4 and Out 5–6 plays bit-exact the all-Main render and warns
+  once ("no Out 3–4, Out 5–6"); the same request re-committed does not warn again; a 4-channel device plays Out 3–4
+  and warns for Out 5–6 only. Click: `output: 3` on 8 channels = channels 5–6 only (peak 0.5, L = R); on 4 channels
+  main + "no outputs 5–6". Live `song {outputs}` moves a sounding strip to Out 7–8; back on Main the bank is
+  detached after its tails (12 s rendered; `banks: []`).
+- **CPU per extra pair** (8 test-voice saw slots, one note each, every slot sending to reverb / delay / chorus,
+  16-channel engine, 4 s rendered after 0.5 s warm-up, g++ release; slots spread over k extra pairs): Main only
+  **27 ms** per audio second, 1 pair 54 ms, 3 pairs 119 ms, 7 pairs 228 ms → **≈ 29 ms per extra pair ≈ 2.9 % of one
+  core** on this box (a second, more loaded run: 39 → 59 / 186 / 320 ms, ≈ 40 ms per pair). An extra pair costs
+  about one more FX chain (reverb convolution dominates); a pair not in use costs nothing (no bank).
+- **Memory per extra pair**: its reverb copy holds one convolver state of the active space (the kernel is shared):
+  3.7 MB (size 0.3, 3.7 s IR), 5.8 MB (0.5, 6.6 s), 8.7 MB (1.0, 10.6 s), plus the delay / chorus / lofi lines
+  (small next to it; not measured). Freed when the bank is detached.
+- Contract checks: `unit.bridge-conformance` (the schema's click `output` enum = main|aux|2..8; 1 is the
+  wrong-value probe), `test/unit/engine-bridge/outputs.test.mjs`, `test/phase1/shell/outputs.test.mjs`, the
+  edit-v2 slot test "OUT (D42) Output" and the settings bridge test "OUT (D42): an 8-channel interface …".
+- Only Ryan's interface can check: AUHAL with N > 4 channels (`kAudioUnitProperty_StreamFormat` N channels,
+  default channel map), multi-stream interfaces, a hot-plug between interfaces with different channel counts, and
+  the CPU on the Mac (MAC_CHECK step 4 item 21).
+
+
+## out-skeptic (OUT review, native/docs/reviews/out-skeptic.md)
+- **F1, `ReverbUnit::installIdle` + `ReverbPool::buildReplica`**: an output pair's reverb copy now holds every space
+  the pool holds (the active one started, the idle / fading ones parked silent in their render slots), not only the
+  active one. The pool brings an idle space back with `Reactivate` (no kernel in the command); a copy without that
+  slot ignored it and went on playing the old space on its pair. Repro (song A size 0.3, B size 0.9, A again with a
+  layer on Out 3–4): max |Main + Out 3–4 − normal| 0.017 → 7e-7. Memory: a bank's reverb state is now the size of
+  the primary's (one convolver state per space the pool keeps, 3.7 / 5.8 / 8.7 MB at size 0.3 / 0.5 / 1.0; at most
+  4 spaces); the pool's memory trim (`Release`) reaches the copies through the fan-out.
+- **F2, song.cpp reuse**: a layer is reused across a song switch only on the same effective output pair. A reused
+  strip changed pair at the commit with its ringing note; now it retires on its old pair like a different
+  instrument. Everything on Main: always equal (fixtures unchanged).
+- **F3, `UnitSpec.settled` + `DynamicsCompressor::settle`**: a bank copy made while its primary has run >= 1 s builds
+  its master chain's two compressors released (detector and gain 1), as the running primary is after silence. A
+  fresh Chromium kernel starts at detector 0 (fully compressing) and releases over ~0.25 s, so a bank built
+  mid-session (every prepare after the first) ducked its first notes by up to ~20 %: sum error 0.0037 at a 0.018
+  peak → 7e-7. A copy made with its primary (first song, rate change) still starts fresh like it.
+- **N1, `Model::preparedWant_`**: a pair a prepared (not yet committed) song plays on keeps its bank through the
+  removal check; it was removed if quiet and rebuilt at the commit, mid-ramp.
+- Tests: `tests/test_outputs_skeptic.cpp` (suite `outputs-skeptic`, 7 cases): 16 channels with the drone and the
+  click all on Main = the 2-channel render (memcmp); layers on Main / 3–4 + drone on 5–6 + click on 7–8 summed =
+  the mix (after the first second: 6e-7; the drone's bank, built after the commit, is within 0.3 % before, review
+  O1); F1, F3, N1, F2; the device losing Out 3–4 mid-note (8 → 2 channels): sum = the mix before and after (4.8e-7),
+  one warning, the bank goes once quiet, nothing stuck.
+- `rig_apple_audio.c`: the comment now quotes what TN2091 states (streams flattened, default map i → i) and what it
+  does not (channels beyond the client's staying silent).
+- After the rebase onto the full remote (6ab8baf9): `setOutputName` is in `MAC_ONLY_HELPERS`
+  (app/js/shared/remote-ops.js; device-local, like `setKeyboard`); Settings' Output names row and click pair select
+  are inserted only when the engine reports output pairs (Chrome's Settings DOM unchanged; ui-v6-edit purity), and the
+  ui-v6 / ui-v6-edit purity filters allow `views/edit/output-pick.js`.
+
+## Full remote: Charts & notes level and phone approval (D52)
+
+Ryan's decisions (2026-11-29; DECISIONS D52). The plan, wire format and security analysis are in REMOTE-FULL
+"Charts & notes level and phone approval (D52, 2026-11-29)". Protocol and core only; the screens are the UI lane's.
+
+- **Tier `charts`** (`v2::Tier::Charts`, between Control and Trusted; remote-ops `TIERS` in rank order, `tierRank`):
+  - It may `set songs.<id>.chart` / `songs.<id>.notes` (exactly), `setChart`, `get pendingChart`, and everything
+    Control may. Under Perform Lock or the screen lock it is Control.
+  - It has a 256 KB message size, full access's main-thread pool and the same idle / absolute limits. It never gets
+    the spectrum.
+  - `rig_remote_v2_tier` 3 = charts (an older caller sees "not 2" = control: safe).
+  - `from` / `welcome` / `tier` / info carry `"charts"`. 40-bus.js keeps it in the tier map.
+- **Scopes.** `trust` has `scope: "charts"|"full"` (absent = full). Raising needs a pending request and the check
+  number: `rig_remote_allow`, or `rig_remote_allow_scope` to grant less. Lowering is immediate: `rig_remote_set_charts`,
+  set_control, or the device asking for less. A pending `trust` answer carries `scope`. Info `requests[]` add `scope`
+  and `picks`; `devices[]` add `scope` and `approvedBy`.
+- **Phone approval.**
+  - Full-access devices that no phone approved get `{"t":"requests","list":[…picks, never the check…]}`.
+  - New messages: `allow {device, check, scope?}`, `deny {device}` and `newCode` (the server's own; remote-host never
+    sees them).
+  - New ack errors: `not-allowed` and `wrong-pick` (remote-ops `ERRORS`).
+  - Rules: the Mac's switch (`rig_remote_set_phones_can_approve`, default on), no chains, heard from within 60 s
+    (`V2Limits::approveSeenMs`), never itself or above itself, the 1 s rule, at most 4 an hour
+    (`approvalsPerHour`). A wrong pick is Not now.
+  - An admission inherits its approver's `trustedSince`, and drops to control when the approver is removed, made
+    control or charts, or lowers itself.
+  - Info adds `phonesCanApprove` and `lastApproval {n, device, name, tier, by, byName}`.
+  - `newCode` returns `{code, url, sec}` to that socket. `Service::newCodeFromPhone` never reopens a window that two
+    Removes closed, ends no pause, and keeps the Remove count.
+- **Held charts** (remote-host):
+  - A remote's chart write for the song the Mac is playing is held. The ack is `ret {pending:true}`, and no store
+    write or patch happens.
+  - ctl `chartPending {songId, by, name}|null`, and ev `chartPending` with state held / applied / dropped / failed.
+  - The held chart is written on the next song change. "Show new chart" writes it at once, through
+    `host.applyPendingChart` on the Mac or `act applyPendingChart [songId]` (a new ACTIONS row, ret bool, trusted
+    only; `APPLY_NOW_FROM_REMOTE` = true).
+  - A Mac edit of that chart drops the held copy. The copy is in memory only (lost with the Mac page).
+  - `createRemoteHost({onChartPending})`, `host.pendingCharts()` and `host.pendingChart(id)` are new.
+- **rig-remote-dev:** `allow <device> <check> charts|full`, `charts <device>` and `phonesapprove 0|1`.
+- **Test changes:** test_remote_v2.cpp's device-row checks now end at `trustEndsSec` with `,`, because `scope` and
+  `approvedBy` follow it. remote-host's real-controller ACTIONS check skips `applyPendingChart`, which is remote-host's
+  own.
+- **New tests:**
+  - ctests `hostkit-remote-v2-d52` (4 cases) and `hostkit-remote-d52` (4 cases).
+  - remote-ops "D52: tiers in rank order…", which runs the ctest's gate case table.
+  - remote-host: 4 D52 cases.
+- Also: the remote-full "phone Chart" e2e now expects the import to be held (the fake Mac plays that song) and writes
+  it with the Mac's Show. The full page's build probe (`main.js` `probeBuild`) retries a failed HEAD, 1 a second up to
+  30 times. A HEAD sent while the Mac was down (unpaired: remote-off, then a restart with another build) was never
+  asked again. That made the S5 e2e fail on timing: with this branch's page it failed in 3 of 5 runs, and passed in 5
+  of 5 after the fix.
+
+## U7c flake: toast() returns a handle; a good Delete takes down its "was not deleted" error
+
+The ui-v6 case "U7c song menu (skeptic checks)… Delete in the Mac app (simulated)" failed at its last wait (the
+"Deleted … Import latest backup…" toast never showed). A real app bug, not a test race:
+- The toast stack keeps two (main.js, round4-perform P8: the lowest rank goes first, oldest first). A failed backup
+  toasts an error ("Could not make a backup first, so “X” was not deleted…", 5 s). If a warning is also live (the
+  MIDI ones are 7-10 s), the stack is full, and the retry's ok "Deleted “X”…" is the lowest rank of three: it is
+  dropped the moment it is added (toast DOM log: added and `.leaving` at the same ms). What stays on screen says X was
+  *not* deleted, after it was. In the suite the live warning was the boot's 10 s MIDI one (the test's `clearToasts`
+  empties the DOM, not main.js's `liveToasts`), so the case failed whenever it ran within ~10 s of that warning.
+- **`toast(msg, kind, opts)` now returns `{dismiss()}`** (`null` when nothing is shown). The handle takes down only
+  that toast (a later toast with the same words is not touched). It is additive: no caller used the old `undefined`.
+- **song-menu.js**: the failed-backup error's handle is kept per song id; a Delete of that song that succeeds dismisses
+  it before the "Deleted …" toast, so the stack has room and never contradicts itself.
+- Test: the case now puts a warning up (`ms: 0`) before the failing Delete, so the full-stack condition holds every
+  run, and checks that the error is gone and the "Deleted …" toast is not leaving.
+- Numbers (2 CPUs, the case alone, `UI6_ONLY`, 30 runs each): before, 1/30 passed without load and 30/30 with two
+  busy-loop CPU hogs (the slower boot lets the MIDI warning expire first). The new test on the old app: 0/10 passed
+  under load (deterministic now). After the fix: 30/30 without load and 30/30 with load.
+
+## Full remote D52: Mac side (Charts & notes, phone approval, held charts)
+
+lane-d52-mac on b586e36 (the core: 61caa64, CONTRACT_CHANGES "Full remote: Charts & notes level and phone approval
+(D52)"). Swift unbuilt until CI mac-check.
+- **RigBus.swift**: `deliverV2` names `rig_remote_v2_tier` 3 `"charts"` and ranks control < charts < trusted; the
+  message goes at the lower of its stamp and the reading (`from.now` = the reading). The tier map carries charts.
+  New shell methods: `remoteAllowScope {device, check, scope}` (`rig_remote_allow_scope`), `remoteSetCharts {device}`
+  (`rig_remote_set_charts`), both answering info + `ok`; `remoteSetPhonesCanApprove {on}`
+  (`rig_remote_set_phones_can_approve`, UserDefaults `rig.remote.phonesCanApprove.v1`, absent = on, applied at every
+  start). Info always has `phonesCanApprove` (the setting while the remote is off).
+- **40-bus.js** `rig.remote`: `allowScope(device, check, 'charts'|'full')`, `setCharts(device)`,
+  `setTier(device, 'charts')`, `setPhonesCanApprove(on)`.
+- **settings-remote.js**:
+  - `deviceRows` takes `charts` ("Charts & notes"; Make control; Make charts on Full access rows only). Rows carry
+    `scope`, `approvedBy` and `approvedByName`, and the times line ends "· allowed by <phone>". The charts level shows
+    "charts & notes since … · ends in …".
+  - Request cards say what is asked (`data-scope`; "asks for charts & notes" / "full access") and use the server's
+    `picks` when valid. On a full request: in 'pick', a "Charts & notes only" toggle (`remote-req-charts-only`,
+    `aria-pressed`; a choice, no lock) makes the right pick call `allowScope(…, 'charts')`; in 'confirm', an "Allow
+    charts & notes only" button. The 1 s lock signature adds scope, picks and approvedBy.
+  - "Phones can approve requests" switch (`setting-remote-phones-approve`, `PHONES_APPROVE_HINT`).
+  - New exports: `scopeWords`, `PHONES_APPROVE_HINT`.
+- **remote-mac.js**:
+  - Toasts "Allowed by <byName>: <name> has …" when `info.lastApproval.n` grows (`approvalToast`). An approval
+    already there when the page loads is not toasted.
+  - The **"Chart updated" chip**. It is drawn from `createRemoteHost({onChartPending})` and `host.pendingCharts()` /
+    `pendingChart()`. It reads "Chart updated by <name>", with Peek (`peekText`, ≤ `PEEK_MAX_CHARS` 4000), "Show new
+    chart" (`host.applyPendingChart`) and "Keep until the song ends" (local only: still held, written at the song's
+    end).
+  - **The ctx hook**: `startRemoteMac({performRoot})`, which main.js passes as `els.perform`, the root both Perform
+    views mount into. The chip is one element appended there, put back if a Perform remount drops it, and hidden
+    with Perform. Neither Perform view is edited.
+  - With no remote-host (the remote or Full remote off) there is no chip. `rm.chartChip` is exposed for tests. Test
+    ids: `chart-chip`, `chart-chip-text`, `chart-chip-peek`, `chart-chip-peek-text`, `chart-chip-show`,
+    `chart-chip-keep`. CSS `.remote-chart-chip` is in styles.css (fixed, under the top bar and banners).
+- **Self-test**: `remote-v2-d52` and `remote-v2-held` (not required), plus `remoteV2Probe` phases `playing`, `held`,
+  `applyChart` and `allowCharts`. The run is about 5 s longer, because the second phone's trust bucket allows one
+  `trust` per 5 s.
+- **Numbers (Linux, 2026-11-29, tree 1cfa7f6)**: gates.mjs native-shell 38/38 (+1 D52 case), settings 126/126,
+  ui-v6 98/98, ui-v6-edit 51/51, remote 30/30, remote-full 33/33, unit 999, shell-unit PASS; dev-remote-tools PASS;
+  fixtures clean; `node --test test/unit/remote/*.test.mjs test/unit/native-shell/*.test.mjs
+  test/unit/selftest/*.test.mjs` 233. Logs: /home/claude/scratch/remote/gates-1cfa7f6-*.log, d52mac-1cfa7f6-*.log,
+  d52mac-affected.log.
+
+## Full remote D52: CI follow-up (remote-v2-d52)
+
+- CI mac-check at 02e1e5c: `remote-v2-d52` (required) failed. The parts were: B welcome true, Mac allowed charts only
+  false, B told charts false, A got the request list false, the list names no check false, A's Allow acked ok true,
+  B told trusted true, lastApproval by A true, B approvedBy A true. `remote-v2-held` (report only) also failed:
+  acked pending false, chip false, Show applied false.
+- Cause (read from the code, not observed): the Mac's `allowScope` came well under 1 s after remote-v2's own Allow
+  of phone A, so `Registry::decide` answered TooSoon (`decisionGapMs` 1000, busv2-review S2). B stayed Control with
+  its first request still pending, so the held chart was refused. B's second `trust` raised no new `requests` list,
+  so A's Allow decided the first request (which is why the last four parts passed).
+- Fix (self-test only): `remoteV2AllowCharts` runs `decisionGapWait` (1.1 s) after B's request is pending. When the
+  Mac refuses, the part names the probe's error. About +1.1 s to the run.
+
+## N8: global shortcuts (native shell)
+
+NATIVE-GAPS §N8 (row 1d "Global shortcuts", §3 item 4). The status shapes, actions, standard keys, settings and bus
+commands are 1.x's (docs/menubar-mode.md "Global hotkeys"); the new section "Native side: global shortcuts" is the
+reference. The Swift is unbuilt until CI mac-check.
+
+Files:
+- New: `app/js/native-shell/60-hotkeys.js`, `native/apple/Sources/Shared/RigHotkeys.swift`,
+  `test/unit/native-shell/hotkeys.test.mjs`.
+- Edited: `RigHost.swift` (register, host, `pageDidCommit` / `webContentDidTerminate` hooks), `RigSelfTest.swift`,
+  `native/apple/project.yml` (Carbon.framework, macOS target), `app/js/views/settings-mac.js`.
+- Tests: `test/unit/shell/global-hotkeys.test.mjs` (now parametrised), `test/unit/native-shell/polyfill.test.mjs`
+  (the method list), `test/unit/selftest/selftest-scripts.test.mjs`, `test/phase2/native-shell/native-shell.pw.mjs`.
+
+- **`window.rig` (Mac main page only)**: `setHotkeys(cfg)`, `pauseHotkeys(on)`, `getHotkeyStatus()`,
+  `onHotkeyStatus(cb)`, `testHotkey(id, accelerator?)`, `cancelHotkeyTest()`, `onHotkeyTest(cb)`, with 1.x preload's
+  names and answers.
+  - main.js's argument checks are in JS: `{error:'expected a boolean'}`, `'expected a shortcut id'` (not a string or
+    > 32), `'expected an accelerator'` (> 80); `null` means "not given".
+  - Every member answers a Promise; a listener gets its own copy.
+  - Settings' Global shortcuts block now mounts in the native Mac app, because `rig.setHotkeys` exists. The iPad has
+    none of these members.
+- **`__rigShell`**:
+  - `hotkey(acc)` (Swift → page): a press, answered with the bus command type or `null`.
+  - `hotkeysDoc`: the document's token.
+  - `hotkeysCore`: the state machine's factory and constants, for the tests.
+- **Shell method `hotkeysApply {accs, doc}`** → `{states, codes, held}`.
+  - One swap per change: unregister all, then `RegisterEventHotKey` each, in order. `noErr` → `ok`,
+    `eventHotKeyExistsErr` → `taken`, anything else or a Swift parse refusal → `invalid`.
+  - `accs` has at most 16 entries of at most 80 characters, or the reply is `{error:'expected a list of accelerators'}`.
+  - The page sends only the candidates 1.x's main would have registered: on, set, not paused, R-4, and not a
+    case-insensitive repeat of an earlier one in the same swap. That last rule differs from 1.x by one edge: 1.x
+    compared only against the ones that registered, so after a `taken` first, a forged repeat was also tried. The
+    store's normaliser never lets one through.
+- **Swift parse**: the ACC_RE characters and length, Electron's modifier spellings (CommandOrControl = ⌘), modifiers
+  before the key, no repeats, one key. R-4 again: a function key, or two of ⌃ ⌥ ⌘.
+  - Physical keys (`kVK_ANSI_*`, `kVK_F1`–`F20`, the named keys). F21–F24 and `Plus` → `invalid`.
+  - `Command+CommandOrControl+X` is a repeat in Swift (both ⌘) but strong in 1.x's rule: `invalid` here.
+- **Document ownership**: after a main-frame commit, Swift reads `__rigShell.hotkeysDoc` and keeps the registrations
+  only if that document made them. The commit callback can arrive after the new page's first calls (NMA review O5),
+  so Swift does not just drop everything. A WebContent crash drops them at once.
+- **A press** → `__rigShell.hotkey(acc)` by evaluateJavaScript → the page's bus (`__rigShell.bus`) → `shared/bus.js`
+  checks → the controller. A non-null answer runs N7's pumps (`RigBus.afterLocalCommand`). The master keys step from
+  `controller.menuBarState().master` (1.x: the last published state); `MASTER_PENDING_MS` is unchanged.
+- **settings-mac.js** (n0-skeptic O2): new export `isMacPlatform(p)`, true for `'darwin'`, `'macos'` and no platform.
+  The native app's rows now show ⌃⌥⌘ symbols and the "macOS can't tell" hint; before, they showed
+  `Ctrl+Alt+Super+]` and no hint.
+- **Self-test**:
+  - `hotkeys` (required): parse cases, Carbon register / release / register, the page swap's states, two held, a
+    press into the bus, a press under test, the commit check, pause / unpause / off.
+  - `hotkeys-exists` (not required): a repeat → `taken`.
+  - `hotkeys-synth` (not required): a CGEvent press, only with `CGPreflightPostEventAccess()`; never requested.
+  - JSON section `hotkeys`. Adds about 1.5–3 s [E].
+- **Numbers (Linux, 2026-11-29, lane-n8 rebased onto b586e36)**:
+  - `test/unit/shell/global-hotkeys.test.mjs`: 33 tests, 14 of 1.x's cases × 2 modules, plus 1 constant check and
+    4 port-only.
+  - `test/unit/native-shell/hotkeys.test.mjs`: 13. `selftest-scripts.test.mjs`: 21, 1 new.
+  - Gates: suite `unit` 1009 pass / 0 fail / 31 skip. `native-shell` 38 pass (1 new test). `settings` 126/126.
+    `shell-unit` PASS. Fixtures clean. Before the rebase, at 663895d: unit 1014 / 0 / 16, settings 125/125.
+  - No key press was measured: there is no Mac here (MAC_CHECK step 4 item 24).
+
+## N8 review fixes (n8-skeptic, native/docs/reviews/n8-skeptic.md)
+
+- **S1, shared router**: `RigShellRouter.userContentController` now refuses every message unless it comes from the
+  main frame on `rig://app` (`RigShellRouter.allowed`: `frameInfo.isMainFrame`, `securityOrigin.protocol == "rig"`,
+  `host == "app"`). A refused message gets `replyHandler(nil, "not allowed")`, which `__rigShell.call` turns into
+  `{error}`.
+  - Applied to every method, not only `hotkeysApply`. This is safe because every caller is the main page: the shell
+    scripts are `forMainFrameOnly`, the main frame only ever loads `rig://app/…` (RigNavigation), and the crash page
+    (`loadHTMLString`, baseURL nil) calls nothing.
+  - The popover keeps its own `RigMiniRouter` with the same check (n7-skeptic N9).
+  - Self-test `hotkeys-frame` (not required) checks it. hotkeys.test.mjs reads the guard as text.
+- **N1**: a malformed `hotkeysApply` (more than 16 entries, an entry over 80 characters, or a non-string) releases
+  the old registrations before answering `{error:'expected a list of accelerators', held: 0}`.
+- **N2**: if `InstallEventHandler` fails, the swap registers nothing and answers `{error:'the hot key handler is not
+  installed (InstallEventHandler <status>)', held: 0}`. The page then shows every candidate as `invalid` and warns.
+- **N3**: one combination under two spellings is one combination.
+  - The page compares `comboKey(acc)` (`__rigShell.hotkeysCore.comboKey`: sorted canonical modifiers, CommandOrControl
+    = ⌘, `enter` = `return`, `esc` = `escape`).
+  - Swift compares the parsed `Combo`. The second spelling is `invalid` without a Carbon call.
+  - New self-test helper `RigHotkeys.registerRawForTest(acc)`, so `hotkeys-exists` still measures Carbon's own answer.
+- **N4**: `pageCommitted` → `checkOwner(retry:)`. An evaluateJavaScript error is asked once more after 0.25 s, then
+  the keys are kept. Only a successful answer that is not the owner's token (or null) releases them.
+- **N5**: `hotkeysProbe` takes `on` / `cfg.on` as `true` or `1`.
+- **N6**: `hotkeys-synth` posts a real key event only with `RIG_SELFTEST_SYNTH=1`, and still only with
+  `CGPreflightPostEventAccess()`. CI never sets the variable.
+- **N7**: 1.x and 2.0 both act on a press when both run with shortcuts on. This is documented in docs/menubar-mode.md
+  ("1.x and 2.0 at once") and in MAC_CHECK item 24. It is not detectable: `eventHotKeyExistsErr` is per process.
+- **N8**: `shared/hotkeys.js` `acceleratorFromEvent` no longer maps `NumpadEnter` → `Return`. The recorder ignores
+  keypad Enter, because `Return` registers the main Return key (Carbon `kVK_Return`, and Electron does the same).
+  This changes Electron's recorder too.
+- **N9**: SHELL.md marks global hotkeys done (lane N8). The polyfill test's method list is rewrapped.
+- **N10**: the native-shell fake in test/phase2/migration-1x reports `'macos'`.
+- **Compile fallbacks, taken up front**:
+  - the Carbon handler is a file-scope C function, `rigHotkeysCarbonHandler`, instead of an `EventHandlerUPP` closure
+    literal;
+  - `ByteCount(MemoryLayout<EventHotKeyID>.size)`;
+  - the parse table's `|` expressions are hoisted into typed lets.
+
+## Full remote: D52 page (Charts & notes level, phone approval, held charts)
+
+The page side of D52 (`app/remote/full/`), on the core's protocol above, built to REVIEW-7's fixed behaviour where
+the core fix is still in flight. The Mac page doesn't change. The views aren't forked: there is one optional seam.
+
+- **RemoteStore** (`remote-store.js`):
+  - Tier `charts`. It may `set songs.<id>.chart` / `songs.<id>.notes` (exactly) and run `setChart`. Anything else is
+    refused here with `not-trusted`, and nothing is sent.
+  - Under either of the Mac's Locks it may write nothing (`locked`).
+  - New option `macLocked()`, which main.js fills from ctl `locked || screenLocked`. Before any ctl it is the
+    mirror's `performLock`. New method `store.macLocked()`. The header's badge, the notes box and the store all read
+    it, so they never disagree. Before, the notes box read `performLock` only, so it looked writable under the screen
+    Lock.
+  - A held chart (ack `ret.pending`) puts the Mac's chart back in the mirror once none of this device's writes to it
+    is still out. Two Dones in a row go back to the chart from before the first. Then `o.onChartHeld(songId)` is
+    called.
+  - A refused `setChart` answers the Mac store's `{ok:false, error}` shape, not `null`. The chart dialog reads `r.ok`
+    and used to throw.
+  - A chart the store here refuses is not sent.
+  - REVIEW-7 N7-3: a `{ok:false}` result in an ok ack is a refusal, and so is an error ack. Either way the Mac's
+    library comes back, and `onRefuse(code, 'setChart', detail)` gets the Mac's own sentence when there is one.
+- **Shell** (`shell.js`):
+  - The scope chooser: "Edit charts & notes" / "Full access". The pending state shows the check number and the scope
+    asked for. Under the Lock, the badge adds "· PANIC only" below full access.
+  - "Pairing code" (`newCode`) shows the code and its link. There's no QR: the reply carries no matrix and the page
+    has no encoder.
+  - The requests card (`{t:'requests'}`):
+    - it shows the name, address, scope, three picks and Not now, plus "Charts & notes only" for a full request;
+    - with `macLimited` the card shows the Mac's cap instead of offering full (N7-2);
+    - the approver is told to read the number off the guest's screen (N7-1); no timing rule is offered as a
+      protection (N7-4);
+    - every ack has clear text (`APPROVE_TEXT`);
+    - picks stay disabled for 1 s after the list changes;
+    - the card is rebuilt only when what it shows changes, so a ticked box survives renders.
+  - The held line:
+    - On the editor's phone it says "Saved. It goes to the Mac's screen after this song", or after unlock under Lock.
+      Then it shows applied, dropped (with the core's `reason`: `removed`, `tier`/`demoted`, `replaced`; unknown
+      reasons say so plainly, REVIEW-7 S7-1), failed, or replaced by another device's newer edit (N7-5).
+    - On a full-access phone it shows "Show new chart" (`act applyPendingChart`) and Keep.
+    - Both phones get "See the new chart" (`get pendingChart`, read-only).
+  - `CHART_REFUSAL_TEXT` says why a chart wasn't saved, including `held-by-other`: "someone else's chart change is
+    already waiting for this song".
+- **Views over the charts tier** (`layout.js`, `views.js`, `panels.js`):
+  - Control's view-only look, now `BELOW_FULL`. `CONTROL_INERT` makes the strips, snapshots and the drone's controls
+    (all but its ON tile) untouchable for control and charts.
+  - `CONTROL_ONLY_HIDDEN` is chart Add, which charts devices keep.
+  - Chart view, edit and import work, and so do notes. Edit and the trusted-only modules send charts back to Play.
+  - Chart edits go on Done. Notes keep the 300 ms rule and are never held.
+- **Seam** (`views/chart/import.js`): optional `ctx.chartOffers`. `false` means the chart review offers no song-field
+  writes (title, key, tempo) to a device that can't make them. Absent on the Mac, so nothing changes there.
+- **Views review S3 flake** (2 of 7 on the core branch, nodes 2978 → 3027):
+  - Reproduced on 61caa64 under load, 25 samples a run. 2–3 of the 25 readings held about 48 extra nodes. They were
+    in no document and not in `DOM.getDetachedDomNodes`, and they were gone at the next reading. `Memory.getDOMCounters`
+    counts a node until Blink finalizes it, and that sweep lags the forced GC on two busy CPUs.
+  - `counters()` now reads until two readings in a row agree (at most 10). After the change, 25 of 25 were clean.
+  - The bounds are unchanged.
+  - `test/phase2/ui-core/run.mjs` reads the same counter once; it may want the same treatment.
+- **Tests:**
+  - `test/unit/remote/full-store-d52.test.mjs` (4 cases).
+  - remote-full e2e gains 5 D52 cases:
+    - the chooser and `allow <dev> <check> charts`;
+    - charts can't move a fader or open Edit, writes notes, and is PANIC only under Lock;
+    - held, peeked, then Show from the full-access phone;
+    - phone approval at "Charts & notes only" with the right pick, checked through `devices[].approvedBy`;
+    - Pairing code.
+- **Waiting on the core fix:** the `{ok:false}` result and `held-by-other` acks, `dropped` reasons and `macLimited`
+  are handled as REVIEW-7 describes. The names are as the coordinator gave them, and `held-by-other` is still TBC.
+  Until the fix lands they don't occur, and the page behaves as it does today.
+
+## TOUCH3 (D51): starter touch curves for keyboard models, and "Shape is on" (shared/keyboard-models.js (new), store.js, main.js, views/components/velocity-editor.js, views/settings-keyboards.js, styles-settings.css)
+
+Ryan, 2026-11-29: "we can save some common piano keyboard models for touch" (D51), and Calibrate keeps the Shape
+sliders, so the editor says when they are on. Spec: native/docs/lanes/IO-2.0.md "Lane TOUCH3". Controller-side and UI
+only: no engine, native, PARAMS or contract change; `git diff origin/v2-native...HEAD -- app/js/engine native` is
+empty; no SCHEMA bump.
+
+**The table** (`app/js/shared/keyboard-models.js`, pure): 13 entries, each `{id, brand, model, name, variant?, match,
+points, assumes, source {site, who, date, url}, note?}`, frozen. Numbers only, read on 2026-11-28 from
+forum.modartt.com (Pianoteq's forum), each post fetched twice (a summary, then the curve line verbatim); no text was
+copied. `assumes` is the keyboard's own touch setting the poster named, or null when the post doesn't say.
+
+| id | curve (Pianoteq text) | source (forum.modartt.com/viewtopic.php?…) | the keyboard's own setting |
+|---|---|---|---|
+| roland-fp10 | [0, 15, 30, 50, 70, 90, 127; 0, 27, 47, 62, 75, 90, 127] | YvesTh, 2021-07-15, id=6745 (posted as (x, y) pairs) | Key Touch Medium (named in the post) |
+| roland-fp10-b | [0, 1, 18, 32, 50, 108, 127; 0, 0, 30, 57, 84, 127, 127] | Canon_D, 2022-09-15, id=9765 | not stated |
+| roland-fp30 | [0, 5, 7, 10, 14, 18, 24, 32, 127; 0, 5, 10, 21, 33, 41, 47, 56, 127] | Awfa, 2021-11-14, id=6745 | Key Touch Medium (the poster's next post); Pianoteq Dynamics 50 dB |
+| yamaha-p45 | [0, 18, 108, 127; 0, 0, 127, 127] | Jolivier, 2025-02-21, id=4527 | Touch Medium |
+| yamaha-p515 | [0, 8, 18, 31, 50, 74, 104; 0, 5, 15, 30, 54, 86, 127] | sigasa, 2021-10-05, id=6749 | Touch Medium (default) |
+| kawai-es110 | [7, 29, 53, 87, 99, 105, 127; 0, 20, 48, 97, 119, 127, 127] | minor7add9, 2018-11-22, id=5226 (the poster's correction of 2018-10-08) | not stated |
+| kawai-es100 | [0, 16, 32, 48, 64, 80, 96, 111, 127; 0, 10, 28, 50, 72, 93, 112, 124, 127] | jtsn, 2015-02-21, id=3298 | not stated |
+| kawai-es7 | [0, 5, 26, 51, 83, 112, 127; 0, 0, 32, 64, 96, 124, 127] | sandalholme, 2014-10-08, id=3150 | not stated |
+| kawai-mp11se | [10, 20, 40, 63, 73, 98, 114, 127; 0, 19, 34, 54, 64, 95, 110, 117] | Stephen_Doonan, 2020-04-04, id=7306 | not stated (tops out at 117 by design) |
+| casio-pxs3000 | [0, 38, 72, 103, 127; 0, 23, 53, 85, 127] | kybdsammer, 2021-11-01, id=6631 | not stated |
+| casio-pxs5000 | [1, 25, 127; 1, 35, 127] | sigasa, 2023-10-31, pid=993458 | default touch (Medium) |
+| casio-pxs7000 | [0, 10, 127; 0, 30, 127] | sigasa, 2025-08-02, id=12524 | Touch Heavy 2 |
+| arturia-keylab88mk2 | [0, 14, 27, 37, 52, 72, 98, 113, 127; 1, 8, 24, 41, 65, 85, 106, 118, 127] | decredis, 2019-10-29, id=6899 (the first of his two; the second only changes the first point) | not stated |
+
+Searched, no public numeric curve, so no entry (D51: "a model with no public curve gets none"): Roland FP-30X
+(id=12268: preset names only), FP-90 / FP-90X (id=6889), RD-88, RD-2000 (id=11566 holds a 13-point RD-700NX curve:
+another model and over the 12-point limit), A-88 (id=3396); Yamaha P-125 (id=6980: an image only), P-225; Kawai ES120
+(id=11079), ES920; Casio PX-S1000, PX-S3100, CDP-S; Korg B2 (id=7796; id=13164 has anchor points only), SV; M-Audio
+Keystation 49 / 61 / 88 (id=3318: Pianoteq preset names only); Nord (id=2155); NI Kontrol S88 (id=11184 reuses the
+KeyLab curve and isn't sure the keybed is the same). pianoteq.com/velocity_curves could not be fetched here.
+
+**Matching** (`matchKeyboard(name, manufacturer)`): a model token (`FP-?10`, `P-?45(B)`, `ES-?110`, `PX-?S3000`,
+`KeyLab 88 Mk(II|2)`, …) not inside a longer word or number, in the port name → `{kind:'model'}`; a brand (name or
+manufacturer) with no single model token → `{kind:'family'}` (Roland's pianos send "Roland Digital Piano"; Yamaha's
+"Digital Piano"); a generic name ("USB MIDI", "MIDI Device", "Digital Piano" alone) → null; a second brand in the text
+or two different models → no confident match. The only port name found in a public post is "Roland digital piano" for
+an FP-10 (forum id=10253, 2023-04-16); every other name is unverified, so the tokens match anywhere in the name.
+Unit test: 20 names that match, 37 that must not ("FP-100", "FP-30X", "P-125", "KeyLab 88 MK3", "Korg FP-10", "USB
+MIDI", …), 6 families.
+
+**The offer on first connection** (main.js `offerKeyboardModels`, on midi 'devices'): `starterOffer` = a confident
+match, a keyboard with no curve of its own (no `velocity`, `touch` or `fixed`) and no `modelOffered`. One info toast,
+20 s: "This looks like a Roland FP-10: start from its touch curve?" [Use its curve]; `modelOffered: true` is saved
+with the keyboard when it shows, so it shows once per device (ignoring it is an answer; the menu stays). Use → the
+points, then "FP-10 starts from the Roland FP-10 curve. A starting point, not checked on real hardware." [Undo] (only
+while that curve still plays). Nothing under Perform lock or in a second window (the offer waits for the next
+connection). No offer for a family name (decision: the spec's guard; a toast that can't name the model would be a
+guess).
+
+**Store**: `settings.keyboards[<name>].modelOffered` — only `true` is kept (`setKeyboard` and `normalizeKeyboards`,
+like `remember`); device-local with the rest of `settings.keyboards`, never exported. An entry holding only it lists
+the keyboard in Your keyboards while unplugged (Forget clears it, and the offer may then come again).
+
+**Settings › Your keyboards › Touch…** (both layouts; MIDI keyboards only, not the on-screen keys): "Start from a
+keyboard model": the menu (by brand; the guess preselected: "This looks like a Roland FP-10.", or for a family
+"Several Roland models send the name “Roland Digital Piano”: pick yours." with nothing picked), the setting it was made
+with ("Made with the keyboard’s own touch at Key Touch Medium: set it there first." / "The post doesn’t say …"), the
+source line with the caveat and the URL as text (no link: a link would navigate the app window), Start from it, Undo.
+`starterWrite` writes `{velocity: points, touch: null}` only: Shape (`adjust`), Key balance and Fixed stay (with Fixed
+on, the status line says to turn it off to hear it). Undo writes back the previous `velocity` / `touch` and hides as
+soon as the curve is edited further. The row summary names a starter curve: "Own curve · from Roland FP-10 · shaped".
+(The TOUCH test's pasted community FP-10 curve is `roland-fp10-b`, so its summary now reads "from Roland FP-10
+(second curve)" instead of "7 points": test updated.)
+
+**"Shape is on"** (D51, tier 3): a line in the presets row, next to Calibrate…, while any Shape slider is off its
+middle (`normalizeAdjust` non-null, live while a slider moves): "Shape is on: the Shape sliders below bend this
+curve." Theme tokens only (`--text`, a dashed `--muted` border): checked in both colour-blind modes and on Daylight Day.
+
+**Tests**: unit `test/unit/shared/keyboard-models.test.mjs` (7: every curve valid, unchanged by checkCurve, Pianoteq
+text round trip, monotone at every 0.25 step, frozen, a complete source record; matching, the no-false-match list,
+families; starterOffer once per device and not over a curve of its own; starterWrite and its undo; texts);
+shell-unit `touch3.test.mjs` (2: `modelOffered` validation and migrate idempotent; a starter curve written, played
+through compileKeyboard, undone, not exported; the store accepts every table curve); settings `touch3.mjs` in the
+app, fixture and v6 runs (the offer: none for "USB MIDI" / "Roland Digital Piano", one for "P-45", Use → the engine
+gets the curve (18 silent, 63 → 64), Undo, none after a replug; the menu: guess, source, Start from it with a Shape
+slider and a key balance kept, summary, Undo, the second FP-10 curve and Undo hidden after an edit, the family hint,
+none on the on-screen keys; "Shape is on" shown / hidden, in colour-blind rg / by and on Daylight Day); ui-v6 /
+ui-v6-edit purity lists allow the one new module (`shared/keyboard-models.js`).
+
+**Needs Ryan's FP-10** (MAC_CHECK step 4 item 23, TOUCH3 lines): the port name it really sends (USB and Bluetooth),
+hence whether the offer appears; how the two FP-10 starter curves feel at Key Touch Medium next to Calibrate… alone.
+
+**Skeptic fixes** (native/docs/reviews/touch3-skeptic.md; every one of the 13 posts fetched again on 2026-11-28 and the
+numbers, poster, date and setting confirmed): `matchKeyboard` now
+- returns null for a controller's DAW / control-surface port (`DAW`, `MCU`, `HUI` as a word, or a name starting
+  `MIDIIN2`..`MIDIIN9`): the KeyLab's "… DAW" port and Windows' "MIDIIN2 (…)" send no notes, and two matching ports of
+  one keyboard gave two offers whose toasts merge by text (the button wrote the curve to whichever came first);
+- takes Arturia's other word order, "KeyLab mkII 88" (both orders are on Arturia's own pages);
+- calls a name a family only when it holds a known brand and generic words alone (digital, piano, keyboard, usb,
+  midi, ble, bt, bluetooth, port, device, in, input, a port number): "Arturia KeyStep 37" or "Roland FP-30X" used to
+  say "Several <brand> models send the name …: pick yours", which isn't true; they now match nothing;
+- compares the name after NFKC and with typographic hyphens / dashes / minus as "-".
+The offer and the guess say "an Arturia KeyLab 88 MkII" (`aModel`). Forum wording in this section is paraphrased.
+Your keyboards no longer lists an unplugged keyboard whose entry holds only `modelOffered` (a guest's keyboard plugged
+in once would have stayed in the list; it's listed again while connected, and the entry still counts toward
+KEYBOARDS_MAX).
+
+## TOUCH3B (D60): the starter-curve offer waits while Perform shows (main.js)
+
+Ryan, 2026-12-02 (D60, answering touch3-skeptic Q1 "Toast at connect during a service"): "sure". A keyboard with a
+known model name plugged in during a service used to get the 20 s "This looks like a Roland FP-10: start from its touch
+curve?" toast over Perform, and one tap on "Use its curve" changed the touch mid-song. UI only: no store, PARAMS,
+engine or native change, no SCHEMA bump; `shared/keyboard-models.js` (`starterOffer`, the five curves with 0 points:
+D60 Q2 "keep them as posted") untouched.
+
+- **No offer while the Perform view shows**, in either layout: `performShowing()` = Settings closed and
+  `settings.view` not `'edit'` (the v6 Perform, the v6 Song bank browser over the stage and today's Perform are all
+  `'perform'`). `offerKeyboardModels` returns before it looks at a port, so a suppressed keyboard is left exactly as
+  it was: no `modelOffered` saved, not in the page's `modelOffersShown`. The "once" rule is spent only by a toast that
+  is actually shown.
+- **Where it comes instead (both):** on the next connection while Perform isn't showing (any MIDI 'devices' event, as
+  before, e.g. on Edit), and when Settings opens (`openSettings` calls `offerKeyboardModels` on a fresh open). Why
+  both: next-connection alone never comes for the usual case, a keyboard plugged in on Perform that stays plugged in
+  (and a relaunch boots into Perform); Settings is where the keyboard's touch is set, and Perform lock already keeps
+  Settings shut during a locked service. Switching Perform → Edit alone doesn't offer (it isn't a connection).
+- **An offer still on screen when Perform shows again** (Settings closed onto Perform, Edit → Perform) is taken down
+  (`hideModelOffers`, the toast handles kept in `modelOfferToasts`). It was shown, so `modelOffered` stays set, as
+  for an offer left to time out (TOUCH3: "ignoring it is an answer"; the menu in Settings › Your keyboards › Touch…
+  stays).
+- Unchanged: Perform lock and a second window still get no offer; a generic or family name never does; Use its curve
+  / Undo as in TOUCH3.
+
+**Tests** (settings `touch3.mjs`, app and v6 runs; failing first on origin/v2-native 2a495233, then passing):
+`TOUCH3B [app|v6]: no offer while Perform shows, and modelOffered is not spent` (P-515 plugged in, replugged on
+Perform: no toast, no entry); `… the waiting offer comes when Settings opens, once; Perform takes it down` (ES7:
+none on Perform, the toast on Settings open with `modelOffered` set then, gone when Settings closes onto Perform,
+none on the next Settings open; PX-S3000: Use its curve from the Settings-open offer writes its 5 points);
+`… outside Perform (Edit) a connection offers as before, the waiting one included` (MP11SE waits on Perform, Edit
+alone brings nothing, its replug on Edit does; ES100 plugged in on Edit is offered at once). Each uses model names
+not offered earlier in that page. The TOUCH3 offer test (it runs with Settings open, so outside Perform) passes
+unchanged.
+
+**Needs Ryan** (MAC_CHECK item 23, TOUCH3 lines, updated): plug the FP-10 in on Perform (no toast), then open Settings
+(the toast).
+
+## N9: update check (native shell)
+
+Lane N9 (NATIVE-GAPS row 1d, "### N9"): Settings › About's "Version x is available — Download" and Settings › Mac ›
+Updates in the native Mac app. The page UI (settings-mac.js `mountUpdates`, shell-mirror.js) is unchanged: it mounts
+when `rig.setUpdateCheck` exists, as in Electron. The iPad gets no members (it is installed from Xcode).
+- **Page side: `app/js/native-shell/70-update.js`** (a classic document-start script, Mac only), not the spec's
+  ESM `update-host.js` (N7's finding: native-shell holds only `NN-*.js`). It is 1.x's update-check.js ported function
+  for function; the core is `__rigShell.updateCore`. `window.rig` gains 1.x's five members with 1.x's shapes:
+  `setUpdateCheck(on)` (non-boolean → `{error:'expected a boolean'}`, no message to Swift), `checkForUpdate()`,
+  `getUpdateStatus()`, `onUpdateStatus(cb)` → unsubscribe, `openUpdate(kind)` → `{ok, url}` | `{error}`. The checker
+  is made once per document, from `updateInfo`, on the first member call (shell-mirror's at boot).
+- **The line rule (new; 1.x doesn't have it):** only releases whose major equals the running version's count
+  (`sameLine`). So the 2.x app is never offered a 1.x release, and a 1.x version a 2.x one. A cached `latest` of
+  another line is not known (state `idle`).
+- **The feed is the release list**, `GET https://api.github.com/repos/ryanmye/worship-rig/releases?per_page=20`,
+  not `/releases/latest`. `/releases/latest` is whichever release was published last as "latest". A 1.1.2 published
+  after 2.0 (D44) would be that, and a 2.x app reading it would never see 2.0.1. `pickRelease` takes the newest
+  non-draft, non-prerelease release of the line from the list. None of the line → `no-release` ("You have the latest
+  version"); entries that aren't releases at all → `bad-response`. A single release object (`/releases/latest`
+  shape, a test feed) still works, and another line there is `no-release`.
+- **Asset:** `Worship-Rig-arm64.dmg`, else `.zip`, the names N10's package-release.sh / release-native.yml publish
+  (checked by test/unit/native-shell/update.test.mjs). `updateInfo.arch` is always `arm64` (the app is arm64 only).
+- **Swift: `RigUpdate.swift`** (a RigShellFeature, macOS only, registered in RigHost), methods:
+  - `updateInfo` → `{current: CFBundleShortVersionString, arch, supported, feed, cache?, launchDelayMs?}`.
+  - `updateFetch` → `{status, body, rateRemaining?}` | `{error}`. One GET of the fixed `releasesAPI` (an ephemeral
+    URLSession: no cookies, no cache; 15 s; `Accept: application/vnd.github+json`, `User-Agent: Worship-Rig/<v>`), or
+    a read of `RIG_UPDATE_FEED` (a file URL or an absolute path; a missing file answers 404 = no release). The page
+    sends no URL. A body over 4 MB goes as "" (bad-response). One request at a time (`busy`).
+  - `updateSaveCache {cache}` → `{ok}`. The page's cache as JSON text (≤ 16 KB, must be an object) in UserDefaults
+    `RigUpdateCheck`, outside the page's storage, as 1.x's rig-shell.json. With a feed set it stays in memory, so a
+    test's fake "available" never outlives the run.
+  - `updateOpen {url}` → `{ok, url}` | `{error:'refused: …'}`. It opens with NSWorkspace only what
+    `RigUpdate.safeOpenUrl` accepts, Swift's copy of R-5's allowlist. That copy is stricter on raw input (RFC 3986
+    path characters only: no query, fragment or `| ^ [ ]`, which 1.x lets through and no release URL has), and the
+    page always sends its normalised `href`.
+  - `supported` is 1.x's `updateSupported()`: a feed set → on; `RIG_UPDATE_CHECK=0`, the self-test without a feed, or
+    a Debug build (1.x: from source) → off, and then `updateFetch` answers `{error:'unsupported'}`.
+  - The self-test sets `persist = false` (cache in memory), `opensBrowser = false` (records in `opened`) and
+    `launchDelayMs = 600000`. `RIG_UPDATE_DELAY_MS` sets the launch delay in a normal run.
+- **The off switch (Ryan, 2026-11-29):** Settings › Mac › **Updates**, the toggle "Check for updates" (hint "Once a
+  day, from GitHub. Nothing installs by itself."), persisted as `settings.updateCheck`. Absent = on, 1.x's default
+  (shell-mirror.js `s.updateCheck !== false`). It already existed for 1.x; what N9 adds is that off now means no
+  request at all:
+  - `rig.checkForUpdate()` in 70-update.js sends nothing while the checker is off, and answers the status instead.
+    1.x's Check now ignored the switch.
+  - settings-mac.js hides About's **Check now** while the switch is off (one condition; this changes Electron too).
+  - shell-mirror sends the stored value first at boot, so an app started with it off never schedules a check.
+  - **Download** / **What's new** stay. They open a page in the browser when clicked, and the app itself makes no
+    request.
+  - Self-test `update-off`: RigUpdate counts its requests (`fetchCount`), and the whole `update` step makes exactly
+    1. The probe switches `settings.updateCheck` off through the store, presses Check now (0 requests), then switches
+    it on again.
+- **Not done from the spec:** no `If-None-Match` / ETag. At most one automatic request a day is far below GitHub's
+  60 an hour, and a 304 would need the body cached too.
+- **Self-test** (RigSelfTest.swift, after `remote-v2`):
+  - `update`: a fake release list in `<temp>/update-feed.json` with versions `<major+1>.0.0`, `<major>.1000.0`
+    (pre-release), `<major>.999.0` and `<major-1>.999.0`. Check now → `update`, latest `<major>.999.0`, current = the
+    bundle's, its dmg URL, `checking` seen, the cache saved. `openUpdate('download')` is recorded, not opened.
+    `updateOpen` of another host and of a github.com path outside the releases is refused.
+  - `update-urls`: `RigUpdate.safeOpenUrl` agrees with the page's copy on the probe's 40 vectors (it accepts the
+    href of each of the 7 the page accepts and refuses the other 33).
+- **Tests:**
+  - test/unit/shell/update-check.test.mjs runs every 1.x case against both modules: 13 cases × 2, plus a constants
+    check, 27 in all.
+  - New: test/unit/native-shell/update.test.mjs (12 cases): the line rule both ways, pickRelease (D44's list), the
+    members over a fake RigUpdate, the probe against the self-test's feed with each vector checked against 1.x's
+    verdict, the Swift and RigHost text, N10's names.
+  - test/phase2/native-shell: About › Check now shows 2.1.0 from a list that starts with 1.1.2, Download goes through
+    `updateOpen` with the dmg, Mac › Updates switches the checker off and on, one `updateInfo` and one `updateFetch`.
+  - polyfill.test.mjs gains the four methods.
+- **1.x is unchanged.** update-check.js still reads `/releases/latest` and offers any newer version, so once a 2.x
+  release is "latest", 1.1.x installs are offered it (U9 item 3; release-native.yml's `latest` input decides that).
+  The line rule would only reach 1.x users if it were ported to main's update-check.js for 1.1.2 or later. Shipped
+  1.1.0 / 1.1.1 can't change.
+
+## N9 review fixes (n9-skeptic, native/docs/reviews/n9-skeptic.md)
+
+Rebased onto origin/v2-native c4ca744 (N8, D52 and TOUCH3). The conflicts were additive; I kept both sides of each.
+N8's RigShellRouter frame check (rig://app main frame only) now covers N9's methods.
+- **S1, open (release workflow, not this lane): a 2.x update is seen only if the release is a non-pre-release.**
+  - The 2.x check skips GitHub pre-releases, as 1.x does. release-native.yml publishes a 2.x release as a
+    pre-release unless "latest" is ticked, and "latest" also offers it to every 1.1 install (U9 item 3).
+  - Until the workflow can publish a plain `vX.Y.Z` as `--prerelease=false --latest=false`, a 2.0.x install hears
+    about the next 2.x only when that release is "latest". MAC_CHECK item 25 says so.
+- **N3: Swift holds the switch and a floor.**
+  - New method `updateSetEnabled {on}` → `{ok, enabled}`. 70-update.js sends it in `rig.setUpdateCheck` before the
+    checker changes.
+  - RigUpdate starts with the switch off and answers `updateFetch` with `{error:'off'}` until the page says on. So
+    off = no request holds in Swift too, not only in the page.
+  - Network requests: at most 1 a minute and 10 an hour, whatever the page does. Inside those limits the last
+    answer is replayed, with no request. The feed file is exempt from the floor.
+  - Self-test `update-off` now also sends `updateFetch` past the page while the switch is off and requires `off`.
+- **N1:** redirects are followed only to `https://api.github.com`, through `RigUpdateRedirects`, a
+  URLSessionTaskDelegate whose `willPerformHTTPRedirection` passes nil for any other target. The 30x then ends the
+  request, and the page reads it as bad-response.
+- **N2 (docs corrected):** Swift's URL allowlist guards the feed → open path. It is defence in depth, not a boundary
+  against page script: a main-frame navigation or `window.open` to http(s) goes to the browser through
+  RigNavigation / RigExternal unfiltered. The "N9: update check" section's "opens … only what safeOpenUrl accepts"
+  is true of `updateOpen` alone. RigUpdate.swift's header now says this.
+- **N4 (kept fail-safe):** Swift's copy refuses what the page's accepts in two cases: an empty query or fragment
+  (`…/tag/v1?`, `…/tag/v1#`), and `|`, `^`, `[`, `]`. A feed with such a URL gets a "What's new" that answers
+  "refused", and nothing unsafe is opened. `update-urls` now has these 5 as required "Swift refuses" cases.
+- **Runtime risk 4:** `safeOpenUrl` no longer uses `removingPercentEncoding` or `URLComponents`.
+  - It decodes `%XX` byte by byte; a malformed escape refuses, as `decodeURIComponent` throws.
+  - It checks UTF-8 by a `String(decoding:)` round trip, so `%ff` refuses on every Foundation.
+  - The exact prefix and the RFC 3986 character set already fix the scheme, host, port, user and query.
+  - `URL(string:)` is used only to open, and a new non-required `update-url-parse` reports whether it takes every
+    accepted href.
+- **N5: `RIG_UPDATE_FEED` is honoured in a Debug build, in the self-test, or in a Release build with
+  `defaults write com.ryanmye.worshiprig.native RigUpdateFeedAllowed -bool true`.**
+  - Without one of those it is ignored, with an NSLog line. When it is used, NSLog names it.
+  - The file is checked with `attributesOfItem` before it is read: it must be a regular file of at most 1 MB, or it
+    answers 404. That rules out `/dev/zero` and FIFOs.
+  - MAC_CHECK item 25 gives Ryan the `defaults` line.
+- **N6:** the page now waits 20 s (`GIVE_UP_MS`; 1.x waits 15), and Swift times out at 15 s, so Swift's answer
+  decides. A request still running answers `a check is already running`, not `busy`.
+- **N8: the first launch on a Mac holds its check 5 minutes.**
+  - "First launch" means no `RigUpdateCheck` cache yet and no `RIG_UPDATE_DELAY_MS`; `updateInfo` then sends
+    `launchDelayMs: 300000`.
+  - This lets the first-launch 1.x import land first. Its D11 device block can carry `updateCheck: false`, which
+    then cancels the check.
+  - I chose a delay over a hook into RigLibrary's offer: the offer has no public state, and the delay also covers
+    an import done by hand.
+- **N9:** `Accept-Language: en` instead of the user's locale list. GitHub still sees the IP and
+  `User-Agent: Worship-Rig/<version>`.
+- **N7 (documented in MAC_CHECK):** an rc build reports its final version, so rc testers aren't told when the final
+  ships. An `-rc` tag published as a normal release is offered as an update.
+- **N10: no budget change.** CI mac-check on the merged chain (N8 hotkeys and D52 included, before N9) passed in
+  37.68 s of the 60 s budget (scratch/ci/mac-check11.log).
+  - The `update` step adds a file read, about 6 `callAsyncJavaScript` and shell round trips, and two
+    store-to-mirror waits (50 ms polls). That is well under 2 s [E].
+  - Re-read the timing in the first mac-check after the merge.
+- **N11:** noted. Electron's Check now is hidden while off, and Electron main's `rig:checkForUpdate` still ignores
+  the switch, so the Electron guarantee is UI-only.
+- **Tests:**
+  - update.test.mjs: 13 cases; the fake RigUpdate holds the switch like Swift; the probe's `offDirect` and stricter
+    cases; Swift text checks for every fix above.
+  - polyfill.test.mjs: `updateSetEnabled`.
+  - native-shell.pw.mjs: Swift is told off.
+
+## Full remote: D52 review 7 fixes (held charts, revocation, Mac limits)
+
+REVIEW-7 (`/home/claude/scratch/busv2-review/REVIEW-7.md`) found 0 blockers, 2 should-fix and 6 nits. The plan
+section in REMOTE-FULL "Charts & notes level and phone approval (D52)" is updated to match, security analysis
+included.
+
+- **S7-1, held charts follow their author** (remote-host):
+  - A held chart is written (at the song's end, or on Show) only while its author is still at the charts level or
+    above. Otherwise ev `chartPending` is `dropped`, with `reason` `author-gone` / `author-lowered`.
+  - The native server now tells the page every tier change and device gone: the server notice
+    `{"t":"tier","device","tier"|null}` (device null = Forget all), from `Registry::takeTierChanges`. remote-host
+    drops a fallen author's held charts at once.
+  - Under Perform Lock or the screen lock, a non-full author's chart whose song ends is kept (ctl `chartPending.waiting`
+    `"unlock"`, `pendingCharts()[i].waiting`). It is written by Show, or at the first song change after the unlock.
+  - A Mac edit's drop now has `reason: "mac-edit"`. `act applyPendingChart` returns `false` when the author fell.
+- **S7-2, revocation** (native):
+  - `dropIdleTrust` cascades an approver's idle or 24 h drop to its admissions.
+  - "Phones can approve" off drops every phone admission to control (`Registry::dropPhoneApproved`).
+  - Those devices hear `{"t":"tier","tier":"control","reason":"approver-ended"|"approvals-off"}`, and their own expiry
+    now says `"reason":"expired"`.
+  - Info gains `lastRevocation {n, reason, devices:[{id, name}]}` (every cascade counts) and `devices[].admitted:[ids]`.
+- **Ryan:** a Mac Allow always starts a fresh 24 h and clears `approvedBy`, including when it raises charts to full.
+- **N7-1:** the decoy picks are drawn once per device session with the check, so every request shows the same three.
+- **N7-2:** `Device::macLimited`, set by a Mac grant of charts (`allow_scope` charts, Make charts) and cleared by a
+  Mac Allow to full. A phone's Allow to full for such a device is `not-allowed`. Info `devices[].macLimited`.
+- **N7-3:**
+  - `HELPERS.setChart` ret is now `'result'`. A refusal is an error ack (`invalid` / `too-large` / `failed`), and a
+    success is `ret {ok:true}`.
+  - store.js `setChart` checks own songs only (`hasOwn`) and adds `code` (`no-song` / `invalid` / `too-large`) to its
+    refusals, which is additive.
+  - A chart the store would refuse is refused before it is held.
+- **N7-4:** the "heard from within 60 s" approver rule is removed (`V2Limits::approveSeenMs` is gone). It never fired
+  on a live page. A user-action variant would be passed by one cmd. It was never a boundary.
+- **N7-5:**
+  - A held edit is replaced by its own author, or by another author at the same level or higher. The earlier author
+    gets ev `replaced` (`replacedBy`, `replacedByName`).
+  - A lower level gets the new ack error `held-by-other`, so a guest can't silently overwrite the edit Ryan's phone
+    holds.
+- **N7-6:** remote-host `BUDGET.chartsMsPerSec` 50 / `chartsBurstMs` 100, a pool of its own (it no longer spends
+  full access's), and control's lag threshold.
+- **Tests:**
+  - ctests `hostkit-remote-review7` (7 cases: the round-7 PoCs and the fixes).
+  - D52 ctests now expect the reasons; N5-4 / N6-3 expect `"reason":"expired"`.
+  - remote-host: 5 review-7 cases, including the reviewer's charts.test.mjs table.
+  - remote-host's held-chart ctl expects `waiting`.
+
+## lane-privacy: privacy policy, Settings › About link, NSLocalNetworkUsageDescription, release legal checklist
+
+- **Settings › About** (`app/js/views/settings.js`): a last About row, "Privacy" › **Privacy policy**
+  (`a.st-privacy-link`, `data-testid="about-privacy"`), a plain `target=_blank rel=noopener` link to the new export
+  `PRIVACY_URL` = `https://ryanmye.github.io/worship-rig/privacy.html`. No new primitive: the native shell's
+  RigNavigationDelegate and Electron's `setWindowOpenHandler` already open http(s) in the system browser; Chrome opens
+  a tab. One node, moved on each `renderAbout`, inside `.st-about`, so the v6 Settings' control inventory keeps its
+  identity and its search finds "privacy". Not `.st-doc-link` (tests find the GarageBand link by that class).
+  `styles-settings.css`: `.st-privacy-link`. The About list now always ends with the Privacy row (native-shell's
+  About test expects it).
+- **Site**: `docs/site/privacy.html` (effective 2026-11-29; style.css gets a scoped `.legal` block) and the index's
+  privacy line, which said "The 2.0 app has no update check and no web server", now: "Privacy: no accounts, no
+  telemetry. Songs, recordings and sounds stay on your Mac or iPad. The Mac app's only internet call is a
+  once-a-day update check with GitHub, which you can switch off; the phone remote is off by default and
+  local-network only. Privacy policy." The update-check text describes lane-n9 (not on v2-native yet). Pages deploy
+  from `main` only.
+- **project.yml**: `NSLocalNetworkUsageDescription` in both targets ("Worship Rig uses your local network so phones
+  and laptops you pair can control it (the remote)."). The remote only listens / accepts, which needs no Local Network
+  permission (Apple TN3179), so it should never show; the iPad serves no remote. MAC_CHECK step 4 item 26 checks it.
+- **native/docs/RELEASE-LEGAL.md**: the 2.0 checklist (policy URL, in-app link, licence notices, CC BY-SA, no
+  GarageBand / Sunday Keys content, no copyrighted songs, EAR, App Store items for later) and the data-flow facts
+  with file:line.
+- Factory songs checked: the 19 DEFS in `presets.js` (and the starter library) are sound presets with our own
+  notes, no chart or lyrics. Chart fixtures use invented lines and "Amazing Grace" (public domain).
+- **After the rebase onto 129fd9e (N8, N9 merged)**: the MAC_CHECK item is **26** (N8 has 24, N9 25). privacy.html's
+  update check now follows N9 as merged: the first check on a new Mac waits 5 minutes, then at most once a day;
+  Swift sends at most 1 request a minute and 10 an hour; the off switch is enforced in the page and in Swift; the
+  request carries User-Agent `Worship-Rig/<version>` and `Accept-Language: en`; redirects stay on api.github.com.
+  It no longer depends on an unpushed lane. RELEASE-LEGAL §3 cites the merged lines.
+
+## release-native: full non-latest releases (n9-skeptic S1)
+
+- **What:** `.github/workflows/release-native.yml` "Create the release" picks the release kind three ways:
+  - `latest` ticked → `--prerelease=false --latest`, as before;
+  - not ticked, plain `vX.Y.Z` tag → `--prerelease=false --latest=false` (this was a pre-release);
+  - any other tag (`-rc`, `-beta`, …) → `--prerelease`, as before.
+- **Why:** N9's 2.x check skips pre-releases, so a 2.0.x install never heard of 2.0.(x+1) unless it was marked latest.
+  Marking it latest also offers 2.x to every 1.1 install and moves the site's `/releases/latest/download/…` button.
+  Now a 2.x point release reaches 2.x users without touching 1.1 installs or the site.
+- **Not decided here:** whether 1.1 installs should be offered 2.0 (Ryan; asked on #1 in 7250154829). Note that the
+  site's Download button follows GitHub's latest, so a 2.0 published without "latest" isn't what that button serves.
+- **Tests:** `test/unit/release/release-workflows.test.mjs` runs the workflow's own if/elif/else in bash for 8 tags (13/13
+  pass). MAC_CHECK step 7 and item 25 are updated. This only takes effect once the workflow reaches main, with the 2.0
+  release.
+
+## Full remote: D52 page 2 (the page on review 7's final names)
+
+The page side of d4f66dc ("Full remote: D52 review 7 fixes" above). The Mac page doesn't change.
+
+- **`setChart` on the remote** (`remote-store.js`):
+  - The result carries `wait`, a Promise that resolves `{ok:true, held}` or `{ok:false, code, error}` once the Mac
+    answers. The Mac's answer is `ret {ok:true}`, `ret {pending:true}`, or an error ack: `invalid`, `too-large`,
+    `failed` or `held-by-other`.
+  - A chart the Mac refused puts the Mac's chart back in the mirror without a resync. A resync replays the Mac's song
+    changes through `reload` (measured in the e2e: song1 → song2 → song3 … before the current song6), and the chart
+    dialog closes on a song change.
+  - A lost answer (offline or timeout) still takes the whole library again.
+  - `CHART_REFUSED` (exported, and the shell's `CHART_REFUSAL_TEXT`) is the one refusal table. `held-by-other` reads
+    "Not saved: someone with more access already has a change waiting for this song."
+- **Seam** (`views/chart/import.js` `chartReview().save`, used by both chart dialogs):
+  - With `r.wait`, `save()` returns `{done:false, wait}`.
+  - The v6 Edit chart dialog and the Add chart dialog keep Save off until the wait resolves. They close on success.
+    On a refusal they stay open with the Mac's reason and the typed text.
+  - A held chart gets the page's own message rather than "Chart saved.".
+  - `wait` is absent on the Mac's store, so the Mac's dialogs behave as before.
+- **Tier reasons:** `{t:'tier', reason}` shows a toast for 8 s (`TIER_REASON_TEXT`, `shell.tierEnded`):
+  - `approver-ended`: "The phone that let you in was removed or timed out";
+  - `approvals-off`: "The Mac ended access given by phones";
+  - `expired`: "Full access ended".
+
+  Each is followed by "This device is Control now.".
+- **ev `chartPending`:**
+  - `replaced` (to the earlier author): "Your waiting change was replaced by <replacedByName>".
+  - `dropped` gives its reason:
+    - `author-gone`: removed at the Mac;
+    - `author-lowered`: no longer has Charts & notes;
+    - `mac-edit`: "the Mac changed the chart";
+    - `replaced`;
+    - any other reason: a generic text.
+  - A full-access phone's held line says "<name>'s waiting chart for <song> was discarded: <why>" for 8 s.
+  - ctl `chartPending.waiting` `"unlock"`: "Waiting until Lock is off", on the author's line and on the full-access
+    line.
+  - Gone: the first page's guessed reasons (`removed` / `tier` / `demoted`), its "another device's `held` replaced
+    mine" and its own "locked" wording.
+- **Show:** `act applyPendingChart` returning `false` (the author lost access) says "Not shown: <name> no longer has
+  access to charts.".
+- **Approvals:**
+  - The `not-allowed` text no longer names the removed 60 s rule. It names the Mac's charts-only limit instead.
+  - The picks hint stays ("Look at their screen and tap the number it shows…"). The three picks are stable for the
+    session now.
+  - The phones' `{t:'requests'}` list carries no `macLimited` (only info `devices[]` does), so the card's cap
+    doesn't show yet. A phone's full Allow for such a device answers `not-allowed`, and the text names it.
+- **Tests:**
+  - `full-store-d52.test.mjs` has 5 cases: every `wait` outcome, the exact put-back, and a lost answer resyncing.
+  - remote-full e2e is 40/40:
+    - `held-by-other`: the editor stays open with its text;
+    - a Remove of the author while held: discarded, and the full-access phone says why;
+    - "Phones can approve" off: control again, and "The Mac ended access given by phones".
+
+## Full remote D52 review 7: Mac side (admissions, revocation, Mac cap, held-chart states)
+
+lane-d52-mac2 on origin/v2-native (the core: d4f66dc, "Full remote: D52 review 7 fixes"). JS only, plus the
+self-test's D52 step and MAC_CHECK (no Swift API change).
+- **settings-remote.js**:
+  - `deviceRows` rows add `admitted` (ids), `admittedNames` and `macLimited`.
+  - A phone's row lists what it admitted (`remote-device-admitted`: "Allowed by this phone: … Removing <phone> also
+    ends what it allowed.").
+  - A capped row says " · Mac: charts only". The Mac's own Allow to full access is unchanged and lifts the cap
+    (server side).
+  - "Phones can approve requests" off asks first while phone admissions exist: `phoneAdmissions(info)` counts the
+    approved devices above Control.
+    - `remote-approve-confirm` shows "This ends access given by phones (<n> devices)." with Turn off / Keep on
+      (`-off` / `-keep`).
+    - It is an in-page question, because the native web view has no `confirm()` panel.
+    - The switch stays on until Turn off. With no admissions it turns off at once.
+  - The 1 s lock signature adds `admitted` and `macLimited`.
+- **remote-mac.js**:
+  - `revocationToast(lr, prevDevices)` (exported): when `info.lastRevocation.n` grows (not for one already there at
+    start), a warn toast:
+    - `approver-ended`: "<names> lost access: <phone> was removed or timed out", the phone named from the info before
+      it, since it may be gone now;
+    - `approvals-off`: "Phones can approve was turned off: <names> lost access".
+  - The chip shows "Waits until Lock is off" (`chart-chip-waiting`) for `pendingCharts()[i].waiting === 'unlock'`.
+  - A `replaced` held copy shows its new author, because the chip reads the held entry, and is shown again even after
+    Keep, because a new `at` means a new copy.
+  - A drop (any reason) removes the chip, because the entry is gone.
+  - Show answering `false` toasts "The author no longer has access: the new chart was not written."
+- **No 60 s rule**: nothing on the Mac side mentioned or relied on it.
+- **Self-test** `remote-v2-d52`: after the Mac's charts grant B is `macLimited` (checked), so B is made control and
+  asks a phone for charts & notes (within the cap). A phone's Allow to full for it would now be `not-allowed`.
+- **Numbers (Linux, 2026-11-29, tree bf06802 on c1fc4de, after lane-privacy's Settings changes)**: gates.mjs
+  native-shell 40/40, settings 134/134, ui-v6 98/98, remote 30/30, remote-full 38/38, unit 1082; dev-remote-tools
+  PASS; fixtures clean; `node --test test/unit/remote/*.test.mjs test/unit/native-shell/*.test.mjs
+  test/unit/selftest/*.test.mjs` 275. Logs: /home/claude/scratch/remote/gates-bf06802-*.log, d52mac2-bf06802-*.log, d52mac2b-affected.log,
+  d52mac2b-ui-v6.log.
+
+## Full remote: D52 core follow-ups (requests macLimited, lastRevocation by, resync without song replays)
+
+- **`{"t":"requests"}` entries gain `"macLimited"`** (additive; `v2::Pending::macLimited`). The approvals card can
+  show "Mac allowed Charts & notes only" before the phone tries a full grant, which stays `not-allowed`. Info
+  `requests[]` cards carry it too. The list is re-sent when it changes.
+- **Info `lastRevocation` gains `"by"` and `"byName"`** (additive). For `approver-ended` they name the approver whose
+  drop cascaded:
+  - On a Remove, the removed phone's name is taken before it leaves the registry.
+  - On an idle or 24 h drop there is one record per approver.
+  - For `approvals-off` (the Mac's switch) both are null.
+- **RemoteStore resync** (`app/remote/full/remote-store.js`):
+  - The problem: a refused op resyncs with `get snapshot`, and the Mac answers with its cached snapshot, older than
+    the mirror, plus the patches since. Applied frame by frame, its nav replayed every song change since (song1 →
+    song2 → … → now), so a song-tied dialog closed.
+  - The fix: a resync remembers the mirror's nav (`settings.currentSongId`, `setlistIndex`, `currentSetlistId`,
+    `setlistGap`: the Mac's as of the mirror's seq, since nav is only ever written by patches). It reloads the base
+    with that nav, and skips nav in the catch-up patches up to that seq. The song moves at most once, to a newer one.
+  - The other edits in the catch-up still land.
+  - A base that is not a resync's (a hello), or a snapshot newer than the mirror, applies its nav as before.
+- **Tests:**
+  - ctests `hostkit-remote-d52-core2`: the list's and info's `macLimited`, and by / byName for a Remove and for the
+    switch. The S7-2 idle test also checks `by`.
+  - full-store "D52 page 2 follow-up: a resync … replays no song change". It fails on the old code with
+    `song0,1,2,3` seen.
+
+## KBD2 (D50): the pedal once layers are assigned to keyboards; the on-screen keys play every layer (native core model/perform.{h,cpp}; controller.js cc 64; views/edit/layer-input.js note; engine-api.spec note + json; tests unit.kbd, unit.kbd-fuzz, shell-unit kbd.test.mjs)
+
+Ryan 2026-11-29 (D50): "can we detect separate pedals or no? if not then C", "Play every layer". No contract shape
+change (no hello bump: the `noteSource` capability KBD added); the rule is the core's, behind the layer filters, so
+a song with every layer on Any is unchanged.
+
+**The pedal rule** (only while some layer of the song has a Keyboard or Channel, i.e. `Perform::routed()`)
+- A note let go goes under **its own keyboard's pedal if that keyboard has sent a pedal message since launch**, else
+  under **any pedal** (the sustain as a whole, released when the last pedal down goes up). Layers on Any follow the
+  keyboard the note came from (as KBD's rule did). Before (KBD): always its own input's pedal, so a pedal-less
+  Keystation's notes were never held.
+  - One pedal (on the FP-10): the Keystation never sends CC64, so the FP-10's pedal holds both: option C. The fuzz
+    case "one pedal" checks the routed engine's probe log against the unrouted (global pedal) engine's, frame for
+    frame.
+  - Two pedals: each keyboard's notes stay under its own pedal only; lifting one releases only its own: option A.
+    The fuzz case "two pedals" checks each layer's log against an unrouted engine fed only that keyboard.
+  - A third, pedal-less keyboard's notes under the others' pedals go when the last pedal down goes up (it is held by
+    any pedal, so by each in turn). With one pedal that is "when that pedal releases".
+- **A keyboard** = a pedal group: the inputs with one device name (`from.keyboard`), so the memory survives a re-plug
+  (a new input id, same name). An input without a name (a call before the controller's first `devices` event) is
+  its own group, and a pedal it sent counts for the name once one comes (`nameKeyboard`). Two identical keyboards
+  (one name) share the pedal as they already share their layers (kbd-skeptic O4): either's pedal holds both.
+  - "This session" = **since the app launched**: the core's lifetime (`RigHost` creates it once; audio restarts,
+    page reloads, panic, fades, song switches and unplugs keep it). Decision (mine, tier 2): launch, not "since the
+    device was connected", so an unplug / re-plug mid-song never changes how its notes are held. Cost: a pedal moved
+    from one keyboard to another mid-session leaves the first "with a pedal" until a relaunch (MAC_CHECK item 20).
+  - Any pedal call counts, also one that changes nothing. controller.js (cc 64, `pedalHeardFrom`) therefore sends a
+    MIDI keyboard's **first CC64 once even when it is "up"** (`sustain(false, {from})`); afterwards only changes, as
+    before. In the core an "up" while up returns before anything else (no `noteInput`, no sleep wake), and without
+    filters it is the OR's no-op: no sound change (fuzz "every layer on Any" sends such calls; memcmp-identical).
+    The web engine path sends nothing new (shell-unit test).
+  - pedalInvert: unchanged. A keyboard that never sent CC64 has no `pedalRaw` / `pedalBySrc` entry, so under invert
+    it is neither down nor "with a pedal"; a real pedal's first CC64 is sent once, inverted (shell-unit test); the
+    L9 recompute still only releases.
+- The computer keys' Space and the on-screen pedal are the `@computer` keyboard's pedal ('@kb' / '@ui' share that
+  name): once used, the on-screen / computer keys' notes stay under it only; until then any pedal holds them.
+- With no filter (every layer on Any) nothing changes: every pedal holds every note (the OR), today's sound bit for
+  bit.
+
+**The on-screen keys and the computer keys play every layer** (sources '@ui' / '@kb', `Src::every`), also a layer set
+to a keyboard or a channel, so Edit can audition it from the bottom keyboard. A preview uses **the on-screen keys'
+own touch** (the `@computer` keyboard's curve / Fixed / the Touch setting), not the assigned keyboard's. The layer
+note in Edit says so: "Only FP-10 plays this sound (the on-screen keys play it too)." (KBD's rule was: Any layers
+only, kbd-skeptic O3.)
+
+**Tests**
+- unit.kbd (+5 cases, 2 changed): "D50 one pedal" (incl. a mono layer's final release), "D50 two pedals" (a first
+  "up" counts), a pedal-less third keyboard under two pedals, the memory by name over a re-plug and past a panic
+  (and an unnamed input's pedal counting for its name), the on-screen / computer keys on every layer under the same
+  rule. "two inputs route to their own layers" now expects the computer keys on all four layers; "the pedal on one
+  keyboard doesn't hold the other's notes" became the one-pedal case (KBD's rule is gone).
+- unit.kbd-fuzz: the controller model sends the first CC64 as the controller does; "every layer on Any" (6 seeds,
+  5 sources incl. '@kb' / '@ui', pedals up while up, unplugs, fades, panics) still renders L/R memcmp-identical to
+  the pre-KBD netted calls; new "D50 one pedal" (8 seeds) and "D50 two pedals" (8 seeds) equivalences above, each
+  with unplugs mid-note (pedal down too), fades, panics and nothing left sounding; the KBD "filtered" no-stuck case
+  (12 seeds, pedals from every source) passes under the new rule.
+- shell-unit kbd.test.mjs (+3): the first CC64 "up" once; pedalInvert; the web engine path unchanged.
+- Mutation checks: KBD's old rule (own input's pedal whether or not it ever sent one) fails 4 cases (both one-pedal
+  ones among them); a global pedal under filters fails 6 (both two-pedal ones among them).
+
+**Measurements**
+- Fixtures: `rig_render` of this lane vs a g++ Release build of the base ff4a8ed5 (`git archive` of native/core +
+  native/contract + app/js) on native/golden/manifest.json: **117/117 `cmp`-identical** with g++ 13 and with
+  clang++-20 (pre-rebase), and 117/117 again with g++ after the rebase onto 1cc65654 (OUT merged: still identical).
+- ctest: clang++-20 Release (`-Werror`) 113/113 (0 warnings); g++ ASan + UBSan RelWithDebInfo 113/113, no sanitizer
+  report; g++ Release 112/113 and, rebased, 116/117: only unit.core3's tick-gap bounds (50 / 100 ms; 84-460 ms seen)
+  with another lane's Playwright on the 2-CPU box (load 3-6). An interleaved A/B under the same load (this test file
+  with and without the switch-lane hold, 3 runs each) failed those bounds in both variants (hold 1 of 3, no hold 2 of
+  3); the hold binary passed the whole suite on the other two runs, and clang's ctest passed it.
+- JS (tools/cloud/gates.mjs): shell-unit, unit, native-midi, native-shell, settings, edit-v2, migration-1x PASS on
+  3b1fdcea; after the rebase shell-unit, unit, native-shell, ui-v6-edit PASS on 7070d6f7 (`UI6_PURITY_BASE=
+  origin/v2-native`; the first ui-v6-edit run compared against a stale local `v2-native` and failed its DOM purity
+  check on other lanes' changes).
+
+## kbd2: unit.core3 on macos-15 (CI run 46180844691, a09c7b28): a test assumption, not an ordering bug (tests/test_core3.cpp, model/build_worker.{h,cpp} test hook)
+
+- **Failure**: "supersede with prebuilt and unbuilt songs", `CHECK( !rt.replied(pb) )` at test_core3.cpp:332: the
+  test posted song B's prepare (10 fresh organs), slept 50 ms, and expected B still building.
+- **Reading the log**: B's reply is stamped **14.9 ms before** the test thread's next clock read after that 50 ms
+  sleep (`superseded B answered -14.8794 ms`). The same process built D (10 fresh organs, the same size) in 193 ms
+  and 16 organs in 280 ms, and nothing caches an organ build across songs (inst/organ* keeps no shared state), so
+  B was a real ~190 ms build. The sleep therefore
+  returned >= ~175 ms late. The runner was loaded: the first case's idle loop showed a 94 ms largest tick gap (one
+  30 Hz tick is 33 ms), and the C/D part of this test had already been loosened once for a 145.8 ms late test
+  thread on the same runner (core3 finish pass). Everything after the check held: B's reply came before A's, B's
+  commit was refused, A committed, "switch back to B: 10 adopted, 0 in the prebuild lane's hands". The prepare reply
+  goes out only from `whenBuilt` once every job of the plan is Done (bridge.cpp opPrepare, graph_build.cpp
+  planBuilt), and the supersede path answers older replies when the newer prepare arrives; no reply was early.
+  Verdict: the test assumed a 50 ms sleep beats a 10-organ build.
+- **Fix** (no sleeps): `BuildWorker::testHoldSwitchLane` (tests only, as `testPrebuildDelayMs`): while set, a job the
+  switch lane (lane 0) has claimed waits before it builds, and `testSwitchHeldJobs` counts it. The test's
+  `SwitchHold` sets it before the prepare, waits for the condition "the switch lane holds a claimed job" (bounded at
+  30 s only so a broken hook fails instead of hanging), checks, posts the newer prepare, takes the replies, then lets
+  the lane go. So "B is still building when A arrives" holds by construction on any machine and any load. The same
+  race, by the same "N organs take >= X ms" assumption, guarded three more checks, now held the same way: the first
+  case's "a play mid-switch is handled while the song is still building" (`!replyBeforePlay`, 30 ms sleep), the C/D
+  part's `REQUIRE(cOpen)` and "a newer prepare without an id"'s `REQUIRE(cOpen)`. The timing bounds that measure the
+  control loop (reply latency < kMaxGapMs, tick gaps) are unchanged.
+- The hook is off in the app (a relaxed atomic load per lane-0 job). Not changed: the prebuild-in-flight case's
+  `sleep_for(100)` "the prebuild lane has claimed its first job" (lane 1, delayed 5 s by its own hook; a lane 1 that
+  hasn't started in 100 ms would make `prebuildBusy == 1` fail; it hasn't failed in CI so far; noted, not touched).
+
+## kbd2-skeptic (KBD2 review, native/docs/reviews/kbd2-skeptic.md)
+
+- No rule change. `unit.kbd` +6 cases (`kbd2-skeptic:`): a pedal-less keyboard's note under pedal A then B in both
+  lift orders (freed by the last up); a keyboard's first CC64 while another pedal holds its notes (they stay under
+  the sustain as a whole), and a first "down" with a key still held; unplugging the one pedal's keyboard frees what
+  it held for the pedal-less one; filters off and on with notes under two pedals; two inputs with one name; panic.
+- **unit.core3, the prebuild-in-flight case**: its `sleep_for(100)` ("the prebuild lane has claimed its first job")
+  is now a condition: `BuildWorker::testPrebuildDelayedJobs` (tests only, next to `testPrebuildDelayMs`) counts the
+  lane-1 jobs inside that delay; the test waits for >= 1 (bounded 30 s, REQUIRE). Same reason as the kbd2 fix: a
+  starved utility-priority lane on a loaded runner can miss 100 ms, and `prebuildBusy == 1` / `prebuildHits == 9`
+  then fail. Off in the app (a counter touched only while the test delay is set).
+- Measurements: fixtures 117/117 `cmp`-identical to my own g++ build of the base 1cc65654 (g++ 13 and clang++-20
+  Release); the builder's ff4a8ed5 base renders are identical to mine. ctest g++ Release 117/117 (13 golden skipped,
+  no goldens in a worktree), clang++-20 117/117 with 0 warnings; ASan + UBSan 116/117, no sanitizer report, the one
+  failure unit.core3's tick-gap bound under another agent's load (300 ms vs 250; a rerun at load 3.8 passed).
+  unit.core3 alone 10x at load 0.7-1.4: 10/10. Mutation: with the switch-lane counter never raised, the supersede case
+  fails its `REQUIRE(waitHeld())` after 30 s and exits (no hang).
+- MAC_CHECK step 4 item 20: one line for a Keystation that sends a pedal message by itself.
+
+## Full remote: meters and spectrum (step 9)
+
+REMOTE-FULL §4.5 / §9 step 9, the page side. The wire format (`shared/meter-feed.js`), remote-host's reader and the
+C++ `sub` / `m` rules were already in place: the 32 KB drop, N8's strip of `f` for sockets below full access, and
+the `rtaBy` tier check. The Mac page doesn't change.
+
+- **The analyser facade** moves to `app/js/shared/analyser-facade.js` (`AnalyserFacade`, exported).
+  - BridgeEngine imports it, unchanged.
+  - The plan's `engine-bridge/analyser-facade.js` isn't served by the static route (busv2-review round 2). The class
+    is pure, so it goes in `js/shared/`, which the route serves, rather than allowlisting one file of a folder the
+    route keeps closed.
+- **meter-feed.js:** `toBase64` / `fromBase64` are renamed `bytesToB64` / `b64ToBytes`. The full page's Safari 17.5
+  lint reads those names as Safari 18.2's `Uint8Array` methods, and the lint stays as strict.
+- **`app/remote/full/meters.js`** (new): `createMeterFeed({send, tier, visible?, hidden?, wake?, timers?, now?})`.
+  - What the views read is what the device subscribes to: `{t:'sub', meters:{slots, out, rta}}`, sent once per
+    change.
+  - A topic nobody read for `IDLE_MS` (2 s) is dropped, except while a meter of its kind is on screen asleep
+    (meterClock's counts, `views.meters.visible()`). Without that, a silent strip would never light again.
+  - A frame with sound in it calls `wakeMeters()`, at most every 250 ms.
+  - A hidden page sends an empty sub at once. A new socket (`welcome`) gets the current one again.
+  - Levels older than `STALE_MS` (700 ms) read as none. A malformed frame is counted and ignored.
+  - Members: `slotLevel(i)`, `analyserL/R` (with their `context`), `ctx`, `onMeters(m)`, `onWelcome()`,
+    `onHidden()` / `onTier()`, `sub`, `stats()`, `dispose()`.
+- **Spectrum (N8):**
+  - `engine.ctx.state` never reads `'running'` below full access, so eq-keyboard draws the curve without a spectrum,
+    and `rta` is never asked for.
+  - For full access, `ctx.state` reads `'running'` only while a spectrum frame is new since the last draw. eq-keyboard
+    redraws its whole graph every frame it has an analyser, so on a phone that is at most 15 redraws/s, not 60.
+    Reading `ctx.state` is what keeps `rta` subscribed.
+  - A stale spectrum is drawn once at the floor.
+  - The analysers' own `context` (which meter.js checks) runs while levels are fresh, for every tier.
+- **The stub:**
+  - `createRemoteEngine({meters})` carries the feed's `analyserL`, `analyserR` and `ctx`. `ABSENT` no longer lists
+    them.
+  - `RemoteController.slotLevel(i)` reads the feed (`createRemoteController({meters})`).
+  - The v6 strip meters and eq-keyboard read them as on the native Mac, with no view change.
+- **Output meter:**
+  - `views.js` returns `outMeter`: the same `meter({engine})` component the Mac's top bar uses. It also returns
+    `meters` (meterClock hooks).
+  - The shell's header has a slot for it: `rf-out-meter`, `shell.setOutMeter`.
+  - The meter shows with the stage only: on Play, and beside a side module on a tablet or laptop. A phone's side
+    module replaces the stage, so the meter hides there. Hidden, it reads nothing.
+- **main.js:** `m` goes to `meters.onMeters` without a shell render. `welcome`, tier changes and `visibilitychange`
+  reach the feed. `__remote.meters` is a test hook.
+- **Size** (measured with `encodeMeters`):
+
+  | Frame | Size | At 15 Hz |
+  |---|---|---|
+  | Output only | 21 B | 0.3 KB/s |
+  | Output + 4 strips | 59 B | 0.9 KB/s |
+  | Output + 16 strips | 155 B | 2.3 KB/s |
+  | Output + 4 strips + spectrum | 194 B | 2.8 KB/s |
+- **Tests:**
+  - `test/unit/remote/full-meters.test.mjs` (6 cases): subscription lifecycle, keep-alive, hidden, welcome,
+    decoding, stale and malformed frames, wake throttling, the spectrum by tier, and the engine stub.
+  - remote-full e2e, through `rig-remote-dev --v2 --static`. The fake Mac's engine plays a tone that remote-host reads
+    as on the Mac:
+    - the strip meter and the output meter move on the full-access phone and on Control;
+    - the full-access phone's EQ gets spectrum frames;
+    - a Control page that sends `rta:true` itself gets levels and never `f`;
+    - closing the EQ, a module without meters, and a hidden page each unsubscribe;
+    - silence lets the bars fall back.
+
+## Full remote: D52 UI 3 (round-7 flake, revocation toast, the phone's charts-only default, D53)
+
+- **`hostkit-remote-round7` flake.**
+  - The measurements:
+    - On the 2-CPU box, standalone and under 4 busy loops: pairing 0–3 ms (its limit is 2 s), the v1 reconnect with
+      PANIC 50–56 ms (limit 2.5 s), the v2 reconnect 60–69 ms (limit 2.5 s).
+    - Run next to round5 / round6: the same figures.
+    - No deadline is near its limit, so none was widened, and the security assertions are unchanged.
+  - The failures were never those CHECKs. They were helper waits: `Ws`'s 101 within ~1 s, and `pairToken` getting no
+    token. Each threw a REQUIRE while the squatter threads were joinable, so doctest reported `CRASHED: SIGABRT`.
+  - Three changes:
+    1. **`RUN_SERIAL TRUE`** on `unit.hostkit-remote-round7` (native/core/CMakeLists.txt). What it must not share is
+       the CPU, not a named resource, so RUN_SERIAL fits and RESOURCE_LOCK does not.
+    2. **The test joins its squatters** on unwind (`JoinAll`), so a failure is reported as one, with its line.
+    3. **A real server fix:** `loopOnce` read new data only after `acceptAll`. A newcomer accepted first could evict
+       a reserve socket whose whole head was already waiting unread (`reserveAdmit` spares only a head it has
+       seen). A pairing POST or a reconnect could therefore be pushed out by a squatter when the loop ran slowly.
+       The data that has arrived is now read before newcomers are accepted.
+  - Confirmed: `ctest -j2 -R hostkit` under clang-20, 5 runs, 29/29 each.
+- **Mac toast** (`remote-mac.js` `revocationToast`):
+  - `approver-ended`: "<byName> was removed or timed out: <names> lost access", from `lastRevocation.byName`. The
+    fallback is `by` or the admission's `approvedBy` in the info before, then "The phone that allowed them".
+  - `approvals-off`: "Phones can approve was turned off on this Mac: <names> lost access".
+- **Phone approvals card** (`app/remote/full/shell.js`):
+  - It already read `macLimited` from the `requests` entry. End to end with the core sending it, the card shows "The
+    Mac allowed this device Charts & notes only…", has no Charts-only box, and its pick sends `scope:"charts"`
+    (remote-full e2e).
+  - Ryan: "do what you think is right". `PHONE_CHARTS_ONLY = true`, so "Charts & notes only" is ticked by default on
+    a phone's card for a full-access request: phone approval is the riskier path (a stolen phone), so it grants the
+    least by default. The Mac's card stays unticked (it grants what was asked).
+  - The e2e asserts the default, approves charts with it, unticks it to approve full access, then checks the Mac's
+    cap.
+- **D53** (DECISIONS): the remote stays plain HTTP for 2.0, with the privacy policy's warning. REMOTE-FULL's security
+  analysis points at it.
+- Tests:
+  - remote-mac "lane D52-ui3: the approver-ended toast names lastRevocation.byName first…"; the REVIEW-7 toast test
+    has the new wording.
+  - remote-full: the phone-approval case extended (default ticked, untick for full, the Mac's cap, the charts-only
+    grant).
+
+## Full remote: WebKit CI job (step 10)
+
+The two remote suites can now run in WebKit (Safari's engine; the phones' floor is Safari / iOS 17.5, O3), and CI
+runs them there in a job of their own. No app code changes.
+
+- **Browser switch.** `RIG_PW_BROWSER=chromium|webkit` (default chromium; anything else exits 2). It lives in
+  `test/phase2/pw-browser.mjs` and drives `test/phase2/remote/run.mjs` and `test/phase2/remote-full/run.mjs`.
+  - Each suite prints `(browser: <name> <version>)` first, which CI checks.
+  - Cases that need a Chromium-only tool print `- SKIP [webkit] <case>: <why>`. The summary counts them:
+    `passed (n skipped on webkit)`.
+- **Chromium-only parts (skipped under WebKit):**
+  - remote: B1, R1 + R3 and Q2 send raw multi-finger touches through CDP `Input.dispatchTouchEvent`.
+  - remote-full: views review S3's 30-visit node and listener count (CDP `Memory.getDOMCounters` /
+    `HeapProfiler.collectGarbage`). Its Song bank check runs on both browsers.
+  - remote-full's end-of-run WebKit smoke case isn't needed when the whole suite ran on WebKit.
+- **WebKit-specific expectation (one).** remote's offline case allows WebKit's own console wording for a request
+  aborted with `internetdisconnected`: "The Internet connection appears to be offline." or "The network connection
+  was lost." Chromium logs `net::ERR_INTERNET_DISCONNECTED` for the same abort. Every other expectation is the same
+  on both browsers.
+- **Touch targets** (remote-full, new case, both browsers). At 320 × 568, 375 × 667 and 390 × 844, PANIC, the play
+  bar's Previous / Next and the five tabs must be at least 44 × 44 CSS px, on screen, with nothing over their
+  centre, and with no sideways scroll.
+
+  | Control | Chromium today |
+  |---|---|
+  | PANIC | 92 × 46 |
+  | Play bar | 76 × 52 |
+  | Tabs | 62–76 × 60 |
+- **What WebKit really checks**, covered by cases that already run on both browsers:
+  - ES modules through `/v/<build>/`: the views mount, and steps 6–7's module-failure reload.
+  - The warm-up: round 6 S6-1 and steps 6–7.
+  - WebSocket reconnect: B1's reconnect, remote S3 / S4 / R4 / S5.
+  - The pairing fragment and history: the code leaves the address bar, R10, N2, the QR link reopened.
+  - Phone layouts: S6 landscape, the new touch-target case, remote B1 + R2's six sizes.
+- **The Safari 17.5 parse / API lint** (`test/unit/remote/full-page.test.mjs`) stays as it is.
+- **`.github/workflows/native-core.yml` job `remote-webkit`** (macos-15, 30 min, `continue-on-error: true` until two
+  green runs; not a build-test step):
+  1. checkout;
+  2. setup-node 22 with the npm cache;
+  3. `npm ci`;
+  4. `npx playwright install webkit` (Playwright browsers aren't cached: no existing job caches them);
+  5. ninja;
+  6. `cmake --preset release` + `--target rig-remote-dev`;
+  7. both suites with `RIG_PW_BROWSER=webkit`. The second runs even if the first fails.
+
+  A suite that skipped (no server, no Playwright) or didn't drive WebKit fails its step. `test/logs` and the
+  screenshots are uploaded on failure.
+
+  The workflow's paths gain `test/phase2/remote/**`, `test/phase2/remote-full/**` and `test/phase2/pw-browser.mjs`.
+  The YAML parses with PyYAML and js-yaml. Unverified until pushed: this box's Playwright CDN is blocked, so WebKit
+  never ran here. Both suites pass under Chromium with the switch at its default and set to chromium (remote 30/30,
+  remote-full 42/42).
+
+## N6a: importer core (tools/exs/core.mjs, posix-path.mjs, node-adapter.mjs, buffer-shim.mjs, convert-ref.mjs, convert-vectors.json; importer.mjs, sample-index.mjs, import-worker.mjs, convert.mjs FORMATS; package.json build.files; build-lint list)
+
+NATIVE-GAPS N6 step 1 (row 1e): the importer's orchestration is now one ESM core over an injected adapter, so the 2.0
+Mac app's importer page can run it in WKWebView over Swift primitives (N6b). No behaviour change for the CLI or the
+1.x app.
+- **Core** (`tools/exs/core.mjs`, no `node:*` import): the library walk, the sample index and cache, sample resolution
+  with the S7 checks, `checkOutDir` / `insideDir`, discover / plan / `fitToBudget`, `planJobs` (now exported, pure),
+  the probe and its format fallback, `importOne` (resumable work folder, install, manifest), `importInstruments`
+  (limits, refusals, progress, cancel) and the scan. Every filesystem step is a generator that yields the adapter's
+  answer: `runSync` drives it for an adapter with `sync: true` (Node: importer.mjs and sample-index.mjs keep their
+  synchronous 1.x API), `runAsync` for any other (a rejection is thrown back in at the `yield`, so the same try/catch
+  handles both). `createImporterCore(adapter)` binds it. The adapter contract (members, scope, errors, convert jobs) is
+  in docs/garageband-import.md "Importer core (N6a)".
+- **Pure replacements** for what node gave: `posix-path.mjs` (normalize / join / resolveFrom(cwd) / dirname /
+  basename / extname / isAbsolute; identical to node:path.posix on a seeded 180k-call sweep), `sha1Hex` (the work-file
+  names `_src/<sha1(settings|key|maxSec)[0..16]>.<ext>` stay byte-identical, so an import half-done by 1.x resumes),
+  `TextDecoder` with the BOM kept (as `readFileSync(p, 'utf8')`), the pool's macrotask turn as `adapter.tick`.
+- **Node binding**: `node-adapter.mjs` (sync node:fs; convert.mjs's runner; `findFfmpeg` / `freeBytes` /
+  `FFMPEG_DIRS` moved here and re-exported by importer.mjs). `importer.mjs` 631 → 104 lines and `sample-index.mjs`
+  181 → 61 are now bindings with every 1.x export unchanged; the CLI is untouched. The Electron worker
+  (`import-worker.mjs`) runs both requests through the core's **async** driver over the Node adapter.
+  `convert.mjs` re-exports `FORMATS` from the core (one table).
+- **Scope guard** `scopedAdapter(adapter, { readRoots, outHome, cache, repoRoot })`: reads under the library roots,
+  the output home or the cache file; writes under the output home plus the cache file (and its folder); realpath also
+  on ancestors of the home / repoRoot; lexical checks on normalized paths; refusals are `{code:'ESCOPE'}` and are
+  recorded. The Node adapter does not enforce it (1.x's trust model); the tests run the core through it.
+- **`native` encoder slot** (for N6b): `encoders()` may report `native: true`; `chooseEncoder` ranks it after ffmpeg
+  and before afconvert, m4a (or wav) at `rate` 48000, jobs in parallel like ffmpeg (afconvert stays serial and
+  source-sorted). Node never reports it, so nothing changes in 1.x; the scan's `encoder` gains `native: true` only
+  when it is set. `chooseEncoder`'s "cannot write" note now names the encoder (the afconvert text is unchanged).
+- **Packaging**: build.files and build-lint's shipped-from-tools list gain `core`, `posix-path`, `node-adapter`
+  (`buffer-shim` is for pages only and is not packaged).
+- **Browser**: `buffer-shim.mjs` is the slice of Node's Buffer that parser.mjs uses (isBuffer, from, toString
+  latin1/utf8, readUInt32LE/BE, readInt32LE/BE, readInt8; subarray keeps the class), installed only where there is no
+  Buffer. core-browser.test.mjs loads exactly `tools/exs/{core,posix-path,parser,layout,mapping,buffer-shim}.mjs` in
+  Chromium (no Buffer / process / require in the page), parses both fixtures, scans and imports over the in-memory
+  adapter, and gets the same JSON as Node; 0 console errors, 0 HTTP >= 400. That module list is the native page's
+  scheme-handler whitelist.
+- **Parity** (`test/unit/exs/core-parity.test.mjs`): 9 scenarios (scan + cache reuse, no library, no encoder, missing
+  sounds, import of two instruments with progress / logs / every converter argv / output tree / manifests, a reinstall
+  over an installed pack, cancel between files and inside a conversion, 13 refusals incl. a symlink out of the library,
+  traversal, `<repo>/app` and an output outside the home, checkOutDir on 7 folders, the afconvert path, and the CLI's
+  --list / --dry / --batch resume / wav / refused --out). Recorded once from the base 43620c13 importer.mjs + CLI
+  (`parity-golden.mjs`, 92 KB, machine values normalized) and compared, deep-equal, with the new importer.mjs + CLI
+  (all 9), the core over the Node adapter through the async driver and the scope guard (8, no CLI) and the core over
+  an in-memory async adapter through the scope guard (7: not the CLI or afconvert, which need processes). Under the
+  guard the only refusals are realpath of the fixtures' stored Apple sample paths, of `<T>/Elsewhere.exs` /
+  traversal and of `<T>/not-a-scan-root`: the lookups S7 exists to refuse. A one-character change to the level
+  rounding fails the "import" scenario. ~14 s.
+- **Converter vectors** (`tools/exs/convert-vectors.json`, 96 KB, 15 vectors; spec `convert-ref.mjs`; format in
+  docs/garageband-import.md "Converter test vectors"): cuts (one slice, open end, two segments either order, clamped),
+  gain (−3.4 dB, below / at the 0.05 dB threshold), the 10 Hz HPF (whole file, 48 kHz, two segments = state reset),
+  fades (44.1 / 48 kHz) and two jobs planned from zones by planSegments. Checked against the reference (1e-9), the
+  planner, ffmpeg 6.1 to 16-bit WAV (worst |error|: cuts 0, gain 0.5, fades 1, default-precision HPF 12-28 LSB,
+  HPF with `precision=f64` 0.5 LSB: the reference is ffmpeg's filter, its default precision drifts), and
+  `sliceWavSegments` (≤ 1 LSB). Native tolerance 1e-5 with a double-precision biquad.
+- **Hard to keep at parity**: (1) `scanLibrary` and the sample-index functions are synchronous in 1.x and their tests
+  call them so; an async-only core would have meant editing those tests, hence the generator drivers. (2) Node's
+  `path.dirname` keeps inner doubled slashes (`a//b` → `a/`) and `'//x'` → `'//'`; the helper copies that. (3) The
+  work-file hashes must match node:crypto to keep 1.x resumes. (4) `readFileSync(…, 'utf8')` keeps a BOM, TextDecoder
+  drops it by default. (5) The afconvert path's temp names hash the absolute source path and a random suffix: the
+  golden normalizes them. (6) A converter killed by a cancel may not have logged its argv, so that scenario compares
+  results, events and files only. `localeCompare` sorting (discover, the scan list) is the engine's: identical for
+  ASCII names; WebKit vs Node may order non-ASCII names differently.
+- Tests: exs + importer-host 91 (84 pass, 7 skipped = the opt-in real-Apple-file tests, as on the base); new files
+  core.test.mjs (5), core-parity.test.mjs (3), core-browser.test.mjs (2), convert-vectors.test.mjs (5).
+- **Skeptic fixes** (native/docs/reviews/n6a-skeptic.md): F1 `buffer-shim` keeps a leading UTF-8 BOM in
+  `toString('utf8')` (as Node; the default TextDecoder dropped it). F2 `runSync` handles the Promise it refuses (no
+  fatal unhandledRejection). F3 `importInstruments` normalizes `out` once (`outDir`) before the adapter sees it: a
+  trailing `/` or `./` passed the checks and then a scoped adapter refused every write. Node behaviour unchanged.
+
+## Full remote: switch-on review B, Mac side
+
+Review `native/docs/reviews/remote-switchon-b.md` (review-switchon-b 83e11f4), Mac half: S2, S7 and the MAC_CHECK
+plan. lane-switchon-b-mac, 964ac3d. JS and docs only.
+- **S2** (`settings-remote.js`): the pick card's "Charts & notes only" is a visible toggle:
+  - "☐ Charts & notes only" / "☑ Charts & notes only", `.on` (the `.ed-btn.on` accent look, plus `.st-remote-only.on`
+    bold) and `aria-pressed`, with titles that name both states.
+  - Each pick button adds a `remote-req-pick-grant` line, "Allow full access" or "Allow charts & notes", and its
+    aria-label ends the same way.
+  - A `remote-req-gives` line says "Picking the number gives: Full access | Charts & notes".
+  - A charts request shows "Allow charts & notes" on every pick.
+- **S7**:
+  - `remote-mac.js` `requestBanner` names the scope asked for: "asks for charts & notes" / "full access", and "ask for
+    access" when several requests differ.
+  - `FULL_REMOTE_HINT` describes the three levels.
+  - `REMOTE_HINT` no longer says "Nothing else": Full remote can give more.
+  - The requests group's aria-label is "Requests for access".
+  - Make trusted's hint says "ask for access".
+- **MAC_CHECK**:
+  - New item **19a** "Full remote: switch-on": review B's 13 steps, adapted. It covers the Control badge (B1) with
+    More › Device as the fallback, the Mac card's pick labels, the guest's toast wording, S3's basic-page landing as a
+    look-for, and the update reload with N6 noted.
+  - New item **19b** "Full remote: the rarer checks": item 19's full-remote sub-items, moved unchanged.
+  - Item 19 keeps its N5 content and points to both.
+- **Not done here** (other lanes or Ryan): B1, S1, S3, S4, S6, N1–N8 (the page / review A). S5 is Ryan's call (19a
+  step 8 asks). N9 (the Mac chip over the v6 song bar) is checked in 19a step 8 rather than moved blind.
+- **Numbers (Linux, 2026-11-29, tree e3d0fc3)**: gates.mjs native-shell 40/40, settings 134/134, unit 1111, remote
+  30/30, remote-full 42/42; dev-remote-tools PASS; fixtures clean; `node --test test/unit/remote/*.test.mjs` 179.
+  Logs: /home/claude/scratch/remote/gates-e3d0fc3-*.log, swb-mac-e3d0fc3-*.log, swb-mac-affected.log.
+
+## Full remote: switch-on review B, page fixes
+
+Review: `native/docs/reviews/remote-switchon-b.md` (cherry-picked, 83e11f4). These are the page-side fixes
+(`app/remote/full/`). `remote-store.js` isn't touched. The Mac page is unchanged.
+
+- **B1:**
+  - The tier badge now dispatches `rf-module` on the shell's `.rf`, where layout.js listens. Before, it dispatched on
+    `#app`, so tapping the badge did nothing. New: `shell.openAccess()`.
+  - New `shell.needAccess(what)` replaces every "Ask at the Mac for full access to …" toast: layout.js (Edit, Song
+    bank), views.js (`setView` edit, `openBank`, through the optional `o.needAccess`), panels.js (`needTrust`) and a
+    `not-trusted` refusal of a non-chart write.
+  - It says "Full access is needed to <what>." with a button (`rf-ask-full`). The button sends `trust {want:true,
+    scope:'full'}` and opens Device, where the check number shows. While a request waits it reads "See the request".
+  - `note(text, ms, kind, action?)` takes an action button. `.rf-toast-act` gets `pointer-events: auto`.
+- **S1:** the request card filters its children before `replaceChildren`, so a null child no longer shows as the
+  text "null".
+- **S3:** when the build probe of our `boot.js` gets a 404, the page now also fetches `/full/`.
+  - `/full/` still answers: the Mac was updated, and the build-change path runs as before.
+  - `/full/` is also a 404: Full remote is off, so `transport.stop()` and `shell.fullRemoteOff()`. The card says "Full
+    remote was turned off at the Mac" with a link to the basic page at `/`. With v2 off that is where the basic page
+    lives, and `/basic/` is gone.
+  - With `.rf[data-gone]`, the stage, the pairing card and the header buttons are hidden.
+- **S4:**
+  - `CONTROL_ONLY_HIDDEN` adds `[data-testid="v6-chart-edit"]`. For Control it was live-looking and dead, titled
+    "Perform lock is on".
+  - Charts & notes keeps it and opens the editor. Under the Mac's Lock it is disabled by the views, and
+    `::after ' · the Mac is locked'` says why.
+- **S5:** only the clipped line, pending Ryan's decision. On a portrait phone, the chart editor's text box gives way
+  (`flex: 1 1 120px; min-height: 120px`) and `.chv-error` keeps its height, so "Not saved: …" is readable. This is in
+  `remote.css`, scoped under `.rf`.
+- **S6:**
+  - The pairing card has an optional "Your name" (`rf-pair-name`, ≤ 40 characters), prefilled from
+    `worship-rig.remote.full.name`. Pair saves it before the first hello, which carries it.
+  - `NAME_KEY` now lives in shell.js; panels.js re-exports it.
+  - The approver's line says what was given: "Allowed <name>: Charts & notes."
+- **S7 (page):** "The request for <scope> ended." The card already said "asks for <scope>".
+- **N1:**
+  - `MAC_ONLY_HIDDEN` adds `.v6-wheel`.
+  - The on-screen keys stay as the range bars' scale, with `pointer-events: none` and the caption "The keys play at
+    the Mac only".
+- **N3:** More… / Fewer (`rf-edit-more`) is no longer `position: fixed`. It has its own row at the top of the stage
+  (phone Edit), so it no longer covers the EQ curve's high-shelf point.
+- **Tests:**
+  - `fake-mac.mjs`: `startMac(bin, {v2: false})` starts the Mac with Full remote off. `screenlock 0|1` reaches
+    remote-host's `screenLocked()` as remote-mac.js wires it (N8), then `host.flush()`.
+  - New remote-full cases: B1, the screen lock header (N8), S4, S6, S3. Added asserts: S1, and S6's approver line.
+  - The two "Edit refused" cases expect the new wording. remote-full is 47/47.
+- **Skipped (not page-only):**
+  - S2: the Mac's pick card.
+  - S7: the Mac's banner and Settings texts (`remote-mac.js`, `settings-remote.js`), which belong to the other lane.
+  - S8: Safari, a Mac check.
+  - N2: the faded state and the wheel readout need the Mac's ctl to carry the engine's runtime state (remote-host).
+  - N4: the v6 views' own sub-44 px targets.
+  - N5: the landscape strips.
+  - N6: the reason across a reload.
+  - N7: "wrong pick" at once. The server's `trust {pending:false}` carries no reason.
+  - N9: the Mac chip.
+  - S5: the lock decision is Ryan's.
+
+## EXSID: importer ids for non-Latin names
+
+(tools/exs/mapping.mjs slugify, sha1.mjs; core.mjs dedupe / assignIds / folderState / scan / import; importer.mjs;
+import-garageband.mjs; package.json build.files; build-lint and core-browser module lists; tests exsid.test.mjs,
+mapping.test.mjs)
+
+Ryan (2026-11-29, "fix the language issue"), on n6a-skeptic question 3. 1.x slugify kept only `[a-z0-9]` after NFKD,
+so every all-Japanese / Chinese / Korean / Cyrillic … name got the id `instrument`, and names that differ only in
+their non-Latin part shared an id (`Piano 钢琴` / `Piano 小` → `piano`).
+
+- **What 1.x did** (probed on base bc64702b with a synthetic library: `ピアノ`, `ストリングス`, `Piano!`, `Piano?`):
+  - *same id in one run / one scan*: `dedupe` was keyed by id, so the scan listed only one (`ピアノ`; `ストリングス`
+    was missing from the list) and a run with all four imported two (`instrument`, `piano`), silently dropping the
+    other two;
+  - *an existing folder at that id from another instrument*: replaced (`rename` to `.<id>.old-<pid>`, then removed).
+    Importing `ストリングス` and then `ピアノ` left one folder `instrument` holding `ピアノ`. The same held for a
+    hand-made pack or a patch-pack folder (`<slug>/songs/`) at that name: deleted;
+  - *re-import*: the core never looked at what the folder held; it always replaced `<out>/<id>`.
+- **Id rule** (`slugify`): unchanged for every name that maps fully to ASCII (checked against a frozen copy of the 1.x
+  function on the fixtures, 50 GarageBand names and edge cases). A name gets `-` + 8 hex of SHA-1(NFC name) when the
+  1.x slug drops a letter or digit (`\p{L}` / `\p{N}` left after NFKD + U+0300–036F stripping that is not `[a-z0-9]`),
+  or when nothing survives from a name that is not plain ASCII (emoji only). The base is the 1.x slug, or
+  `instrument` when it is empty, cut so the id stays ≤ 60 characters with no dangling `-`. Examples:
+  `ピアノ` → `instrument-64c02412`, `Piano 钢琴` → `piano-7bb0d495`, `Piano 小` → `piano-41b2ff82`,
+  `Рояль` → `instrument-9e1871a4`, `Großer Flügel` → `gro-er-flugel-cefb6786`, `Steinway Grand Piano` →
+  `steinway-grand-piano` (as 1.x). Why `instrument-`: it is the 1.x placeholder, so an old pack and a new one read
+  alike in a folder listing, and the id is never shown (the display name is). The hash is over NFC so an NFD file
+  name gives the same id. `sha1Hex` moved from core.mjs to `sha1.mjs` (core re-exports it, byte-identical), so
+  mapping.mjs stays free of `node:*` for the native page; `sha1.mjs` joins build.files, build-lint's shipped list and
+  the page whitelist (core-browser, NATIVE-GAPS N6).
+- **Identity and dedupe**: an instrument is its `.exs` name, NFC, case-folded (`nameKey`). `dedupe` is keyed by it
+  (1.x: by id). Identical names are still one instrument (the GarageBand + Logic copies; the one with most samples
+  wins), so they get no `-2`: importing both would only duplicate the same sounds.
+- **assignIds** (scan, `importInstruments`, the CLI): every entry of a run gets its own `entry.id`, read from the
+  output folder. A folder is *own* when its manifest has exactly one instrument whose `source` label ends in an
+  `.exs` of the same `nameKey` (so the GarageBand / Logic twin counts too). It is *taken* when it holds anything else
+  (no manifest, unreadable, several instruments, no `source`, another name). (1) Adopt: the first candidate that is
+  own, checking the 1.x id first, then the new id, its `-<hash>` form and `-2` … `-99`. (2) Otherwise allocate, in
+  run order: the first candidate that is free and not taken by this run. Candidates: the slugify id, then (for a name
+  that kept its 1.x id) `<id>-<nameHash>`, then `-2` … `-99`. A taken folder is never written. The scan's `id` and
+  `installed` use the same rule (installed = own). `importOne` uses `o.id || entry.id || plan.id`.
+- **1.x packs at `instrument`**: their folder, manifest id and `user:instrument` song references keep working, and a
+  re-import of that instrument updates `instrument` in place (adopted by the 1.x-id check). Only a new non-Latin
+  instrument goes to `instrument-<hash>`. Nothing is renamed or migrated.
+- **CLI**: `--id` is used as given (still slugified, the 1.x way: exsid-skeptic F2). If `<out>/<id>` is taken by another instrument, it exits 2 with
+  a message and writes nothing (1.x replaced it). Without `--id`, ids come from assignIds.
+- **Display**: the manifest `name` is the original script (`ピアノ (EXS)`). server.js `scanUserSamples` and the
+  hostkit `scanUserSamples` (samples.cpp) take any non-dot folder name and any non-empty string id and pass `name`
+  through. Neither changed. The importer list and Song bank show names from the scan / manifest.
+- **Parity golden**: unchanged. All 9 scenarios have ASCII names and match byte for byte; no scenario has two names
+  with one id.
+- Caveats: the scan's id is what an import of the whole listed set would use; importing a subset can give a
+  different id, and the rescan then shows the id that was used. Unicode-version differences between engines in
+  `\p{L}` or NFC only matter for characters assigned in the newest Unicode versions.
+- Tests: `exsid.test.mjs` (7: two Japanese instruments → two folders and manifests, server scan names; re-import in
+  place; in-run `Piano!` / `Piano?`; a foreign / hand-made / patch-pack folder kept; 1.x `instrument` adoption; the
+  core over the async memory adapter behind the scope guard; the CLI incl. `--id`). `mapping.test.mjs` +2 (ASCII
+  sweep vs 1.x; 17 non-Latin, mixed, emoji, NFD, long cases, pinned hash).
+- **exsid-skeptic fixes** (native/docs/reviews/exsid-skeptic.md): F1, a folder that is empty or holds only a
+  `.DS_Store` is *free*, not taken (1.x refilled it; taken would have moved the re-import to `<id>-<hash>`, away from
+  the songs that use `user:<id>`). F2, CLI `--id` slugs with `legacySlug` (the 1.x chain, no name hash), so
+  `--id "Großer Flügel"` still writes `gro-er-flugel`, as in 1.x; the taken check still applies. The help text says
+  `--id` exits 2 on another instrument's folder. Tests: `exsid.test.mjs` +2; `core-browser.test.mjs` now compares 16
+  non-Latin / NFD ids between Chromium and Node.
+
+## Full remote: switch-on review A fixes (B1 reserve upgrades, S1 sockets per token, S2 feed epoch, N1–N4)
+
+Review: `native/docs/reviews/remote-switchon-a.md` (cherry-picked with this branch). OK-AFTER-FIXES: 1 B, 2 S, 4 N.
+
+- **B1, unauthenticated WebSocket upgrades held the reserve** (`remote_server.cpp` `reserveAdmit`):
+  - `pick()` now takes an unauthenticated reserve WebSocket as a squatter, like a socket with no whole head. The one
+    exception is an address's single shielded upgrade per `kGraceMs` (1.5 s), kept for `kReserveWsFloorMs` (250 ms)
+    after its 101: a real page authenticates in that round trip.
+  - The reviewer's 250 ms floor alone was beaten when I measured it. Half-head and upgrade squatters from the same
+    address re-dial in turn, so every slot held a fresh, protected upgrade, and the first pairing was refused at once.
+    Hence the per-address shield, and:
+  - Each address enters the reserve at most `kReservePerIpPerSec` 2 a second (burst 4, loopback included), so a
+    squatter re-dialing at each eviction can't cycle the reserve faster than a phone's auth.
+  - A refused newcomer now evicts nobody.
+  - ctest: `hostkit-remote-round7` gains the bare `GET /ws` squatters from 4 addresses, alongside the half-head
+    ones, and 10 tries each of a pairing and a band phone's v1 reconnect with PANIC. All 10 must get in, and they do
+    in 5 runs of 5. Without the fix the test fails, because the first pairing gets no slot. The test is RUN_SERIAL.
+- **S1, one code-paired token could hold all 24 slots** (`capTokenSockets`):
+  - A non-trusted token keeps at most `kMaxSocketsPerToken` (3) authed sockets, WebSockets and long polls.
+  - Past that, its oldest closes 1013 (a long poll gets 503 Retry-After 2), never one whose PANIC is still queued
+    for the page. If every older socket carries one, the newcomer goes instead.
+  - Trusted tokens keep the existing limits.
+  - ctest `hostkit-remote-switchon-a` S1, from poc_a A-3: at most 3 of 30 sockets stay open, and 10/10 pairings and
+    10/10 band-phone PANIC reconnects get in. A trusted token's 4 sockets stay open. Without the fix: 24 sockets,
+    0/10 and 0/10.
+- **S2, a Mac page reload reset the feed seq**:
+  - remote-host draws an `epoch` (12 hex digits) per host and sends it in every snap and ctl (`host.epoch`;
+    `o.epoch` for tests).
+  - The page's RemoteStore keeps a resync's nav only for a base of the same epoch.
+  - `checkEpoch` makes a ctl from another feed ask for a whole base (`main.js`).
+  - As a belt-and-braces check, a patch seq below the mirror's sets `needsBase`.
+  - Tests:
+    - full-store: the review's `resync-reload.test.mjs` as a case (the phone now follows the new feed; it used to
+      show song 0), plus an epoch-only case;
+    - remote-host: the epoch in snap and ctl, different per host;
+    - the N2-6 head test allows `"epoch"` after `seq`. The native feed reads only the `{"t","seq"` head.
+- **N1:** an appended "D52 correction" in DECISIONS (the 60 s rule was dropped in review 7).
+- **N2** (`RigBus.swift`): the app becoming active clears the assumed screen lock only when
+  `CGSessionCopyCurrentDictionary` now reads unlocked. A locked or unreadable session keeps it until the unlock
+  notification arrives. MAC_CHECK gains an "activate while locked" step. This is Swift, compiled on CI only.
+- **N3:** a phone's Not now or wrong pick ends the request without the doubling cooldown (`Registry::endRequest`);
+  only the Mac's Not now (`deny`) starts one. A stolen phone can then no longer hold Ryan's own devices off, and a
+  phone can still say no. ctest `hostkit-remote-switchon-a` N3.
+- **N4:** the cached-snapshot bucket was already per device (`Device::cached`). The per-socket part was `outCap`,
+  up to the snapshot plus 256 KB for each socket. With S1 a non-trusted device has at most 3 sockets, so at most
+  3 copies are queued. Trusted devices are unchanged (Ryan's own). Documented here rather than coded.
+- **Static budget** (WebKit CI: a cache-less page load got `{"error":"rate-limited"}` for `/full/`):
+  - The measurement: one full load with no HTTP cache is about 285 requests (2 documents, 141 warm-up fetches, then
+    116 scripts, 23 stylesheets and 3 fonts from the module loader). Before the dedupe it was 299.
+  - **Burst 800** (it was 400; still 120/s), so two loads back to back fit. Documents are still charged. Uncharged,
+    a kept-alive socket could ask for `/full/` without limit.
+  - B5-1 / S6-1 still hold: unpaired squatters can't starve pairing, because the reserve never serves a static GET.
+  - A document over the budget (`/`, `/full/`, `/basic/` and their redirects; `/` with the full page off too) gets a
+    tiny HTML page: "Busy, retrying…", meta refresh 2 s, `Retry-After: 2`. Files and the API keep the plain 429.
+  - `preload.js` `WARMED`: boot.js's and main.js's warm-ups share one set, so 14 files are no longer fetched twice
+    per load. A failed file leaves the set.
+  - ctest: two cache-less loads (570 GETs) all 200, then the documents' 429 page.
+- **S5 (Ryan 2026-11-29):**
+  - A Charts & notes device's `set songs.<id>.chart` / `.notes` and `setChart` pass under Perform Lock and the screen
+    lock. The C++ `gate` and remote-ops `tierError` changed, and remote-host follows.
+  - Its other ops are still `not-trusted`, its commands PANIC-only.
+  - Under Lock an edit of the playing song is held, and waits for Show or the first song change after the unlock;
+    an edit of another song is written at once.
+  - Tests: the v2 gate table, the D52 server ctest (both locks), the remote-ops table, and remote-host's charts and
+    S7-1 Lock cases.
+  - Page: `remote-store.js` still refuses a charts write under Lock locally (the two `macLocked()` checks in `set`
+    and `helper`), and the views show notes read-only under Lock. The views agent removes those (the UI).
+
+## Full remote: switch-on review A re-check (B1 many addresses, S1 many tokens, v1 token cap)
+
+The re-check (`REVIEW-switchon-a-recheck.md`, PoC `recheck-a`) found two fixes partial and one v1 regression.
+
+- **B1, many addresses.** The shield (one shielded reserve upgrade per address per `kGraceMs`) scaled with the
+  attacker's address count. With 24 or more addresses, each re-upgrading as its shield came due, all 4 reserve
+  slots stayed shielded. Two changes in `remote_server.cpp`:
+  - **Strike** (`strikeShield` / `shieldStruck`): a shielded reserve upgrade still unauthenticated
+    `kReserveWsFloorMs` (250 ms) after its 101 strikes its address, which then gets no shield for
+    `kShieldStrikeMs` (60 s). A real page authenticates in its first round trip and is never struck. Struck or not,
+    a socket still has the existing `kGraceMs` to authenticate; the strike only makes it evictable. The strike map
+    is bounded at `kStrikesMax` (4096) live strikes, and when it is full a new address gets no shield (fail closed),
+    so the map can't be flushed.
+  - **Shield cap** `kReserveShieldMax = 2`: at most 2 live shields at once, across addresses. So 2 of the 4 slots
+    are always open to a newcomer. With the strike alone, each fresh address still had its first shield, and 32
+    addresses staggered over 1.5 s held all 4 slots once (pairing 9/10, the miss on try 0).
+  - The reviewer's optional rule, that a newcomer from a paired address may evict a shielded squatter, was not
+    taken. The cap already leaves slots free, and the rule would let a code holder evict real pages mid-auth.
+  - PoC `recheck-a` B1 (SMART, `limitLoopback`), 10 tries, before → after:
+    - 24 addresses: pairing 1/10 → 10/10;
+    - 32 addresses: pairing 0/10 → 10/10, v1 PANIC reconnect 0/10 → 10/10, trusted reconnect 10/10;
+    - 64 addresses (after only): 10/10.
+
+    Unpaced churn (SMART=0, 32 addresses) after: 10/10. No reader cut.
+  - ctest `hostkit-remote-round7`, "B1 re-check: 32 paced addresses": it fails on 21199c1 (pairing 0/10, v1 0/10)
+    and passes with the fix. It is skipped when 127.0.0.10–41 can't be bound.
+- **S1, many tokens.** One address could mint 8 tokens in the pairing window (`Service::pair`, maxTokens 8), so
+  8 × 3 = 24 authed sockets. `capTokenSockets` now also caps an address's non-trusted authed sockets (WebSockets and
+  long polls) across tokens at `kMaxPairedPerIp = 4`. The rule is the token cap's: the oldest closes with 1013 (503
+  for a long poll), never a socket whose session has a PANIC queued, else the newcomer. Trusted tokens are not
+  counted and not capped.
+  - PoC S1, 8 tokens: 24 sockets (21 in the ctest), pairing 0/10 (7/10 in the ctest) → 4 sockets, pairing 10/10.
+    16 tokens: 4.
+  - ctest `hostkit-remote-switchon-a` "S1 re-check: 8 tokens": fails on 21199c1 (21 ≤ 4, pairing 7/10). Another
+    address's socket stays open.
+- **v1 regression.** `capTokenSockets` ran with v2 off too, after v1 auth and on long-poll start, so four
+  basic-page tabs on one token churned with 1013s. It now returns at once unless `fullOn()`, which puts the v1
+  server back to D34's.
+  - ctest `hostkit-remote-switchon-a` "v1 (re-check)": with the full page off, 4 tabs on one token stay open. It
+    fails on 21199c1.
+  - The HTML 429 for documents with v2 off stays (agreed).
+- **N1:** nothing edited. The correction is the appended `## D52 correction` section in DECISIONS (line 866);
+  line 841 is left as it was (append-only).
+- **S5:** left as it is (the notes of the playing song under Lock), pending Ryan.
+
+## N4: My Pads (native)
+
+Lane N4 (NATIVE-GAPS row 1a pads, "### N4"): the drone's My Pads in the native Mac and iPad app. 1.x's
+`rig.choosePadFolder` / `rig.listPads` with 1.x's shapes, so Settings › My Pads, Perform's pad line, the v6 drone
+module and the controller work unchanged; the pad files are opened by the core itself.
+- **hostkit `rig_hostkit_list_pads(dir)`** (`native/core/src/hostkit/pads.{h,cpp}`, `rig_hostkit.h`): a port of
+  server.js `listPads` / `walkPads` (pad extensions, dot names skipped, symlinks followed only when they resolve inside
+  the folder, each real folder once, depth ≤ 4, at most 2000 files and 5000 folders, localeCompare numeric/base order)
+  through fs_node (Node's realpath / stat / readdir and name decoding). Answer: `[{"name","path"}]` (`path` relative,
+  '/'-separated), `{"error":"missing"}` when `dir` is not a folder, `[]` for NULL / "" (no folder). No `url`: the
+  bridge sends `{name, path}` and the core opens `<pads_dir>/<path>` (drone_service.cpp attachFiles, `pads_dir` from
+  `rig_set_paths(e, NULL, dir)`).
+  - Parity with server.js byte for byte (test/unit/hostkit/pads-parity.test.mjs, ctest `unit.hostkit-pads-parity`):
+    a 1.x-style tree (every key spelling, nesting, junk, links in / out / broken / looping / back to the root, the root
+    itself a link, odd names), both caps, missing / file / empty / unreadable folders, non-UTF-8 names where the file
+    system takes them (skipped on EILSEQ, as APFS refuses them). It reproduces two server.js quirks on purpose: the
+    file cap stops only the folder that reached it (2001 files when a parent has one more after), and the folder cap
+    stops folder walks but not the files of the loop it stopped in.
+  - Divergences: no listing cache (server.js keeps the last walk while every folder's mtime is unchanged; the shell
+    lists only at start, Choose and Rescan); extensions lowercased in ASCII (only U+212A KELVIN SIGN lowercases to
+    ASCII, and no pad extension has a k).
+  - ctest `hostkit-pads` (6 cases) and `hostkit-core` "round trip … play a pad file offline": the listing's path with
+    `rig_set_paths(e, NULL, dir)` plays a generated 1 kHz WAV (Goertzel 1 kHz / 1.1 kHz ≈ 1.2e5 with the folder, 0
+    without it). CLI: `rig-hostkit pads <dir>`.
+- **`app/js/native-shell/55-pads.js`** (new; 50 and 60 were taken): `rig.choosePadFolder()` → `{path, name}` | `null`
+  (cancel) | `{error}`; `rig.listPads()` → the listing (Swift answers `{json: text}`, parsed here so names arrive as
+  hostkit wrote them) | `{error}`; Mac only `rig.usePadFolder(path)` → `{path, name}` | `{error:'missing'}` (D54).
+- **Swift `RigPads.swift`** (new RigShellFeature; methods `choosePadFolder`, `listPads`, `usePadFolder`):
+  - Mac: NSOpenPanel for one folder (a sheet; starts at the current folder or ~/Music), the path in UserDefaults
+    `RigPadsRoot`. iPad: `UIDocumentPickerViewController(forOpeningContentTypes: [.folder])`, the bookmark in
+    `RigPadsBookmark` (+ `RigPadsLastPath`), `startAccessingSecurityScopedResource` kept for the app's life (the core
+    decodes pads on its worker threads), a stale bookmark rewritten, and listPads re-resolves when the folder is gone.
+  - `restore()` right after `rig_create`: `RIG_PADS_DIR` (never saved), else the saved folder; a saved folder that is
+    gone stays the folder (as 1.x), so the page's warning says "Pad folder not found — is the drive plugged in?".
+  - `getInfo().padsRoot` is RigPads' folder (RigInfo.padsRoot); `rig.openFolder('pads')` opens it (RigSamples).
+  - The self-test sets `persist = false` (no UserDefaults).
+- **JS:** the view gates were already member-presence (lane N0: `rig.isElectron || (rig.shell === 'native' && typeof
+  rig.listPads === 'function')`, Settings' `canPadFolder` on `choosePadFolder`); comments updated. Changes:
+  - `controller.attachPads` keeps `{name, path}` entries (it dropped entries without `url`);
+  - D11 / D54: a block's `'electron'` folder is carried when it is `getInfo().padsRoot`, or when `rig.usePadFolder`
+    adopts it (then `reloadPads()`); else skipped with the one line;
+  - Settings stores the shell's `name` with the folder and shows it on the iPad (`Folder: <name>`).
+- **rig-devhost `--pads DIR`**: `pads_dir` at launch, `/__devhost/pads/list` (rig_hostkit_list_pads) and
+  `/__devhost/pads/choose` (rig_set_paths, `{path, name}`).
+- **Tests:** test/unit/native-shell/pads.test.mjs (members and shapes, Mac-only usePadFolder, the gates with a fake
+  `choosePadFolder` / `listPads`, the controller's start-up attach of path-only entries and the "missing" warning,
+  the Swift method list); test/phase2/native-shell "My Pads (lane N4)" (the real app: Choose through the shell, no
+  file chooser; Reload; unplugged → "My Pads folder not found"; Perform's Rescan; the iPad shows the folder name);
+  test/phase2/migration-1x "D54 (lane N4)"; test/unit/hostkit/pads-devhost.test.mjs (opt-in RIG_DEVHOST: the real
+  00-core.js + 55-pads.js over the dev host, Chromium, the native core on the null backend: launch attach 3 of 4, a
+  link out of the folder not listed, Choose, and drone files mode plays the files: meter peak synth-in-D 0.106,
+  files-in-D (a silent pad) 0.0006, files-in-C 0.421).
+- **Self-test `pads`** (required; deterministic: no timing in it): generated WAVs under `<temp>/Pads Ü` written before
+  the host exists, `RIG_PADS_DIR` set to it; `getInfo().padsRoot`, `listPads` = the 4 pad files (not the .txt, not
+  the link out), the start-up attach and a Rescan both 3 matched of 4. `pads-note` (not required): files mode in C
+  peaks > -100 dBFS. MAC_CHECK step 4 item 27 and a step 5 bullet for Ryan.
+- Swift unbuilt until CI mac-check.
+
+## KBD3: shared notes (D50 amendment)
+
+Ryan 2026-11-29, on kbd2-skeptic O1 / question 2: "potentially this could be annoying". Native core only
+(`model/perform.{h,cpp}`, tests `unit.kbd`); no contract shape change, no hello bump; `git diff
+origin/v2-native...HEAD -- app/js` is empty (the web engine path has no D50 rule and doesn't change).
+
+**The rule** (only while some layer has a Keyboard or Channel, `Perform::routed()`, as D50)
+- A voice that several sources hold (a layer that accepts both keyboards, the same note on both: an Any layer, or the
+  on-screen keys with a keyboard on its own layer) keeps sounding while **any** of its holders still holds it, by its
+  key or by the pedal D50 gives that keyboard (its own pedal once it has sent one, else any pedal). It goes when no
+  holder holds it. Before (KBD, KBD2): the keyboard that let go last decided, so FP-10 pedal down, C on both, the
+  FP-10's C let go first, then the Keystation's (its pedal up): the pad's C stopped with the FP-10's pedal down.
+- **How**: `Entry::pedalBy` / `Mono::pedalBy` (one pedal group) became `pedals` (a set; 0 = the sustain as a whole).
+  - A holder letting go of a voice another source still holds puts its D50 pedal on the voice (still in
+    `sounding_`) if that pedal is down at that moment.
+  - The pedal's lift takes it off again (`releasePedaled` now also walks `sounding_`), so a pedal pressed again later
+    never catches a note its keyboard already let go of (as one keyboard's pedal: it holds only what is let go while
+    it is down).
+  - The last holder's release puts the voice under every pedal left on it plus its own (if down); in `pedaled_` it
+    goes when the last of them is up (`releasePedaled` / `repedal` lift a pedal off each entry and release only the
+    entries that lift emptied). One pedal, or one keyboard per voice: a one-element set, D50 exactly as before.
+  - Filters off (an Any-only song): today's rule. Nothing is recorded, and a last release then clears the voice's
+    pedals and uses the sustain as a whole, the OR of every pedal (a superset of the holders' pedals). Filters on
+    again (`repedal`): pedals left on still-held voices that went up meanwhile are dropped (0 when the sustain as a
+    whole is up).
+  - A source-less `noteOff` (calls without `from`, as the fixtures send; a source-less re-strike) clears the voice's
+    pedals first: today's rule, unchanged.
+- **Netting** (KBD): unchanged. A second keyboard's press on a voice another holds joins it (`pressFiltered`'s
+  `same`, no new voice), also while an earlier releaser's pedal is on it; a press on a pedaled voice re-strikes it
+  (30 ms fade + note-on, as one keyboard). unit.kbd "re-strike" case pins both logs.
+
+**Releases** (each read in the code; the starred ones have a `KBD3:` unit.kbd case)
+- PANIC* (`allNotesOff`) and the end of `fadeOutAll` clear `sounding_` and `pedaled_`, so the pending pedals go with
+  them. A song switch's disposed channel: `channelDisposed` drops its pedaled entries; a still-held entry of a gone
+  channel returns at `releaseEntry`'s `!cfg`.
+- Filters off / on*: above.
+- Unplug*: the controller's releaseSource sends the input's note-offs, then its pedal up, so the gone keyboard's
+  pedal comes off the shared voice and the other keyboard's own rule decides; unplugging the last key holder leaves
+  the voice under the remaining pedal, freed by its lift.
+- pedalInvert: controller only; the core sees ups and downs as before.
+- The computer / on-screen keys*: they share voices with a keyboard on its layer; the same rule ('@computer' pedal).
+- Sleep: a voice with pending pedals is in `sounding_`, which blocks sleep (Sleep's voices blocker), and a routed
+  pedal call while asleep is still queued in order (`sustainPort`).
+
+**Can a note stick?** A pedal goes onto an entry only while it is down: a group `g` only when `groupDown(g)`, 0 only
+when the sustain as a whole (`pedal_`) is down. A routed lift of `g` (`sustainPort`, once no input of the group is
+down) and the last routed lift (`sustainUp`, for 0) take it off every entry, held or pedaled, and an entry in
+`pedaled_` whose set that empties is released. A lift that goes another way: unrouted (filters off: the sustain's
+own release frees all of `pedaled_` once every pedal is up, a still-held voice's set is ignored at its release, and
+`repedal` drops stale pedals when filters return), a rename with the pedal down (`nameKeyboard` calls
+`releasePedaled(old)`), or panic (clears it all). So every pedal on a voice comes off by the time every pedal is up,
+and the voice goes then at the latest. One known edge, not stuck: a pedal lifted *and pressed again* while filters
+were off and another keyboard still held the key is not lifted off that voice (nothing tracks pedals while
+unrouted), so after filters come back the voice rings until that pedal's next lift, as "every pedal holds every
+note" did while unrouted. (kbd3-skeptic F1: fixed, the unrouted lift now takes it off too; see "kbd3-skeptic".)
+
+**Tests**
+- unit.kbd +6 (`KBD3:`): the FP-10's pedal only, both release orders, a pad and a mono layer on Any; the
+  Keystation's pedal only; both pedals, both lift orders; a pedal lifted and pressed again doesn't catch the note; a
+  pedal-less Nord and the FP-10 (both orders, its pedal down and up); the on-screen keys and the FP-10 on the
+  FP-10's layer; a re-strike from either keyboard (join / re-strike, no extra voice); filters off and on (a pedal
+  lifted while off; the last release while off); panic; unplug of either keyboard.
+- Mutation checks: the old rule (no pedal recorded for an earlier releaser) fails 5 of the 6 KBD3 cases; no lift
+  off held voices at a pedal-up fails 3 KBD3 cases plus unit.kbd-fuzz "D50 one pedal" and "filters switched at
+  random" (stale pedals); no `repedal` cleanup fails the filters off / on case.
+- unit.kbd-fuzz (unchanged): "every layer on Any" still memcmp-identical; "D50 one pedal" (routed = global pedal,
+  frame for frame) and "D50 two pedals" (layers per keyboard) and the random no-stuck case pass under the new rule.
+
+**Measurements**
+- Fixtures: `rig_render` of this lane vs my own g++ 13 Release build of the base 964ac3d6 (`git archive` of `native`
+  + `app/js`) on native/golden/manifest.json: **117/117 `cmp`-identical with g++ 13 Release and with clang++-20
+  Release** (the fixtures send no `from`; the "every layer on Any" memcmp case covers the `from` path). Base renders:
+  /home/claude/scratch/kbd3/base-renders. `git status --porcelain native/golden native/core/tests/fixtures
+  test/fixtures`: empty.
+- ctest on 5d43f1be: g++ 13 Release 119/119, clang++-20 Release 119/119 (0 warnings, `-Werror`), g++ ASan + UBSan
+  RelWithDebInfo 119/119 with no sanitizer report (13 golden.* skip in a worktree in each). After the core3 commit
+  (fc7d5854): g++ Release 119/119 again.
+- JS (tools/cloud/gates.mjs on fc7d5854): shell-unit 473/473, unit 1107 pass / 17 skip, native-midi 9/9.
+- **unit.core3 answer-time bound** (test only, `kbd3: core3 answer-time bound`; macos-15 CI failed `CHECK(prepMs <
+  kMaxGapMs)` at test_core3.cpp:332 after KBD2): the five post → reply checks (the prebuilt neighbour's prepare,
+  superseded B and prebuilt A, the two `rc.first`) wait for the next 30 Hz tick, so they move from kMaxGapMs (50 ms)
+  to `kAnswerMs = kLongGapMs` (100 ms; 250 sanitized), still below an inline build (6 x on the Linux box, ~2 x on
+  macos-15: kbd3-skeptic); the tick-gap bounds are unchanged. unit.core3 alone 5x (g++ Release, load 1.6-2.2): 5/5,
+  the prebuilt neighbour answered in 3.5-4.6 ms.
+- Rebased onto 8cde90d2 (upstream since 964ac3d6 changed no `native/core`, `native/contract`, `native/golden`,
+  `app/js/engine` or `params.js`; the one conflict was this file's appends, both kept): g++ incremental build,
+  fixtures 117/117 `cmp`-identical to the same base renders, unit.kbd + kbd-fuzz + core3 40/40 cases. (The SHAs
+  above are pre-rebase: 5d43f1be = 38afeb29, fc7d5854 = 6b0ca8a9.)
+
+## kbd3-skeptic (KBD3 review, native/docs/reviews/kbd3-skeptic.md)
+
+- **F1 (fix, `model/perform.{h,cpp}`)**: the unrouted `sustainPort` takes a lifted pedal off still-held voices too
+  (`liftHeld`, shared with `releasePedaled`). Before, a pedal lifted and pressed again while filters were off stayed
+  on a shared voice, which rang until that pedal's next lift once filters were back. Sends nothing while unrouted
+  (an unrouted release clears these pedals). unit.kbd +1 case; without the line it fails 4 checks.
+- unit.kbd +1: three keyboards on a mono Any layer, a pedalHold voice timed from the last release (2 s, pedalHold's
+  minimum), the mono line moving to the other keyboard's note.
+- unit.kbd-fuzz +1: a reference model of D50 + KBD3 written from the rule (voices, holders, pedal tokens), fed the
+  controller model's calls; the probe's N / F / D compared per call frame. 7 sources (incl. a second "FP-10" and
+  the computer keys), random pedal sets (first CC64 mid-hold), unplugs, panics, routed layer changes. 2000 seeds
+  pass (109 058 call groups); the KBD2 rule fails it. 24 seeds in ctest (`KBD3_MODEL_SEEDS` overrides).
+- unit.core3: comment only (kAnswerMs is ~2 x below a macos-15 inline build, not 6 x). Mutations: adoption off /
+  inline build fail :336 at 788 / 697 ms; a 150 ms stall per supersede fails :372 :373 :417 :550 at 151-154 ms.
+- Measurements (rebased on 9572a01c, 5a3f6157): fixtures 117/117 `cmp`-identical to my g++ base of 8cde90d2 (g++ 13
+  and clang++-20 Release; that base is identical to the builder's); ctest g++ Release 122/122 and clang++-20 122/122
+  (0 warnings); unit.core3 alone 5/5 (load 0.6-1.6). Not rerun: ASan + UBSan, JS suites (no JS in the lane).
+
+## Chart and notes history (D55)
+
+Ryan 2026-11-29 asked for chart edits to be revertable (undo, redo, restore), and for a Charts & notes device to keep
+its chart and notes writes under Lock (the page side here; the server's gate takes them since 591d79c).
+
+- **store.js** (schema unchanged, `SCHEMA = 2`):
+  - **New optional song fields `chartHistory` / `notesHistory`:** `{pos, list:[{chart|notes, by, t}]}`, oldest first,
+    `list[pos]` shown. Absent until the first edit. `normalizeSong` cleans them with the new export
+    `normalizeHistory(raw, field)`: idempotent, unknown entry fields kept, bad entries dropped, `pos` clamped, the
+    caps applied. A raw `set` of the field is cleaned the same way (null removes it).
+  - **Recording:** `set()` records every write of `songs.<id>.chart` / `.notes` in the same change (its path is
+    notified with the chart's). The first time, the value from before is kept as version 1 (`by: null, t: null`).
+  - **New API:**
+    - `chartHistory(id, op, n?)` / `notesHistory(id, op, n?)`, where op is `undo` | `redo` | `restore`. They return
+      `{ok, changed, pos}` or `{ok:false, code:'no-song'|'invalid'|'too-large', error}`.
+    - `withAuthor(name, fn)`.
+  - **New exports:** `historyTarget(song, field, op, n)` (pure, for remote-host's held rule), `HISTORIES`,
+    `CHART_HISTORY_MAX` (20), `CHART_HISTORY_MAX_CHARS` (131072), `NOTES_HISTORY_MAX` (10), `NOTES_HISTORY_MAX_CHARS`
+    (32768), `NOTES_MERGE_MS` (60000), `HISTORY_BY_MAX` (80).
+  - **Undo / redo** write the version back with `put()` (no new version). **Restore** goes through `set()` (a new
+    version) under setChart's library cap.
+  - **Perform's Revert** (`revertSong`, `SAVED_FIELDS`) never touches chart, notes or the histories (a test checks it).
+- **remote-ops.js:**
+  - HELPERS adds `chartHistory` and `notesHistory`: `args ['id', 'str', 'int?']`, `ret 'result'`. A store refusal is
+    an error ack.
+  - `CHARTS_HELPERS` = `setChart`, `chartHistory`, `notesHistory`.
+- **remote_v2.cpp `chartsOp`:** the charts tier may send the two history ops (one line). The test_remote_v2 gate case
+  and remote-ops' shared case table gain them.
+- **remote-host.js** (additive):
+  - A remote's op runs under `store.withAuthor(<device name>)`, and a held chart applied later runs under its
+    author's. So each version names its device.
+  - `holdChart` treats `chartHistory` on the playing song as a chart write: it holds the version the step would bring
+    back, `how: 'setChart'`, and applies it as a new version.
+- **Views:**
+  - The new `views/chart/history.js` (`openChartHistory(ctx, songId, {host?, opener?, onClose?})`, `whoOf`, `whenOf`,
+    `historyOf`, `hasHistory`) is one dialog with test ids `chart-history`, `chart-hist-undo`, `-redo`, `-v-<i>`,
+    `-preview`, `-restore` and `-close`. Its CSS is in styles-chart.css (`.chv-hist*`).
+  - The History button joins the DOM only when the song has two or more versions, so ui-v6's flag-off purity sees
+    today's DOM:
+    - `chart-history-open` in H-v2's chart view;
+    - `v6-chart-history` in the v6 chart panel.
+  - The v6 editor gets History… (`v6-ce-history`, through `o.onHistory`). It closes the editor first, and refuses
+    over unsaved text.
+  - v6 opens the dialog in `v.host` (as its editor), so on the remote the header and PANIC stay above its backdrop.
+  - Perform Lock disables Undo, Redo and Restore on the Mac.
+- **Full remote page:**
+  - remote-store:
+    - the charts tier runs `CHARTS_HELPERS`;
+    - `chartHistory` / `notesHistory` go to the Mac without a run on the mirror (the patch brings the result; a held
+      one calls `onChartHeld`);
+    - `withAuthor` is in `REFUSED_METHODS`;
+    - the charts tier is no longer refused `locked`, and `view()` shows it `performLock: false`.
+  - panels.js: the notes box stays writable for Charts & notes under Lock.
+  - shell: the badge says "Mac locked · charts, notes and PANIC".
+  - layout: the S4 `::after ' · the Mac is locked'` is removed. `CONTROL_ONLY_HIDDEN` gains `v6-chart-history`.
+- **Tests:**
+  - `test/phase1/shell/chart-history.test.mjs` (7 cases).
+  - `full-store-d52.test.mjs` (the Lock case rewritten, plus a history-step case).
+  - remote-ops' charts table.
+  - `test_remote_v2.cpp`: 20/20 hostkit-remote ctests.
+  - remote-full gains 3 D55 cases, and the two Lock cases are rewritten for Ryan's decision. (The SKIP it had for a
+    Charts & notes save under Lock is a real case since the review fixes: the gate takes it, 591d79c.)
+
+## D55 review fixes
+
+The skeptic review of D55 (`REVIEW-chart-history.md`, FIX-FIRST; probe `probe-d55.mjs`). Schema unchanged (`SCHEMA =
+2`); the history fields stay optional. One test per finding in `test/phase1/shell/chart-history-review.test.mjs`
+(15 cases), plus `full-store-d52.test.mjs` (S1, S2 on the page), `remote-host.test.mjs` (S4, S2 through the host) and
+remote-full (S9). Each was checked to fail with its fix taken out (18 mutations; each fails its own case).
+
+- **B1, a library-wide budget (store.js).**
+  - New exports: `HISTORY_BUDGET_CHARS` (500 000 = `LIBRARY_RESTORE_MAX_CHARS - LIBRARY_MAX_CHARS`),
+    `HISTORY_TRIM_TO` (0.9), `historiesChars(songs)`, `planHistoryTrim(songs, need, keep?)` (pure),
+    `withoutHistory(song)`.
+  - Every recorded version, and every raw history write, keeps the chart and notes histories together under the
+    budget, trimmed to 90 % of it: first the oldest unpinned versions across songs (by time), then whole histories,
+    least recently changed first.
+  - Before a size refusal, the history goes (`roomFor`): setChart, a raw chart set, a history Restore, addSong /
+    duplicateSong, addPackSong and topUpPacks. When nothing is left to free, the refusal adds "(earlier versions of
+    charts and notes were already let go to make room)".
+  - `persistNow` and `exportJSON` trim the library to the restore cap (4 KB under it) while it has history, and a
+    replace import over the cap drops the file's oldest history before it refuses.
+  - Numbers: 200 songs of ~9 KB notes, each written 3 times, were 2.1 MB with 3.6 MB of notes versions before the
+    budget. Now 464 KB of versions, and the export fits and restores. A 60 000-char chart on a library 0.1 MB under the
+    cap is saved: history 482 KB → 315 KB.
+- **S1:** a mirror store (`{mirror:true}`, the full remote's) records no version. The Mac's patch brings its history,
+  so the phone's list and ids are the Mac's. A held or refused write leaves no phantom.
+- **S2, version ids.** Every entry has `id`: its time in base 36, `-2`… on a clash, `'0'` for no time.
+  `normalizeHistory` assigns missing or duplicate ids, idempotently.
+  - `chartHistory(id, op, ref)` / `notesHistory(id, op, ref)`. `ref` is, for undo / redo, the id of the version shown
+    when it was asked: another version shown now gives `{ok:false, code:'stale'}`. On the Mac `ref` is optional. For
+    restore, `ref` is the version's id (an index is refused). Success adds `id`.
+  - remote-ops HELPERS: `chartHistory` / `notesHistory` args `['id', 'str', 'str']`, so the ref is required from a
+    remote. remote-host maps `stale` to the ack error `stale`. The page has the `stale` refusal texts. History's
+    buttons carry `data-version`.
+- **S3:** a Restore is `kind: 'restore'` and is never merged. The notes merge only joins a typed edit (no `kind`) of
+  the same device.
+- **S4, the device id.** `withAuthor(who, fn)` takes `{name, device}` (a string = a name). The entry keeps `dev`, and
+  the notes merge needs the same `dev`.
+  - `authorName(name)`: a remote named "this Mac" / "Mac" / "the Mac" / "my Mac" is kept as "<name> (remote)". The
+    same holds in `normalizeHistory` (a file) and in History's `whoOf`.
+  - remote-host passes `{name, device}` for ops and for held charts.
+- **S5, pinning.** The caps never drop the version shown, the newest, or the newest without `dev` (the Mac's own, or
+  the version from before).
+- **S6, `from`.** Each new version records `from`, the id of the version shown when it was made.
+  - `historyTarget`: Undo goes to `from` (else the one before). Redo goes to the newest version made from the one
+    shown (else the next one, if that has no `from`).
+  - A, B, C; Undo; save D; Undo gives B (it gave C). C stays in the list.
+- **S7:** `exportSong`, `duplicateSong`, `addSong(from)`, a merge import and pack songs (`packSongOf`) drop both
+  histories. Library exports, backups and replace imports keep them.
+- **S8:**
+  - A whole-song `set('songs.<id>', …)` that changes the chart or notes is recorded, unless the written song's own
+    history already shows it.
+  - Before a step, a song whose chart or notes differ from `list[pos]` gets that value appended first, as
+    `kind: 'found'` (nobody's, the time found). Probe P2's chart is no longer lost.
+- **N1:** `normalizeHistory` keeps unknown top-level fields only up to 1 KB of JSON. An entry over its history's size
+  cap on its own keeps only its known fields.
+- **N2:** an Undo / Redo is measured with no new version (chart before → after only).
+- **N6:** `capHistory` is one pass. `normalizeHistory` reads only the newest 4 × max entries of a long list: 20 000
+  entries normalise in well under a second.
+- **N8:** the first version is `kind: 'before'`, and History shows it as "Before the history began" (`labelOf`).
+- **Not done:**
+  - N3 (patch size: the whole history with each chart patch) and N4 (Control devices get the histories): both stand.
+    N3 is bounded by the per-song caps and the budget.
+  - N7 (a held step's toast) is left to D56, which retires held steps.
+- **S9:** remote-full's Lock case asserts instead of SKIPping. It also writes another song's chart, the notes and a
+  history step under Lock, all at once (and checks that the phone's version ids are the Mac's).
+
+## Live chart edit confirm (D56)
+
+Ryan 2026-11-30: a remote's chart edit to the song the Mac shows is asked about on the remote ("are you sure"), then
+written in place: "this is just to prevent misclicks". It supersedes D52's hold of such an edit (DECISIONS D56). The
+hello version is unchanged. One op field is new, and two messages are retired.
+
+- **Protocol.**
+  - **New op field `live`.** A chart write (`op setChart`, `op set songs.<id>.chart`, `op chartHistory`) that the
+    page confirmed carries `"live": true`.
+  - **New refusal `need-confirm`.** The song is the one on the Mac's screen (controller `songState(id).state ===
+    'playing'`, D52's rule) and the op lacks `live: true` (exactly `true`). The Mac answers `{"t":"ack","id":…,
+    "ok":false,"error":"need-confirm","ret":{"needConfirm":true,"songId":"<id>"}}` and writes nothing.
+  - **Not asked.** With the flag, or for any other song, the write runs at once at its tier, also under Perform Lock
+    and the screen lock. Notes (`set songs.<id>.notes`, `op notesHistory`) are never asked about.
+  - **Retired.** `act applyPendingChart` (ACTIONS row gone: `invalid`), `get pendingChart` (remote-ops `GETS_BY_TIER`
+    and remote_v2 `gate`: `invalid` at every tier), ctl `chartPending`, ev `chartPending`, and the ack ret
+    `{pending:true}` and error `held-by-other`.
+- **remote_v2.cpp:**
+  - The gate no longer has a `pendingChart` case. The comment says `live` passes through `Message::json`.
+  - No other C++ change: the gate can't know the Mac's screen, and remote-ops `tierError` reads `live` no more than it
+    does.
+  - ctests: test_remote_v2 "D52 gate" adds the `live` setChart / set cases under Lock (ok), and `pendingChart` is
+    `invalid` at the three tiers. test_remote_v2_server's charts case checks the `pendingChart` ack is `invalid`, and
+    that a `live` setChart reaches the page with `"live":true`. remote-ops.test's shared table has the two `live`
+    cases.
+- **remote-host.js:**
+  - New export `LIVE_FLAG` ('live'). `needConfirm(msg)` replaces `holdChart`.
+  - Gone: `pendingCharts` / `applyPending` / `checkPending` / `dropHeldBy` / `noteMacChartEdits`,
+    `APPLY_NOW_FROM_REMOTE`, `PENDING_CHART_MAX_CHARS`, `o.onChartPending`, and the host's `pendingCharts()`,
+    `pendingChart()` and `applyPendingChart()`.
+  - The server's `{t:'tier', device}` notice is still taken, and needs nothing.
+  - `o.onEdited` gains `chart` (the edit wrote that song's chart). A chart edit is reported every time, not once per
+    30 s.
+- **remote-mac.js:**
+  - The chip is gone: `chartChip`, `peekText`, `PEEK_MAX_CHARS`, and its CSS in styles.css (`.remote-chart-chip`).
+  - The toast is "Chart updated by <device>" for a chart, else "Edited from <device>".
+- **Full remote page:**
+  - remote-store takes `o.showing(songId)` and `o.confirmLive(songId)`, and drops `o.onChartHeld`.
+    - setChart, a chart step and a raw chart set to the shown song ask first, and on Update run with `live: true`.
+      Cancel sends nothing; `wait` resolves `{ok:false, cancelled:true, code:'cancelled', error:''}`.
+    - A `need-confirm` ack asks then: Update sends it again with the flag, Cancel puts the Mac's chart back.
+    - An invalid chart is refused before the question.
+    - History steps' results carry `wait`.
+    - `CHART_REFUSED` drops `held-by-other` and gains `need-confirm`.
+  - shell: `confirmLive()` shows `rf-live` (`rf-live-text` "This song is on the Mac’s screen now. Update it live?",
+    `rf-live-update` Update, `rf-live-cancel` Cancel, Esc = Cancel). It is centred over the chart dialogs (z-index 65:
+    above `.chv-dlg-host` 60, below the header with PANIC at 70). The held line (`rf-held*`, its peek and Show / Keep)
+    is gone. `chartHeld` becomes `confirmLive`.
+  - main.js: `showing` reads ctl `status.songId`, or a ctl song state `playing`.
+- **Views:**
+  - The chart import / editor's save: `{cancelled}` keeps the dialog with its text and says nothing. `finish` loses
+    its `held` branch.
+  - v6 edit's Remove waits for `r.wait` on the remote (Cancel keeps the dialog).
+- **Swift self-test:** `remote-v2-held` becomes `remote-v2-live` (not required): B's setChart without `live` is
+  refused `need-confirm` and the chart is unchanged; with `live: true` it is written. The probe phase is `chart`
+  (`held` and `applyChart` are gone). Unbuilt here until CI mac-check.
+- **Kept:** nothing of the hold. Every reason it had (the song playing, the Lock at the song's end, an author falling
+  meanwhile, a Mac edit racing it) is gone or answered at write time. The tier is read when the op runs, and the Mac
+  writes or refuses at once.
+- **Tests:**
+  - remote-host: 3 D56 cases replace 6 held ones.
+  - full-store-d52: 2 D56 cases (asks / Update / Cancel / raw set; the race) plus the history step's question.
+  - remote-mac: 1 D56 case replaces 2 chip cases.
+  - remote-full: 49/49. "Update it live?" Cancel / Update and the `need-confirm` race end to end, the import, D55 and
+    Lock cases through the question, and Remove of the charts device (it replaces the held-author case).
+  - native-shell: the D56 case through the real shell.
+  - selftest-scripts: the `chart` phase.
+  - Mutation checks: with `needConfirm` off, 2 remote-host cases fail; with the page's question off, 2 full-store
+    cases; with the race handling off, 1; with the toast throttle back, 1.
+- **Numbers:** app/ and the C++ source are +275 / −594 lines against the D55 review fixes' commit.
+
+## D55 / D56 re-review fixes
+
+The re-review of D55's fixes and D56 (`REVIEW-chart-history-2.md`, OK-AFTER-FIXES; probes `probe-d55-2*.mjs`). Each
+fix has a test that fails with the fix taken out (5 store / host mutations, and the Esc one in remote-full).
+
+- **R2-S1 (store.js importJSON):** a merge import is still measured against `LIBRARY_MAX_CHARS` with this library's
+  history in it. That history now goes first (`planHistoryTrim`, oldest first) when that makes the file fit. A dry run
+  only checks. Probe Q1: 1.56 MB of songs plus 482 K of history refused a one-song file; now it imports and only the
+  history needed goes. Test: `chart-history-review` "R2-S1".
+- **R2-S2 (`trimHistories`, `roomFor`, topUpPacks `fits`):** the plan comes first, and history is let go of only when
+  the write then fits (`{partial}` only for `fitSaved` and the Mac's own budget trim). A write refused anyway keeps
+  every version, so a pack song too big for the library no longer wipes the history at each rescan.
+  - `restoreCapRefusal` drops 5bb96e8's "(earlier versions … were already let go)": there is never a trim before a
+    refusal now.
+  - Probe Q6: the duplicate is refused with the history at 482 K (it went to 0 before).
+  - Tests: "R2-S2" (duplicateSong, 3 rescans), the B1 chart case, and chart-store's CAP case (a refusal writes
+    nothing, history included).
+- **R2-S3, the Mac's own versions.** New `protectedOf(h, field, current)`: the newest version without `dev` (a
+  'before' counts, a 'found' doesn't), while the song shows something else.
+  - `planHistoryTrim(songs, need, keep, {protectMac})`: in its last step, a history with such a version is cut down to
+    `[that version]` (pos 0, so an Undo records the song's chart first, S8) instead of going whole.
+  - A remote's write (`withAuthor` with a device id) plans with `protectMac`. If the budget can't be met that way,
+    `set()` takes the write back (the state before it) and setChart / a Restore answer
+    `{ok:false, code:'history-full'}`. remote-host maps it to the ack error `history-full`, and the page says "Not
+    saved from here: the room for earlier versions is full, and the Mac’s own versions stay. Save it at the Mac."
+  - The Mac's own writes may still let any history go.
+  - `ERRORS` gains `stale`, `history-full` and `need-confirm`.
+  - probe-d55-2-evict: 10 songs, one 65 K helper save each. Every song keeps Ryan's original (4 of 10 were lost), and
+    Undo brings it back.
+  - With 12 × 50 K of Ryan's charts overwritten by a helper, the helper's saves are refused once those versions fill
+    the budget.
+  - Test: "R2-S3".
+- **R2-S4 (shell.js):** "Update it live?" opens as the top overlay (`openOverlay`, `closeOnOutside: false`). Esc
+  answers Cancel there, and never reaches the chart editor or History under it: the editor and its text stay, and
+  nothing is written. remote-full's D56 case presses Esc between Cancel and Update. With the old handler it fails ("Esc:
+  the question goes"), and it passes now.
+- **N4 (remote-host.js):** `mirrorState` (snapshots) and patches leave out `songs.<id>.notesHistory`
+  (`FEED_HIDDEN_SONG_FIELDS`: the path is hidden, and whole songs / `songs` are stripped). No remote screen uses it.
+  It held deleted notes text for every paired device, and was republished with each 300 ms notes write. The chart
+  history still goes out.
+  - The `notesHistory` op stays in the protocol (remote-ops, the C++ gate): no wire change. A remote can't learn a
+    notes version id any more, so its steps are refused `invalid` until a screen needs the feed.
+  - Test: remote-host "re-review N4".
+- **R2-N8 (remote-full):** fake-mac's `mac.allow(device, check, scope?)` waits out the server's 1 s between Allows.
+  pairPage and the direct Allows (the check-number case, the charts case) all use it.
+- **Not done:** R2-N1, N2, N3, N5, N6, N7, N9 and N10 (nits).
+
+
+## Reserve reads before it evicts (CI 46354327471, round-7 flake)
+
+- **What (remote_server.cpp `reserveAdmit`):** before a newcomer may evict a reserve socket, the server reads what
+  already arrived on every reserve socket that has no whole head yet, or is a WebSocket not yet authenticated
+  (`onReadable`). A pairing POST's head is then seen, and a reconnect's auth frame is processed (the socket leaves the
+  reserve). A squatter's half head stays half, so it is still evictable. No wire change, and no limit changed
+  (kReserve, kReservePerIp, the 2/s budget, the shields and strikes are as before).
+- **Why:** one `acceptAll` pass takes many newcomers, because the squatters re-dial as fast as they are closed. A
+  phone admitted earlier in the same pass hadn't been read yet. It was evicted at 0–22 ms old as "no whole head" (a
+  pairing POST, a v1 reconnect before its 101) or as an unshielded unauthed WebSocket (a v1 retry within kGraceMs of
+  its last upgrade, its auth frame already waiting). The 2/s entry budget never refused it. A real band phone under
+  the same squatters meets the same eviction, more often the slower the Mac's loop is. D52-ui3's fix (read the polled
+  sockets before accepting) only covered sockets from earlier passes.
+- **Numbers:** `unit.hostkit-remote-round7` "reserve: pairing within 2 s and v1 / v2 reconnects…", ASan Debug,
+  `taskset -c 0,1` plus one busy loop, 20 runs each. Before: 5/20 and 7/20 failed (pairing :88 / :2215, Ws no 101
+  :132, `v1Ok == tries` 9 == 10 :2216). After: 0/20 and 0/20. Two busy loops don't reproduce it (0/20 before too).
+- **Left as it was:** a retry within kGraceMs whose auth frame is still in flight (one Wi-Fi round trip) is unshielded,
+  so it can still be evicted (switch-on A B1's one shield per address per kGraceMs).
+
+## remote-webkit is required (remote lane, 2026-11-30)
+
+- The `.github/workflows/native-core.yml` job `remote-webkit` no longer has `continue-on-error`. It was green on
+  591775f, cd45bce and 4c2e010. The one failure in between, 972e0ee, was a test bug (the D55 author on a WebKit UA),
+  fixed in 933f011. The job now fails the workflow like build-test, and the line at its step 10 entry above is
+  superseded.
+
+## Reserve follow-ups (switch-on A re-check 2; cifix-933f011 S1, N1–N3)
+
+The queued robustness items for the full remote's control-plane reserve (`remote_server.cpp`, `remote_net.cpp`).
+No wire change. v1 is unchanged: every rule below is gated on v2 on (`v2On_`) or the full page on (`fullOn()`),
+except N3, which only changes an exception path. PoC `scratch/remote/reserve-followups/` (`poc_reserve.cpp`,
+`build.sh`, `matrix.sh`; before = 4c2e010, after = this lane, both ASan+UBSan Debug).
+
+- **Strike map** (re-check 2 (a)2). `shieldStruck` treated a map holding `kStrikesMax` (4096) entries as "struck"
+  for every new address, and pruned expired entries only once full, so after ~4096 strikes no new address got a
+  shield until a restart. New `StrikeMap` (`remote_server.h`): only strikes younger than `kShieldStrikeMs` (60 s)
+  count, expired ones are pruned at every strike, and a map still holding 4096 live strikes drops its oldest (live
+  strikes are ≤ ~480 a minute under the shield cap, so that is never reached). A full map never refuses anyone.
+- **Link-local** (re-check 2 (a)1). With v2 on:
+  - a 169.254/16 peer is local only while the Mac holds a 169.254 address on an interface that is up and not
+    loopback (`Server::hostLinkLocal`, getifaddrs at most every 2 s, only when such a peer connects). Else it is
+    closed unanswered, like any off-LAN peer. A link route alone gave one LAN host 65 k address keys.
+  - every fe80::/10 address is the one key `fe80::/10` (`ipv6Key`). Bits 11–64 are the host's to set, so the /64 rule
+    gave one host 2^54 keys. A real link-local address was already the one key `fe80::/64`, so no phone sees a change.
+  - `remote_net.h`: `isLocalIPv4(addr, linkLocal)`, `isLinkLocalIPv4`, `ipv6Key(addr, oneLinkLocal)`. The 1-argument
+    `isLocalIPv4` and v2 off are as before.
+- **Global non-trusted cap** (re-check 2 (c)). v1 auth binds no token to its pairing address, so 8 tokens used from
+  6 addresses stayed within the per-token 3 and the per-address 4 and held all 24 slots; the reserve refuses at 24.
+  Full page on: non-trusted authed sockets (WebSockets and long polls) in all stay within `maxPairedNonTrusted()` =
+  `maxClients() - kReserve` = 20. Past it, the oldest socket of the token holding the most closes (1013, or 503 for a
+  long poll), never one whose session has a PANIC queued; when only those are left, the newcomer. Trusted tokens are
+  neither counted nor closed. `kMaxPairedPerIp` 4 → 8: five phones behind one NAT address rotated each other off with
+  1013s for good. A band of 8 phones uses ≤ 16.
+  - NAT note (re-check 2 (a)4): phones behind one address share every per-address budget: one reserve slot, 2 reserve
+    entries a second, one shield per 1.5 s, one strike, one proof, and 8 authed sockets.
+- **cifix S1: proven floors.** A reconnect whose auth came one Wi-Fi round trip after its 101 was evicted under
+  reserve squatters when its upgrade had no shield (a retry within 1.5 s, a struck address, or both shields held),
+  or past the 250 ms floor. An upgrade into the reserve from a *proven* address now keeps
+  `kReserveProvenFloorMs` = 750 ms (a congested Wi-Fi round trip), at most `kReserveProvenMax` = 2 at once, apart
+  from the shields and without the shields' one-per-1.5 s rule.
+  - Proven: the address paired (200), or authenticated a WebSocket or a long poll, within `kProvenMs` (30 min,
+    stamped again when an authed socket ends), or holds an authed socket now. At most 256 addresses (the oldest
+    goes); Forget all clears them.
+  - Its own strike: a proven floor that runs out (or ends, E1) unauthenticated strikes the address in a second
+    `StrikeMap` for 60 s and drops its proof.
+  - Why not the review's (i) "a 150–250 ms floor for every unauthed reserve WebSocket, with its strike" or (ii) "a
+    500 ms floor": every fresh address then buys its floor, so with the 2-floor cap 2 / 0.5 s × 60 = 240 fresh
+    addresses a minute hold it, within one /24 (it is ~480 at 250 ms); without the cap, 32 fresh addresses held all 4
+    slots for seconds at the start (why the cap exists). The proven floor goes only to addresses that hold a pairing.
+  - B1 is not reopened: squatters without a token are never proven, so the shields, their cap, their strike and the
+    "2 slots always open" bound are exactly as before for them; proven floors have their own cap. Measured below at 32
+    and 64 addresses (paced and unpaced).
+  - Code holder (anyone who saw the code in the window): each proven address buys one proven floor a minute if it
+    never authenticates, so holding both takes 2 / 0.75 s × 60 = 160 proven addresses a minute. One that authenticates
+    just inside the floor is not struck, but each such socket is then paired, under the token and global caps; at worst
+    band phones are back on the shield rules (the state before this change). The same slow-auth trick already works on
+    shields. While 2 proven floors and 2 shields are live, all 4 reserve slots are floored and a pairing waits.
+  - A phone paired from one address and reconnecting from another is unproven there until its first auth from it.
+- **E1 (found here): strike evasion.** A shielded upgrade that answered its floor with `{"auth":"x"}` (4001, so
+  closing) or closed itself was never struck: each address kept one shield per 1.5 s and the strike's B1 bound did not
+  hold. The reap now strikes a shielded or proven reserve WebSocket that ends without authenticating, as its floor
+  running out would. Cost: a phone with a stale token (4001) loses its floor for 60 s; it pairs again by POST, which
+  needs none.
+- **cifix N1.** After the pre-read, a reserve socket that is closing and flushed is marked dead: the end-of-turn reap
+  closes it, and it no longer counts in this pass (four answered bogus requests refused every later newcomer).
+- **cifix N2.** The pre-read runs only when someone may have to go (the address holds its reserve socket, the reserve
+  is full, or all 24 are taken); then the counts are taken again. `Server::reservePreReads()` counts its reads (tests).
+- **cifix N3.** `acceptAll` owns the newcomer's fd (a guard) until `clients_` holds it, so an exception on the way (a
+  bad_alloc in the pre-read, or anywhere after `accept`) no longer leaks it past `loop()`'s catch.
+- The 933f011 section's "Left as it was" line (a retry with its auth in flight could be evicted) is fixed by the
+  proven floor. Its round-7 ctest was loopback-only (auth ~0 ms after the 101); the delayed-auth case below is not.
+- **ctests** (each fails with its fix undone, `reserve-followups/without-fix.sh`, log `without-fix.log`):
+  - `hostkit-remote-reserve2`: "re-check 2 strike map" (fail-closed map: 4 errors); "re-check 2 link-local" (needs
+    169.254.77.2 on lo, else skipped; before: a v2 server answered it); "cifix N1 / N2" (before: the pairing in the
+    pass got no answer; 2 pre-reads with free slots); "cifix N3" (before: the newcomer's socket never saw EOF);
+    "E1" (fake clock; before: the struck address's next upgrade was still shielded).
+  - `hostkit-remote-net`: "filters (switch-on A re-check 2)".
+  - `hostkit-remote-switchon-a`: "re-check 2: 8 tokens used from 6 addresses" (before: 24 open, pairing 0/10);
+    "5 phones behind one NAT address" (before: 4 open); "the global cap never closes a socket whose PANIC is queued"
+    (in one turn a v2 device's PANIC and a 21st socket's auth; the device's token's next oldest goes).
+  - `hostkit-remote-round7`: "cifix S1: … auth 300 ms after its 101" (alternating 300 / 150 ms, phone paired from its
+    address; before: 6/10).
+  - `S1 re-check: 8 tokens minted from one address` now checks `kMaxPairedPerIp == 8`.
+- **PoC** (`matrix.log`, `final.log`), before → after:
+
+  | case | before | after |
+  |---|---|---|
+  | 8 tokens over 6 addresses: authed sockets / pairing | 24 / 0/10 | 20 / 10/10 |
+  | 5 phones behind one address: open | 4 | 5 |
+  | round-7 mix, auth +150 ms, 0.6 s spacing (v1, 30 tries) | 25/30 | 30/30 |
+  | same, phone paired from .7 | 22/30 | 30/30 |
+  | round-7 mix, auth +300 ms, 2 s spacing (15 tries) | 10/15 | 15/15 |
+  | same, paired from .7 | 10/15 | 15/15 |
+  | round-7 mix, auth +500 ms, 0.6 s spacing, paired from .7 | 0/15 | 15/15 |
+  | B1 32 paced addresses: pairing / v1 / trusted | 10 / 10 / 10 | 10 / 10 / 10 |
+  | B1 32 paced, v1 auth +300 ms, paired from .7 | 10 / **0** / 10 | 10 / 10 / 10 |
+  | B1 64 paced | 10 / 10 / 10 | 10 / 10 / 10 |
+  | B1 64 paced, v1 auth +300 ms, paired from .7 | 10 / **0** / 10 | 10 / 10 / 10 |
+  | B1 32 unpaced | 10 / 10 / 10 | 10 / 10 / 10 |
+  | B1 64 unpaced, v1 auth +300 ms, paired from .7 | 10 / **0** / 10 | 10 / 10 / 10 |
+  | E1: 32 / 64 evading addresses, unproven v1 auth +150 ms | 5/10, 1/10 | 9/10, 8/10 |
+  | whole bogus heads, 32 addresses, LAN budget (3 × 30): pairing / v1 | 89 / 89 of 90 | 89 / 89 of 90 |
+
+  Pairing was 30/30 or 15/15 in every round-7 row, before and after. No reader was cut except where a run outlasts
+  the 6 MB transfer (~24 s), the same before and after (the cifix skeptic's note).
+- **Stress** (ASan+UBSan Debug, `taskset -c 0,1` plus one busy loop, `reserve-followups/stress.sh`, final code):
+  `hostkit-remote-round7` 0/20 failed, `hostkit-remote-switchon-a` 0/20, `hostkit-remote-reserve2` 0/10 (with
+  169.254.77.2 on lo, so the link-local case ran). ctest `-R hostkit` (ASan): 32/32.
+
+## Reserve follow-ups: skeptic fixes (REVIEW-reserve-followups, FIX-FIRST)
+
+Fixes on top of the "Reserve follow-ups" section above, which stays as written; where they differ, this section
+holds. PoC: the skeptic's `poc_skeptic.cpp` rebuilt against the reviewed lane (c68ca0f) and this fix
+(`scratch/remote/reserve-followups/skeptic-rerun/`), and this lane's `poc_reserve.cpp` rows (`matrix2.log`).
+
+- **B-1: the cap of 20 counted the wrong set.** It counted only non-trusted authed sockets. 12 healthy readers
+  (unpaired, never cut) plus 12 sockets that authenticate inside the reserve and so leave it held all 24, and the
+  reserve refuses at 24. With `kMaxPairedPerIp` 8 this took 2 addresses (3 before the lane).
+  - `capTokenSockets` now counts every socket outside the reserve and the overflow: non-trusted authed, unpaired
+    (closing or not), and trusted authed. The total stays within `maxPairedNonTrusted()` = 20.
+  - It still closes only non-trusted authed sockets: the busiest token's oldest, never one with a PANIC queued, else
+    the newcomer. Readers, trusted sockets and PANIC-queued sessions are never the victims.
+  - Cost: Ryan's trusted sockets now take from the 20, so a band phone can be the one that goes when the normal room
+    holds 12 page-load sockets, the band and his devices at once (a 1013 and a reconnect; only while the page loads
+    last). A trusted device still gets in through overflow.
+  - The "Global non-trusted cap" bullet above ("non-trusted authed sockets in all stay within 20") is superseded.
+- **B-2: proven floors let a token holder floor all 4 reserve slots.** A valid auth sent just inside a floor is
+  never struck, it proves the address again, and proven floors had their own cap of 2 and no per-address spacing. So
+  one token, 3 proven addresses (auth at 700 ms) and 16 shielded ones (auth at 230 ms) gave pairing and v1 0/10.
+  - Shields and proven floors now share one cap of `kReserveShieldMax` (2). `kReserveProvenMax` is gone.
+  - When the cap is full, a proven upgrade takes the place of the oldest *unproven* shield. That shield is cleared,
+    not struck, and becomes an ordinary squatter. So squatters without a token still can't keep a proven phone
+    unfloored, and B1's rows hold.
+  - "kReserve - kReserveShieldMax (2) slots always open" holds again, for token holders too.
+  - Correction to the cost claim above ("160 proven addresses a minute"): with late valid auths it was 2–3 addresses
+    and one token. Now a token holder can hold the 2 floors again, the state before this lane: pairing always gets
+    in, and a proven phone whose auth is slow (+150 ms) loses to it (skeptic SLOW P=4 S=24 +150 ms: v1 0/10, as
+    1/10 on c3466ae).
+- **S-1: link-local by socket.** "Some up, non-loopback interface holds 169.254" was too broad: a link-local audio
+  network (Dante, AVB), a Thunderbolt bridge or a USB Ethernet with no DHCP would have reopened 65 k keys to a Wi-Fi
+  attacker. With v2 on, a 169.254 peer is now local only when the accepted socket's own address (`getsockname`) is
+  in 169.254/16, i.e. it dialed one of the Mac's link-local addresses. The getifaddrs scan and its 2 s cache are gone.
+  The QR never offers a 169.254 address.
+- **N-1: Forget all leaves no proof.** The reap proved a closed authed socket's address again after Forget all had
+  cleared the proofs. It now proves only while the socket's token is still valid (`svc_.tokenValid`), which also
+  covers Remove and evictions.
+- Not changed (skeptic N-2 to N-6): the busiest-token tie between a 3-socket phone and an attacker; up to 256 proofs
+  from a /23 or larger; fe80 peers sharing one key (as all real link-local peers already did); E1's 60 s cost after
+  an iOS suspend or a 1008 before auth. NAT note above: one fe80 key is the same class.
+- **ctests** (each fails on c68ca0f's server, `without-fix-2.log`):
+  - `hostkit-remote-switchon-a` "reserve skeptic B-1": 12 readers at 64 KB/s, 12 sockets on 4 tokens from 2
+    addresses. Before: 12 open, pairing 0/6, band PANIC reconnect 0/6. "re-check 2: 8 tokens" now expects 19 non-trusted
+    beside the trusted phone's socket (before: 20).
+  - `hostkit-remote-round7` "reserve skeptic B-2": the skeptic's SLOW with P=3, S=16, 8 tries. Before: 2/8 and 2/8.
+  - `hostkit-remote-reserve2` "link-local" reworked: a 127.0.0.1-bound v2 server refuses 169.254.77.2, a v1 one answers,
+    and a server bound to 169.254.77.2 answers it (before: refused). Skipped without 169.254.77.2 on lo.
+  - `hostkit-remote-reserve2` "reserve skeptic N-1" (fake clock): after Forget all the address's next reserve upgrade
+    gets a shield, not a proven floor (before: still floored at 300 ms).
+- **PoC** (single runs, ASan), the skeptic's cases, c68ca0f → this fix (c3466ae from the review in brackets):
+
+  | case | c68ca0f | fix |
+  |---|---|---|
+  | FILL, 2 addresses: open / pairing / v1 | 12 / 0/8 / 0/8 | 8 / 8/8 / 8/8 |
+  | FILL, 3 addresses (c3466ae: 12 / 0/8 / 0/8) | 12 / 0/8 / 0/8 | 8 / 8/8 / 8/8 |
+  | SLOW P=2 S=12: pairing / v1 | 5/10 / 5/10 | 10/10 / 10/10 |
+  | SLOW P=3 S=16 | 0/10 / 0/10 | 10/10 / 10/10 |
+  | SLOW P=4 S=24 | 0/10 / 0/10 | 10/10 / 10/10 |
+  | SLOW P=4 S=24, phone auth +150 ms (c3466ae: 10/10 / 1/10) | 2/10 / 2/10 | 10/10 / 0/10 |
+
+  This lane's rows on the fix: B1 32 and 64 addresses, paced and unpaced, with and without a +300 ms auth from a
+  proven phone: 10/10 / 10/10 / 10/10 in every row; round-7 mix +150 ms 30/30 (paired from .7: 30/30), +300 ms 2 s
+  spacing 15/15, +500 ms proven 15/15; EVADE 32 / 64: 9/10, 8/10 (unproven); 8 tokens over 6 addresses: 20, pairing
+  10/10; NAT: 5 of 5. No change from the section above.
+- **Stress** (ASan+UBSan Debug, `taskset -c 0,1` plus one busy loop, `stress2.log`): `hostkit-remote-round7` 0/20
+  failed, `hostkit-remote-switchon-a` 0/20, `hostkit-remote-reserve2` 0/20 (with 169.254.77.2 on lo).
+
+## Reserve follow-ups: re-check 2 fixes (S-2, S-3, N-7)
+
+"Re-check 2" in `REVIEW-reserve-followups.md` said OK-AFTER-FIXES (B-1, B-2, S-1, N-1 closed). These fixes are on top
+of the section above; where they differ, this section holds. PoC: `reserve-followups/matrix3.log`. The skeptic's
+`poc_skeptic.cpp` (with its no-attacker `SUNDAY` case) is rebuilt against b2e223b and this fix in `skeptic-rerun/`.
+
+- **S-2: a band phone got a 1013 with no attacker** (caused by B-1). Trusted sockets counted in the 20 but can't be
+  closed, so when a page load filled the normal room and a band phone reconnected through the reserve, the oldest
+  other band phone went (1 per 7 blips at T = 4–6 trusted sockets).
+  - Trusted authed sockets now live outside the 24, like the overflow. They are left out of `capTokenSockets`'s
+    count, `reserveAdmit`'s `total` (`count()`, `mustGo`), and `fullVictim`'s normal-room total. The caps never close
+    them. Without the reserve change, Ryan's sockets would have squeezed the reserve again (12 readers + 8 authed + 4
+    trusted = 24). The normal-room change also keeps page loads from being sent to the reserve (503) because of his
+    devices.
+  - Ceiling: at most `kTrustedExtra` = 8 trusted authed sockets. A 9th closes the oldest (never one with a PANIC
+    queued, else the newcomer). This is the fd bound the 24 used to give; Ryan's iPad and laptop use about 6. So at
+    most 24 + 8 + `kOverflow` (2) sockets.
+  - Without an attacker, at most 7 non-trusted tokens at 1 socket each plus 12 unpaired fit in the 20, so `over > 0`
+    needs a token with 2 sockets, and that token's own oldest goes. The "Cost" line in the skeptic-fixes section is
+    void.
+- **S-3: one token held both floors.** `provenAt_` now keeps the token that proved each address (a live authed
+  socket counts with its token). A proven upgrade gets its floor only while no live proven floor came from the same
+  token; otherwise it gets the shield rules. One token now holds at most 1 proven floor plus shields, and a slow
+  proven phone takes the other floor's place. The remaining cost is 2 minted tokens, which Settings shows.
+- **N-7:** the reap's validity check uses the const `Service::hasToken`; `tokenValid` stamped the token's lastUsed.
+- **ctests** (each fails on b2e223b's server, `without-fix-3.log`):
+  - `hostkit-remote-switchon-a` "S-2 (SUNDAY, no attacker)": iPad 3 + laptop 3 trusted (one trusted pairing), 7 band
+    phones, a page load of 7 active GETs (20 in the normal room), 3 blips each followed by another page-load socket
+    and the phone's reconnect. Before: 3 band phones closed and 2 page-load sockets sent to the reserve (503). Now 0.
+  - "at most kTrustedExtra trusted sockets": 9 trusted, the oldest closes (before: none).
+  - "trusted sockets don't squeeze the reserve": 4 trusted, 12 readers and 8 attacker sockets, pairing 6/6. With only
+    the reserve's count change undone: 0/6. On b2e223b the trusted 4 cost the attacker 4 sockets instead.
+  - `hostkit-remote-round7` "S-3": one token, 4 proven addresses (valid auth at 720 ms) and 16 shielded (235 ms); a
+    proven phone with a +150 ms auth gets in 8/8. Before: 0/8.
+  - "re-check 2: 8 tokens" again expects 20 non-trusted beside the trusted phone (it was 19 in b2e223b).
+- **PoC** (single runs, ASan; the skeptic's cases, b2e223b → fix):
+
+  | case | b2e223b | fix |
+  |---|---|---|
+  | SUNDAY T=4 B=7 U=12 churn: other band phones closed | 1 | 0 |
+  | SUNDAY T=6 B=7 U=6 churn | 1 | 0 |
+  | SUNDAY T=0 B=7 U=12 churn / T=4 B=8 U=12 no churn | 0 / 0 | 0 / 0 |
+  | FILL 2 / 3 addresses: attacker open, pairing, v1 | 8, 8/8, 8/8 | 8, 8/8, 8/8 |
+  | SLOW P=3 S=16: pairing / v1 | 10/10 / 10/10 | 10/10 / 10/10 |
+  | SLOW P=4 S=24 | 10/10 / 10/10 | 10/10 / 10/10 |
+  | SLOW P=4 S=24, phone +150 ms | 10/10 / **0/10** | 10/10 / 10/10 |
+  | SLOW P=4 S=24, phone +60 ms | 10/10 / 6/10 | 10/10 / 10/10 |
+  | SLOW P=1 S=24, phone +150 ms | 10/10 / 10/10 | 10/10 / 10/10 |
+
+  SUNDAY's "readers cut" counts the churn sockets that landed in the reserve (503) and the runs that outlast the
+  transfer: 10, 6, 8 and 3 before, 8, 2, 8 and 0 after (T=0: 8 both).
+  This lane's rows on the fix, unchanged: B1 at 32 and 64 addresses, paced and unpaced, with and without a +300 ms
+  proven phone, all 10/10 / 10/10 / 10/10; round-7 mix +150 ms 30/30 (paired from .7: 30/30), +300 ms 15/15, +500 ms
+  proven 15/15; 8 tokens over 6 addresses 20 open, pairing 10/10; NAT 5 of 5.
+- **Stress** (ASan+UBSan Debug, `taskset -c 0,1` plus one busy loop, `stress3.log`): `hostkit-remote-round7` 0/20
+  failed, `hostkit-remote-switchon-a` 0/20, `hostkit-remote-reserve2` 0/20 (with 169.254.77.2 on lo).
+
+## Reserve follow-ups: re-check 3 fix (S-4)
+
+- **S-4:** past `kTrustedExtra` (8) the trusted *newcomer* gets 1013 (a page retries with backoff); open trusted
+  sockets are never closed by the ceiling. This replaces "a 9th closes the oldest" in the re-check 2 section above:
+  that let one trusted device close another's sockets (B's 8 left A 0/3), and 9+ trusted sockets that redial rotated
+  for good (19 closes in 10 s). ctests `hostkit-remote-switchon-a` "a 9th is refused", "device B's 8 sockets close none
+  of device A's 3" and "3 + 6 trusted sockets that redial don't rotate" fail on d69d443 (`without-fix-4.log`: A 0/3;
+  17 closes of the first 8). The skeptic's PoC on the fix (`matrix4.log`): TRUSTCAP 3+8 A 3/3, B 5/8; 3+6 and 4+5
+  with redial: the first 8 stay open, and only the 9th is refused again on each redial; SUNDAY T=4/6/8: 0 band phones
+  closed; FILL 2 and 3 addresses: 8 held, pairing 8/8, v1 8/8. No change.
+## N6b: importer in the native app (app/exs-host.html, app/js/native-exs/{exs-host,gb-importer,swift-adapter}.js, app/js/native-shell/80-importer.js; native/apple RigImporter.swift, RigAudioConvert.swift, RigSelfTestImporter.swift (new), RigSchemeHandler.swift, RigHost.swift, RigSelfTest.swift, project.yml, scripts/stage-exs.sh (new), build-core.sh, package-release.sh; tools/exs/scope-vectors.json (new); tools/mac/check.sh)
+
+NATIVE-GAPS N6 steps 2-5 (row 1e): Settings › My Samples › "Import from GarageBand / Logic…" in the 2.0 Mac app,
+with 1.x's members and shapes, so settings-import.js runs unchanged. Docs: docs/garageband-import.md "Importer in the
+native app (N6b)". The Electron path (importer-host.js, import-worker.mjs, tools/exs) is unchanged.
+- **Page placement: a hidden, on-demand WKWebView, not the main window.** RigImporter makes it on the first
+  `garageBand*` call (non-persistent data store, `inactiveSchedulingPolicy .none`, its own WebContent process) and
+  drops it after 10 idle minutes. Why: (1) the file primitives exist only on that view's `rigExs` handler, so the main
+  page (which also handles remote phones' chart and notes data) never holds a path or a file primitive, only the
+  scan's opaque keys, as 1.x's renderer; (2) a big library scan (thousands of list / stat round trips, the index JSON)
+  and the core run off the main page's thread, and a crash there ends the run (failed / worker-exit) and leaves the
+  window and the audio alone, as 1.x's utilityProcess. Both handlers keep the RigShellRouter guard (main frame,
+  rig://app); `rigExs` also requires its own view and the path `/exs-host.html`, and the view's navigation delegate
+  loads nothing else. The page lives in `app/exs-host.html` + `app/js/native-exs/` because app/js/native-shell may hold
+  only `NN-*.js` (polyfill.test.mjs, N7's rule).
+- **Main page** (`80-importer.js`, Mac only, member-gated): `garageBandScan({reindex})`, `garageBandImport(keys)`
+  (main.js's bad-request check first), `garageBandCancel`, `garageBandStatus`, `onGarageBandProgress`. Swift → page:
+  `__rigShell.garageBandProgress(json)` (callAsyncJavaScript with the JSON as an argument, never as code) and
+  `__rigShell.garageBandGone(reason)` (the importer page died mid-run: importer-host.js's dead-worker ending; status
+  then answers that snapshot: Swift says `noPage`). Step 5: Settings' autoRescan does the N2 rescan; with no progress
+  listener this file asks the controller (menu id `rescanUserSamples`) once per run.
+- **Importer page**: `gb-importer.js` = importer-host.js's createGarageBandImporter line for line (keys, LIMITS, one
+  operation at a time, ≤ 10 snapshots/s, cancel grace, dead worker) + import-worker.mjs's protocol as an in-page
+  worker over the core; `swift-adapter.js` = the core's adapter over `rigExs` (replies `{v}` / `{e, msg}`; bytes as
+  base64; `tick` is a MessageChannel turn, which hidden-page timer throttling does not delay); `exs-host.js` wires
+  them from Swift's `config` and answers `window.__rigExs.request(m, args)` with a JSON string.
+- **Swift primitives** (`RigImporterScope` + `RigImporterFS`, one serial `.utility` queue): configuration from Swift
+  only (RIG_GB_LIBRARY or the Apple roots, `RigPaths.userSamplesHome`, the My Samples roots as `allowedOut`, the cache
+  `~/Library/Caches/worship-rig-exs-index.json` or the self-test's temp root, `repoRoot` = Bundle Resources).
+  Lexical first (absolute, normalized, no NUL, ≤ 1023 bytes, byte comparisons); then the n6a-skeptic design: library
+  reads follow symlinks (only `*.exs` bytes are returned, ≤ 32 MB), the cache and the home's two JSON reads
+  (`.<id>.importing/settings.json`, `<id>/manifest.json`: EXSID's folderState reads the latter, which the skeptic's
+  list did not have) do not; writes, rename, link and remove need the parent's realpath inside the home's realpath and
+  never follow the last component (`O_NOFOLLOW`, `linkat` flag 0, remove by fd with `openat` / `unlinkat`); the home
+  itself is never removed or renamed. `convert` takes an audio file under a root into the home. Errors use Node codes
+  + ESCOPE. Vectors: `tools/exs/scope-vectors.json` (95 cases, 4 root lists), hand-written; the JS mirror
+  (`test/unit/native-exs/scope-mirror.mjs`) and the self-test both replay them.
+- **Converter** (`RigAudioConvert.swift`, encoder `native`): AVAudioFile decode of the segments only, RigConvertMath in
+  double (convert-ref.mjs's chain and order; the self-test replays the 15 converter vectors), AVAudioConverter to
+  48 kHz (mastering quality; trimmed / padded to round(n × 48000 / rate)), ExtAudioFile AAC `.m4a` at the job's
+  bitrate (192 kb/s) or 16-bit WAV rounded in Swift, `<dst>.part` then rename(2). OperationQueue at `.utility`,
+  cpus − 2 jobs (1…4); `convertCancel` sets a flag read between 64k-frame chunks; a dropped page cancels all.
+- **Bundle**: `rig://app/exs/<name>.mjs` serves only `RigSchemeHandler.exsModules` (core, posix-path, parser, layout,
+  mapping, buffer-shim, sha1) from `Resources/exs`, which project.yml copies from `native/apple/build/exs`, staged by
+  `scripts/stage-exs.sh` (build-core.sh); package-release.sh fails unless it holds exactly those, byte-identical.
+  `test/unit/native-exs/whitelist.test.mjs` keeps the core's import graph, stage-exs.sh, exsModules and
+  core-browser's PAGE_MODULES equal. check.sh exports `tools/exs` and runs the self-test with `RIG_EXS_DIR`.
+- **Self-test** (RigSelfTestImporter.swift, after `hotkeys`): `importer-scope`, `importer-vectors` (both with
+  RIG_EXS_DIR), `importer-escape`, `importer` (a generated .exs + 48 kHz CAF + 44.1 kHz WAV under the temp root, scan
+  → import through window.rig → pack on disk → nothing written outside → rescan lists `user:selftest-keys`),
+  `importer-cuts` (the decoded m4a: lengths within the AAC priming, one lag at all three index wraps of C3 and C4).
+  All required; none waits on a timer except the import's own (≤ 15 s cap). Cost estimated at ~2-4 s (page start,
+  scan, 3 conversions, decode, a 13M-step lag search in Debug); the JSON's `importer.totalMs` measures it on CI.
+- **Tests (Linux)**: test/unit/native-exs `scope` (6: vectors, roots, planted links), `gb-importer` (7: the port vs
+  importer-host.js on one library: same scan, refusals, final snapshot), `exs-host` (2, Chromium over the fake
+  bridge: scan = the Node port, import, scope refusals only S7's, Stop reaches the conversions, 0 errors / 404s),
+  `whitelist` (3), `selftest-library` (5: the embedded .exs, the CAF through ffmpeg, the planned jobs, the probes);
+  test/unit/native-shell `importer` (6) + polyfill's method list; test/phase2/native-shell "lane N6b" (Settings'
+  import flow over 80-importer.js and the real page, rescan through the shell).
+- **Unverified Swift APIs** (first compile is CI mac-check): see the lane report; the riskiest are the `openat`
+  overlay, `ExtAudioFileSetProperty(kExtAudioFileProperty_ConverterConfig, &nilCFArray)`, AVAudioConverter's
+  end-of-stream flush and whether AVAudioFile hands back AAC m4a without the priming.
+
+## N6b skeptic fixes (RigImporter.swift, RigAudioConvert.swift, RigSelfTestImporter.swift, RigSelfTest.swift; settings-import.js; tools/exs/scope-vectors.json; test/unit/native-exs scope-mirror + scope.test)
+
+Review: native/docs/reviews/n6b-skeptic.md (MERGE AFTER FIXES; the fixes are these). Swift still unbuilt until CI
+mac-check.
+- **S1, audio could come back into a page.** `convert` writes library audio into the home, `link` / `rename` can
+  give it any name inside the home, and `read` returned `<home>/<id>/manifest.json` bytes. Now the home's two reads
+  return JSON only (JSONSerialization in Swift, JSON.parse in the mirror), at most 4 MB (`maxHomeJsonBytes`), else
+  EINVAL; and `convert`'s `dst` must end in `.<format>` (the core's `_src/<hash>.<format>` and
+  `.probe-<pid>.<format>`), else ESCOPE. The core reads only JSON there (`settingsKey` is JSON.stringify), so nothing
+  changes for it.
+- **S2, a cancel could miss.** A `convertCancel` that reached Swift while the job's scope check was still on the fs
+  queue found no job and was lost, so the conversion ran to its end. RigAudioConvert keeps those ids
+  (`cancelledEarly`, cleared with `cancelAll`), and a convert checked for a page that has since been dropped never
+  starts (`generation`).
+- **S3, the converter's own TOCTOU.** The job is checked on the fs queue but writes later on its own queue, where a
+  page could have renamed a link already in My Samples into the job's folder. The converter now asks again, right
+  before its rename, that `dst`'s folder resolves inside the home; if not, it removes its `.part` and fails.
+- **S4, a hard link was written through.** `write` opened with `O_TRUNC`; a file in the home with a second link
+  elsewhere was truncated and rewritten. It now opens without truncating, requires a regular file with one link
+  (`st_nlink <= 1`), then `ftruncate`s.
+- **S5, page numbers could crash the app.** `Int(1e300)` / `UInt32(1 << 40)` trap. RigConvertJob bounds every number
+  (frames ±2^50, bitrate 8k–512k else 192k, rate 8k–384k else the source's, gain ±200 dB, seconds ±1e6, at most 64
+  segments); `fadeFrames` refuses totals ≥ 1e6 s.
+- **M1, maths not exactly convert-ref.mjs.** `(x × 100).rounded()` and `((total − fade) × 1e6).rounded()` round a
+  rounded product, where convert-ref.mjs uses `toFixed` on the exact value. A JS port of the Swift differed on 9506 of
+  800 k gain values (−12.495 dB …) and gave a fade start one frame off on 236 of 300 k totals (total − fade =
+  0.1281715 s). `RigConvertMath.jsFixed` emulates `Number(x.toFixed(d))` exactly (fused multiply-add residual for
+  the tie); its JS twin matches V8 on 7.7 M values incl. exact ties, and the self-test step `importer-vectors` now
+  also checks 6 toFixed values, a fade start and a gain against V8's. The 15 vectors were and are exact.
+- **WAV rounding**: half to even (`.toNearestOrEven`), as ffmpeg's s16 output (lrint), instead of half away.
+- **U1, Settings told the Mac app's user to install ffmpeg.** settings-import.js shows no encoder note when the scan's
+  encoder is `native`; Electron never reports `native`, so 1.x is unchanged. Tests: settings importer.mjs (native
+  case), native-shell "lane N6b" (count 0).
+- **T1**: the self-test's import probe (scan included) ends 5 s before the 60 s budget at the latest
+  (`RigSelfTestImporter.deadline`), so a hung importer fails its own checks instead of timing out the whole run.
+  **T2**: `importer-cuts` is report-only until two mac-check runs have measured its lengths and lags. The fs `writes`
+  list is read on the fs queue. `importer-escape` adds a hard-link write (ESCOPE) and a non-JSON manifest (EINVAL):
+  9 refusals.
+- `"items": [Any]()` in the noPage status reply (an empty literal typed only as `Any` may not compile).
+- **Vectors**: `scope-vectors.json` 95 → 107 cases (freeBytes of `/`, the cache file as a folder, the cache folder,
+  a link from the cache into the home, a rename onto the home, `..importing`, an `.exs` in the home, a sibling of the
+  bundle, convert's tmpDir in another work folder, stat of a `.part`, `manifest.JSON`).
+- Gates (tree 047b8ea7; box load 2-5 from the E2 skeptic's ctest): exs + importer-host 104 (97 pass, 7 opt-in
+  skips); native-exs + native-shell unit 123/123; gates.mjs unit PASS 100 s (1146 pass, 41 skip), shell-unit 498/498,
+  native-shell 51/51, settings 134/134; electron (xvfb-run, boot + importer) 23 + 1 macOS-only skip; build-lint
+  `--no-boot` 46/46, 2 skipped. Unit at a quiet moment, uncapped: 94.5 s, well under run-all's 180 s cap (the builder's
+  TIMEOUT was load 8); exs-host.test.mjs (Chromium) is the only heavy new file, 12 s alone.
+
+## E2: leftovers (lane E2, 2026-12-01)
+
+Builder lane E2 on `c3466aec`: three flaky tests fixed for real, then the BUILD_PLAN "Open items by owner" triage
+(`native/docs/reviews/E2-triage.md`; the moved items are in BACKLOG "2.0.x: engineering leftovers").
+
+**Flaky 1a: ui-v6 / ui-v6-edit flag-off purity, `select[setting-midi-clock]` (element ~2090).**
+- Cause, two parts. (1) `views/settings.js` filled the MIDI-clock list (`populateClock`) only on a midi `devices` event
+  after Settings subscribed, or on open. Settings mounts asynchronously (`loadModule`), so when MIDI answered first the
+  select stayed **empty**; when it answered later it held "Off" (+ ports). The diff was "select, option" against
+  "select" (2500 vs 2499 elements), the side flipping with load. (2) The port options themselves depend on the box
+  (Linux's "Midi Through") and on MIDI timing.
+- App: Settings calls `populateClock()` at build time, as it already called `populateMidi()`. Settings is hidden
+  until opened and `open()` refills both lists, so nothing a user sees changes.
+- Tests: new `test/integration/lib.mjs` `waitMidiSettled(page)` (bounded wait on `controller.midiReady()`, L-3) in the
+  three purity boots (ui-v6, ui-v6-edit, the chart suite's v6 boot); the purity DOM shapes leave out
+  `[data-testid="setting-midi-clock"] > option` and `select.st-midi-input > option` (port lists, environment
+  dependent; also keeps the comparison stable against a base without the app fix).
+- Runs, 2 busy loops on the 2-CPU box (`UI6_ONLY` / `UI6E_ONLY='flag-off purity'`, base `04244846~1` so app/ differs):
+  before (base tree `c3466aec`): ui-v6 **5 of 6 failed**, ui-v6-edit **6 of 6 failed**. With only the
+  `midiReady()` wait: ui-v6 3 of 4 still failed (the empty-select half). After: ui-v6 **6 / 6 passed**, ui-v6-edit
+  **6 / 6 passed**, each comparing (106 requests, 2497 elements).
+
+**Flaky 1b: chart "U7b contrast" (and C-SHIP skeptic F1, the same pattern).**
+- Not a token change. Both tests switched themes with `__rig.theme.apply(id)` and read colours after a fixed
+  250 / 300 ms. Two mechanisms, both shown by a probe on this tree: right after a switch 284 CSS transitions run
+  (`.btn` and friends fade `color` / `background-color` over 80 ms, styles.css) and a `.btn` still reads the old
+  theme's colour; transitions advance on rendered frames, so under load 250 ms is not enough. And any store write
+  that changes something re-applies the stored theme (`onThemeSetting`: after `apply('ember')`, one unrelated write
+  showed `sanctuary` again), so `apply()` alone can be undone between the switch and the read. The failing values
+  were colours mid-way: `sanctuary-day .v6-ts-n 1.34`, `ember pressed 1.56` (a run at load ~14: 45 / 47).
+- Tests only (the app is right): `lib.mjs` `showTheme(page, id)` (through `settings.theme`, waits for
+  `__rig.theme.pending` and `current === id`, then for every CSS transition to finish) and `settleTransitions(page)`;
+  the chart suite's three contrast tests use them (the stored theme is restored after the loop, then `classic` is
+  applied as before).
+- Runs, 2 busy loops, full chart suite: before 3 runs: the contrast tests did not fail (1 run was a 20-test cascade
+  from another load flake, "U7b migration": `views.chart.setPlacement is not a function` after a `setUiV6` flip, and
+  2 of 3 hit 1a's race in "U7b v6 on, chart off"); after **3 / 3 runs 47 / 47**. The fix rests on the mechanism, not
+  on a reproduction rate.
+
+**Flaky 1c: native-shell self-test `files-download` (not required).**
+- CI `mac-check` logs (`c3466ae`, `cifix`, `N4`; `KBD3` passed): "N3 download.json" was **absent**, not empty (the
+  `files` list names only the other two files), in 3 of 4 runs. The probe loaded a blob: page in the main frame right
+  after the detached anchor's click; a second main-frame navigation can stop the download's own while its policy is
+  pending.
+- JS side: the app's only detached `<a download>` was 30-files.js `handOff` (n3-skeptic F4: the fallback after a
+  failed blob read). It is now attached (hidden, `data-rig-handoff`, removed after the click), like every other
+  download anchor in the app, and the click listener lets marked anchors through (no loop).
+- Self-test: `filesProbe` runs the cancelled blob: page load first, then the two anchors (the WKDownload one is
+  handOff's shape) and checks the page is still the same afterwards (`samePageAfter`); `stepFiles` polls for the file
+  for up to 5 s (was a fixed 1.5 s). Unit: `files.test.mjs` (+1 test, F4 test rewritten: attached, marked, removed, one
+  copy, read once), `selftest-scripts.test.mjs` (order and shape). **The Swift side is verified only by CI
+  `mac-check`.**
+
+**Triage fixes** (INTERFACE_LOG "E2" rows E2-1..4):
+- `samples/decode_pool` (CORE3 builder item 2): `ThreadPool(n)` = n utility workers + one switch lane at the
+  default priority that takes only priority-0 (song switch) jobs; `post` notifies all. Prepare decodes no longer wait
+  behind a running preload / re-warm decode or run at utility priority on a busy box (as BuildWorker's lane 0,
+  CORE3). `runtime_preload`'s cold-prepare lower bound is now 600 ms (90 x 25 ms over at most 3 workers).
+- `model/param_read.cpp` (CORE2B N3): the embedded catalogue is parsed once.
+- `engine-bridge/bridge-engine.js` (CORE2B N2): an `unknown-param` refusal is mirrored as a confirmed `undefined`
+  until a write / commit for the path (was a `get param` per read).
+- `inst/voice_alloc.h` (D4 R8): unused `kVoiceLimitChoices` removed. MACFIX N1 (`check.sh` golden note `?`), N2
+  (comment, RAII restore in `test_synth`). Settings review item 5 (the themes suite keeps `coverage-*.json` when only
+  the stamp would change). ENGINE_CONTRACT sleep line (CORE1 open 1). `shared/hotkeys.js` schema comment.
+- No contract change (`engine-api.json` untouched). Core gates (fresh build dirs, ccache, `-j2`, one at a time):
+  g++ 13 Release, clang++-20 Release (`-Werror`) and g++ ASan+UBSan: ctest **122 / 122** each (109 passed, the 13
+  `golden.*` skipped as everywhere without `native/golden/out`), 0 warnings, no sanitizer report; fixtures: all **117**
+  rendered by g++ and by clang-20 **byte-identical** (`cmp`) to the `c3466aec` g++ base renders. The new pool test
+  fails with the switch lane removed (mutation: `threadCount` 1, the switch job never runs while the worker is held).
+- JS gates (`tools/cloud/gates.mjs`, tree `1d2509e`, `UI6_PURITY_BASE=origin/v2-native`): shell-unit 498 / 498, unit
+  1118 pass / 0 fail / 41 skip, settings 134 / 134, native-shell 46 / 46, ui-v6 98 / 98, ui-v6-edit 51 / 51, chart
+  47 / 47, themes PASS. The themes run found real coverage drift that predates E2 (`& .qs-pedal.on i` now unmatched
+  in ember and studio; within the 5 % limit); with item 5's change it rewrote only those two files, left unstaged.
+
+## RELPREP: 2.0 release prep
+
+Lane RELPREP (light: docs, site, workflow and tests; no native build), on `v2-native` edbead5c. No app, engine or
+contract change.
+
+**MAC_CHECK step 4 numbering.** The only duplicate was "16": lane N0's native shell surface and lane N1's patch packs.
+N1's item is now **29** (the next free number, so every other number, and every historical reference to them in
+reviews and this file, stays valid); the two live references to it inside MAC_CHECK (item 15's Song bank line, item
+18's bank-song line) say 29. "Item 16" elsewhere (item 19, step 5, the N0 section above) means N0 and is unchanged.
+New item **30**: organ drawbars while playing (e2-skeptic "Items for Ryan" 2, T15: a drawbar step rebuilds the
+organ's waves on the control thread, ~60 ms on the cloud box). Dropped the stale "if another lane took 24 / 25,
+renumber" lines. Ryan's one ticked box (step 7, engine version) untouched. Step 4 order is now 1–16, 29, 18, 17, 19,
+19a, 19b, 20–28, 30 (positions unchanged; only labels).
+
+**release-native (review of c1fc4deb).** The three kinds were right and `gh release create|edit --latest=false` is
+gh's documented way to keep a release from becoming latest. Found and fixed:
+- `latest` ticked on an `-rc` / `-beta` tag made it a full, latest release: every 1.1 install would be offered a test
+  build, the site's `/releases/latest/download/…` would serve it, and its testers would never hear of the real
+  release (an rc reports its final version, n9-skeptic N7). Now refused, twice: a mac-job step "Latest only on a
+  plain vX.Y.Z tag" (before the 75-minute build; only for publish + latest on a `refs/tags/v2.` ref) and the first
+  branch of "Create the release".
+- The workflow's header still said "a pre-release unless latest"; MAC_CHECK step 8 items 1, 3, 4 and 6 still said
+  pre-release / 1.1.1. Rewritten for the three kinds and 1.1.2; item 25's rc line matches the refusal.
+- The test picked the bash chain by filtering lines (`if …`, `elif …`, `else kind=`), so a branch body on its own line
+  would have been dropped silently. It now runs every line from `if [ "$LATEST"` to the closing `fi`, checks the exit
+  status, and also runs the mac job's guard step. Mutations caught: the guard disabled (1 fail), the plain-tag
+  branch disabled (1 fail).
+- Not a c1fc4deb bug, noted: release-native's last two runs on `v2-native` were red (c1fc4deb: the remote-v2-d52
+  self-test, since fixed; 288697d8: the N6b build error, fixed in e863ce29 but no release-native run since). This
+  lane's push changes `release-native.yml`, so it triggers a dry run.
+
+**Release notes** (`docs/release-notes-2.0.md`): brought up to date with every section of this file and DECISIONS
+since Lane R: NMA (MIDI and MIDI clock in the app), KBD / KBD2 / KBD3 (Played from, the D50 pedal rule and its
+amendment, the on-screen keys play every layer), OUT, TOUCH / TOUCH2 / TOUCH3 (D43, D47, D48, D51; the starter-model
+list is the one `shared/keyboard-models.js` has, not D51's draft list), N1 / N2 / N4 / N6b on the Mac and iPad,
+EXSID, N5 / N7 / N8 / N9, chart history D55 and "Update it live?" D56, the remote (basic page; full remote beta, off
+by default, D49 / D52 / D53), privacy, the E2-skeptic items Ryan can hear (as 2.0.x known gaps). Known gaps
+rewritten (Windows and the iPhone app later; Intel / older macOS → 1.1.2). Every section not tried on hardware is
+marked. The banner and "Editor's notes" stay (the publish job refuses them until MAC_CHECK step 7); the Editor's notes
+now list what decides the last wording. `release-notes.mjs --tag v2.0.0` builds the preview.
+
+**Site** (`docs/site/index.html`): menu-bar mode, MIDI clock, the touch card (2.0's Touch editor), packs on Mac and
+iPad, the importer in the Mac app, the update check, two new cards (two keyboards / outputs, the phone remote), 1.1.2
+for Intel / older macOS and in "Before", the credits' GPL range. **The two Download buttons now link
+`releases/download/v2.0.0/Worship-Rig-arm64.dmg`** instead of `releases/latest/download/…`: they serve 2.0 whether or
+not it is ticked "latest" (unticked, `latest` would have served 1.1.2's Electron app), at the cost of one edit per
+2.x release (HTML comment above the first button; RELEASE-CHECKLIST-2.0 §E). "All downloads" now links
+`/releases`. No new assets, no CSS change.
+
+**Licences** (D50's deferred bits and a sweep):
+- Mechanical, done: v1.1.2 was released from `main` under GPL-3.0-only, so LICENSE-1.x.md, LICENSES.md,
+  CONTRIBUTING.md, README.md and the site now say "up to and including v1.1.2" (README's Intel line points at 1.1.2).
+  `NOTICE.webaudio` gains `biquad_filter_node.cc` (Copyright (C) 2011, Google Inc.; the BSD-2 "Apple Inc." text of
+  its first group): `dsp/biquad.cpp` names it for the param ranges, and the notice's rule is "every WebKit-era file a
+  port names". Its header was read from Chromium's GitHub mirror at `main` (the 157 tag isn't served there); these
+  WebKit-era headers don't change. The LICENSES.md Chromium row now names every ported node (Oscillator,
+  DirectConvolver, Reverb normalisation, Delay, WaveShaper, StereoPanner, AudioBufferSource, Gain, ConstantSource
+  added); `stage-licenses.sh --check` passes (13 files).
+- Checked, nothing missing: every `native/core/third_party/*` and `native/devhost/third_party/*` has a row; the new
+  JS since (`tools/exs/sha1.mjs`, `posix-path.mjs`, `buffer-shim.mjs`, `app/js/native-exs/*`) and the hostkit ports
+  are the project's own. The panner's `stereo_panner.cc` is a "Chromium Authors" file (covered by `LICENSE`).
+- Cosmetic, left: `stage-licenses.sh` says "14 licence files" for 13 (`LICENSE.unicode` is named by two rows).
+
+**Questions for Ryan** (not legal advice; the default is what happens if he doesn't answer):
+- R1 **js_tanh** (small2-skeptic Q1, lic-skeptic Q3): treat `js_tanh.cpp` as Sun-notice-only? Its text is fdlibm's,
+  but its order of operations must equal glibc's 1997 Shimizu change to reproduce the golden bits, and it was written
+  by a session that had read the old port. Default: **yes, Sun-notice-only** (as LICENSES.md says today). The
+  alternative, LGPL for that file, would break the "never GPL / LGPL" rule; a clean-room rewrite by a session that
+  never saw glibc would need the same operation order anyway.
+- R2 **NOTICE.webaudio over-attribution** (small2-skeptic Q2): it credits some files that may only have been read
+  (audio_param, audio_utilities, oscillator_node, audio_buffer_source_node, and now biquad_filter_node). Default:
+  **keep them**: listing too many is harmless, listing too few isn't. Open: `synth_extra_dsp.cpp` and `fx/delay.cpp`
+  name `biquad_dsp_kernel.cc` / `biquad_processor.cc`, whose headers in 157 couldn't be read from here (not on
+  Chromium's `main`); if they are WebKit-era files (likely "Copyright (C) 2010 Google Inc.", the first group's
+  text), they belong in the notice too. Default: add them once someone reads their 157 headers.
+- R3 **Two-file version bump** (small2-skeptic Q3): `native/VERSION` and `project.yml` `MARKETING_VERSION`, any
+  mismatch stops CMake, release-native and package-release. Default: **keep it** (the guards make a half bump
+  impossible to ship; RELEASE-CHECKLIST-2.0 §C1 / §E1 say to edit both).
+- R4 **A 1.1.x after 2.0 is latest** takes "latest" back (release.yml's tag push and GitHub's form mark a new
+  release latest by default). Default: **no workflow change**; RELEASE-CHECKLIST-2.0 §A1 says to untick it or re-mark
+  the 2.x release. Alternative: release.yml passes `--latest=false` when the current latest is a v2.* release.
+- R5 **"latest" for 2.0.0** (U9 item 3; tier 1, so it waits for Ryan). Suggested: **not ticked** for 2.0.0 (Intel
+  1.1 installs aren't pointed at an app they can't run); the site and the notes work either way.
+
+**New:** `native/docs/RELEASE-CHECKLIST-2.0.md`, Ryan's ordered release steps (decisions, Mac checks, prepare,
+publish, later 2.x releases), each pointing at MAC_CHECK / RELEASE-LEGAL / the release notes, tier 1 marked.
+
+**relprep-skeptic and D57** (2026-12-02). Ryan answered R1–R5 (relayed by the orchestrator), recorded as
+**DECISIONS D57**: R1 js_tanh Sun-notice-only (as LICENSES.md says); R2 credit only copied files; R3 keep the two-file
+bump; R4 as is; R5 **2.0.0 is ticked "latest"**.
+- **Site:** the two Download buttons are back on `releases/latest/download/Worship-Rig-arm64.dmg` (the v2.0.0 link
+  would have 404ed from the `main` push until the publish run, about two Mac builds; with 2.0 latest it buys
+  nothing). Before the publish they serve 1.1.2's arm64 file. RELEASE-CHECKLIST-2.0 A / C3 / D / E, MAC_CHECK step 7,
+  step 8 items 1, 3, 4, 6 and item 25, and the release notes' Editor's note 3 say latest is decided.
+- **NOTICE.webaudio (R2):** each entry checked against its port and the Chromium 157.0.8103.78 file (the 157 tag is
+  served by GitHub's raw mirror; it answers 429 when asked too fast, which may be why it looked missing). Kept,
+  ported line for line: `audio_utilities.cc` (TimeToSampleFrame, DiscreteTimeConstantForSampleRate), `delay.cc`,
+  `biquad.cc`, `direct_convolver.cc`, `dynamics_compressor.cc`, `reverb.cc` (CalculateNormalizationScale),
+  `up_sampler.cc`, `down_sampler.cc`; their licence texts match 157 verbatim. Dropped, only read:
+  `audio_buffer_source_node.cc`, `oscillator_node.cc`, `periodic_wave.cc`, `biquad_filter_node.cc`, `audio_param.cc`
+  (in 157 the node and binding objects only; the ports follow the `*_handler.cc` files, Chromium Authors, covered by
+  `LICENSE`, as their `.cpp` headers say), so the "Apple and its contributors" BSD-2 group (`audio_param.cc` alone)
+  is gone. `biquad_dsp_kernel.cc` / `biquad_processor.cc` don't exist in 157 (merged into `biquad_filter_handler.cc`,
+  Chromium Authors) and `synth_extra_dsp.cpp` re-implements their behaviour: no entry. Comments in
+  `dsp/buffer_source.h`, `dsp/oscillator.h`, `inst/synth_extra_dsp.cpp` and `fx/delay.cpp` still name the older
+  files (left: native/core/src, a comment-only change for a later core lane). `stage-licenses.sh --check` passes.
+- **RELEASE-CHECKLIST-2.0 C5 (new):** merge `main` into `v2-native` in a cloud lane before the release, because
+  `git merge-tree` shows 12 conflicting files, app code included; D1 is then a fast-forward of `main` to a gated
+  commit, not a hand merge nobody tested.
+- **Release notes:** "not yet tried" marks on patch packs and My Samples in the Mac / iPad app; labels as the app
+  shows them ("Phones can approve requests", "First keyboard (automatic)"); the 64-frame line says it was a timing
+  test; Editor's note 1 adds items 18 and 29. **README:** the intro's "Not in the 2.0 app yet" list and five later
+  lines predated N1–N9; they now say what 2.0 does and point at the release notes.
+- Review: `native/docs/reviews/relprep-skeptic.md`.
+
 ## 1.1.1: a newer library is never touched (2.0 DECISIONS D8, review E5 M4)
 
 - **What changed.** `createStore` checks the main key (`rig.v1`) before loading. When it holds a library with a schema
@@ -6836,3 +14573,2404 @@ slot…` (test 31): "Perform reads slot 3 once per clock frame or sleeps (0.25)"
 - Tests: `dynamic-range.test.mjs` compares velocityDb with a frozen copy of the 1.1.1 formula (`===`, v step 0.001,
   ranges 1..3 step 0.01, spans 10 / 24) and checks no v is louder past 3× than at 3×; settings suite checks the Range
   row at 6× (max, "pianos 60 dB, hardest +5.0 dB; … 72 dB, hardest +12.0 dB", "6.0×").
+
+## MAINMERGE: main (v1.1.2) merged into v2-native
+
+- **What.** `git merge origin/main` (853f378d, v1.1.2; a real merge commit) on v2-native 155cec69, RELEASE-CHECKLIST-2.0
+  C5. `main` is now an ancestor of v2-native, so D1 is a fast-forward of `main` to a gated commit. Inventory, every
+  conflict and its resolution: `native/docs/reviews/mainmerge-inventory.md`.
+- **Behaviour: v2-native's, unchanged.** No app code differs from v2-native (`git diff origin/v2-native -- app` is
+  empty; `app/js/engine` byte-identical). 1.1.1's writer side (D8 `rig.v1.1x`, the D11 `deviceSettings` block,
+  `installId`, the export toggle) is what 2.0's D8 / D11 reader replaces; 1.1.2's Range rule was already in v2-native
+  (TOUCH, D43); its Fit to my touch change is dropped with the feature (D47).
+- **Taken from main:** `docs/release-notes-1.1.1.md`, `docs/release-notes-1.1.2.md` (its last paragraph now says 2.0
+  plays a 1.1.2 Range up to 6× the same; it said 2.0 stops at 3×, true when 1.1.2 shipped), `package.json` /
+  lock 1.1.2, the 1.1.2 `velocityDb` guards in `dynamic-range.test.mjs` (bit-exact with 1.1.1 for ranges ≤ 3, nothing
+  louder past 3×), main's three CONTRACT_CHANGES sections above. Site: one sentence (Dynamics up to 60 dB on pianos).
+- **Not taken:** `test/phase1/shell/device-settings.test.mjs` (tests 1.1.1's writer API, absent from the 2.0 store),
+  main's browser / store / fixes / settings / touch-curve test edits for that writer and for Fit to my touch, and the
+  engine JSDoc `1..3` → `1..6` (the comment in `audio.js setDynamicRange` is stale in 2.0 too; a later engine lane
+  can fix it).
+- **Migration (1.1.2 → 2.0).** 1.1.2 adds no new field; it widens two values: `settings.dynamicRange` up to 6 and
+  `settings.keyboards.<name>.touch.top` set by the 90th percentile. New fixtures `test/fixtures/library-1x/v1.1.2/`
+  (`git archive v1.1.2`, generator scenario `touch112` through 1.1.2's real Settings UI: top 110 where 1.1.1 gives
+  99, Range dragged to 6×; plus rich / pristine / devices). New `test/phase2/migration-1x/v112.test.mjs` (6): the
+  localStorage library (same Chrome origin) opens with Range 6 and both curves exact, kept text, saved and reloaded;
+  the backup / export D11 block reads with nothing dropped and applies 6 (not 3) and the curves; Electron "Import
+  latest backup" through the controller; 1.1.2's own store (`git archive`) for ranges 1.05…6, an unknown keyboard
+  field and an unknown setting (kept), a hand-edited 7 (both clamp to 6); 1.1.2's `velocityDb` / `touchAt` equal
+  2.0's bit for bit (ranges 1..6, every velocity of the fitted curves). The generic migrate tests now also run the
+  four v1.1.2 libraries (`migrate.test.mjs` lists the v1.1.2 ref). No store change was needed.
+
+## MONO: mono line after a stolen voice (lane MONO, 2026-12-02)
+
+Ryan (2026-12-02): fix for 2.0 (e2-skeptic "for Ryan" item 1; T14 review "monoSwitch legato"; was BACKLOG 2.0.x).
+
+**The bug.** On a mono slot (Mono: lowest / highest) whose instrument has a legato (synth, synth-extra, organ), the
+held mono note can be stolen: by the D4 total voice limit (pads held under the pedal on other slots; the bass note is
+the oldest held voice, so it goes first) or by the slot's own cap. The next legato key then played **nothing** until
+the player let go of every key of the line. `Perform::monoSwitch` sent `LegatoTo(from, to)` whenever the line had a
+current note; the instrument found no voice of `from` and did nothing. audio.js `_monoSwitch` glides only while
+`cur.voice.state === 'held'`; a stolen (killed) voice falls through to the retrigger: a fresh `noteOn(to)` with the
+new key's velocity, no glide from the stolen pitch. Whether the voice was stolen is known only on the audio thread
+(the D4 steal happens there, at the note-on's frame), so the decision moved there.
+
+**Change** (INTERFACE_LOG "MONO", rows MONO-1..5):
+- `Op::LegatoTo` gets `sub = kLegatoOrStrike` (1): `aux` bits 16..23 = the target's velocity, `f.a` = its level. The
+  graph (targeted branch) asks the unit `Instrument::holdsVoice(from)`: a Held voice still plays `from` → the plain
+  legato as before; none → it applies `NoteOn(to, vel, level)` there and then the D4 limit, as any note-on. The
+  Model's state is the same either way (`cur` = the target), so the next key-up glides the struck voice back (the
+  struck voice is Held). `Instrument::holdsVoice` defaults to true (plain legato) for instruments that do not track
+  voices (the test voices); synth.js and the synth-extra / organ hosts answer from `VoicePool::holdsNote`.
+- The retrigger's 30 ms fade of the old voice is left out on this path: the stolen voice is already fading (Killed),
+  and FadeNote touches only Held voices. audio.js re-ramps the killed voice's gain from its value at the switch; with
+  the steal fade (τ = 20 ms / 6.9 = 2.9 ms) that value is below 1e-25 once 0.2 s have passed (the fixture has 0.45 s),
+  and about −60 dB for a switch 20 ms after the steal.
+- "Held voice of `from`" is by note number, JS's by voice identity. They differ only if another Held voice of the same
+  sounding note plays on that instrument: a mono line has one, except right after the slot's mono setting was turned
+  off and on with keys held (then the poly voice of that note gets the glide, as before MONO).
+- Test-only `__webPolyphony` bridge op (RIG_FLAG_TEST_API; `Model::setWebPolyphony`, `voiceCapFor`): instruments
+  attached afterwards get the web engine's fixed caps (voice.js MAX_VOICES 16, sampler 32) instead of the D1 setting
+  (32 | 64 | 128). Fixture field `setup.webPolyphony` (fixture_runner sends it before the song). The JS oracle has no
+  D4 limit, so the golden fixture steals with the per-instrument cap, and the native run needs the same cap.
+
+**Fixture `mono-stolen-voice`** (fixtures.mjs `addM`, `golden.t14`): slot 0 synth-extra `808-sub`, slot 1 synth.js
+`sub-bass`, both mono lowest, tap `fx.sum`, no returns. 45 held; mono off; 16 held poly keys (the 16th steals 45 on
+both instruments); mono back on; 43 (lower) strikes; 43 up glides the struck voice back to 45; 45 up ends the line.
+- Web render: repeat max|diff| 3.91e-7. Classified statistical at first (sub-bass draws from the `inst` PRNG), then
+  promoted to **exact** by `promote.mjs --apply --only mono-stolen-voice` against the g++ render.
+- Native g++ vs web: **max|diff| 3.91e-7**, bands 0.00 dB, env corr 1.0000, rms 0.00 dB: PASS at the exact tier.
+- Native with the pre-MONO `perform.cpp` (same build, the file swapped back): max|diff| 1.79e-1, band 79 Hz off 7.30
+  dB, env corr 0.9954: FAIL at the exact tier and at the statistical fallback (bands 4.68 dB).
+- The 117 older fixtures: native renders **byte-identical** (`cmp`, 117/117) to the base renders (`edbead5c` g++,
+  `/home/claude/scratch/mono/base-renders`); their manifest entries are unchanged (deep-equal, same order). The
+  manifest's top-level `tiers` / `lastRun` / `generatedAt` were rewritten by render.mjs / promote.mjs; README's
+  generated tier table and COVERAGE.md were regenerated (both had been stale since 108 fixtures).
+
+**Unit tests:** `unit.voice-limit` "MONO: LegatoTo kLegatoOrStrike ..." (bare graph: a held voice glides, no new
+voice; a voice the limit stole strikes `to`, the limit then takes the oldest pad; the struck voice glides again; no
+audio-thread allocation). `unit.perform` "MONO: the D4 limit steals the held mono note ..." (engine, limit 128, an
+808-sub bass under 2 × 64 held pad voices: 38 sounds at its own pitch, the glide back to 40 sounds, two limit steals
+in all) and "MONO: the per-instrument cap steals the mono note (web caps, __webPolyphony) ...". Both engine tests
+fail with the pre-MONO `perform.cpp` (slot 0 peak 0 after the legato key; level at 38 4.9e-5 against 3.3e-2).
+
+**Gates** (fresh build dirs, ccache, `-j2`, one at a time): g++ 13 Release ctest **123 / 123** (the 13 `golden.*`
+compared, none skipped: `native/golden/out` rendered by `render.mjs --out`, PCM by `pcm.mjs`); clang++-20 Release
+(`-Werror`) **123 / 123**, 0 warnings; g++ ASan+UBSan **123 / 123**, no sanitizer report (`unit.core3` failed its
+tick-gap bounds twice, 413 / 989 ms against 250, while another lane's UI gates held the load at 4.7-5.9; it passed
+alone on the quiet box, 60 s; MONO touches nothing on the control loop's switch path). Fixtures: g++ and clang-20
+renders of all 118 byte-identical to each other; the 117 old ones byte-identical to the `edbead5c` base. JS:
+shell-unit 498 / 498, unit 1169 pass / 0 fail / 20 skip. `app/js/engine` unchanged.
+
+## NITS: remote-lane nits
+
+Lane NITS (handoff §5.3 / §5.4, thread comment 7335808245): the D55 / D56 re-review nits and the reserve follow-up
+nits. Triage table, reasons and moved items: `native/docs/reviews/nits-triage.md` (7 fixed, 1 no longer applies,
+7 moved to BACKLOG "2.0.x: remote-lane nits"). The full remote stays off by default; v1 (D34) is unchanged. Every
+fix has a test that fails with the fix taken out.
+
+- **R2-N3, oversized patches (remote-host.js).** A chart save published the chart and the song's whole
+  `chartHistory` in one patch. Measured (`scratch/nits/probe-n3.mjs`, a 65 536-character chart, a remote's save
+  after the Mac's own): ASCII 196 946 B; emoji or `"` 393 548 B; **CJK 590 150 B** (chart 196 615 + history
+  393 391); control characters from a crafted import 786 651 B. The server relays at most `publishMax` = 512 KB, so the
+  CJK patch was refused and every device saw a gap and fetched a whole snapshot.
+  - New exports: `PATCH_MAX_BYTES` (512 × 1024; a test reads `remote_v2.h`), `utf8Bytes(s)`, `splitPatch(set, del,
+    room?)`.
+  - A patch frame over `PATCH_MAX_BYTES` goes out as several patches with consecutive seqs, the same `by` and
+    `cause`, each under 511 KB of entries, in order (dels first). A whole song over the room goes as the song without
+    `chartHistory`, then `songs.<id>.chartHistory`. A history over it alone goes as its first versions that fit (`pos`
+    clamped into them), then `songs.<id>.chartHistory.list.<i>` one per version, then `….pos`. Every step leaves the
+    page a valid history (a prefix; `list[pos]` exists).
+  - **No wire change.** The pieces are plain set / del entries, which every page since D49 applies (`applyMirror` →
+    `setIn`, which handles array indices). Patches that fit are byte-for-byte as before. A piece still over the limit
+    on its own (only a crafted chart object with huge unknown fields) leaves the patch whole, and the snapshot fallback
+    stays.
+  - After: CJK 2 patches (393 497 + 196 714 B), control characters 2 (393 396 B max); ASCII / emoji unchanged (1).
+  - Tests: `test/unit/remote/remote-host-nits.test.mjs` (the CJK save applied by the real page store; a 3-pinned
+    ~590 KB history by version, `list[pos]` valid after every patch; packing; a whole song; the header constant;
+    `utf8Bytes`), `busv2-e2e` "NITS R2-N3" through `rig-remote-dev` (without the split 0 patches reached the device;
+    with it 2, consecutive, no snapshot).
+- **R2-N2, the song on screen (remote-host.js `showing`).** D56's check now counts the Mac's current song
+  (`settings.currentSongId`, what its chart view shows) as well as the playing one. During a load the current song is
+  already the new one while `songState` still says the old one plays, so a page whose ctl hadn't said "loading" could
+  write the shown chart unasked. Test `remote-host-nits` "R2-N2". `remote-host.test.mjs` `playingSetup` now starts the
+  Mac on another song and `play()` moves `currentSongId`, as the real controller does.
+- **R2-N5 (views/chart/history.js).** New export `canStep(song, op)` (= `historyTarget(song, 'chart', op)`); Undo
+  and Redo enable by it, not by position (Redo was on with nothing made from the version shown). Test
+  `test/phase1/shell/chart-history-nits.test.mjs`.
+- **R2-N9, R2-N10 (store.js):** comments only (`exportJSON` trims over the restore cap; a repeated id in a crafted
+  file).
+- **N-9, a tier change re-trims (remote_server.cpp).** The socket caps ran only when a socket authenticated, so a
+  device whose level dropped kept its open sockets under the old rules. New `Server::retrimAfterTier(devices)`, run
+  by `v2Dispatch` for the devices of every `OutItem::Tier` in the batch (Allow, Make control / charts, idle and 24 h
+  expiry, approver cascades, "Phones can approve" off). For a device that is not trusted now, its own authed sockets
+  go, newest first (1013, a long poll 503), never one with a PANIC queued and never another device's, until it is
+  within `kMaxSocketsPerToken`, `kMaxPairedPerIp` on each of its addresses, and the global `maxPairedNonTrusted()`
+  (counted as `capTokenSockets` does). A raised device leaves the non-trusted counts; its ≤ 3 sockets may pass
+  `kTrustedExtra` and stay open (re-check 3 S-4). Full page on only (`fullOn()`); v1 unchanged.
+  - ctests `hostkit-remote-switchon-a` "NITS N-9" (fail on f8ac9111's server):
+    - a Full access device with 8 sockets made Control: before 8 open, after 3 (its oldest 3; the page's own socket
+      kept);
+    - the same device beside 12 readers and 8 band sockets (4 tokens): before, pairing **0/6** over 5 s (the reserve
+      counted 28 of 24); after, **6/6**, the band keeps 8/8, the demoted device's 8 all close (it caused the overshoot).
+- **N-4 (docs):** REMOTE-FULL §4.10 says every IPv6 link-local peer shares one address's budgets, like phones behind
+  one NAT.
+- **REMOTE-FULL:** §4.9 (patch splitting), §4.10 (N-9, the NAT / fe80 line), D56 "The race" (R2-N2).
+- **Gates** (on 23a7d322, before the rebase onto cbeea867; the rebase conflicted only in this file's tail, both kept):
+  - hostkit (`rig_hostkit_tests`, `rig-hostkit`, `rig-remote-dev`, ccache), `ctest -R hostkit`: g++ Release 33 / 33,
+    clang++-20 Release (`-Werror`, 0 warnings) 33 / 33, g++ Debug ASan+UBSan 33 / 33, no sanitizer report. The
+    link-local case skips here (no 169.254.77.2 on lo).
+  - Stress: `hostkit-remote-switchon-a` (the N-9 cases are in it), ASan, `taskset -c 0,1` plus one busy loop:
+    **0 / 20** failed.
+  - JS: unit 1177 pass / 0 fail, remote 30 / 30, remote-full 49 / 49, shell-unit 500, chart 47 / 47, settings
+    134 / 134, ui-v6 98 / 98, ui-v6-edit 51 / 51 (`UI6_PURITY_BASE=origin/v2-native`), edit-v2 120 / 120.
+  - Fixtures: `git status` of the golden and fixture folders clean (no core render code touched; `app/js/engine`
+    unchanged).
+  - Note: the unit suite's parity tests take the first `native/core/build*/rig-hostkit` they find. With an ASan
+    Debug build dir present they ran past run-all's 180 s budget twice; with only the Release dir, unit took 112 s.
+
+## NITS skeptic: two fixes (K-1, K-2)
+
+Skeptic review of lane NITS: `native/docs/reviews/nits-skeptic.md`. Both fixes are in `remote_server.cpp` (hostkit),
+each with a ctest that failed on the builder's tip `3055980b`. Full remote only; v1 (D34) unchanged.
+
+- **K-1, `retrimAfterTier` (N-9).** Devices lowered in one batch (Make control on an approver lowers it and every
+  phone it allowed; "Phones can approve" off; idle expiry) are trimmed together, one cap at a time (each token's 3,
+  then each address's 8, then the room outside the reserve), each close the newest socket of the lowered token
+  holding the most. Token by token, the first device in the batch paid for the next one's overshoot. ctest
+  `hostkit-remote-switchon-a` "nits-skeptic K-1": B (3 sockets) made Control, cascading to A (5) on one address with
+  a band phone (2): before, B kept 1 of 3 (its 2 extra **0/2**); after **2/2**, A 3, the address 8 of 8. One device
+  alone: the same order as before (the builder's N-9 cases unchanged).
+- **K-2, the per-socket out cap and patches (R2-N3).** A patch that takes a live socket's queue past `kMaxOut`
+  (256 KB) raises its cap to queued + patch + `kMaxOut`, only when the socket had kept up (≤ `kMaxOut` queued); the
+  raise ends when it drains (`flush`), as a base's does. Before, R2-N3's pieces (CJK 197 + 393 KB, control characters
+  2 × 393 KB) and any single patch over ~256 KB (emoji, 393 KB) dropped a socket whose kernel buffer couldn't take
+  them at once. ctest "nits-skeptic K-2" (4 KB send buffer, 16 KB receive buffer, 400 + 200 KB): before **0 of 2**
+  arrived (dropped); after **2 of 2**. A socket that stops reading is still dropped, at about 1 MB queued at most.
+- Regression ctests (pass before and after): tier ping-pong at the trusted ceiling (8 + 3 trusted at most, the
+  other device keeps its 8, newcomers refused), and Make control during auth (4 timings: always within 3).
+- Docs: REMOTE-FULL out-queue row and §4.10's N-9 line; `nits-triage.md` / BACKLOG S-A corrected (the chart history
+  counts: ~270–400 all-Chinese charts, not 450–1 300).
+
+## UPDURL: encoded ^ | [ ] in the update URL check
+
+- **Symptom:** the native self-test's required `update-urls` failed on Ryan's Mac (macOS 26.4, Safari 26 WebKit) with
+  "accepted the stricter case …/releases/a%5Eb". CI `mac-check` (macOS 15.8.2, WebKit 20621.3.11.11.3) was green.
+- **Cause:** WebKit now percent-encodes `^` in non-opaque URL paths (Safari 26 release notes, "Fixed percent-encoding
+  `^` in non-opaque URL paths" (146233526); WebKit bug 289083 / 291614@main; whatwg/url PR #846, issue #607). The
+  probe hands Swift the page's `new URL(u).href`, so the stricter case `…/a^b` (n9-skeptic N4) arrived as
+  `…/a%5Eb`. `RigUpdate.safeOpenUrl` refused a raw `^` (`allowedInURL`) but `plainSegment` decoded `%5E` and
+  accepted it. Not a security problem (the prefix is fixed and the segment is still a plain name), but N4's
+  "Swift refuses `| ^ [ ]`" no longer held.
+- **Fix (refuse-more only):** `plainSegment` also refuses the decoded bytes `|` 0x7c, `^` 0x5e, `[` 0x5b, `]` 0x5d.
+  Every URL refused before is still refused; the only newly refused ones contain `%7C %5E %5B %5D` (either case), and
+  no GitHub release URL has them. Same verdict on both WebKits for every probe vector.
+- **Self-test:** `update-urls` (id and required unchanged) adds 17 Swift-only vectors that need no page or WebKit:
+  11 refused (`/a^b`, `/a%5Eb`, `/a%5eb`, `/a|b`, `/a%7Cb`, `/a%7cb`, `/[x]`, `/a%5Bb`, `/a%5Db`, `/tag/v1%5E`,
+  `/download/%5B1%5D/x.dmg`) and 6 accepted unchanged (the releases page, `/`, `/tag/v2.0.1`, `/tag/caf%C3%A9`,
+  `/tag/v2.0.1+build.5`, the arm64 .dmg). Its detail now prints the page's hrefs of the 5 stricter cases and the
+  host WebKit `CFBundleVersion`, so the next WebKit change in URL serialisation shows in the log.
+- **Failing first:** by reading (no Swift toolchain on the cloud box): on the base, `safeOpenUrl(R + "/a%5Eb")`
+  passes `allowedInURL` (`%`, letters, digits), the prefix, and `plainSegment` (decoded `a^b`: valid UTF-8, not
+  `.`/`..`, no `/ \` or control byte), so it returns the input; 8 of the 11 refuse vectors (every encoded one) do
+  the same. With the fix each is refused at the new 0x7c/0x5e/0x5b/0x5d test. The 3 raw ones were already refused.
+  These vectors don't depend on WebKit, so CI `mac-check` on macOS 15 fails `update-urls` on the base and passes on
+  the fix; not run here (no push from the lane).
+- **JS:** unchanged. `update-check.js` and `native-shell/70-update.js` make no `| ^ [ ]` promise (the page copy is
+  1.x's and intentionally looser; Swift is the gate). `node --test test/unit/native-shell/update.test.mjs
+  test/unit/shell/update-check.test.mjs`: 40 / 40.
+
+## N6: CI link-local alias
+
+BACKLOG 2.0.x N-6 (`reserve-followups-skeptic.md` N-6, `nits-triage.md`). CI only; no code or test changes.
+
+- **What.** `.github/workflows/native-core.yml`: a step before the tests in `build-test` (ubuntu-latest only,
+  `if: runner.os == 'Linux'`) and in `sanitizers` adds `169.254.77.2/32` to lo when it is absent
+  (`ip -4 -o addr show dev lo to 169.254.77.2/32` empty → `sudo ip addr add …`; no `|| true`, so a real failure
+  fails the job). macOS is unchanged and still skips the case.
+- **Why.** `hostkit-remote-reserve2` "re-check 2 link-local" needs exactly that one address: it returns early with
+  `no 169.254.77.2 on this machine (add 169.254.77.2/32 to lo): skipped` when `canBind("169.254.77.2")` fails, so
+  the S-1 accept side (a server bound to the Mac's own 169.254 address answers a 169.254 peer) never ran on CI.
+- **Numbers** (this box, g++-13, Release and ASan+UBSan, the same in both): without the alias the case is skipped
+  with **0** assertions and `ctest -R reserve2` counts 311 assertions; with it the case runs **17 / 17** and the
+  suite **328 / 328**. `ctest -R hostkit` (Release, alias present): **33 / 33**. The step body was run under
+  `bash -e -o pipefail` twice (adds, then no-op).
+- **Unverified until pushed:** that `sudo ip addr add` is allowed on GitHub's ubuntu runner (expected: hosted
+  runners are full VMs with passwordless sudo, not containers). The TSan step's `-R` list does not include hostkit,
+  so the alias only matters for the release and ASan ctest runs.
+
+## K2CI: switchon-a K-2 red on Linux CI
+
+CI native-core run 46956910754 on `62529b3f` failed `unit.hostkit-remote-switchon-a`, case "nits-skeptic K-2", in
+build-test (ubuntu-latest, image ubuntu-26.04) and sanitizers, only at its last two checks: the reader `w` that keeps
+up was dropped before seq 7. macOS passed; the cloud box (kernel 6.18) passed 0/20.
+
+- **Cause of the red: a timing assumption in the test (a).** Its second half published 4 × 500 KB patches, one per
+  `w.pump(400)`. The K-2 rise needed ≤ `kMaxOut` (256 KB) queued at each publish, so `w` had to drain ≥ ~244 KB in
+  each 400 ms (~600 KB/s); the first half only needs 600 KB in ~5.3 s (~115 KB/s). On the cloud box the server's
+  queue for `w` empties within 1 ms of each publish (debug print, not committed). Slowing loopback in a network
+  namespace (`tbf` on `lo`, MTU 1500) reproduces CI's exact signature (only lines 4598/4599 fail): at 4 mbit
+  patch 5 found 355 709 B queued (> 262 144), no rise, 839 554 > cap 774 227: dropped; 2 mbit the same; 8 mbit
+  passes. Why GitHub's runner drains a 4 KB-send / 16 KB-receive loopback socket that slowly is inferred, not
+  measured (its kernel is not available here).
+- **Two real bugs found on the way (b), both fixed (`remote_server.cpp`):**
+  - F2: a base (catch-up = cached snapshot + later patches, or a page snapshot with `more`) raised `outCap`, then
+    sent frame by frame; the snapshot frame's `flush` saw ≤ `kMaxOut` queued and ended the raise, so a big patch
+    after it dropped the socket at once. A phone that missed R2-N3's pieces was dropped on every catch-up. In the K-2
+    test, the "socket that stops reading" was dropped at its hello this way (queue 329 378, cap 0), so that half
+    checked nothing. Fix: queue every frame of the base, then flush once.
+  - F3: two pieces in one turn: the second found the first still queued (> `kMaxOut`), got no rise and passed the
+    first's cap. The review's control-character save (2 × 393 KB) still dropped the phone (~786 > 649 KB); the test's
+    400 + 200 KB fit by luck. Fix: the rise holds while queue + patch ≤ `kMaxOut` + 2 × `publishMax` (1.25 MB);
+    past that a socket that stops reading goes. Patches alone raise its cap to at most 1 572 864 B (was
+    1 048 576 B); that is not the per-socket bound, see the next bullet.
+- **The memory bound, corrected by the K2CI review (S1, `native/docs/reviews/k2ci-skeptic.md`, measured with the
+  PoC suite `hostkit-remote-k2ci-bound`).** The figures above said "never above ~1.5 MB; a base allows 4 MB + 256 KB".
+  The code allows, per socket, in queued payload bytes (frame heads inside the cap):
+  - patch path: `kMaxOut` + `kMaxOut` + 2 × `publishMax` = **1 572 864 B** (PoC: held at ≥ 1 562 146 B, one more
+    piece dropped it);
+  - base path: a base *sets* the cap to its size + `kMaxOut`: snapshot ≤ 4 MiB + ring ≤ 1 MiB + ctl ≤ 512 KB +
+    `kMaxOut` = **6 029 312 B**, and the cap holds while patches fill the queue (PoC: held at ≥ 6 014 444 B). This
+    is pre-existing, not K2CI's;
+  - each socket queues its own copy (`Client::out`, a `std::string` per socket; nothing is shared or refcounted).
+    At most **28 live v2 sockets** (20 non-trusted + 8 trusted), so the worst case in aggregate is **42 MiB** on the
+    patch path and **161 MiB** on the base path (20 non-trusted only: 30 / 115 MiB);
+  - a raised cap has no time limit: it lasts while the queue stays above `kMaxOut`, and the 60 s idle timeout counts
+    only what the client sends, so a client that pings and reads slowly keeps it indefinitely (review N3).
+- **K-2's cap is pending Ryan's decision.** His default for K-2 was "keep the 1 MB bound"; K2CI's patch path is
+  1.5 MB (1 572 864 B) without his answer. The options and what each costs (a 1 MiB rise line drops a slow phone on
+  two ~500 KB pieces in one turn; `publishMax` 256 KB keeps both pieces under 1 MiB; shared buffers cut the aggregate)
+  are in the review's "Ryan's keep 1 MB" section. None of them changes the base path's 6 029 312 B.
+- **Tests** (`test_remote_v2_server.cpp`, suite switchon-a): "nits-skeptic K-2" now publishes each 500 KB patch once
+  `w` has the previous one (progress, not wall time), and its non-reader must first receive its catch-up (seq 2, 3)
+  before it stops reading. New: "K2CI: … 2 × 393 KB, then 2 × 500 KB, each pair in one turn" and "K2CI: a phone that
+  missed R2-N3's pieces … gets them in its catch-up". All three fail on `62529b3f` (K-2: the non-reader dropped at
+  hello; the other two dropped) and on the pre-K-2 server (`722b758^`: every check of `w`); all pass with the fix,
+  also under `tbf` 4 and 2 mbit.
+- Gates: `rig_hostkit_tests`, `rig-hostkit`, `rig-remote-dev` built; `ctest -R hostkit` **33/33** in g++ Release,
+  clang++-20 `-Werror`, ASan+UBSan (no 169.254.77.2 alias on the cloud box's lo: reserve2's link-local case skips);
+  switchon-a, reserve2, round7 × 20 under `taskset -c 0,1` + one busy loop, ASan: see the lane report. Fixtures
+  unchanged.
+- **Unverified:** that GitHub's Linux runner is green; only CI can show it.
+
+## METER: hidden-window meters (app/js/remote-host.js, remote-mac.js, engine-bridge/bridge-engine.js; RigSelfTest.swift)
+
+Lane METER (handoff §5.5; Mac session, 2026-12-02). While the Mac window is hidden, the full remote's phones got
+about one meter frame a second instead of 15.
+- **Cause (measured on an M2 Pro, macOS 26.4, Debug build from source, self-test):** WebKit throttles the timers of a
+  hidden document. With the window ordered out, `document.visibilityState` is `hidden` and a 100 ms page timer fires
+  7 times in 2.1 s (CI: 6 of 20), although `inactiveSchedulingPolicy` is `.none`. remote-host's chained 66 ms meter
+  timer fell to **1.0 frame/s** at the fake phone. App Nap is not the cause: RigPower holds a `.userInitiated`
+  activity for the app's whole life. `evaluateJavaScript` deliveries are not throttled: the same run's commands into
+  the hidden page took p95 2.2 ms.
+- **Change:** the core's `tick` events reach the page by `evaluateJavaScript`, so they now also pace the feed.
+  - `BridgeEngine._addTickListener(cb) → off` calls `cb()` after each tick is applied, so the listener reads that
+    tick's meters. It is an underscore helper like `_readPeak`, not part of the engine contract (`engine-api.json`
+    is unchanged; surface.test allows only underscore extras). It allocates nothing per tick and does nothing
+    without a listener. A listener that throws is logged once and the others still run.
+  - `remote-mac.js` passes it to `createRemoteHost` as `o.pulse` when the engine has `_addTickListener` (native
+    only).
+  - remote-host takes the pulse only while the subs union is non-empty, and gives it back on an empty union and on
+    `dispose`.
+  - The timer and the pulse share one gate: a frame goes out when the last one is at least
+    `METER_MS - METER_SLACK_MS` (66 − 10 ms) old. Visible, the rate stays ≤ 1000 / 56 ≈ 18/s (measured 14.8/s);
+    hidden, the 30 Hz tick stream sends on every second tick (measured 15.2/s).
+  - The bridge's meter subscription stays at its 30 Hz active rate because remote-host's reads keep touching it
+    (idle, the core clamps the bridge's 4 Hz to 8 Hz; the first remote read puts it back to 30).
+  - A wall clock that steps back counts as due (meter-skeptic S1), so a clock change never stalls the feed.
+- **Unchanged:**
+  - Chrome and Electron: no `_addTickListener`, so the timer alone paces the feed.
+  - Low-resource sends nothing.
+  - No phone subscribed: no pulse and no timer.
+  - The wire format, the C++ server and the patch and ctl feeds. The ctl feed (100 ms) and Mac-side patches (50 ms)
+    still ride page timers, so they lag up to ~300 ms while hidden; that's noted, not changed.
+- **Tests:**
+  - `remote-host.test.mjs` METER ×5. A 330 ms-throttled timer with a 30 Hz pulse gives 28–32 frames in 2 s, never
+    closer than 56 ms. Without the pulse it gives ≤ 8 (the bug). Visible plus pulse does not double the rate. The
+    pulse is taken once and released. Low-resource sends nothing, and a broken pulse source is survived. The two
+    pacing tests fail with the pulse disabled.
+  - `remote-mac.test.mjs`: the pulse is wired to `engine._addTickListener`, or is absent.
+  - `engine-bridge/meters.test.mjs`: `_addTickListener` order, off and throw isolation.
+  - Self-test `remote-v2-meters`: the remote-v2 fake phone (control tier, levels only) subscribes to `out` and slot
+    0. Its `m` frames are counted over 2 s shown and 2 s ordered out; it needs ≥ 8/s shown and ≥ 5/s ordered out
+    (margins for a slow runner, meter-skeptic S2).
+    Without the fix: shown 14.8/s, ordered out **1.0/s** (fails). With it: 14.8 / **15.2/s**.
+- **Only a Mac can verify** (MAC_CHECK): ⌘H, minimised, another Space and a locked screen with a real phone. The
+  self-test covers only "ordered out".
+
+## CHECKSH: tools/mac/check.sh core stage green on the Mac mini; the engine's sha follows `--rev`
+
+Found on the Mac mini (M4, macOS 27.0.1, Xcode 27.2) by `check.sh --quick` at 7800d52: core 76 pass, 34 fail, none a
+real core failure.
+- **check.sh core stage builds `core/all`** (Ninja's per-directory target: every native/core target) instead of
+  `rig_tests rig_render rig-golden rig_bench`. `rig_hostkit_tests`, `rig-hostkit` and `rig-remote-dev` were never
+  built, so the 28 hostkit doctest suites were "Not Run" and the node tests that spawn those binaries failed.
+- **check.sh exports `server.js`**: `unit.hostkit-{parity,samples-parity,pads-parity}` require it.
+- **`RIG_GIT_DESCRIBE` (environment, read by native/core/CMakeLists.txt at configure time)** names the sha in
+  `rig_version_string()` when set (letters, digits, `.`, `_`, `-`). Without it the sha is HEAD of the checkout whose
+  top level is the source tree, else `nogit`. Before, a tree exported into a folder of another checkout took that
+  checkout's HEAD: METER review, `--cache` inside a worktree stamped the self-test's build `2.0.0-f5fcbce` for
+  `--rev 4c5acfc`. check.sh exports `RIG_GIT_DESCRIBE=<sha7>` of the exported revision (`--src`: unset, `nogit`), so
+  `RigBus.staticBuild` is `<marketing>-<sha7>` of `--rev` for check.sh builds (was the mtime fallback outside a
+  checkout).
+- **`unit.core3` heaviness check** (test_core3.cpp): `buildMs > 200` (a constant fitted to ~1 s Linux builds and
+  ~300 ms on macos-15) failed on every idle M4 run: 16 organs in 172-179 ms. It is now "the build outlasted this box's
+  own tick-gap bound": `workMs - 10 > max(bound, 1.5 x 50)`. workMs runs from the switch lane's release (the lane held
+  the job before building it) to the prepare's reply. The 10 ms is the held lane's 2 ms poll plus the control loop's
+  4 ms wait: the reply is not tick-aligned (the build worker wakes the loop; checksh-skeptic S1 measured it 0.05-1.3 ms
+  after the last build; the first version subtracted max(40, idleGap), which tied the check to tick jitter). The
+  floor 75 ms (1.5 x the 50 ms spec bound) holds on an idle box; above it the requirement is the bound itself, which
+  is what makes `gap < bound` able to tell an inline build from an off-thread one.
+  - M4, Apple clang Release: idle x20 (whole core3 suite) 20/20 pass, heaviness 133-215 > 75, switch gap 35-38 ms;
+    under 16 `nice yes` x12 12/12 pass, 156-257 > 75.
+  - Light-song mutations, with the `buildsOffThread == 16` expectation set to the song's size so only the heaviness
+    check can fail: 4 organs fails 13/13 (idle: 43-57 > 75; next to another lane's build: 70-73 > 75); 8 organs
+    passes 3/3 (100-102 > 75). Under the first version 8 organs sat on the line: one builder run failed it
+    (45 > 50), the review's three passed (51-63 > 50); the builder's note "8 organs fails" overstated one run.
+- Test: `test/unit/mac-check/check-sh.test.mjs` (static: ctest's targets vs the core build line, the import graph of
+  every node script ctest runs vs `EXPORT_PATHS`; cmake configure: a copy inside the checkout says `nogit`,
+  `RIG_GIT_DESCRIBE` wins, the checkout itself still stamps HEAD). 3 of 4 fail before the fix.
+
+## METER-NITS: meter-skeptic-2 N1, N2, N3, N5 (app/js/remote-host.js; RigSelfTest.swift)
+
+Lane METER-NITS (2026-12-02), the nits of native/docs/reviews/meter-skeptic-2.md. The wire format, the C++ server,
+remote-mac.js and the engine are unchanged; the full remote stays off by default.
+- **N1: `METER_SLACK_MS` 10 → 16** (the gate `METER_MS - METER_SLACK_MS` 56 → 50 ms). meter-skeptic N1 was real: at
+  56 ms a 30 Hz tick stream tolerated a tick +23 / −10.7 ms off; a send on a tick ≥ 10.7 ms late then skipped to the
+  3rd tick (a 100 ms hole). 50 ms sits midway between one tick (33.3) and two (66.7): ±16.7 ms.
+  - Visible (timer plus pulse) the cap is 1000 / 50 = 20/s (was 18/s); the "does not double" test's bound follows
+    the constant (≤ 60 frames in 3 s).
+  - New test: 240 ticks delivered 0–15 ms late (fixed LCG) must send on exactly every 2nd tick. It fails at slack
+    0 (3rd-tick holes throughout), 10 (8 three-tick holes in 8 s) and 20 (3 sends on adjacent ticks); it passes for
+    14–18.
+- **N2: the pulse subscription is tracked apart from its off** (`pulseTaken`). A source that returns no unsubscribe
+  is subscribed once and kept until dispose (its calls send nothing while no remote subscribes); a source that
+  throws took nothing and is tried again on the next `subs` notice. JSDoc of `o.pulse` says so. Test: 5 non-empty
+  notices gave 5 subscriptions before, 1 now.
+- **N5: new option `o.monoNow`** (`() => number`, default `performance.now()`), the meter gate's clock; `o.now`
+  (wall clock) no longer touches the gate. The S1 rule (a negative age counts as due) stays for an injected clock and
+  its test now steps the meter clock back. New tests: with a stuck or jumping wall clock the feed still runs at
+  28–32 frames in 2 s (1 frame on the `Date.now` gate), and without `o.monoNow` the gate follows real time.
+- **N3: self-test `remote-v2-meters`** now requires `document.hidden` and `visibilityState === 'hidden'` at the start
+  and the end of the ordered-out span (remoteV2Probe phases `meterwatch` / `meterread`), and records a 100 ms page
+  timer's ticks over each span (throttled or not; not throttled ordered out means that run doesn't isolate the
+  pulse). The shown span's page state is reported, not required. With no window the check fails instead of passing
+  on the shown rate alone.
+  - Measured (Mac mini, macOS 27.0.1 26A434, WebKit 22625.1.29.11.28, Xcode 27.2; `check.sh --stage
+    apple-mac,selftest`, build 7b76f9b, 3 runs, 55 checks, all required pass): shown 14.8 / 15.2 / 15.2/s, ordered
+    out 15.2 / 15.2 / 14.8/s, page hidden at both ends, its 100 ms timer 6–7 of 20–21 ticks (throttled).
+  - That Mac's session was locked (`remote-session-lock`: locked at launch), so the "shown" span was hidden too
+    (page hidden/hidden, timer throttled): the new detail makes that visible.
+  - Negative controls (the built app copied, its bundled remote-mac.js edited, re-signed ad hoc): pulse disabled →
+    **FAIL** shown 1.0/s, ordered out 1.0/s; pulse kept but the page made to report `document.hidden === false` →
+    **FAIL** on "hidden at both ends: false" (rates 14.8 / 15.2/s). Each failed `remote-v2-meters` only.
+
+## MAC26 (D59)
+`.github/workflows/native-core.yml` only; no app, engine or contract change.
+- **What:** a `workflow_dispatch` trigger with one input, `mac_runner` (string, default `macos-15`). `mac-check` runs on
+  `${{ inputs.mac_runner || 'macos-15' }}`; goldens, build-test, sanitizers and remote-webkit carry
+  `if: github.event_name != 'workflow_dispatch'`, so a dispatch run is mac-check alone.
+- **Why:** D59, Ryan: run mac-check on macOS 26 once, not as a standing leg ("only once, then just check all the
+  affected code and nothing more"). Anything the run finds is fixed in the affected code only.
+- **Push / pull_request unchanged:** `inputs` is empty there, so mac-check resolves to `macos-15`; the new job `if`s are
+  true, the same as no `if` (the implicit `success()` stays). Parse check: the file with the D59 edits taken back out
+  parses (js-yaml) identical to the v2-native file before them.
+- **Run it (from the Mac):** `gh workflow run native-core.yml --ref v2-native -f mac_runner=macos-26`. The file is not on main; GitHub
+  dispatches it on another branch through the API / gh because native-core has already run (the web UI's Run button
+  needs the file on main). `macos-26` is a hosted label (arm64) in GitHub's runner table as of 2026-12-02.
+
+## MAC26FIX (D59 follow-up: the one macOS 26 mac-check run)
+Self-test and compile fixes from mac-check on macOS 26 (run 47007279280, b759972, macOS 26.7.2, Xcode 26.6, 3-core
+virtual M1). `RigSelfTest.swift`, `RigSelfTestImporter.swift` (comment), `RigAudioConvert.swift`, `rig_apple_audio.c`,
+`tools/mac/check.sh` (messages), `native/docs/MAC_CHECK.md`. No app behaviour, engine or bridge change.
+- **Self-test budget 60 s → 90 s** (`RigSelfTest.budget`; the importer deadline stays budget − 5 s; check.sh's outer
+  120 s stays). Why: the macOS 26 run failed `timeout: no result within 60 s` with 50 of 55 checks reported, every required one ok;
+  it ran out during importer-cuts. The same job on macOS 15 (run 47005573897, f6fdb19) passed in 55.46 s, so 60 s left
+  under 5 s. Per-check `ms`, 15 → 26: remote-v2 15.0 → 17.1 s, boot 3.0 → 4.1, load 4.5 → 4.4, menubar 2.9 → 2.9,
+  files 2.5 → 2.5, engine 1.2 → 2.0, importer-vectors 1.2 → 1.4, importer 0.9 → 1.3, remote 0.6 → 1.1; summed `ms`
+  40.9 → 44.1 s (+3.2 s) with importer-cuts (2.3 s on 15), midi, webcontent, console, http never run on 26. Nothing
+  stalled: most checks ran 5–75 % slower (packs 23 → 241 ms). Projected 26 total about 64 s; 90 s is that plus 40 %. Ryan's M4 (macOS
+  27.0.1): 37 s. The checks that were not run on 26 are unverified there.
+- **Each check carries `at`** (s since start, when it was reported): most phases report no `ms`, and the 26 run's
+  timeline had to be pieced together from NSLog stamps. Locally the gaps are remote-v2 13.6 s, menubar-hidden 7.9 s,
+  window 2.7 s, pads-note 2.2 s, files 2.1 s.
+- **remote-v2-live (not required) was a self-test bug, not an app bug.** It warned `live acked false` on macOS 15,
+  26 and 27 alike, while `written live true`. The probe waited for the first frame naming `st-ch2`, and a written
+  chart's patch goes out before its ack, tagged `cause: "st-ch2"` (remote-host.js `receive`), so it read the patch as
+  the ack. It now waits for `"t":"ack"` with the id (as remote-v2's `st-op1` already did), for st-ch1 too.
+  Failing first, same Mac and build flow: b759972 warn `live acked false` → this change ok `live acked true`.
+- **`receive failed: A JavaScript exception occurred` (stderr, once at launch, macOS 15, 26 and 27): harmless, left.**
+  Instrumented locally: `TypeError: undefined is not an object` for `window.__rigNative.receive([{"v":1,"ev":"midi",
+  "type":"ports","ports":[]}])`, `webView.url` already `rig://app/index.html` but the document still the empty one
+  before the commit, so the document-start script (00-core.js, which parks early batches) has not run. That first
+  `ports` event is dropped by design: native-midi.js's first `midi listen` reply carries the port snapshot ("the shell
+  publishes its ports before the page exists"). Not changed.
+- **window-timers (not required)** warns the same on 15, 26 and 27 (6–7 of 20 ticks): WebKit throttles the
+  ordered-out page's timers; remote-v2-meters passes on the native pulse. Unchanged (known, MAC_CHECK).
+- **Compiler warnings (all three in the 26 logs, the first two on 15 too):** `RigSelfTest.swift` unused `[self]`
+  capture removed; `RigAudioConvert.swift` the NULL `kExtAudioFileProperty_ConverterConfig` is passed as
+  `UnsafeRawPointer?` instead of `&CFArray?`. The old form was not a live memory bug (nil `CFArray?` is one zero
+  pointer word, read only during the call); the bytes passed are the same. `rig_apple_audio.c` `cfstr_to_c` moved
+  inside `#if TARGET_OS_OSX` (its only caller is there; the iPad build warned unused). Local (Xcode 27.2): none of
+  the three is left; apple-sim 0 warnings, apple-mac 1 (RigApp.swift:423 `weak` capture, Xcode 27 only, not in the
+  15 or 26 logs, not touched).
+- **Unverified:** nothing here has run on macOS 26 again (D59: once only). Locally (Mac mini M4, macOS 27.0.1, Xcode
+  27.2) `check.sh --src . --stage apple-mac,selftest,apple-sim`: PASS, PASS (55 checks, 37.9 s, remote-v2-live ok),
+  PASS; the commit itself (`--rev`, clean cache): apple-mac PASS, selftest PASS (55 checks, 36.7 s). A slowed local run (`taskpolicy -b`) is too noisy to stand in for the CI VM (60+ s once, 51.5 s once) and it
+  fails menubar-hidden's 200 ms trailing deadline, which macOS 26 CI passed at 177 ms: close to its limit there too.
+
+## CONVFIX: My Samples at Sunday Keys scale (tools/exs/validate-pack.mjs; server.js; native/core/src/hostkit/{patches.h,patches.cpp,samples.cpp})
+
+Lane CONVFIX (2026-12-02), Ryan: "fix the bugs before we start conversion". ~900 converted packs go into
+`~/Music/Worship Rig/Samples/sk-*` (AAC .m4a 48 kHz, `maxSec` 20 / 30, `license: personal-use`). No op, reply,
+event or contract-minor change; `app/js/engine` untouched.
+- **Pack validator: `maxSec` and `undampedFrom` are optional keys** (`validate-pack.mjs` `OPTIONAL`). It flagged
+  every pack with either one ("key is not in app/samples/manifest.json's schema": `bundledKeys()` reads the bundled
+  manifest, which uses neither), although both engines honour both. A value is range-checked: `maxSec` a number in
+  [1, 60] s (`MAX_SEC_RANGE`) or null/false; `undampedFrom` an integer 0..128 or null/false.
+  Test: `test/unit/exs/validate-pack.test.mjs` (2 of 3 fail before).
+- **Pack cap 500 → 2000, and no longer silent** (`server.js` `USER_PACKS_MAX`, now exported; rig_hostkit
+  `kUserPacksMax`). Both scans (`scanUserSamples`, and `listPackDirs` under `scanUserPatches`) stopped at 500 folders
+  without a word: with 900 `sk-*` packs the ~400 sorted last were missing from the picker, and so was any song pack
+  sorted after them. Past the cap a scan now adds one error line, once per scan (later roots included):
+  `<root>/<first folder not read>: more than 2000 packs in My Samples; this folder and the ones after it were not
+  read` (`packsCapError`, same text in both). Dot-folders and plain files no longer reach the cap check (they were
+  skipped anyway). Tests: `test/unit/server/packs-cap.test.mjs` (2 of 2 fail before: 500 of 900),
+  `native/core/tests/hostkit/test_samples.cpp` "CONVFIX: 900 converted packs…" (fails before: 500 == 900);
+  `samples-corpus.mjs` / `corpus.mjs` (parity, the 'caps' / edge trees) now build `USER_PACKS_MAX + 60` / `+ 5`
+  folders.
+- **Checked, unchanged:** the native core honours a user pack's `maxSec` like the web engine (manifest.cpp →
+  `decodeOpts.maxSec` → processSample cap; sampler_service.cpp builds with the long key). New ctest
+  "CONVFIX: a user: sampler holds to its manifest maxSec": a generated 40 s WAV held from 0.05 s through hostkit →
+  core: maxSec 20 / 30 end at the cap (−20.1 dB a second and a half before, −inf half a second after), maxSec 60
+  plays the whole file (−20.1 dB at 38 s), no maxSec ends at 16 s (C4). AAC: `rig_apple_decode_file` on the trial
+  packs gives exactly afinfo's valid frames (960000 / 1440000; priming dropped), 48 kHz stereo; 66 files (1008 s) in
+  0.42 s on 2 threads.
+- **Found, not changed** (BACKLOG rows, LANE.md): the native switch to a `maxSec` sampler waits for its long
+  decodes (no legacy-copy start + upgrade as sampler.js `_load`), and the desktop cache (700 / 1050 MB f32) is tight
+  for converted pianos (church grand 369 MB decoded).
+
+## PANIC2: a double PANIC also stops the drone (app/js/controller.js)
+
+Ryan (2026-12-02, U9 #7 "should PANIC also stop the drone?"): "double panic should stop drone".
+
+- **One PANIC is unchanged**: engine `allNotesOff`, held / pedal state cleared, the click stopped, an orphaned drone
+  off (UI6-er O1). The `action` event is still `{type:'panic'}`.
+- **A second PANIC `PANIC2_SAME_MS` (80 ms) .. `PANIC2_WINDOW_MS` (1500 ms, inclusive) after the last counted one**
+  also stops the drone the applied song (or its playing scene) has on. Every PANIC source calls `panic()` (the Perform
+  button, Esc / ⌘. in the page, the app menu `onMenu('panic')`, a learned MIDI control, the bus `panic` command from
+  the menu-bar popover / tray / global hotkey ⌃⌥⌘P, the phone remote), so any mix counts. Clock: the controller's
+  `o.now` (default `Date.now`). A press closer than 80 ms is the same press (footswitch contact bounce, one press
+  delivered twice) and is not counted; after a double the count starts again. New exports `PANIC2_WINDOW_MS`,
+  `PANIC2_SAME_MS`.
+  - Window: one control double-pressed is 0.15-0.5 s, a mix (button then ⌃⌥⌘P, footswitch then phone) about 1 s;
+    a PANIC pressed again after listening (a new stuck note) is usually further apart and keeps today's behaviour.
+- **The stop is transient** (controller state `panicDroneId`; the song's `drone.mode` is never written, nothing to
+  Revert, no library change): `live()` plays and shows that song's drone with `mode:'off'`, so the engine gets the
+  ON tile's path (`applySongLevel` → `drone.configure({...drone, mode:'off'})`, the drone's own fade; no engine
+  change), and every reader of `live()` follows: `controller.scenes.view()` (Perform / Edit / v6 ON tiles show off;
+  a `scene` event makes them re-read), `menuBarState().droneOn` false (popover, phone remote), restarts, scene steps
+  (the drone stays off across them). The double PANIC's `action` event is `{type:'panic', drone:'stopped'}`.
+- **It ends** at the next song commit (`applySong`: the next song, or this one selected again, configures its drone
+  with force, as today) or when the drone is turned on: `adjustScene('drone.mode', mode)`, the first stop of every
+  view's ON tile / sound choice (`scenes.take`) and of the bus `droneToggle`. The song's (or scene's) drone fades back
+  in; nothing is written when that is the sound asked for, else the view writes the song as today. `lastDroneOnMode`
+  is set to the stopped sound, so the phone's Drone brings that sound back.
+- "Save as scene" while stopped saves what plays (drone off).
+- Tests: `test/phase1/shell/panic2.test.mjs` (5 tests: double within the window, edge at exactly 1500 ms, apart /
+  bounced presses leave the drone, MIDI / bus / remote / menu / Esc mixes, on again via `scenes.take` and
+  `droneToggle`, next song and re-select, a scene-held drone). All 5 fail on v2-native d3064b82; the existing PANIC
+  tests (`empty-silence`, `remote-bus`, `menubar`, …, clock fixed at 0) pass unchanged.
+
+### PANIC2 skeptic fixes (native/docs/reviews/panic2-skeptic.md; app/js/controller.js, remote-host.js, remote-controller.js)
+
+- **S1: a remote's re-sent PANIC never counts.** `panic(opts)` takes `{count:false}`: it runs PANIC but neither counts
+  toward a double nor arms the window. `handleRemoteCommand(cmd, tier, {repeat:true})` passes it for a `panic`.
+  remote-host runs an **id-less** `cmd panic` / `act panic` as such a repeat. The full remote page sends every PANIC
+  with an id (`transport.js` `request`), so an id-less one is a copy of a press already sent:
+  - remote_server.cpp's S3-2 trailing `{"t":"cmd","cmd":"panic"}` (one phone tap could stop the drone when the batch
+    in between took 80 ms or more on the page);
+  - the N4-2 owed PANIC.
+  Not counting it errs toward a single PANIC. The core is unchanged. The basic phone (remote_service.cpp) needs no
+  change: an id runs once and same-turn copies fold (`panicQueued_`), and it reaches `panic()` once per tap through
+  the bus.
+- **S2: the stop reaches the full remote, and any write ends it.**
+  - `controller.droneStopped()` (new) returns the stopped song's id or null.
+  - remote-host's `ctl` carries `droneStopped` (allowlisted by name; a song id, no device-local data).
+  - remote-controller's `scenes.view()` shows that song's drone `mode:'off'`. A change of `droneStopped` emits
+    `scene`, so the views re-render.
+  - Its `scenes.take('…drone.mode', v)` while stopped sends `cmd droneOn`, at any tier. That is the Mac's
+    `droneToggle {on:true}`, which lifts the stop through `adjustScene`. The take returns true when `v` is the
+    sound that comes back (nothing is written), else false (the view writes `v` as today).
+  - On the Mac, `applyDiff` ends the stop on any store write that changes the stopped song's own `drone.mode`: a
+    trusted phone's `set`, Edit, an import, a raw set. The song then plays as written. This replaces the "not
+    covered" item above.
+- **N5: the double PANIC's event** is `{type:'panic', drone:'stopped', id, mode}`. Perform, v6 and Edit's ON tiles
+  record `mode` as their "last source", so the tap brings back the stopped sound, not an older one.
+  `remoteEvent` still sends phones `{type:'panic'}` only.
+- **N2: Electron** (main.js): an auto-repeated ⌘. keyDown is dropped in the main window's `before-input-event`,
+  before Rig › Panic's accelerator, so a held ⌘. is one press, as RigMenus N1 does in the native app.
+- Tests: `test/phase1/shell/panic2-skeptic.test.mjs`, the reviewer's proofs extended into the fixes' tests (3). They
+  fail on 1c67239a (S1: 1 drone-off where 0 is expected; S2: no `droneStopped` in the ctl / the old event shape; S2b:
+  0 drone-on calls where 1 is expected) and pass now.
+- Round 2 (R2-N2): `droneToggle` on the stopped song (bus, phone, popover, the full remote's `droneOn`) only lifts
+  the stop (`liftPanicDrone()`) and writes nothing. Before, it could write `lastDroneOnMode`, another snapshot's
+  sound, into the song after a snapshot step. Tests: `panic2-skeptic` R2-N2, and `leak.test.mjs` with a stopped
+  drone (R2-N4: `ctl.droneStopped` is the song id, then null; same ctl keys; no leak).
+
+## HALFMEM: half-memory storage for large samples and pads (native/core samples/{manifest,buffer_cache,cache_service}, drone/{drone_unit,drone_service}; tools/exs/validate-pack.mjs)
+
+Ryan (2026-12-02): "ok then some larger sounds at half memory storage. add this into the conversion settings", then
+"large drones etc." too. Converted Sunday Keys instruments decode to 100-370 MB of float32 each; the desktop sample
+cache is 700 MB soft / 1050 MB hard (CONVFIX), so a switch between two songs with such instruments passed the hard
+cap and refused samples (silent notes). No op, reply, event, `rig_config` or contract-minor change; `app/js/engine`
+untouched; no factory manifest changed.
+
+- **Manifest field (per instrument): `"storage": "int16"`.** The native core keeps that instrument's decoded samples
+  as int16 + a per-buffer scale, converted to float at playback (`wa::BufferSource::sampleAt`, the iPad profile's
+  existing int16 read path). Absent or `"float32"` = today: the cache's own storage (float32 desktop, int16 iPad).
+  Any other value (`"INT16"`, `16`, `null`, ...) plays float32 and gives **one** `manifest` warning per manifest
+  load naming up to 5 entries (`Sample manifest: "storage" must be "int16" or "float32"; N instrument(s) use
+  float32 instead: user:x ("INT16"), ...`), so a converter mistake across ~900 packs is one line. Allowed on factory
+  manifests too; none uses it (ctest checks the factory registry). Not part of `decodeOpts` in the instrument
+  catalogue (`userCatalogueJson` = the web registry's shape).
+  - Core: `samples::DecodeOpts::storeInt16` (manifest.cpp parses it next to `maxSec`; it travels with the decode
+    opts through `SamplerService::build`, `CacheService::sampleJobs`, pins / rewarm, `BufferCache::request(key)` via
+    `declareSource`). `BufferCache::storageFor(opts)` picks the storage per decode; `reloadManifests` now declares the
+    user entries' opts (as `onPaths` does at start) so estimates of samples not decoded yet are right after a rescan.
+  - **Memory accounting:** every byte count was already in stored bytes (SETUP_REVIEW 20): `Stored::bytes`,
+    `decodedMB`, `pinnedMB`, `sizes_`, the hard-cap check. New: `estimateBytes` takes the bytes per sample of each
+    url's declared source (`bytesPerSampleOf`): a known length at 2 bytes, the 1.75 MB unknown default at 0.875 MB.
+    The pin budget and `cache estimate` follow.
+  - Same key for both storages: a buffer decoded float32 before a rescan switched the instrument to int16 serves
+    until it leaves the cache (the rescan's `invalidate` drops the unreferenced ones at once).
+  - Hostkit's merged manifest and server.js `scanUserSamples` already passed every instrument key through (`...rest`);
+    now tested. The web engine (frozen, retired at 2.0 per D59) ignores the field: same definition, no warning
+    (node test).
+  - `tools/exs/validate-pack.mjs`: `storage` optional, `"int16"` / `"float32"`; anything else is an error.
+- **Quantisation: round to nearest with clamping, no dither** (unchanged `makeStored`; the iPad has used it since
+  T06): scale 1/32768, or peak/32767 when a buffer passes full scale (mono-loss mid boost), so nothing clips. Why no
+  dither: the error is at most half an LSB of a 16-bit signal (-96 dBFS peak), and the sources are 16- or 24-bit
+  recordings whose own noise floor (and the AAC coding of the conversions) sits well above it, so the error is
+  decorrelated from the music already: there is no low-level truncation distortion for dither to hide. Dither would
+  add ~4.8 dB of noise power for no audible gain, and would make the stored copy non-deterministic across decodes
+  unless seeded. A file that is itself 16-bit at the engine rate converts losslessly.
+- **Pads / My Pads drones (core rule, no manifest):** `drone::decodePadFile` stores a pad int16 when its decoded
+  float32 size is at least `kPadInt16MinBytes` = 20 MiB (`AudioBuf::sealInt16`, the float copy is freed; `sb.bytes`
+  counts 2 bytes). A converted 120 s stereo 48 kHz Tonic drone is 43.9 MiB (46.1 MB) float32 → 22 MiB. Every
+  test pad (20 s stereo, 7.3 MiB at 48 kHz) and any 1.x-length pad stay float32, so no drone render changes. Engine setting (the
+  nearest one, `rig_config.sample_storage`): `RIG_SAMPLES_F32` (Chromium parity) = pads always float32,
+  `RIG_SAMPLES_I16` = every pad int16, default (both profiles) = the 20 MiB rule. The pad cache has no byte budget
+  (3 LRU entries + the playing ones), so there is no accounting to change beyond `sb.bytes`. Frozen drone loops stay
+  float32.
+- **Measurements** (Apple clang Release, the mini):
+  - Two heavy songs (`samples_cache` "HALFMEM: two heavy songs", CONVFIX sizes scaled 1 MB : 1 KiB, 700 / 1050 cap):
+    float32 holds 1048 and refuses 2 of song B's samples (one memory warning); int16 holds 555 (under the 700 soft
+    cap), none refused. Through the engine (hostkit "HALFMEM: a switch between two heavy songs", 4 / 6 MB cap, four
+    1.74 MB instruments): float32 capRefused 1, decodedMB 5.2; int16 capRefused 0, decodedMB 3.5. Full scale: two
+    Sunday Keys songs (grand 369 + pad 186 each) go from 1110 MB (refused) to 555 MB.
+  - Render equivalence, sampler (hostkit "HALFMEM: storage int16 passes through...": a 44.1 kHz float stereo file
+    resampled to 48 kHz, notes 60 / 55 / 64 / 79 held to the buffer end): max |diff| 0.195 LSB16 (5.96e-6), SNR
+    90.9 dB, decodedMB 0.4 → 0.2; float32 rendered twice is bit-identical. Drone pads (31 s files mode at 48 kHz,
+    loop crossfades): max |diff| 0.344 LSB16, SNR 90.5 dB. BufferSource alone (`sources` "HALFMEM: int16 buffers"):
+    every read and interpolation, also across the loop wrap and at negative rate, within 0.5 LSB of the float32
+    reading; Chromium's end-of-buffer extrapolation (`s2 + (s2 - s1) f`, last frame of an unlooped note at a
+    fractional position) can reach 0.5 (1 + 2f) < 1.5 LSB, measured 0.93, on the final sample(s) of a note only.
+  - CPU per voice (BufferSource, 64 voices x 2 ch, best of 3, per 128-frame quantum): rate 1 (fast path) 32.3 ns
+    float32 vs 32.9 ns int16; rate 1.0595 (interpolated) 280 ns vs 363 ns (+83 ns, x1.30): 128 interpolating int16
+    voices cost ~11 µs more per 2.67 ms quantum (0.4 %). The float32 path's code is unchanged.
+- Tests. Failed before the change: `samples_service` "HALFMEM: manifest storage ..." and "... a My Samples rescan
+  ..." (estimate 1.75 MB where 0.875 is expected), `samples_cache` "HALFMEM: an int16 instrument ... counts half" and
+  "... two heavy songs ..." (int16: 2 refused, 1048 held), `drone_files` "HALFMEM: a pad above kPadInt16MinBytes ...",
+  `hostkit-samples` "HALFMEM: storage int16 passes through ..." (diff 0, decodedMB 0.4 / 0.4) and "... a switch
+  between two heavy songs ..." (int16: capRefused 1), `storage-field.test.mjs` validator (2). Verifications that
+  pass on the base too (the paths existed): `sources` "HALFMEM: int16 buffers ..." (BufferSource's int16 read path is
+  the iPad's), "... the factory manifest uses no storage field", and the server.js / web engine node tests.
+  Fixtures and goldens are byte-identical: no factory manifest or test pad uses the field or crosses 20 MiB.
+
+### HALFMEM skeptic fixes (native/docs/reviews/halfmem-skeptic.md: MERGE AFTER FIXES)
+
+- **S1: a rewarm after a rescan used the pre-rescan decode opts.** `CacheServiceImpl::rewarmFrom` decodes the jobs
+  `preloadAsync` remembered (`pinJobs_`), with their `DecodeOpts`; `reloadManifests` did not refresh them, so after a
+  rescan to `"storage":"int16"` the pinned samples came back float32 (and `requestJob` wrote float32 back into the
+  declared sources the estimates read) until a later preload named the song again. Now `reloadManifests` calls
+  `refreshPinJobs()`: every pinned job of a user url takes the new entry's opts. A legacy-cap job stays at the legacy
+  cap; a long-cap job (the playing song's instrument) moves to the new `maxSec`, and its pin is moved to the new key
+  (the same staleness existed for a `maxSec` changed by a rescan, before this lane). Not covered: an instrument whose
+  `maxSec` goes from none to a value keeps its legacy-cap pin until the next preload re-keys it.
+  Tests: "HALFMEM review S1: a rewarm after a rescan to int16 ..." (the reviewer's proof: float32, 17640 bytes for
+  4410 frames before; int16, 8820 bytes now) and "halfmem-skeptic S1: a rescan that changes maxSec re-keys ..."
+  (before: the `#max=20` buffer came back; now `#max=25`, 25.0 s, pinned).
+- **N2: `RIG_SAMPLES_F32` (Chromium parity) is total again.** `BufferCache::Config::forceF32` (set by `cacheConfig`
+  from `rig_config.sample_storage == RIG_SAMPLES_F32`) makes `storageFor` return float32 also for
+  `"storage":"int16"`; with pads already float32 under F32, that setting means float32 everywhere (`rig_engine.h`
+  says so). Tests: `samples_cache` "halfmem-skeptic N2: Config::forceF32 ..." and `samples_service` "halfmem-skeptic
+  N2: rig_config sample_storage F32 ..." (DEFAULT / I16 store int16, F32 float32); both failed before.
+- **N3 (reduced):** `decodePadFile` frees each decoded channel right after resampling it, so a large pad's peak is
+  one decoded channel lower; `sealInt16` still builds the int16 copy before freeing the float32 one (a ~22 MiB
+  transient for a 120 s stereo drone on the drone worker, outside any cache budget). Known.
+- **N1 (known):** both storages share one cache key. A float32 buffer still referenced across a rescan to int16 keeps
+  serving until it leaves the cache; meanwhile `estimateBytes` (pin budget, `cache estimate`) prices it at the new
+  storage, since `invalidate` drops its size record (pre-existing). The real accounting (`bytes_`, the hard cap) uses
+  the buffer's own bytes and stays exact. Two manifest entries sharing sample files with different `storage`: the
+  first decode wins for both.
+- **N4:** sizes in one unit: `kPadInt16MinBytes` is 20 MiB; a 120 s stereo 48 kHz drone is 43.9 MiB.
+- **N5: "float32" means "the cache's own storage"**, which is int16 on the iPad profile (the whole iPad cache has been
+  int16 since T06). `"storage":"float32"` never forces float32; only `RIG_SAMPLES_F32` does. Noted in
+  docs/garageband-import.md and validate-pack.mjs.
+- **N6: pad storage follows the engine rate.** The threshold is on the decoded size at the engine rate, so a 55-69 s
+  stereo drone (18.5-25.3 MiB) can be float32 at 44.1 kHz and int16 at 48 kHz, and change at a rate change
+  (`padCache_.clear()` re-decodes). Expected: each `AudioBuf` says what it holds and `BufferSource` reads either.
+- **N7: iPad pads change too.** Before HALFMEM an iPad pad was always float32 (only the sample cache was int16); now
+  an iPad pad of 20 MiB or more decoded is int16, as on the desktop.
+
+## MENU900: the instrument pickers at ~900 My Samples packs (remote-host.js, the Edit pickers)
+
+Ryan (2026-12-02): "make sure our instruments menu is able to support that many sounds" / "make sure the instrument
+picker properly scales with more instruments". The Sunday Keys conversion puts ~900 one-instrument packs in
+`~/Music/Worship Rig/Samples/sk-…/`. Measured with synthetic packs (generated tones; `rig-devhost` = native core +
+the real UI in Chromium 141, null audio; Mac mini M-series). Lane notes: `native/docs/lanes/MENU900-LANE.md`.
+
+- **Pack cap: CONVFIX's stays (2000, `packsCapError`, one code path in server.js and rig_hostkit).** This lane had
+  raised it to 5000 in parallel (same "say it once" design, other words); on the rebase it kept CONVFIX's code, text
+  and tests and dropped its own duplicates. Why 2000 and not 5000, from this lane's numbers (both scanners, synthetic
+  packs): the scan is cheap either way (rig-hostkit 0.03 s at 900, 0.05 s at 1500; server.js 62 / 69 ms), but every
+  pack costs ~31 KB of core RSS (11 → 57 MB at 3 → 1500 packs; ~70 MB at 2000, ~165 MB at
+  5000, extrapolated) and ~0.44 KB of the remote's `inst`
+  (400 KB at 900, 661 KB at 1500): ~0.9 MB at 2000 sits well under `INST_MAX_CHARS` (2 M) and leaves ~3 MB of the
+  native server's 4 MB `snapshotMax` for the library, while ~2.2 MB at 5000 would pass `INST_MAX_CHARS` (the phones
+  would get a prefix) and crowd `snapshotMax`. 2000 is 2.2 × Ryan's ~900; the pickers below were measured to 1500.
+- **The full remote's instrument list (`remote-host.js` snapshot `inst`) has its own cap, `INST_MAX_CHARS` (2 M
+  characters, exported).** It went through `jsonRet`'s 64 K ack cap (`RET_MAX_CHARS`), so with more than ~85 My
+  Samples instruments (the native `user:` entry is ~430 characters; the 43 built-ins ~29 K) the phones got
+  `inst: []`: the remote's chooser said "Instruments appear once sound has started" and every slot read "not
+  available" (reproduced with the fake Mac at 900). Past the new cap the phones get the entries that fit, in the
+  engine's order, never none. List size: 30 KB at 3 packs, 152 KB at 300, 400 KB at 900, 648 KB at 1500, ~0.9 MB
+  at the 2000-pack cap (against the native server's 4 MB `snapshotMax`, which still counts the library too). Test:
+  remote-host.test.mjs "snapshot inst: 900 My Samples instruments…".
+- **Pickers: My Samples by library, then category; search; Recent; lazy lists** (new
+  `app/js/views/components/instrument-catalog.js`, used by `views/edit/panels/slot.js` and `views/v6/edit/chooser.js`;
+  the phone / iPad remote mounts the v6 chooser).
+  - Only `name` and `group` of a `user:` instrument reach the UI (the web engine is frozen and the native core's entry
+    must stay the web registry's), so the **library** is the part of the manifest's `group` before `/` or `›`
+    (`"Sunday Keys / Pads"`), else "My Samples" (**Ryan: imports stay under My Samples**: a name suffix never makes a
+    library, see below); the **category** is the rest of the group (or the whole group without a separator; none
+    when the engine gave the default "My Samples", or it repeats the library → "Other"). Built-in instruments keep
+    their engine groups and order. A user instrument with a plain group ("Pads", a GarageBand import's "Strings") now
+    sits under My Samples › Pads instead of a top-level group of its own.
+  - Libraries are folded by default (a library of ≤ 12 opens unfolded; the current instrument's library and category
+    open). Categories in playing order (piano, keys, organ, pads, strings, choir, leads, synth, arps, plucks, bells,
+    mallets, guitar, bass, drone, fx), unknown ones A–Z, "Other" last; sounds A–Z (numeric), favorites first.
+  - Long lists draw 100 rows / tiles (`CHUNK`), then "Show 100 more (n not shown)" (a menu item; in the chooser also
+    drawn when scrolled near, IntersectionObserver).
+  - Search over name, library, category, source tag and the engine group: every word must match; name prefix first,
+    then a word of the name, then the name, then library / category / source only. Typing a letter on a row / tile
+    moves it to the box; ↓ goes to the results, Enter picks the best match (menu: picks; chooser: chooses, a second
+    Enter uses it); the first Esc empties the box, the next one closes. Folds: Enter / Space / click, → / ← on a fold.
+  - Recent (newest first, ≤ 8, `localStorage['worship-rig.recentInstruments']`) on top when the list has more than 60
+    instruments.
+  - Edit menu: a search row above the list (sticky); the chooser on a phone (≤ 560 px): the kinds are one sideways
+    row, the footer's words above its buttons; in the full remote's phone layout the chooser is a sheet between the
+    header and the tab bar (it was as tall as the scrolling Edit column, Use / Cancel off screen; the tiles area was a
+    few pixels high even without My Samples).
+  - Measured (rig-devhost + Chromium 141, this Mac mini; "open" = click → layout, synchronous, median of 8; "first
+    key" = one input event → layout; nodes in the picker; groups "Sunday Keys / <Category>"):
+
+    | packs | Edit menu open (median) | first open | Edit menu nodes | Edit first key | v6 open | v6 "sunday" |
+    |---|---|---|---|---|---|---|
+    | 3 | 1.8 → 2.7 ms | 3.4 → 10.8 ms | 162 → 168 | 1.5 ms | 2.2 ms | 0.8 ms, 53 nodes |
+    | 300 | 7.2 → 5.5 ms | 9.4 → 13.8 ms | 1053 → 159 | 4.3 ms | 3.5 ms | 2.9 ms, 345 nodes |
+    | 900 | 14.8 → 8.7 ms | 18.7 → 17.2 ms | 2853 → 159 | 3.9 ms | 5.6 ms | 18.7 → 3.3 ms, 2744 → 346 nodes |
+    | 1500 | 20.2 → 10.7 ms | 30.5 → 20.2 ms | 4653 → 159 | 4.9 ms | 7.8 ms | 25.9 → 3.2 ms, 4544 → 346 nodes |
+
+    ("first open" is to the next frame, rAF + a task, so it carries frame pacing; at 3 packs the menu now also builds
+    its search row on the first open.) The v6 chooser opened in ~2 ms before at every N (it drew only the current
+    kind); now 2–8 ms with the library rows. The Edit menu had no search before. JS heap over 28 opens / closes:
+    +0.2 MB at every N (3 included), so nothing grows with the list. Test:
+    `test/phase2/edit-v2/integration-menu900.test.mjs` (900 synthetic packs through server.js and the web engine:
+    open and first keystroke < 200 ms, < 250 menu rows at open, folds, chunks, keyboard pick, Recent, Esc, heap
+    growth < 1 MB over 20 opens; the row / chunk / heap limits fail on the old pickers, the ms budgets don't).
+  - The Edit menu's search row and list go into the (empty, hidden) menu on its first open, so an unopened Edit is the
+    DOM it was (ui-v6-edit flag-off purity). The purity request lists in ui-v6 / ui-v6-edit allow
+    `views/components/instrument-catalog.js`; u5b's chooser search for "pad" now also finds "Strings" (a Pads kind
+    member), after every sound named "pad".
+- **Settings › My Samples says where the sounds are.** The status line read "<n> sample instruments in the instrument
+  picker under “My Samples”" whatever the library; it now names the pickers' libraries (`userLibraries`): "900 sample
+  instruments in the instrument picker under “Sunday Keys” and “My Samples”" (more than three: the first two and
+  "n more libraries"). The GarageBand import's finish line, the Terminal how-to and the release note keep “My
+  Samples” (imports stay there). Test: integration-menu900 "Settings › My Samples names the libraries…" (fails
+  before: "under “My Samples”"); samples-devhost's one-library texts are unchanged.
+- **Ryan: imports stay under My Samples** (his final answer to menu900-skeptic N2, replacing "a known importer's
+  suffix shared by two or more makes a library"): GarageBand / Logic imports ("<Name> (GarageBand)") sit under My
+  Samples however many there are; only a manifest `group` "Library / Category" makes a library of its own. A
+  group-less pack, Sunday Keys included, stays under My Samples (its "Sunday Keys" source tag says what it is). Test:
+  instrument-catalog "Ryan (N2): GarageBand / Logic imports stay under My Samples…", integration-menu900 (2
+  GarageBand imports, 3 plain packs and 75 group-less Sunday Keys: one "My Samples" fold of 80; no GarageBand
+  heading).
+- **Source tags** (Ryan: "you should mark on each instrument their source"). Every My Samples row (Edit menu:
+  `small.ev2-slot-mi-src`; v6 chooser, so the phone / iPad remote too: `span.v6e-ch-src`) has a small, quiet tag:
+  "GarageBand" / "Logic" / "Sunday Keys" when the name ends in that "(…)" (`SOURCES`; the suffix is then left off
+  the visible name, so it never shows twice), else the group's library, else the pack's folder name, else none.
+  Built-ins have none. The tag is searched ("garageband" finds every import), the row's value (`user:<id>`) is
+  unchanged, and the tag never shrinks (`flex: none`, at most 40% of the row): the name ellipsizes first. The folder
+  comes from the merged manifest (`instruments[].pack`), new `controller.userSamplePacks()` (a cached
+  `Promise<Map id → pack>`, asked only when `/api/health` says userSamples, dropped on rescan): the Mac only; a
+  phone has no such call (`CONTROLLER_DETECTED` in remote/full/views.js), so there a group-less pack with a plain
+  name has no tag. Tests: instrument-catalog "Ryan (N2)…" and "search…", integration-menu900 "source tags and
+  favorites…".
+- **Favorites** (Ryan: "also put a favorites bar for instruments (favorites tab, then the favorites in front in each
+  category)"). New store field **`settings.favoriteInstruments`**: an array of unique `'type:id'` strings
+  (`FAVORITE_INSTRUMENT_RE`, ≤ 297 characters, at most `FAVORITE_INSTRUMENTS_MAX` 2000), in starring order; set
+  whole only (`store.set('settings.favoriteInstruments', [...])`; a non-array, a bad entry or a 2001st is refused,
+  duplicates fold, empty or null = absent), normalised the same by `normalizeSettings` (migrate and import). Not device-local: it is part
+  of the library, so it travels with backups / exports and is mirrored to the phones. An id need not be installed
+  (a starred My Samples sound stays starred on a Mac without it, and is simply not listed).
+  - (Round 2: the re-sort after a star waits for the pointer to leave, a bad id or the 2001st star is refused; see
+    "menu900-skeptic round 2 fixes" below.)
+  - Edit menu: each row is `div.ev2-slot-mrow` (the menu item, then `button.ev2-slot-mstar[data-star]`,
+    `aria-pressed`, ☆ / ★, tabindex -1: mouse / touch, not in the ↑ / ↓ order); built-ins too. A "Favorites" group
+    (`.ev2-slot-mfavs`) is the very first, above Recent, with the source tags, when the search box is empty.
+  - v6 chooser: each tile is in a `div.v6e-ch-cell` with a star button at its right edge (28 px; 44 px on coarse
+    pointers); a "Favorites" kind (`data-kind="favs"`) is the first row, above Recent; its tiles say where each
+    sound sits. The default kind is never Favorites or Recent. A redraw (a star, the pack folders arriving after the
+    chooser opened, `refresh()`) keeps the focused tile / star / kind and the tiles' scroll.
+  - Starred first in every built-in group, library category and kind (`favoritesFirst`, `userLibraries(…, favs)`);
+    search: a starred match ranks above a non-starred one of the same quality (`searchInstruments(…, favs)`).
+  - **Phones are read-only** (the safer choice): the full remote shows the Mac's favorites (Favorites kind, ★ marks,
+    the same order) but has no star buttons (`ctx.instrumentStars: false`), and remote-host refuses a phone's write
+    to it anyway (`settings.favoriteInstruments` is not in `SETTINGS_WRITABLE`: 'mac-only', even trusted). A phone in
+    a musician's hand mid-service should not change the Mac's library; starring is a set-up job at the Mac.
+  - Tests (each fails before): `test/unit/shell/favorite-instruments.test.mjs` (set / validation, kept by a reload,
+    by migrate and by a backup round trip), instrument-catalog "libraries A–Z…; favorites, A–Z" and "search…",
+    integration-menu900 "source tags and favorites…" (toggle, Favorites on top, starred first, search tie, kept by a
+    reload, the v6 chooser the same), remote-full "MENU900 (Ryan): the phone's chooser shows the Mac's favorites first,
+    read-only". A guard, passing before too (remote-host needed no change): remote-host "MENU900 favorites: the phones
+    get settings.favoriteInstruments…; a phone can't write it".
+- **menu900-skeptic fixes** (`native/docs/reviews/menu900-skeptic.md`, MERGE AFTER FIXES):
+  - **S1** Edit menu: with a missing current instrument, the search's ↓ / Enter go to the results group
+    (`.ev2-slot-mresults`), not the "(not available)" row drawn above it; that row (`data-missing`) is never Recent.
+  - **S2** The search boxes (Edit menu, v6 chooser) stop a key's propagation only without ⌘ / Ctrl: ⌘. (PANIC), ⌘E
+    and ⌘R reach the controller's document keydown in the Chrome version (Edit CONTRACT: "⌘. / Ctrl+. still panics").
+  - **S3** Enter in an empty Edit-menu search box (e.g. after the first Esc) picks nothing; it focuses the current row.
+  - **N1** `inst` is sized from what the rest of the snapshot frame leaves of `SNAPSHOT_MAX_BYTES` (4 MB, the native
+    `snapshotMax`, UTF-8 bytes; new export) less 4 KB, capped at `INST_MAX_CHARS`: a prefix in engine order (none at
+    worst), so the server never refuses the snapshot for the list. Entries are path-scrubbed before they are measured.
+  - **N2** Superseded by Ryan's answer above (imports stay under My Samples; only a `group` makes a library). A
+    category equal to its library is none.
+  - **N5 / N6** JSDoc moved to its functions; `views/edit/CONTRACT.md` describes the new menu.
+  - Tests: `test/phase2/edit-v2/integration-menu900-skeptic.test.mjs` (the reviewer's proofs, 0/3 before), the v6
+    ⌘. check in integration-menu900, remote-host "snapshot inst (menu900-skeptic N1)…".
+    N3, N7, N8 are open (MENU900-LANE.md); N4: the ms budgets are not the regression guards, the row / tile / chunk /
+    heap limits are.
+- **menu900-skeptic round 2 fixes** (MERGE AFTER FIXES; `native/docs/reviews/menu900-skeptic.md` "## Round 2"):
+  - **R2-N4** A star changes only itself (★ / ☆, `aria-pressed`, every copy of that sound's star); the list re-sorts
+    (starred first, the Favorites group / kind) when the mouse leaves the menu / the tiles (`pointerleave`, mouse
+    only) or the view changes (a fold, a kind, a search, reopening). A touch has no hover, so on a touch screen the
+    re-sort waits for the view to change. The next click at the same spot lands on the sound that was there.
+  - **R2-S1** v6 chooser: a redraw (`rebuild()`: the re-sort, the pack folders, `refresh()`) draws at least as many
+    tiles as were drawn, and the focused sound's tile, before it puts the scroll back; the focus goes back to the
+    same star / tile / kind, else that sound's tile, else the search box: never `<body>` under the open dialog.
+  - **R2-S2** Edit menu: a rebuild keeps `menuEl.scrollTop` (a search still goes to the top), and a focused star goes
+    back to its copy in the same group (by the groups' labels; not the Favorites group's copy), `preventScroll`.
+  - **R2-N1 / R2-N2** `store.set('settings.favoriteInstruments', …)` is strict: an entry that isn't
+    `FAVORITE_INSTRUMENT_RE` (`^[a-z][a-z0-9-]{0,15}:[A-Za-z0-9][A-Za-z0-9:_.-]{0,279}$`, the engine's and the
+    converters' id shape; no paths, spaces or markup) or a 2001st star refuses the write (false); the pickers then
+    say "Favorites are full (2000 sounds). Unstar one to add another." (`favoritesRefused`). Loading (migrate,
+    import) still drops what doesn't fit and keeps the rest.
+  - **R2-N5** v6 chooser at ≤ 560 px: the footer's flexible column is Use's (its text ellipsizes), so Cancel no longer
+    runs under "Use …" when "Remove this sound…" is shown.
+  - R2-N3 (keyboard stars) stays open, with N7.
+  - Tests: `test/phase2/edit-v2/integration-menu900-skeptic2.test.mjs` (the reviewer's R2-S1, R2-S2 and phone check,
+    extended with the re-sort, the focus fallback, "Favorites are full" and the footer; 3/3 fail at 46484608),
+    favorite-instruments "menu900-skeptic R2-N1 / R2-N2…" (fails on the old store).
+- **Not changed:** nothing decodes My Samples at start: `decodedMB` after launch was 448.6 at 3, 900 and 1500 packs
+  (the current song's built-ins); core RSS after the scan 11 / 20 / 39 / 57 MB at 3 / 300 / 900 / 1500.
+  `app/js/engine` untouched.
+
+## DELSOUNDS: delete My Samples sounds from Settings (Mac app) (native/core/src/hostkit/sample_delete.{h,cpp}, rig_hostkit.h; RigSamples.swift, RigSelfTest.swift; app/js/native-shell/50-samples.js, views/settings-delete-samples.js, shared/sample-usage.js, shared/remote-ops.js, remote-host.js)
+
+Ryan (2026-12-02): "option to selectively delete sounds". No op, reply, event, `rig_config` or contract-minor change;
+`app/js/engine` untouched; no store or schema change.
+
+- **Where:** Settings › Sounds & Samples › My Samples › **Delete sounds…** (a panel over Settings like the GarageBand
+  import): the sounds the user added (the My Samples scan; built-in sounds have no `user:` id and live outside the
+  roots, so they are never listed), a search box, checkboxes, **Delete…** → a confirm step → **Move to Trash** → the
+  existing Rescan (settings.js `rescanSamples`: the shell's scan and manifest, `engine.reloadManifests`, the pickers,
+  the patch packs; the remote follows from the store and engine as after any Rescan). Esc on the confirm step goes back
+  to the list, on the list closes the panel only (it sets `data-gb-import` while open, the flag main.js, settings.js
+  and the v6 Settings already read as "a panel over Settings owns Esc").
+- **Usage warning:** the confirm step names, for each sound, the library songs whose slots use it
+  (`shared/sample-usage.js` `songsUsing` / `usageText`; songOrder order, at most 3 names then "and n more"; a trial
+  song is left out), and counts the Song bank songs not in the library that use it (`bankSongsUsing` over the new
+  read-only `controller.bankSongs()`, not a remote op: "Also in 2 Song bank songs.").
+  Scenes / snapshots hold no instruments (shared/scenes.js), so songs are the only users. No song is edited: a slot on
+  a deleted sound shows the existing "<id> (not available)" until changed. `settings.favoriteInstruments` (MENU900)
+  keeps a deleted id harmlessly.
+- **Granularity (rig_hostkit `trashUserSamplesJson`, C `rig_hostkit_trash_samples`):** the page sends ids only
+  (`user:<id>`); each call scans the roots again and works out the folders:
+  - the ids cover every entry of a pack's manifest.json → the pack folder `<root>/<slug>` (a GarageBand import, a
+    plain one-instrument pack, the last sound of a Sunday Keys category pack, or all of a pack's sounds at once);
+  - else the sound's own folder: the one first path segment of all its sample paths (layer `dir` ?? inst `dir` ??
+    inst `id`, `files` values; server.js `safeRel`) when it is not `songs/` and no other entry uses it, compared by
+    what the names open (`st_dev`/`st_ino`: APFS matches case- and NFC/NFD-insensitively): the Sunday Keys
+    converter's `sunday-keys-<category>/<slug>/` (its own manifest.json and `.done.json` go with it). A sound whose
+    folder is already gone goes alone too: nothing is trashed, only its entry leaves the list (`"what":"list"`, the
+    list's `"missing":true`). Before any of the pack's folders goes, the list must be rewritable (the pack folder and
+    manifest.json pass `unsafeTarget`, a temp file can be made in the folder); else those sounds are refused ("its
+    pack's list can't be changed (<why>)", and the list shows them blocked). Then the pack manifest is rewritten
+    without the entries: the pack folder and manifest.json are checked again (`unsafeTarget`), the new text goes to a
+    temp file written through a descriptor of the checked folder (`openat`, `O_NOFOLLOW`, `O_EXCL`), the volume's
+    way to commit without replacing is found on that temp file before anything else goes (`renameatx_np`
+    `RENAME_EXCL`, else `linkat`, else, as on exFAT, a plain `renameat` once `fstatat` finds no manifest.json), **the
+    old manifest.json goes to the Trash**, and the temp file takes its place. When a check fails or the old list
+    can't go to the Trash, the list stays exactly as it was and an error says which sounds it still names
+    (`<slug>/manifest.json: the list still names <ids> (<why>)`); a manifest that did not reach the Trash is never
+    written over. Once a manifest.json is in the Trash the new list is never deleted: if it can't take the place (a
+    writer put a manifest.json back meanwhile), it is kept as `manifest.json.new` (else under its temp name) and the
+    error says "a manifest.json went to the Trash, but the new list could not be put in its place (…); the new list
+    is kept as <slug>/manifest.json.new: check the pack folder". `JSON.stringify(v, null, 2)`; array, `{instruments:[…]}` and
+    `{instruments:{id:…}}` forms and every other key kept. Undo = Put Back the folder and the manifest (Replace), then
+    Rescan. When no entry is left (a pack that can't go whole) only the old manifest goes, none is written;
+  - else refused with a reason ("its files are not in a folder of their own: delete the whole pack (<slug>)
+    instead", "its folder is shared with other sounds of the pack"). The list (`deletableSamplesJson`, C
+    `rig_hostkit_deletable_samples`) says per sound `alone`, `missing` and `blocked`, the same decision the delete
+    takes; a sound that is not `alone` ticks with its pack mates in the UI.
+  - Ids: the scan's own rule, for the list, the match and the rewrite: an entry's own non-empty string `id`; in the
+    object-map form `{id: key, ...v}`, so an own `id` member overrides the key (a non-string one makes the entry
+    unusable).
+  - A pack folder is never trashed whole when it also holds patch-pack songs (`songs/`), is a link, or its manifest
+    lists entries the picker doesn't show (unusable or duplicate ids).
+- **Recoverable:** nothing is removed. Every folder and old manifest goes through the trash function: RigSamples
+  `trashC` = `FileManager.trashItem(at:)` (NSFileManager trashItemAtURL); in the self-test (`RigPaths.overrideRoot`)
+  a move into `<temp>/Trash`. The tests pass their own (a move into a temp folder).
+- **Safety (`unsafeTarget`, every path, checked again right before it is trashed):** absolute, no empty / `.` /
+  `..` segment; `lstat` a plain folder (or a regular file for a manifest), not a link; its realpath is itself (no
+  link anywhere below the root); strictly inside one root's realpath; holds no root; neither inside nor around a
+  protected path. The shell protects the app bundle, `RigPaths.appDir` and the pad folder (RigPads.root). Pads,
+  factory samples and anything outside the roots can't be reached: ids resolve only to scanned pack folders.
+- **Mac only (R9):** `rig.deletableSamples` / `rig.trashUserSamples` exist in the native shell on macOS only (RigSamples
+  answers `not available` on the iPad). Chrome and Electron have no such members, so no button: Electron has
+  `shell.trashItem`, but it retires at 2.0 (D59) and Chrome's server has no safe Trash path. The remote never reaches
+  `window.rig` (remote-host runs store helpers and controller actions only); `remote-ops.js` `MAC_ONLY_SHELL`
+  (`deletableSamples`, `trashUserSamples`) makes remote-host answer such an `op` or `act` `mac-only` at every tier.
+- **Known:** the converter (`batch-app.mjs` / `batch-mainstage.mjs`) decides "done" by `.done.json`, which goes to the
+  Trash with the sound, so a later conversion run converts a deleted sound again. A delete while a conversion runs can
+  be undone by the converter's `assemble`, which rewrites every category manifest from what it read earlier (then
+  the sound is listed with no folder, and "missing" removes it); MAC_CHECK says not to.
+- **Focus (S3):** opening moves focus into the panel (Close while the list loads, then the search box); every
+  redraw puts it back on the same control by `data-testid` (a ticked checkbox, Delete…), else the step's first one
+  (Back on the confirm step, Delete… after Back or Esc); Tab and Shift+Tab wrap inside the card.
+- Tests (failing first):
+  - `native/core/tests/hostkit/test_sample_delete.cpp` suite `hostkit-sample-delete` (14 cases, 235 assertions):
+    against a stub that returns empty answers, 14 of 14 fail (73 of 164 assertions). The list; one sound inside a
+    category pack (its folder then the old manifest to the fake Trash, in that order, the new list with the other key
+    and form kept, no temp file left); the last sound / all at once take the pack; a GarageBand pack; unknown ids,
+    factory ids and paths refused with nothing trashed; a sound folder that links out of the root; a `..` layer path;
+    a pack folder linked from outside (not a pack) and from inside (never trashed whole); protected folders (a pad
+    folder inside a pack); `unsafeTarget` cases; `songs/` beside the sounds; shared folders and the array / map
+    forms; a Trash that fails (nothing rewritten) and a NULL trash function; `jsonPretty`.
+  - `test/unit/native-shell/samples.test.mjs` (+2, 1 updated) and `polyfill.test.mjs` (method list): 3 fail on
+    v2-native 01f962f0's 50-samples.js / RigSamples.swift.
+  - `test/unit/remote/delete-sounds.test.mjs` (3): every tier × op / act / cmd / get / set forms refused, no rig, store
+    or controller spy called; trusted op / act answer `mac-only` (fails before remote-host's change: `invalid`).
+  - Skeptic fixes (delsounds-skeptic S1–S3, N1–N3, N5, N7, N8; N4, N6 and the S2 remainder in BACKLOG
+    "DELSOUNDS follow-ups"), on origin/v2-native ee7a5720:
+    - core, 7 new cases (21 cases, 364 assertions now); against the code before the fixes all 7 fail (32 assertions,
+      N3's a crash on the missing `missing` field): S1 the object-map form's own id (Bee's folder X goes, not Zed's
+      Y; key `a` leaves the list); S2 a Trash that refuses the old list (the list byte-identical, no temp file; the
+      songs/-pack last sound's list never emptied), a `manifest.json` that is a link (kept, its target untouched), the
+      pack folder swapped for a link to a folder with a `manifest.json` after the sound's folder went (nothing written
+      there) and after the old list went (the new list lands in the moved folder by descriptor, the outside file
+      untouched); N1 an NFD folder named NFC in the list, `Songs/`, `Piano`/`piano`, `felt`/`Felt` (the case checks
+      skip on a case-sensitive volume); N2 the last sound of a songs/ pack listed deletable and deleted alike, a
+      top-level one blocked and refused alike; N3 a folder already gone: alone, "list" only. The old "replaced
+      anyway" expectation in "a Trash that fails" was replaced by the S2 case.
+    - `test/unit/shared/sample-usage.test.mjs` (+3): a trial song never counts, `bankSongsUsing`, `usageText` with
+      bank songs; 3 fail on the old module (the new export stubbed). `test/phase1/shell/bank-trial.test.mjs` (+1):
+      `controller.bankSongs()` over a real bank pack (not there before).
+    - settings suite mac mode (+2, 2 updated): a sound whose files are gone ("Removed 1 sound whose files were already
+      gone from the list.") and two bank songs in "Used in"; focus (Close while loading, then search, a checkbox
+      keeps focus on Space, Tab wraps both ways, Delete… → Back, Back → Delete…, Esc → Delete…). With the old
+      panel, sample-usage, settings.js and controller: the list test (no flag), the bank test and the focus test fail
+      (focus never reached the search box), and the refusal test after it.
+  - Skeptic round 2 (R2-S1 exFAT lost the list, R2-N1..N4): `sample_delete.h` `RewriteOps` /
+    `setRewriteOpsForTest` is the seam the tests use to act as exFAT (no `RENAME_EXCL`, no hard links: ENOTSUP) or
+    to run something in between. 4 new cases and 1 changed (25 cases, 420 assertions); with the seam in place but
+    round 1's commit logic, all 5 fail (19 assertions; exFAT: the pack left with no manifest.json): exFAT keeps its
+    list; a writer putting manifest.json back after the old one went (APFS and exFAT ways): kept, the new list in
+    `manifest.json.new`; the pack folder replaced by another real folder mid-rewrite: nothing of it trashed; a read-only
+    pack folder and a symlinked manifest.json: listed blocked, refused, nothing trashed. Mutations, one at a time,
+    each caught: `RENAME_EXCL` → an overwriting rename; `same()` always true; the plain way without its no-file
+    check; deleting the temp file after a failed placement; no pre-flight; no volume probe. By hand, a probe
+    (C API, the fake trash a rename on the same volume) on 40 MB exFAT, MS-DOS (FAT32), HFS+ and APFS disk images
+    (attached `-nobrowse` in the scratchpad, detached and deleted): an ordinary delete keeps a two-sound pack's list
+    on all four, and a writer's manifest.json survives with the new list in `manifest.json.new`. R2-N4: a write of 0
+    bytes reports EIO, not a stale errno.
+  - `test/unit/shared/sample-usage.test.mjs` (3), `test/unit/selftest/selftest-scripts.test.mjs` (+1:
+    `samplesDeleteProbe`), `test/phase2/settings/delete-sounds.mjs` in the settings suite's mac mode (5: the button
+    and list, pack mates and search, the confirm step's song names and Esc, Move to Trash then Rescan with ids only
+    and songs unchanged, a refusal), plus Chrome has no button. New self-test step `samples-delete` (MAC_CHECK.md).
+
+## PL4: Settings › Plugins (app/js/plugin-host/rig-plugins.js, views/settings-plugins.js, shared/plugin-sheet.js, shared/plugin-text.js; RigPlugins.swift, RigPluginStore.swift, RigPluginGrants.swift, RigPluginRunner.swift, RigPluginPolicy.swift, RigHost.swift)
+
+Lane PL4 (PLUGINS-PROPOSAL §5, §4.3; D58 / D60 / D61, cut C). Everything is behind the plugin developer switch. No op,
+event, store field, schema or remote-ops change; `app/js/engine` untouched. Details and evidence: the lane's LANE.md.
+
+- **New page interface, `window.rig.plugins`** (Mac app, developer switch on only): `list`, `install`, `reload`,
+  `approve(id, version, permissions)`, `setEnabled`, `start`, `stop`, `remove`, `settings`,
+  `saveSettings(id, values, secrets, unset)`, `logs`, `onChange(cb)`, `watch(on)`. It is NOT a native-shell file
+  (nor beside the plugin side's channel.js / page.js: it lives in `app/js/plugin-host/`): RigHost injects it (after the
+  shell script) only when it attaches RigPlugins, so with the switch off the page has no plugin code at all.
+  `__rigShell.pluginChanged()` is Swift's coalesced (≤ 1 per 0.3 s) "redraw the list", sent only while the page
+  watches (Settings › Plugins on show: review N9).
+- **New rigShell methods** (RigPlugins): `pluginApprove {id, version, permissions}` (records the manifest's permissions
+  as approved and enables; refuses another installed version, and permissions other than the ones the sheet showed:
+  review N1), `pluginReload {id}` (installs again from the recorded folder; refuses a folder that now holds another
+  plugin: N4), `pluginWatch {on}` (N9),
+  `pluginSettings {id}` (`{fields, values, secrets: {key: isSet}, version}`: a secret's value never reaches the
+  page), `pluginSetSettings {id, values, secrets, unset}` (checked field by field, RigPluginForm.merge; `unset`
+  drops plain fields left empty: N7; a running plugin gets
+  `settings.changed`), `pluginLogs {id}` (the last 200 lines, cleaned and redacted). `pluginSetEnabled {on: true}`
+  now answers `{ok: false, error: 'needs approval'}` unless the user approved everything the manifest asks for
+  (RigPluginGrants.covers). `pluginList` entries gain `approved`, `canReload`, `crashStopped`, `missing`, `status`,
+  `logs`.
+- **Host behaviour:** install copies and hashes on a serial install queue (`RigPluginStore.stageAsync`), then commits
+  on the main thread (PL2 review N7); after Remove, storage answers `stopped` and keeps nothing until the next install
+  (R2-N4); a plugin with an empty `required` setting is not started (api.md §5.2: "fill in its settings first").
+- **After pl4-skeptic:** `start` (so launch too) answers `needs approval` unless approved (S2), and RigPlugins' init
+  disables entries enabled without approval (an Enable from the PL2 build). A session redacts every secret value it
+  and its runner's earlier sessions held, and a save re-masks the runner's kept lines (S1). `read` entries compare by
+  position (N3, PL3's index binding: a changed or moved entry asks again). An install asking for no more shrinks
+  `approved` to its request (N2); one of another kind forgets the approval (N5).
+- **UserDefaults `rigPlugins.<id>`** gains `approved` (JSON text), `approvedKind` and `source` (the folder path). All
+  go with Remove.
+- `cleanPluginText` / `cleanPluginName` moved from plugin-actions.js to `shared/plugin-text.js` (re-exported there).
+
+## TAPGO: the "Tapping a song" setting (store.js, controller.js, the setlist views, Settings, the full remote)
+
+Ryan, 2026-12-03: "create a setting option for switching songs to switch between click+go and just click". D6 made a
+setlist tap cue the song (nothing changes until GO); some players want the 1.x tap, which switched at once. DECISIONS
+D6 now has a one-line amendment. Lane notes: `native/docs/lanes/TAPGO-LANE.md`. `app/js/engine` untouched; no op,
+event, schema or remote-ops change.
+
+- **New library setting `settings.songTapAction`**: `'switch'` or absent. Absent means `'cue'`, D6's
+  **Cue, then Go**, which stays the default for every library, new or migrated. `'cue'` is never stored: `store.set`
+  folds `'cue'` / `null` to absent and refuses anything else (and deeper paths); `migrate()` keeps `'switch'` and drops
+  any other value, so it is idempotent and keeps unknown fields. No SCHEMA bump (still 2). It is not device-local: it
+  goes into backups and exports and a replace-import brings it, like `programChangeAction`, so the full remote's
+  mirror reads the Mac's choice. It is not remote-writable (not in `SETTINGS_WRITABLE`).
+- **New store exports** `SONG_TAP_ACTIONS` (`['cue', 'switch']`), `SONG_TAP_DEFAULT` (`'cue'`) and
+  `songTapOf(settings) → 'cue' | 'switch'`.
+- **New controller member `tapSong(id, {index?, key?})`**, the single entry point for a tap on a song in a setlist:
+  - `'cue'`: today's view logic moved here unchanged. A tap cues; a tap on the cued entry clears the cue, or GOes it
+    when `key` is set (S-review S7, Enter / Space on a focused chip). Returns a boolean (a cue is set).
+  - `'switch'`: any cue is dropped, then `goTo(entry, 1)`: a cold song's samples are waited for while the old song
+    plays (≤ 30 s), and a second tap on the same entry is the same request. Skeptic T1: the tap is a forward step
+    (dir 1), so GO, Next, Enter or a footswitch during that wait is the same request and plays the tapped song, not
+    the one after it (with dir 0, as Program Change `'switch'` has, `stepSong(1)` stepped past it). A tap on the
+    playing song switches nothing: it drops any cue and a GO still waiting for its samples (as `stepSong` does when
+    Prev lands back on it). Returns the switch's promise.
+- **Changing the setting to `'switch'`** clears a cue that is set (`onSetting`). A GO already waiting runs on.
+- **Unchanged in both modes:** GO (with nothing cued it plays the next song, O-AW-2), Next / Prev, →, ⌘→, the
+  menu, the bus, a learned `nextSong` / `prevSong` / `go` / `cueNext` / `cuePrev`, Program Change (its own
+  `programChangeAction`, O-AW-3), `cueSong` / `clearCue` / `go` for plugins and remotes, and Edit's setlist rows, the
+  Song bank's Try and the start screen (these already select directly). `programChangeAction` stays a separate
+  setting, and neither setting writes the other.
+- **Views:** `views/perform.js` `tapChip` and `views/v6/sidebar/setlist.js` `tapEntry` call `controller.tapSong` when
+  the controller has it, and fall back to the old logic otherwise. In "Play it at once" the v6 "New song" toast says
+  "Tap it to play it.".
+- **Full remote:** `remote-controller.js` gains `tapSong`, built from the existing acts and reading the mirrored
+  setting. `'cue'` makes the same calls as before (`cueSong` / `clearCue`, and `go` for a key). `'switch'` sends
+  `cueSong`, then `go` once that answers true; a cueSong on the playing song clears the cue and answers false, so
+  nothing more is sent. Trusted devices only, as `cueSong` is. `tapSong` is **not** a remote-ops ACTION, so
+  `HEAVY_OPS`, `SERIAL_ACTIONS` and the native server's `remote_v2.cpp` lists stay as they are.
+  - Skeptic T2, narrowed by round 2 (T8–T11): after a switch tap's `go`, the iPad sends `clearCue` **only** when all
+    hold: the `go` was refused before it ran (`TAP_CLEAN_ERRORS`: `rate-limited`, `locked`, `not-trusted`; never
+    `timeout`, `offline`, a failure, `false` or success); the mirrored `status.cue` is the tap's own entry (song id,
+    and index when the tap had one); the mirrored `status.go` is null; and the page's tier is still `trusted`. Refused
+    'rate-limited' itself, it is retried after `TAP_CLEAR_RETRY_MS` (250 / 500 / 1000 / 2000 ms), and every condition
+    is re-checked before each try. A state that isn't the tap's own gets one re-check after 250 ms, then the clean-up
+    stops (skeptic T12). The in-flight guard is held through it (T14). `controller.clearCue` on the Mac is unchanged
+    (it still drops a waiting GO, which is why the iPad checks). What is left: a timed-out or lost `go` can leave the
+    tap's cue on the Mac (GO plays it, the next tap drops it), and a feed up to one frame old can miss a GO pressed in
+    that frame (by anyone, this iPad's own GO or Next included, T13). One switch tap per device is in flight at a time
+    (a second one is dropped with `busy` `{fn: 'tapSong', why: 'in-flight'}`). New exports `TAP_CLEAN_ERRORS`,
+    `TAP_CLEAR_RETRY_MS`; new optional `o.timers` (tests); internal `actAck` (`act` now wraps it).
+  - It is **not** the same switch as the Mac's own tap (skeptic T3). After T1 they agree on GO / Next / Prev during
+    a cold wait. They still differ: remote-host holds the device's serial slot while that `go` waits (≤ 30 s), so the
+    iPad can't retarget or cancel until it settles; a tap on the playing song once the switch has started loading
+    doesn't switch back on the iPad (the Mac's does); the iPad's tapped song shows as cued during the wait; and a
+    switch tap costs two heavy acts of budget.
+  - Skeptic T4: the mirrored setting is a patch round trip behind the Mac, so a tap right after the Mac changes it
+    uses the old mode (a plain `cueSong` can leave a cue in switch mode, or a tap switches in cue mode). Documented,
+    not fixed: only a one-message op would remove it.
+- **Settings UI:** Look › Perform view gets "Tapping a song" (segmented: "Cue it (press GO to play)" / "Play it at
+  once"; testids `setting-row-song-tap`, `setting-song-tap`; `data-bind="settings.songTapAction"`). In the v6 Settings
+  it moves to Perform layout › Perform, after Chord charts, through the same journalled move, and goes back when the
+  v6 Settings are taken down. `nodes.songTapRow` was added to the `v6Api`.
+- Tests:
+  - node: `test/phase1/shell/tap-go.test.mjs` (9), `test/unit/remote/full-controller.test.mjs` (+1),
+    `test/unit/remote/tapgo-remote.test.mjs` (16, against the real controller, remote-host and
+    remote-controller on one clock).
+  - Playwright: settings `run.mjs` (+1 per app / fixture mode), settings `v6.mjs` (+1), ui-core (+1),
+    ui-v6 `sidebar.tests.mjs` (+1) and remote-full (+1).
+  - ui-v6's flag-off purity check now leaves out `setting-row-song-tap`, as it does for the other Settings rows
+    added on purpose.
+
+## PL7: the integration kind, midpoint
+
+Files: shared/plugin-topics.js, plugin-actions.js, main.js; RigPluginIntegrations.swift, RigPluginNet.swift,
+RigPluginNetPolicy.swift, RigPluginPolicy.swift, RigPluginRunner.swift, RigHost.swift.
+
+Lane PL7 (PLUGINS-PROPOSAL row PL7; api.md §9.4, §10.1, §12; permissions.md `read`, `net`). Everything is behind the
+plugin developer switch. No op, store field, schema or remote-ops change; `app/js/engine` untouched; the plugin page's
+content rule list and CSP unchanged. Details and evidence: `native/docs/lanes/PL7-LANE.md`.
+
+- **New plugin methods** (integrations): `rig.get {what}`, `rig.subscribe {topics}` (events `state.<topic>`, ≤ 20 a
+  second per topic), `net.ws.open {url}` → `{sock}`, `net.ws.send {sock, text}`, `net.ws.close {sock}` (events
+  `net.ws.message {sock, text}`, `net.ws.closed {sock, code, reason}`), `net.http {url, method?, headers?, body?}` →
+  `{status, headers, body}`. Rates: `rig.get` 2/s, `rig.subscribe` 2/s burst 4, `net.ws.*` 50/s, `net.http` 1/s and
+  30/min, 4 sockets, 64 KiB per message, 15 s per request.
+- **New page interface** (Mac app, called by Swift only, with the switch on): `__rigShell.pluginState(from, req)`
+  (`{op: 'get', what}` → `{ok, value}`; `{op: 'watch', topics}` → `{ok, values}`). New rigShell method
+  `pluginStateEvent {topic, value}` (the page's push of a watched topic; ignored unless Swift watches it).
+- **plugin-actions.js** `createPluginActions` takes `emit(topic, value)` and returns `state` and `watched`; its
+  remote-host instance now publishes into a feed mirror (it published nothing before), and stays while topics are
+  watched.
+- **Session:** a handler's `no-permission` / `rate-limited` (the broker's) counts toward probing (20/min) and
+  suspension (100/min), integrations only. `RigPluginCallError` moved to RigPluginPolicy.swift (unit build).
+
+## PL7: review fixes, exports, Pause all, the connection line
+
+Files: shared/learn.js, store.js, controller.js, views/settings-plugins.js, views/settings.js,
+plugin-host/rig-plugins.js; RigPlugins.swift, RigPluginIntegrations.swift, RigPluginNetPolicy.swift,
+RigPluginManifest.swift, RigPluginPolicy.swift.
+
+Lane PL7, after the midway security review (`native/docs/reviews/pl7-security-midway.md`). Still behind the
+developer switch, except the store and controller rule for `plugin:` ids below, which is inert without it. No op,
+schema or remote-ops change; `app/js/engine` untouched; the plugin page's rule list and CSP unchanged.
+
+- **Manifest (S4):** under `scope: "lan"`, a `net` entry's `host` must be an IP literal, a `<name>.local`, a
+  single-label name or `$setting:<key>`; `mixer.example.com`, `mixer.lan` and `localhost` are refused at install.
+- **settings.migrate (S4):** a plugin's migrate cannot change a `lan-host` field or a field a `$setting:` host names;
+  the old value is kept and the refusal is counted (`migratePinned`, refused `no-permission`), as the other migrate
+  refusals.
+- **Broker limits (S2, S3, S6, N3):** at most 128 fragments a message (1009); pings and pongs 10 a second per socket
+  (over it: 1008 `rate-limited`), one pong waiting at a time, Rig's own frames count toward the 1 MiB send queue
+  (1008 `busy`); at most 2 DNS resolutions in flight per plugin and 8 in all (`rate-limited`); at most 5 interim (1xx)
+  responses and 100 trailer lines. Under `lan`, 169.254.169.254, 169.254.170.2 and fd00:ec2::254 are refused (S9).
+- **Results (S7, S8):** a result that can't be encoded is answered `failed` (logged); one over 64 KiB `too-large`;
+  messages are encoded without escaping `/`.
+- **New plugin call (step 4):** Rig calls `action.invoke {name}` on a running integration when a learned pedal or MIDI
+  button on one of its `exports` fires (≤ 5 a second, ≤ 4 unanswered; never while paused). Its answer is not shown.
+- **MIDI Learn ids (step 4):** `settings.midiLearn` may hold `plugin:<plugin id>:<export name>` (shared/learn.js
+  `PLUGIN_CONTROL_RE`, the manifest's id and export-name patterns) as a button (a note or a CC). `store.setMidiLearn`
+  takes it; `controller.learn` learns it as a button; a press calls `window.rig.plugins.invoke(id, name)` when it
+  exists (else nothing). Learned plugin buttons fire under Perform Lock, as learned buttons do (DECISIONS Q3 (a)).
+- **rig.plugins (Mac, switch on):** `invoke(id, name)` → rigShell `pluginInvoke {id, name}` → `{ok}` or
+  `{ok: false, code, error}`; `pauseAll(on)` → `pluginPauseAll {on}` → `{ok, paused}`. `list()` adds top-level
+  `paused` and, per running integration, `net {open, connecting, lastAddress, lastError}`.
+- **Pause all:** stops every running integration (stop reason `user`), refuses their starts and presses until it is
+  off, restarts nothing when it goes off, and is kept for this launch only. Importers are not paused.
+- **Settings › Plugins:** a Pause all / Resume button and line, a running integration's connection line, and each
+  export with Learn / Clear (through `controller.learn`, passed in by settings.js).
+
+## PL7: skeptic review fixes
+
+Files: controller.js, views/settings.js, views/settings-plugins.js, plugin-host/rig-plugins.js; RigPlugins.swift,
+RigPluginNet.swift, RigPluginIntegrations.swift, RigPluginPolicy.swift, RigSelfTestIntegrations.swift.
+
+Lane PL7, after the skeptic review (`native/docs/reviews/pl7-skeptic.md`). Still behind the developer switch, except
+the controller and Settings rules for `plugin:` mappings below, which make them inert without it. No op, schema or
+remote-ops change; `app/js/engine` untouched; the plugin page's rule list and CSP unchanged.
+
+- **A `plugin:` mapping fires only while its export is live (S1):** `controller`'s `learnedAll` leaves out a
+  `plugin:` id unless `window.rig.plugins.invoke` exists and `rig.plugins.hasExport(id)` is true. Otherwise the note or
+  CC does what it does unmapped. A press that the host refuses warns once per id, not once per press.
+- **rig.plugins.hasExport(id) (Mac, switch on):** true for `plugin:<id>:<name>` when the integration is enabled,
+  approved and exports `name`. Rig pushes the list with `__rigShell.pluginExports(list)` on enable, approve, install and
+  remove; the page also fetches it once with the new rigShell method `pluginExports` → `{controls: [...]}`.
+- **The Learn table (S1):** Settings › MIDI's Learn table and the v6 learned list show every `plugin:` mapping as
+  "Plugin <id>: <name>" with Clear, whether or not the plugin is installed.
+- **Learning an export (S2, S3, N5):** the PANIC control passes through (as `learnCapture`), a heard PANIC message is
+  refused with the new `learn()` error `panic-control`, and the status shows what was replaced. Closing Settings or
+  leaving the Plugins view cancels a pending Learn. Export rows show only for enabled, approved integrations.
+- **Broker (S4, S5, S6, N1, R2-1):** DNS lookups are counted per plugin id across runs (static); over the plugin's
+  cap of 2 or the global cap of 8 the answer is `busy`, which doesn't count toward probing or suspension. The
+  broker's connection changes refresh Settings › Plugins (throttled, 0.3 s). `net.lastAddress` is unchanged; only the
+  last 16 addresses are kept. Rig's own close (1008/1009) is sent once, with the 2 s grace before the cancel.
+- **Host calls (N2):** an `action.invoke` the plugin never answers is removed from the session's pending host calls
+  when the gate gives up on it (10 s). Round 2 (R2-2): a result for any `rig.<n>` id Rig made (n at or below its
+  counter) that isn't pending is dropped quietly (`lateResult`): a late answer, or a repeat of an answered one (PL1
+  review S3 counted a repeat `invalid`). An id Rig never made is still `invalid`.
+- **Learn table (R2-4):** without `rig.plugins`, a `plugin:` row offers Remove only (no Learn).
+
+## LAMPS
+
+Files: app/styles-v6-ipad.css, app/styles.css; test/phase2/ui-v6-ipad/run.mjs; native/docs/MAC_CHECK.md (Step 4
+item 36).
+
+Issue #1, WALKTHROUGH 7421779837 item 1 (Ryan's MacBook Pro, a large monitor): the round top-bar lamps were cut off.
+CSS only; no interface, store or engine change.
+
+- **Cause:** with the new layout on, `styles-v6-ipad.css` gave `#midi-status` and `#ready-status` `overflow: hidden`
+  at every width (UI6-U5a O7 / UI6-U8a F1, so their words ellipsize inside their own item). Each lamp sits at its
+  item's left edge, and the items are only 18 px (MIDI) and 16 px (Ready) tall, so the item's edges cut the lamp's
+  halo or ring flat on the left, top and bottom: every theme (Ember 6 px, Classic and Sanctuary 8 px, Studio 14 px
+  glows; Daylight's 3 px ring; the MIDI flash 12 px). The Sound lamp's item never clipped. Today's layout (flag off)
+  never clipped above 1250 px.
+- **Fix:** those two items clip with `clip-path: inset(-16px 0 -16px -16px)` instead: open 16 px above, below and to
+  the left (the widest halo is 14 px), and still tight on the right, where the words run on.
+- **Numbers:** the new ui-v6-ipad case measures each lamp's painted box (its box plus its outer box-shadow) against
+  every clipping ancestor, for 8 themes × 2 sizes (2560 × 1440, 1440 × 900) × 3 lamps × 4 states, in the v6 and
+  today's layouts. At 3a5afda4: 128 cut in v6 (MIDI and Ready, every theme, size and state; e.g. Classic's MIDI lamp
+  painted 1030–1058 × 13.5–41.5 inside an item of 1038–1249 × 18–37), 0 in today's layout, in Chromium and in
+  Playwright's WebKit 26. With the fix: 0 and 0 in both.
+- **Narrow windows (≤ 1250 px), both layouts:** `styles.css` put `overflow: hidden` on the whole lamp row
+  (`.tb-status`, polish-2A G5), which is only as tall as its words (≈ 19 px), so all three lamps' halos were cut top and
+  bottom. A MacBook Pro window can be that narrow (the Mac minimum is 1024 × 700). It is `clip-path: inset(-16px 0)`
+  now: the sides clip at the row's edges as before (no status word spills out), with 16 px above and below.
+- **Numbers (narrow):** LAMPS also runs at 1200 × 800 and 1024 × 768 (8 themes × 4 sizes now), and at ≤ 1250 px it
+  checks that the row still clips its sides at its own edges. At 992ca8ec: 144 cut in v6 and 144 in today's layout,
+  in Chromium and WebKit (e.g. Classic's MIDI lamp at 1200 × 800 painted 13.5–41.5 high in a row clipping at 18–37).
+  With the fix: 0 and 0. Mutations: `overflow: hidden` back or `inset(0)` → 144 / 144 cut; `inset(-16px)` (sides
+  open) or no clip → the side check fails.
+
+## PREVIEW
+
+Files: app/js/controller.js, app/js/views/v6/edit/chooser.js, app/js/views/v6/edit/instrument.js,
+app/remote/full/views.js; test/phase1/shell/preview.test.mjs, test/phase2/ui-v6-edit/preview.tests.mjs (run.mjs),
+test/phase2/ui-v6-edit/u5b.tests.mjs (one message); native/docs/lanes/PREVIEW-LANE.md; native/docs/MAC_CHECK.md
+(Step 4 item 37).
+
+Issue #1, WALKTHROUGH 7421779837 item 2 (Ryan's MacBook Pro): in "Change instrument", a click on a tile plays that
+sound at once, so you can try it on the keyboard. Cancel goes back exactly, Use keeps it, a sound that has to load
+says "loading…", and Esc or a click outside is Cancel. The design and its reasons are in PREVIEW-LANE.md.
+
+- **Controller (new, additive):**
+  - `previewInstrument(i, 'type:id' | ref)` → `Promise<{ok, reason?, silent?}>`. It settles `ok` after the commit (the
+    samples are decoded). Reasons: `secondary`, `perform-locked`, `not-ready`, `bad-slot`, `not-played`, `failed`,
+    `superseded`, `ended`, `song`. `silent` means the place is muted or at level 0.
+  - `endPreview({keep})` → boolean (a preview was on).
+  - `previewing()` → `{songId, slot, value, ready} | null`.
+  - A `'preview'` event.
+  - **Live only:** the store is never written. `applyDiff` and `reprepare` send `withPreview(live(song))`, which is
+    place `i` as the store's own instrument write would hold it: `normalizeSlot` with fresh params, or
+    `defaultSlot` for an empty place. That goes through today's re-prepare and gapless commit, so held and pedalled
+    notes behave as in today's instrument change.
+  - A song switch (`applySong`) drops the preview, and so does turning Perform lock on. A slot move takes the
+    preview with its place, and removing the place ends it. A failed load takes back an earlier preview that is still
+    playing. `live()`, `scenes.view()` and scene capture are unchanged.
+- **Chooser (`openChooser`, backward compatible):**
+  - New optional options `preview(value)` and `endPreview(keep)`. Without them, or when `preview` does not return a
+    promise, the chooser is today's.
+  - With them, a tile click previews, and the place's own tile ends the preview. Any close but Use calls
+    `endPreview(false)`. Use calls `onUse`, then `endPreview(true)`.
+  - Tile marks: **loading…** (`aria-busy`, `data-preview`), **playing now**, **was playing**, **could not load**,
+    **muted**. The footer note becomes the preview's `role=status` line, so the footer keeps its height.
+  - New: a pointerdown outside the dialog cancels. Edit's bottom row, the on-screen keys and the toasts are
+    exceptions.
+  - `_debug.preview()`.
+- **instrument.js:** feature-detects `controller.previewInstrument` / `endPreview` and passes them for its place.
+  **Remote:** `CONTROLLER_DETECTED` includes both, so the full remote's chooser stays today's.
+- **Not changed:** `app/js/engine` (frozen), the store, the layout from before v6 (`slot.js` menu: a row already
+  applies at once, with Undo), backups, Revert and Undo.
+- **Numbers:**
+  - Unit: 14 tests in `preview.test.mjs`. At d6ffb33e, 14/14 fail (no `previewInstrument`).
+  - Playwright: 7 PREVIEW tests in ui-v6-edit. At d6ffb33e, 6/7 fail. The seventh, the remote fallback, is today's
+    behaviour and passes there by design.
+  - With the change: 14/14 and 7/7.
+  - Mutations:
+    - Cancel's re-prepare removed from `endPreview`: unit 5 fail (Cancel deep-equal, refused Use, Cancel while
+      loading, lock, empty place), and Playwright Cancel deep-equal, Esc / backdrop / outside and loading fail.
+    - The chooser not ending the preview on close: Playwright 7/7 fail.
+    - The overlay keeping the old params: unit "slot swapped as the store would" and "edits meanwhile" fail.
+    - The song-switch drop removed: unit "song switch" fails.
+  - The Playwright Cancel test compares the store slot and the engine's own `getState().patch.slots[0]` before
+    opening and after Cancel, deep-equal. That slot holds the instrument's own param, release, pedalHold, EQ, touch,
+    range, level and sends.
+  - Suites on lane-preview:
+    - shell unit: 533/533;
+    - test/unit/remote: 222 pass, 0 fail;
+    - ui-v6-edit: 58/58, flag-off purity included;
+    - edit-v2: 17/17 files;
+    - remote-full: 51/51, the spy pass included;
+    - ui-v6: 98/99. The one failure, "U7c song menu … Delete (hold)", also fails at d6ffb33e on this machine, so it
+      is not from this lane.
+
+## PREVIEW: skeptic round 1
+
+Files: app/js/controller.js, app/js/views/v6/edit/chooser.js, app/js/views/v6/edit/instrument.js;
+test/phase1/shell/preview.test.mjs, test/phase2/ui-v6-edit/preview.tests.mjs; native/docs/lanes/PREVIEW-LANE.md,
+native/docs/MAC_CHECK.md (item 37); native/docs/reviews/preview-skeptic.md (the review).
+
+Verdict FIX FIRST on 45066597. The fixes:
+
+- **P1 (major): a committed preview could outlive the preview.**
+  - Cause: when a song switch failed (the prepare threw, or the commit was refused twice), or a Cancel's re-prepare
+    failed, the engine went on playing the unsaved sound while the views showed the stored one.
+  - `applySong`'s two fallbacks now re-prepare the song they fall back to when `overlayLive`.
+  - A take-back re-prepare that fails (no preview wanted, overlay still live) is tried once more. If that fails too,
+    it is owed: the next `applyDiff` re-prepares with force. Both flags clear on a commit without an overlay.
+  - A stale preview's failed plan is handled the same way.
+- **P2 (minor): "could not load" for samples.**
+  - New: `previewInstrument` settles `{ok:true, missing:'all'|'some'}` when the previewed sampler's samples are
+    known to have failed. The controller reads `engine.cache` / `engine.registry.samplers`, as `songReady` does.
+  - The chooser shows **could not load** / **partly loaded**.
+  - Web engine: per file. Native shim: per sampler, and only once its mark has arrived. The lane doc says so, and
+    MAC_CHECK no longer promises more.
+- **P3 (minor): the chooser hears the controller end a preview.**
+  - New: the `openChooser` option `previewing()` and the method `syncPreview()`.
+  - `instrument.js` listens to the controller's `'preview'` event and calls it. The marks reset when Perform lock or
+    a song reload ends a preview while the chooser stays open.
+- **P4 (test gap):** a Playwright case pins the chooser's stale-result guard: click A, then B while both load, then
+  Cancel; the engine is back on the place's own slot.
+- **P5 (nit):** the outside-click Cancel is only registered when the chooser has a preview, so the remote's chooser
+  is unchanged.
+- **P6, P7:** documented as known in PREVIEW-LANE.md.
+
+**Numbers:**
+
+- **Failing first, at 45066597:**
+  - unit: the 5 new tests fail (P1 ×4, P2);
+  - Playwright: P2, P3 and the P5 check fail. P4 passes there: it pins a guard that already existed, and its
+    mutation is below.
+- **With the fixes:** unit 19/19, Playwright PREVIEW 10/10.
+- **Mutations, each restored afterwards:**
+
+  | Mutation | Result |
+  |---|---|
+  | the `applySong` fallback re-prepares removed | unit probe A and refused-switch fail |
+  | the retry removed | probe D and owed fail |
+  | the owed re-prepare in `applyDiff` off | owed fails |
+  | `sampleGaps` always `{}` | unit P2 and Playwright P2 fail |
+  | `syncPreview` a no-op | Playwright P3 fails |
+  | the stale-result guard reduced to `!open` | Playwright P4 fails |
+  | the outside listener ungated | the remote-fallback test fails |
+- **Suites, one at a time** (ports free, no build running, 76% memory free):
+  - preview.test.mjs: 19/19;
+  - shell unit: 538/538;
+  - ui-v6-edit: 61/61;
+  - remote-full: 51/51;
+  - ui-v6: 98/99. The one failure is the same "U7c song menu … Delete (hold)" that fails at d6ffb33e.
+
+## PREVIEW: skeptic round 2
+
+Files: app/js/controller.js (`applySong`'s commit-refused fallback); test/phase1/shell/preview.test.mjs;
+native/docs/lanes/PREVIEW-LANE.md, native/docs/MAC_CHECK.md (item 37); native/docs/reviews/preview-skeptic.md (the
+round 2 review).
+
+Verdict on 417fe3d6: the code can merge; fix the docs first. The changes:
+
+- **P8 (docs): the Mac cannot say "could not load".** Round 1's P2 note above ("Native shim: per sampler, and only
+  once its mark has arrived") is wrong. On the Mac a sampler whose files failed reads **playing now**:
+  - the core's `samples` event carries a loaded flag only, with no failure flag;
+  - that flag counts a failed sample as settled (`cache_service.cpp:542-553`), so a broken sampler is reported loaded;
+  - the shim's `_markSamples` (`bridge-engine.js:565-575`) then clears any earlier failed mark.
+
+  Only the web engine says **could not load** / **partly loaded**. The lane doc, its new "Follow-ups" section and
+  MAC_CHECK 37 now say so. The later fix is a failure flag in the core's event, kept by the shim and mapped to
+  `missing: 'some'`. That is core and shim work; the JS engine is frozen.
+- **P11 (code): a refused reload of the same song kept the overlay.** `applySong` of the current song drops the
+  preview. If the engine then refused the commit twice, the fallback re-prepared only when falling back to a
+  *different* song, so the engine went on playing the unsaved sound. It now re-prepares the stored song whenever
+  there is one to fall back to and `overlayLive`; the store selection still moves only for a different song.
+- **P10 (tests):** three paths from round 1 now have tests that bite: the take-back retry after a refused commit, the
+  retry/owed reset after a take-back that came back, and `overlayLive` set before `catchUp`.
+- **P9, P12:** documented as known in PREVIEW-LANE.md (an owed restore waits for a store edit; "Use" while loading
+  whose plan fails with no earlier overlay keeps the old instrument, as today).
+
+**Numbers:**
+
+- **Failing first:** the new P11 test fails on 417fe3d6's controller (no re-prepare after the refused reload). The
+  three P10 tests pass there: they pin round 1 code, and their mutations below show they bite.
+- **Mutations, each restored afterwards from a copy:**
+
+  | Mutation | Result |
+  |---|---|
+  | the P11 re-prepare removed | P11 and round 1's refused-switch test fail |
+  | commit-refused branch's `else if (!preview && overlayLive) return restoreFailed(id)` removed | P10 retry fails |
+  | `if (!overlayLive) restoreRetried = restoreOwed = false` removed | P10 reset fails |
+  | the `overlayLive` line moved after `catchUp` (the reset line left in place, or moved with it) | P10 catchUp fails |
+- **Suites, one at a time** (no build or test process running, ports 8437/8438 free, 77% memory free):
+  - preview.test.mjs: 23/23;
+  - shell unit: 542/542;
+  - ui-v6-edit: 61/61.
+
+## DRONEPAD (D62)
+
+Files: native/core/src/drone/drone_pad.{h,cpp} (new), drone_core.{h,cpp}, drone_service.{h,cpp}, drone_unit.{h,cpp},
+drone_freeze.cpp; native/core/tests/test_drone_pad.cpp (new), test_model_util.h; app/js/store.js,
+app/js/controller.js, app/js/views/v6/edit/chooser.js, app/js/views/v6/edit/drone.js, app/js/views/edit/panels/drone.js;
+test/phase1/shell/dronepad.test.mjs (new), test/phase1/engine/suites.mjs (`dronePadFallback`),
+test/phase1/shell/controller.test.mjs and panic2.test.mjs (the configure payload),
+test/phase2/ui-v6-edit/dronepad.tests.mjs (new, run.mjs), test/phase2/edit-v2/panels/drone.test.mjs;
+native/docs/lanes/DRONEPAD-LANE.md,
+native/docs/DECISIONS.md (D62), native/docs/ENGINE_CONTRACT.md (`drone.configure`), native/docs/MAC_CHECK.md (Step 4
+item 38), native/docs/reviews/dronepad-midway.md (the midway review).
+
+Issue #1, comment 7421832252: the key drone can hold a pad instrument. Design, numbers and what is known are in
+DRONEPAD-LANE.md.
+
+- **Store (additive, no SCHEMA bump):** `song.drone.instrument = {type: 'sampler' | 'synth', id}`, absent unless set.
+  - `normalizeDrone` keeps only `type` and `id`, and drops anything else.
+  - `store.set('…drone.instrument', null)` removes it; anything that is not a ref is refused.
+  - An id over 256 UTF-8 bytes is refused (`DRONE_INSTRUMENT_MAX`, review M6).
+  - `migrate()` stays idempotent and keeps unknown drone fields.
+  - New export `droneInstrument(v)`.
+- **Controller:** `applyDrone` reconfigures when the instrument changes, and every `drone.configure` carries
+  `instrument` (`null` = none). The expectations in controller.test.mjs and panic2.test.mjs gain `instrument: null`.
+- **Engine contract (`drone.configure`):** new optional key `instrument`.
+  - Native core: absent keeps it; `null`, anything that is not `{type, id}` of non-empty strings, or a string over
+    256 bytes (`kPadRefMaxLen`) clears it. `stateJson` carries `instrument` when set.
+  - Web engine (frozen): ignores it and plays the synth drone, never throwing (engine suite `dronePadFallback`).
+  - No hello protocol bump.
+- **Chooser (`openChooser`, backward compatible):** new optional `filter(it)` (the current sound always shows),
+  `place` (in place of "the Nth instrument") and `keepText`. The drone passes no `preview`, so PREVIEW's tile preview
+  stays off for it.
+- **Edit:**
+  - v6 › Drone › My Pads gets the choice Synth / My Pads / **Pad instrument**: a pads-only chooser, a "Pad: name"
+    row with "Change pad…", and a browser note on the web engine.
+  - The layout from before v6 names the pad and has **Use the synth drone**.
+  - Both disable Chord follow while a pad plays.
+- **Core:**
+  - Per-note seamless loops are baked on the drone worker and played as one set (`AudioBuf::parts`).
+  - Pad mode is never frozen.
+  - Failures warn once per instrument and play the synth drone.
+  - `renderDroneLoop` heap-allocates its `DroneUnit`: a worker stack overflow (SIGBUS in `unit.drone_freeze`) once
+    the unit passed 512 KB.
+
+### Midway review fixes (native/docs/reviews/dronepad-midway.md, verdict CONTINUE)
+
+| Finding | Fix | Test (fails without the fix: mutation-checked) |
+|---|---|---|
+| M1 the race test had no bake in flight | `DeferredHost` / `Deferred` in the tests: a DroneCore + DroneUnit whose bakes wait on a FIFO | "review M1": C→G→D in flight ends on D; G landing after D's request; off / cleared while baking start nothing; 40 keys, pool ≤ 6. Removing padTo's pending release fails it |
+| M2 loops kept the whole part's capacity | exact-size copy before `seal` | capacity == size, `sb.bytes` == held bytes |
+| M3 a whole-body copy per note; no decode limit | parts capped at `padPartFrames` (loop + seam, 21.5 s); a file over 64 MiB is not read; only the first 60 s is kept | part sizes, a 70 s file (`maxSrcFrames`), `maxFileBytes`. Each of the three removed fails |
+| M4 seam choice untested, ignored correlation | `padPickLoop`: smallest seam error within 0.05 of the best correlation | `padPickLoop` cases; no margin or no seam level fails |
+| M5 set sources on the frozen-loop players | `more` points into `padMore_[kMaxPads]`; DroneUnit 860 → 681 KB | `sizeof(DroneUnit) < 720 KB` |
+| M6 no length limit on the ref | core `kPadRefMaxLen` 256 (clears); store refuses | core and JS cases |
+| M7 cache key without the rate | `padBakeKey(inst, notes, sampleRate)` | a bake landing after `rateChanged` is not reused (bakes again at 44.1 kHz) |
+| M8 a missing sample failed the key | `PadBakeNote::alts`, nearest first, as the sampler's zone table | nearest missing → next nearest plays; none → "could not decode" |
+| M9 stale bakes ran to the end | `PadBakeRequest::gen/genAt`; `padStale` before each file and note | C→G→D: 2 bakes "superseded", no warning |
+| M11 silent file said "too short" | "the samples are silent" | the silent case |
+| M10, M11 (others) | documented (lane doc, D62, this section, ENGINE_CONTRACT) | — |
+
+**Numbers:**
+
+- **Bit-identical audio (M2, M3):** every key of 11 real converted pads plus generated 30 s and 180 s files, 134
+  bakes, was hashed before and after M2 and M3: identical. M4 changes the loop of 26 of 396 notes (18 keys), with the
+  worst seam error unchanged at 14.7 dB.
+- **Real pads in the engine after the fixes:** seam step minus body step ≤ +0.19 dB; lowest seam window against the
+  body's 1st percentile ≥ −2.92 dB; seam blends within ±0.70 dB; level against the synth drone −1.1 .. +0.9 dB.
+- **AAC through the Apple decoder** (84 bakes): mean 110 ms, worst 131 ms (before the fixes 114 / 140 ms).
+- **Fixtures:** 118/118 renders `cmp`-identical to the base.
+- **Gates on the tree after the midway fixes** (a lane commit since squashed; skeptic R2-4):
+  - ctest 126/126 on Apple clang Release (0 warnings), on llvm@20 with `-Werror` (0 warnings), and on ASan+UBSan run
+    alone (0 sanitizer lines);
+  - the `drone_pad` suite 20/20;
+  - JS: shell unit 547/547, ui-v6-edit 62/62, edit-v2 drone 8/8.
+
+## DRONEPAD (D62): ruling 1, the built-in synth pads
+
+Files: native/core/src/drone/drone_pad.{h,cpp}, drone_core.cpp, drone_service.cpp; native/core/tests/test_drone_pad.cpp;
+native/docs/lanes/DRONEPAD-LANE.md, native/docs/DECISIONS.md (D62), native/docs/MAC_CHECK.md (item 38).
+
+Coordinator ruling 1: the built-in pads are synth instruments (Warm Pad, Glass Pad, Strings, Supersaw Pad, Juno Pad,
+Shimmer Pad), so the drone bakes them by offline render and then runs the same loop path.
+
+- **Engine contract:** `drone.configure`'s `instrument` now also takes `{type: 'synth', id}` for a visible synth.js
+  patch or a synth-extra.js patch. drone-osc and unknown ids still warn once and play the synth drone. The store and
+  the UI are unchanged: the pads-only chooser already offered these six.
+- **Core:**
+  - `PadInst::synthId` and `PadBakeRequest::synthId` / `seed` are new.
+  - `padNotes` plays each note at its own pitch for a synth.
+  - New `padRenderSynthNote(id, note, sr, seed, sec, out, err)`: the engine's `inst.synth` factory as slot 0 of a
+    one-slot patch, the rng stream `inst|0|synth|<id>|<note>`, the note held 26 s (`kPadSynthSec`) at velocity 102,
+    gain .8, rendered under `rt::RenderScope`, and the garbage freed outside the scope.
+  - `padParts` takes that render where it would take a decoded file.
+- **Tests:**
+  - The fallbacks case now uses drone-osc as its refused synth; it used warm-pad.
+  - New: the render is deterministic, stereo and at pitch, and makes no allocation in the render scope; a warm-pad
+    key bakes.
+  - New: each of the six pads glides in from the synth drone and holds 60 s. It is checked for seam step against
+    body step (+0.5 dB at most), seam blends, seam minimum, no fade, level against the synth drone (±1.5 dB),
+    voicing at pitch, click hits per second no more than the synth's own note, and a key glide.
+- **Mutations** (each restored afterwards; mutate.py checks the file hash):
+
+  | Mutation | Result |
+  |---|---|
+  | the service refuses synth | caught |
+  | padNotes ignores synth | caught |
+  | padParts reads files for a synth | caught |
+  | the core does not pass `synthId` | caught |
+  | the render drops the right channel | caught |
+  | drone-osc allowed | caught by the fallbacks case |
+- **Numbers:** for each of the six built-in pads, held 60 s in key D:
+  - the seam step is at most 0.22 dB above the body step;
+  - seam blends are within ±0.93 dB;
+  - the level against the synth drone is −0.29 .. +0.83 dB;
+  - a bake, rendering included, takes 204–296 ms on this Mac.
+
+  Table: DRONEPAD-LANE.md.
+- **Gates on the tree with ruling 1** (a lane commit since squashed; skeptic R2-4): fixtures 118/118
+  `cmp`-identical to 334910ce; ctest 126/126 on Apple clang Release
+  (0 warnings) and on llvm@20 with `-Werror` (0 warnings); ASan+UBSan 126/126 with 0 sanitizer lines, run alone (no
+  other build, ctest or render process seen by a ps poll during the run; the two earlier runs overlapped the
+  skeptic's build and are not counted).
+
+## DRONEPAD (D62): the skeptic review, S1–S9
+
+Files: app/js/views/v6/edit/{drone.js,chooser.js}, app/js/shared/song-diff.js;
+native/core/src/drone/{drone_core.h,drone_core.cpp,drone_service.h,drone_service.cpp,drone_pad.h,drone_pad.cpp};
+native/core/tests/test_drone_pad.cpp; test/phase1/shell/dronepad.test.mjs, test/unit/shared/song-diff.test.mjs,
+test/phase2/ui-v6-edit/dronepad.tests.mjs; native/docs/lanes/DRONEPAD-LANE.md, native/docs/MAC_CHECK.md (item 38),
+native/docs/DECISIONS.md (D62), native/docs/reviews/dronepad-skeptic.md (the review, MERGE AFTER FIXES).
+
+- **S1, Esc and a click outside:** the drone's pad chooser registers `ctx.onEscape` while it is open (the first Esc
+  empties the search box, the next is Cancel; the handler goes when it closes), as the instrument panel's does.
+  `openChooser` gets one more opt-in option, `outsideCancels`: a click outside the dialog is Cancel without a
+  preview too. PREVIEW's choosers are unchanged; without the option a chooser with no preview keeps today's
+  behaviour (preview-skeptic P5's test still passes).
+- **S2, the built-in synth pads:** with ruling 1 all six play as pads in the app (the `drone_pad` case "the six
+  built-in synth pads hold as drones" holds each 60 s), so the chooser keeps offering them. The fallback warning
+  (a toast) now names the instrument and gives the reason, never its raw id: new `DroneHost::instrumentName(type, id)`
+  (the service: synth.js and synth-extra patches, hidden ones included, and the sampler catalogue). "<name> cannot
+  be the drone's pad instrument; using the synth drone." for one the engine has (drone-osc), "The drone's pad
+  instrument is no longer among your instruments; using the synth drone." for an unknown id. The UI test asserts
+  the row reads "Pad: <the engine's name>".
+- **S3, personal names:** no test, doc or commit of the lane names an individual converted pad. The tests use
+  `user:test-pad`; the audition case reads its list from `<RIG_DRONEPAD_REAL>/audition.txt` outside the repo; the
+  lane doc says "pad A..F"; MAC_CHECK 38 says "a converted pad". The lane, not yet on origin, was squashed so that
+  no commit in `origin/v2-native..HEAD` adds one.
+- **S4:** the "Pad: name / Change pad…" row and the browser note show only while the pad is the sound, not with My
+  Pads or Off (which keep `drone.instrument` for a later Synth).
+- **S5:** the browser note shows only with the browser's own engine (`browserEngine`, exported from v6 drone.js): not
+  the native bridge, and not the full remote's engine stub (`remote: true`), whose Mac plays the pad. Tested in node
+  against the real `createRemoteEngine()`; not run on a remote page.
+- **S6:** `DIFF_WATCH` has `drone.instrument` (absent and null compare equal), so Revert's count and the v6 Perform
+  marks count a pad change.
+- **S7:** two new `drone_pad` cases. A realtime `DeferredHost` (`live`: freeze and its 0.25 s poll run, the bakes
+  wait) freezes a synth drone, switches it to a pad, and steps the poll 1.5 s with the bake in flight: no synth
+  layer. Drone off or a cleared instrument with a bake in flight: the bake stops as superseded.
+- **S8, memory:** `padParts` renders each note's part as soon as its source is there, and frees a source after the
+  last note that can use it (as its sample or an alternative). A key whose notes come from different files holds one
+  file at a time; before, every distinct file was held at once (about 92 MB for a 4-file key, an estimate from the
+  code). New `PadParts::peakSrcSamples`. Decoding is not capped: the 64 MiB limit is on file bytes, and dr_mp3,
+  dr_wav and the host hook decode the whole file before the 60 s cut. The host hook has no length argument, so this
+  is documented (lane doc, Memory) and left as a follow-up. All 134 bakes of the 11 real pads (WAV copies) hash
+  bit-identical before and after the change.
+- **S9:** MAC_CHECK 38 says the 9th crossfades over `drone.fade` (4 s by default) and that a fallback shows a toast;
+  it also gains the Esc and click-outside step.
+- **Mutations** (each restored afterwards; the scripts check the file hash):
+
+  | Mutation | Result |
+  |---|---|
+  | S1: no Esc handler | caught (ui-v6-edit DRONEPAD) |
+  | S1: the first Esc closes (no search step) | caught |
+  | S1: no `outsideCancels` | caught |
+  | S2: the warning shows the raw id | caught (fallbacks) |
+  | S2: the service names no synth.js patch | caught (fallbacks) |
+  | S2: the row shows the raw id | caught (ui-v6-edit DRONEPAD) |
+  | S4: the row shows for any kept pad | caught |
+  | S5: the remote stub counted as a browser engine | caught (shell dronepad) |
+  | S6: `drone.instrument` not watched | caught (song-diff) |
+  | S7: the thaw guard removed | caught |
+  | S7: `releaseEl`'s generation bump removed | caught |
+  | S8: sources never freed | caught |
+  | S8: a source freed although a later note uses it | caught |
+- **Gates on the squashed lane** (the code of 42baa15b; this section's figures are the only change after it):
+  - fixtures 118/118 `cmp`-identical to 334910ce;
+  - ctest 126/126 on Apple clang Release (0 warnings), on llvm@20 with `-Werror` (0 warnings), and on ASan+UBSan
+    run alone (0 sanitizer lines; a ps poll every 2 s saw only this run's own ctest and test processes);
+  - the `drone_pad` suite 25/25 (the env-gated audition case also run once against the real pads, reading its
+    list from outside the repo);
+  - JS: shell unit 548/548; preview, dronepad and song-diff node tests 41/41; ui-v6-edit 63/63 (PREVIEW's 10
+    included); edit-v2 drone 8/8.
+
+## DRONEPAD (D62): skeptic round 2
+
+- **Verdict: MERGE** on e80328a8 (review: native/docs/reviews/dronepad-skeptic.md, "Round 2"). S1–S9 are fixed and
+  tested; ruling 1's offline-render bake runs on the drone worker, is deterministic, and its level is within
+  −0.29 .. +0.83 dB of the synth drone. Nothing from the earlier lane head was lost in the squash.
+- **New findings, none blocking:** R2-1 (the six-pad click check is weak on Strings and Supersaw), R2-2 (built-in pad
+  bake 0.2–0.4 s on the Mac mini, iPad unmeasured), R2-3 (any visible synth is accepted; a decaying one falls back
+  safely). All three are listed under "Known, not fixed" in DRONEPAD-LANE.md. R2-4: the gate notes above no longer
+  name squashed commits.
+- **Gates re-run by the skeptic** (e80328a8, Apple clang): Release 0 warnings, ctest 126/126; ASan+UBSan alone
+  126/126, 0 sanitizer lines; drone_pad 25/25; fixtures 118/118 `cmp`-identical; shell unit 548/548; ui-v6-edit
+  63/63; edit-v2 drone 8/8; song-diff 12/12; dronepad + preview 29/29.
+- This commit is docs only (no code change since e80328a8).
+
+## SCRUB: no individual Sunday Keys instrument names in the public repo
+
+- Ryan (2026-12-05): remove them. Tests and docs now use made-up ids and names: `sk-demo-grand` / "Demo Grand",
+  `sk-demo-pad` / "Demo Pad". The "(Sunday Keys)" suffix, the `sunday-keys-*` category folders and the `sk-` prefix
+  stay, since the code reads them. No interface or behaviour change; the converter stays in the private conversion
+  repo (plugin #1, PL5). Older commits still hold the names; only Ryan can rewrite history.
+- Checked: instrument-catalog and remote delete-sounds unit tests 8/8; Settings `mac` mode (delete-sounds) 39/39;
+  core ctest 126/126 on Apple clang Release, 0 warnings (test_sample_delete.cpp).
+
+## DRONESPEED (D63)
+
+Files: native/core/src/drone/drone_stretch.{h,cpp} (new), drone_pad.{h,cpp}, drone_core.{h,cpp}, drone_service.cpp;
+native/core/tests/test_drone_speed.cpp (new), test_drone_pad_util.h (new: drone_pad's helpers, moved unchanged),
+alloc_trap.cpp (a per-thread byte tally; the over-aligned forms replaced too),
+test_drone_pad.cpp (the helpers moved out, its cases unchanged); app/js/store.js, app/js/controller.js,
+app/js/views/v6/edit/drone.js, app/js/views/edit/panels/drone.js; test/phase1/shell/dronespeed.test.mjs (new),
+controller.test.mjs and panic2.test.mjs (the configure payload), test/phase1/engine/suites.mjs
+(`dronePadSpeedIgnored`), test/phase2/ui-v6-edit/dronepad.tests.mjs and u5b.tests.mjs (the bind guard),
+test/phase2/edit-v2/panels/drone.test.mjs; native/docs/lanes/DRONESPEED-LANE.md (new), DRONEPAD-LANE.md ("Not
+verified": the seams by ear), DECISIONS.md (D63), ENGINE_CONTRACT.md (`drone.configure`), MAC_CHECK.md (Step 4
+item 39); native/docs/reviews/dronespeed-midway.md and dronespeed-skeptic.md (the reviews).
+
+Issue #1, comment 7446484776: a pad instrument's own motion plays faster or slower while the pitch stays. Design,
+numbers and what is known are in DRONESPEED-LANE.md.
+
+- **Store (additive, no SCHEMA bump):** `song.drone.padSpeed`, a number 0.5 .. 2, absent = 1×.
+  - New exports `dronePadSpeed(v)`, `DRONE_PAD_SPEED_MIN` (0.5) and `DRONE_PAD_SPEED_MAX` (2).
+  - A write is clamped and rounded to 1/1000; 1× and `null` remove the key; anything that is not a finite number is
+    refused. `normalizeDrone` applies the same rule and drops a non-number.
+  - `migrate()` stays idempotent and keeps unknown drone fields.
+- **Controller:** every `drone.configure` carries `padSpeed` (1 when absent), and a change of it reconfigures (never a
+  `setParam`). The expectations in controller.test.mjs and panic2.test.mjs gain `padSpeed: 1`.
+- **Engine contract (`drone.configure`):** new optional key `padSpeed`.
+  - Native core: a number is clamped to 0.5 .. 2 and rounded to 1/1000; `null` or anything that is not a number is 1;
+    an absent key keeps the speed. `stateJson` carries `padSpeed` when it is not 1. A change while a pad plays
+    re-bakes the key and glides over `drone.fade`, and so does a change after a pad bake failed because a body was
+    too short to loop and the synth drone took over (skeptic S1: a body too short at 2× may sustain at 1×; R2-1: not
+    after a missing or undecodable file, and a retry that fails again leaves the synth drone as it is); otherwise it
+    is only stored.
+  - Web engine (frozen): ignores it (engine suite `dronePadSpeedIgnored`). No hello protocol bump.
+- **Core:** the pad's part at pitch is time-stretched at bake time on the drone worker by our own WSOLA
+  (`padStretch`, no third-party code), then looped as in D62. Speed 1 takes D62's path exactly (no stretch, the same
+  cache key and synth render length). The cache key adds `|x<speed × 1000>` for other speeds. Stale bakes are dropped
+  as key changes are (seq and generation), and the stretch itself checks the generation every 64 segments.
+- **Edit:**
+  - v6 › Drone › My Pads: a **Speed** row (log slider 0.5×–2×, double-click and a **1×** button reset, one arrow-key
+    press per 0.05 step), shown only while a pad instrument is the sound. A change dots My Pads and the Drone tab.
+  - The layout from before v6: "Pad speed: 1.5× (set in the new Edit)." read-only, while a pad plays.
+  - U5b's guard (v6 binds no address today's panels don't) names `drone.padSpeed` as the v6 Edit's one extra.
+- **Numbers** (Apple clang Release on the Mac mini; DRONESPEED-LANE.md "Measurements"):
+
+  | | 0.5× | 1× | 2× |
+  | - | ---- | -- | -- |
+  | Synthetic LFO pad: LFO rate / fundamental | 0.400 Hz / 196.00 Hz | 0.800 Hz / 196.00 Hz | 1.600 Hz / 196.00 Hz |
+  | Generated pad, bake (keys C / D) | 234 / 258 ms | 168 / 191 ms | 195 / 219 ms |
+  | Built-in synth pads, bake | 195–232 ms | 193–261 ms | 355–481 ms |
+  | Real converted pads (11 × 12 keys), slowest bake | 163 ms | 87 ms | 133 ms |
+  | Held while a note is stretched (part at pitch, output, work) | 11.9 MiB | — | up to 23.7 MiB |
+  | Peak over 1×: sampler pad / built-in synth pad | about +4 MiB / about 0 | — | +15.8 / +23.7 MiB |
+  | Whole bake's peak, one thread (skeptic's measure) | 37–48 MiB | about 47 MiB | 59–60 MiB |
+  | seamCheck failures, real pads | 0 | 0 | 0 |
+
+  The 64 MiB file and 60 s caps are unchanged. The audio thread allocates nothing (the 120 s holds at 0.5× and 2×,
+  and the synth-pad holds). The figures are after the midway review's fixes below.
+- **Midway review** (native/docs/reviews/dronespeed-midway.md, on 7fc80ecb, verdict CONTINUE). Each fix has a test
+  that fails without it (mutation-checked):
+
+  | Finding | Fix | Test |
+  | ------- | --- | ---- |
+  | M1: the 2× memory figure left out the stretch's work buffers (a full-rate mono copy, a quarter-rate copy, double prefix energies: +29.6 / +37.4 MiB over 1×, not +16 / +24) | No copy of the input: each segment box-averages only its template and its candidates' span into ~20 KB of scratch (sliding energies). The output is exactly its frames (no `shrink_to_fit` copy). `PadStretchStats::heldSamples` counts what the stretch holds; the bake adds the part at pitch. Now +15.8 / +23.7 MiB at 2× | "review M1": the count equals the bytes the stretch asks operator new for (tests/alloc_trap.cpp's per-thread tally, new); the work stays under 4 hops; the bake's figure is part + count |
+  | M2: the controller must send `padSpeed` | Already in 70b7031e (1 when absent; a change reconfigures). ENGINE_CONTRACT now says how `null` / junk differ from `gain` | dronespeed.test.mjs: 2× then reset sends 1; a song without the key after one at 2× sends 1; a Speed change alone reconfigures |
+  | M3: no stretched synth pad held in the engine | Test only | "review M3": Strings, Supersaw Pad, Warm Pad held 58 s at 0.5× and 2× (click rate against the synth's own note, level against the synth drone, wraps against controls, no fade) |
+  | M5: candidates scored on the mono sum (R = −L is silent: −1.1 dB, no alignment) | Scored over both channels: products summed over energies summed (still one position) | "review M5": R = −L splices where L alone does, corr ≥ 0.99, level within 0.25 dB |
+  | M7: the refine window off-centre by up to 3 frames | Template and candidates averaged from their own first frames: candidate j is exactly lo + 4 j | "review M7": a looped noise splices exactly in step (min corr > 0.9999) at four speeds |
+  | M8: docs | The noise test bounds 0.1 dB (measured 0.01); the hold comment says what the step figure guards | — |
+  | M4, M6 | Documented (lane doc): WSOLA's chorus loss at 2× (follow-up: scale a synth pad's own LFO and chorus rates); the one real pad's extra 2× hits come from the stretch, not a seam | — |
+
+  Scoring both channels lifted Strings' worst 2× loop corr from 0.43 to 0.71. On the real pads the worst seam step
+  at 2× is now +1.39 dB against 1×'s +1.27 (+1.08 before the fixes, on another pad; the pads' own 50 ms steps are
+  4–9 dB): not verified by ear. The skeptic review below revises the reading of it.
+- **Skeptic review** (native/docs/reviews/dronespeed-skeptic.md, on 9b7f62d4, verdict MERGE AFTER FIXES). Each fix
+  has a test that fails without it (mutation-checked):
+
+  | Finding | Fix | Test |
+  | ------- | --- | ---- |
+  | S1 (major): a pad too short at 2× fell back to the synth drone and no speed change brought it back | The core remembers that its last pad bake failed (`padFellBack_`, cleared by every start); a speed change then bakes the pad again. No shorter loop below the 1× floor (lane doc) | "skeptic S1": a 6 s single-sample pad, 1× → 2× (synth drone, warned) → 1× is the pad again; a drag across the edge ends on the pad; no restart once the instrument is gone |
+  | S2: the M3 hold guarded less than it read (the glide's ends checked on Warm Pad only, a click rate against the raw note, a 1.3 dB fade inside the 1.5 dB bound) | Test only | "review M3": each pad held at 1× too, as the reference for the click rate (≤ 1.25 × 1× + 1 /s), the glide's ends (Poisson mean + 2 sd at 1×'s rate) and the glide's shape; the loop's own gain exactly 1 after the glide; no gap in the glide; 1.5 dB kept as a backstop |
+  | S3: the real-pad reading stated as a diagnosis; two wrong sentences | The real-pad case prints the wraps against nine controls for each pad-key (now in D and A). The lane doc says what they show: at 2× the wraps beat every control on 6 of 22 pad-keys (chance 2.2; binomial p ≈ 0.02, per pad t = 2.4, p ≈ 0.04; the skeptic's longer A hold: 5 of 22, p ≈ 0.06), +0.49 dB against the mean control; 0.5× and 1× show nothing. A few tenths of a dB at the edge of chance, not a click, not M5 or M7; no longer called "not a seam fault". MAC_CHECK 39: 1× after a key change is a fresh bake | — |
+  | N1: an arrow press moved less than a 0.05 step (10–36 presses) | One press is one step (Page Up / Down five, Home / End), `aria-valuetext` follows | ui-v6-edit DRONESPEED |
+  | N2: "1× (as recorded) (set in the new Edit)." | "1× (set in the new Edit)." | edit-v2 drone |
+  | N3: the whole bake's peak not stated | Lane doc and the table above: about 47 MiB at 1×, 59–60 MiB at 2× | — |
+  | N4: the alloc tally missed over-aligned `operator new` | alloc_trap.cpp replaces the aligned forms (and their deletes) | "review M1": explicit aligned calls are counted |
+  | N5: stretched Supersaw wanders ±0.65 dB over about a minute (1×: ±0.1) | Documented (lane doc "Known", MAC_CHECK 39) | — |
+
+- **Skeptic review, round 2** (the same file, "Round 2 (9b7f62d4..8947f07d)", verdict MERGE AFTER FIXES; round 1's
+  fixes confirmed):
+
+  | Finding | Fix | Test |
+  | ------- | --- | ---- |
+  | R2-1: every bake failure set `padFellBack_`, so a pad missing, undecodable or too short at every speed re-baked on each Speed move and glided the synth drone into itself (3–5 dB dips) | (a) only a body too short to loop (`kPadTooShort`) sets it; (b) `padFailed` keeps the synth drone that already sounds in that key in full (`synthHolds`) instead of gliding it into itself | "skeptic R2-1": the missing pad and the short pad, 2× then 0.8× and a 10-step drag: no new synth layer, 1 s windows within 1 dB of the held fallback (sample-identical); the missing pad never bakes again |
+  | R2-N3: Alt / Ctrl / Cmd + arrow took the native one-position step | The key handler steps the same with any modifier | ui-v6-edit DRONESPEED |
+  | R2-N4: two lane-doc lines over 120 characters | Wrapped | — |
+  | R2-N1, R2-N2: thin margins in the M3 hold (the Strings splice bound; the gain check reads the loop element only) | Recorded under "Known, not fixed" in the lane doc | — |
+
+- **Gates** on the code after the skeptic's round 2 fixes, rebased onto origin/v2-native ac89caea (14ff76cc; the
+  docs commit after it changes no code), at most two heavy jobs, ASan alone:
+  - Fixtures: `rig_render` of native/golden/manifest.json, 118/118 `cmp`-identical to a10871af.
+  - ctest 127/127 on Apple clang Release (fresh build, 0 warnings), on llvm@20 20.1.8 with `-Werror` (fresh build,
+    `CMAKE_OSX_SYSROOT` MacOSX26.5.sdk, 0 warnings) and on ASan+UBSan (RelWithDebInfo, `-fno-sanitize-recover=all`,
+    run alone: 0 reports). Each run skips the same 13 `golden.*` comparisons as the base; the fixtures gate covers
+    them.
+  - drone_pad 25/25 (237,981 assertions, as before); drone_speed 19/19 (409,520).
+  - Core mutations 38/38 caught (round 1's 33 that still apply, re-run, and 5 for R2-1).
+  - JS: shell unit 555/555; ui-v6-edit 64/64; edit-v2 drone 8/8; dronepad + preview + dronespeed + song-diff node
+    tests 48/48; engine suite `dronePadSpeedIgnored` 1/1; JS mutations 21 of 22 caught (one equivalent; lane doc),
+    each test run unmutated first. The first round's 15/15 ran the v6 test filtered to the DRONESPEED case alone,
+    which fails without the DRONEPAD case before it, so its five v6 catches were not meaningful; they are real now.
+  - The real-pad case (`RIG_DRONEPAD_REAL`, outside the repo) passed after round 1's fixes and prints the wraps
+    against controls; round 2 changes only what follows a failed bake, so it and the 12 audition renders were not
+    run again.
+- **Follow-up, not in this lane:** "follow the song tempo" (a pad has no reference tempo, so 1× needs a meaning
+  first), speed for keyboard instruments, and (review M4, not tried) rendering a built-in synth pad with its own LFO
+  and chorus rates × speed instead of stretching it.
+
+## IPADFIX
+
+Files: app/styles-v6.css, app/styles-v6-edit.css, app/styles-v6-ipad.css; tools/themes/v6-tour.mjs,
+test/phase2/ui-v6-themes/run.mjs (header), test/phase2/ui-v6-ipad/run.mjs.
+
+Issue #1, comment 7463850661: two UI-suite failures on 01cdb1d9 (ui-v6-ipad and ui-v6-themes are not in CI).
+
+- **New v6 token `--v6-star`** (on `:is(.v6, .v6-st)`, beside `--v6-danger`): a favourite's ★ in Edit's chooser,
+  `color-mix(in oklab, var(--warn) var(--v6-cmix), var(--text))`. Themes may set it; none has to. The ★ was a literal
+  `#f5c542`: 1.05–1.45:1 on Daylight Day's and Sanctuary Day's tiles, rest and hover.
+  - It borrows `--warn` on purpose (skeptic F3). That breaks the "amber (`--warn`) is lock / hold only" rule in the
+    Sanctuary, Sanctuary v2 and Studio headers: on the dark themes the ★ is close to the hold / lock amber, on Ember
+    close to the accent orange, and on the day themes it is a dark brown or maroon. Nothing on the chooser is a
+    warning. A theme that wants its own star colour sets `--v6-star`. ★ and ☆ always differ by shape too (filled or
+    outline), so colour is never the only cue.
+- The ☆ is `--muted` at full strength (it was `--muted` at opacity .6: 2.55–4.22:1, 150 fails over the 30 runs).
+  Hover keeps its tint and no longer changes the opacity.
+- iPad (`pointer: coarse`) only: Settings › About's Privacy policy link stays inline with `padding-block: 14.5px`,
+  a 44 px tap area that doesn't grow the line (it was 84 × 15 at 820 × 1180). Skeptic F1: a 44 px `inline-flex` box,
+  the first fix, set the "Privacy" label 13 px above its value. The Mac's fine pointer keeps today's look.
+- **ui-v6-ipad:** new test "IPADFIX F1": at 820 × 1180 the label's and the link's words start within 2 px of each
+  other, the link is ≥ 44 × 44, and a tap at its hit area's top and bottom edges reaches it. On the inline-flex box
+  it fails (367 vs 380).
+- **ui-v6-themes (v6-tour.mjs):** `edit-chooser` now stars three instruments (the selected tile's first) before the
+  audit, so ★ and ☆ are both measured in every theme and size, and restores the favourites on leave. A new Mac-only
+  state, `edit-chooser-hover`, forces a real `:hover` through the DevTools protocol (`CSS.forcePseudoState`) on every
+  star and on its cell, the tiles and the chooser (the tour moves the pointer away before each shot). Skeptic F2: the
+  first version copied the `.v6e-ch-star:hover` rules and passed a `.v6e-ch-cell:hover` star colour of `#ddd`; this
+  version fails it (5 text fails on Daylight Day). Skeptic F4: the favourites saved on entry start as null, so a
+  failed entry never restores another context's list. With the ★ set back to `#f5c542` the suite fails on Daylight
+  Day and Sanctuary Day at every size, rest and hover (24 text fails over the 6 runs).
+
+## PORTRAIT
+
+Files: native/apple/project.yml; app/styles-v6-ipad.css, styles-v6-sidebar.css, styles-v6-edit.css,
+styles-v6-bank.css, styles-v6-chart.css, styles-v6-states.css; app/js/views/v6/portrait.js (new), perform.js,
+strips-row.js, chart/chart.js, sidebar/sidebar.js, edit/edit.js, instrument.js, catpanel.js (the portrait query
+only); test/phase2/ui-v6-ipad/run.mjs, test/unit/v6/portrait-mq.test.mjs (new); native/docs/MAC_CHECK.md (step 5,
+step 4 item 43), native/docs/lanes/U9-review-list.md (items 51, 39), docs/release-notes-2.0.md, BACKLOG.md (2.0.x
+narrow windows); native/docs/reviews/portrait-skeptic.md (rounds 1 and 2, verbatim).
+
+U9 item 51, Ryan 2026-12-06: "fix the portrait mode issues. use new ui", and "sidebar would be below or above
+instead of on the right". No store, PARAMS, controller or engine change; no view forked. The iPad app's default
+layout is left to lane V6ONLY (D64: v6 only); the tests turn v6 on with `?ui6=1` as the other v6 suites do.
+
+- **Info-iPad:** `UISupportedInterfaceOrientations~ipad` lists all four orientations, and `UIRequiresFullScreen:
+  true` stays (skeptic F2): the app is always full screen, so no Split View, Slide Over or Stage Manager window. In
+  Chromium the portrait layout gave the faders 0 px of track in portrait-shaped windows under about 1110 px tall
+  (585 × 820, 678 × 1024, 507 × 694), and at 375 px the page scrolled both ways; a minimum window size and a narrow
+  layout are a 2.0.x BACKLOG row, which then drops the key. iPadOS 26 says the key is deprecated, so Xcode's console
+  may warn. Ryan chose portrait (U9 item 51); keeping full screen for 2.0 is the coordinator's call from the
+  review's F2, pending Ryan's OK. Item 41 stays open. check.sh `apple-sim` builds
+  WorshipRig-iPad for the simulator; this Mac has no iOS simulator runtime, so the app was not launched or rotated
+  here.
+- **One portrait query** (skeptic F3, F4): `PORTRAIT_MQ` lives in `views/v6/portrait.js` and perform, chart, sidebar,
+  edit, instrument and catpanel import it. It is `(orientation: portrait) and (max-width: 1024px), (orientation:
+  portrait) and (max-width: 1100px) and (pointer: coarse)`. The second half takes in the 13" iPad Pro (M4), 1032 ×
+  1376 upright, which kept the landscape layout (the sidebar a 220 px column on the right). It is touch-only so a Mac
+  window 1025–1100 px wide and taller than wide keeps the landscape board: at 1060 × 1080 the band had left the
+  faders 60 px, the column leaves 482. A Mac window ≤ 1024 px wide and taller than wide took the portrait layout
+  before this lane too (1024 × 1100: 200 px of track). Every portrait `@media` in app/styles-v6*.css lists the same
+  two members; `test/unit/v6/portrait-mq.test.mjs` fails if a copy drifts or a v6 module spells its own.
+- **Perform's sidebar upright is a band under the strips** (U8a built that; it now covers every iPad). Below,
+  not above: the song, the strips and the faders stay where the hands go first; the band holds what is looked at
+  less often (Drone, Setlist, Notes, Click, Chart), right above the keyboard row. It is the board's full width and at
+  most 340 px high (300 px, 240 px with a Learn / Arrange bar or the Start here card, as before). The other screens
+  have no right column: Edit's library (a left column turned) is the ☰ Songs drawer upright, as U8a built it, and
+  Settings is a dialog that drills in to one category. The band lays its modules out across: Drone and Click already
+  had wide layouts (`@container v6sb (min-width: 600px)`), and the Setlist's rows now go side by side upright
+  (`minmax(220px, 1fr)` columns: three at 820 px, four at 1024), nine songs in sight instead of two (short
+  portrait: below).
+- **Short portrait** (skeptic F1; ≤ 1160 px tall, `SHORT_PORTRAIT_MAX_H`: the 9.7" and 10.2" iPads and the mini):
+  the band is at most 180 px (a 101 px body; 124 px, a 45 px body, with Learn / Arrange or the Start here card),
+  and while arranging the strips' Space / Echo / Octave / Sustain grid steps aside, as it does on short landscape
+  windows. Faders' track before → after: 768 × 1024 0 → 116 (Learn 108, Arrange 158), 810 × 1080 60 → 180,
+  744 × 1133 69 → 225 (Arrange 13 → 267). The taller iPads keep the 340 px band (820 × 1180: 160 with Setlist open,
+  the band's full 300 px, as the round 2 review measured; 170 with Drone, whose content is 290 px; Learn 156,
+  Arrange 104). In that band (skeptic R2-1, R2-4):
+  - **Setlist:** "My Set" and + Add song (44 px) over the list, then Prev / Up next (52), left the list 0 px and
+    the body's 11 px scroll cut Up next. The title goes (the tab names it) and the list, Prev / Up next (44 px) and
+    + Add song share one row: the list is the body's height (101 px, two songs; 45 px, one, under Learn / Arrange /
+    Start here) and scrolls, one across.
+  - **Drone:** six key columns of 44 px (two rows) instead of four, so all 12 keys show (Ab–B were under the fold);
+    the keys column is 294 px and the column gap 12, which fits the mini's 694 px body.
+- **The Start here card folds to one line** (skeptic R2-2) on short portrait and on touch screens ≤ 810 px tall:
+  its three tips side by side, the line scrolling sideways (the Mac's short windows keep it as it was). With the card
+  up the faders had 90 px at 768 × 1024 and 91 at 1024 × 768 turned; now 108 and 106 (744 × 1133 217, 810 × 1080
+  172).
+- **Scroll pills:** only an instrument past the row's edge puts up the strips' name pills (`strips-row.js`). At
+  744 px four strips fit and only the slim + Add tile ran 54 px over, which put up the pills and took the ~36 px the
+  faders needed. The soft right edge still follows the row's scroll width (skeptic R2-3): with only + Add past the
+  edge (744 and 768 px upright, or a Mac sidebar that leaves the strips their room but not the tile) it shows, with
+  its 8 px under the row.
+- **The Drone module in the band:** the three wide columns needed 712 px at their minimums; the band's body is
+  694 px at 744 × 1133 (iPad mini), so "My Pads" and "Choose folder…" were cut by its overflow. When the sidebar is
+  600–899 px wide the keys take four columns (three 44 px rows) and the columns are `minmax(150px, .9fr)
+  minmax(200px, 1fr) minmax(220px, 1.3fr)`, which fit from 600 px. **This reaches the Mac too** (skeptic F6): a Mac
+  sidebar dragged to 600–899 px had six key columns of 52 px rows and now has four of 44 px. The Level / Bright /
+  Move values had a fixed 5.6em, which cut "Gentle · 30%" (74 px in 70) in the portrait band and the landscape
+  column alike; they keep their words now (the landscape track 57 → 54 px, Mac included).
+- **The song bar** takes two rows on every portrait iPad, not only ≤ 900 px: at 1024 and 1032 px the name read
+  "Sunday Pad + Pi…".
+- **The top bar at 744 and 768 px:** the lamp row had 227 px for 266 px of words; "Sound OK" showed as "Sound (",
+  and the ready lamp was 0 px wide. At ≤ 800 px REC shows only its dot (44 px; "REC" stays its accessible name, and
+  the ✕ of an unavailable recorder still shows), and the master volume is 112 px, not 140.
+- **Arrange on short landscape windows** hides the strips' chip grid up to 810 px tall (was 790), so the 10.2" iPad
+  turned (1080 × 810) keeps 96 px of track while arranging (it had 95.75).
+- **Edit's rig row upright wraps instead of scrolling:** the instruments and + Add come first (each 140–220 px), and
+  Drone · Effects · Master share a row of their own (the separator is the line break). In one scrolling row, the
+  touch screen's 44 px minimum had squeezed those three to "D…" "E…" "M…" (44 px) at 744 and 820 px. With 16
+  sounds it is four rows of instruments.
+- **Touch, short windows** (the mini turned, 1133 × 744): a strip's name row keeps 24 px, so its hit area is 44 px,
+  not 40. **Edit's library column on touch:** a hovered or focused row's Rename · Duplicate · Remove (3 × 44 px) ran
+  16 px past the 200 px column at 1180 × 820; the row's number steps aside meanwhile.
+- **Strips upright:** they stay upright strips at ≥ 150 px. Two to a row was looked at and rejected: a strip is a
+  vertical fader with its chips and needs about 355 px of height, and the board upright has about 400 px. All four
+  show side by side at every size; at 744 px only the slim + Add tile is past the edge and the row scrolls to it.
+- **Tests (ui-v6-ipad, 6 new; one unit file):** 820 × 1180, 834 × 1194, 1024 × 1366, 744 × 1133, 1032 × 1376,
+  810 × 1080 and 768 × 1024, upright and turned. Perform: the sidebar band (full width, below the strips and the
+  wheel column, ≤ 340 px), a column beside the strips in landscape, 4 strips ≥ 150 px and in sight, nothing in the
+  band cut at its sides, values whole, the song name whole, the three lamps drawn. The faders: ≥ 96 px of track at
+  every size both ways with the Drone open, in Learn and in Arrange, and no scroll pills with four instruments. Mac
+  windows (mouse): 1060 × 1080 keeps the column and ≥ 400 px of track, 1024 × 1100 ≥ 96 px. The sidebar modules
+  (the setlist's rows ≥ 3 across upright, one column turned), Quick, the song menu, Save snapshot, the Song bank.
+  Edit: each of the 7 block tabs, Change instrument, ☰ Songs; the rig tabs ≥ 90 px (turned at 1080 px they share
+  ~99 px each, names ellipsized; 44 px was the defect), upright in sight with no sideways scroll. Settings: the list
+  and every category. Each screen gets the suite's layout check: no sideways page scroll, nothing off the screen or
+  cut, 44 px targets, no top-bar overlap. `layoutReport` now also counts what a box that scrolls only vertically
+  (overflow-x hidden) cuts at its sides; before, any scroller was skipped. It also fails a scroller that shows less
+  than one 44 px row of what it holds (skeptic R2-1: the 0 px song list passed). The sweeps exempt nothing more:
+  IPADFIX gave the privacy link its 44 px (skeptic R3-1). Round 2 added: the setlist's list ≥ 44 px with Prev,
+  Up next and + Add song inside the band, at every size; the Drone's 12 keys in sight upright; the soft edge
+  whenever the strips row scrolls; the faders ≥ 96 px with the Start here card up at every size both ways. The
+  setlist's rows go ≥ 3 across upright only above 1160 px now (one across beside the buttons in short portrait).
+  - On 01cdb1d9 the first four fail (744 × 1133 "My Pads" cut; the top bar's lamps under REC; 1133 × 744 strip
+    names 40 px). On 2025f830 (before round 1) the faders test fails (768 × 1024 Learn overlap; 0–69 px tracks), the
+    Mac test fails (1060 × 1080: 59.75 px) and the unit test cannot load portrait.js.
+  - Reverting each fix alone fails its test: 9 mutations in the first round; in round 1 the 180 px short-portrait
+    cap, the Arrange chip grid, the pills rule, the 800 px top bar, the 810 px Arrange rule, dropping `(pointer:
+    coarse)` from every copy (the Mac test), one CSS copy drifted and a module's own portrait query (the unit test).
+  - Round 2: on f67ac76c the sidebar test fails (744, 768 and 810 upright: list 0 px, Up next and Prev out of the
+    band) and the faders test fails (the Learn band's 41 px body; soft edge missing at 744 / 768; with Start here
+    89.6 and 91.1 px). Mutations, each alone: the setlist row, the 124 px cap (back to 120), the soft edge on the
+    last strip only, the card fold upright, the card fold turned, four Drone key columns (each fails its test), and
+    `SHORT_PORTRAIT_MAX_H` 1150 (the unit test, which now holds every max-height query nested in a portrait @media
+    to it).
+- **Known (round 2, not changed):** in the short-portrait band the Drone's Level / Bright / Move and its toggles are
+  under the 101 px body's fold (it scrolls); Arrange's module list in the band (↑ ↓, show / hide) is a 45 px body
+  showing its hint line, so upright on those iPads modules are reordered by dragging the tabs; the Start here line
+  scrolls sideways and is cut mid-tip at its right. Turned (744–834 px tall), the landscape sidebar column shows 6–9
+  of the Drone's 12 keys without scrolling (older than this lane).
+
+## V6ONLY (D64)
+
+Ryan (D64): the new layout (v6) is the only layout from 2.0, in the Mac app, the iPad app and Chrome. The classic
+screens' code stays for now (removing it is 2.0.x and needs Ryan's go; BACKLOG "D64: remove the classic screens").
+
+- **New module `app/js/ui-layout.js`**: `uiV6On()` is the one layout question. It is `true` unless the page URL has
+  `?ui6=0`. main.js asks it for Perform (the boot mount, `applyPerformV6`) and Edit (the boot mount, `applyEditV6`);
+  `views/settings.js` `syncV6` asks it for the v6 Settings. `setUiV6Override(on)` / `onUiV6Change(fn)` serve the
+  `__rig.setUiV6` test hook only.
+- **`settings.uiV6` is ignored but kept.** store.js keeps the key, its normalisation (true or absent), its
+  device-local handling and its persistence unchanged; nothing reads it to choose the layout. A library stored with
+  `uiV6: true` keeps it, one with it absent (or an old `false`, normalised to absent) stays so, and all give v6.
+- **`?ui6=0` is a test-only, URL-only override**: today's (classic) Perform, Edit and Settings on that one page load,
+  nothing of `views/v6/` loaded. It is never stored, no UI offers it and no link produces it (the v6-only suite scans
+  `app/`, including the web remote `app/remote/`, and the native remote sources). It goes with the classic code.
+- **`?ui6=1` no longer writes anything**; it is simply harmless (v6 is on anyway).
+- **`__rig.setUiV6(on)`** (test / debugging handle, not an API) swaps the layout on this page in memory only: it no
+  longer writes `settings.uiV6`. Kept because ~25 v6 tests use it to check that the v6 views tear down whole; it goes
+  with the classic code.
+- **Removed**: main.js's store subscriber that swapped Perform / Edit when `settings.uiV6` changed (`uiV6Armed` /
+  `lastUiV6`), Settings' `uiV6` binding, and Settings › Look › Perform view's "Try the new layout (preview)" row
+  (`setting-row-ui-v6` / `setting-ui-v6`, UI6-U1 O3). Nothing switches the layout at runtime any more.
+- **Tests**: new suite `v6-only` (`test/phase2/v6-only/run.mjs`, in run-all): no flag → v6 Perform, Edit and Settings at
+  1280 × 800, 820 × 1180 and 1180 × 820; old stored libraries (uiV6 absent / false / true) → v6, uiV6 kept as stored;
+  no preview row; `?ui6=0` → classic, and a Settings change under it leaves the stored library unchanged but for that
+  setting; the static scan for `ui6=0` producers. On the unchanged code 11 of its 14 checks failed (all but the two
+  stored-`true` boots and the console check). The suites that drive the classic screens load with `?ui6=0` through
+  one helper, `test/classic-ui.mjs` (`CLASSIC_Q`, `classic(url)`); the list is in BACKLOG. The v6 suites' flag-off
+  checks (ui-v6, ui-v6-edit purity) now mean "`?ui6=0` loads nothing of v6", both sides booted with `?ui6=0`; the one
+  new request there is `/js/ui-layout.js`.
+
+## PL8: the D39 gate's host fix (the hidden main page's process suppression)
+
+Files: RigPower.swift, RigHost.swift, RigPlugins.swift, RigPluginRunner.swift, RigSelfTest.swift,
+RigSelfTestPageTasks.swift (new), RigSelfTestCI.swift (new, phase 2c), RigPluginPageHold.swift (new, phase 2c);
+app/js/remote-host.js, plugin-actions.js, main.js; tools/mac/check.sh, tools/plugins/swift-unit.sh,
+native/apple/tests/plugins/power.swift, selftest-ci.swift and page-hold.swift (new), .github/workflows/native-core.yml,
+DECISIONS.md (D37's SPI list).
+
+Lane PL8, phase 2b (native/docs/lanes/PL8-LANE.md "Host fix design" and "Host fix: as built"; the midway review
+native/docs/reviews/pl8-hostfix-midway.md). No op, store field, schema, remote op or plugin method changes;
+`app/js/engine` untouched; the remote's thresholds, budgets and tiers unchanged.
+
+- **RigPower** (shared; the hold is macOS only): a new reason `plugins` (counted like the others; no IOPM assertion,
+  no change to `system`/`display`), and a derived `page` hold, on while `remote` or `plugins` is held. `pageHeld`,
+  `pageEdges` (changes since launch), `onPageAwake: ((Bool) -> Void)?` (told the state when set, then on each change
+  only), `static pageAwake(remote:plugins:)`. `snapshot()` adds `pageAwake` and `pageEdges`.
+- **RigHost** (macOS): subscribes `onPageAwake` and sets the main web view's WebKit SPI
+  `_setPageVisibilityBasedProcessSuppressionEnabled:` to `!held` (a respond-check; skipped when a WebKit lacks it), on
+  the preferences object it made the web view with (skeptic S9), and NSLogs each call: once at launch and once per edge,
+  with whether the switch was set (skeptic S8). Private WebKit API, like RigPluginRunner's switches: a Mac App Store
+  build would have to drop or replace it (D37). Its reach is wider than the page: with it off WebKit also stops
+  suppressing the Network process (the pool-wide `processSuppressionDisabledForPageCount`, read in WebKit's source by
+  the midway reviewer).
+- **RigPlugins / RigPluginRunner**: `RigPluginRunner.state` has a `didSet` that calls the owner's `runnersLive()`.
+  RigPlugins takes `plugins` once while any runner is `starting`, `running` or `restarting` and lets it go
+  `pageReleaseDelay` (3 s) after none is, re-checked then (no flapping on a restart). Stopped, disabled, failed and
+  suspended runners stay in `runners` but no longer hold anything. `holdsPageForTest` (read-only). Phase 2c (skeptic
+  S6): the decisions are a pure `RigPluginPageHold` (steps take / scheduleRelease / cancelRelease / release),
+  unit-tested in swift-unit; `RigPluginRunState` moved into its file, unchanged.
+- **remote-host.js: the lag governor fails closed** (midway review M3). A probe still out longer than the tier's
+  threshold (LAG_MAX_MS trusted, LAG_CONTROL_MS control and charts) counts as lag; before, a reading older than
+  LAG_FRESH_MS counted as none, so a probe starved by a burst of IPC acts read as "not lagging". PANIC still always
+  passes. New read-only `lag()` → `{ms, ageMs, outMs}` (`outMs` null when no probe is out). Phase 2c (skeptic S2):
+  a probe still out after `LAG_GIVEUP_MS` (exported, 4 × LAG_FRESH_MS = 1000 ms) is given up: its time so far is
+  the reading, its late answer is ignored, and the next act or tick sends a fresh probe (before, one lost probe
+  refused every non-PANIC act for good). Acts refused while a probe is out log one `console.warn` per host.
+- **plugin-actions.js**: the returned object gains `lag()` (the instance's `lag()`, or null before one exists).
+- **main.js**: `__rigShell.pluginLag()` → a promise of plugin-actions' `lag()`, or null when plugin-actions was
+  never loaded. Read-only, for the self-test.
+- **Test hooks in release builds** (skeptic S10): `__rigShell.pluginLag` (main.js) and RigPlugins'
+  `holdsPageForTest` are both read-only and both ship in release builds, not only in self-test ones. Neither changes
+  state; `pluginLag` tells page script how loaded the page is, which it can already time for itself.
+- **Self-test** (macOS): new rows after the plugin rows, inside a new `pageBudget` of 75 s, so the watchdog `hardLimit`
+  is 240 s (90 + 75 + 75): `page-hold-plugins`, `page-hidden-tasks`, `page-hidden-governor`, `page-hidden-flood`,
+  `page-hidden-reload` (required; PL8-LANE.md says what each checks). Phase 2c: the reported-only
+  `page-hidden-reload-release` is gone (skeptic S7; PL8-LANE.md "Known"). On a WebKit without the switch
+  `page-hidden-tasks` and `page-hidden-reload` are warnings, but `page-hidden-governor`, `page-hidden-flood` and
+  `plugins-setflow-gate` stay required and FAIL: the accepted fail-safe, not "warnings only" (skeptic S5). **On CI they
+  are reported, not required** (skeptic S1; the E4 precedent): check.sh passes `RIG_SELFTEST_CI=1` to the app when
+  `GITHUB_ACTIONS` is exactly `true`, and RigSelfTestCI then records those six rows (`page-hold-plugins`, the four
+  `page-hidden-*`, `plugins-setflow-gate`) with `"required": false` and `"marker": "ci-reported"` (stderr: `warn
+  (ci-reported)`). On a Mac they stay required. Flip to required after the first green macos-15 run on v2-native (the
+  coordinator's follow-up: empty `RigSelfTestCI.ciReportedRows`). **`plugins-setflow-gate` is required** (with
+  `RIG_SETFLOW_DIR`, as `plugins-setflow`) after three passing check.sh runs; its "visible" span is relabelled (the
+  self-test's window has alpha 0, so it reads hidden). The `webcontent` check now expects exactly the WebContent exits
+  the self-test caused (`page-hidden-reload` kills one). New report key `pageHidden`. check.sh's selftest timeout is 275
+  s (was 200); native-core.yml's job timeout is unchanged (8 min).
+
+## U7CFIX
+
+The ui-v6 case "U7c song menu: Rename… / … / Delete (hold); Lock freezes all but Reset" timed out at its wait for
+the "Deleted “…”" toast (dialogs.tests.mjs) in every run on the Mac mini (4/4 before this lane, 5/5 instrumented
+here), and now and then on the MacBook. The song was deleted; the toast was put up and taken down in the same
+millisecond. A test bug, not an app bug:
+- **Cause.** The suites' `clearToasts` emptied `#toasts` in the DOM only. main.js's `liveToasts` kept the entries,
+  so the app went on counting those toasts as on screen until their timers ran out (warn = 7 s). The earlier U7c cases
+  leave three warnings: learn-mode's "A key or pad can’t move Grand Piano level…", "Perform lock is on. Unlock to
+  learn MIDI." and arrange's "Perform lock is on. Unlock to arrange.". With two or more of them still counted, the trim
+  to two (round4-perform P8: the lowest rank goes first) drops each new ok / info toast the moment it is added.
+  Evidence (a MutationObserver on `#toasts` from boot, mini, instrumented run 5): the three warnings were added at
+  45.4, 45.5 and 47.5 s, and `clearToasts` emptied the DOM at 45.9 s. Adding the third trimmed the first (learn-mode),
+  so two stayed counted: "…Unlock to learn MIDI." (45.5 s) and the arrange one (47.5 s). From the DOM clear to the
+  Delete at 51.5 s, 16 of 16 ok / info toasts were added and marked `.leaving` in the same millisecond, the "Deleted"
+  one included (skeptic R1-2).
+- **Why the mini.** It reaches the Delete 6.0 s after the 45.5 s warning, inside its 7 s. A machine that takes longer
+  gets there after it expires. Not measured on the MacBook (guess, see below).
+- **Fix (tests only, app unchanged).** New `clearToastsInPage` in `test/integration/lib.mjs`, a browser-side function
+  for `page.evaluate`: for each toast still showing, `__rig.ui.toast(words)` returns that toast's handle (an
+  identical message is merged) and `dismiss()` takes it out of `liveToasts`; then `#toasts` is emptied. The 22
+  `#toasts` `replaceChildren()` clears in 11 files (ui-v6, ui-v6-edit, ui-v6-bank, chart polish1) now call it.
+  Not yet the 12 other DOM-only clears in settings, ui-core, edit-v2 and themes (skeptic R1-1; BACKLOG "Tests:
+  DOM-only toast clears"). The helper reaches only toasts still in the DOM, so in a page where one of those ran
+  first, the ghosts it left stay counted (R1-4).
+- **Test.** The U7c case now puts two warnings up and clears them right before the Delete, so the full-stack condition
+  holds on every machine, and it waits for a "Deleted “" toast that is not `.leaving` (the old `innerText` match could
+  pass on a toast already on its way out, during its 220 ms fade).
+- **Not changed (for a decision).** In the app itself, two warnings on screen still drop a later ok / info toast at
+  once: a "Deleted …" within 7 s of two "Perform lock is on" warnings is not shown (the warnings are). That is P8 as
+  specified, and the stack and the screen agree; only the tests' clear made them disagree.
+- **Numbers** (Mac mini, 10 CPUs, memory ≥ 71 % free, one suite at a time):
+  - Before: the full ui-v6 failed this case 9/9 (4 before this lane, 5 instrumented here).
+  - Failing first: the new case alone (`UI6_ONLY='U7c song menu'`; the runner adds the boot pair and the console
+    check, so each run prints n/5) with the old DOM-only clear failed, at the new wait: 1/1 runs. With
+    `clearToastsInPage` it passed. Mutation (the helper's app dismissal switched off, DOM clear kept): failed at the
+    same wait, author 1/1, skeptic 3/3; with the fix, skeptic 3/3 passed. The mutation with the old `innerText` wait
+    also failed (1/1): the injected warnings make it fail, not the stricter wait (R1-3).
+  - After: ui-v6 99/99 in 5 of 5 full runs (100-102 s each); ui-v6-edit 64/64; ui-v6-bank 24/24; chart 46/47, then
+    47/47 twice. The chart miss was "U7b polish1 O2: auto-scroll keeps running…", which runs before that file's one
+    toast clear and uses no toast; it also failed 1 of 5 runs on the base commit (708eddff), so it is a separate
+    flake, not this change.
+
+## REDPL8: the CI red on 708eddff (native-core run 47885093956)
+
+PL8's merge run failed remote-webkit (remote-full 48/51) and mac-check (`plugins-flood: main thread stalled 456 ms`),
+and build-test (macos-15) was cancelled. **Re-run (measured):** the failed jobs re-run on GitHub on the same commit
+(attempt 2) all passed, 6 of 6: remote-full under WebKit 51/51 (Lock overlay in 256 ms) and `plugins-flood` with a max
+gap of 60 ms (122,607 dropped). Neither failure was reproduced, on CI or on the mini. What each was, with what is
+known and what isn't (skeptic round 1: native/docs/reviews/redpl8-skeptic.md):
+
+- **build-test (macos-15), cancelled: no runner, not the code.** The job has no steps and no runner name; its
+  annotations say "The job was not acquired by Runner of type hosted even after multiple attempts" and "Due to
+  capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times".
+- **remote-webkit: cause not found; the governor is unlikely.**
+  - What the log shows: in the Lock overlay test, Lock and the edit under it landed within about 0.15 s, then the
+    Mac's store was not unlocked within 3 s. The Control test then found Next disabled for 30 s and N8 timed out
+    waiting for the screen lock's text on Control. UNVERIFIED (not in the log): that the Unlock never reached the
+    fake Mac, and that N8 read "Mac locked"; both are what a Mac still locked would give.
+  - Why the lag governor is unlikely: a set the Mac answers `rate-limited` is sent again every 600 ms with no limit
+    (remote-store.js, views review S7), and the Mac was still locked during N8, about 35 s after the click. A
+    governor refusal would have had to repeat for all of that.
+  - Not evidence: the CI log has no `[remote-host] acts refused while the lag probe is out` line, but that warning is
+    only in the probe-out branch. The fresh-reading branch (`lagMs > max` within LAG_FRESH_MS) refuses without a
+    line, and PL8 added a silent case: a probe out over LAG_GIVEUP_MS, then a message, makes `noteRemote()` →
+    `giveUpLost()` record a reading of 1 s or more, and that message is refused silently.
+  - remote-full runs remote-host in node (fake-mac.mjs, behind the real C++ server), never inside WebKit; the browser
+    choice only changes the phone pages. There the governor almost never reads lag: sampled every 10 ms through a
+    WebKit run with 369 injected node stalls of up to 80 ms (scratch, not committed), the freshest reading peaked at
+    10 ms and a probe was never out over 1 ms (7,246 samples); ab1789ee's remote-host the same.
+  - Hypotheses, all UNVERIFIED (the skeptic's): (a) the server closed the page's socket (1008 when the per-device or
+    per-address budget runs out; every page here is 127.0.0.1); the set fails `offline`, is not sent again, and
+    the page reconnects after LATER_MS (3 s), the test's timeout; (b) the set was refused with an error that is
+    not retried; (c) the button read a stale mirror: it sends `!store.rawLocked()` (the mirror) while the badge
+    follows ctl `locked`, so a mirror back at false sends `true`.
+  - Locally green every time (5 of 5 and more on WebKit, also with the processes at background QoS and 2 busy
+    threads, about 27 % slower in all; UNVERIFIED, unloaded runs take 100 to 101 s).
+  - **Change (diagnostic only; skeptic R1-5):** a failed remote-full test prints what its pages and the fake Mac saw:
+    each page's transport state changes with `lastClose` and every ack that isn't ok, with op, path and value (the
+    server's refusals, the Mac's, offline / timeout; `__remote.transport.request` wrapped in place, the same promise
+    returned); every message the fake Mac's remote-host received (id, op, path, value) and its `rate-limited`
+    answers with `lag()`. That tells (a), (b) and (c) apart: a close with its code, the refusing ack, or the value
+    the Mac got. 6,000 events, then "record full" with a count. Lock overlay forced to fail (scratch, restored)
+    printed the two `settings.performLock` sets and the gain set reaching the Mac and 0 refused; the suite stays
+    51/51 with it.
+- **mac-check `plugins-flood: main thread stalled 456 ms`: the main thread was busy during the flood, likely made
+  worse by a VM short of CPU; cause not found.** The row (required) fails when a 5 ms main-run-loop timer sees a gap
+  of 250 ms or more while a plugin floods the host: the host's main thread must stay live under a plugin's flood.
+  - The CI log: no thread stopped logging for more than 92 ms (main thread 886 lines, all threads 3,969), so the
+    process wasn't frozen; but the row's timer didn't fire for 456 ms. Between "flooding" and "suspended" the main
+    thread started 305 `runJavaScriptInFrameInScriptWorld` calls on the flood page and 51 on the main page, in bursts
+    (up to 257 log lines in one 100 ms): app work on the main thread while it handled the flood. This is the failure
+    the row exists to catch, seen on a slow machine; it may matter on slow user Macs.
+  - Less CPU goes with larger gaps: the flood process posted 86,170 messages on this run, the second-lowest of 16 CI
+    runs (the 14 before PL8: 61,149 to 199,513; this run's re-run is the 16th); the lowest, 61,149, had the worst gap
+    before it (114 ms). The re-run: 122,607, 60 ms.
+  - PL8's hold didn't switch in the row: on without a break from 18:03:37.4 to 18:04:40.7 (its NSLog edges 9 and 10),
+    the row about 18:03:58.7 to 18:04:01.4. UNVERIFIED: that the hold being on all through it (the hidden main page
+    unsuppressed) adds nothing on a slow VM; also where the 51 main-page calls came from.
+  - The mini (`check.sh --stage selftest`, the same cache, alternating): idle, ab1789ee 46 / 42 / 43 / 43 ms and
+    708eddff 45 / 47 / 46 / 44 / 45 ms; with 2 busy threads (`yes`), ab1789ee 20 / 20 / 20 / 20 ms and 708eddff
+    22 / 21 / 21 ms. No difference between the revisions here.
+  - CI before PL8 (14 runs, 2026-12-03 to 12-07): 27 to 114 ms, median about 41 ms. The row measures on the VM, so it
+    stays required (not `ci-reported`). A second failure gets investigated, for example by counting the row's
+    `runJavaScript` calls against a run before PL8 (MAC_CHECK "REDPL8").
+- **Found while measuring, fixed: `page-hidden-flood` failed with a negative input delay.** The row timed the Mac's
+  input as the page's `Date.now()` (whole ms in WebKit) minus a Swift stamp with a fraction, so an input under 1 ms
+  read as low as -1 ms against the row's 0...50 ms range. With 2 busy threads, 708eddff read input p95 -0.1, 0.1 and
+  -0.0 ms in three runs, and the first failed the (required on a Mac, `ci-reported` on CI) row. The stamp is now whole
+  ms, `RigSelfTestClock.pageStampMs` (pure, new file): the difference is floor(s + L) - floor(s), never below 0 and
+  within 1 ms (unbiased; the old one read 0.5 ms low on average). Tests: swift-unit `tests/plugins/selftest-clock.swift`
+  (with the old stamp: 2 failures, the delay reading -0.99 ms over 61,000 cases; with the fix: ok, 1,639 checks), and
+  a wiring check in selftest-scripts.test.mjs (R1-7; with the old stamp back in the row: not ok). UNVERIFIED: that
+  WebKit's `Date.now()` floors rather than rounds.
+- **Two of PL8's reported-only rows failed on CI, twice (R1-6; BACKLOG "2.0.x: engineering leftovers").**
+  `page-hidden-governor` shape 3 refused 3 of 5 acts, then 4 of 6 on the re-run (want all); `page-hidden-tasks`'
+  remote-off control saw no wait ≥ 50 ms (max 1.0, then 4.0 ms). Both pass on the mini. They need understanding
+  before `RigSelfTestCI.ciReportedRows` is emptied.
+- **Gate** (the mini; check.sh on 2b93a87e, the code head then): `--stage apple-mac,selftest` then `selftest` twice
+  more: every required row passed, 85 checks, 122 to 124 s; once with `GITHUB_ACTIONS=true`: the six PL8 rows
+  `ci-reported`, every required row passed; 3 more runs with 2 busy threads passed. remote-full under WebKit 5 of 5
+  (51/51, 1 skipped) and Chromium 1 of 1 (51/51); remote (basic page) under WebKit 27/27 (3 skipped). Node suites:
+  remote 225 (5 skipped), plugins 147, selftest 24, shared 328; swift-unit ok 1,639. After the round-1 fixes:
+  remote-full under WebKit 3 of 3 with the wider diagnostic, selftest 25. `window-visible` and `window-timers` warn
+  (not required) on the mini at ab1789ee and 708eddff too.
+
+## PL8B: the PL8 host fix's second-round findings (R2-1 to R2-6)
+
+Lane PL8B (native/docs/reviews/pl8-hostfix-skeptic.md "Round 2"; PL8-LANE.md "PL8B"), rebased onto REDPL8. No op,
+store field, schema, remote op or plugin method changes; the governor's thresholds, budgets and tiers unchanged;
+`app/js/engine` untouched.
+
+- **R2-1, `page-hidden-governor` shape 3** (RigSelfTestPageTasks.swift): the mechanism behind phase 2c's 2-in-5 pass
+  of the second act: an act arriving less than `LAG_TICK_MS` (100 ms) after the last reading sends no probe, so when
+  the reading was under 100 ms old at the load, the first act sent none and the second sent the first probe and ran
+  on the pre-load reading. Shape 3 now waits for a reading over 120 ms old (`G.stale()`, up to 3 tries, as shapes 1
+  and 2) in the same script that starts the load, so no task runs between them, and judges every act after the
+  first again (phase 2c: from the third). The acts are timed from the load's start; `pageHidden.governor.loadStale`
+  is new in selftest.json, and the row fails if the reading couldn't be made stale.
+  - Measured (the mini, check.sh `--src` builds that log the reading each act met; scratch): with the fix, act 1 met
+    a reading 240 ms old and probed, and every later act was refused (acts 3 and later met readings up to 240 ms
+    old, 10 ms inside `LAG_FRESH_MS`: skeptic round 1, R1-1, below). With a fresh reading forced and the load's
+    first task posted (mutation C2), act 1 met a reading 59 ms old and sent no probe, act 2 ran on the pre-load
+    reading (0 ms, 239 ms old), and the row failed, 2 runs of 2; phase 2c's rule would have passed both. Without the
+    stale step (C1, the code before) act 2 was refused in 2 runs of 2 (act 1's reading 120 ms old, then 60 ms old
+    with remote-host's own probe out): the coin-flip, not caught.
+  - **On CI (UNVERIFIED until a macos-15 run shows it): no change expected.** REDPL8 found the row failing there
+    (reported only) in both attempts of run 47885093956. The acts that got through were the 3rd and 5th of 7, then
+    the 3rd and 7th of 8 (from CI's selftest.json). The stale step only changes what the first act meets, so the row
+    should still fail on macos-15, and act 2 now counts too (attempt 1's act 2 ran). A guess at why acts get through
+    there (UNVERIFIED): on the mini an act comes every 173 to 216 ms and meets a reading at most 240 ms old, just
+    inside `LAG_FRESH_MS` (250 ms). CI sent its acts 190 to 363 ms apart, so a reading can be over 250 ms old with no
+    probe out, which the governor treats as no reading (the act runs and probes). The gaps don't sort CI's acts
+    cleanly (a 353 ms gap refused, a 230 ms one ran), and run 47885093956's selftest.json has no per-act reading.
+    The row now records one (`loadReadings`, R1-1 below), so the next macos-15 run will show which reading let each
+    act through, and settle this guess either way. The
+    `page-hidden-tasks` control (no wait >= 50 ms on CI) is untouched by PL8B. No row flips in this lane; BACKLOG
+    "PL8's reported-only page rows failed on CI" stands.
+- **R2-2, remote-host.js**: the `console.warn` moved from `lagging()` (the first refusal while a probe was out more
+  than the threshold, routine under load) into `giveUpLost()`: it fires only when a probe is given up after
+  `LAG_GIVEUP_MS`, once per host. Behaviour otherwise unchanged. REDPL8's notes on the old line: the give-up case it
+  called silent (a probe out past `LAG_GIVEUP_MS`, then a message) now logs; a refusal while a probe is out is
+  silent now, like the fresh-reading branch. remote-full's diagnostic records every `rate-limited` answer with
+  `lag()` anyway.
+- **R2-3, CI**: `page-hold-plugins` left `RigSelfTestCI.ciReportedRows`: it checks the `plugins` hold's end state and
+  edge count, not WebKit timing, so it stays required on GitHub Actions. On macos-15 it passed (reported then) in
+  both attempts of run 47885093956: the hold off after 123.3 and 3015.6 ms, 10 changes. The four `page-hidden-*`
+  rows and `plugins-setflow-gate` stay reported there. The BACKLOG row for their flip says "once they pass on
+  macos-15", as REDPL8's RigSelfTestCI comment does (the workflow comment now says the same).
+- **R2-4**: swift-unit page-hold.swift's restart storm cycles `starting, running, restarting, stopped, starting` (the
+  runner's real transient) and asserts one take, 50 scheduleRelease / cancelRelease pairs, and no release.
+- **R2-5**: RigHost's S9 comment: `conf.preferences` and `webView.configuration.preferences` are one object (WebKit's
+  shallow copy). Comment only.
+- **R2-6**: MAC_CHECK 42's page-crash step sets up a single app web process (developer switch off, popover and
+  My Samples not opened) and says to quit none if more than one could be the app's; the Activity Monitor name is
+  marked unverified.
+- **Mutations** (each alone, then put back): remote-host.js as at 708eddff → remote-host.test.mjs not ok 2 (M3: a
+  routine refusal logged; S2: no give-up line), ok 66 without. `page-hold-plugins` back in the CI list → swift-unit
+  2 failed, selftest-scripts not ok 1; ok 1635 / 25 without. A live runner no longer cancelling a scheduled release
+  → swift-unit 2 failed (the storm and "stop then run"); the storm test before R2-4 passed it. C2 above → the
+  governor row NOT OK, 2 of 2; C0 (the same build without the mutation) ok.
+- **Gate** (the mini; check.sh on the code of 01e5652, built as 8360194, a WIP commit with the same code):
+  `--stage apple-mac,selftest` then `--stage selftest`: every required row passed, 85 checks, 123.7 and 124.2 s;
+  shape 3 10 of 10 refused after the first, `loadStale` true, in both; the D39 gate p95 6.7 / 6.4 ms; `plugins-flood`
+  max gap 45 / 45 ms; `page-hidden-flood` share 11.9 / 12.2 %; `page-hold-plugins` off after 2993.2 / 3083.8 ms.
+  With `GITHUB_ACTIONS=true`: the five rows `ci-reported`, `page-hold-plugins` required (and ok), every required row
+  passed, 124.8 s. apple-sim compiled. swift-unit ok 1635 (REDPL8's 1639, -6 +1 in selftest-ci.swift, +1 in
+  page-hold.swift). remote-full under WebKit 51/51 (1 skipped), remote (basic page) under WebKit 27/27 (3 skipped),
+  rig-remote-dev built from this tree. selftest-scripts 25/25, remote-host 66/66. `npm run test:unit` 1424 tests,
+  1374 pass, 48 skipped, 2 fail: exs convert-vectors (`spawn ffmpeg ENOENT`: no ffmpeg on this Mac's PATH) and
+  core-parity (ffmpeg ×8 jobs against the snapshot's ×2: this Mac's 10 CPUs); both fail the same way on
+  origin/v2-native here, and PL8B touches neither. `window-visible` and `window-timers` warn (not required), as in
+  REDPL8's runs.
+- **Skeptic round 1** (native/docs/reviews/pl8b-skeptic.md, MERGE with nits; R1-1 to R1-6):
+  - **R1-1, shape 3's per-act reading** (RigSelfTestPageTasks.swift): acts 3 and later can meet a reading up to about
+    240 ms old (a tick's reading under 100 ms old makes an act post no probe; the next act meets it 240 ms old), 10
+    ms inside `LAG_FRESH_MS`; the comment and PL8-LANE say so. Each shape 3 act goes through `G.actLogged`, which
+    records `G.lag()` just before the act (promise microtasks only, no task between). New in selftest.json:
+    `pageHidden.governor.loadReadings`, `{ms, ageMs, outMs}` per act (the load's, then the two after), and the row's
+    detail names the reading met by each act after the first that ran. Judging unchanged. On the mini (719ad35) acts 2
+    to 11 met readings of 60 to 64 ms, 60 to 240 ms old; act 9 met one 240 ms old with no probe out (refused).
+  - **R1-2, page-hold.swift**: `releasePending` checked after each `.starting` and before `fired()` in "stop then
+    run", and a stop after a cancel schedules a release again. The skeptic's mutation (the cancel leaves
+    `releasePending` set) passed at ok 1635; now 3 failed.
+  - **R1-3, a not-run hold row on CI**: when the page step is skipped for time, its five rows go through
+    `RigSelfTestCI.policy(..., notRun: true)`, which on CI relaxes a row in `notRunRows` (the five-row list plus
+    `page-hold-plugins`). On a Mac they stay required failures. I chose this over running `holdReleased` before the
+    guard: that adds up to 5 s of work exactly when the budget is short, and overrunning the hard limit loses the
+    whole report. "times nothing" is now "times no WebKit work" (a 5 s deadline on a 3 s Dispatch delay).
+  - **R1-4**: RigSelfTestPageTasks' header says the rows flip only once they pass on macos-15. RigSelfTestCI.swift
+    and native-core.yml say the rows have run there twice (run 47885093956 and its re-run). PL8-LANE "S1, CI" is
+    marked superseded.
+  - **R1-5**: the give-up warning reads "no answer after N ms (lost, or the page was blocked that long)".
+  - **R1-6**: the gate above is cited by the code it ran, 01e5652.
+  - **Mutations** (each alone, then put back):
+    - R1-1, in selftest-scripts (26/26 without), each not ok 1: a plain `act` in the load, `actLogged` not logging,
+      `loadReadings` not recorded, the log not reset before the load.
+    - R1-2: the cancel leaves `releasePending` set → swift-unit 3 failed (ok 1638 without, before R1-3's tests).
+    - R1-3: `page-hold-plugins` left out of `notRunRows` → swift-unit 1 failed; the guard without `notRun: true` →
+      selftest-scripts not ok 1 (ok 1675 / 26 without). No test runs the app's own not-run path (a run out of time).
+    - R1-5: remote-host.js as at 708eddff → remote-host.test.mjs not ok 2 (M3, S2), 66/66 without.
+  - **Gate** (the mini, check.sh on 719ad35, the code of this lane's last code commit): `--stage apple-mac,selftest`
+    then `--stage selftest` with `GITHUB_ACTIONS=true`: both PASS, 85 checks, every required row passed, 124.4 and
+    124.5 s. Shape 3: `loadStale` true, act 1 ok, then 10 of 10 refused, both times. D39 gate p95 7.0 / 6.7 ms;
+    `plugins-flood` max gap 43 / 41 ms; `page-hold-plugins` off after 3002.3 / 3082.5 ms, required (and ok) in the CI
+    run too, where the five rows carried `ci-reported`. swift-unit ok 1675; selftest-scripts 26/26; remote-host
+    66/66; mac-check check-sh 6/6; remote-full under WebKit 51/51 (1 skipped). `window-visible` and `window-timers`
+    warn (not required), as before. Not rerun after round 1: apple-sim, remote (basic page), `npm run test:unit`.
+
+## SBTOGGLE
+
+The request: "The arrow that opens and closes the sidebar should always be in the same position … move other things
+around." Mac and iPad alike (the v6 page is shared; no platform check or iPad-only CSS gates the change).
+- **Before.** Two buttons. Open: ⟩ (`.v6-sb-x`) ended the header `[tabs, load line, ⋯, ⟩]`, so it sat on the first,
+  second or third row depending on the width and the module count. Folded: ⟨ (`.v6-rb-open`) came after the rail's
+  spinner. iPad portrait: ⟩ at the right end of the dock's tab row (top), ⟨ at the left end of the folded row (which
+  is 62 px tall at the dock's foot). Measured (CSS px, toggle top-left): 1180 × 820, five modules, 220 px sidebar:
+  open (1111, 305), folded (1109, 201), folded + spinner (1109, 229); 820 × 1180: open (751, 708), folded (21, 941),
+  folded + spinner (41, 941); 1280 × 800: open (1211, 259), folded (1209, 201); 1024 × 700: open (957, 281) with five
+  modules, (957, 235) with four, folded (955, 177).
+- **Now.** One button, `sidebar.js` `xBtn`: ⟩ open / ⟨ folded, its `data-testid` `v6-sb-collapse` / `v6-sb-open`,
+  `aria-label` "Sidebar" (round 1, R1-2; it first flipped "Collapse sidebar" / "Open sidebar"), `aria-expanded`,
+  `aria-controls` the module panel
+  (`renderToggle()` from `applyLayout()`). `.v6-rb-open` is gone. It is a direct child of the sidebar, after the
+  header in the Tab order, absolutely placed (`styles-v6-sidebar.css` "the toggle"):
+  - **Landscape (Mac, iPad):** 11 px from the top and 10 px from the right of the sidebar's padding box, open and
+    folded. The sidebar ends at the board's right edge and keeps its top and height when it folds, so the corner is
+    one place on screen. The header's first row always ends in ⋯ and `.v6-sb-xsp` (44 × 50, the toggle's place;
+    row 1 is 50 px with or without the 50 px tablist, so ⋯ lines up at 11 px). Narrow (the existing container
+    queries: < 240 px, 4 tabs < 310, 5+ < 360) the tabs move to the row below (`order: 2`), the load line beside ⋯;
+    wide, the load line goes under the tabs (`order: 1`, it was above them). The rail starts 55 px down (the
+    spinner first, under the toggle).
+  - **iPad portrait dock:** the dock grows upwards from the board's foot, so its bottom-right corner is the fixed
+    spot: the toggle 8 px up, 10 px in. Open, the header becomes a tab bar at the dock's foot (`order: 1`, padding
+    5 px so its row is centred 30 px up, as the folded row is), the load line above the tabs; folded, the row keeps
+    54 px on the right for the toggle.
+  - Now (all within 1 px across open / folded, widths, 4 / 5 modules, spinner): 1180 × 820 (1111, 206);
+    820 × 1180 (751, 943); 1280 × 800 (1211, 206); 1440 × 900 (1371, 206); 1024 × 700 (957, 182). All 44 × 44.
+- **Focus (skeptic UI6-U3 F1 kept).** A keyboard fold keeps the focus on the same button (now ⟨); a keyboard open
+  still moves it to the open tab; → on the grip below the minimum folds and focuses the toggle. A pointer click
+  blurs it as before (lib.js `button()`), so Space stays the sustain pedal.
+- **Cost.** A narrow open sidebar's first row is 50 px (was 44), so the module starts 6 px lower there; a wide one
+  shows the load line under the tabs rather than above. In portrait the tabs are at the dock's foot, not its top.
+- **Test** (`test/phase2/ui-v6-ipad/run.mjs` "SBTOGGLE"): the shown toggle's box, open and folded, spinner off and
+  on, five modules at the boot width / 200 px / 328 px and four at 200 / 328 px (portrait: the boot width), at
+  1180 × 820 and 820 × 1180 (touch), 1280 × 800, 1440 × 900 and 1024 × 700 (mouse): 88 boxes within 1 px of the
+  first. Mutation (sidebar.js and styles-v6-sidebar.css back to aa9f0fc3, the test kept): 61 of 88 moved, the
+  first "1180×820 5 modules 220 px wide folded spinner off: y 201 vs 305". Restored: 88 / 88.
+- **Runs** (Mac mini, one suite at a time, memory ≥ 68 % free): ui-v6 99/99; ui-v6-ipad 39/39 (1 skipped: WebKit
+  not installed); chart 46/47 and settings 161/162 (below). `run-all --fast` (42 min): 18/24 passed, ui-v6-themes,
+  ui-v6, ui-v6-ipad, ui-v6-edit, ui-v6-bank, ui-core and themes among them. The six failures are not this change:
+  engine and two unit tests need `ffmpeg`, not on this Mac; edit-v2 (R2-S1, the chooser's scroll) and remote-full
+  (a reload timeout) passed on a rerun; chart "U7b polish1 O2" and settings "TOUCH3 [v6]" failed again and fail the
+  same way on aa9f0fc3 without this change (a scratch copy, 1/1 each).
+
+### SBTOGGLE round 1 (skeptic review `native/docs/reviews/sbtoggle-skeptic.md`, MERGE with nits)
+- **R1-1 (6–7 tabs: the toggle covered ⋯ or the last tab at 392–440 px).** Cause: the header wrapped in DOM order by
+  max-content widths, so with six or seven labelled tabs the toggle's place (and at times ⋯) was the item that
+  wrapped. Fix: `.v6-sb-h` is `flex-direction: row-reverse`, with the place (`order: -3`) and ⋯ (`order: -2`) first,
+  so they always open row 1 at its right end and only the tabs or the load line can wrap; the narrow container
+  queries lost their `justify-content: flex-end` (row-reverse starts at the right). I chose this over the suggested
+  `flex: 1 1 0` tabs with a tab-count min-width: that gives every tab the same width (five tabs in a 360–400 px
+  sidebar get 45–53 px each, by arithmetic, not measured), so the longer labels ("Drone ●", "Setlist") would end in
+  an ellipsis where today they fit by their labels, and its wrap point is again a computed number. With row-reverse
+  the labels still decide whether the tabs share row 1, but never whether ⋯ or the place does; no thresholds were
+  added. The Tab order is unchanged (DOM: tabs, ⋯, toggle).
+  Not fixed (predates this lane, R1-1 "not caused"): seven tabs at 296–328 px still run past the sidebar's edge.
+- **R1-2.** The name is fixed, `aria-label="Sidebar"`; `aria-expanded` carries the state; the title, glyph and
+  testid still flip. No test read the old labels.
+- **R1-3 (portrait Tab order).** Fixed, not just noted: `placeParts()` (called from `applyLayout`) puts the parts in
+  the DOM as drawn, portrait module, header, rail, toggle; elsewhere header, toggle, module, rail. It moves them only
+  when the orientation changes and puts the focus back on a moved element that had it. The portrait CSS lost
+  `.v6-sb-h { order: 1 }` and the load line's `order: -1`; `flex-wrap: wrap-reverse` there keeps the row with ⋯ and
+  the toggle's place at the bottom and the load line above the tabs. The focus rules are unchanged (a keyboard
+  fold keeps the focus on the toggle, a keyboard open moves it to the open tab, a pointer press blurs).
+- **R1-4.** The SBTOGGLE test asserts that the state's spinner shows when on (`v6-sb-load` open, `v6-rail-load`
+  folded) and that neither shows when off; it waits for the set to be ready first (a real status event took the
+  fake spinner down in the first measure: the new assertion caught it, 5 of 120). It also checks the name and
+  `aria-expanded`, the DOM order (R1-3) and has a widest step (End on the grip): 120 boxes, was 88.
+- **New test** "SBTOGGLE R1-1": two fake modules (`sidebar.addModule`, "Tone", "Lyrics") on top of the five; for 6
+  and 7 tabs every width from 200 px to the widest in 16 px steps, spinner off and on, at 1180 × 820, 1280 × 800,
+  1440 × 900 and the 820 × 1180 dock: the toggle overlaps no tab, ⋯ or load line, ⋯ is on its row, and its box is
+  the folded one. 464 states.
+- **Mutations** (each alone, restored from a scratch copy):
+  - `styles-v6-sidebar.css` as at f087111f (round 0): R1-1 test 36 of 464 fail, first "1180×820 6 tabs 392 px:
+    covers v6-sb-customize", then "7 tabs 392 px: covers v6-sb-tab-lyrics", as the review measured.
+  - `placeParts()` not called: the SBTOGGLE test 8 of 120 fail ("820×1180 … DOM order v6-sb-h v6-sb-x v6-sb-body
+    v6-sb-rail"); the R1-1 test fails too.
+  - With the fix: 120/120 and 464/464.
+
+- **Runs** (one suite at a time, ports 8437/8438 free, memory ≥ 62 % free): ui-v6 99/99; ui-v6-ipad 40/40 (1
+  skipped: WebKit); ui-v6-themes 30/30 themes clean (936 s); chart 46/47 and settings 161/162, the same base reds
+  as round 0 and the review ("U7b polish1 O2", "TOUCH3 [v6]", both failing on aa9f0fc3). Boxes at the five sizes
+  unchanged from round 0.
+
+### SBTOGGLE round 2 (skeptic review round 2, MERGE with nits)
+- **R2-1 (a rotation reset the module's scroll).** `placeParts()` re-appended all five parts, so the module body and
+  the rail left the document on a rotation: Chromium reset a scrolled Setlist (120 → 0), fired focusout on the
+  control focused in it, and would drop a drag's pointer capture in Arrange. Now only the header and the toggle move
+  (portrait `body.after(head); rail.after(xBtn)`, landscape `body.before(head, xBtn)`); the focus is put back only
+  when it was on one of those. Measured at 1180 × 820 → 820 × 1180 → back, Setlist scrolled to 120 with a row
+  focused: scroll 24 in portrait (the browser re-anchors to the shorter grid, as before round 1) and above 0 on the
+  way back, the row keeps the focus, 0 focusout.
+- **R2-2.** `}  function renderToggle() {` split back onto its own lines.
+- **R2-3.** The "SBTOGGLE R1-1" test asserts the load line shows in its spinner-on states and not in the off ones.
+- **New test** "SBTOGGLE R2-1" (ui-v6-ipad): the set ready, Setlist open, list scrolled to 120, a row focused,
+  a focusout counter on the module; rotate to portrait and back: scroll > 0, the row still focused, 0 focusout
+  each time. Then a focused toggle (landscape → portrait) and a focused tab (portrait → landscape) still have the
+  focus. (Without the ready wait a status change re-rendered the list during the rotation and the check failed
+  for a reason that is not this lane's.)
+- **Mutations** (each alone, restored from a scratch copy, `cmp` identical after):
+  - round-1 `placeParts()` (re-append all): R2-1 fails, scroll 0 / 0 and 1 then 2 focusouts.
+  - no focus put back: R2-1 fails at "the toggle keeps the focus (landscape → portrait)".
+  - load line never shown (`loadLine.hidden = true`): R1-1 fails 232 of 464 (every spinner-on state), the main
+    test 30 of 120.
+  - With the fix: 120/120, 464/464 and R2-1 pass.
+- **Runs** (one suite at a time, ports 8437/8438 free, memory ≥ 62 % free): ui-v6 99/99; ui-v6-ipad 41/41 (1
+  skipped: WebKit); ui-v6-themes 30/30 themes clean (937 s); chart 47/47 (its "U7b polish1 O2" passed this time,
+  flaky as the review found); settings 161/162 ("TOUCH3 [v6]", red on aa9f0fc3 too).
+
+## MIDIFB
+
+Seen on a real iPad (iPadOS 18.7.3), no keyboard, only the built-in "Network Session 1" port: three messages that
+disagreed. The top-bar MIDI lamp was green and named the port, the Start here card said "Your keyboard is connected:
+just play", and the toast said "No keyboard found — listening to all MIDI ports". The Mac does the same with only an
+IAC bus or a network session.
+
+**Cause.** midi.js classifies the port as virtual and falls back to every port (`fallback: true`, `NO_KEYBOARD_HINT`),
+as designed. But the controller set `status.midi.connected = sel.length > 0`, and in the fallback `sel` is every
+port, so `connected` was true and every view read it as "a keyboard is connected".
+
+**Change.** Nobody knows yet whether notes really arrive on the network session, so all three now say the same honest
+thing. The toast is unchanged.
+- `status.midi.keyboard` (new, derived): `sel.length > 0 && !fallback`. It's false in the initial, `unavailable` and
+  `pending` states. `connected` keeps its meaning ("Rig listens to at least one port").
+- `midi.js` `midiListen(status.midi)` (new, pure; in midi.js so the page loads no new module: the ui-v6 flag-off
+  purity check compares requests with the base) gives `{state:'keyboard'|'listening'|'none', label,
+  count}`. In the fallback the label is the one port's name, or "N ports". A bare bus `{connected, name}` reads as
+  before.
+- Top-bar lamp (main.js `renderMidiStatus`): the fallback is amber (`warn`), "Listening: Network Session 1" (or
+  "Listening: 2 ports"). The tooltip says "No keyboard picked: listening on …". A picked hardware keyboard stays green
+  with its name.
+- Start here (`components/startCard.js`): `setMidi()` now takes `status.midi` (a boolean still works). The fallback
+  line is "No keyboard picked yet: Worship Rig is listening on <port>. Play it if that's your keyboard, or plug one
+  in.", plus " Meanwhile A S D F G H J K play too." outside the iPad. Both Performs (today's and v6) pass
+  `status.midi`.
+- iPad copy: `isIpadShell(rig)` (exported from startCard.js; `rig.shell === 'native' && rig.platform === 'ipados'`,
+  the test Settings already uses). On the iPad the card offers no computer keys. With nothing connected it says "No
+  keyboard yet? Plug a MIDI keyboard into the iPad any time: it connects by itself."; with a keyboard, "Your keyboard
+  is connected: just play." (no "Space on the computer").
+
+**Each `status.midi.connected` consumer:**
+- main.js lamp and tooltip: now read `midiListen` (above). The "No MIDI keyboard found" first-run toast keeps
+  `!connected && no inputs`: it is about having no ports at all.
+- perform.js / v6/perform.js Start here: `midiListen` (above).
+- perform.js, v6/perform.js and v6/edit/bottom.js computer-key letters on the piano (never on the iPad: round 1,
+  R1-2): these now follow `keyboard`, so
+  the letters stay up in the fallback. That is exactly when the player most likely has no keyboard, and the computer
+  keys play whatever MIDI does (controller.js gates them on `settings.computerKeyboard` only). A picked keyboard
+  still hides them.
+- settings.js MIDI line: the fallback no longer says "Connected: Network Session 1". It says "No keyboard picked:
+  listening on Network Session 1. Plug a keyboard in (it connects by itself)." and is amber. v6
+  `keyboardsSummary`: "Listening: Network Session 1 · Normal touch".
+- controller.js `menuBarState().midi` (bus contract v1: popover, tray, mini window, browser remote, self-test): left
+  as it was, `{connected, name}`. The contract is frozen and validated (`shared/bus.js`); remotes of other versions
+  read it; and "connected" there is true in the sense that Rig does hear that port. So mini.js's status line still
+  shows the port's name. That is a name, not a claim, and its lamp is audio-only. Carrying `fallback` over the bus
+  would be a contract change of its own (BACKLOG candidate).
+- The Electron self-test's stub state (`main.js` `midi: {connected:false}`): unchanged.
+
+**Tests** (each fails on the unfixed code; logs in the lane's tier-2 folder):
+- shell-unit `midi-default.test.mjs`: one virtual port gives connected, fallback, not a keyboard, labelled "Network
+  Session 1"; two ports give "2 ports"; a hardware keyboard gives a keyboard; the bus export is unchanged.
+  `midiListen` cases.
+- shell-unit `ui-v6-settings.test.mjs`: `keyboardsSummary` in the fallback.
+- settings (app, fixture): the fallback line, and "Connected: Keystation 49" as before.
+- ui-core: the classic card in the fallback, the lamp amber "Listening: Network Session 1", the letters stay; a picked
+  keyboard is green.
+- ui-v6-ipad first run: the same on the v6 Perform and the v6 Edit row.
+- native-shell (ipados): the iPad card has no computer keys in all three states, on both Performs.
+- Mutations: no amber branch in the lamp → ui-v6-ipad fails on `warn`. Letters back on `connected` (v6 Perform, v6
+  Edit, classic) → each fails on its letters check. `ipad` forced false → native-shell fails. Controller and views
+  reverted together → unit 2 fail, settings-app 1, ui-core 1, ui-v6-ipad 1, native-shell 1.
+- `run-all --fast` on the lane (Mac mini): 19/24 suites passed, 3 skipped, 41 min 41 s. The 5 red ones fail without
+  MIDIFB too. unit (2) and engine: no ffmpeg on this machine. settings: `TOUCH3 [v6]` toast click, also on the base.
+  remote: "zero console errors" (ERR_EMPTY_RESPONSE in the N1 429 test), on the base 2 of 3 runs. chart: one U7b
+  auto-scroll miss, then 47/47 twice on its own.
+
+### MIDIFB round 1 (skeptic FIX FIRST, native/docs/reviews/midifb-skeptic.md)
+
+Rebased onto aa9f0fc3 first (one conflict: this file, two new sections; both kept).
+- **R1-1: the lamp's words were hidden on the iPad.** The listening branch removed `.off`, so "Listening: …" was
+  styled as a device name. styles.css hides a bare name at ≤ 1250 px (`display:none` at 1180×820, 1024×768 and
+  820×1180) and cuts it at 1366 (130 of 186 px). The fallback is now a state and keeps `.off`. Its words are
+  "Listening" plus a `.midi-port` span ": Network Session 1"; styles.css hides that span at ≤ 1400 px, so narrow
+  windows show "Listening" and wider ones the port too. The port is always in the tooltip, Settings and the card.
+  `textContent` stays "Listening: <port>".
+- **R1-2: computer-key letters on the iPad piano.** The iPad's built-in "Network Session 1" is always there, so the
+  iPad is always in the fallback, and the letters (following `keyboard`) came up. The three letter conditions now
+  add `&& !isIpadShell(rig)`; v6 Edit gets `rig` through its env. Decision: no letters on the iPad, even with a
+  Magic Keyboard. They are labels only, the keys still play, and they can come back if asked. Chrome and the Mac
+  keep the round-0 rule: letters in the fallback, none for a picked keyboard.
+- **R1-3:** BACKLOG row "MIDIFB: carry the all-ports fallback over the menu-bar bus".
+- **R1-4:** controller.js `pending` setStatus wrapped (≤ 120). **R1-5:** startCard.js comment → `midi.js
+  midiListen`.
+- **R1-6:** a ui-core case on the real path: `window.__rig.midi` gets an access holding one virtual port, then
+  `_reattach`, so midi.js → controller → status. It checks `keyboard` false, the amber "Listening: Network Session
+  1", the card and the `NO_KEYBOARD_HINT` toast; a hardware port then makes it green.
+
+Tests: ui-v6-ipad "MIDIFB R1-1" (1180×820, 820×1180, 1366×1024, 1440×900: words shown, width > 0, not cut, inside
+the window, "Listening" at ≤ 1400 px and the port above, tooltip). native-shell ipados counts letters on classic
+Perform, v6 Perform and the v6 Edit row (in the fallback and with no ports: 0). ui-core R1-6. The ui-v6-ipad
+`letters > 0` messages now say the page isn't the iPad.
+
+Runs (Mac mini; each UI suite started only with no other UI suite running, ports 8437/8438 free, 67–69 % memory
+free):
+- unit midi-default + ui-v6-settings 17/17.
+- ui-v6-ipad 39/39 (1 WebKit skip).
+- native-shell 51/51.
+- ui-core 81/81.
+- settings 161/162 (`TOUCH3 [v6]`, the known base red).
+- native-midi 9/9.
+
+Mutations, each restored from git:
+- old lamp branch (bare name, no `.off`): ui-v6-ipad R1-1 fails "1180×820: the lamp words are shown".
+- `!isIpadShell` removed from classic Perform / v6 Perform / v6 Edit, one at a time: native-shell fails "classic
+  Perform: …" / "v6 Perform: …" / "v6 Edit: no computer-key letters" respectively.
+- controller `keyboard: sel.length > 0`: ui-core 80/81, R1-6 fails.
+
+UNVERIFIED: the look on the real iPad (the coordinator checks it there), and whether notes really arrive on "Network
+Session 1".
+
+## RELFINAL: the 2.0.0 release commit (docs, one unit lint)
+
+Ryan, 2026-12-17: release 2.0.0 now and skip the hands-on MAC_CHECK steps ("i will just check for bugs once released
+and we can slowly put out bugfixes"). No app, engine or store change.
+
+- **Home paths.** Eight public docs named an absolute `/Users/<account>/…` path (a scratch folder, a worktree, a
+  session scratchpad, a lowercase copy in a table): native/docs/lanes/PL8-LANE.md and native/docs/reviews/
+  {dronepad-midway, dronespeed-midway, dronespeed-skeptic, tapgo-skeptic, u7cfix-skeptic, checksh-skeptic,
+  pl2-skeptic}.md. They now say `<scratch>/…`, `../wt-<lane>` or `/users/<account>/…`.
+- **The lint:** `test/unit/release/no-home-paths.test.mjs`, in the `unit` suite (run-all, so test.yml's `--fast`
+  run on CI). It `git grep`s tracked text files for `/users/<name>/` (any case) and the dashed `-Users-<name>-` form,
+  and fails unless the name is one of the invented fixture accounts (`t`, `r`, `x`, `me`, `test`, `someone`,
+  `other`, `ryan`). Rule wording passes (`/Users/` alone, `/Users/<account>/…`, `no /Users paths`). About 0.4 s.
+  Proof: a line planted in SPEC.md with a home path for an invented account fails it (`SPEC.md:286`); with the
+  plant reverted it passes (2 of 2).
+- **Release notes final (C2):** banner, Editor's notes and the editor comment removed; sizes from the RELPREP dry run
+  (dmg about 86 MB, zip about 77 MB, app about 89 MB); the iPad mark says what was tried on a real iPad; new lines
+  for MIDIFB (amber "Listening" light, no key letters on the iPad) and SBTOGGLE (the sidebar arrow stays put);
+  PORTRAIT and V6ONLY were already covered, PL8 / PL8B need none. `release-workflows.test.mjs`'s CLI test now
+  expects `--require-final` to accept the real notes and checks the refusal on a draft copy through `--docs`.
+- **Versions (C1):** `native/VERSION` 2.0.0, project.yml `MARKETING_VERSION` "2.0.0", `CURRENT_PROJECT_VERSION`
+  "1": unchanged.
+- **Legal (C4):** RELEASE-LEGAL.md §1, every box but the live privacy URL (waits on `main`) ticked against the tree;
+  `stage-licenses.sh --check` on a fresh staging folder: 14 files, exit 0.
+- **Runs:** `node --test test/unit/release/*.test.mjs` 22 of 22 (and 2 of 2 for the lint); `node
+  tools/release/release-notes.mjs --tag v2.0.0 --require-final [--sums <dummy>]` exit 0, empty stderr, no
+  draft / editor text, every link absolute (4 links, all https), the Files section from the sums; `node --check` on
+  both changed test files.
+
+## SITE2
+
+The project site (`docs/site/`) redesigned for 2.0 (Ryan: "big website update … more interactive"). Static as
+before, deployed by `pages.yml`; nothing outside `docs/site/` and `test/site/` changed.
+
+- Look: white / near-black with one brass accent, Figtree only (Alegreya no longer loaded), sticky bar, big hero,
+  light and dark from `prefers-color-scheme`. `style.css?v=v200-site2`.
+- New `site.js` (plain JS, no libraries, no requests, no storage): a drone demo (Web Audio, synthesized; root, fifth,
+  octave, optional third; the AudioContext is made on the first key press only), a feature tab explorer (Cue → Go
+  loop, Scenes, 16 sounds, chart transpose, MIDI Learn, two keyboards, touch curves, phone remote, iPad), scroll
+  reveal, and a "Which file?" helper (userAgentData / WebGL renderer guess, Intel → 1.1.2). Without JS the page is
+  complete; under reduced motion nothing animates.
+- Links kept: every Download is `releases/latest/download/Worship-Rig-arm64.dmg` (D57); `.zip` added next to it; 1.1.2,
+  first-open steps, licence lines and the Required Notice unchanged. The sizes comment stays in `#download`, now with
+  the dry-run numbers (app ~89 MB, zip ~77 MB, dmg ~86 MB) for RELEASE-CHECKLIST C3.
+- New screenshots of the 2.0 layout (`img/v2-perform-{light,dark}.webp`, `img/v2-ipad.webp`, Chromium shots of the
+  Chrome build with a stubbed MIDI input named "USB Keyboard"; the iPad one is iPad size in a browser, captioned so).
+  The old 1.x-layout theme gallery is gone from the page; its images stay in `img/` (unlinked) for old links.
+- privacy.html: new look; "This website" now says the site has one small script of its own that stores and sends
+  nothing; effective date 17 December 2026.
+- Check: `node test/site/run.mjs [--shots dir]` (own static server on a free port): 420 checks over 2 pages × 3 widths
+  × light/dark × reduced motion: no console errors, failed or foreign requests, no horizontal overflow, Download
+  hrefs, 1.1.2 link, audio only after a key press, keyboard use of every widget. Not in `run-all` yet.
+
+UNVERIFIED: the demo's sound by ear (only checked that it runs), Safari and Firefox (Chromium only), and the "Which
+file?" guess on a real Intel Mac.

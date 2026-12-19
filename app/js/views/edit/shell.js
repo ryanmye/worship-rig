@@ -12,12 +12,16 @@
 // song-bound fields, Esc stack, dialogs, instruments, held notes, the changed-since-loaded set). Panel modules own
 // everything inside their host element. See views/edit/CONTRACT.md.
 import { loadComponents, markDialog } from '../_fallback-components.js';
-import { describe, formatValue } from '../../shared/params.js';
+import { describe, formatValue, SLOT_COUNT, MAX_SLOTS, slotName } from '../../shared/params.js';
 import { SPACE_PRESETS, ECHO_PRESETS, matchPreset } from '../../shared/fx-presets.js';
 import { changedPaths, hasChange } from '../../shared/song-diff.js';
+import { sceneFieldOf } from '../../shared/scenes.js';
 import PANELS from './panels/index.js';
-import { h, setText, icon, getIn, relOf, pct, BLOCKS, blockOf, sentence, droneKeyText, chorusWord } from './lib.js';
+import {
+  h, setText, icon, getIn, relOf, pct, blocksFor, blockOf, sentence, droneKeyText, chorusWord,
+} from './lib.js';
 import { say, onVoiceChange } from '../components/voice.js';
+import { attachLearnMenu } from './learn-menu.js';
 
 const C = await loadComponents();
 // overlay.js's stack is shared with Perform; the shell closes Edit's overlays when the view is hidden (round3-edit M1)
@@ -56,7 +60,7 @@ for (const p of PANELS) registerPanel(p.id, p);
 export class EditState extends EventTarget {
   constructor() {
     super();
-    /** @type {string} 'slot:0'..'slot:3' | 'drone' | 'effects' | 'master' | 'song' */
+    /** @type {string} 'slot:0'..'slot:15' (UIA: the song's slots) | 'drone' | 'effects' | 'master' | 'song' */
     this.selected = 'slot:0';
     /** @type {object} extra options of the last select() ({focus:'wheels'} …) */
     this.opts = {};
@@ -128,6 +132,8 @@ const clone = (o) => (o ? JSON.parse(JSON.stringify(o)) : null);
  */
 function createCore(root, appCtx) {
   const { store, controller, engine } = appCtx;
+  /** D26.1: the song as it plays (the playing snapshot and its live moves on top). */
+  const liveSong = (song) => (song && controller?.scenes?.view ? controller.scenes.view(song) : song);
   const editState = new EditState();
   const cleanups = [];
   const listen = (target, type, fn, opts) => {
@@ -286,6 +292,37 @@ function createCore(root, appCtx) {
     }
   };
   cleanups.push(store.subscribe(core.onStore));
+  // D26.1: a snapshot change or a move on top of one changes what the scene fields show without a store write: the
+  // panels refresh those fields as if they had changed
+  const onScene = () => {
+    const s = core.song;
+    if (!s) return;
+    const rels = ['patch.fx.reverb', 'patch.fx.delay', 'drone.mode', 'hearIn', 'minor',
+      ...s.patch.slots.map((_, i) => `patch.slots.${i}.sends`)];
+    const ev = { state: store.get(), song: s, songId: core.songId, paths: [], rels, songChanged: false, full: false };
+    for (const set of [...core.subSets]) {
+      for (const fn of [...set]) {
+        try {
+          fn(ev);
+        } catch (err) {
+          console.warn('[edit] panel scene handler failed', err);
+        }
+      }
+    }
+  };
+  if (controller && typeof controller.addEventListener === 'function') {
+    controller.addEventListener('scene', onScene);
+    cleanups.push(() => controller.removeEventListener('scene', onScene));
+    // PANIC2 N5: a double PANIC stopped the drone: the ON tile brings back that sound (as when the tile turned it off)
+    const onAction = (e) => {
+      const det = (e && e.detail) || {};
+      if (det.type === 'panic' && det.drone === 'stopped' && typeof det.id === 'string' && det.mode) {
+        core.lastDroneSource = { songId: det.id, mode: det.mode };
+      }
+    };
+    controller.addEventListener('action', onAction);
+    cleanups.push(() => controller.removeEventListener('action', onAction));
+  }
 
   // ---- instruments (arrive when the engine starts; change on a My Samples rescan)
   const readInstruments = () => {
@@ -377,6 +414,9 @@ function createCore(root, appCtx) {
     }
   }, true);
 
+  // ---- 2.x step 5 (O-AW-ML): right-click / long-press a slider bound to a continuous param → Learn MIDI knob
+  core.learnMenu = attachLearnMenu(core, root, appCtx);
+
   /**
    * The ctx a panel module's mount() receives (CONTRACT.md §3). Everything it registers is released by dispose().
    * @param {{setTitle?:Function, host:HTMLElement}} o
@@ -407,13 +447,25 @@ function createCore(root, appCtx) {
       // song access
       song: () => core.song,
       songId: () => core.songId,
-      /** store.set passthrough (§4 grammar, 'song.<field>', entity paths). @returns {boolean} */
-      set: (addr, v) => store.set(addr, v),
-      /** Current song value for a §4 address / 'song.<field>' (PARAMS default when the song lacks it). */
+      /**
+       * store.set passthrough (§4 grammar, 'song.<field>', entity paths). @returns {boolean}
+       * D26.1: a field the playing snapshot holds (a send, a Space / Echo row, the drone's sound) goes on top of it
+       * first (controller.scenes.take: heard, transient, kept by Save), so nothing is written then.
+       */
+      set: (addr, v) => !!controller?.scenes?.take?.(addr, v) || store.set(addr, v),
+      /**
+       * Current song value for a §4 address / 'song.<field>' (PARAMS default when the song lacks it). D26.1: a field
+       * a snapshot can hold reads the song as it plays (controller.scenes.view), so Edit shows what is heard.
+       */
       valueOf(addr) {
-        const v = core.song ? getIn(core.song, relOf(addr)) : undefined;
+        const s = core.song && sceneFieldOf(addr) ? liveSong(core.song) : core.song;
+        const v = s ? getIn(s, relOf(addr)) : undefined;
         return v === undefined ? describe(addr)?.default : v;
       },
+      /** D26.1: the song as it plays (its snapshot on top; = song() when none plays). */
+      view: () => liveSong(core.song),
+      /** D26.1: true for an address a snapshot can hold (the binder reads those from view()). */
+      sceneField: (addr) => !!sceneFieldOf(addr),
       /** Store changes, pre-digested; fn({state, song, songId, paths, rels, songChanged, full}). @returns unsub */
       subscribe(fn) {
         subs.add(fn);
@@ -628,6 +680,159 @@ const LANES = Object.freeze([
 
 // ---------------------------------------------------------------------------------------------------------------
 /**
+ * UIA (native DECISIONS D3): "Slots n" in the rig bar, right over the slot tabs. One button, a two-item menu: add a
+ * slot (an empty one at the end, selected, its instrument picker open) or remove the last slot, which asks first (its
+ * sound and settings go with it). A song has 1..MAX_SLOTS slots; new songs start with 4. Only the last slot is
+ * removed here, so no other slot changes its name or colour (both follow the position).
+ * Menu / confirm follow CONTRACT §5 like the ⋯ Song menu: role=menu / alertdialog, Esc closes, an outside tap
+ * cancels, focus on Cancel, the dialog flag while open.
+ * @returns {{el:HTMLElement, render():void, close(focusBack?:boolean):boolean}}
+ */
+function slotControl(core, appCtx, editState) {
+  const { store } = appCtx;
+  const countEl = h('b.ev2-slots-n', { text: '4' });
+  const btn = h('button.ev2-linkbtn.ev2-slotsbtn', {
+    type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-testid': 'edit-slots',
+    title: 'Add a sound slot, or remove the last one (a song has 1 to 16)',
+  }, icon('plus', 15), 'Slots ', countEl);
+  const pop = h('div.ev2-slots-pop', { hidden: true });
+  let mode = null; // null | 'menu' | 'confirm'
+  let viaKeys = false;
+  const slotsOf = () => (core.song && Array.isArray(core.song.patch?.slots) ? core.song.patch.slots : []);
+  const place = () => {
+    const r = btn.getBoundingClientRect();
+    pop.style.top = `${Math.round(r.bottom + 6)}px`;
+    pop.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+  };
+  const close = (focusBack) => {
+    if (!mode) return false;
+    mode = null;
+    pop.hidden = true;
+    pop.replaceChildren();
+    for (const a of ['role', 'aria-label', 'aria-describedby']) pop.removeAttribute(a);
+    btn.setAttribute('aria-expanded', 'false');
+    markDialog('edit-slots', false);
+    if (focusBack) btn.focus();
+    return true;
+  };
+  const silentHint = () => {
+    const playable = typeof appCtx.controller?.engineSlots === 'function' ? appCtx.controller.engineSlots() : MAX_SLOTS;
+    return playable < MAX_SLOTS ? `Sounds ${playable + 1}–${MAX_SLOTS} are silent here: they play on the 2.0 engine.`
+      : '';
+  };
+  const item = (act, text, sub, fn, cls = '') => {
+    const b = h('button.ev2-slots-mi', {
+      type: 'button', role: 'menuitem', tabindex: '-1', dataset: { act }, class: cls,
+    }, h('span', { text }), sub ? h('small', { text: sub }) : null);
+    b.addEventListener('click', (e) => {
+      viaKeys = e.detail === 0;
+      fn();
+    });
+    return b;
+  };
+  function openMenu(keys) {
+    const s = core.song;
+    if (!s) return;
+    close(false);
+    viaKeys = keys;
+    mode = 'menu';
+    const n = slotsOf().length;
+    const addSub = n < MAX_SLOTS ? `an empty slot after ${slotName(n - 1)}; pick its sound next`
+      : `${MAX_SLOTS} is the most a song can have`;
+    const add = item('add', n < MAX_SLOTS ? `Add ${slotName(n)}` : 'Add a slot', addSub, () => {
+      close(false);
+      const i = store.addSlot(s.id);
+      if (i < 0) return;
+      ctx0.toast?.(`Added ${slotName(i)}. Pick its sound.`, 'ok', { ms: 2500 });
+      // after the store's change event (microtask), so the new tab exists when it is selected
+      queueMicrotask(() => editState.select(`slot:${i}`, { focus: 'instrument' }));
+    });
+    add.disabled = n >= MAX_SLOTS;
+    const rm = item('remove', n > 1 ? `Remove ${slotName(n - 1)}…` : 'Remove a slot…', n > 1
+      ? 'the last slot, with its sound and settings' : 'a song keeps at least one slot', () => openConfirm(), 'danger');
+    rm.disabled = n <= 1;
+    const hint = silentHint();
+    pop.setAttribute('role', 'menu');
+    pop.setAttribute('aria-label', `Slots: ${n}`);
+    pop.dataset.kind = 'menu';
+    pop.replaceChildren(add, rm, hint && n >= SLOT_COUNT ? h('p.ev2-slots-note', { text: hint }) : null);
+    pop.hidden = false;
+    place();
+    btn.setAttribute('aria-expanded', 'true');
+    markDialog('edit-slots', true);
+    pop.querySelector('[role=menuitem]:not([disabled])')?.focus();
+  }
+  function openConfirm() {
+    const s = core.song;
+    const n = slotsOf().length;
+    if (!s || n <= 1) return;
+    const keys = viaKeys;
+    close(false);
+    viaKeys = keys;
+    mode = 'confirm';
+    const name = slotName(n - 1);
+    const last = slotsOf()[n - 1];
+    const what = last ? 'its sound and settings go with it' : 'it has no sound yet';
+    const q = h('p.ev2-slots-q', {
+      id: 'ev2-slots-q', text: `Remove ${name} from “${s.name}”? ${what[0].toUpperCase()}${what.slice(1)}.`,
+    });
+    const go = h('button.ev2-btn.sm.danger', { type: 'button', dataset: { act: 'remove-go' } }, `Remove ${name}`);
+    const cancel = h('button.ev2-btn.sm', { type: 'button', dataset: { act: 'cancel' } }, 'Cancel');
+    go.addEventListener('click', () => {
+      close(viaKeys);
+      if (store.removeSlot(s.id, n - 1)) ctx0.toast?.(`Removed ${name}.`, 'ok', { ms: 2500 });
+      else ctx0.toast?.(`Could not remove ${name}.`, 'error');
+    });
+    cancel.addEventListener('click', () => close(viaKeys));
+    pop.setAttribute('role', 'alertdialog');
+    pop.setAttribute('aria-label', `Remove ${name}`);
+    pop.setAttribute('aria-describedby', 'ev2-slots-q');
+    pop.dataset.kind = 'confirm';
+    pop.replaceChildren(q, h('div.ev2-slots-qbtns', {}, go, cancel));
+    pop.hidden = false;
+    place();
+    btn.setAttribute('aria-expanded', 'false');
+    markDialog('edit-slots', true);
+    cancel.focus();
+  }
+  const ctx0 = { toast: core.toast };
+  btn.addEventListener('click', (e) => {
+    if (mode === 'menu') close(e.detail === 0);
+    else openMenu(e.detail === 0);
+  });
+  pop.addEventListener('keydown', (e) => {
+    const list = [...pop.querySelectorAll(mode === 'menu' ? '[role=menuitem]:not([disabled])' : 'button')];
+    const k = list.indexOf(document.activeElement);
+    const keysNext = mode === 'menu' ? ['ArrowDown', 'ArrowUp'] : ['ArrowRight', 'ArrowLeft'];
+    if (e.key === 'Tab' && mode === 'menu') return void close(false);
+    const dir = e.key === keysNext[0] ? 1 : e.key === keysNext[1] ? -1 : 0;
+    if (!dir || !list.length) return;
+    e.preventDefault();
+    e.stopPropagation(); // the arrows are Prev / Next song and the mod wheel outside
+    list[(k + dir + list.length) % list.length].focus();
+  });
+  core.escapes.push(() => close(true));
+  core.listen(document, 'pointerdown', (e) => {
+    if (!mode || pop.contains(e.target) || btn.contains(e.target)) return;
+    close(false);
+  }, true);
+  core.listen(window, 'resize', () => close(false));
+  core.leaveHooks.add(() => close(false)); // the menu and its question belong to the song they were opened on
+  core.viewHooks.add(() => close(false));
+  return {
+    el: h('span.ev2-slots', {}, btn, pop),
+    render() {
+      const n = slotsOf().length || SLOT_COUNT;
+      setText(countEl, String(n));
+      btn.disabled = !core.song;
+      btn.setAttribute('aria-label', `Slots: ${n}. Add a slot or remove the last one`);
+    },
+    close,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+/**
  * Mount the H-v2 Edit view.
  * @param {HTMLElement} el
  * @param {{store, controller, engine, midi?, recorder?, toast?, openSettings?, getBaseline?:() => object|null}} ctx
@@ -650,10 +855,11 @@ export function mountEdit(el, ctx) {
     icon('keyboard', 15), 'Wheels & pedal');
   const wireBtn = h('button.ev2-wiretog', { type: 'button', role: 'switch', 'aria-checked': 'false' },
     h('span.ev2-switch', { 'aria-hidden': 'true' }), 'Show wiring');
+  const slotsCtl = slotControl(core, ctx, editState); // UIA: add / remove slots (rig bar, over the slot tabs)
   const rigTop = h('div.ev2-rig-top', {},
     h('span.ev2-cap', { text: 'Your rig' }),
     h('span.ev2-rig-hint', { text: say('editHint') }),
-    h('span.ev2-sp'), wheelsBtn, wireBtn);
+    h('span.ev2-sp'), slotsCtl.el, wheelsBtn, wireBtn);
   // v11-polish: a theme switch re-words the hint and (through a 'changes' event) every panel's footer line
   core.cleanups.push(onVoiceChange(() => {
     setText(rigTop.querySelector('.ev2-rig-hint'), say('editHint'));
@@ -661,9 +867,14 @@ export function mountEdit(el, ctx) {
     editState.dispatchEvent(new CustomEvent('changes', { detail: { paths: editState.changes } }));
   }));
   const tablist = h('div.ev2-tabs', { role: 'tablist', 'aria-label': 'Your rig' });
-  const tabs = new Map();
-  for (const b of BLOCKS) {
-    if (b.id === 'effects') tablist.append(h('span.ev2-tab-gap', { 'aria-hidden': 'true' }));
+  // UIA (native DECISIONS D3): the slot tabs sit in their own row (.ev2-slottabs: four share the width of today's four
+  // columns; more scroll sideways like Perform's strips). A tab is made once per block and kept.
+  const slotTabs = h('div.ev2-slottabs', { role: 'presentation' });
+  tablist.append(slotTabs);
+  let tabs = new Map();
+  const tabRecs = new Map();
+  let tabCount = 0;
+  function makeTab(b) {
     const led = h('i.ev2-tab-led');
     const name = h('span.ev2-tab-name-text');
     const sub = h('small.ev2-tab-sub');
@@ -674,8 +885,67 @@ export function mountEdit(el, ctx) {
       class: b.shared ? 'fxt' : '', dataset: { block: b.id }, style: { '--tc': b.color },
     }, h('span.ev2-tab-role', {}, led, b.role.toUpperCase()), h('b.ev2-tab-name', {}, name, sub), cd);
     t.addEventListener('click', () => editState.select(b.id));
-    tabs.set(b.id, { el: t, led, name, sub, cd, block: b });
-    tablist.append(t);
+    const rec = { el: t, led, name, sub, cd, block: b };
+    tabRecs.set(b.id, rec);
+    return rec;
+  }
+  for (const b of blocksFor(0).filter((x) => x.panel !== 'slot')) {
+    if (b.id === 'effects') tablist.append(h('span.ev2-tab-gap', { 'aria-hidden': 'true' }));
+    tablist.append(makeTab(b).el);
+  }
+  /** UIA: the tabs for a song with `n` slots; a selection past them moves to the last slot. */
+  function syncTabs(n) {
+    if (n === tabCount) return;
+    const was = tabCount;
+    tabCount = n;
+    const next = new Map();
+    const slotEls = [];
+    for (const b of blocksFor(n)) {
+      const r = tabRecs.get(b.id) || makeTab(b);
+      next.set(b.id, r);
+      if (b.panel === 'slot') slotEls.push(r.el);
+    }
+    tabs = next;
+    slotTabs.replaceChildren(...slotEls);
+    slotTabs.classList.toggle('scroll', n > SLOT_COUNT);
+    tablist.dataset.slots = String(n);
+    edges();
+    const m = /^slot:(\d+)$/.exec(editState.selected);
+    if (m && Number(m[1]) >= n) editState.select(`slot:${n - 1}`);
+    if (!tabs.has(lastTab)) lastTab = 'slot:0';
+    // the Effects panel has one "goes in" chip per slot, Master one wheel target per slot: rebuild for the new count
+    if (was && cur && (cur.id === 'effects' || cur.id === 'master')) { // master: the wheel targets (slot levels)
+      cur.destroy();
+      cur = null;
+      showSelected();
+    }
+  }
+  const slotCountNow = () => {
+    const n = core.song && Array.isArray(core.song.patch?.slots) ? core.song.patch.slots.length : SLOT_COUNT;
+    return Math.min(MAX_SLOTS, Math.max(1, n));
+  };
+  // a soft edge on the side(s) the tab row can still scroll to
+  let edgeRaf = 0;
+  const edges = () => {
+    if (edgeRaf) return;
+    edgeRaf = requestAnimationFrame(() => {
+      edgeRaf = 0;
+      const on = slotTabs.classList.contains('scroll');
+      const max = slotTabs.scrollWidth - slotTabs.clientWidth;
+      slotTabs.classList.toggle('more-l', on && slotTabs.scrollLeft > 2);
+      slotTabs.classList.toggle('more-r', on && slotTabs.scrollLeft < max - 2);
+    });
+  };
+  slotTabs.addEventListener('scroll', edges, { passive: true });
+  core.cleanups.push(() => cancelAnimationFrame(edgeRaf));
+  /** UIA: the selected slot tab fully in view (a selection from a key, the Perform strip, a new slot). */
+  function revealTab() {
+    const t = tabs.get(editState.selected);
+    if (!t || !slotTabs.classList.contains('scroll') || !slotTabs.contains(t.el)) return;
+    const a = slotTabs.getBoundingClientRect();
+    const b = t.el.getBoundingClientRect();
+    if (b.left >= a.left - 1 && b.right <= a.right + 1) return;
+    t.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   const wire = h('div.ev2-wire', { hidden: true, 'aria-label': 'Wiring' });
   const frame = panelFrame(core);
@@ -688,6 +958,8 @@ export function mountEdit(el, ctx) {
   // ---- tab row rendering
   function renderTabs() {
     const song = core.song;
+    syncTabs(slotCountNow());
+    slotsCtl.render();
     let textChanged = false;
     for (const [id, t] of tabs) {
       const def = registry.get(t.block.panel);
@@ -741,7 +1013,10 @@ export function mountEdit(el, ctx) {
       for (const t of tight) t.el.classList.add('nosub');
     });
   }
-  const tabsRo = typeof ResizeObserver === 'function' ? new ResizeObserver(() => fitTabs()) : null;
+  const tabsRo = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    fitTabs();
+    edges();
+  }) : null;
   tabsRo?.observe(tablist);
   let lastTab = 'slot:0';
   function renderLeds() {
@@ -756,7 +1031,7 @@ export function mountEdit(el, ctx) {
     }
   }
   tablist.addEventListener('keydown', (e) => {
-    const ids = BLOCKS.map((b) => b.id);
+    const ids = [...tabs.keys()];
     const k = ids.indexOf(e.target?.dataset?.block);
     if (k < 0) return;
     let n = -1;
@@ -780,6 +1055,14 @@ export function mountEdit(el, ctx) {
     if (!editState.wiring) return;
     const song = core.song;
     const grid = h('div.ev2-wire-grid');
+    // UIA: one column per slot. Four slots keep the tab columns (--ev2-tab-cols); another count spreads the slot
+    // columns over the same width (four columns' worth), then the drone, the gap and the two shared tabs.
+    const n = Math.max(SLOT_COUNT, slotCountNow());
+    if (n !== SLOT_COUNT) {
+      grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, ${(4 / n).toFixed(4)}fr)) minmax(0, 1fr) 18px `
+        + 'repeat(2, minmax(0, .9fr))';
+      grid.classList.add('many');
+    }
     const val = (addr) => {
       const v = song ? getIn(song, relOf(addr)) : undefined;
       return v === undefined ? describe(addr)?.default : v;
@@ -787,8 +1070,8 @@ export function mountEdit(el, ctx) {
     LANES.forEach((lane, r) => {
       const row = r + 1;
       const at = (col) => ({ gridRow: String(row), gridColumn: String(col) });
-      grid.append(h('span.ev2-wlane', { style: at('1 / 7'), dataset: { lane: lane.unit } }));
-      for (let i = 0; i < 4; i++) {
+      grid.append(h('span.ev2-wlane', { style: at(`1 / ${n + 3}`), dataset: { lane: lane.unit } }));
+      for (let i = 0; i < n; i++) {
         const slot = song ? song.patch.slots[i] : null;
         const cell = h('span.ev2-wdrop', { style: { ...at(i + 1), '--c': `var(--slot-${i})` } });
         if (slot) {
@@ -802,7 +1085,7 @@ export function mountEdit(el, ctx) {
         }
         grid.append(cell);
       }
-      const dr = h('span.ev2-wdrop', { style: { ...at(5), '--c': 'var(--drone, #e8d9a8)' } });
+      const dr = h('span.ev2-wdrop', { style: { ...at(n + 1), '--c': 'var(--drone, #e8d9a8)' } });
       if (r === 0 && song && song.drone?.mode !== 'off') {
         dr.append(h('span.ev2-wv.fixed', { text: 'fixed', dataset: { lane: lane.unit, drone: '1' } }));
       }
@@ -811,11 +1094,12 @@ export function mountEdit(el, ctx) {
       if (lane.unit === 'reverb') what = matchPreset(SPACE_PRESETS, val)?.name || 'song’s own';
       else if (lane.unit === 'delay') what = matchPreset(ECHO_PRESETS, val)?.name || 'song’s own';
       else what = chorusWord(Number(val('fx.chorus.depth')) || 0);
-      grid.append(h('span.ev2-wend', { style: at('7 / 9') },
+      grid.append(h('span.ev2-wend', { style: at(`${n + 3} / ${n + 5}`) },
         h('button.ev2-wn', { type: 'button', on: { click: () => editState.select('effects', { focus: lane.unit }) } },
           icon(lane.icon, 14), lane.name, h('span', { text: what }))));
     });
-    grid.append(h('span.ev2-wout', { style: { gridRow: '1 / 4', gridColumn: '8' } }, h('i.ev2-wout-br'), 'to Master'));
+    grid.append(h('span.ev2-wout', { style: { gridRow: '1 / 4', gridColumn: String(n + 4) } }, h('i.ev2-wout-br'),
+      'to Master'));
     wire.replaceChildren(
       h('p.ev2-wire-cap', {}, h('b', { text: 'Wiring.' }),
         ' Every sound goes straight to Master. The numbers are how much of each sound also goes into each shared'
@@ -848,7 +1132,9 @@ export function mountEdit(el, ctx) {
   core.listen(editState, 'select', () => {
     showSelected();
     renderTabs();
+    revealTab();
   });
+  core.cleanups.push(followSelectedSlot(core, ctx.store, editState));
   core.listen(editState, 'wiring', renderWire);
   core.listen(editState, 'changes', renderTabs);
   core.listen(editState, 'notes', renderLeds);
@@ -989,3 +1275,38 @@ export function mountSinglePanel(el, ctx, id, opts = {}) {
   };
 }
 
+
+
+/**
+ * D23 (U-MOVE-store review O1): the selected instrument tab is positional ('slot:<i>'). A move, insert or remove
+ * of the shown song's slots (the v6 Perform's ⋯ / drag while Edit stays mounted) keeps it on the same instrument:
+ * after the store's change notification (a microtask, so the tabs exist for the new count), slot:<i> → its new
+ * index. The selected slot itself removed: the count clamp in the tabs' rebuild applies, as before.
+ * One function for today's Edit and the v6 Edit (skeptic UI6-U5a after the rebase: the v6 Edit had a copy).
+ * @param {{songId:string|null}} core the Edit core (createCore), for the shown song's id
+ * @param {object} store
+ * @param {EditState} editState
+ * @returns {() => void} unsubscribe (a no-op without store.onSlotMap)
+ */
+function followSelectedSlot(core, store, editState) {
+  if (typeof store?.onSlotMap !== 'function') return () => {};
+  return store.onSlotMap(({ id, order }) => {
+    const m = /^slot:(\d+)$/.exec(editState.selected);
+    if (id !== core.songId || !m) return;
+    const was = editState.selected;
+    const j = order.indexOf(Number(m[1]));
+    if (j < 0 || j === Number(m[1])) return;
+    queueMicrotask(() => {
+      if (editState.selected === was) editState.select(`slot:${j}`); // no focus: nothing opens by itself
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// UI v6 U5a (views/v6/edit/): the v6 Edit reuses this shell's core (store fan-out, baseline / changes, Esc stack,
+// per-panel ctx, panel registry) and panel frame, so the panels it mounts (setlist, song-header, song, drone,
+// effects, master, bottom) behave exactly as here. Exports only; nothing in today's Edit changes.
+export {
+  createCore as createEditCore, panelFrame as editPanelFrame, defaultTab as editDefaultTab,
+  followSelectedSlot as editFollowSelectedSlot,
+};

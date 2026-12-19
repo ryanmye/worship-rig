@@ -1,0 +1,234 @@
+/* UI v6 U8a: iPad layouts (native/docs/lanes/UI6-build-plan.md U8; DECISIONS D14 "iPad mirrors the Mac in landscape
+   and portrait"; mockups perform-v6.html "iPad portrait · 3", edit.html, settings.html, chart.html, song-bank.html).
+   Landscape (1180 × 820, 1366 × 1024, 1024 × 768) is the Mac layout; this file fixes what the narrow widths broke and
+   lays out portrait (820 × 1180, 1024 × 1366). Imported by styles-v6.css, so linked only while settings.uiV6 is on;
+   the flag-off app never sees a rule here.
+   Two queries, as the rest of v6: the width (≤ 900 px: the top bar and the song bar, which only a portrait iPad makes
+   that narrow; the Mac window's minimum is 1024) and PORTRAIT_MQ (views/v6/portrait.js: portrait ≤ 1024 px, or
+   ≤ 1100 px with a touch pointer: the bottom row and the panels stacked under the strips). The top bar is today's
+   (index.html): its rules here need a mounted v6 Perform, which is there (shown or hidden behind Edit) the whole time
+   the flag is on. styles-v6.css's own rules come after its imports, so the rules here are one class more specific
+   where they must win. */
+
+/* ---- top bar, every width (UI6-U5a O7, UI6-U4 O2, UI6-U7c O1): the MIDI lamp may give way (it is the only flexible
+   one, styles.css), but its words ran on over the Sound lamp ("Not allowed yet" under "Sound OK" at 820 and 1024 px;
+   under "Stopped" at 1280 px with a 42 ms delay showing). They ellipsize inside their own lamp now; the whole sentence
+   stays the lamp's title and the toast.
+   LAMPS (issue #1, Ryan's Mac on a large monitor): they clip with an inset that is open 16 px above, below and to the
+   left, not overflow: hidden. Each lamp sits at its item's left edge in an 18 / 16 px tall item, so the item's own
+   edges cut its halo (Studio 14 px, the MIDI flash 12 px) or Daylight's 3 px ring flat; only the right edge, where
+   the words run on, still clips. */
+body:has(.v6-perform) :is(#midi-status, #ready-status) { clip-path: inset(-16px 0 -16px -16px); }
+body:has(.v6-perform) #midi-status { min-width: 0; }
+/* Settings (⚙) shrank to 40 px below 1250 px (it is a flex item there): 44 px, as every v6 target */
+body:has(.v6-perform) #btn-settings { flex: none; min-width: 44px; }
+body:has(.v6-perform) #midi-status > .midi-name { flex-shrink: 1; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; }
+/* skeptic UI6-U8a F1: a MIDI problem ("Not allowed yet", "No device", "Starting…") is a state, not a name (today's
+   styles.css never shrinks it). With the rule above alone it gave way to "All 19 ready" and showed 0 px of its words at
+   820 px once the sounds were ready. The ready words yield first now (they ellipsize, down to the lamp), and the MIDI
+   state keeps its room (today's max-width, 104 px at ≤ 1250 px, still ellipsizes a longer one). */
+body:has(.v6-perform) #midi-status:has(> .midi-name.off) { flex-shrink: 0; }
+body:has(.v6-perform) #midi-status > .midi-name.off { flex-shrink: 0; }
+body:has(.v6-perform) #ready-status { flex-shrink: 1; min-width: 0; }
+body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; }
+
+/* ---- top bar at iPad portrait widths: nothing collapses away that tells the player something is wrong. Quick → its
+   icon (the left panel's Quick, under it, carries the word), Settings keeps 44 px, the output meter goes (every strip
+   has its own), the recording clock only while it counts or saves, the "All 19 ready" words only when ready (while
+   loading, the sidebar header says "Loading…" / "Preparing n of m", and the lamp is still there); the master volume
+   keeps a usable slider. */
+@media (max-width: 900px) {
+  body:has(.v6-perform) .topbar { gap: 6px; padding: 0 8px; }
+  body:has(.v6-perform) .tb-views .seg { min-width: 0; padding: 0 10px; }
+  body:has(.v6-perform) #btn-quick { min-width: 44px; padding: 0; justify-content: center; flex: none; }
+  body:has(.v6-perform) #btn-quick > span { display: none; }
+  body:has(.v6-perform) .tb-status { gap: 10px; justify-content: flex-start; }
+  body:has(.v6-perform) #ready-status:not(.on) .ready-text { display: none; }
+  /* skeptic F1: with a MIDI problem showing, the ready words go entirely here (an "A…" stub said nothing) */
+  body:has(.v6-perform) .tb-status:has(.midi-name.off) .ready-text { display: none; }
+  body:has(.v6-perform) .tb-meter { display: none; }
+  body:has(.v6-perform) .tb-rec .rec-time:not(.on):not(.saving) { display: none; }
+  body:has(.v6-perform) .tb-master { width: 140px; }
+}
+/* PORTRAIT: the iPad mini upright (744 px; 768 px, the 9.7" iPad / mini 5, too): the lamp row had 227 px for
+   266 px of words, so "Sound OK" was cut to "Sound (" and the ready lamp to 0 px. REC keeps its red dot (its word
+   is still its accessible name, and the ✕ of an unavailable recorder still shows) and the master volume gives
+   28 px; the three lamps then show whole. */
+@media (max-width: 800px) {
+  body:has(.v6-perform) .rec-btn:not(.unavailable) { min-width: 44px; justify-content: center; padding: 0; }
+  body:has(.v6-perform) .rec-btn:not(.unavailable) .rec-label { position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  body:has(.v6-perform) .tb-master { width: 112px; }
+}
+
+/* ---- song bar at iPad portrait widths (UI6-U7c O1): two rows instead of a name cut to "Sun…" and a Setlist button
+   cut at the edge. Row 1: the song (its full width) · ⋯ · Notes · Setlist; row 2: Key · Transpose · Space · the
+   folded snapshot chip · the chord. The ::before is the line break (a flex item 100 % wide, ordered between them).
+   PORTRAIT: every portrait iPad too (PORTRAIT_MQ), not only ≤ 900 px: at 1024 / 1032 px the one row still cut the
+   name to "Sunday Pad + Pi…", and a portrait screen has the height for the second row. */
+@media (max-width: 900px), (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
+  .v6.v6-perform .v6-songbar { flex-wrap: wrap; row-gap: 4px; column-gap: 8px; padding: 4px 10px; }
+  .v6.v6-perform .v6-songbar::before { content: ''; order: 3; flex: 1 0 100%; height: 0; }
+  .v6.v6-perform .v6-songbar > * { order: 4; }
+  .v6.v6-perform .v6-songbar > .v6-song { order: 0; flex: 1 1 0; max-width: none; font-size: 24px; }
+  .v6.v6-perform .v6-songbar > :is([data-testid="v6-songmenu-btn"], .v6-notes-btn, .v6-setbtn) { order: 1; }
+  .v6.v6-perform .v6-songbar > .v6-gap { order: 4; }
+  .v6.v6-perform .v6-songbar .v6-chord .chord-caption { display: none; }
+}
+
+/* ---- bottom row, iPad portrait (mockup "iPad portrait · 3": .port .bottom): the keyboard takes the whole width on
+   its own row (it was ~260 px wide beside the four buttons, UI6-U5b known), Revert · Fade out · PANIC · Lock share
+   the row under it. Perform's row and the v6 Edit's (the same bottom.js row, UI6-U5b) alike. */
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
+  .v6 .v6-bottom.v6-bottom { height: auto; grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: 96px 56px; }
+  .v6 .v6-bottom.v6-bottom > .v6-keys { grid-column: 1 / -1; }
+  .v6.v6-edit .v6e-bottom .v6-bottom.v6-bottom { height: auto; }
+}
+
+/* ---- portrait height budget: the two-row song bar and the stacked bottom row take ~110 px from the board, and the
+   strips under a Learn / Arrange bar (+52 px, + the strips' 44 px ◀ ▶ ✕ row) left the fader no track at all (its
+   thumb sat over the dB and the Space / Echo row). The panel under the strips gives some back (U3 had 340 px), and
+   the faders keep a 96 px track (strip-fit check in test/phase2/ui-v6-ipad). */
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
+  .v6.v6-perform .v6-side { max-height: 300px; }
+  .v6.v6-perform:is(.learning, .arranging) .v6-side { max-height: 240px; }
+  /* skeptic UI6-U8a F3: the first-run Start here card (~90 px, three lines) and the Trying banner (two rows) sit in
+     the same slot as the Learn / Arrange bars, and left the faders a 66 / 77 px track (under their 80 px input) at
+     820 × 1180 */
+  .v6.v6-perform:has(> :is(.v6-start, .v6-trybar):not([hidden])) .v6-side { max-height: 240px; }
+}
+/* ---- short portrait (lane PORTRAIT, skeptic F1; views/v6/portrait.js SHORT_PORTRAIT_MAX_H): upright, the fixed
+   rows (top bar, the two-row song bar, snapshots, the band, the keyboard and button rows) take about 1020 px, so on
+   the 9.7" / 10.2" iPads and the mini (1024–1133 px tall) the 300 px band left the faders 0 / 60 / 69 px of track
+   (13 px in Arrange at 744 × 1133; the thumbs over Space / Echo). There the band is 180 px (its tabs and a body
+   that scrolls), 124 px under the Learn / Arrange bar or the Start here card (a 45 px body: one 44 px row; 120 left
+   41); while arranging, the strips' Space / Echo / Octave / Sustain grid steps aside, as in short landscape windows
+   below (68 → 96+ px at 768 × 1024). The 1160 is SHORT_PORTRAIT_MAX_H (test/unit/v6/portrait-mq.test.mjs). */
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
+  @media (max-height: 1160px) {
+    .v6.v6-perform .v6-board > .v6-side.v6-side { max-height: 180px; }
+    .v6.v6-perform:is(.learning, .arranging) .v6-board > .v6-side.v6-side,
+    .v6.v6-perform:has(> :is(.v6-start, .v6-trybar):not([hidden])) .v6-board > .v6-side.v6-side { max-height: 124px; }
+    .v6.v6-perform.arranging .v6-strip .v6-mods { display: none; }
+    /* skeptic R2-1: in the 101 px body "My Set" + Add song (44) and Prev / Up next (52) left the song list 0 px, and
+       the body's 11 px scroll cut Up next (45 px under Learn / Arrange / Start here). The tab names the module, so
+       the title goes, and the list, Prev / Up next and + Add song share one row: the list gets the body's height
+       (two songs at 101 px, one at 45; it scrolls), the buttons 44 px at its right */
+    .v6.v6-perform .v6-side .v6-setlist { display: grid; align-items: start; gap: 8px;
+      grid-template-columns: minmax(200px, 1fr) minmax(0, 300px) auto; grid-template-rows: minmax(44px, 1fr); }
+    .v6.v6-perform .v6-side .v6-sl-head { display: contents; }
+    .v6.v6-perform .v6-side .v6-sl-title { display: none; }
+    .v6.v6-perform .v6-side .v6-setlist .v6-slist { grid-column: 1; grid-row: 1; align-self: stretch; }
+    .v6.v6-perform .v6-side .v6-setlist .v6-prow { grid-column: 2; grid-row: 1; }
+    .v6.v6-perform .v6-side .v6-setlist .v6-sl-add { grid-column: 3; grid-row: 1; min-height: 44px; }
+    .v6.v6-perform .v6-side .v6-setlist .v6-go { min-height: 44px; padding-block: 2px; }
+    /* skeptic R2-4: four key columns put Ab–B under the fold of the 101 px body. Six columns of 44 px (two rows)
+       show all twelve keys; the keys column takes 294 px and the column gap 12, which still fits the ON and sound
+       columns' minimums in the mini's 694 px body */
+    .v6.v6-perform .v6-side .v6-drone { column-gap: 12px;
+      grid-template-columns: minmax(150px, .9fr) minmax(294px, 1.2fr) minmax(220px, 1.3fr); }
+    .v6.v6-perform .v6-side .v6-d-keys .key-grid { grid-template-columns: repeat(6, minmax(44px, 1fr)); }
+    /* skeptic R2-2: the first-run Start here card's three lines (~90 px) took the faders to 90 px at 768 × 1024; it
+       folds to one line (its tips side by side; the line scrolls sideways). Skeptic R3-3: the same rule sits in the
+       touch ≤ 810 px query below on purpose; one merged query would break portrait-mq's one-portrait-query rule */
+    .v6.v6-perform > .v6-start .sc-list { flex-direction: row; flex-wrap: nowrap; gap: 22px; overflow: auto hidden;
+      white-space: nowrap; scrollbar-width: none; }
+    .v6.v6-perform > .v6-start .sc-list > li { flex: none; }
+  }
+}
+/* skeptic R2-2: the first-run Start here card's three lines (~90 px at ≤ 900 px) took the faders to 90 px at
+   768 × 1024 upright (short portrait, above) and 91 px at 1024 × 768 turned. On a touch screen ≤ 810 px tall it
+   folds to one line too; the Mac's short windows keep it as it was */
+@media (max-height: 810px) and (pointer: coarse) {
+  .v6.v6-perform > .v6-start .sc-list { flex-direction: row; flex-wrap: nowrap; gap: 22px; overflow: auto hidden;
+    white-space: nowrap; scrollbar-width: none; }
+  .v6.v6-perform > .v6-start .sc-list > li { flex: none; }
+}
+/* skeptic UI6-U8b F3: the Start here card and a Learn / Arrange bar together (a first run that opens Learn) left a
+   61 px fader track at 820 × 1180 with 4 instruments and none with 7 (the thumb over the dB: the contrast audit's
+   1.1–2.1:1), 94 px at 1180 × 820. The mode's bar is the instruction while it is on, at every size: the card steps
+   aside and comes back on Done (only × or a song change end it) */
+.v6.v6-perform:is(.learning, .arranging) > .v6-start { display: none; }
+
+/* ---- Arrange in short landscape windows (1024 × 768 iPad, the Mac's 1024 × 700 minimum): the strips' ◀ ▶ ✕ row and
+   the Arrange bar left the fader a 51–58 px track, under its 80 px input, so the thumb sat over the dB and the Space /
+   Echo row. While arranging there, the Space / Echo / Octave / Sustain grid steps aside (arranging moves instruments;
+   it is back on Done). PORTRAIT sweep: up to 810 px, so the 10.2" iPad turned (1080 × 810) too, where the track
+   was 95.75 px while arranging. */
+@media (max-height: 810px) {
+  .v6.v6-perform.arranging .v6-strip .v6-mods { display: none; }
+}
+
+/* ---- touch targets on a touch screen (iPad; (pointer: coarse), as keyboard.js's coarse handles): every control the
+   v6 screens show is at least 44 × 44 px (DESIGN_PHILOSOPHY). The Mac (a fine pointer) keeps today's compact sizes.
+   The v6 Perform's own controls are 44 px already; these are the ones the v6 screens borrow from today's Edit,
+   Settings and Quick sheet, and two that a strip cannot widen. */
+@media (pointer: coarse) {
+  /* a strip's name picks its range (D24.3): 24 px tall in the row; the hit area reaches into the strip's padding
+     above and the gap below (never onto the ON tile), 44 px in all */
+  .v6 .v6-strip .v6-who { position: relative; }
+  .v6 .v6-strip .v6-who::after { content: ''; position: absolute; left: 0; right: 0; top: -12px; bottom: -8px; }
+  /* Arrange: ◀ ▶ ✕ share the strip's width (3 × 44 px fit a 150 px strip with 5 px padding); the strip's own ⠿ grip
+     (44 px with its hit area) drags instead of the row's wide "⠿ drag" well, which left the three buttons 40 px */
+  .v6.v6-perform.arranging .v6-strip { padding-left: 5px; padding-right: 5px; }
+  .v6.v6-perform.arranging .v6-arr-grip { display: none; }
+  .v6.v6-perform.arranging .v6-strip .v6-grip:not([hidden]) { display: flex; }
+  .v6.v6-perform.arranging .v6-arrbar-s { gap: 2px; }
+  .v6.v6-perform.arranging .v6-arrbar-s .v6-arr-b { flex: 1 1 0; min-width: 0; min-height: 44px; }
+  /* the sidebar's customize list ↑ ↓ (also in Settings › Perform layout and Arrange) and the bank's search box */
+  .v6 .v6-cz-mv, .v6-st .v6-cz-mv { min-width: 44px; }
+  .v6 .v6-bank-q { min-height: 44px; }
+  /* today's Quick sheet on v6: the theme link and Save as scene n */
+  .v6 .qs :is(.qs-theme, .qs-scene) { min-height: 44px; min-width: 44px; }
+  .v6 .qs .qs-st:has(.qs-theme, .qs-scenes:not([hidden])) { min-height: 44px; align-items: center; }
+  /* the Song bank's key and tempo filters */
+  .v6 :is(.v6-bank-k, .v6-bank-sp) { min-width: 44px; }
+  /* the v6 Edit's song header, library column and rig row (today's ev2 parts) and the v6 Settings (today's rows) */
+  .v6.v6-edit :is(button, select, input:not([type="range"]):not([type="checkbox"]):not([type="radio"])):not(.ev2-tok),
+  .v6-st :is(button, select, input:not([type="range"]):not([type="checkbox"]):not([type="radio"])) {
+    min-height: 44px; }
+  .v6.v6-edit button:not(.ev2-tok), .v6-st button { min-width: 44px; }
+  /* IPADFIX: About's Privacy policy link (an inline run of words, 84 × 15 at 820 × 1180) gets a 44 px tap area from
+     its padding, which an inline box adds without growing the line (skeptic F1: a 44 px inline-flex box set the
+     "Privacy" label 13 px above its value) */
+  .v6-st .st-privacy-link { padding-block: 14.5px; }
+  /* with 44 px rows the library column's foot (Library file › Export / Import) no longer fits under the song list at
+     1180 × 820: the column scrolls instead of cutting it off */
+  .v6.v6-edit .v6e-libmod { overflow: hidden auto; overscroll-behavior: contain; }
+  /* PORTRAIT sweep: a hovered or focused library row shows Rename · Duplicate · Remove, 3 × 44 px here, which ran
+     16 px past the 200 px column at 1180 × 820 (the list cuts its sides): the row's number steps aside meanwhile */
+  .v6.v6-edit .v6e-libmod .ev2-list-row:is(:hover, :focus-within) { gap: 6px; }
+  .v6.v6-edit .v6e-libmod .ev2-list-row:is(:hover, :focus-within) .ev2-list-num { display: none; }
+}
+/* PORTRAIT sweep: the iPad mini turned (1133 × 744) is a short window, where the name row is 20 px (styles-v6.css),
+   so the hit area above made 40 px; on a touch screen it keeps its 24 px row there (44 px with the hit area) */
+@media (pointer: coarse) and (max-height: 760px) {
+  .v6 .v6-strip .v6-who { min-height: 24px; }
+}
+
+/* ---- the sidebar's tabs at its default 220 px (≤ 1240 px wide windows: iPad landscape, small Mac windows) with the
+   chart view on: five 44 px tabs need ~234 px, so Chart ran out of the sidebar, off the screen (U7b). They wrap onto
+   a second row there instead (every tab stays a 44 px target, none scrolls out of sight). */
+@container v6side (max-width: 259px) {
+  .v6 .v6-sb-h:is([data-tabs="5"], [data-tabs="6"], [data-tabs="7"]) .v6-sb-tabs { flex-wrap: wrap; }
+}
+
+/* ---- the chart on the stage at iPad portrait (music stand): the mini faders' row put the name beside a 60 px track
+   and broke it mid-word ("War / m"). There the name goes on a line of its own above ON · fader · dB. */
+@media (orientation: portrait) and (max-width: 1024px),
+  (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
+  .v6.v6-perform .v6-minis.row .v6-mini { display: grid; grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 44px; align-items: center; column-gap: 8px; row-gap: 3px; padding: 5px 10px 7px;
+    flex-basis: 200px; }
+  .v6.v6-perform .v6-minis.row .v6-mini-nm { grid-column: 1 / -1; grid-row: 1; max-width: none; max-height: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; word-break: normal; }
+  .v6.v6-perform .v6-minis.row .v6-mini .ontile.v6-mini-on { grid-column: 1; grid-row: 2; }
+  .v6.v6-perform .v6-minis.row .v6-mini .fader { grid-column: 2; grid-row: 2; min-width: 0; }
+}

@@ -39,6 +39,24 @@
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   color-scheme: dark;
 }
+/* UIA (native DECISIONS D3): Sound 5..16 mix the theme's four role colours (oklch): halfway between neighbouring
+   roles, then a quarter and three quarters of the way. Declared on body too (UIA skeptic): Ember and Nave set
+   --slot-0..3 on body, and a custom property's var() resolves where it is declared, so on :root alone these
+   mixed Classic's colours under every theme that colours the roles on body. */
+:root, body {
+  --slot-4: color-mix(in oklch, var(--slot-0), var(--slot-1));
+  --slot-5: color-mix(in oklch, var(--slot-1), var(--slot-2));
+  --slot-6: color-mix(in oklch, var(--slot-2), var(--slot-3));
+  --slot-7: color-mix(in oklch, var(--slot-3), var(--slot-0));
+  --slot-8: color-mix(in oklch, var(--slot-0) 75%, var(--slot-1));
+  --slot-9: color-mix(in oklch, var(--slot-1) 75%, var(--slot-2));
+  --slot-10: color-mix(in oklch, var(--slot-2) 75%, var(--slot-3));
+  --slot-11: color-mix(in oklch, var(--slot-3) 75%, var(--slot-0));
+  --slot-12: color-mix(in oklch, var(--slot-0) 25%, var(--slot-1));
+  --slot-13: color-mix(in oklch, var(--slot-1) 25%, var(--slot-2));
+  --slot-14: color-mix(in oklch, var(--slot-2) 25%, var(--slot-3));
+  --slot-15: color-mix(in oklch, var(--slot-3) 25%, var(--slot-0));
+}
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -358,6 +376,8 @@ body.perform-locked .tb-views .seg[data-value="edit"] { opacity: .4; }
   .tb-name { display: none; }
   .tb-master { width: 180px; }
   .midi-name { max-width: 130px; }
+  /* MIDIFB skeptic R1-1: the all-ports fallback says just "Listening" here (the port is in the tooltip) */
+  .midi-name .midi-port { display: none; }
 }
 @media (max-width: 1250px) {
   .tb-name { display: none; }
@@ -370,7 +390,9 @@ body.perform-locked .tb-views .seg[data-value="edit"] { opacity: .4; }
   /* the device name and the delay only when they need attention (mockup perform-1024.png); a long warning
      ellipsizes instead of running into the next lamp */
   .midi-name:not(.off), .latency:not(.warn) { display: none; }
-  .tb-status { overflow: hidden; }
+  /* LAMPS: the row is only as tall as its words (≈ 20 px), so overflow: hidden cut the lamps' halos (up to 14 px) top
+     and bottom. The inset clips the sides as before (nothing spills sideways) and leaves 16 px above and below. */
+  .tb-status { clip-path: inset(-16px 0); }
   .tb-item > * { flex-shrink: 0; }
   .tb-item > .midi-name { flex-shrink: 1; min-width: 0; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
   .tb-item > .midi-name.off { flex-shrink: 0; max-width: 104px; } /* "Blocked", "Starting…": a state, not a name */
@@ -379,6 +401,29 @@ body.perform-locked .tb-views .seg[data-value="edit"] { opacity: .4; }
   .tb-meter { width: 44px; }
   .rec-time { min-width: 0; font-size: 14px; }
   .quick-btn { padding: 0 10px 0 8px; }
+}
+/* UI6-fu layout quirk (FU2): the body's 1024 px minimum made today's Edit 1004 px wide in an 820 px window (iPad
+   portrait, a narrow Chrome window), its right side (the Range column, Effects / Master tabs, PANIC) cut off past the
+   edge. Edit lays out at 820 by itself; only while it is the visible view (the flag-off Perform keeps its minimum),
+   and the top bar then gives the lamps room as the v6 one does at that width (styles-v6-ipad.css): a lamp whose
+   words don't fit is cut, never drawn over the next one. Below 1024 px only: wider windows are unchanged. */
+@media (max-width: 1023.98px) {
+  body:has(> #views > #view-edit:not([hidden]) > .ev2:not(.v6-edit)) { min-width: 0; }
+  body:has(> #views > #view-edit:not([hidden]) > .ev2:not(.v6-edit)) .tb-views .seg { min-width: 0; padding: 0 10px; }
+  body:has(> #views > #view-edit:not([hidden]) > .ev2:not(.v6-edit)) #midi-status:has(> .midi-name.off) {
+    flex-shrink: 0;
+  }
+  body:has(> #views > #view-edit:not([hidden]) > .ev2:not(.v6-edit)) .tb-status { justify-content: flex-start; }
+  body:has(> #views > #view-edit:not([hidden]) > .ev2:not(.v6-edit)) #ready-status {
+    flex-shrink: 1; min-width: 0; overflow: hidden;
+  }
+  body:has(> #views > #view-edit:not([hidden]) > .ev2:not(.v6-edit)) #ready-status > .ready-text {
+    flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  }
+  body:has(> #views > #view-edit:not([hidden]) > .ev2:not(.v6-edit)) .tb-meter { display: none; }
+  body:has(> #views > #view-edit:not([hidden]) > .ev2:not(.v6-edit)) .tb-rec .rec-time:not(.on):not(.saving) {
+    display: none;
+  }
 }
 @media (max-height: 820px) {
   .banner { min-height: 56px; padding: 4px 16px; }
@@ -761,6 +806,21 @@ body[data-view="edit"] .quick-btn { display: none; }
   .song-sub:has(> .scene-dots:not([hidden])):has(> .click-btn:not([hidden])) .notes-btn { font-size: 0; gap: 0; }
 }
 .notes-btn.has-notes::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-left: 4px; }
+/* C-SHIP (D33): the Chart toggle shows before the chart loads (main.js placeholder, then views/chart/index.js takes
+   it over), so its look lives here and not in styles-chart.css. 36 px like Notes and Click on a mouse; chart-view O3:
+   44 px on a touch screen */
+.song-sub .chv-toggle { margin-left: auto; min-height: 36px; min-width: 44px; padding: 0 10px; font-size: 13px; }
+.song-sub .chv-toggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink);
+  border-color: var(--accent); }
+/* C-SHIP skeptic F1: pressed and under the mouse (right after the click that opened it) a theme's cap hover / press
+   (Studio: a dark gradient) must not replace the accent under the accent ink (1.04 : 1 before) */
+.song-sub .chv-toggle[aria-pressed="true"]:is(:hover, :active):not(:disabled) { background: var(--accent);
+  color: var(--accent-ink); border-color: var(--accent); }
+@media (max-width: 1340px) { .song-sub .notes-btn ~ .chv-toggle { margin-left: 0; } }
+@media (pointer: coarse) { .song-sub .chv-toggle { min-height: 44px; } }
+/* C-SHIP (chart-view review O1): the chart import / Edit chart dialogs cover the screen at z 60; PANIC (today's Perform
+   and the v6 bottom row) is lifted above their backdrop while one is open (no ancestor makes a stacking context) */
+body.chart-dlg-open .btn-panic { position: relative; z-index: 61; }
 
 /* −  0  + stay whole down to the 156 px column at 1280 (44 px buttons, the side padding gives way) */
 .transpose { padding: 10px clamp(6px, calc((100vw - 1280px) * .05 + 6px), 14px); display: flex; flex-direction: column; justify-content: center; gap: 6px; position: relative; min-width: 0; }
@@ -838,6 +898,30 @@ body[data-view="edit"] .quick-btn { display: none; }
 .setlist-chip.loading .chip-spinner { display: inline-block; }
 .setlist-chip.loading:not(.current) .chip-spinner { border-color: var(--accent); border-top-color: transparent; }
 .setlist-chip.dragging { opacity: .5; }
+/* Lane S (DECISIONS D6, "Cue, then Go"): provisional look in the theme tokens; the visual pass comes later with Ryan */
+.chip-dot { display: none; flex: none; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; }
+.setlist-chip[data-load="ready"] .chip-dot { display: inline-block; background: var(--ok); }
+.setlist-chip[data-load="cold"] .chip-dot { display: inline-block; border: 2px dashed var(--muted); }
+.setlist-chip.current .chip-dot { display: none; }
+/* S-review S4: the cue marks read --accent-text first (the theme hook for "accent as text / a line": Daylight Day's
+   --accent is a pale fill, 1.74:1 on a chip; its --accent-text is 6.1:1) */
+.chip-cue { display: none; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--accent-text, var(--accent)); }
+.setlist-chip.cued { box-shadow: inset 0 0 0 3px var(--accent-text, var(--accent)); }
+.setlist-chip.cued .chip-cue { display: inline; }
+.setlist-chip.current.cued .chip-cue { color: var(--accent-ink); }
+.nav-go { position: relative; display: grid; min-width: 0; min-height: 0; }
+.nav-next-caprow { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.nav-load { font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.nav-btn.next[data-load="ready"] .nav-load { color: var(--ok); }
+.perform .nav-btn.next.cued, .perform .nav-btn.next.going { border: 2px solid var(--accent-text, var(--accent)); }
+.nav-btn.next.cued .nav-next-cap, .nav-btn.next.going .nav-next-cap { color: var(--accent-text, var(--accent)); }
+.nav-go.has-cue .nav-btn.next { padding-right: 54px; }
+.nav-go.has-cue .nav-btn.next .ic { visibility: hidden; }
+.perform .cue-clear { position: absolute; top: 50%; right: 5px; transform: translateY(-50%); width: 44px; height: 44px;
+  min-height: 44px; padding: 0; font-size: 16px; color: var(--muted); background: var(--panel-2); }
+.perform .cue-clear:active:not(:disabled) { transform: translateY(calc(-50% + 1px)); }
 .setlist-item.gap-before::before, .setlist-item.gap-after::after { /* round2-ui #4: where the removed entry was */
   content: ''; position: absolute; top: 2px; bottom: 2px; width: 0; border-left: 3px dashed var(--warn); }
 .setlist-item.gap-before::before { left: -5px; }
@@ -931,6 +1015,30 @@ body[data-view="edit"] .quick-btn { display: none; }
 .perform.pedal-down .slot:not(.empty) .sus-chip.on .mc-led { background: var(--text); box-shadow: 0 0 8px var(--text); }
 .perform.pedal-down .slot.muted .sus-chip.on { border-color: var(--muted); }
 .perform.pedal-down .slot.muted .sus-chip.on .mc-led { background: var(--muted); box-shadow: none; }
+/* UIA (native DECISIONS D3): more than four slots → the row scrolls sideways. Four filled strips keep today's width
+   (100% of the row less three gaps, over four), the rest sit to the right; wheel, trackpad, touch (scroll snap) and,
+   with the row focused, ←/→ / Home / End move it. Up to four strips nothing here applies. */
+.p-slots.scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
+  scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; border-radius: var(--radius); }
+.p-slots.scroll > .slot:not(.empty) { flex: 0 0 calc((100% - 3 * var(--p-gap)) / 4); scroll-snap-align: start; }
+.p-slots.scroll > .slot.empty { scroll-snap-align: start; }
+.p-slots.scroll:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* a soft edge where the row can still scroll (perform.js toggles more-l / more-r) */
+.p-slots.scroll.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.p-slots.scroll.more-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
+.p-slots.scroll.more-l.more-r {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+/* touch: a sideways swipe over a vertical fader scrolls the row; an up / down drag still moves the fader */
+.p-slots.scroll .fader.vertical input[type="range"] { touch-action: pan-x; }
+/* the web engine plays four slots: one vertical line marks where the silent strips start (they play on 2.0) */
+.p-silent-note { flex: 0 0 30px; display: flex; align-items: center; justify-content: center; border-left: 1.5px dashed var(--line-2); }
+.p-silent-note[hidden] { display: none; }
+.slot.silent .slot-who, .slot.silent .slot-body { opacity: .55; }
+.ontile.xslot .ot-sub { font-weight: 800; letter-spacing: .04em; }
+@container slot (max-width: 165px) { .ontile.xslot .ot-name { display: none; } .ontile.xslot .ot-sub { font-size: 15px; } }
 /* empty slot: a narrow dashed column (neutral grey, not a fifth colour) */
 .slot.empty { flex: 0 0 60px; padding: 8px 4px; align-items: center; justify-content: center; background: transparent; border: 1.5px dashed var(--line-2); }
 .slot.empty > :not(.slot-empty) { display: none; }
@@ -1064,6 +1172,7 @@ body[data-view="edit"] .quick-btn { display: none; }
 .rbars { position: relative; height: 23px; flex: none; }
 .rbar { position: absolute; top: calc(var(--row, 0) * 6px); height: 5px; border-radius: 3px; background: var(--c); }
 .rbar.off { background: #4d5562; }
+.rbars.dense .rbar { top: calc(var(--row, 0) * var(--rstep, 6px)); height: max(1px, calc(var(--rstep, 6px) - 1px)); } /* UIA: > 4 bars */
 .rbar.open-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .rbar.open-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .piano { position: relative; flex: 1 1 auto; min-height: 0; touch-action: none; }
@@ -1082,6 +1191,13 @@ body[data-view="edit"] .quick-btn { display: none; }
 .btn-revert.none .rv-dot { display: none; }
 .btn-revert.none .rv-cnt { color: var(--faint); }
 .btn-revert:disabled { opacity: .45; }
+/* full remote (D49 R6, step 8): "Last change from <device>" over the Revert button until Revert or a song change.
+   remote-mac.js sets the attribute; CSS draws it as text (never HTML), so neither Perform view changes */
+.hold-btn[data-edited-from]::after { content: attr(data-edited-from); position: absolute; left: 50%;
+  bottom: calc(100% + 4px); transform: translateX(-50%); width: max-content; max-width: 240px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 1.3; color: var(--faint); pointer-events: none; }
+/* remote-mac-skeptic N6: the hold caption sits in the same place while Revert is held */
+.hold-btn.holding[data-edited-from]::after { visibility: hidden; }
 .btn-fade { background: #182231; border-color: #2f4058; }
 .btn-fade.faded { border: 2px solid var(--warn); color: #ffd899; background: #2e2408; font-size: 14px !important; line-height: 1.15; }
 .btn-panic { display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--panic); color: #fff;
@@ -1317,3 +1433,165 @@ body[data-view="edit"] .quick-btn { display: none; }
 .qs-scene.on { border-color: var(--accent); color: var(--accent); }
 .qs-scene:hover { color: var(--text); border-color: var(--accent); }
 .qs-scene:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ================================================================== U-CVD: colour-blind colours (native DECISIONS D32)
+   Settings › Look › "Colour-blind colours" = settings.cvd 'rg' (red–green: deutan / protan) | 'by' (blue–yellow:
+   tritan), per device; absent = Off. main.js (and themes/boot.js before first paint) put html.cvd-rg / html.cvd-by;
+   with neither class nothing below matches, so Off is today's app exactly. On:
+   - every theme's --slot-0..7 become a palette designed for that type (the cvd:palettes block, written by
+     tools/themes/cvd-design.mjs and checked by tools/themes/cvd-check.mjs: under Machado 2009 simulation every pair
+     of the 8 differs by OKLab ΔE×100 ≥ 10, neighbours by L ≥ 0.08, and the theme's lamp ink keeps ≥ 4.5 : 1 on each,
+     in the ON label's window too). --slot-8..15 repeat them: the number tells those apart. Declared on html and body:
+     Ember and Nave set their lamps on body, and a custom property resolves where it is declared;
+   - the v6 positions follow the same 8 (views/v6/lib.js slotColor: --v6-pos-4..6 and, past 7, --v6-cvd-k);
+   - a non-colour cue: each instrument's number (1-based) on its range bar (a badge at the bar's start, staggered by
+     position so stacked bars don't cover each other's) and before its name on the v6 strip and Edit tab. A badge is
+     the lamp colour with the lamp ink (--cvd-ink, the theme's), so it reads as well as an ON tile. */
+html:is(.cvd-rg, .cvd-by), html:is(.cvd-rg, .cvd-by) > body {
+  --slot-8: var(--slot-0); --slot-9: var(--slot-1); --slot-10: var(--slot-2); --slot-11: var(--slot-3);
+  --slot-12: var(--slot-4); --slot-13: var(--slot-5); --slot-14: var(--slot-6); --slot-15: var(--slot-7);
+}
+/* (0,3,1): beats styles-v6.css .v6 and html[data-theme="sanctuary-day"] .v6 */
+html:is(.cvd-rg, .cvd-by)[data-theme] .v6 {
+  --v6-pos-4: var(--slot-4); --v6-pos-5: var(--slot-5); --v6-pos-6: var(--slot-6);
+  --v6-cvd-0: var(--slot-0); --v6-cvd-1: var(--slot-1); --v6-cvd-2: var(--slot-2); --v6-cvd-3: var(--slot-3);
+  --v6-cvd-4: var(--slot-4); --v6-cvd-5: var(--slot-5); --v6-cvd-6: var(--slot-6); --v6-cvd-7: var(--slot-7);
+}
+/* the number of the instrument at position i: range bars and strips carry data-slot, Edit's tabs data-block */
+html:is(.cvd-rg, .cvd-by) :is([data-slot="0"], [data-block="slot:0"]) { --cvd-n: '1'; --cvd-i: 0; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="1"], [data-block="slot:1"]) { --cvd-n: '2'; --cvd-i: 1; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="2"], [data-block="slot:2"]) { --cvd-n: '3'; --cvd-i: 2; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="3"], [data-block="slot:3"]) { --cvd-n: '4'; --cvd-i: 3; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="4"], [data-block="slot:4"]) { --cvd-n: '5'; --cvd-i: 4; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="5"], [data-block="slot:5"]) { --cvd-n: '6'; --cvd-i: 5; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="6"], [data-block="slot:6"]) { --cvd-n: '7'; --cvd-i: 6; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="7"], [data-block="slot:7"]) { --cvd-n: '8'; --cvd-i: 7; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="8"], [data-block="slot:8"]) { --cvd-n: '9'; --cvd-i: 8; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="9"], [data-block="slot:9"]) { --cvd-n: '10'; --cvd-i: 9; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="10"], [data-block="slot:10"]) { --cvd-n: '11'; --cvd-i: 10; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="11"], [data-block="slot:11"]) { --cvd-n: '12'; --cvd-i: 11; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="12"], [data-block="slot:12"]) { --cvd-n: '13'; --cvd-i: 12; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="13"], [data-block="slot:13"]) { --cvd-n: '14'; --cvd-i: 13; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="14"], [data-block="slot:14"]) { --cvd-n: '15'; --cvd-i: 14; }
+html:is(.cvd-rg, .cvd-by) :is([data-slot="15"], [data-block="slot:15"]) { --cvd-n: '16'; --cvd-i: 15; }
+/* the badge: absolutely placed, so nothing moves; under the v6 handles (z 2) and the hit layer. Skeptic UI6-cvd F1:
+   the stagger is clamped to the bar (a two-digit badge is ≤ 20 px), so a short bar (a split, a bass) keeps its number
+   on itself instead of floating past its end over another bar. UI6-cvd O1: the keyboards place each badge in JS
+   (components/keys.js placeBadges → --cvd-x), so two short bars with the same range or slivers at the keyboard's edge
+   never stack their numbers; the clamp is the place until that first measure */
+html:is(.cvd-rg, .cvd-by) .rbar[data-slot]::before {
+  content: var(--cvd-n); position: absolute; top: 50%; z-index: 1;
+  left: var(--cvd-x, clamp(0px, calc(2px + var(--cvd-i) * 16px), calc(100% - 20px)));
+  transform: translateY(-50%); min-width: 14px; height: 13px; padding: 0 3px; box-sizing: border-box;
+  border-radius: 4px; background: var(--c); color: var(--cvd-ink, #0d0f12); box-shadow: 0 0 0 1px var(--bg);
+  font: 800 10px/13px var(--font); text-align: center; font-variant-numeric: tabular-nums; pointer-events: none;
+}
+html:is(.cvd-rg, .cvd-by) .v6-kbd-range .rbar[data-slot]::before { left: 4px; } /* Edit › Range: one bar */
+/* UI6-cvd O6: a muted instrument's number goes grey, so a lamp-coloured number never reads as "on": the theme's muted
+   grey with the page colour on it (≥ 4.5 : 1 in all 8 themes: ui-v6 "CVD2 O6", "CVD2 O1: today's keyboard"). The v6
+   keyboard's muted bar keeps its lamp colour (styles-v6-keyboard.css `.v6 .v6-kbd .v6-rbar` out-ranks every
+   `.rbar.off`; only its handles go grey). Skeptic FU2 F2: today's keyboard used the bar's own grey under the theme's
+   text, 3.6 : 1 in Daylight Stage (its bar grey is mid-tone); now the same rule as the v6 one. */
+html:is(.cvd-rg, .cvd-by) .rbar.off[data-slot]::before { background: var(--muted); color: var(--bg); }
+html:is(.cvd-rg, .cvd-by) :is(.v6-strip .v6-nm, .v6e-rt[data-block^="slot:"] .v6e-rt-name)::before {
+  content: var(--cvd-n); display: inline-block; min-width: 18px; margin-right: 6px; padding: 0 4px;
+  box-sizing: border-box; border-radius: 5px; background: var(--c); color: var(--cvd-ink, #0d0f12);
+  font: 800 12px/16px var(--font); text-align: center; vertical-align: 2px; font-variant-numeric: tabular-nums;
+  font-style: normal; text-decoration: none;
+}
+/* UI6-cvd O5: the v6 Edit tab's changed dot (styles-v6-edit.css .v6e-rt-cd: 8 px at 8 px from the right) sat over
+   the end of the name, and on a narrow tab over a two-digit number's second digit. With the numbers on, the name
+   (number included) ends before the dot: its text stops 8 px short of the tab's padding (the dot's room), so the
+   ellipsis comes first. Off: today's tab */
+html:is(.cvd-rg, .cvd-by) .v6e-rt[data-block^="slot:"] .v6e-rt-name { padding-right: 8px; }
+/* Skeptic UI6-cvd F2: the numbers get empty alt text, so a screen reader hears the names it hears with Off (the strip
+   button was "2 Warm Pad", the Edit tab "1 Grand Piano −1.9 dB", the range group "1 2 3…"); the number is a visual
+   cue for the colours and the order is in the DOM. Behind @supports: an engine without the alt syntax (older WebKit)
+   keeps the plain number rather than dropping a var()-based declaration that it can't compute */
+@supports (content: 'x' / '') {
+  html:is(.cvd-rg, .cvd-by) :is(.rbar[data-slot], .v6-strip .v6-nm, .v6e-rt[data-block^="slot:"] .v6e-rt-name)::before {
+    content: var(--cvd-n) / '';
+  }
+}
+/* cvd:palettes begin (generated by tools/themes/cvd-design.mjs; checked by tools/themes/cvd-check.mjs) */
+html.cvd-rg[data-theme="classic"], html.cvd-rg[data-theme="classic"] > body {
+  --slot-0: #ffb73e; --slot-1: #80a55a; --slot-2: #81c0ff; --slot-3: #908dff;
+  --slot-4: #fff37e; --slot-5: #e4b1ac; --slot-6: #fddbff; --slot-7: #b98cb3;
+  --cvd-ink: #0d0f12;
+}
+html.cvd-by[data-theme="classic"], html.cvd-by[data-theme="classic"] > body {
+  --slot-0: #ffb87f; --slot-1: #00b363; --slot-2: #7dc5ff; --slot-3: #a586ff;
+  --slot-4: #d4ff94; --slot-5: #bd9600; --slot-6: #00fff8; --slot-7: #ff707e;
+  --cvd-ink: #0d0f12;
+}
+html.cvd-rg[data-theme="sanctuary"], html.cvd-rg[data-theme="sanctuary"] > body {
+  --slot-0: #ffa2a1; --slot-1: #009878; --slot-2: #00c2fc; --slot-3: #9f74ce;
+  --slot-4: #fff26b; --slot-5: #bdb500; --slot-6: #b8f1ff; --slot-7: #d76500;
+  --cvd-ink: #150f08;
+}
+html.cvd-by[data-theme="sanctuary"], html.cvd-by[data-theme="sanctuary"] > body {
+  --slot-0: #ffa77f; --slot-1: #009968; --slot-2: #00b6ed; --slot-3: #a16fd5;
+  --slot-4: #c4d5ff; --slot-5: #aab800; --slot-6: #00fdd1; --slot-7: #c97000;
+  --cvd-ink: #150f08;
+}
+html.cvd-rg[data-theme="sanctuary-day"], html.cvd-rg[data-theme="sanctuary-day"] > body {
+  --slot-0: #a95113; --slot-1: #094500; --slot-2: #1368cc; --slot-3: #4800af;
+  --slot-4: #00776e; --slot-5: #001864; --slot-6: #513f61; --slot-7: #420028;
+  --cvd-ink: #fffaf0;
+}
+html.cvd-by[data-theme="sanctuary-day"], html.cvd-by[data-theme="sanctuary-day"] > body {
+  --slot-0: #b84300; --slot-1: #005c2a; --slot-2: #00719e; --slot-3: #5a008f;
+  --slot-4: #9b49a3; --slot-5: #00175c; --slot-6: #800036; --slot-7: #381900;
+  --cvd-ink: #fffaf0;
+}
+html.cvd-rg[data-theme="daylight-stage"], html.cvd-rg[data-theme="daylight-stage"] > body {
+  --slot-0: #ffc26c; --slot-1: #00af78; --slot-2: #60c6ff; --slot-3: #a385ff;
+  --slot-4: #edfd00; --slot-5: #f07700; --slot-6: #b3fffa; --slot-7: #ff81b9;
+  --cvd-ink: #1d1712;
+}
+html.cvd-by[data-theme="daylight-stage"], html.cvd-by[data-theme="daylight-stage"] > body {
+  --slot-0: #ffbd7c; --slot-1: #80a600; --slot-2: #b1c9ff; --slot-3: #c67be4;
+  --slot-4: #d2ff7c; --slot-5: #00bfb8; --slot-6: #00feef; --slot-7: #ff7480;
+  --cvd-ink: #1d1712;
+}
+html.cvd-rg[data-theme="daylight-day"], html.cvd-rg[data-theme="daylight-day"] > body {
+  --slot-0: #ffaea6; --slot-1: #7da936; --slot-2: #72caff; --slot-3: #a788ff;
+  --slot-4: #8ffffb; --slot-5: #d5c700; --slot-6: #fff19d; --slot-7: #ed72af;
+  --cvd-ink: #241a10;
+}
+html.cvd-by[data-theme="daylight-day"], html.cvd-by[data-theme="daylight-day"] > body {
+  --slot-0: #ffaf7d; --slot-1: #00b36a; --slot-2: #6dcaff; --slot-3: #b983f7;
+  --slot-4: #8bffe0; --slot-5: #afd244; --slot-6: #ffdcff; --slot-7: #f66e98;
+  --cvd-ink: #241a10;
+}
+html.cvd-rg[data-theme="studio"], html.cvd-rg[data-theme="studio"] > body {
+  --slot-0: #ffbb72; --slot-1: #62ab73; --slot-2: #68c8ff; --slot-3: #a687ff;
+  --slot-4: #bafdff; --slot-5: #ff89ba; --slot-6: #f0fa63; --slot-7: #ff6e19;
+  --cvd-ink: #1f1915;
+}
+html.cvd-by[data-theme="studio"], html.cvd-by[data-theme="studio"] > body {
+  --slot-0: #ffb793; --slot-1: #04b261; --slot-2: #6ac9ff; --slot-3: #a988ff;
+  --slot-4: #fff558; --slot-5: #c19400; --slot-6: #b6fff7; --slot-7: #ff6781;
+  --cvd-ink: #1f1915;
+}
+html.cvd-rg[data-theme="ember"], html.cvd-rg[data-theme="ember"] > body {
+  --slot-0: #ffaa68; --slot-1: #009d69; --slot-2: #91c4ff; --slot-3: #d380b7;
+  --slot-4: #eafb76; --slot-5: #7382ff; --slot-6: #00ffe8; --slot-7: #f25300;
+  --cvd-ink: #1e130e;
+}
+html.cvd-by[data-theme="ember"], html.cvd-by[data-theme="ember"] > body {
+  --slot-0: #ffa88b; --slot-1: #2a9e3b; --slot-2: #72cdff; --slot-3: #e65ea4;
+  --slot-4: #afce3c; --slot-5: #a088ff; --slot-6: #c5ffd2; --slot-7: #ae8157;
+  --cvd-ink: #1e130e;
+}
+html.cvd-rg[data-theme="nave"], html.cvd-rg[data-theme="nave"] > body {
+  --slot-0: #ffbc9f; --slot-1: #00b46a; --slot-2: #4cceff; --slot-3: #ab88ff;
+  --slot-4: #befcff; --slot-5: #ff7217; --slot-6: #ecfb6f; --slot-7: #ff7ab8;
+  --cvd-ink: #150f08;
+}
+html.cvd-by[data-theme="nave"], html.cvd-by[data-theme="nave"] > body {
+  --slot-0: #ffb482; --slot-1: #00b76a; --slot-2: #00e6fc; --slot-3: #a58aff;
+  --slot-4: #c8ffd0; --slot-5: #bd9800; --slot-6: #cdc3ff; --slot-7: #ff708c;
+  --cvd-ink: #150f08;
+}
+/* cvd:palettes end */

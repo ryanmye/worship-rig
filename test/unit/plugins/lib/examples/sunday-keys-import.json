@@ -1,0 +1,11 @@
+{ "api": "1.0", "id": "com.ryanmye.sunday-keys-import", "name": "Sunday Keys import", "version": "0.1.0",
+  "kind": "importer", "minRig": "2.0.0", "entry": "main.js", "author": "Ryan", "license": "LicenseRef-Private",
+  "permissions": {
+    "read": [{ "pick": "file", "label": "Sunday Keys for MainStage installer", "types": [".pkg"] },
+             { "pick": "folder", "label": "Or an extracted library", "types": [".exs", ".caf", ".wav"] }],
+    "write": ["samples", "pads"], "convert": true, "quotaGB": 40 },
+  "importer": { "outputs": ["samples", "pads"] },
+  "settings": [{ "key": "padSeconds", "type": "number", "label": "Pad length (s)", "min": 10, "max": 120,
+                 "default": 60 },
+               { "key": "halfMemoryAboveMb", "type": "number", "label": "Half-memory storage above (MB)",
+                 "min": 0, "max": 1000, "default": 150, "off": true }] }
