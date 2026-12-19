@@ -29,8 +29,8 @@
   }
 
   // ------------------------------------------------------------------------------------------ drone demo
-  // Root, fifth and octave (the app's drone leaves out the third), or with a third added. Each voice is two
-  // detuned saws through a slow lowpass into a synthesized room; a key change crossfades over ~1.2 s.
+  // Root, fifth and octave (no third, as in the app), in one of three sounds. Each is a few detuned oscillators
+  // through a slowly moving lowpass into a synthesized room; a key change crossfades over ~1.2 s.
   const demo = $('#demo');
   if (demo) {
     const NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -42,7 +42,15 @@
     let out = null;
     let voice = null;
     let pc = null;
-    let mode = 'drone';
+    let sound = 'drone';
+    const SOUNDS = {
+      drone: { label: 'Drone', iv: [0, 7, 12], wave: 'sawtooth', det: [-7, 6], lp: 900, q: 0.4, rate: 0.09,
+        depth: 380, attack: 1.4, level: 0.11 },
+      warm: { label: 'Warm pad', iv: [-12, 0, 7, 12], wave: 'sawtooth', det: [-11, 0, 10], lp: 1300, q: 0.8,
+        rate: 0.06, depth: 500, attack: 2.2, level: 0.075 },
+      shimmer: { label: 'Shimmer pad', iv: [0, 7, 12, 19, 24], wave: 'triangle', det: [-6, 5], lp: 4200, q: 0.5,
+        rate: 0.14, depth: 1400, attack: 2.6, level: 0.13 },
+    };
 
     const room = (ctx) => { // a short decaying noise burst as an impulse response (no file to fetch)
       const len = Math.floor(ctx.sampleRate * 2.6);
@@ -73,34 +81,34 @@
       comp.connect(ac.destination);
       return ac;
     };
-    const intervals = () => (mode === 'major' ? [0, 4, 7, 12] : mode === 'minor' ? [0, 3, 7, 12] : [0, 7, 12]);
     const start = (k) => {
       const t = ac.currentTime;
       const base = 130.81 * Math.pow(2, (k > 6 ? k - 12 : k) / 12); // C3, folded so every key sits mid-range
+      const S = SOUNDS[sound];
       const g = ac.createGain();
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.11, t + 1.4);
+      g.gain.linearRampToValueAtTime(S.level, t + S.attack);
       const lp = ac.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 900;
-      lp.Q.value = 0.4;
+      lp.frequency.value = S.lp;
+      lp.Q.value = S.q;
       const lfo = ac.createOscillator();
       const depth = ac.createGain();
-      lfo.frequency.value = 0.09;
-      depth.gain.value = 380;
+      lfo.frequency.value = S.rate;
+      depth.gain.value = S.depth;
       lfo.connect(depth);
       depth.connect(lp.frequency);
       lp.connect(g);
       g.connect(out);
       const oscs = [lfo];
-      for (const iv of intervals()) {
-        for (const det of [-7, 6]) {
+      for (const iv of S.iv) {
+        for (const det of S.det) {
           const o = ac.createOscillator();
           const og = ac.createGain();
-          o.type = 'sawtooth';
+          o.type = iv < 0 ? 'sine' : S.wave;
           o.frequency.value = base * Math.pow(2, iv / 12);
           o.detune.value = det;
-          og.gain.value = iv === 12 ? 0.18 : iv === 0 ? 0.3 : 0.22;
+          og.gain.value = iv <= 0 ? 0.3 : iv === 7 ? 0.22 : iv === 12 ? 0.18 : 0.1;
           o.connect(og);
           og.connect(lp);
           o.start(t);
@@ -122,8 +130,8 @@
       $$('.k', demo).forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.pc === pc)));
       demo.classList.toggle('on', pc !== null);
       stopBtn.disabled = pc === null;
-      const what = mode === 'drone' ? 'drone' : mode === 'major' ? 'major' : 'minor';
-      if (pc !== null) keyEl.textContent = NAMES[pc] + (mode === 'minor' ? 'm' : '');
+      const what = SOUNDS[sound].label;
+      if (pc !== null) keyEl.textContent = NAMES[pc];
       stateEl.textContent = pc === null ? 'Tap a key to start' : `Playing · ${what}`;
       live.textContent = pc === null ? 'Stopped' : `Playing ${NAMES[pc]} ${what}`;
     };
@@ -149,9 +157,9 @@
       else play(k);
     });
     stopBtn.addEventListener('click', stop);
-    $$('[data-mode]', demo).forEach((b) => b.addEventListener('click', () => {
-      mode = b.dataset.mode;
-      $$('[data-mode]', demo).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    $$('[data-sound]', demo).forEach((b) => b.addEventListener('click', () => {
+      sound = b.dataset.sound;
+      $$('[data-sound]', demo).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       if (pc !== null) play(pc);
       else show();
     }));

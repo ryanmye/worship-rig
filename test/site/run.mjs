@@ -249,8 +249,10 @@ async function interact(page, tag, w) {
   await page.click('#demo-keys [data-pc="2"]');
   check(await ac() === 1, `${tag}: a second key reuses the context`);
   check(await page.textContent('#demo-key') === 'D', `${tag}: demo shows D after a click`);
-  await page.click('[data-mode="minor"]');
-  check(await page.textContent('#demo-key') === 'Dm', `${tag}: minor mode`);
+  await page.click('[data-sound="shimmer"]');
+  check(await attr('[data-sound="shimmer"]', 'aria-pressed') === 'true', `${tag}: shimmer pad picked`);
+  check((await page.textContent('#demo-state')).includes('Shimmer pad'), `${tag}: demo shows the sound`);
+  check(await page.textContent('#demo-key') === 'D', `${tag}: key stays D on a sound change`);
   const state = await page.evaluate(() => document.querySelector('#demo').classList.contains('on'));
   check(state, `${tag}: demo is on`);
   await page.focus('#demo-stop');
