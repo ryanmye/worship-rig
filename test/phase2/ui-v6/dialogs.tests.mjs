@@ -669,6 +669,37 @@ export async function dialogTests(x) {
     await clearToasts();
   });
 
+  await T('U7CFIX Q7: Lock off takes the lock warnings down; a full stack never drops the toast just added', async () => {
+    await toPerform();
+    await clearToasts();
+    const live = () => ev(() => [...document.querySelectorAll('#toasts .toast:not(.leaving) .toast-msg')]
+      .map((t) => t.textContent));
+    // two "Perform lock is on" warnings (7 s each), as Edit and ⚙ give them under Lock
+    await ev(() => window.__rig.store.set('settings.performLock', true));
+    try {
+      await ev(() => {
+        window.__rig.ctx.setView('edit');
+        window.__rig.ctx.openSettings();
+      });
+      const up = await live();
+      assert.equal(up.filter((t) => t.startsWith('Perform lock is on')).length, 2, up.join(' | '));
+    } finally {
+      await ev(() => window.__rig.store.set('settings.performLock', false));
+    }
+    // Lock off: both gone at once (well inside their 7 s)
+    const after = await live();
+    assert.deepEqual(after.filter((t) => t.startsWith('Perform lock is on')), [], after.join(' | '));
+    // any two warnings still up: the ok toast added third stays; the oldest warning makes room
+    await ev(() => {
+      const { ui } = window.__rig;
+      ui.toast('Q7 warning one', 'warn');
+      ui.toast('Q7 warning two', 'warn');
+      ui.toast('Q7 deleted, with its backup hint', 'ok');
+    });
+    assert.deepEqual(await live(), ['Q7 warning two', 'Q7 deleted, with its backup hint']);
+    await clearToasts();
+  });
+
   await T('U7c screens: 820×1180 (learn, arrange, save snapshot, song menu)', async () => {
     await toPerform();
     await setSlots(3);

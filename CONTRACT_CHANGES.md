@@ -16988,3 +16988,14 @@ file?" guess on a real Intel Mac.
 - Tests: ui-v6-edit `DRONEPAD-SB` (Perform › Pad → chooser → Cancel / Use → back to Perform, Synth drops the pad);
   ui-v6 sidebar asserts Sustain is hidden. ui-v6 99/99, ui-v6-edit 65/65, ui-v6-ipad 42/42.
 - Version 2.0.1 (native/VERSION, project.yml), notes in docs/release-notes-2.0.1.md.
+
+## SMALLFIX (2.0.2): small fixes from the 2.0.x backlog
+
+### Toasts: a confirmation no longer drops behind stale warnings (U7CFIX skeptic Q7)
+
+- `main.js` `toast()`: when the stack is trimmed to 2, the toast just added is never the one dropped. Before, two
+  7 s warnings on screen and then an ok toast (the song menu's "Deleted …" with its backup hint) dropped the ok
+  toast the moment it appeared, because it had the lowest rank. The oldest of the lowest rank among the others goes.
+- `main.js` `onSettings`: when Perform lock turns off, every live toast whose text starts with "Perform lock is on"
+  (main.js and the v6 views all use those words) is taken down at once, not after its 7 s.
+- No API change. Test: ui-v6 `U7CFIX Q7` (both halves; each fails with its half reverted).

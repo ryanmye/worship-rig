@@ -144,10 +144,12 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       edit-v2 harness.mjs, integration.test.mjs, integration-widths.test.mjs; themes run.mjs. Switch them to
       `clearToastsInPage` (test/integration/lib.mjs). ui-core scenes.mjs's "Scene 1 updated" wait has the U7c shape
       (latent, not failing). **S**
-- [ ] **Toasts: a confirmation dropped behind stale warnings (U7CFIX skeptic Q7, Ryan's call).** Two "Perform lock is
+- [x] **Toasts: a confirmation dropped behind stale warnings (U7CFIX skeptic Q7, Ryan's call).** Two "Perform lock is
       on" warnings (7 s) on screen, then unlock and Delete: the "Deleted …" toast (with its backup hint) is trimmed
       the moment it appears (round4-perform P8). Options: take the lock warnings down when Lock turns off, or never
       make the toast just added the trim victim. **S**
+      Done (2.0.2, lane SMALLFIX): both. Lock off takes every "Perform lock is on …" toast down; the trim skips the
+      toast just added. ui-v6 `U7CFIX Q7`.
 - [ ] **PL8's reported-only page rows failed on CI: understand both before the CI flip (REDPL8 skeptic R1-6).** They
       are the only CI evidence on the lag governor so far, and both failed on macos-15 in run 47885093956 (708eddff)
       and again in its re-run (attempt 2): (1) `page-hidden-governor` shape 3 (60 ms page tasks for 2 s) refused 3
