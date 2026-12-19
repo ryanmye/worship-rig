@@ -391,6 +391,11 @@ void SynthInstrument::fadeNote(int note, std::int64_t frame, double seconds) {  
   pool_.fadeNote(note, t, [&](int s) { fadeSlot(s, t, seconds > 0 ? seconds : 0.03); });
 }
 
+void SynthInstrument::refadeNote(int note, std::int64_t frame, std::int64_t killedFrame, double seconds) {
+  const int s = pool_.killedSince(note, timeOf(killedFrame));  // INTERFACE-CHANGE(RESTRIKE)
+  if (s >= 0) fadeSlot(s, atTime(timeOf(frame)), seconds > 0 ? seconds : 0.03);
+}
+
 void SynthInstrument::setBend(double semis, std::int64_t frame) {
   const double s = std::isfinite(semis) ? semis : 0;
   wa::rampTo(sh_->bendCS.offset(), s * 100, atTime(timeOf(frame)), 0.008);

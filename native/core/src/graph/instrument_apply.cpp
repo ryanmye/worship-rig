@@ -41,7 +41,10 @@ void Instrument::apply(const Command &c) {
       setVoiceCap(c.aux);
       break;
     case Op::FadeNote:  // INTERFACE-CHANGE(T14) O-W3-1
-      fadeNote(static_cast<int>(c.aux & 0xff), c.frame, c.f.a);
+      if (c.aux & kFadeNoteKilled)  // INTERFACE-CHANGE(RESTRIKE)
+        refadeNote(static_cast<int>(c.aux & 0xff), c.frame, static_cast<std::int64_t>(c.f.b), c.f.a);
+      else
+        fadeNote(static_cast<int>(c.aux & 0xff), c.frame, c.f.a);
       break;
     default:
       if (isModuleOp(c.op)) applyModule(c);

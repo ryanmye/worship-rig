@@ -233,6 +233,53 @@ export const offline = {
     return { pass, voices: st.voices, pedaled: e.pedaled.size, firstDb: first, secondDb: second };
   },
 
+  // RESTRIKE (2.0.2): a loud C4, then a soft C4 struck while the pedal holds the first. The old voice releases over
+  // 250 ms (it was a 30 ms fade); warm-pad's 1.2 s attack keeps the soft note quiet in the first 100 ms, so the
+  // window 40-90 ms after the re-strike shows the old voice. Same scenario and bounds as native unit.perform
+  // "RESTRIKE: a soft re-strike under the pedal leaves the loud tail ringing".
+  async restrikeTail() {
+    const run = async (loud) => {
+      const ctx = mkCtx(2.0);
+      const e = await mkEngine(ctx, { instrumentModules: true }); // the real synth.js warm-pad, as native
+      await use(e, patch({ 0: slot('synth', 'warm-pad') }));
+      e.sustain(true, { when: 0.05 });
+      if (loud) {
+        e.noteOn(60, 127, { when: 0.1 });
+        e.noteOff(60, { when: 0.3 }); // pedaled
+      }
+      e.noteOn(60, 20, { when: 1.5 }); // the re-strike
+      const L = (await ctx.startRendering()).getChannelData(0);
+      return [db(rms(L, SR, 1.4, 1.5)), db(rms(L, SR, 1.54, 1.59)), db(rms(L, SR, 1.9, 2.0))];
+    };
+    const a = await run(true);
+    const b = await run(false);
+    const pass = a[1] > a[0] - 20 && a[1] < a[0] - 3 && a[1] > b[1] + 10 && Math.abs(a[2] - b[2]) < 1.5;
+    return { pass, heldDb: a[0], tailDb: a[1], softAloneDb: b[1], lateDb: a[2], softLateDb: b[2] };
+  },
+
+  // RESTRIKE: at most 3 voices of one note per slot. Strikes under the pedal at 1.0, 1.05, 1.1: the third makes 4
+  // voices of C4, so the voice re-struck at 1.0 is cut in 30 ms (stops at 1.1 + 1.3 × 0.03) instead of at 1.325.
+  async restrikeCap() {
+    const ctx = mkCtx(1.8);
+    const e = await mkEngine(ctx, { instrumentModules: true }); // synth.js strings, as native unit.perform
+    await use(e, patch({ 0: slot('synth', 'strings') }));
+    e.sustain(true, { when: 0.05 });
+    const v = [];
+    for (const [on, off] of [[0.1, 0.3], [1.0, 1.02], [1.05, 1.07], [1.1, 1.12]]) {
+      e.noteOn(60, 100, { when: on });
+      v.push(e.sounding.get(60)[0].voice);
+      e.noteOff(60, { when: off });
+    }
+    const stops = v.map((x) => x.stopAt);
+    const tracked = e.restruck.length;
+    await ctx.startRendering();
+    await settle();
+    const near = (x, y) => Math.abs(x - y) < 1e-5;
+    const pass = near(stops[0], 1.1 + 1.3 * 0.03) && near(stops[1], 1.05 + 1.3 * 0.25) &&
+      near(stops[2], 1.1 + 1.3 * 0.25) && stops[3] === Infinity && tracked === 2 && e._debugStats().voices === 1;
+    return { pass, stops, tracked, voicesAfter: e._debugStats().voices };
+  },
+
   async monoLowest() {
     const ctx = mkCtx(2.7);
     const e = await mkEngine(ctx);

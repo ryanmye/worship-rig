@@ -410,3 +410,11 @@ force). All 112 pre-existing fixtures render byte-identical to the base (`a28f0b
 | MONO-3 | `src/graph/graph.cpp` | targeted `LegatoTo` with `kLegatoOrStrike`: strike as a NoteOn (then the D4 limit, as every note-on) when `holdsVoice(from)` is false | MONO-1 |
 | MONO-4 | `src/model/perform.cpp` | `monoSwitch` legato branch sends `kLegatoOrStrike` with the target's velocity and level | MONO-1 |
 | MONO-5 | `src/model/model.{h,cpp}`, `graph_build.cpp`, `src/bridge/bridge.cpp`, `tools/common/fixture_runner.cpp` | test-only `__webPolyphony` bridge op (RIG_FLAG_TEST_API): instruments get the web caps (16, sampler 32) at attach; fixture `setup.webPolyphony` | golden `mono-stolen-voice` steals where the oracle does |
+
+## RESTRIKE: re-strike under the pedal releases the old voice (2.0.2; BACKLOG 2.0.x; CONTRACT_CHANGES "RESTRIKE")
+
+| # | file | change | why |
+|---|---|---|---|
+| RESTRIKE-1 | `src/runtime/command.h` | `Op::FadeNote` `aux` flag `kFadeNoteKilled` (0x100): fade the KILLED voice of the note that was killed first at or after frame `f.b` | the voice cap cuts a re-struck voice that is already releasing (FadeNote touches only Held voices) |
+| RESTRIKE-2 | `src/inst/instrument.h`, `instrument_apply.cpp`, `voice_alloc.h`, `synth.{h,cpp}`, `sampler.{h,cpp}`, `synth_extra_host.h` | `Instrument::refadeNote(note, frame, killedFrame, seconds)` (default no-op), decoded from RESTRIKE-1; `VoicePool::killedSince(note, t)`; synth.js, sampler and the synth-extra / organ hosts override | audio.js `_restrikeCap` fades that voice object |
+| RESTRIKE-3 | `src/model/perform.{h,cpp}` | re-strike release `kRestrikeRelease` 0.25 s (was 0.03); `restruck_` list and `restrikeCap` (at most `kRestrikeMaxVoices` 3 voices of a note per channel, `kRestrikeCut` 0.03 s); cleared by PANIC and the end of fadeOutAll | audio.js RESTRIKE_* |

@@ -16988,3 +16988,70 @@ file?" guess on a real Intel Mac.
 - Tests: ui-v6-edit `DRONEPAD-SB` (Perform › Pad → chooser → Cancel / Use → back to Perform, Synth drops the pad);
   ui-v6 sidebar asserts Sustain is hidden. ui-v6 99/99, ui-v6-edit 65/65, ui-v6-ipad 42/42.
 - Version 2.0.1 (native/VERSION, project.yml), notes in docs/release-notes-2.0.1.md.
+
+## RESTRIKE (2.0.2)
+
+Ryan (2026-12-03: "after 2.0"; approved for 2.0.2): the first sound change after the tag (D13). BACKLOG 2.0.x
+"Re-strike under the pedal cuts the old note". The JS engine (`app/js/engine/audio.js`) and the native core
+(`native/core/src/model/perform.cpp`) change together and behave the same.
+
+**The problem.** Striking a note the sustain pedal holds faded the old voice in 30 ms (SPEC §3.2), then started the
+new one. After a loud note, a soft re-strike cut the loud tail dead and left only the soft note. A real piano lets
+the re-struck string keep ringing.
+
+**Change.**
+- A re-struck pedaled voice now releases over **`RESTRIKE_RELEASE` / `kRestrikeRelease` = 0.25 s** (to −60 dB;
+  τ = 0.25 / 6.9 = 36 ms; the voice stops at 1.3 × 0.25 = 0.325 s), next to the new voice. **0.25 is a guess, to be
+  tuned by ear.** It was 0.03 s.
+- **Cap: `RESTRIKE_MAX_VOICES` / `kRestrikeMaxVoices` = 3** voices of one sounding note per slot, the new one included.
+  A further re-strike while earlier re-struck voices are still releasing cuts the oldest one in
+  **`RESTRIKE_CUT` / `kRestrikeCut` = 0.03 s**. A re-struck voice counts for its 0.25 s release, by the audio clock
+  only (both engines keep a list: audio.js `this.restruck`, Perform `restruck_`). PANIC and the end of fadeOutAll
+  clear the list.
+- Unchanged: voice steals (20 ms), PANIC / allNotesOff (30 ms), the mono retrigger (30 ms), pedalHold (25 % of the
+  hold), and a re-strike without the pedal (note-off through the normal release, then note-on).
+- Native interface (INTERFACE_LOG "RESTRIKE", rows 1..3): `Op::FadeNote` with the `aux` flag `kFadeNoteKilled`
+  (0x100), `f.b` = the frame the re-strike fade started at, decoded into the new `Instrument::refadeNote(note, frame,
+  killedFrame, seconds)` (default no-op; synth.js, sampler and the synth-extra / organ hosts override it).
+  `VoicePool::killedSince(note, t)` picks the Killed voice of that note killed first at or after `t`. A late command's
+  kill time is clamped forward (voice.js `atTime`), never back, so it finds the voice the re-strike faded. FadeNote
+  alone touches only Held voices, and a re-struck voice is already Killed.
+- Known difference, by design: audio.js cuts a voice object, native finds it by kill time. They differ only when the
+  pedaled voice had already rung out (sampler buffer end) before its re-strike: audio.js drops it from the count, the
+  native Model cannot see that and still counts it, so a cut can come one re-strike early there.
+
+**Measurements** (44.1 kHz offline, left channel RMS):
+
+| scenario | window | before (30 ms) | after (250 ms) |
+|---|---|---|---|
+| synth.js warm-pad, C4 vel 127 held by the pedal (−27.71 dB), C4 vel 20 re-strike at 1.5 s | 40–90 ms after the re-strike | −54.30 dB (the soft note alone: −53.96) | **−40.11 dB** (−12.4 dB re held) |
+| same | 400–500 ms after | −36.17 dB | −36.17 dB (soft note alone −36.74: the old voice is gone) |
+| Salamander piano, C4 vel 120 at 0.3 s (key up 0.5, pedal down), C4 vel 20 re-strike at 1.0 s; held −22.92 dB | 40–90 ms after | −30.22 dB | **−28.47 dB** |
+| same | 100–200 ms after | −32.00 dB | −31.88 dB |
+| same | 500–700 ms after | −40.50 dB | −40.50 dB |
+
+The warm-pad numbers are the same in both engines to 1e-4 dB (JS suite `restrikeTail` with the real synth.js
+modules, native unit.perform "RESTRIKE: a soft re-strike ..."). The piano render matches between engines within
+max |diff| 6.2e-5, before and after. With the bundled piano the difference is smaller than with the pad: the soft
+layer is only 10 dB under the loud one, and the new note covers much of the old tail. The by-ear check is Ryan's.
+
+Cap (synth.js strings, pedal down, strikes at 0.1, 1.0, 1.05, 1.1): voice stop times 1.139 / 1.375 / 1.425 s / held
+(JS); native, 3 live voices at 1.2 s instead of 4 (strings and organ church). Without the cap the first re-struck
+voice stops at 1.325 s.
+
+**Tests** (each fails with the old constants 0.03 / no cap, checked):
+- JS `test/phase1/engine/suites.mjs`: new `offline.restrikeTail`, `offline.restrikeCap`; `offline.restrike` unchanged
+  and still passing.
+- Native `tests/test_perform.cpp`: the "duplicate note-on = re-strike" probe test now expects a 0.25 s FadeNote; the
+  synth.js strings test expects the re-struck voice to still sound 0.2 s on and to be gone at 0.4 s (it checked "gone
+  after 0.3 s", true only for a 30 ms fade); new "RESTRIKE: at most 3 voices ..." (probe: the refade frames and kill
+  frames, per channel, FIFO order D-R-N), "VoicePool::killedSince", "a soft re-strike ... loud tail ringing"
+  (warm-pad), "the 4th quick re-strike cuts the oldest re-struck voice" (strings, organ).
+- Goldens / fixtures: **none changed.** No fixture in `native/golden/manifest.json` (118) strikes a note the pedal
+  holds (scanned for a noteOn of a pedaled or held note while the pedal is down), so every golden render is the same.
+
+**Not measured:** CPU of the extra releasing voices. Re-struck voices are Killed, so they do not count toward the
+per-slot cap or the D4 limit (as steal victims before), and up to 2 extra voices per note sound for 0.325 s. In
+native they use the pool's 32 spare slots for fading voices; 16 notes re-struck at once inside 0.325 s would fill
+them, and the next note-on then cuts the oldest fading voice (VoicePool `emplaceEvicting`). Mac / iPad timing not
+checked. SPEC §3.2 still reads "fade old voice 30 ms" (the original contract); this section supersedes it.
