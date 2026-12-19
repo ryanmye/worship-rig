@@ -669,7 +669,8 @@ export async function dialogTests(x) {
     await clearToasts();
   });
 
-  await T('U7CFIX Q7: Lock off takes the lock warnings down; a full stack never drops the toast just added', async () => {
+  await T('U7CFIX Q7: Lock off takes the lock warnings down; a full stack never drops the toast just '
+    + 'added', async () => {
     await toPerform();
     await clearToasts();
     const live = () => ev(() => [...document.querySelectorAll('#toasts .toast:not(.leaving) .toast-msg')]

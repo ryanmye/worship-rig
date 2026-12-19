@@ -93,7 +93,8 @@ function stateCorpus() {
   const out = [];
   const paths = ['v', 'current', 'current.id', 'current.name', 'current.key', 'modes', 'modes.0', 'modes.0.id',
     'modes.0.index', 'master', 'masterDb', 'droneOn', 'droneKey', 'audio', 'latencyMs', 'midi', 'midi.connected',
-    'midi.name', 'midi.fallback', 'lowResource', 'recording', 'windowVisible', 'memoryMB', 'theme', 'scene', 'scene.n', 'scene.count',
+    'midi.name', 'midi.fallback', 'lowResource', 'recording', 'windowVisible', 'memoryMB', 'theme', 'scene', 'scene.n',
+    'scene.count',
     'scene.name', 'locked'];
   for (const p of paths) {
     for (const v of VALUES) {

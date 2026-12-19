@@ -734,7 +734,7 @@ TEST_SUITE("drone_speed") {
     }
   }
 
-  TEST_CASE("skeptic P7 (2.0.2): a frozen fallback holds through a failed retry at a new Speed; a thaw reopens the send") {
+  TEST_CASE("skeptic P7 (2.0.2): a frozen fallback holds through a failed retry at a new Speed; a thaw reopens sends") {
     // low resource froze the short pad's fallback into a loop; a Speed move retries the bake, which fails again: the
     // loop plays on (before the fix: glided out under a new live synth layer, 1 s windows -0.7 .. -3.0 dB). Against
     // the same run with no move
