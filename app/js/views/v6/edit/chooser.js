@@ -11,7 +11,7 @@
 // (`o.endPreview(true)` after onUse's write). Without `o.preview` it is today's chooser (the full remote, other
 // callers). The mockup's ▶ stays out: the click is the preview.
 import { h, setText } from '../../edit/lib.js';
-import { groupOf, groupOrder } from '../../edit/panels/slot.js';
+import { groupOf, groupOrder } from '../../edit/slot-lib.js';
 import {
   libraryPlaces, userLibraries, searchIndex, searchInstruments, recentInstruments, noteRecentInstrument, BIG_LIST,
   CHUNK, favoritesFirst,

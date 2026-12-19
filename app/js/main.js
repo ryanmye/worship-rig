@@ -6,7 +6,6 @@ import { AudioEngine } from './engine/index.js';
 import { MidiInput, midiListen } from './midi.js';
 import { Recorder } from './recorder.js';
 import { createController, engineLatency } from './controller.js';
-import { mountPerform } from './views/perform.js';
 import { h, setText, segmented, fader, meter, openOverlay, wakeMeters, meterClockStats } from './views/components/index.js';
 import { guardKeyActivation } from './views/components/util.js';
 import { warmThemeFonts, releaseWarmedFonts } from './views/components/themeFonts.js';
@@ -17,7 +16,6 @@ import {
 import { mirrorShellSettings } from './shell-mirror.js';
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
-import { uiV6On, setUiV6Override } from './ui-layout.js'; // V6ONLY (D64)
 
 const $ = (id) => document.getElementById(id);
 const rig = globalThis.rig || null;
@@ -314,9 +312,9 @@ function applyView(name) {
 }
 
 function openSettings(opts = {}) {
-  // UI v6 U7a (D17): with the v6 Perform the Song bank is the browser over the stage, not today's list in Settings
-  // (Edit v6's Song bank…, the 'rig-open-settings' event); flag off this is today's path
-  if (opts && opts.section === 'bank' && performIsV6 && typeof performView?.openBank === 'function') {
+  // UI v6 U7a (D17): the Song bank is the browser over the v6 stage, not the list in Settings (Edit v6's Song bank…,
+  // the 'rig-open-settings' event); Settings' list only while the v6 Perform has not mounted
+  if (opts && opts.section === 'bank' && typeof performView?.openBank === 'function') {
     return openBank(opts);
   }
   // round4-perform P4: an unfolded banner strip ("Open Settings" is one of its actions) must not stay over the modal
@@ -355,13 +353,13 @@ function openSettings(opts = {}) {
 }
 
 /**
- * UI v6 U7a (D17): open the Song bank browser over the v6 stage, closing Settings and leaving Edit first. Without the
- * v6 Perform: today's Song bank list in Settings.
+ * UI v6 U7a (D17): open the Song bank browser over the v6 stage, closing Settings and leaving Edit first. Before
+ * the v6 Perform has mounted: the Song bank list in Settings.
  * @param {{mode?:'bank'|'library', focus?:boolean}} [opts]
  * @returns {boolean}
  */
 function openBank(opts = {}) {
-  if (!(performIsV6 && typeof performView?.openBank === 'function')) return openSettings({ section: 'bank' });
+  if (typeof performView?.openBank !== 'function') return openSettings({ section: 'bank' });
   closeSettings();
   if (store.get().settings.view !== 'perform' && !setView('perform')) return false;
   performView.openBank({ mode: opts.mode, focus: !!opts.focus });
@@ -390,7 +388,7 @@ function closeSettings() {
 }
 
 // quickButton: the top-bar Quick button; Perform owns the sheet it opens (H-v2 quick.png).
-// getBaseline: Perform's Revert snapshot (perform.js savedSnapshot), so Edit's changed dots count against the same
+// getBaseline: Perform's Revert snapshot (views/v6/perform.js savedSnapshot), so Edit's changed dots count against the same
 // song state as Perform's Revert (views/edit/CONTRACT.md §3.6). performView is assigned below; Edit mounts later.
 const ctx = {
   store, controller, engine, midi, recorder, rig, isElectron, toast, openSettings, closeSettings, setView, openBank,
@@ -399,13 +397,13 @@ const ctx = {
     try {
       return performView?.savedSnapshot ?? null;
     } catch {
-      return null; // before mountPerform ran
+      return null; // before the v6 Perform mounted
     }
   },
 };
 // REMOTE-FULL §4.8 (R5; §9 step 2): the Mac's Revert snapshot as remote-host takes it (createRemoteHost({baseline:
 // ctx.macBaseline}), wired with the rest of the native remote in step 8): the mounted Perform's savedSnapshot, a change
-// whenever the v6 Perform takes a new one (ctx.onBaselineChange) or Perform is swapped, and that Perform's Revert. So
+// whenever the v6 Perform takes a new one (ctx.onBaselineChange) or mounts, and that Perform's Revert. So
 // ctl.baseline {id, rev} is exactly the snapshot behind the Mac's own "n changed". Not ctx.baseline: that one is the
 // remote's (a v6 Perform given it uses it instead of its own).
 const baselineSubs = new Set();
@@ -1022,7 +1020,7 @@ controller.addEventListener('statechange', (e) => {
 // plays no curve of its own), one toast offers that model's starter curve. Shown once per device: `modelOffered` is
 // saved with the keyboard when the toast appears, so ignoring it is an answer too (Settings › Your keyboards › Touch…
 // keeps the model menu). Nothing under Perform lock or in a second window: the offer waits for the next connection.
-// TOUCH3B (D60, touch3-skeptic Q1): nor while the Perform view shows (classic or v6), where "Use its curve" would
+// TOUCH3B (D60, touch3-skeptic Q1): nor while the Perform view shows, where "Use its curve" would
 // change the touch mid-song. Such a keyboard is left as it was (no `modelOffered`, not in modelOffersShown), so the
 // offer comes on its next connection outside Perform (Edit) or when Settings opens: the second because a keyboard
 // plugged in on Perform usually stays plugged in, and Settings is where its touch lives. An offer still up when
@@ -1158,26 +1156,24 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 // ------------------------------------------------------------------------------------------ mount views
-// UI v6 (D22; V6ONLY, D64): the v6 Perform (views/v6/perform.js, mounted by applyUiV6 below) is the only layout.
-// uiV6On() (ui-layout.js) is true unless the URL has the test-only ?ui6=0, which mounts today's Perform and loads
-// nothing of views/v6/ (removed with the classic code, D64). A stored settings.uiV6 is ignored but kept; nothing
-// switches the layout at runtime but the __rig.setUiV6 test hook, which stores nothing.
-let performView = uiV6On() ? null : mountPerform(els.perform, ctx);
-let performIsV6 = false;
+// UI v6 (D22; V6ONLY, D64): the v6 Perform (views/v6/perform.js, mounted by mountPerformView below) is the only
+// Perform. D64 (2.0.2): the classic Perform, the test-only ?ui6=0 and the __rig.setUiV6 hook are gone; a stored
+// settings.uiV6 is ignored but kept (store.js).
+let performView = null;
 // Quick settings sheet (H-v2): Perform only; the sheet is non-modal, so the keys keep playing while it is open
 $('btn-quick').addEventListener('click', () => {
   if (store.get().settings.view !== 'perform') return;
   performView?.toggleQuick();
 });
 
-// Chord charts (D7; C-SHIP / native DECISIONS D33: they ship in 2.0; views/chart/, views/v6/chart/; CONTRACT_CHANGES
-// "C-SHIP (D33)"). settings.chartView absent = on, false = off (Settings › Perform › Chord charts, ?chart=1 /
-// ?chart=0, __rig.setChartView(true|false)); it applies at once and is this machine's. On, Perform shows the chart's
-// entry at once: today's "Chart" toggle, or the v6 sidebar's Chart module (views/v6/sidebar/modules.js
-// chartPlaceholder). The chart itself (its modules, stylesheets, DOM, store listeners) loads only when it is used:
-// that entry tapped (v6 Edit's Chart and the Notes module's Chart go through it), a current song with a chart, or a
-// chart this device left up (today's `open`, the v6 stage). Off, nothing of it exists.
-let chartView = null; // the mounted chart (views/chart/index.js or views/v6/chart/chart.js)
+// Chord charts (D7; C-SHIP / native DECISIONS D33: they ship in 2.0; views/v6/chart/ over views/chart/'s logic;
+// CONTRACT_CHANGES "C-SHIP (D33)"). settings.chartView absent = on, false = off (Settings › Perform › Chord charts,
+// ?chart=1 / ?chart=0, __rig.setChartView(true|false)); it applies at once and is this machine's. On, Perform shows
+// the chart's entry at once: the v6 sidebar's Chart module (views/v6/sidebar/modules.js chartPlaceholder). The chart
+// itself (its modules, stylesheets, DOM, store listeners) loads only when it is used: that entry tapped (v6 Edit's
+// Chart and the Notes module's Chart go through it), a current song with a chart, or a chart this device left up on
+// the stage. Off, nothing of it exists.
+let chartView = null; // the mounted chart (views/v6/chart/chart.js)
 let chartPending = null;
 let chartStub = null; // {destroy()}: the entry while the chart is not loaded
 const chartOn = () => store.get().settings.chartView !== false;
@@ -1187,12 +1183,12 @@ function setChartView(on) {
   store.set('settings.chartView', on ? null : false);
   return on ? loadChart() : applyChartView(); // the DevTools / ?chart=1 switch loads it at once, as before
 }
-/** Has this device left the chart up (it comes back at boot as before), or does the current song have one? */
-function chartWanted(v6) {
+/** Has this device left the chart up on the stage (it comes back at boot as before), or does the song have one? */
+function chartWanted() {
   if (store.currentSong()?.chart) return true;
   try {
     const p = JSON.parse(localStorage.getItem(CHART_PREFS_KEY) || 'null') || {};
-    return v6 ? p.stage === true && p.placement !== 'side' : p.open === true; // v6/chart/chart.js: absent = stage
+    return p.stage === true && p.placement !== 'side'; // v6/chart/chart.js: absent = stage
   } catch {
     return false;
   }
@@ -1208,34 +1204,15 @@ function applyChartView() {
   }
   if (chartView) return Promise.resolve(true);
   armChartStub();
-  return chartWanted(performIsV6) ? loadChart() : Promise.resolve(false);
+  return chartWanted() ? loadChart() : Promise.resolve(false);
 }
-/** The chart's entry on the mounted Perform, before the chart is loaded (C-SHIP: nothing else of it runs). */
+/** The chart's entry (the v6 sidebar's placeholder module), before the chart is loaded (C-SHIP: nothing else runs). */
 function armChartStub() {
-  const mounts = performView?.chartMounts;
-  if (chartStub || chartView || !mounts) return;
-  if (mounts.v6) {
-    const side = mounts.v6.side;
-    side.addModule(mounts.v6.placeholder((then) => useChart(then)));
-    chartStub = { destroy: () => side.removeModule('chart') };
-    return;
-  }
-  const toggle = h('button.btn.chv-btn.chv-toggle', { type: 'button', text: 'Chart', 'aria-pressed': 'false',
-    'data-testid': 'chart-toggle', title: 'Show this song’s chord chart' });
-  const onClick = (e) => {
-    if (e.detail > 0 || e.pointerType) queueMicrotask(() => toggle.blur()); // Space = sustain (blurAfterPointer)
-    useChart((view) => view.open());
-  };
-  toggle.addEventListener('click', onClick);
-  mounts.after.after(toggle);
-  chartStub = {
-    toggle,
-    release: () => toggle.removeEventListener('click', onClick), // index.js takes the button over
-    destroy() {
-      toggle.removeEventListener('click', onClick);
-      toggle.remove();
-    },
-  };
+  const v6 = performView?.chartMounts?.v6;
+  if (chartStub || chartView || !v6) return;
+  const side = v6.side;
+  side.addModule(v6.placeholder((then) => useChart(then)));
+  chartStub = { destroy: () => side.removeModule('chart') };
 }
 /** The entry was used: load and mount the chart, then `then(view)`. */
 function useChart(then) {
@@ -1243,29 +1220,21 @@ function useChart(then) {
     if (ok && chartView && typeof then === 'function') then(chartView);
   });
 }
-/** Load and mount the chart on the mounted Perform; resolves to whether it is mounted. */
+/** Load and mount the chart on the v6 Perform (U7b: a sidebar module or the stage); resolves to whether it is mounted. */
 function loadChart() {
   if (!chartOn()) return Promise.resolve(false);
   if (chartView) return Promise.resolve(true);
-  // UI v6 U7b: on the v6 Perform the chart is views/v6/chart/ (a sidebar module or the stage); today's view otherwise
-  const v6 = performIsV6;
-  chartPending ||= (v6 ? loadModule('./views/v6/chart/chart.js', 'mountChartV6')
-    : loadModule('./views/chart/index.js', 'mountChartView')).then((mount) => {
+  chartPending ||= loadModule('./views/v6/chart/chart.js', 'mountChartV6').then((mount) => {
     chartPending = null;
-    const mounts = performView?.chartMounts; // UI v6 (U1): none while Perform is being swapped
-    if (mount && mounts && !!mounts.v6 !== v6 && chartOn() && !chartView) {
-      return loadChart(); // Perform was swapped while the module loaded: the other one
-    }
+    const mounts = performView?.chartMounts; // none until the v6 Perform has mounted
     if (!mount || chartView || !chartOn() || !mounts) return !!chartView;
-    armChartStub(); // a Perform swapped meanwhile has no entry yet
+    armChartStub();
     const stub = chartStub;
     chartStub = null;
-    stub?.release?.();
     try {
-      // the v6 chart takes the placeholder module's place (sidebar addModule); today's takes the toggle over
-      chartView = mount(ctx, stub?.toggle ? { ...mounts, toggle: stub.toggle } : mounts);
+      chartView = mount(ctx, mounts); // the v6 chart takes the placeholder module's place (sidebar addModule)
     } catch (err) {
-      console.warn('[ui] mountChartView failed', err);
+      console.warn('[ui] mountChartV6 failed', err);
     }
     if (!chartView) {
       stub?.destroy(); // never two entries: a fresh one
@@ -1286,127 +1255,47 @@ function onChartSettings(state) {
   }
 }
 {
+  // ?chart=1 / ?chart=0 set the switch; the v6 Perform applies it once mounted (mountPerformView → applyChartView)
   const q = new URLSearchParams(location.search).get('chart');
   if (q === '1' || q === '0') {
     store.set('settings.chartView', q === '1' ? null : false);
     lastChartOn = chartOn();
   }
-  if (performView) {
-    if (q === '1') loadChart();
-    else applyChartView();
-  }
   chartArmed = true;
 }
 
-// UI v6 (D22, U1): swap Perform for views/v6/perform.js and back. The chart view (mounted on Perform's mount points)
-// is taken down first and put back on the new Perform.
-let v6Pending = null;
-/** Test hook (__rig.setUiV6): swap the layout on this page; stores nothing (D64). Removed with the classic code. */
-function setUiV6(on) {
-  setUiV6Override(on);
-  return applyUiV6();
-}
-function swapPerform(mount, isV6) {
-  chartView?.destroy();
-  chartView = null;
-  chartStub?.destroy(); // C-SHIP: the entry belongs to that Perform
-  chartStub = null;
-  // skeptic UI6-small F4 (UI6-U1 O4): the new Perform takes over the Revert snapshot (Edit's changed dots too)
-  let carried = null;
-  try {
-    carried = performView?.savedSnapshot ?? null;
-  } catch {
-    carried = null;
-  }
-  performView?.destroy();
-  performView = null;
-  ctx.carrySnapshot = carried;
-  try {
-    performView = mount(els.perform, ctx);
-    performIsV6 = isV6;
-  } catch (err) {
-    console.warn('[ui] Perform mount failed', err);
-    if (isV6) {
-      performView = mountPerform(els.perform, ctx); // never leave the stage empty
-      performIsV6 = false;
-    }
-  } finally {
-    delete ctx.carrySnapshot;
-  }
-  ctx.onBaselineChange(); // R5: another Perform holds the snapshot now
-  applyChartView();
-}
-// UI v6 U5a: Edit follows the layout too (views/v6/edit/edit.js mountEditV6 ⇄ views/edit/shell.js mountEdit). The
-// boot mount below asks uiV6On() itself; a __rig.setUiV6 flip (test hook, D64) swaps the mounted Edit here.
-let editIsV6 = false;
-let editBooted = false;
-let editSwap = null;
-function loadEditV6() {
-  return import('./views/v6/edit/edit.js').then(async (mod) => {
-    await mod.loadV6EditCss();
-    return mod.mountEditV6;
-  }).catch((err) => {
-    console.warn(`[ui] ./views/v6/edit/edit.js not available: ${err && err.message}`);
-    return loadModule('./views/edit/shell.js', 'mountEdit'); // never leave Edit empty
-  });
-}
-function applyEditV6() {
-  if (!editBooted) return Promise.resolve(editIsV6);
-  const on = uiV6On();
-  if (on === editIsV6 && editView) return Promise.resolve(editIsV6);
-  editSwap ||= (on ? loadEditV6() : loadModule('./views/edit/shell.js', 'mountEdit')).then((mount) => {
-    editSwap = null;
-    if (uiV6On() !== on) return applyEditV6(); // flipped again meanwhile
-    if (!mount) return editIsV6;
-    try {
-      editView?.destroy();
-    } catch (err) {
-      console.warn('[ui] Edit destroy failed', err);
-    }
-    editView = null;
-    try {
-      editView = mount(els.edit, ctx) || null;
-      editIsV6 = mount.name === 'mountEditV6';
-    } catch (err) {
-      console.warn('[ui] Edit mount failed', err);
-      placeholder(els.edit, 'Edit view failed to load.');
-      editIsV6 = false;
-    }
-    return editIsV6;
-  });
-  return editSwap;
-}
-/** Swap Perform and (U5a) Edit for the flag; resolves, once both are in place, to whether the v6 Perform is on. */
-function applyUiV6() {
-  const edit = applyEditV6();
-  return Promise.all([edit, applyPerformV6()]).then(([, perform]) => perform);
-}
-function applyPerformV6() {
-  const on = uiV6On();
-  if (!on) {
-    if (performIsV6 || !performView) swapPerform(mountPerform, false);
-    return Promise.resolve(false);
-  }
-  if (performIsV6) return Promise.resolve(true);
-  v6Pending ||= import('./views/v6/perform.js').then(async (mod) => {
+/** Mount the v6 Perform (views/v6/perform.js, once its stylesheet is in), then the chart's entry on it. */
+function mountPerformView() {
+  return import('./views/v6/perform.js').then(async (mod) => {
     await mod.loadV6Css();
     return mod.mountPerformV6;
   }).catch((err) => {
     console.warn(`[ui] ./views/v6/perform.js not available: ${err && err.message}`);
     return null;
   }).then((mount) => {
-    v6Pending = null;
-    if (!uiV6On()) {
-      if (!performView) swapPerform(mountPerform, false);
-      return performIsV6;
+    if (performView) return true; // mounted meanwhile (__rig.mountViews)
+    // skeptic UI6-small F4: a remount (__rig.mountViews) takes the Revert snapshot over (Edit's changed dots too)
+    ctx.carrySnapshot = carriedSnapshot;
+    carriedSnapshot = null;
+    try {
+      performView = mount ? mount(els.perform, ctx) : null;
+    } catch (err) {
+      console.warn('[ui] Perform mount failed', err);
+      performView = null;
+    } finally {
+      delete ctx.carrySnapshot;
     }
-    if (performIsV6) return true;
-    swapPerform(mount || mountPerform, !!mount);
-    return performIsV6;
+    if (!performView) {
+      placeholder(els.perform, 'Perform view failed to load.');
+      return false;
+    }
+    ctx.onBaselineChange(); // R5: the v6 Perform holds the Revert snapshot now (Edit's changed dots)
+    applyChartView();
+    return true;
   });
-  return v6Pending;
 }
-if (!performView) applyUiV6();
+let carriedSnapshot = null; // the Revert snapshot between __rig.unmountViews and __rig.mountViews
+mountPerformView();
 
 function placeholder(el, text) {
   el.replaceChildren(h('div.view-placeholder', { text }));
@@ -1426,28 +1315,68 @@ async function loadModule(path, fnName) {
     return null;
   }
 }
+/**
+ * UI v6 U5a / V6ONLY (D64): mount the v6 Edit (views/v6/edit/edit.js mountEditV6, once its stylesheet is in), the
+ * only Edit; D64 (2.0.2) removed the classic one (views/edit/shell.js).
+ * @returns {Promise<boolean>} whether it is mounted
+ */
+function mountEditView() {
+  return import('./views/v6/edit/edit.js').then(async (mod) => {
+    await mod.loadV6EditCss();
+    return mod.mountEditV6;
+  }).catch((err) => {
+    console.warn(`[ui] ./views/v6/edit/edit.js not available: ${err && err.message}`);
+    return null;
+  }).then((mountEdit) => {
+    if (editView) return true; // mounted meanwhile (__rig.mountViews)
+    try {
+      editView = mountEdit ? mountEdit(els.edit, ctx) || null : null;
+    } catch (err) {
+      console.warn('[ui] mountEditV6 failed', err);
+      editView = null;
+    }
+    if (!editView) placeholder(els.edit, 'Edit view failed to load.');
+    return !!editView;
+  });
+}
+/**
+ * D64 test hooks (they replace __rig.setUiV6's off / on; not an API, nothing is stored): take the v6 Perform (with
+ * its chart) and Edit down whole, and mount them again; they read this device's layout prefs when they mount.
+ * @returns {boolean} true
+ */
+function unmountViews() {
+  chartView?.destroy();
+  chartView = null;
+  chartStub?.destroy();
+  chartStub = null;
+  try {
+    carriedSnapshot = performView?.savedSnapshot ?? null;
+  } catch {
+    carriedSnapshot = null;
+  }
+  for (const v of [performView, editView]) {
+    try {
+      v?.destroy();
+    } catch (err) {
+      console.warn('[ui] view destroy failed', err);
+    }
+  }
+  performView = null;
+  editView = null;
+  ctx.onBaselineChange(); // no Perform holds a snapshot now
+  return true;
+}
+/** @returns {Promise<boolean>} once both are mounted: whether both are */
+function mountViews() {
+  return Promise.all([mountPerformView(), mountEditView()]).then(([p, e]) => p && e);
+}
 placeholder(els.edit, 'Edit view loading…');
 settingsPlaceholder(els.settings);
 els.settings.setAttribute('role', 'dialog');
 els.settings.setAttribute('aria-modal', 'true');
 els.settings.setAttribute('aria-label', 'Settings');
 const viewsReady = Promise.all([
-  // H-v2 Edit (views/edit/shell.js; hv2-edit-integrate). The old views/edit.js is retired.
-  // UI v6 U5a / V6ONLY (D64): views/v6/edit/edit.js (mountEditV6, the same interface) mounts unless ?ui6=0.
-  (uiV6On() ? loadEditV6() : loadModule('./views/edit/shell.js', 'mountEdit'))
-    .then((mountEdit) => {
-      if (!mountEdit) return;
-      try {
-        editView = mountEdit(els.edit, ctx) || null;
-        editIsV6 = mountEdit.name === 'mountEditV6';
-      } catch (err) {
-        console.warn('[ui] mountEdit failed', err);
-        placeholder(els.edit, 'Edit view failed to load.');
-      }
-    }).finally(() => {
-      editBooted = true;
-      if (uiV6On() !== editIsV6) applyEditV6(); // flipped (__rig.setUiV6) while it loaded
-    }),
+  mountEditView(),
   loadModule('./views/settings.js', 'mountSettings').then((mountSettings) => {
     if (!mountSettings) return;
     try {
@@ -1736,9 +1665,11 @@ globalThis.__rig.diag = diag;
 // Chart view (D7, hidden): the switch, and the mounted view (null while off)
 globalThis.__rig.setChartView = setChartView;
 Object.defineProperty(globalThis.__rig.views, 'chart', { get: () => chartView, enumerable: true });
-// UI v6 (D22, U1): the test hook (D64: in memory only), and the mounted v6 Perform (null under ?ui6=0)
-globalThis.__rig.setUiV6 = setUiV6;
-Object.defineProperty(globalThis.__rig.views, 'v6', { get: () => (performIsV6 ? performView : null), enumerable: true });
+// UI v6 (D22, U1): the mounted v6 Perform (null until it has mounted; the same object as views.perform since D64)
+Object.defineProperty(globalThis.__rig.views, 'v6', { get: () => performView, enumerable: true });
+// D64: take the views down / put them back (tests: teardown checks, a fresh mount that rereads the layout prefs)
+globalThis.__rig.unmountViews = unmountViews;
+globalThis.__rig.mountViews = mountViews;
 globalThis.__rig.meters = { stats: meterClockStats, wake: wakeMeters }; // idle-cpu-ui test hook
 globalThis.__rig.theme = { apply: applyTheme, get current() { return themeApplied; }, get pending() { return themePending; } };
 // full remote (step 8): the Mac side (null outside the native Mac app, or until remote-mac.js loaded)

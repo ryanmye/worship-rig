@@ -9,7 +9,7 @@ import { chordReadout } from '../components/readouts.js';
 import { keyName } from '../../shared/music.js';
 import { transposeSemisOf } from '../../store.js';
 import { SPACE_PRESETS, matchPreset } from '../../shared/fx-presets.js';
-import { singItInShift, songFxValue } from '../perform.js';
+import { singItInShift, songFxValue } from './perform-lib.js';
 import { button, popover, icon, signed, HOLD_MS, MINUS } from './lib.js';
 import { songMenu } from './song-menu.js';
 

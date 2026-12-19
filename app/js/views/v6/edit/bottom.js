@@ -13,7 +13,7 @@
 // Revert puts the song back to the Revert snapshot the dots count against (ctx.getBaseline), as Perform's Revert.
 // Lock goes back to Perform and locks it: Perform lock freezes Edit (main.js sends a locked Edit back to Perform).
 import { say } from '../../components/voice.js';
-import { slotMuteState, changeCount } from '../../perform.js';
+import { slotMuteState, changeCount } from '../perform-lib.js';
 import { SLOT_COUNT } from '../../../shared/params.js';
 import { midiListen } from '../../../midi.js';
 import { isIpadShell } from '../../components/startCard.js';

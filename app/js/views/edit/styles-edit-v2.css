@@ -1,10 +1,7 @@
-/* H-v2 Edit view stylesheet (linked from app/index.html after styles-settings.css). Order matters: the shared base
-   first, then one file per panel owner, so panel rules win ties with the shared ones (views/edit/CONTRACT.md §4). */
+/* Edit stylesheet for the panels the v6 Edit reuses (linked from app/index.html after styles-settings.css). Order
+   matters: the shared base first, then one file per panel, so panel rules win ties with the shared ones
+   (views/edit/CONTRACT.md §4). D64 (2.0.2): the classic sound, drone, effects, master and bottom panels' sheets went
+   with the classic Edit. */
 @import url('./base.css');
-@import url('./panels/slot.css');
-@import url('./panels/drone.css');
-@import url('./panels/effects.css');
-@import url('./panels/master.css');
 @import url('./panels/song-header.css');
 @import url('./panels/setlist.css');
-@import url('./panels/bottom.css');

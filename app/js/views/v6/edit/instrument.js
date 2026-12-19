@@ -26,7 +26,7 @@ import { PEDAL_HOLD_TRACK } from '../../../shared/learn.js';
 import { hasChange, sameValue } from '../../../shared/song-diff.js';
 import { touchWord } from '../../../shared/touch-curve.js';
 import { PORTRAIT_MQ } from '../portrait.js'; // iPad portrait: the category list is a row of tabs
-import { parseKey, TOUCH_LABELS, followSlot, UNDO_MS } from '../../edit/panels/slot.js';
+import { parseKey, TOUCH_LABELS, followSlot, UNDO_MS } from '../../edit/slot-lib.js';
 import { rangeKeyboard, rangeText } from '../keyboard.js';
 import { createStrip } from '../strip.js';
 import { slotColor } from '../lib.js';
@@ -239,7 +239,7 @@ export function v6SentenceParts(slot, meta, o) {
 /**
  * Mount the v6 instrument panel.
  * @param {HTMLElement} host
- * @param {object} ctx      the panel ctx (views/edit/CONTRACT.md §3, from shell.js createEditCore)
+ * @param {object} ctx      the panel ctx (views/edit/CONTRACT.md §3, from core.js createEditCore)
  * @param {{slot:number, focus?:string}} opts
  * @param {{prefs:{cat:string, setCat(id:string):void}, changes:() => Set<string>, stripV:object,
  *          live?:(song:object) => object, dialogHost?:HTMLElement}} env

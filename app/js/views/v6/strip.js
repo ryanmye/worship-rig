@@ -15,7 +15,7 @@ import {
 } from '../components/stepChip.js';
 import { hasChange } from '../../shared/song-diff.js';
 import { MAX_SLOTS } from '../../shared/params.js';
-import { slotMuteState, stepPanelNeed, SILENT_NOTE } from '../perform.js';
+import { slotMuteState, stepPanelNeed, SILENT_NOTE } from './perform-lib.js';
 import { slotColor, button, popover, HOLD_MS } from './lib.js';
 
 

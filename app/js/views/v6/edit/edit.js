@@ -1,6 +1,6 @@
 // UI v6 Edit shell (U5a; native DECISIONS D15, D18, D22; native/docs/lanes/UI6-build-plan.md U5; mockup
-// native/docs/design/mockups/edit.html). Mounted by main.js instead of views/edit/shell.js (mountEdit) whenever
-// uiV6On() (D64); under the test-only ?ui6=0 nothing here is loaded.
+// native/docs/design/mockups/edit.html). Mounted by main.js: the only Edit (D64; 2.0.2 removed the classic
+// views/edit/shell.js mountEdit).
 //
 // Layout: library column (today's setlist module + a Song bank… button; folds to a rail, per device) · song header
 // (today's song-header module + time signature + Chart while the chart view is on) · "Your rig" tabs (one per
@@ -9,17 +9,16 @@
 // same category-list frame, catpanel.js; today's song panel inside the v6 frame) · U5b: the v6 Perform's bottom row
 // (views/v6/bottom.js through ./bottom.js: range-bar keyboard + Revert / Fade out / PANIC / Lock).
 //
-// It reuses today's Edit core (shell.js createEditCore: store fan-out, Revert baseline + changed set, Esc stack,
+// It reuses the Edit core (views/edit/core.js createEditCore: store fan-out, Revert baseline + changed set, Esc stack,
 // instruments, held notes, per-panel ctx) so every reused panel behaves exactly as in today's Edit; the external
 // interface is mountEdit's ({el, editState, destroy, _debug}; main.js setView → editState.select(block, {focus})).
 // Module boundaries (CLAUDE.md): writes go through store.set / store helpers / controller.*; the engine is only read.
 import { h, setText, createBinder, blockOf } from '../../edit/lib.js';
-import { createEditCore, editPanelFrame, editDefaultTab, editFollowSelectedSlot } from '../../edit/shell.js';
-import dronePanel from '../../edit/panels/drone.js';
+import { createEditCore, editPanelFrame, editDefaultTab, editFollowSelectedSlot } from '../../edit/core.js';
 import { formatValue, MAX_SLOTS } from '../../../shared/params.js';
 import { changedPaths, hasChange } from '../../../shared/song-diff.js';
 import { TIME_SIGS, DEFAULT_TIME_SIG } from '../../../shared/click-math.js';
-import { slotMuteState } from '../../perform.js';
+import { slotMuteState } from '../perform-lib.js';
 import { V6_DIFF_WATCH, loadV6Css } from '../perform.js';
 import { slotColor, instrumentNames } from '../lib.js';
 import { PORTRAIT_MQ } from '../portrait.js'; // iPad portrait
@@ -82,7 +81,7 @@ function writePrefs(p) {
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 /**
- * Mount the v6 Edit view (same interface as views/edit/shell.js mountEdit).
+ * Mount the v6 Edit view (the interface of the classic mountEdit, which D64 removed in 2.0.2).
  * @param {HTMLElement} el   main.js's #view-edit
  * @param {object} ctx       the app ctx (store, controller, engine, midi, recorder, toast, openSettings, setView,
  *                           getBaseline)
@@ -438,7 +437,7 @@ export function mountEditV6(el, ctx) {
         changed = hasChange(ch, `patch.slots.${i}`) || dots.has(id);
       } else if (song) {
         const b = blockOf(id);
-        const t = id === 'drone' ? dronePanel.tab(song) : editDefaultTab(b, song, core);
+        const t = editDefaultTab(b, song, core);
         nm = id === 'drone' ? 'Drone' : id === 'effects' ? 'Effects' : 'Master';
         sub = `${t.name}${t.sub ? ` ${t.sub}` : ''}`.replace(/\s·\s/, ' · ');
         off = !!t.off;
@@ -632,7 +631,7 @@ export function mountEditV6(el, ctx) {
   core.listen(editState, 'changes', renderTabs);
   // UI6-U5a review R3 (D23 / U-MOVE-store O1): the selected 'slot:<i>' tab follows its instrument through a move,
   // insert or remove of the shown song's slots (the v6 Perform's ⋯ / drag while Edit stays mounted), with today's
-  // mountEdit's own function (shell.js), so the two cannot drift. The selected slot itself removed: syncTabs clamps.
+  // the Edit core's own function (core.js followSelectedSlot). The selected slot itself removed: syncTabs clamps.
   core.cleanups.push(editFollowSelectedSlot(core, store, editState));
   // instruments arrive once the engine starts (a My Samples rescan adds more): the names follow (the core then
   // runs the store hooks, so the tabs re-render)

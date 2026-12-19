@@ -9,7 +9,7 @@ import { scenesOf, sceneNameOf, applyScene, SCENE_NAME_MAX } from '../../shared/
 import { gainToDb } from '../../shared/params.js';
 import { SPACE_PRESETS, ECHO_PRESETS, matchPreset } from '../../shared/fx-presets.js';
 import { keyName, mod12 } from '../../shared/music.js';
-import { slotMuteState } from '../perform.js';
+import { slotMuteState } from './perform-lib.js';
 import { button } from './lib.js';
 
 /** Level change (dB, the mean over the instruments that play in both) that makes a suggestion "louder" / "softer". */
