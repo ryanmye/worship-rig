@@ -7,7 +7,7 @@ import { h, setText, disposer } from '../../components/util.js';
 import { fader } from '../../components/fader.js';
 import { onTile } from '../../components/onTile.js';
 import { MAX_SLOTS } from '../../../shared/params.js';
-import { slotMuteState } from '../../perform.js';
+import { slotMuteState } from '../perform-lib.js';
 import { slotColor, button } from '../lib.js';
 
 /**

@@ -87,26 +87,5 @@ export async function polish2Tests(x) {
       await ev(() => window.__rig.views.v6?.kb.pick(null));
     }
   });
-
-  await T('polish2 O1: today’s Perform (flag off) unchanged: the Esc that closes Settings also closes its Quick '
-    + 'sheet, as before', async () => {
-    assert.equal(await ev(() => window.__rig.setUiV6(false)), false);
-    try {
-      await until(() => !!document.querySelector('#view-perform > .perform'));
-      await toPerform();
-      await ev(() => window.__rig.views.perform.openQuick());
-      await until(() => window.__rig.views.perform.quickOpen);
-      await ev(() => window.__rig.ctx.openSettings());
-      await until(() => document.body.classList.contains('settings-open'));
-      await page.waitForTimeout(100);
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(150);
-      assert.deepEqual({ settings: await settingsOpen(), quick: await ev(() => window.__rig.views.perform.quickOpen) },
-        { settings: false, quick: false });
-    } finally {
-      await ev(() => window.__rig.ctx.closeSettings());
-      await ev(() => window.__rig.setUiV6(true));
-      await until(() => !!window.__rig.views.v6);
-    }
-  });
+  // D64 (2.0.2): polish2 O1's classic-Perform check went with the classic Perform
 }

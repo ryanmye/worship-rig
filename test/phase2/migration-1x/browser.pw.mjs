@@ -13,7 +13,6 @@ import { chromium } from 'playwright';
 import { ROOT, fixture, tmpDir } from './lib.mjs';
 import { MIDI_PERMISSIONS, waitRigReady } from '../../integration/lib.mjs';
 import { documentStartScript } from '../../unit/native-shell/fake-shell.mjs';
-import { classic } from '../../classic-ui.mjs';
 
 const require = createRequire(import.meta.url);
 const { createServer } = require(path.join(ROOT, 'server.js'));
@@ -80,7 +79,7 @@ async function open(text, { via, install } = {}) {
   page.on('response', (r) => {
     if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url()}`);
   });
-  await page.goto(classic(`${origin}/`)); // classic screens: removed with the classic code (D64)
+  await page.goto(`${origin}/`);
   await waitRigReady(page, { timeout: 60000 });
   return { context, page, errors };
 }
@@ -99,8 +98,12 @@ async function closeSettings(page) {
 }
 /** What the UI shows after the import: Perform's song + setlist, Settings' toggles, the theme. */
 async function assertShows1x(page, label) {
-  await until(page, (name) => document.querySelector('[data-testid=song-name]')?.textContent.trim() === name, CURRENT);
-  const strip = await page.locator('[data-testid=setlist]').first().textContent();
+  // D64 (2.0.2): the v6 Perform (the song bar's name, the sidebar's Setlist module)
+  await until(page, (name) => document.querySelector('[data-testid="v6-song-name"]')?.textContent.trim() === name,
+    CURRENT);
+  if (!(await page.isVisible('[data-testid="v6-setlist-mod"]'))) await page.click('[data-testid="v6-setlist"]');
+  await page.waitForSelector('[data-testid="v6-slist"]', { state: 'visible', timeout: 15000 });
+  const strip = await page.locator('[data-testid="v6-slist"]').first().textContent();
   for (const id of SUNDAY.songIds) assert.ok(strip.includes(V1.songs[id].name), `${label}: setlist shows ${V1.songs[id].name}`);
   const st = await page.evaluate(() => {
     const s = window.__rig.store.get();

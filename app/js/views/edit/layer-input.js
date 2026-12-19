@@ -1,6 +1,6 @@
 // KBD (D42): a layer's "Played from" pickers, Keyboard (`slots.<i>.keyboard`, a MIDI device name) and Channel
-// (`slots.<i>.channel`, 1–16); both absent = Any. Shared by the Edit slot panel (views/edit/panels/slot.js, Where it
-// plays) and the v6 Edit › Range (views/v6/edit/instrument.js).
+// (`slots.<i>.channel`, 1–16); both absent = Any. Used by the v6 Edit › Range (views/v6/edit/instrument.js);
+// the classic Edit slot panel that also used it went with D64 (2.0.2).
 //
 // Native only in 2.0 (D42): the row exists only while controller.keyboardRouting().available is true (the 2.0 core
 // answered hello with 'noteSource'). The Chrome version (the web engine) never builds it, so its DOM is unchanged.

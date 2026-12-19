@@ -1,5 +1,5 @@
-/* Chart view (D7, hidden; app/js/views/chart/). Linked by views/chart/index.js only while settings.chartView is on,
-   and removed with the view. Every selector is scoped under .chv-*. Provisional look: theme tokens only (Ryan designs
+/* Chart view (D7; app/js/views/chart/ logic, app/js/views/v6/chart/ views). Linked by views/v6/chart/chart.js only
+   while settings.chartView is on, and removed with the view (D64 2.0.2: the classic chart view is gone). Every selector is scoped under .chv-*. Provisional look: theme tokens only (Ryan designs
    the real one later). */
 
 /* the panel covers Perform's stage row (.p-main); the head, setlist row and keys stay as they are */

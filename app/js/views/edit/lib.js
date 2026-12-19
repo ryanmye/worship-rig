@@ -346,7 +346,7 @@ export const changedDot = (title = 'Changed since the song was loaded') =>
  */
 export const changeText = (n, edited = false) => {
   if (n > 0) return `${n} change${n === 1 ? '' : 's'} since the song was loaded`;
-  // v11-polish: the untouched line is the theme's voice ("Just as you saved it"); shell.js re-emits 'changes' on a
+  // v11-polish: the untouched line is the theme's voice ("Just as you saved it"); core.js re-emits 'changes' on a
   // theme switch so every mounted footer re-reads it
   return edited ? 'Sound edited (no switch changes)' : say('editFoot');
 };

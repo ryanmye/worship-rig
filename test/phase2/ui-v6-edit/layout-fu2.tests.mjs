@@ -2,18 +2,17 @@
 // - the v6 Edit's ⋯ Song button stuck out of the header at 1024×700 on a coarse pointer (and, with the Chart button,
 //   D33, with a mouse too): every item of the header row now lies inside the header, chart on and off, mouse and
 //   touch; at 1280×800 nothing gives way (the key chip's "you play" is whole);
-// - today's Edit (flag off) was 1004 px wide in an 820 px window, its right side past the edge: it is 820 wide, no
-//   element of it past the edge, PANIC on screen, and the top bar's lamps don't overlap.
+// - today's Edit (flag off) was 1004 px wide in an 820 px window, its right side past the edge. D64 (2.0.2): that Edit
+//   is gone; the same check now runs on the v6 Edit: 820 wide, no element of it past the edge, PANIC on screen, and
+//   the top bar's lamps don't overlap.
 // Run from run.mjs (own contexts on its server), before the console check.
-
-import { CLASSIC_Q } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 /**
  * @param {object} x  run.mjs's helpers: {T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors}
  */
 export async function layoutFu2Tests(x) {
   const { T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors } = x;
-  async function open(v6, w, hgt, touch) {
+  async function open(w, hgt, touch) {
     const context = await browser.newContext({ viewport: { width: w, height: hgt },
       ...(touch ? { hasTouch: true, isMobile: true } : {}) });
     await pinTheme(context, 'sanctuary');
@@ -26,10 +25,9 @@ export async function layoutFu2Tests(x) {
     page.on('response', (r) => {
       if (r.status() >= 400) errors.push(`[layout-fu2] HTTP ${r.status()} ${r.url()}`);
     });
-    await page.goto(`${origin}/${v6 ? '?ui6=1' : CLASSIC_Q}`);
+    await page.goto(`${origin}/`);
     await waitRigReady(page, { timeout: 40000 });
-    await page.waitForFunction((on) => !!window.__rig.views.edit && (!on || !!window.__rig.views.edit._debug?.v6),
-      v6, { timeout: 30000, polling: 100 });
+    await page.waitForFunction(() => !!window.__rig.views.edit?._debug?.v6, null, { timeout: 30000, polling: 100 });
     return { context, page };
   }
 
@@ -37,7 +35,7 @@ export async function layoutFu2Tests(x) {
     async () => {
       for (const [w, hgt, touch] of [[1024, 700, true], [1024, 700, false], [1101, 760, true], [1101, 760, false],
         [1180, 820, true], [1280, 800, false]]) {
-        const { context, page } = await open(true, w, hgt, touch);
+        const { context, page } = await open(w, hgt, touch);
         try {
           for (const chart of [false, true]) {
             await page.evaluate((c) => {
@@ -88,7 +86,7 @@ export async function layoutFu2Tests(x) {
   await T('FU2 skeptic F1: the v6 Edit key chip keeps the key you play (the name gives way first, then the words)',
     async () => {
       for (const touch of [false, true]) {
-        const { context, page } = await open(true, 1024, 700, touch);
+        const { context, page } = await open(1024, 700, touch);
         try {
           for (const [play, minor, oct] of [[0, false, 0], [6, true, -1]]) {
             for (const chart of [true, false]) {
@@ -156,9 +154,9 @@ export async function layoutFu2Tests(x) {
       }
     });
 
-  await T('UI6-fu: today’s Edit fits an 820 px window (no part past the edge; the top bar lamps apart)', async () => {
+  await T('UI6-fu: the v6 Edit fits an 820 px window (no part past the edge; the top bar lamps apart)', async () => {
     for (const touch of [false, true]) {
-      const { context, page } = await open(false, 820, 1180, touch);
+      const { context, page } = await open(820, 1180, touch);
       try {
         await page.evaluate(() => window.__rig.ctx.setView('edit'));
         await page.waitForFunction(() => document.body.dataset.view === 'edit');
@@ -184,7 +182,7 @@ export async function layoutFu2Tests(x) {
             return { left: box.left, right: getComputedStyle(el).overflow === 'hidden' ? box.right : right };
           });
           const overlap = lamps.slice(1).some((l, i) => l.left < lamps[i].right - 0.5);
-          const panic = document.querySelector('#view-edit .ev2-kb-panic');
+          const panic = document.querySelector('#view-edit [data-testid="v6e-panic"]');
           return { vw, editW: Math.round(document.querySelector('#view-edit').getBoundingClientRect().width),
             docW: document.documentElement.scrollWidth, past, overlap,
             panic: panic ? Math.round(panic.getBoundingClientRect().right) : null };
@@ -198,13 +196,6 @@ export async function layoutFu2Tests(x) {
       } finally {
         await context.close();
       }
-    }
-    // the flag-off Perform keeps its 1024 px minimum (only Edit changed)
-    const { context, page } = await open(false, 820, 1180, false);
-    try {
-      assert.equal(await page.evaluate(() => getComputedStyle(document.body).minWidth), '1024px');
-    } finally {
-      await context.close();
     }
   });
 }

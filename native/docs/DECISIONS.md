@@ -1170,5 +1170,8 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
     (`test/classic-ui.mjs`).
 - **2.0.x, only once Ryan says go:** remove the classic screens' code, with its own skeptic review. See BACKLOG
   "2.0.x: D64: remove the classic screens".
+- **2.0.2 (lane D64):** Ryan said go ("get rid of classic UI in 2.0.2"). The classic Perform, Edit and Settings
+  branch, `?ui6=0`, `__rig.setUiV6`, `app/js/ui-layout.js` and `test/classic-ui.mjs` are removed. No skeptic review
+  (Ryan, 12-17: automatic checks only). Details: CONTRACT_CHANGES "## D64: classic screens removed (2.0.2)".
 - This supersedes item 2 of `native/docs/RELEASE-CHECKLIST-2.0.md` ("Default: not yet") and MAC_CHECK step 6.
   Details: CONTRACT_CHANGES "## V6ONLY (D64)".

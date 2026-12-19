@@ -1,9 +1,9 @@
 // UI v6 U7b: the chord chart in the v6 layout (app/js/views/v6/chart/; native/docs/lanes/UI6-build-plan.md U7b; D7,
 // D12, D16; mockups native/docs/design/mockups/chart.html and dialogs.html "Edit chart"). Run from run.mjs after
-// today's chart view tests, in its own context (1280 × 800, Sanctuary):
+// the ?chart= boot tests, in its own context (1280 × 800, Sanctuary):
 //   flag combinations: v6 on + chart off = nothing chart-related fetched, drawn or listened to (and the same as the
 //   base build's v6: requests, window / document listeners, store listeners, DOM); both on = the Chart module in the
-//   sidebar and on the stage; flips both ways (chart off / v6 off = today's chart view);
+//   sidebar and on the stage; flips both ways (chart off; D64: the views unmounted and mounted again);
 //   the sidebar module (tab, rail icon, wider while it shows, its own drag width, its place kept while the flag is
 //   off);
 //   placement ⇥ Sidebar / ⤢ Stage (strips → live mini faders, the sidebar folds to its rail with Chart lit, ▤ Strips,
@@ -113,7 +113,7 @@ export async function v6Tests(x) {
     // ------------------------------------------------------------------ v6 on, chart off
     await T('U7b v6 on, chart off: nothing chart-related fetched, drawn or in the sidebar', async () => {
       fetches = [];
-      await boot('?ui6=1&chart=0'); // a fresh context: nothing stored; C-SHIP: ?chart=0 = an explicit false
+      await boot('?chart=0'); // a fresh context: nothing stored; C-SHIP: ?chart=0 = an explicit false
       await page.waitForTimeout(800);
       const r = await ev(() => ({
         chart: window.__rig.views.chart,
@@ -154,7 +154,7 @@ export async function v6Tests(x) {
             // C-SHIP (D33): charts off is now an explicit false (?chart=0); the base predates or has C-SHIP, so its
             // ?chart=0 boot is charts off either way
             const a = await v6PurityBoot(browser, `http://127.0.0.1:${bi.port}`, '?ui6=1&chart=0');
-            const b = await v6PurityBoot(browser, origin, '?ui6=1&chart=0');
+            const b = await v6PurityBoot(browser, origin, '?chart=0');
             // What this check guards: with the chart flag off, the v6 app loads and builds NOTHING chart-related.
             // A strict whole-app comparison against the merge-base only holds on the branch that added U7b; any
             // later v6 lane legitimately adds its own modules (UI6-U7c rebase), so the chart-related subset is
@@ -164,7 +164,10 @@ export async function v6Tests(x) {
             assert.deepEqual(b.reqs.filter(chartish), [], 'no chart-related request with the chart flag off');
             assert.deepEqual(b.css.filter(chartish), [], 'no chart stylesheet with the chart flag off');
             assert.ok(!/class="[^"]*\bv6-ch[-\s"]|data-testid="[^"]*chart/i.test(b.dom), 'no chart element in the DOM');
-            for (const r of a.reqs) assert.ok(b.reqs.includes(r), `request kept: ${r}`);
+            // D64 (2.0.2) removed these on purpose (a base before it still requests them)
+            const d64Gone = new RegExp(`/js/(${['ui-layout', 'views/perform', 'views/edit/shell', 'views/chart/index',
+              'views/edit/panels/(slot|drone|effects|master|bottom)'].join('|')})\\.(js|css)$`);
+            for (const r of a.reqs) if (!d64Gone.test(r)) assert.ok(b.reqs.includes(r), `request kept: ${r}`);
             assert.ok(a.store > 0, 'the store probe works');
             if (process.env.UI6_CHART_PURITY_STRICT) {
               assert.deepEqual(b.reqs, a.reqs, 'non-sample requests (strict)');
@@ -173,7 +176,7 @@ export async function v6Tests(x) {
             }
             // C-SHIP: charts on (nothing stored) with no charts: the Chart module's tab and rail icon, and nothing else
             // of the chart (no request, stylesheet, store / window listener or interval) until it is used
-            const c = await v6PurityBoot(browser, origin, '?ui6=1');
+            const c = await v6PurityBoot(browser, origin, '');
             assert.deepEqual(c.reqs.filter(chartish), [], 'charts on, no charts: no chart-related request');
             assert.deepEqual(c.css.filter(chartish), [], 'charts on, no charts: no chart stylesheet');
             assert.deepEqual(c.reqs, b.reqs, 'charts on vs off: the same requests');
@@ -496,7 +499,7 @@ export async function v6Tests(x) {
         await page.click(tid('v6-chart-smaller'));
       });
 
-    await T('U7b migration: today’s px index becomes the nearest percent once; today’s view keeps its index',
+    await T('U7b migration: today’s px index becomes the nearest percent once',
       async () => {
         await ev((k) => localStorage.setItem(k, JSON.stringify({ open: true, font: 5, speed: 5, mode: 'hear',
           placement: 'stage', stage: true })), PREFS); // font 5 = 40 px → 175 % (166.7 %)
@@ -510,21 +513,6 @@ export async function v6Tests(x) {
           PREFS);
         await reboot();
         assert.equal((await st()).pct, 175);
-        // today's view (v6 off) reads its own index and keeps the v6 fields when it saves
-        await ev(() => window.__rig.setUiV6(false));
-        await until(() => !!document.querySelector('[data-testid="chart-toggle"]'), null, 20000);
-        // e2-skeptic: the toggle is main.js's stub until today's chart module has loaded and mounted (loadChart);
-        // under load views.chart was still null here (TypeError reading 'state', then 19 later tests cascaded)
-        await until(() => {
-          const c = window.__rig.views.chart;
-          return !!c && typeof c.state === 'function' && !c.state()?.v6;
-        }, null, 20000);
-        assert.equal(await ev(() => window.__rig.views.chart.state().font), 16);
-        await page.click('[data-testid="chart-font-up"]');
-        p = await ev((k) => JSON.parse(localStorage.getItem(k)), PREFS);
-        assert.deepEqual([p.font, p.pct, p.placement], [1, 175, 'stage']);
-        await ev(() => window.__rig.setUiV6(true));
-        await bothOn();
         await ev(() => window.__rig.views.chart.panel.reset());
       });
 
@@ -780,7 +768,7 @@ export async function v6Tests(x) {
     });
 
     // ------------------------------------------------------------------ flips
-    await T('U7b flips: chart off → the module and everything of it go (its place kept); v6 off → today’s view',
+    await T('U7b flips: chart off → the module and everything of it go (its place kept); views down / up → the chart too',
       async () => {
         await ev(() => window.__rig.setChartView(false));
         const r = await ev(() => ({
@@ -799,15 +787,15 @@ export async function v6Tests(x) {
         await ev(() => window.__rig.setChartView(true));
         await bothOn();
         await until(() => !!document.querySelector('[data-testid="v6-chart-side"]'));
-        // v6 off with the chart on: today's chart view, nothing of the v6 chart
-        await ev(() => window.__rig.setUiV6(false));
-        await until(() => !!document.querySelector('[data-testid="chart-toggle"]'), null, 20000);
+        // D64: the views taken down with the chart on (was v6 off = today's chart view): nothing of the chart stays;
+        // put back, the chart comes back with them
+        await ev(() => window.__rig.unmountViews());
         assert.equal(await ev(() => document.querySelectorAll('[data-testid^="v6-chart"], link[data-v6-chart-css]')
           .length), 0);
-        assert.equal(await ev(() => window.__rig.views.chart.state().v6 ?? false), false);
-        await ev(() => window.__rig.setUiV6(true));
+        assert.equal(await ev(() => window.__rig.views.chart), null);
+        await ev(() => window.__rig.mountViews());
         await bothOn();
-        await until(() => !document.querySelector('[data-testid="chart-toggle"]'));
+        await until(() => !!document.querySelector('[data-testid="v6-chart-side"]'), null, 20000);
         // the v6 Edit's Chart button opens it on Perform
         await page.click(tid('v6-sb-tab-drone'));
         await ev(() => window.__rig.ctx.setView('edit'));
@@ -1025,7 +1013,7 @@ export async function v6Tests(x) {
 }
 
 /** Boot `base` with the v6 Perform on and the chart off; what the purity check compares (as ui-v6's purityBoot). */
-async function v6PurityBoot(browser, base, q = '?ui6=1') {
+async function v6PurityBoot(browser, base, q = '') {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await pinTheme(context, 'sanctuary');
   await context.grantPermissions([...MIDI_PERMISSIONS], { origin: base });

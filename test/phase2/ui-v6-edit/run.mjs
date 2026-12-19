@@ -1,28 +1,25 @@
 #!/usr/bin/env node
 // UI v6 Edit suite (U5a; native DECISIONS D15, D18; native/docs/lanes/UI6-build-plan.md U5; app/js/views/v6/edit/).
 // The real app (app/index.html) in Chromium:
-//   flag off → today's Edit (views/edit/shell.js), nothing of views/v6/edit fetched, drawn or linked; flag-off purity
-//   against the base build (the ui-v6 suite's probe: requests, listeners, intervals, store listeners, DOM, CSS);
-//   flag on → the v6 Edit: same external interface (setView('edit', {block, focus}) → editState.select), library /
+//   D64 (2.0.2): the classic Edit is gone, and with it the flag-off checks (today's Edit under ?ui6=0, flag-off
+//   purity); today's bound addresses are kept below as fixed lists (CLASSIC_SLOT_BINDS / CLASSIC_SHARED_BINDS).
+//   The v6 Edit: same external interface (setView('edit', {block, focus}) → editState.select), library /
 //   header / rig tabs by instrument name / Drone · Effects · Master in the v6 frame, the instrument panel's category
 //   list (switching, per-device persistence, summaries, changed dots incl. Range), every category writes today's
 //   slot-panel paths (data-bind union compared with today's slot panel + real writes), the Range keyboard drag,
 //   Set lowest by playing, the Change instrument menu, Tone EQ mount / destroy without leaks, library fold, iPad
-//   portrait (tabs row, no strip, drawer), flag flips both ways, screenshots, zero console.error / HTTP ≥ 400.
+//   portrait (tabs row, no strip, drawer), unmount / mount cycles, screenshots, zero console.error / HTTP ≥ 400.
 //   node test/phase2/ui-v6-edit/run.mjs   (screenshots → /home/claude/design-out/u5 when it exists, else
 //   ./screenshots; UI6E_SHOTS=<dir> overrides; UI6E_ONLY=<regex> runs a subset)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
-import os from 'node:os';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import {
-  MIDI_PERMISSIONS, waitRigReady, waitMidiSettled, pinTheme, clearToastsInPage,
+  MIDI_PERMISSIONS, waitRigReady, pinTheme, clearToastsInPage,
 } from '../../integration/lib.mjs';
-import { CLASSIC_Q } from '../../classic-ui.mjs';
 import { u5bTests } from './u5b.tests.mjs';
 import { skepticU5bTests } from './skeptic-u5b.tests.mjs';
 import { polish1EditTests } from './polish1.tests.mjs';
@@ -49,7 +46,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const results = [];
 const ONLY = process.env.UI6E_ONLY ? new RegExp(process.env.UI6E_ONLY) : null;
 const T = async (name, fn) => {
-  if (ONLY && !ONLY.test(name) && !/^flag off: today|^\?ui6=1 mounts|^zero console/.test(name)) return;
+  if (ONLY && !ONLY.test(name) && !/^boot mounts the v6 Edit|^zero console/.test(name)) return;
   const t0 = Date.now();
   try {
     await fn();
@@ -62,22 +59,6 @@ const T = async (name, fn) => {
   }
 };
 
-// ---- the ui-v6 suite's purity probes (listener / interval counts, store listeners)
-const PROBE = () => {
-  const p = { ael: {}, intervals: 0 };
-  window.__probe = p;
-  const add = EventTarget.prototype.addEventListener;
-  EventTarget.prototype.addEventListener = function (type, ...a) {
-    const who = this === window ? 'w' : this === document ? 'd' : null;
-    if (who) p.ael[`${who}:${type}`] = (p.ael[`${who}:${type}`] || 0) + 1;
-    return add.call(this, type, ...a);
-  };
-  const si = window.setInterval;
-  window.setInterval = function (...a) {
-    p.intervals += 1;
-    return si.apply(this, a);
-  };
-};
 async function exposeStoreListeners(target) {
   await target.route('**/js/store.js', async (route) => {
     const res = await route.fetch();
@@ -86,85 +67,10 @@ async function exposeStoreListeners(target) {
     await route.fulfill({ response: res, body });
   });
 }
-const isSample = (u) => /\/samples\/|\.(mp3|wav|ogg|m4a|flac)(\?|$)/i.test(u);
-
 const server = createServer({ appDir: APP, port: 0 });
 const info = await server.listen();
 const origin = `http://127.0.0.1:${info.port}`;
 const browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
-
-/** TOUCH (D43): modules the branch loads at boot that a pre-D43 base lacks (the only intended request change). */
-const TOUCH_MODULES = ['/js/shared/velocity-cal.js', '/js/views/components/velocity-editor.js',
-  // TOUCH2 (D48): the Key balance strip of the (hidden) Touch editor
-  '/js/views/components/key-balance.js',
-  // KBD (D42): the Edit views' Played from row (views/edit/layer-input.js); it builds nothing in Chrome
-  '/js/views/edit/layer-input.js',
-  // OUT (D42, out-skeptic): the Output row of the slot / drone panels and Settings' pair labels
-  // (views/edit/output-pick.js); it builds nothing in Chrome (no 'outputs' capability)
-  '/js/views/edit/output-pick.js',
-  // TOUCH3 (D51): the starter-curve table (the Touch editor's model menu, main.js's first-connection offer)
-  '/js/shared/keyboard-models.js',
-  // MENU900: the instrument pickers' library / category / search / Recent model (slot.js's Change menu); pure
-  '/js/views/components/instrument-catalog.js',
-  // V6ONLY (D64): uiV6On() (main.js, settings.js); the only new request under ?ui6=0
-  '/js/ui-layout.js'];
-async function purityBoot(base, q = '') {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  await pinTheme(context, 'sanctuary');
-  await context.grantPermissions([...MIDI_PERMISSIONS], { origin: base });
-  await context.addInitScript(PROBE);
-  await exposeStoreListeners(context);
-  const page = await context.newPage();
-  const reqs = new Set();
-  page.on('request', (r) => {
-    const u = new URL(r.url());
-    if (!isSample(u.pathname)) reqs.add(u.pathname);
-  });
-  try {
-    await page.goto(`${base}/${q}`);
-    await waitRigReady(page, { timeout: 40000 });
-    await page.waitForFunction(() => !!window.__rig.views.settings && !!window.__rig.views.edit, null,
-      { timeout: 30000, polling: 100 });
-    // E2: MIDI answers on its own clock (seconds under load); the Settings MIDI-clock / input lists fill then
-    assert.equal(await waitMidiSettled(page), true, 'controller.midiReady() settled');
-    await page.waitForTimeout(1500);
-    const r = await page.evaluate(() => {
-      const shape = (el) => {
-        const tid = el.getAttribute('data-testid');
-        const id = el.id.replace(/-[a-z0-9]{6}$/, '-*').replace(/\d+/g, '#');
-        return `${el.tagName.toLowerCase()}${id ? `#${id}` : ''}${tid ? `[${tid}]` : ''}`;
-      };
-      return {
-        ael: window.__probe.ael,
-        intervals: window.__probe.intervals,
-        store: window.__storeListeners ? window.__storeListeners.size : null,
-        // C-SHIP: the "Chord charts" row (a Settings row added on purpose, like the two before it) is left out, and
-        // the Chart toggle is counted apart (`chart`)
-        dom: [...document.body.querySelectorAll('*')].filter((e) => !e.closest('#toasts > *')
-          && !e.closest('[data-testid="setting-row-esc-panics"], [data-testid="setting-row-ui-v6"], '
-            + '[data-testid="setting-row-cvd"], ' // U-CVD (D32): the third intended Settings row
-            + '[data-testid="setting-row-chart-view"], [data-testid="chart-toggle"], '
-            // TOUCH (D43; touch-skeptic F2, as in ui-v6): each keyboard's hidden Touch editor changed on purpose
-            + '[data-testid="settings-keyboards"] .st-kb-edit, '
-            // E2: the MIDI port lists (clock out, input) depend on the box's ports and, on a base before E2, on
-            // whether MIDI answered before Settings was built (the clock list then stayed empty): not compared
-            // e2-skeptic: the input list's two fixed choices (First keyboard, All inputs) are still compared
-            + '[data-testid="setting-midi-clock"] > option, '
-            + 'select.st-midi-input > option:not([value="first"]):not([value="all"])'))
-          .map(shape).join('\n'),
-        chart: [...document.querySelectorAll('[data-testid="chart-toggle"], [class*="chv-"], #perform-chart')]
-          .map((e) => e.dataset.testid || e.id || e.className),
-        edit: [...document.querySelectorAll('#view-edit *')].map(shape).join('\n'),
-        css: [...document.querySelectorAll('link[rel=stylesheet]')].map((l) => l.getAttribute('href')),
-        rig: Object.keys(window.__rig).sort(),
-      };
-    });
-    for (const m of TOUCH_MODULES) reqs.delete(m); // TOUCH (D43): store / controller and Settings load them at boot
-    return { ...r, reqs: [...reqs].sort() };
-  } finally {
-    await context.close();
-  }
-}
 
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 await pinTheme(context, 'sanctuary');
@@ -263,110 +169,49 @@ const rectOf = (sel) => ev((s) => {
     cy: r.top + r.height / 2 };
 }, sel);
 
-let todayBinds = [];
-/** U5b: today's Drone / Effects / Master panels' bound addresses (flag off), the reference for the v6 panels. */
-const todayShared = {};
-let baseListeners = 0;
+/**
+ * Today's (classic) Edit's bound addresses, the reference for "the v6 Edit writes the same paths": the slot panel for
+ * slot 0 with Advanced open, and the Drone / Effects / Master panels, on a song with 3 instruments. Read off the
+ * classic Edit at b606ef24 (2.0.1) before D64 (2.0.2) removed it; they were read live under ?ui6=0 before.
+ */
+const CLASSIC_SLOT_BINDS = Object.freeze([
+  'slots.0.bendEnabled', 'slots.0.eq.low', 'slots.0.gain', 'slots.0.highNote', 'slots.0.lowNote', 'slots.0.mono',
+  'slots.0.muted', 'slots.0.octave', 'slots.0.pan', 'slots.0.params.release', 'slots.0.params.tone',
+  'slots.0.pedalHold', 'slots.0.release', 'slots.0.sends.chorus', 'slots.0.sends.delay', 'slots.0.sends.reverb',
+  'slots.0.split', 'slots.0.sustain', 'slots.0.touch.max', 'slots.0.touch.min', 'slots.0.touch.shape',
+  'slots.0.touch.top', 'slots.0.transpose', 'slots.0.velocityCurve', 'slots.0.width',
+]);
+const CLASSIC_SHARED_BINDS = Object.freeze({
+  drone: Object.freeze([
+    'drone.brightness', 'drone.fade', 'drone.gain', 'drone.movement', 'drone.width', 'song.drone.chordFollow',
+    'song.drone.continueAcrossSongs', 'song.drone.minorUsesRelativeMajorFile', 'song.drone.mode',
+  ]),
+  effects: Object.freeze([
+    'fx.chorus.depth', 'fx.chorus.rate', 'fx.chorus.returnGain', 'fx.delay.feedback', 'fx.delay.pingpong',
+    'fx.delay.returnGain', 'fx.delay.sync', 'fx.delay.time', 'fx.delay.tone', 'fx.reverb.damp', 'fx.reverb.predelay',
+    'fx.reverb.returnGain', 'fx.reverb.size', 'slots.0.sends.chorus', 'slots.0.sends.delay', 'slots.0.sends.reverb',
+    'slots.1.sends.chorus', 'slots.1.sends.delay', 'slots.1.sends.reverb', 'slots.2.sends.chorus',
+    'slots.2.sends.delay', 'slots.2.sends.reverb', 'slots.3.sends.chorus', 'slots.3.sends.delay',
+    'slots.3.sends.reverb',
+  ]),
+  master: Object.freeze([
+    'fx.comp.amount', 'fx.eq.high', 'fx.eq.low', 'fx.eq.mid', 'fx.lofi.amount', 'fx.lofi.bits', 'fx.lofi.crackle',
+    'fx.lofi.flutter', 'fx.lofi.saturation', 'fx.lofi.tone', 'fx.lofi.wow', 'master.volume', 'song.patch.bend.mode',
+    'song.patch.bend.range', 'song.patch.expression.curve', 'song.patch.expression.max', 'song.patch.expression.min',
+    'song.patch.expression.target', 'song.patch.modWheel.max', 'song.patch.modWheel.min',
+    'song.patch.modWheel.target', 'song.patch.swell.pedal', 'song.patch.swell.seconds', 'song.patch.volume.target',
+  ]),
+});
+const todayBinds = CLASSIC_SLOT_BINDS;
+/** U5b: today's Drone / Effects / Master panels' bound addresses, the reference for the v6 panels. */
+const todayShared = CLASSIC_SHARED_BINDS;
 try {
-  // V6ONLY (D64): "flag off" is the test-only ?ui6=0 now (classic screens; removed with the classic code)
-  await T('flag off: today’s Edit under ?ui6=0; nothing of the v6 Edit fetched, drawn or linked', async () => {
-    await page.goto(`${origin}/${CLASSIC_Q}`);
-    await waitRigReady(page, { timeout: 40000 });
-    const overlay = await page.$('#overlay-start:not([hidden])');
-    if (overlay) await overlay.click();
-    await settled();
-    await until(() => !!window.__rig.views.settings && !!window.__rig.views.edit, null, 20000);
-    const r = await ev(() => ({
-      flag: 'uiV6' in window.__rig.store.get().settings,
-      today: !!document.querySelector('#view-edit > .ev2:not(.v6-edit)'),
-      v6: document.querySelectorAll('.v6-edit, [data-testid^="v6e-"]').length,
-      css: !!document.querySelector('link[data-v6-edit-css], link[href*="styles-v6-edit"]'),
-      debugV6: !!window.__rig.views.edit._debug.v6,
-    }));
-    assert.deepEqual(r, { flag: false, today: true, v6: 0, css: false, debugV6: false });
-    assert.deepEqual(v6EditFetches, []);
-    // today's slot panel's bound controls for slot 0 (Advanced open), the reference for "same paths"
-    await setSlots(3);
-    await toEdit();
-    await ev(() => window.__rig.views.edit.editState.select('slot:0'));
-    await until(() => !!document.querySelector('#view-edit [data-sec="slot0-adv"]'));
-    await ev(() => {
-      document.querySelector('#view-edit [data-sec="slot0-adv"]').open = true;
-    });
-    await page.waitForTimeout(300);
-    todayBinds = await ev(() => [...new Set([...document.querySelectorAll('#ev2-panel [data-bind^="slots.0."]')]
-      .map((e) => e.dataset.bind))].sort());
-    await ev(() => {
-      document.querySelector('#view-edit [data-sec="slot0-adv"]').open = false;
-      window.__rig.ctx.setView('perform');
-    });
-    assert.ok(todayBinds.length >= 15, todayBinds.join());
-    for (const b of ['drone', 'effects', 'master']) {
-      await ev((id) => window.__rig.views.edit.editState.select(id), b);
-      await until((id) => !!document.querySelector(`#view-edit [data-panel="${id}"] [data-bind]`), b);
-      todayShared[b] = await ev(() => [...new Set([...document.querySelectorAll('#ev2-panel [data-bind]')]
-        .map((e) => e.dataset.bind))].sort());
-    }
-    await ev(() => window.__rig.views.edit.editState.select('slot:0'));
-    baseListeners = await ev(() => window.__storeListeners.size);
-  });
-
-  await T('flag-off purity vs the base build: requests, listeners, intervals, store listeners, DOM (Edit too), CSS',
+  await T('boot mounts the v6 Edit (CSS linked once): library, header, rig tabs by instrument, panel, keys',
     async () => {
-      let base = process.env.UI6_PURITY_BASE || '';
-      try {
-        if (!base) base = execFileSync('git', ['merge-base', 'HEAD', 'v2-native'], { cwd: ROOT }).toString().trim();
-        execFileSync('git', ['diff', '--quiet', base, '--', 'app'], { cwd: ROOT });
-        console.log(`      (skipped: app/ is the same as ${base.slice(0, 8)}; set UI6_PURITY_BASE to compare)`);
-        return;
-      } catch (err) {
-        if (!base) {
-          console.log(`      (skipped: no git base: ${String(err.message).split('\n')[0]})`);
-          return;
-        }
-      }
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ui6e-base-'));
-      try {
-        const tar = path.join(tmp, 'app.tar');
-        execFileSync('git', ['archive', '-o', tar, base, 'app', ':(exclude)app/samples'], { cwd: ROOT });
-        execFileSync('tar', ['-xf', tar, '-C', tmp]);
-        fs.symlinkSync(path.join(APP, 'samples'), path.join(tmp, 'app', 'samples'));
-        const baseServer = createServer({ appDir: path.join(tmp, 'app'), port: 0 });
-        const bi = await baseServer.listen();
-        try {
-          // C-SHIP (D33): charts off is an explicit false (?chart=0, a no-op on a base that predates C-SHIP);
-          // charts on (nothing stored, no charts) differs only by the Chart toggle on Perform
-          // V6ONLY (D64): both sides under ?ui6=0 (a no-op on a pre-D64 base with nothing stored)
-          const a = await purityBoot(`http://127.0.0.1:${bi.port}`, `${CLASSIC_Q}&chart=0`);
-          for (const [b, what] of [[await purityBoot(origin, `${CLASSIC_Q}&chart=0`), 'charts off'],
-            [await purityBoot(origin, CLASSIC_Q), 'charts on, no charts']]) {
-            assert.deepEqual(b.reqs, a.reqs, `${what}: non-sample requests`);
-            assert.deepEqual(b.ael, a.ael, `${what}: window / document addEventListener calls by type`);
-            assert.equal(b.intervals, a.intervals, `${what}: setInterval calls`);
-            assert.equal(b.store, a.store, `${what}: store listeners`);
-            assert.deepEqual(b.css, a.css, `${what}: stylesheets`);
-            assert.equal(b.edit, a.edit, `${what}: today’s Edit DOM shape`);
-            assert.equal(b.dom, a.dom, `${what}: DOM shape`);
-            assert.deepEqual(b.rig, a.rig, `${what}: __rig keys`);
-            assert.deepEqual(b.chart, what === 'charts off' ? [] : ['chart-toggle'], `${what}: chart DOM`);
-          }
-          assert.deepEqual(a.chart, [], 'the base, charts off');
-          console.log(`      base ${base.slice(0, 8)} (?chart=0): ${a.reqs.length} requests, ${a.store} store `
-            + 'listeners, '
-            + `${a.intervals} intervals, ${a.dom.split('\n').length} elements (${a.edit.split('\n').length} in Edit)`
-            + ' — identical with charts off; charts on, no charts: identical + the Chart toggle');
-        } finally {
-          await baseServer.close();
-        }
-      } finally {
-        fs.rmSync(tmp, { recursive: true, force: true });
-      }
-    });
-
-  await T('?ui6=1 mounts the v6 Edit (CSS linked once): library, header, rig tabs by instrument, panel, keys',
-    async () => {
-      await page.goto(`${origin}/?ui6=1`);
+      await page.goto(`${origin}/`);
       await waitRigReady(page, { timeout: 40000 });
+      const overlay = await page.$('#overlay-start:not([hidden])');
+      if (overlay) await overlay.click();
       await until(() => !!window.__rig.views.v6 && !!window.__rig.views.edit?._debug?.v6, null, 30000);
       await settled();
       await setSlots(3);
@@ -994,31 +839,22 @@ try {
     assert.equal(await ev(() => JSON.parse(localStorage.getItem('worship-rig.v6.edit')).lib), undefined);
   });
 
-  await T('flag flips: v6 Edit ⇄ today’s Edit, stylesheet linked / removed, no store listeners left behind',
-    async () => {
-      for (let k = 0; k < 2; k++) {
-        assert.equal(await ev(() => window.__rig.setUiV6(false)), false);
-        await until(() => !!document.querySelector('#view-edit > .ev2:not(.v6-edit)')
-          && !window.__rig.views.edit._debug.v6);
-        assert.equal(await ev(() => !!document.querySelector('link[data-v6-edit-css]')), false);
-        assert.equal(await ev(() => window.__rig.setUiV6(true)), true);
-        await until(() => !!document.querySelector('#view-edit > .v6-edit') && window.__rig.views.edit._debug.v6);
-        assert.equal(await ev(() => document.querySelectorAll('link[data-v6-edit-css]').length), 1);
-      }
-      await ev(() => window.__rig.setUiV6(false));
-      await until(() => !window.__rig.views.edit._debug.v6 && !window.__rig.views.v6);
-      await page.waitForTimeout(300);
-      assert.equal(await ev(() => window.__storeListeners.size), baseListeners);
-      // FU2 (UI6-fu layout quirk): today's Edit no longer keeps the 1024 px page minimum below 1024 px (it was 1004 px
-      // wide in an 820 px window, its right side cut off); it fits the window (layout-fu2.tests.mjs has the rest)
-      await page.setViewportSize({ width: 820, height: 1180 });
-      await toEdit();
-      assert.equal(await ev(() => getComputedStyle(document.body).minWidth), '0px');
-      assert.equal(await ev(() => Math.round(document.querySelector('#view-edit').getBoundingClientRect().width)), 820);
-      await page.setViewportSize({ width: 1280, height: 800 });
-      await ev(() => window.__rig.setUiV6(true));
-      await until(() => !!window.__rig.views.edit?._debug?.v6 && !!window.__rig.views.v6);
-    });
+  await T('unmount / mount cycles (D64: __rig.unmountViews / mountViews): stylesheet removed / linked once, no store '
+    + 'listeners left behind', async () => {
+    let baseListeners = null;
+    for (let k = 0; k < 3; k++) {
+      assert.equal(await ev(() => window.__rig.unmountViews()), true);
+      await page.waitForTimeout(200);
+      const off = await ev(() => ({ css: !!document.querySelector('link[data-v6-edit-css]'),
+        edit: window.__rig.views.edit, dom: document.querySelectorAll('#view-edit .v6-edit').length,
+        listeners: window.__storeListeners.size }));
+      baseListeners ??= off.listeners;
+      assert.deepEqual(off, { css: false, edit: null, dom: 0, listeners: baseListeners }, `cycle ${k}`);
+      assert.equal(await ev(() => window.__rig.mountViews()), true);
+      await until(() => !!document.querySelector('#view-edit > .v6-edit') && window.__rig.views.edit._debug.v6);
+      assert.equal(await ev(() => document.querySelectorAll('link[data-v6-edit-css]').length), 1);
+    }
+  });
 
   await T('screenshots 1280×800 Sanctuary: Sound, Tone EQ, Range', async () => {
     await ev(() => {
@@ -1117,9 +953,9 @@ try {
     await page.setViewportSize({ width: 1024, height: 700 });
     try {
       await choose('adv');
-      // a fresh mount (flag flip) with Advanced remembered, the list scrolled to the top
-      await ev(() => window.__rig.setUiV6(false));
-      await ev(() => window.__rig.setUiV6(true));
+      // a fresh mount (D64: __rig.unmountViews / mountViews) with Advanced remembered, the list scrolled to the top
+      await ev(() => window.__rig.unmountViews());
+      await ev(() => window.__rig.mountViews());
       await until(() => !!window.__rig.views.edit?._debug?.v6 && !!document.querySelector('[data-testid="v6e-cnav"]'));
       await ev(() => window.__rig.views.edit.editState.select('slot:0'));
       await page.waitForTimeout(300);

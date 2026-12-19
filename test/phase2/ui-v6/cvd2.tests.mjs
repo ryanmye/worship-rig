@@ -2,14 +2,11 @@
 // - O1: the range bars' numbers are placed in JS (components/keys.js placeBadges → --cvd-x), so with 16 instruments
 //   (two short bars with the same range at positions 9+, a range mostly off the keys shown) no two numbers on rows
 //   that touch overlap, each is wholly inside the keyboard and on (or, a bar shorter than it, touching) its own bar;
-//   in the v6 Perform's keyboard (views/v6/keyboard.js) and today's (perform.js, flag off, its own page);
+//   in the v6 Perform's keyboard (views/v6/keyboard.js; D64 2.0.2: today's, perform.js, is gone);
 // - O5: on a 16-tab v6 Edit row, no tab's changed dot covers its number ("10"–"16");
 // - O6: a muted instrument's number goes grey with its bar (the bar's colour behind it, the theme's text on it,
 //   ≥ 4.5 : 1), in every theme.
 // Run from run.mjs on its page (the v6 UI), after cvd.tests.mjs.
-import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
-import { CLASSIC_Q } from '../../classic-ui.mjs';
-
 /** In the page: every shown bar of `sel` (a .rbars box) with its number badge's box. */
 const BADGES = (sel) => {
   const box = document.querySelector(sel);
@@ -74,7 +71,7 @@ const SPLIT16 = () => {
  * @param {object} x  run.mjs's helpers: {T, page, browser, origin, ev, until, settled, setSlots, assert, errors}
  */
 export async function cvd2Tests(x) {
-  const { T, page, browser, origin, ev, until, settled, setSlots, assert, errors } = x;
+  const { T, page, ev, until, settled, setSlots, assert } = x;
 
   await T('CVD2 O1: the v6 keyboard’s numbers never stack (16 instruments, identical short ranges, edge slivers; '
     + '1280 / 1180 / 820)', async () => {
@@ -204,68 +201,5 @@ export async function cvd2Tests(x) {
       });
     }
   });
-
-  await T('CVD2 O1: today’s keyboard (flag off) — numbers never stack with 16 instruments; O6 grey when muted',
-    async () => {
-      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-      try {
-        await pinTheme(context, 'sanctuary');
-        await context.grantPermissions([...MIDI_PERMISSIONS], { origin });
-        const p = await context.newPage();
-        p.on('console', (m) => {
-          if (m.type() === 'error') errors.push(`[cvd2 flag off] ${m.text()}`);
-        });
-        p.on('response', (r) => {
-          if (r.status() >= 400) errors.push(`[cvd2 flag off] HTTP ${r.status()} ${r.url()}`);
-        });
-        await p.goto(`${origin}/${CLASSIC_Q}`); // today's keyboard: classic screens (D64)
-        await waitRigReady(p, { timeout: 40000 });
-        const pev = (fn, a) => p.evaluate(fn, a);
-        assert.equal(await pev(() => 'uiV6' in window.__rig.store.get().settings
-          && window.__rig.store.get().settings.uiV6 === true), false, 'flag off');
-        assert.equal(await pev(SPLIT16), 16);
-        await p.waitForFunction(() => document.querySelectorAll('[data-testid="range-bars"] .rbar:not([hidden])')
-          .length === 16, null, { timeout: 30000 });
-        const off = await pev(BADGES, '[data-testid="range-bars"]');
-        assert.ok(off.every((b) => b.cx === ''), 'Off: no --cvd-x written');
-        await pev(() => window.__rig.store.set('settings.cvd', 'rg'));
-        await p.waitForFunction(() => document.documentElement.classList.contains('cvd-rg'));
-        for (const [w, h] of [[1280, 800], [1024, 700]]) {
-          await p.setViewportSize({ width: w, height: h });
-          await p.waitForTimeout(400);
-          const on = await pev(BADGES, '[data-testid="range-bars"]');
-          assert.equal(on.length, 16);
-          checkBadges(assert, on, `today ${w}`);
-        }
-        // O6 here too
-        await pev(() => window.__rig.store.set(`songs.${window.__rig.store.currentSong().id}.patch.slots.2.muted`,
-          true));
-        await p.waitForFunction(() => !!document.querySelector('[data-testid="range-bars"] .rbar.off'));
-        await p.waitForTimeout(200);
-        // Skeptic FU2 F2: in every theme (Daylight Stage's bar grey under the theme's text was 3.6 : 1)
-        for (const t of ['classic', 'sanctuary', 'sanctuary-day', 'daylight-stage', 'daylight-day', 'studio', 'ember',
-          'nave']) {
-          await pev((v) => window.__rig.store.set('settings.theme', v), t);
-          await p.waitForFunction((v) => document.documentElement.dataset.theme === v || (v === 'classic'
-            && !document.documentElement.dataset.theme), t).catch(() => {});
-          await p.waitForTimeout(250);
-          const bars = await pev(BADGES, '[data-testid="range-bars"]');
-          const m = bars.find((b) => b.i === 2);
-          const on = bars.find((b) => b.i === 0);
-          assert.ok(m.off, t);
-          const c = rgbOf(m.bg).map((v) => v * 255);
-          assert.ok(Math.max(...c) - Math.min(...c) <= 40, `today ${t}: its number is grey (${m.bg})`);
-          assert.notEqual(m.bg, on.bg, `today ${t}: not the lamp colour`);
-          const cr = contrast(m.ink, m.bg);
-          assert.ok(cr >= 4.5, `today ${t}: muted number ${cr.toFixed(2)} : 1 (${m.ink} on ${m.bg})`);
-        }
-        await pev(() => window.__rig.store.set('settings.theme', 'sanctuary'));
-        await pev(() => window.__rig.store.set('settings.cvd', null));
-        await p.waitForFunction(() => !/cvd-/.test(document.documentElement.className));
-        await p.waitForTimeout(200);
-        assert.ok((await pev(BADGES, '[data-testid="range-bars"]')).every((b) => b.cx === ''), 'Off again');
-      } finally {
-        await context.close();
-      }
-    });
+  // D64 (2.0.2): CVD2 O1 / O6 on today's (classic) keyboard went with the classic Perform
 }

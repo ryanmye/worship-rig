@@ -24,7 +24,6 @@ import {
   POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf, songTapOf,
 } from '../store.js';
 import { searchBank } from '../shared/patch-packs.js';
-import { uiV6On, onUiV6Change } from '../ui-layout.js'; // V6ONLY (D64)
 import { userLibraries, USER_LIBRARY } from './components/instrument-catalog.js'; // MENU900
 
 const C = await loadComponents();
@@ -353,8 +352,8 @@ export function mountSettings(el, ctx) {
   const settingBinds = []; // {key, apply(settings)}
   const S = () => store.get().settings;
   let isOpen = false;
-  // UI v6 U6: the v6 Settings (views/v6/settings.js), on unless ?ui6=0 (uiV6On, D64): it restyles this DOM and adds
-  // the category summaries, search and the MIDI Learn / Perform layout categories; null under ?ui6=0 (nothing loaded)
+  // UI v6 U6: the v6 Settings (views/v6/settings.js; D64: always): it restyles this DOM and adds the category
+  // summaries, search and the MIDI Learn / Perform layout categories; null until it has loaded
   let v6 = null;
   let v6Loading = null;
   let destroyed = false;
@@ -2399,9 +2398,9 @@ export function mountSettings(el, ctx) {
     el.dispatchEvent(new CustomEvent('settings-close'));
   }
 
-  // ---- UI v6 U6: uiV6On() (always, unless ?ui6=0; D64) → views/v6/settings.js enhances this dialog; a __rig.setUiV6
-  // flip (test hook) applies live, also while open, and off puts everything back. One source of behaviour: the v6
-  // module moves and restyles these nodes, it never copies them.
+  // ---- UI v6 U6 (D64: always): views/v6/settings.js enhances this dialog once, at mount. One source of behaviour:
+  // the v6 module moves and restyles these nodes, it never copies them. D64 (2.0.2): the classic Settings look (the
+  // `?ui6=0` / __rig.setUiV6 off branch, which put everything back) is gone.
   const v6Api = {
     el, dialog, nav, body, closeBtn, tabs, panels, advs, cats, C,
     store, controller, midi, engine, rig, isElectron, nativeShell, isApp, shellBackups, ctx, toast,
@@ -2414,30 +2413,22 @@ export function mountSettings(el, ctx) {
     latencyLabel: (v) => (LATENCY_OPTS.find((o) => o.value === v) || {}).label || '',
     about: () => aboutInfo, manualBackupAt: () => manualBackupAt,
   };
-  function syncV6() {
-    const on = uiV6On();
-    if (on && !v6 && !v6Loading) {
-      v6Loading = import('./v6/settings.js').then(async (mod) => {
-        await mod.loadSettingsCss(); // never paint the v6 Settings unstyled
-        v6Loading = null;
-        if (destroyed || !uiV6On() || v6) {
-          if (!v6) mod.unloadSettingsCss();
-          return;
-        }
-        v6 = mod.enhanceSettings(v6Api);
-      }).catch((err) => {
-        v6Loading = null;
-        document.querySelector('link[data-v6-settings-css]')?.remove();
-        console.warn(`[settings] v6 Settings not available: ${err && err.message}`); // today's Settings stays
-      });
-    } else if (!on && v6) {
-      const x = v6;
-      v6 = null;
-      x.destroy();
-    }
+  function loadV6() {
+    if (v6 || v6Loading) return;
+    v6Loading = import('./v6/settings.js').then(async (mod) => {
+      await mod.loadSettingsCss(); // never paint the v6 Settings unstyled
+      v6Loading = null;
+      if (destroyed || v6) {
+        if (!v6) mod.unloadSettingsCss();
+        return;
+      }
+      v6 = mod.enhanceSettings(v6Api);
+    }).catch((err) => {
+      v6Loading = null;
+      document.querySelector('link[data-v6-settings-css]')?.remove();
+      console.warn(`[settings] v6 Settings not available: ${err && err.message}`); // the unstyled dialog stays
+    });
   }
-  // D64: a stored settings.uiV6 is ignored; only the layout (ui-layout.js) drives this
-  cleanups.push(onUiV6Change(syncV6));
 
   renderLearn();
   renderPadInfo();
@@ -2447,7 +2438,7 @@ export function mountSettings(el, ctx) {
   // event after this view subscribed (or on open), so a Settings built after MIDI answered kept an empty select
   populateClock();
   showCategory(readLastCat());
-  syncV6();
+  loadV6();
 
   return {
     open,
@@ -2485,7 +2476,7 @@ export function mountSettings(el, ctx) {
     get category() {
       return current;
     },
-    /** UI v6 U6: the v6 Settings while the v6 layout is on (test hook), else null (?ui6=0). */
+    /** UI v6 U6: the v6 Settings (test hook); null until it has loaded. */
     get v6() {
       return v6;
     },

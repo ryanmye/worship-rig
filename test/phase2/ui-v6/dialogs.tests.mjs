@@ -142,7 +142,7 @@ export async function dialogTests(x) {
   });
 
   await T('U7c Learn: right-click picks and opens it; Esc leaves (no panic; Esc always panics: panics and leaves); '
-    + 'Lock refuses / ends it; a song switch drops the half-made learn; Edit / flag off leave it', async () => {
+    + 'Lock refuses / ends it; a song switch drops the half-made learn; Edit / an unmount leave it', async () => {
     await toPerform();
     await page.click(tid('v6-echo-1'), { button: 'right' });
     await until(() => window.__rig.views.v6.learn.active);
@@ -194,14 +194,14 @@ export async function dialogTests(x) {
     await ev(() => window.__rig.ctx.setView('edit'));
     await until(() => !window.__rig.views.v6.learn.active);
     await toPerform();
-    // the flag going off with learn mode on: the capture is cancelled
+    // the v6 Perform taken down with learn mode on (D64: __rig.unmountViews): the capture is cancelled
     await ev(() => window.__rig.views.v6.learn.enter());
     assert.equal(await ev(() => window.__rig.midi.learning), '(capture)');
-    await ev(() => window.__rig.setUiV6(false));
+    await ev(() => window.__rig.unmountViews());
     assert.deepEqual(await ev(() => ({ learning: window.__rig.midi.learning,
       body: document.body.classList.contains('v6-learning'), marks: document.querySelectorAll('[data-v6-learn]').length,
     })), { learning: null, body: false, marks: 0 });
-    await ev(() => window.__rig.setUiV6(true));
+    await ev(() => window.__rig.mountViews());
     await until(() => !!document.querySelector('[data-testid="v6-perform"]'));
     await ev(() => window.__rig.store.set('settings.midiLearn', {}));
   });

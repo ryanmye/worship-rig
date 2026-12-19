@@ -30,7 +30,6 @@ import { runBridge } from './sound2.mjs';
 import { runV6 } from './v6.mjs';
 import { touch2SettingsTests } from './touch2.mjs';
 import { touch3SettingsTests } from './touch3.mjs';
-import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -121,16 +120,17 @@ async function runMode(mode, browser) {
   try {
     // ------------------------------------------------------------------------------------------ boot
     await T('boot: app + views mounted, audio running', async () => {
-      await page.goto(classic(mode === 'app' ? `${origin}/` : `${origin}/test/phase2/settings/fixture.html`));
+      await page.goto(mode === 'app' ? `${origin}/` : `${origin}/test/phase2/settings/fixture.html`);
       await until(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null, 20000);
       await waitRigReady(page, { timeout: 30000, what: `[${mode}] window.__rig.ready` }); // L-4
       if (mode === 'app') {
         const overlay = await page.$('#overlay-start:not([hidden])');
         if (overlay) await overlay.click();
-        // Settings over the H-v2 Edit view (views/edit/shell.js)
+        // Settings over the Edit view (D64 2.0.2: the v6 Edit, the only one)
         await until(() => !!window.__rig.views.edit, null, 20000);
         await page.click('#view-switch button[data-value="edit"]');
-        await until(() => !document.getElementById('view-edit').hidden && !!document.querySelector('#view-edit .ev2'));
+        await until(() => !document.getElementById('view-edit').hidden
+          && !!document.querySelector('#view-edit [data-testid="v6-edit"]'));
       }
       await until(() => window.__rig.engine.ctx && window.__rig.engine.ctx.state === 'running');
       await until(() => window.__rig.controller.status.songId === window.__rig.store.get().settings.currentSongId && !window.__rig.controller.status.loading, null, 30000);
@@ -242,7 +242,7 @@ async function runMode(mode, browser) {
     });
 
     await T('settings: MIDI Learn (CC fader with pickup, note button, clear) via midi._inject', async () => {
-      await cat('keyboards');
+      await cat('midilearn'); // D64: the learn table lives in MIDI Learn (the v6 Settings always applies)
       await page.click('tr[data-control="slots.1.gain"] .st-learn');
       await until(() => window.__rig.midi.learning === 'slots.1.gain');
       assert.match(await page.textContent('tr[data-control="slots.1.gain"] .st-map'), /Move a knob/);
@@ -276,7 +276,7 @@ async function runMode(mode, browser) {
     });
 
     await T('settings: MIDI Learn lists a level row per slot of the current song (UIC, UIA review O1)', async () => {
-      await cat('keyboards');
+      await cat('midilearn'); // D64: the learn table lives in MIDI Learn (the v6 Settings always applies)
       const rowIds = () => ev(() => [...document.querySelectorAll('.st-learn-table tbody tr')]
         .map((r) => r.dataset.control));
       const before = await rowIds();
@@ -333,7 +333,7 @@ async function runMode(mode, browser) {
 
     // 2.x step 5 (O-AW-ML): custom mappings (any continuous param) are listed under the fixed rows, with Remove
     await T('settings: MIDI Learn lists custom param knobs with Remove; re-learn keeps invert (O-AW-ML)', async () => {
-      await cat('keyboards');
+      await cat('midilearn'); // D64: the learn table lives in MIDI Learn (the v6 Settings always applies)
       const SEL = '.st-learn-custom tr[data-control="slots.1.sends.reverb"]';
       try {
         assert.equal(await ev(() => document.querySelectorAll('.st-learn-custom tr').length), 0, 'none: no group');
@@ -642,7 +642,7 @@ async function runMode(mode, browser) {
       shot: (name) => page.locator('.st-kbs').screenshot({ path: path.join(SHOTS, `${name}.png`) }) });
 
     await T('settings: MIDI Learn refuses the sustain pedal with a plain message', async () => {
-      await cat('keyboards');
+      await cat('midilearn'); // D64: the learn table lives in MIDI Learn
       await page.click('tr[data-control="slots.0.gain"] .st-learn');
       await until(() => window.__rig.midi.learning === 'slots.0.gain');
       await ev(() => window.__rig.midi._inject([0xb0, 64, 127]));
@@ -1091,7 +1091,9 @@ async function runMode(mode, browser) {
     // ------------------------------------------------------------------------------------------ 2.0 restructure
     // native/docs/DECISIONS.md "Settings page restructure" + D1/D2/D4: sidebar categories, Advanced, deep links,
     // narrow strip, the remembered category, and the three 2.0 Sound settings (stored only on the web engine)
-    const CHROME_TABS = ['Sound', 'Keyboards & MIDI', 'Sounds & Samples', 'Look', 'Library & Backup', 'About'];
+    // D64 (2.0.2): the v6 Settings always applies: MIDI Learn and Perform layout are categories of their own, and each
+    // tab carries its live summary under the name
+    const CHROME_CATS = ['sound', 'keyboards', 'midilearn', 'samples', 'layout', 'look', 'library', 'about'];
     const shown = () => ev(() => window.__rig.views.settings.category);
 
     await T('2.0 settings: a sidebar tab list, one category at a time; every 1.x section lands in its category',
@@ -1115,7 +1117,7 @@ async function runMode(mode, browser) {
           'settings-latency-hint', 'setting-polyphony', 'setting-buffer-frames', 'setting-voice-limit',
           'settings-engine-note', 'setting-drone-freeze', 'setting-drone-freeze-note'];
         return {
-          labels: tabs.map((t) => t.textContent),
+          cats: tabs.map((t) => t.dataset.cat),
           orientation: host.querySelector('[role=tablist]').getAttribute('aria-orientation'),
           visible: panels.filter((p) => !p.hidden).length,
           selected: tabs.filter((t) => t.getAttribute('aria-selected') === 'true').length,
@@ -1126,13 +1128,14 @@ async function runMode(mode, browser) {
           testids: Object.fromEntries(ids.map((id) => [id, host.querySelectorAll(`[data-testid="${id}"]`).length])),
         };
       });
-      assert.deepEqual(r.labels, CHROME_TABS, 'no Mac category outside the Mac app');
+      assert.deepEqual(r.cats, CHROME_CATS, 'no Mac category outside the Mac app');
       assert.equal(r.orientation, 'vertical');
       assert.deepEqual([r.visible, r.selected, r.tabbable, r.wired], [1, 1, 1, true]);
       assert.deepEqual(r.where, {
         Audio: 'sound', 'Voices and buffer': 'sound', Click: 'sound',
-        MIDI: 'keyboards', 'Computer keyboard': 'keyboards', 'MIDI Learn': 'keyboards',
-        'My Pads': 'samples', 'My Samples': 'samples',
+        MIDI: 'keyboards', 'Computer keyboard': 'keyboards', 'Learned controls': 'midilearn', 'MIDI Learn': 'midilearn',
+        'Song bank': 'samples', 'My Pads': 'samples', 'My Samples': 'samples',
+        'Right sidebar': 'layout', Perform: 'layout',
         Appearance: 'look', 'Perform view': 'look', 'Menu bar': 'look',
         Library: 'library', About: 'about', Diagnostics: 'about',
       });
@@ -1143,7 +1146,7 @@ async function runMode(mode, browser) {
       });
       for (const [id, n] of Object.entries(r.testids)) assert.equal(n, 1, `data-testid ${id} kept, once`);
       // each tab shows its own panel and hides the others
-      for (const id of ['sound', 'keyboards', 'samples', 'look', 'library', 'about']) {
+      for (const id of CHROME_CATS) {
         await cat(id);
         const vis = await ev(() => [...document.querySelectorAll('#view-settings [role=tabpanel]')]
           .filter((p) => !p.hidden).map((p) => p.dataset.cat));
@@ -1179,7 +1182,7 @@ async function runMode(mode, browser) {
         });
         assert.ok(ring.visible && ring.outline !== 'none' && ring.width >= 2,
           `visible focus (${JSON.stringify(ring)})`);
-        await step('ArrowRight', 'samples');
+        await step('ArrowRight', 'midilearn');
         await step('ArrowUp', 'keyboards');
         await step('ArrowLeft', 'sound');
         await step('ArrowUp', 'about'); // wraps
@@ -1206,7 +1209,7 @@ async function runMode(mode, browser) {
       const LINKS = [
         ['pads', 'samples', 'My Pads'], ['appearance', 'look', 'Appearance'], ['backups', 'library', 'Library'],
         ['midi', 'keyboards', 'MIDI'], ['theme', 'look', 'Appearance'], ['voices', 'sound', 'Voices and buffer'],
-        ['learn', 'keyboards', 'MIDI Learn'], ['menubar', 'look', 'Menu bar'], ['mac', 'look', 'Menu bar'],
+        ['learn', 'midilearn', 'MIDI Learn'], ['menubar', 'look', 'Menu bar'], ['mac', 'look', 'Menu bar'],
         ['diagnostics', 'about', null],
         ['library', 'library', null], ['about', 'about', null], // (About has nothing to focus in Chrome)
       ];
@@ -1289,66 +1292,8 @@ async function runMode(mode, browser) {
       await ev(() => localStorage.setItem('worship-rig.settings.category', 'sound'));
     });
 
-    await T('2.0 settings: narrow dialog (iPad portrait, narrow windows) → a horizontally scrolling tab strip on '
-      + 'top; wide → the sidebar; no page scroll sideways', async () => {
-      await openSettings();
-      const layout = () => ev(() => {
-        const nav = document.querySelector('#view-settings [role=tablist]');
-        const body = document.querySelector('#view-settings .st-body');
-        const tabs = [...nav.querySelectorAll('[role=tab]')].map((t) => t.getBoundingClientRect());
-        const n = nav.getBoundingClientRect();
-        const b = body.getBoundingClientRect();
-        return {
-          rows: new Set(tabs.map((t) => Math.round(t.top))).size,
-          cols: new Set(tabs.map((t) => Math.round(t.left))).size,
-          navAbove: n.bottom <= b.top + 1, navLeft: n.right <= b.left + 1, overflowX: getComputedStyle(nav).overflowX,
-          scrolls: nav.scrollWidth > nav.clientWidth + 1,
-          orient: nav.getAttribute('aria-orientation'), // review: follows the layout (arrows work both ways)
-          // sideways scrolling inside Settings: the dialog past the window, or a panel wider than its column (the
-          // page under the modal is the app's own business: Perform has a 1024 px minimum)
-          pageX: (() => {
-            const d = document.querySelector('#view-settings .st-dialog');
-            return d.getBoundingClientRect().right > innerWidth + 1 || d.scrollWidth > d.clientWidth + 1
-              || body.scrollWidth > body.clientWidth + 1;
-          })(),
-        };
-      });
-      try {
-        for (const [w, hgt] of [[820, 1180], [700, 900], [390, 844]]) {
-          await page.setViewportSize({ width: w, height: hgt });
-          await sleep(150);
-          const l = await layout();
-          assert.equal(l.rows, 1, `${w}: one row of tabs (${JSON.stringify(l)})`);
-          assert.ok(l.navAbove && !l.navLeft, `${w}: the strip sits on top`);
-          assert.equal(l.overflowX, 'auto', `${w}: the strip scrolls sideways`);
-          assert.equal(l.orient, 'horizontal', `${w}: a row of tabs says so`);
-          assert.equal(l.pageX, false, `${w}: nothing in Settings scrolls sideways`);
-          if (w === 390) {
-            assert.ok(l.scrolls, '390: more tabs than fit');
-            await cat('about'); // Playwright scrolls the strip to reach it; the view keeps it in sight
-            const inView = await ev(() => {
-              const nav = document.querySelector('#view-settings [role=tablist]').getBoundingClientRect();
-              const t = document.querySelector('[data-testid="settings-tab-about"]').getBoundingClientRect();
-              return t.left >= nav.left - 1 && t.right <= nav.right + 1;
-            });
-            assert.ok(inView, 'the selected tab is in view');
-            await cat('sound');
-          }
-        }
-        for (const [w, hgt] of [[1440, 900], [1024, 700]]) {
-          await page.setViewportSize({ width: w, height: hgt });
-          await sleep(150);
-          const l = await layout();
-          assert.ok(l.cols === 1 && l.rows === CHROME_TABS.length && l.navLeft,
-            `${w}: the sidebar (${JSON.stringify(l)})`);
-          assert.equal(l.pageX, false);
-          assert.equal(l.orient, 'vertical', `${w}: the sidebar says so`);
-        }
-      } finally {
-        await page.setViewportSize({ width: 1440, height: 900 });
-      }
-      await closeSettings();
-    });
+    // D64 (2.0.2): the narrow tab strip went with the classic Settings look; the v6 Settings drills in below 780 px
+    // instead (settings/v6.mjs "iPad portrait 820×1180: the categories drill in")
 
     await T('2.0 Sound: voices per sound / buffer size / total voice limit persist (device-local); the web engine '
       + 'stores them only and says so', async () => {
@@ -1511,46 +1456,46 @@ async function runMode(mode, browser) {
       }
     });
 
-    await T('C-SHIP (D33) Look › Perform view › Chord charts: on by default (absent), off writes false (device-local); '
-      + 'the Chart toggle on Perform follows live', async () => {
+    await T('C-SHIP (D33) Perform layout › Perform › Chord charts: on by default (absent), off writes false '
+      + '(device-local); the Chart module on Perform follows live', async () => {
       await openSettings();
-      await cat('look');
+      await cat('layout'); // D64: the v6 Settings moves the row to Perform layout › Perform
       const tog = '[data-testid="setting-chart-view"]';
+      const chartTab = '.v6-side [data-testid="v6-sb-tab-chart"]';
       assert.equal(await ev(() => document.querySelector('[data-testid="setting-row-chart-view"]')
-        .closest('.st-section').dataset.section), 'perform', 'in the Perform view section');
+        .closest('.st-section').dataset.section), 'perform-layout', 'in the Perform section');
       assert.match(await page.textContent('[data-testid="setting-row-chart-view"]'),
         /Chord charts[\s\S]*ChordPro[\s\S]*chords over lyrics[\s\S]*Easy Transpose/);
       assert.equal(await pressed(tog), 'true', 'on by default');
       assert.equal(await ev(() => 'chartView' in window.__rig.store.get().settings), false, 'absent = on');
-      if (mode === 'app') {
-        assert.equal(await ev(() => !!document.querySelector('[data-testid="chart-toggle"]')), true);
-      }
+      if (mode === 'app') assert.equal(await ev((q) => !!document.querySelector(q), chartTab), true);
       await page.click(tog);
       await until(() => window.__rig.store.get().settings.chartView === false);
       assert.equal(await pressed(tog), 'false');
       assert.equal(await ev(() => 'chartView' in JSON.parse(window.__rig.store.exportJSON()).settings), false,
         'device-local: not exported');
       if (mode === 'app') {
-        await until(() => !document.querySelector('[data-testid="chart-toggle"]'));
+        await until((q) => !document.querySelector(q), chartTab);
         assert.equal(await ev(() => window.__rig.views.chart), null);
       }
       await page.click(tog);
       await until(() => !('chartView' in window.__rig.store.get().settings));
       assert.equal(await pressed(tog), 'true');
       if (mode === 'app') {
-        await until(() => !!document.querySelector('[data-testid="chart-toggle"]'));
-        assert.equal(await ev(() => window.__rig.views.chart), null, 'on again: the toggle only, not loaded');
+        await until((q) => !!document.querySelector(q), chartTab);
+        assert.equal(await ev(() => window.__rig.views.chart), null, 'on again: the module entry only, not loaded');
       }
       await closeSettings();
     });
 
-    await T('TAPGO Look › Perform view › Tapping a song: Cue it by default (absent); Play it at once writes switch '
+    await T('TAPGO Perform layout › Perform › Tapping a song: Cue it by default (absent); Play it at once writes switch '
       + '(a library setting: exported); Cue folds back to absent; Program Change keeps its own choice', async () => {
       await openSettings();
-      await cat('look');
+      await cat('layout'); // D64: the v6 Settings moves the row to Perform layout › Perform
       const seg = '[data-testid="setting-song-tap"]';
       const row = '[data-testid="setting-row-song-tap"]';
-      assert.equal(await ev((r) => document.querySelector(r).closest('.st-section').dataset.section, row), 'perform');
+      assert.equal(await ev((r) => document.querySelector(r).closest('.st-section').dataset.section, row),
+        'perform-layout');
       assert.match(await page.textContent(row),
         /Tapping a song[\s\S]*Cue it \(press GO to play\)[\s\S]*Play it at once/);
       const checked = (v) => page.getAttribute(`${seg} button[data-value="${v}"]`, 'aria-checked');
@@ -1578,7 +1523,7 @@ async function runMode(mode, browser) {
     });
 
     // V6ONLY (D64): the preview row (UI6-U1 O3) is gone; v6 is the only layout and a stored settings.uiV6 (kept,
-    // store.js) chooses nothing. This suite drives today's Settings under ?ui6=0 (classic-ui.mjs)
+    // store.js) chooses nothing. D64 (2.0.2): this suite drives the v6 Settings (the classic look is gone)
     await T('D64 Look: no “Try the new layout (preview)” row; a stored settings.uiV6 swaps nothing', async () => {
       await openSettings();
       await cat('look');
@@ -1588,10 +1533,10 @@ async function runMode(mode, browser) {
       assert.equal(await ev(() => window.__rig.store.set('settings.uiV6', true)), true);
       await page.waitForTimeout(300);
       if (mode === 'app') {
-        assert.equal(await ev(() => !window.__rig.views.v6 && !!document.querySelector('#view-perform > .perform')),
-          true, 'today’s Perform stays (?ui6=0)');
+        assert.equal(await ev(() => !!window.__rig.views.v6 && !document.querySelector('#view-perform > .perform')),
+          true, 'the v6 Perform stays');
       }
-      assert.equal(await ev(() => window.__rig.views.settings.v6), null, 'today’s Settings stays');
+      assert.ok(await ev(() => !!window.__rig.views.settings.v6), 'the v6 Settings stays');
       assert.equal(await ev(() => window.__rig.store.set('settings.uiV6', null)), true);
       if (mode === 'app') {
         await closeSettings();
@@ -1612,6 +1557,7 @@ async function runMode(mode, browser) {
           nums: bars.map((b) => getComputedStyle(b, '::before').content) };
       });
       const before = mode === 'app' ? await look() : null;
+      if (before) assert.ok(before.strips.length > 0, 'the v6 Perform strips (.slot[data-slot]) are there');
       await openSettings();
       await cat('look');
       assert.equal(await ev(() => document.querySelector('[data-testid="setting-row-cvd"]').closest('.st-section')
@@ -1646,58 +1592,8 @@ async function runMode(mode, browser) {
       await closeSettings();
     });
 
-    // skeptic UI6-cvd F3: a live toggle redraws today's Edit canvases drawn in the slot colour (the response curve; the
-    // EQ curves follow the same html-class observer, ui-v6 "U-CVD skeptic F3")
-    if (mode === 'app') {
-      await T('U-CVD skeptic F3: a live Colour-blind colours toggle redraws today’s Edit response curve in the new '
-        + 'colour', async () => {
-        await ev(() => {
-          window.__rig.ctx.setView('edit');
-          window.__rig.views.edit.editState.select('slot:1');
-        });
-        await until(() => !!document.querySelector('#view-edit canvas.ev2-slot-spark')?.offsetParent);
-        await page.waitForTimeout(200);
-        // the curve's colour (its most common saturated pixel) and the panel's slot colour now, as 0..255 triples
-        const read = () => ev(() => {
-          const cv = document.querySelector('#view-edit canvas.ev2-slot-spark');
-          const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
-          const m = new Map();
-          for (let k = 0; k < d.length; k += 4) {
-            const sat = Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]);
-            if (d[k + 3] < 250 || sat < 40) continue;
-            const key = `${d[k]},${d[k + 1]},${d[k + 2]}`;
-            m.set(key, (m.get(key) || 0) + 1);
-          }
-          const top = [...m].sort((a, b) => b[1] - a[1])[0];
-          const probe = document.createElement('i');
-          probe.style.color = 'var(--c)';
-          cv.parentElement.append(probe);
-          const c = getComputedStyle(probe).color;
-          probe.remove();
-          const cnv = document.createElement('canvas').getContext('2d');
-          cnv.fillStyle = c;
-          cnv.fillRect(0, 0, 1, 1);
-          return { drawn: top ? top[0].split(',').map(Number) : null, want: [...cnv.getImageData(0, 0, 1, 1).data]
-            .slice(0, 3) };
-        });
-        const near = (r) => r.drawn && r.drawn.every((v, k) => Math.abs(v - r.want[k]) <= 10);
-        try {
-          const off = await read();
-          assert.ok(near(off), `Off: drawn ${off.drawn}, slot colour ${off.want}`);
-          await openSettings();
-          await cat('look');
-          await page.click('[data-testid="setting-cvd"] [data-value="rg"]');
-          await until(() => document.documentElement.classList.contains('cvd-rg'));
-          await closeSettings();
-          await page.waitForTimeout(300);
-          const on = await read();
-          assert.notDeepEqual(on.want, off.want, 'the slot colour changed');
-          assert.ok(near(on), `Red–green: drawn ${on.drawn}, slot colour ${on.want}`);
-        } finally {
-          await ev(() => window.__rig.store.set('settings.cvd', null));
-        }
-      });
-    }
+    // skeptic UI6-cvd F3 on the classic Edit's response curve went with the classic Edit (D64, 2.0.2); the v6 Edit's
+    // EQ canvases are ui-v6 cvd.tests.mjs "U-CVD skeptic F3"
 
     // polish-1: the retired Edit's .ed-* rules are pruned; what remains is exactly what settings.js renders
     if (mode === 'app') {

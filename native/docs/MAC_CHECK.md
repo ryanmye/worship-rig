@@ -1723,8 +1723,8 @@ D64 (Ryan, 2026-12-06): the new layout is the only layout from 2.0, on the Mac a
 
 - **Step 6** ("switch the new layout on by default") is answered by D64. The new layout is the only layout, and there
   is no Settings switch, so step 6's boxes are not done the way they are written. The store keeps `settings.uiV6` in
-  the library but ignores it; `?ui6=0` is a test-only URL override that is never stored. Removing the classic code is
-  2.0.x (BACKLOG "D64: remove the classic screens").
+  the library but ignores it. 2.0.2 removed the classic code (CONTRACT_CHANGES "D64: classic screens removed
+  (2.0.2)"): `?ui6=0` does nothing any more.
 - **The switch is gone.** Item 15 ("Settings › Look › Perform view › Try the new layout") and every step that says
   "New layout on" or "with the new layout on": the new layout is always on, so skip the switch and go straight to the
   check. That is items 15, 33 (the sidebar setlist, "if it is on"), 36, 37, 38, 39, 41 and 43. In item 33, use

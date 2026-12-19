@@ -1,9 +1,9 @@
 // Settings suite, "v6" mode (UI v6 U6; native DECISIONS D21; mockup native/docs/design/mockups/settings.html): the v6
-// Settings (views/v6/settings.js) applied to today's Settings while settings.uiV6 is on, in the real app.
-//   - flag off: nothing of the v6 Settings is fetched or drawn; an on → off cycle leaves today's Settings DOM as it
-//     was;
-//   - the control-count proof: every control today's Settings renders is the same element in the v6 Settings, in a
-//     category with a visible tab, hidden exactly when today's code hides it (and the same with the flag on at boot);
+// Settings (views/v6/settings.js) applied to the Settings DOM, in the real app. Since D64 (2.0.2) there is no classic
+// Settings: the v6 Settings always applies.
+//   - the control-count proof: the plain Settings DOM (the v6 module stubbed out for one boot) renders controls that are
+//     each the same element once the v6 Settings applies, in a category with a visible tab, hidden exactly when the
+//     plain DOM hides them (and the same by signature on a normal boot);
 //   - category summaries (live), search (filter, Enter, Esc), deep links, MIDI Learn and Perform layout categories,
 //     theme cards apply themes, the narrow (iPad portrait) drill-in, a Mac-app run (the fixture with a fake rig);
 //   - screenshots → $U6_SHOTS (default test/phase2/settings/screenshots/v6/): every category at 1280×800 Sanctuary,
@@ -14,7 +14,6 @@ import os from 'node:os';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
-import { CLASSIC_Q } from '../../classic-ui.mjs';
 import { touch2SettingsTests } from './touch2.mjs';
 import { touch3SettingsTests } from './touch3.mjs';
 
@@ -97,12 +96,19 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
     await page.click(`#view-settings [role=tab][data-cat="${id}"]`);
     await until((c) => !document.querySelector(`#view-settings [role=tabpanel][data-cat="${c}"]`).hidden, id);
   };
-  const setV6 = async (on) => {
-    // V6ONLY (D64): settings.uiV6 no longer chooses the layout; the in-memory test hook swaps it (stores nothing)
-    await ev((b) => window.__rig.setUiV6(b), on);
-    if (on) await until(() => !!window.__rig.views.settings.v6, null, 20000);
-    else await until(() => !window.__rig.views.settings.v6);
-  };
+  // D64: no classic Settings to compare with. For the control-count proof one boot gets a stub in place of
+  // views/v6/settings.js (enhanceSettings keeps its api and returns null), so the plain Settings DOM can be counted;
+  // the real module (a second copy, ?real) is then applied to that very DOM.
+  const V6_ROUTE = '**/js/views/v6/settings.js';
+  const V6_STUB = 'export async function loadSettingsCss() {}\nexport function unloadSettingsCss() {}\n'
+    + 'export function enhanceSettings(api) { globalThis.__v6SettingsApi = api; return null; }\n';
+  const stubV6 = () => page.route(V6_ROUTE, (route) => route.fulfill({ contentType: 'text/javascript', body: V6_STUB }));
+  const applyRealV6 = () => ev(async () => {
+    const m = await import('/js/views/v6/settings.js?real');
+    await m.loadSettingsCss();
+    window.__realV6 = m.enhanceSettings(window.__v6SettingsApi);
+    return !!window.__realV6;
+  });
   /** Let Settings' async renders land (My Samples' /api/health → Rescan, the About rows) before comparing. */
   const settle = async () => {
     await until(() => !!document.querySelector('.st-samples-rescan'), null, 8000).catch(() => {});
@@ -116,47 +122,41 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
     for (const c of document.querySelectorAll('.st-body')) c.scrollTop = 0;
     document.activeElement?.blur?.();
   });
-  /** The shape of today's Settings DOM (tags, classes, testids, hidden), statuses' text left out. */
-  const shape = () => ev(() => [...document.querySelectorAll('#view-settings *')].map((e) => {
-    const id = e.id.replace(/-[a-z0-9]{6}$/, '-*');
-    return `${e.tagName}${id ? `#${id}` : ''}.${[...e.classList].sort().join('.')}`
-      + `${e.dataset.testid ? `[${e.dataset.testid}]` : ''}${e.hidden ? '[hidden]' : ''}`;
-  }).join('\n'));
 
-  console.log(`\n[${mode}] ${origin} (the app; ?ui6=0 at boot, then the v6 layout on)`);
+  console.log(`\n[${mode}] ${origin} (the app; one boot with the v6 Settings stubbed, then normal boots)`);
   try {
-    let base = null;
     let today = null;
-    await T('boot (flag off): today’s Settings, nothing of the v6 Settings fetched or drawn', async () => {
-      await page.goto(`${origin}/${CLASSIC_Q}`); // today's Settings first: removed with the classic code (D64)
-      await until(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null, 30000);
-      await waitRigReady(page, { timeout: 40000, what: `[${mode}] window.__rig.ready` });
-      const ov = await page.$('#overlay-start:not([hidden])');
-      if (ov) await ov.click();
-      await page.waitForTimeout(800);
-      await open();
-      assert.equal(await ev(() => window.__rig.views.settings.v6), null);
-      assert.equal(await ev(() => document.querySelectorAll('.v6-st, link[data-v6-settings-css], .v6-st-sum').length),
-        0);
-      assert.ok(!reqs.some((u) => /views\/v6\/settings|styles-v6-settings/.test(u)), 'no v6 Settings request');
-      assert.deepEqual(await tabCats(),
-        ['sound', 'keyboards', 'samples', 'look', 'library', 'about']);
-      base = await ev(() => ({ store: window.__storeListeners.size }));
-      await cat('sound');
-      await settle();
-      today = await ev(inventory, true);
-      await close();
-    });
+    await T('boot with the v6 Settings module stubbed: the plain Settings DOM, nothing of the v6 Settings drawn',
+      async () => {
+        await stubV6();
+        await page.goto(`${origin}/`);
+        await until(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null, 30000);
+        await waitRigReady(page, { timeout: 40000, what: `[${mode}] window.__rig.ready` });
+        const ov = await page.$('#overlay-start:not([hidden])');
+        if (ov) await ov.click();
+        await page.waitForTimeout(800);
+        await until(() => !!window.__v6SettingsApi);
+        await open();
+        assert.equal(await ev(() => window.__rig.views.settings.v6), null);
+        assert.equal(await ev(() => document.querySelectorAll('.v6-st, link[data-v6-settings-css], .v6-st-sum').length),
+          0);
+        assert.deepEqual(await tabCats(),
+          ['sound', 'keyboards', 'samples', 'look', 'library', 'about']);
+        await cat('sound');
+        await settle();
+        today = await ev(inventory, true);
+        await close();
+      });
 
-    await T('every control of today’s Settings is still there with the flag on (same element, reachable, same '
-      + 'hidden state); deep categories in the v6 order', async () => {
+    await T('every control of the plain Settings DOM is still there once the v6 Settings applies (same element, '
+      + 'reachable, same hidden state); deep categories in the v6 order', async () => {
+      assert.ok(today, 'the stubbed boot ran');
       await open();
       await settle();
-      const shapeOff = await shape();
-      await setV6(true);
+      assert.equal(await applyRealV6(), true, 'the v6 Settings applied');
       const now = await ev(inventory, false);
       const byId = new Map(now.filter((x) => x.id).map((x) => [x.id, x]));
-      // today's code rebuilds a few controls on open / close (the pedal test, the pad and My Samples buttons): those
+      // Settings rebuilds a few controls on open / close (the pedal test, the pad and My Samples buttons): those
       // are matched by signature among the untagged ones; every other control must be the very same element
       const fresh = now.filter((x) => !x.id);
       const rebuilt = [];
@@ -174,9 +174,9 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
           pair.set(x, fresh.splice(i, 1)[0]);
         }
       }
-      assert.deepEqual(missing, [], 'every control of today is in the v6 Settings');
+      assert.deepEqual(missing, [], 'every control of the plain DOM is in the v6 Settings');
       const changed = today.filter((x) => pair.get(x).hidden !== x.hidden);
-      assert.deepEqual(changed.map((x) => x.sig), [], 'hidden exactly when today hides it');
+      assert.deepEqual(changed.map((x) => x.sig), [], 'hidden exactly when the plain DOM hides it');
       // reachable: the control's category has a visible tab in the nav
       const unreachable = await ev((list) => list.filter((x) => {
         if (x.cat === '(nav)') return false;
@@ -185,8 +185,8 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       }).map((x) => x.sig), now);
       assert.deepEqual(unreachable, []);
       const added = fresh;
-      console.log(`    control count: today ${today.length} (${today.length - rebuilt.length} the same element, `
-        + `${rebuilt.length} rebuilt by today's code: ${rebuilt.join(', ')}); v6 ${now.length} = ${today.length} `
+      console.log(`    control count: plain ${today.length} (${today.length - rebuilt.length} the same element, `
+        + `${rebuilt.length} rebuilt: ${rebuilt.join(', ')}); v6 ${now.length} = ${today.length} `
         + `+ ${added.length} new (${added.map((x) => x.sig.split('|')[1]).join(', ')})`);
       assert.equal(now.length, today.length + added.length);
       assert.deepEqual(await tabCats(),
@@ -196,31 +196,13 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
         'midilearn');
       assert.equal(await ev(() => document.querySelector('[data-section="perform"]').closest('.st-panel').dataset.cat),
         'look');
-      // live off again (Settings open on a v6-only category): today's Settings exactly as it was
-      await cat('midilearn');
-      await setV6(false);
-      assert.equal(await ev(() => window.__rig.views.settings.category), 'keyboards', 'falls back to Keyboards & MIDI');
-      await ev(() => window.__rig.views.settings._debug.showCategory('sound'));
-      const shapeAgain = await shape();
-      if (shapeAgain !== shapeOff) {
-        const a = shapeOff.split('\n');
-        const b = shapeAgain.split('\n');
-        const i = a.findIndex((x, k) => x !== b[k]);
-        assert.fail(`an on → off cycle changed today’s Settings DOM at line ${i}: ${a.slice(i - 2, i + 3).join(' | ')}`
-          + ` ≠ ${b.slice(i - 2, i + 3).join(' | ')} (${a.length} vs ${b.length} nodes)`);
-      }
-      assert.equal(await ev(() => document.querySelectorAll('.v6-st, link[data-v6-settings-css], .v6-st-sum, '
-        + '[data-settings-search]').length), 0);
-      assert.equal(await ev(() => window.__storeListeners.size), base.store, 'store listeners back to boot');
-      await settle();
-      const again = await ev(inventory, false);
-      assert.deepEqual(again.map((x) => `${x.sig}|${x.cat}|${x.hidden}`),
-        today.map((x) => `${x.sig}|${x.cat}|${x.hidden}`), 'today’s controls, categories and hidden states again');
       await close();
+      await page.unroute(V6_ROUTE);
     });
 
-    await T('flag on at boot: the same controls by signature (none missing)', async () => {
-      await page.goto(`${origin}/`); // D64: no flag = v6
+    await T('a normal boot: the same controls by signature (none missing)', async () => {
+      await page.unroute(V6_ROUTE).catch(() => {});
+      await page.goto(`${origin}/`);
       await until(() => !!window.__rig?.views?.settings?.v6, null, 30000);
       await waitRigReady(page, { timeout: 40000 });
       await open();
@@ -340,16 +322,10 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
         await until(() => !('chartView' in window.__rig.store.get().settings)
           && !!document.querySelector('.v6-side [data-testid="v6-sb-tab-chart"]'));
         await close();
-        // the flag off: the row goes back to today’s Look › Perform view (journalled move)
-        await ev(() => window.__rig.setUiV6(false));
-        await until(() => !window.__rig.views.settings.v6);
-        assert.equal(await ev((r) => document.querySelector(r).closest('.st-section').dataset.section, row), 'perform');
-        await ev(() => window.__rig.setUiV6(true));
-        await until(() => !!window.__rig.views.settings.v6 && !!window.__rig.views.v6, null, 20000);
       });
 
     await T('TAPGO Perform layout › Perform › Tapping a song: today’s row, moved here after Chord charts; the search '
-      + 'finds it; flag off puts it back in Look › Perform view', async () => {
+      + 'finds it', async () => {
       await open('layout');
       const row = '[data-testid="setting-row-song-tap"]';
       assert.deepEqual(await ev((r) => {
@@ -371,15 +347,6 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       await page.click('[data-testid="setting-song-tap"] button[data-value="cue"]');
       await until(() => !('songTapAction' in window.__rig.store.get().settings));
       await close();
-      await ev(() => window.__rig.setUiV6(false));
-      await until(() => !window.__rig.views.settings.v6);
-      assert.deepEqual(await ev((r) => {
-        const e = document.querySelector(r);
-        return [e.closest('.st-section').dataset.section, e.previousElementSibling.dataset.testid,
-          e.nextElementSibling.dataset.testid];
-      }, row), ['perform', undefined, 'setting-row-chart-view'], 'back in place: before Chord charts');
-      await ev(() => window.__rig.setUiV6(true));
-      await until(() => !!window.__rig.views.settings.v6 && !!window.__rig.views.v6, null, 20000);
     });
 
     await T('search: filters categories and rows by label / hint, Enter jumps on, Esc clears (and only then closes)',

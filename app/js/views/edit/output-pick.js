@@ -1,6 +1,7 @@
 // OUT (D42): the Output picker of a layer (`slots.<i>.output`) or of the drone (`drone.output`): Main, Out 3–4,
 // Out 5–6, … (song pair numbers 2..8; Main is stored as absent). A layer on another pair takes its effects with it.
-// Shared by the Edit slot panel (views/edit/panels/slot.js, On stage) and the drone panel (panels/drone.js).
+// It was shared by the classic Edit slot and drone panels; D64 (2.0.2) removed them, and the v6 Edit has no Output
+// row yet (BACKLOG "D64 follow-ups"), so outputPick has no caller today; settings.js uses pairLabel.
 //
 // Native only in 2.0 (D42): the row exists only while controller.outputRouting().available is true (the 2.0 core
 // answered hello with 'outputs'). The Chrome version (the web engine) never builds it, so its DOM is unchanged.

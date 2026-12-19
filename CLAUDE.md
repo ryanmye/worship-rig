@@ -60,32 +60,29 @@ run them one at a time; `run-all` does that for you.
 - Style: 2 spaces, single quotes, semicolons, lines ≤ 120 characters, JSDoc on exported functions. Comments should
   explain why, and cite the review/finding id (for example `M5`, `engine-core #18`).
 
-## Edit view (H-v2, `app/js/views/edit/`)
+## Edit view (v6, `app/js/views/v6/edit/` on the core in `app/js/views/edit/`)
 
-- `views/edit/CONTRACT.md` is the reference: module map, the selection model (`ctx.editState`), the panel API and
-  ctx, DOM/CSS rules and the test harness. main.js mounts `edit/shell.js` (`mountEdit`); the old `views/edit.js`
-  is gone.
-- **Shell** (`shell.js`): the layout, one block tab per slot plus Drone | Effects · Master (`lib.js` `blocksFor(n)`;
-  a 4-slot song shows the 1.x 7 tabs Keys · Pad · Extra · Bass · Drone | Effects · Master; UIA: up to 16,
-  scrolling, "Slots n" adds / removes) with summaries and changed dots, Show wiring, and one ctx per mounted panel.
-  Everything a panel registers through its ctx (subscriptions, listeners, Esc handlers, leave-song hooks) is released
-  when it unmounts.
-- **Panels** (`panels/*.js`, one CSS file each): `slot` (Keys/Pad/Extra/Bass), `drone`, `effects`, `master` (incl.
-  Wheels & pedal), `song` (Easy Transpose, tempo, notes; opened by the header chips), and the regions
-  `song-header`, `setlist`, `bottom`. Panels write through `ctx.set` / store helpers / `controller.*` only.
-- **Shared** (`lib.js`): `createBinder` (targeted store → view refresh; `destroy()` also unsubscribes), `section`
-  (open state in `localStorage['worship-rig.edit2.sections']`), `wordSlider`, `sentence`, icons, labels.
-- **CSS**: `styles-edit-v2.css` imports `base.css` first, then the panel files, so panel rules win ties. Every
+- D64 (2.0.2): v6 is the only layout. The classic Perform (`views/perform.js`), the classic Edit (`edit/shell.js`
+  `mountEdit` and its slot / drone / effects / master / bottom panels), `?ui6=0`, `__rig.setUiV6` and
+  `app/js/ui-layout.js` are gone. main.js mounts `views/v6/perform.js` and `views/v6/edit/edit.js`; Settings always
+  applies `views/v6/settings.js`. Test hooks: `__rig.unmountViews()` / `__rig.mountViews()` take the views down and
+  back (the Revert snapshot carries over).
+- `views/edit/CONTRACT.md` is the reference for the Edit core: the selection model (`ctx.editState`), the panel API
+  and ctx, DOM/CSS rules and the test harness.
+- **Core** (`edit/core.js`, was `shell.js`): `createEditCore` (one ctx per mounted panel; everything a panel
+  registers through its ctx is released when it unmounts), `EditState`, the panel registry, `editPanelFrame`,
+  `editDefaultTab`, `editFollowSelectedSlot` and `mountSinglePanel` (the edit-v2 harness). The v6 Edit uses them.
+- **Panels** still mounted (`panels/*.js`, one CSS file each): `song` (Easy Transpose, tempo, notes), and the regions
+  `song-header` and `setlist`. Panels write through `ctx.set` / store helpers / `controller.*` only. Helpers the v6
+  views share: `edit/slot-lib.js` (instrument groups, touch labels, `followSlot`) and `v6/perform-lib.js`.
+- **Shared** (`lib.js`): `createBinder` (targeted store → view refresh; `destroy()` also unsubscribes), `section`,
+  `wordSlider`, `sentence`, icons, labels.
+- **CSS**: `styles-edit-v2.css` imports `base.css`, then `panels/song-header.css` and `panels/setlist.css`. Every
   selector is scoped under `.ev2`.
 - **Changed dots** count against Perform's Revert snapshot (`ctx.getBaseline()` from main.js), so both views agree.
-- **Slot EQ**: Advanced mounts `components/eq-keyboard.js` `eqKeyboard` (straight in it, no 'Tone' disclosure) only
-  while Advanced is open, and destroys it on close, rebuild and unmount; `eqMiniCurve` sits in the title bar. The
-  Sustain row (`slots.<i>.release` / `slots.<i>.pedalHold`) sits below the EQ. The Brightness/Warmth
-  sliders on the strip's shelves read `readEq` and write `shelfWrites` (`shared/eq-math.js`): the legacy
-  `eq.low`/`eq.high` rows stop acting once a band has b-rows.
-- **Tests**: `node test/phase2/edit-v2/run.mjs [--only slot,integration]`. Panel files use the harness
-  (`harness.mjs`: one panel or the whole view, real store/engine/controller); `integration.test.mjs` runs the real
-  app. One process per file, 900 s budget per file. Settings has its own suite (`test/phase2/settings/run.mjs`).
+- **Tests**: the v6 Edit is `node test/phase2/ui-v6-edit/run.mjs`; the three panels above are
+  `node test/phase2/edit-v2/run.mjs [--only song,setlist]` (`harness.mjs`: one panel, real store/engine/controller;
+  one process per file, 900 s budget per file). Settings has its own suite (`test/phase2/settings/run.mjs`).
 
 ## Where things live
 

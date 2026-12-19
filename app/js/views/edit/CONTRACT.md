@@ -1,5 +1,13 @@
 # H-v2 Edit: module contract (hv2-edit-setup)
 
+> **D64 (2.0.2): the classic Edit is gone.** `shell.js` is now `core.js`: it keeps `createCore` (exported as
+> `createEditCore`), `EditState`, the panel registry, `panelFrame`, `defaultTab`, `followSelectedSlot` and
+> `mountSinglePanel`, which the v6 Edit (`views/v6/edit/edit.js`) and the edit-v2 harness use; `mountEdit`, the tab
+> row (`tabId`, `LANES`, `slotControl`) and the slot / drone / effects / master / bottom panels went with the classic
+> Edit. The panels still registered are `song`, `song-header` and `setlist`. Where this file names `shell.js`, the
+> shell's layout or tabs, `shell.test.mjs`, `integration*.test.mjs` or the harness's whole-view mode (`?full=1`),
+> it describes the classic Edit as it was (history). The v6 Edit's tests are `test/phase2/ui-v6-edit/`.
+
 > **Status (hv2-edit-integrate, 2026-09-28):** integrated. `main.js` mounts `views/edit/shell.js`; `views/edit.js`
 > and the ui-edit suite are gone (Settings' tests moved to `test/phase2/settings/`). The build rules below were for
 > the parallel panel build and no longer restrict anyone (CLAUDE.md "File ownership no longer applies"); the API,

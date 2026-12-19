@@ -11,7 +11,7 @@
 // stays live (perform.js LOCK: 'wheel', 'Swell', 'top bar: … Quick').
 import { h, disposer, rafCoalesce, blurAfterPointer } from '../components/util.js';
 import { wheelStrip } from '../components/readouts.js';
-import { wheelTargetLabel } from '../perform.js';
+import { wheelTargetLabel } from './perform-lib.js';
 
 /** perform.js PEDAL_STUCK_MS: after this long down, the lamp says "Pedal held" (a pedal that never came up). */
 export const PEDAL_STUCK_MS = 20000;

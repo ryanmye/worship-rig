@@ -98,7 +98,7 @@ test('preload: the views’ stylesheets and every sheet they @import are reached
       limit: limiter(WARM_CONCURRENCY) });
     assert.deepEqual(got.failed, []);
     const files = got.files.map((u) => rel(fileOf(u)));
-    for (const f of ['styles-v6-keyboard.css', 'styles-v6-sidebar.css', 'js/views/edit/panels/slot.css']) {
+    for (const f of ['styles-v6-keyboard.css', 'styles-v6-sidebar.css', 'js/views/edit/panels/setlist.css']) {
       assert.ok(files.includes(f), f);
     }
     assert.ok(most <= WARM_CONCURRENCY && most >= 2, `at most ${WARM_CONCURRENCY} at once (${most})`);
