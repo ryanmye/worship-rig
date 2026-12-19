@@ -17017,3 +17017,19 @@ file?" guess on a real Intel Mac.
 - Test: `unit.perform_carry` "T13 O3 / W3A R5" (neither song sets release, then a set to 3 s before the reused
   commit). Decay 0.4 s after note-off: default −35.3 dB, 3 s with no switch −5.9 dB (the control), after the reused
   commit −35.3 dB. With the fix reverted: −5.9 dB, and the check fails.
+
+### Drone: a failed pad retry at a new Speed no longer glides the fallback synth (DRONESPEED skeptic P7, R3-N1)
+
+- `native/core/src/drone/drone_core.cpp` `DroneCore::synthHolds` (core only; the web engine has no pad drone). A pad
+  too short at the new Speed retries its bake at each Speed move and fails again. The synth drone that stood in was
+  then glided into itself in two cases R2-1 did not cover. Both are now held as they are:
+  - **P7, a frozen fallback (low-resource mode).** `frozen_` of the drone key, not fading out, counts as holding.
+    `start()` had already cleared `sendMuted_` without touching the gate, so `padFailed` sets it again when a
+    frozen loop holds. Otherwise the next thaw would leave the live synth without its reverb send.
+  - **R3-N1, chord follow on the fallback.** Follow voices have no key, so `Follow::key` (new) records the drone
+    key when follow begins, and the voices hold while that is still the key. A key change still brings the static
+    drone in the new key, as on the synth drone.
+- Measured (drone_speed, 1 s windows against the same run with no Speed move): frozen 0 dB (3.57 dB worst before),
+  chord follow 0 dB (3.34 dB worst before). The frozen run also checks that no new render happens and that the send
+  gate is still 0, then 0.4 after low resource goes off. Each check fails with its part of the fix reverted, the
+  `sendMuted_` line included.

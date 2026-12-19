@@ -357,8 +357,8 @@ class DroneCore {
   void padTo(const PadInst &inst, const Key &key, double fade, double t);
   void padFailed(const ElP &e, const std::string &why);
   /** DRONESPEED skeptic R2-1: the synth drone sounds in `key` (a static layer not fading out; one still fading in
-   *  counts, skeptic R3-N2): a pad bake that fails again leaves it as it is. Chord-follow voices and a frozen loop
-   *  have no layer here, so they do not count (lane doc, Known: R3-N1 and the frozen fallback). */
+   *  counts, skeptic R3-N2): a pad bake that fails again leaves it as it is. 2.0.2 (skeptic P7, R3-N1): so does a
+   *  frozen loop of that key not fading out, and chord-follow voices that started in that key. */
   bool synthHolds(const Key &key) const;
   bool padSounding() const;
   // freeze
@@ -398,6 +398,7 @@ class DroneCore {
     std::vector<LayerP> voices;
     bool pendingSet = false;
     std::optional<std::vector<int>> targets;
+    std::optional<Key> key;  // the drone key when follow began (DRONESPEED R3-N1: synthHolds)
     unsigned seq = 0;
     struct Change {
       double t;

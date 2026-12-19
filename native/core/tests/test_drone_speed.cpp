@@ -734,6 +734,112 @@ TEST_SUITE("drone_speed") {
     }
   }
 
+  TEST_CASE("skeptic P7 (2.0.2): a frozen fallback holds through a failed retry at a new Speed; a thaw reopens the send") {
+    // low resource froze the short pad's fallback into a loop; a Speed move retries the bake, which fails again: the
+    // loop plays on (before the fix: glided out under a new live synth layer, 1 s windows -0.7 .. -3.0 dB). Against
+    // the same run with no move
+    Pack &pk = pack();
+    const char *ref = R"({"type":"sampler","id":"user:short-pad"})";
+    std::vector<float> ctl;
+    for (int run = 0; run < 2; ++run) {
+      t13::Eng e(true, kSr, kApp, pk.manifest());
+      droneConfig(e, R"({"__freezeOptions":{"loopSec":4,"prerollSec":3.5,"realtime":true}})", 0);
+      droneConfig(e, padCfg(ref, R"("gain":1,"fade":2)"), 0);
+      droneKey(e, 0, false, 0);
+      auto *s = service(e);
+      auto *u = const_cast<dp::DroneUnit *>(s->unitForTests());
+      e.until(4);
+      REQUIRE(s->core()->effectiveMode() == "synth");
+      e.call(R"({"v":1,"op":"config","id":5,"lowResource":true})");
+      double t = 4;
+      while (t < 30 && !(s->core()->frozen() && s->core()->layerCount() == 0)) e.until(t += 0.1);
+      REQUIRE(s->core()->frozen());
+      e.until(t = std::ceil(t) + 2);
+      const double tm = t;
+      const unsigned renders = s->core()->renders();
+      if (run == 1) {
+        droneConfig(e, R"({"padSpeed":2})", tm);
+        REQUIRE(s->core()->lastPadBake());
+        CHECK(s->core()->lastPadBake()->speed == 2);  // the retry ran (and failed)
+      }
+      CHECK(s->core()->effectiveMode() == "synth");
+      CHECK(s->core()->frozen());
+      CHECK(s->core()->layerCount() == 0);
+      e.until(t += 6);
+      CHECK(s->core()->frozen());
+      CHECK(s->core()->layerCount() == 0);
+      CHECK(s->core()->renders() == renders);
+      CHECK(u->param(rig::kDroneSendGate)->intrinsic() == doctest::Approx(0).epsilon(1e-6));
+      const std::vector<float> d = mono(e);
+      if (run == 0) {
+        ctl = d;
+      } else {
+        double worst = 0;
+        for (double w = tm - 1; w + 1 <= t; w += 0.5)
+          worst = std::max(worst, std::fabs(t13::db(t13::rms(d, w, w + 1)) - t13::db(t13::rms(ctl, w, w + 1))));
+        MESSAGE("frozen fallback, 2x at " << tm << " s: 1 s windows within " << worst << " dB of the control");
+        CHECK(worst < 1);
+      }
+      // low resource off: the thaw brings the live synth with its reverb send (sendMuted_ set again by the hold)
+      e.call(R"({"v":1,"op":"config","id":6,"lowResource":false})");
+      e.until(t += 5);
+      CHECK_FALSE(s->core()->frozen());
+      CHECK(s->core()->layerCount() == 1);
+      CHECK(u->param(rig::kDroneSendGate)->intrinsic() == doctest::Approx(0.4).epsilon(1e-6));
+      CHECK(s->core()->hardCuts() == 0);
+    }
+  }
+
+  TEST_CASE("skeptic R3-N1 (2.0.2): chord follow on the fallback holds through a failed retry at a new Speed") {
+    // the fallback synth follows C E G; a Speed move retries and fails: the follow voices play on (before the fix:
+    // faded out for the static drone, 1 s windows -0.6 .. -3.1 dB). A key change still brings the static drone in
+    // the new key, as on the synth drone
+    Pack &pk = pack();
+    const char *ref = R"({"type":"sampler","id":"user:short-pad"})";
+    std::vector<float> ctl;
+    for (int run = 0; run < 2; ++run) {
+      t13::Eng e(true, kSr, kApp, pk.manifest());
+      droneConfig(e, padCfg(ref, R"("gain":1,"fade":2,"chordFollow":true)"), 0);
+      droneKey(e, 0, false, 0);
+      auto *s = service(e);
+      e.until(4);
+      REQUIRE(s->core()->effectiveMode() == "synth");
+      s->droneNotesChanged({48}, 4.5);
+      s->droneNotesChanged({48, 52}, 4.5);
+      s->droneNotesChanged({48, 52, 55}, 4.5);
+      e.until(10);
+      REQUIRE(s->core()->followCount() == 4);
+      const std::size_t layers = s->core()->layerCount();
+      if (run == 1) {
+        droneConfig(e, R"({"padSpeed":2})", 10);
+        REQUIRE(s->core()->lastPadBake());
+        CHECK(s->core()->lastPadBake()->speed == 2);
+      }
+      CHECK(s->core()->effectiveMode() == "synth");
+      CHECK(s->core()->followCount() == 4);
+      CHECK(s->core()->layerCount() == layers);
+      e.until(16);
+      CHECK(s->core()->followCount() == 4);
+      const std::vector<float> d = mono(e);
+      if (run == 0) {
+        ctl = d;
+      } else {
+        double worst = 0;
+        for (double w = 9; w + 1 <= 16; w += 0.5)
+          worst = std::max(worst, std::fabs(t13::db(t13::rms(d, w, w + 1)) - t13::db(t13::rms(ctl, w, w + 1))));
+        MESSAGE("chord follow on the fallback, 2x at 10 s: 1 s windows within " << worst << " dB of the control");
+        CHECK(worst < 1);
+      }
+      // another key: the follow voices started in C, so the fallback glides to the static drone in D
+      droneKey(e, 2, false, 16);
+      CHECK(s->core()->effectiveMode() == "synth");
+      CHECK(s->core()->followCount() == 0);
+      CHECK(s->core()->layerCount() == layers + 1);
+      e.until(20);
+      CHECK(s->core()->hardCuts() == 0);
+    }
+  }
+
   TEST_CASE("stale bakes are dropped: 1x -> 2x -> 0.5x in flight ends on 0.5x alone; superseded bakes stop") {
     for (int keepGen = 0; keepGen < 2; ++keepGen) {
       Deferred x(keepGen != 0);

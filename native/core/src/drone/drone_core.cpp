@@ -523,6 +523,7 @@ void DroneCore::fadeOutAll(double tt, double fade) {
     follow_.voices.clear();
   }
   follow_.targets.reset();
+  follow_.key.reset();
   follow_.pending.reset();
   for (const ElP &e : std::vector<ElP>(activeEls_)) fadeOutEl(e, tt, fade);
 }
@@ -663,6 +664,7 @@ void DroneCore::applyFollow(const std::vector<int> &input, double tt) {
     for (int n : target)
       if (LayerP fv = followVoice(n, tt, 2)) voices.push_back(fv);
     follow_.voices = voices;
+    follow_.key = key_;
   } else {
     std::vector<LayerP> next;
     for (std::size_t i = 0; i < target.size(); ++i) {
@@ -703,6 +705,7 @@ void DroneCore::endFollow(double tt) {
   for (const LayerP &fv : std::vector<LayerP>(follow_.voices)) fadeOutLayer(fv, tt, 1.5);
   follow_.voices.clear();
   follow_.targets.reset();
+  follow_.key.reset();
   if (key_ && effectiveMode_ == "synth" && sounding_) {
     LayerP L = newLayer(staticVoicing(key_->pc, p_.brightness), tt, 2, 0.8, tt, std::nullopt);
     if (!L) return;
@@ -1065,7 +1068,12 @@ void DroneCore::padFailed(const ElP &e, const std::string &why) {
   padFellBack_ = why == kPadTooShort;
   // skeptic R2-1 (b): the synth drone that took over before (a retry at another speed failed again) or that was
   // playing anyway stays as it is: no glide into itself (a 3-5 dB dip at each Speed move)
-  if (synthHolds(*key_)) return;
+  if (synthHolds(*key_)) {
+    // skeptic P7: a frozen loop that holds keeps the send gate shut (start() cleared sendMuted_ without touching the
+    // gate): set it again, or the next thaw would leave the live synth without its reverb send
+    if (frozen_) sendMuted_ = true;
+    return;
+  }
   fadeOutAll(tt, p_.fade);
   synthTo(*key_, p_.fade, tt, std::nullopt);
   PRef sg = prm(kDroneSendGate);
@@ -1076,6 +1084,13 @@ bool DroneCore::synthHolds(const Key &key) const {
   // a pad loop that comes in fades every synth layer out (padTo's glide), so a live layer means no pad plays
   for (const LayerP &L : layers_)
     if (!L->dead && L->hasKey && L->key.pc == key.pc && L->key.minor == key.minor) return true;
+  // skeptic P7 (2.0.2): low resource froze the fallback into a loop (its layers faded out under it); frozen_ is only
+  // set while that loop is not fading out (fadeOutFrozen clears it)
+  if (frozen_ && !frozen_->dead && frozen_->sig.pc == key.pc && frozen_->sig.minor == key.minor) return true;
+  // skeptic R3-N1 (2.0.2): chord follow on the fallback; its voices have no key, so the key follow began in decides
+  // (a key change since then brings the static drone in that key, as on the synth drone)
+  if (!follow_.voices.empty() && follow_.key && follow_.key->pc == key.pc && follow_.key->minor == key.minor)
+    return true;
   return false;
 }
 
