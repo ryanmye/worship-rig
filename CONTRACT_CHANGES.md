@@ -16999,3 +16999,21 @@ file?" guess on a real Intel Mac.
 - `main.js` `onSettings`: when Perform lock turns off, every live toast whose text starts with "Perform lock is on"
   (main.js and the v6 views all use those words) is taken down at once, not after its 7 s.
 - No API change. Test: ui-v6 `U7CFIX Q7` (both halves; each fails with its half reverted).
+
+### W3A R5: a `user:` sampler param no longer carries into a song that leaves it out (native core)
+
+- Where it was: `native/core/src/model/song.cpp` `SongGraph::applyReused`. `user:` samplers are outside the native
+  catalogue, so `paramsMatch` compares their params text and the reuse path re-sends only the keys the new song has
+  (T13 O3). A key the playing song had and the new song leaves out was never reset. That happens when the playing
+  song's value is set after the prepare chose to reuse the channel: the new song then kept it (a 3 s release stayed
+  3 s).
+- Fix: in that reuse path, `release` / `tone` present in the playing song's params and absent from the new song's go
+  to the default a fresh build uses (`sampler_service.cpp`: the manifest's release, tone 1), when they differ.
+- Not changed, and why: the JS engine (`app/js/engine`, frozen) already does this. Its registry gives `user:`
+  samplers the `release` / `tone` metas, and `_applySlotCfg` sends `cfg.params[key] ?? default` for every meta,
+  comparing with the instrument's live value. The controller's diff (`resetParams`) gets the defaults from
+  `listInstruments()`, which carries them for `user:` entries in both engines (native `userCatalogueJson`). So only
+  the native reuse path carried the value. This was checked by reading the code, not with a JS test.
+- Test: `unit.perform_carry` "T13 O3 / W3A R5" (neither song sets release, then a set to 3 s before the reused
+  commit). Decay 0.4 s after note-off: default −35.3 dB, 3 s with no switch −5.9 dB (the control), after the reused
+  commit −35.3 dB. With the fix reverted: −5.9 dB, and the check fails.

@@ -2,6 +2,7 @@
 //   T00c O2  rig_meters.slot_count is set by Model::commit (any commit, not only the bridge's)
 //   T13 O2   an instrument param is stored at call time (the coalesced flush only sends)
 //   T13 O3   a reused channel re-sends cfg.params keys that have no catalogue meta (`user:` samplers)
+//   W3A R5   ... and resets a `user:` sampler key the new song leaves out to its default (2.0.2)
 //   T13 O4   a note-off posted between a commit call and its future `when` releases at its own time
 //   T07 O7   the MIDI direct path and the app's `play` notes share one refcount per pitch (controller.js heldCount)
 #include <cmath>
@@ -65,7 +66,7 @@ TEST_SUITE("perform_carry") {
     CHECK(e.model().instSeq() == before);
   }
 
-  TEST_CASE("T13 O3: a reused `user:` sampler gets the new song's params that differ from the playing ones") {
+  TEST_CASE("T13 O3 / W3A R5: a reused `user:` sampler gets the new song's params (a key it leaves out: the default)") {
     // test-keys C4: a 2.4 s sine at -6 dB/s, claimed as G6 (91) so it plays at rate 1 (suites.mjs undampedOptIn)
     const std::string url = std::string(RIG_REPO_DIR) + "/test/phase1/engine/fixtures/test-keys/soft/C4.wav";
     const auto dir = std::filesystem::temp_directory_path() / ("rig-w3a-o3-" + std::to_string(::getpid()));
@@ -74,7 +75,8 @@ TEST_SUITE("perform_carry") {
     std::ofstream(dir / "user.json") << R"({"instruments":[{"id":"keys","name":"keys","ext":"wav","release":0.12,)"
                                         R"("category":"strings","layers":[{"vel":[0,127],"files":{"G6":")" +
                                             url + R"("}}]}]})";
-    auto run = [&](bool setBetween, bool commitB = true) {
+    // params: the song's "params" member (both songs; empty = none, the W3A R5 case)
+    auto run = [&](bool setBetween, bool commitB = true, const std::string &params = R"(,"params":{"release":0.2})") {
       rig_config cfg;
       rig_config_init(&cfg);
       cfg.mode = RIG_MODE_OFFLINE;
@@ -90,7 +92,7 @@ TEST_SUITE("perform_carry") {
       post(R"({"v":1,"op":"audio","action":"start","id":2})");
       REQUIRE(rig_test_tap(e, "slot0.pan") == RIG_OK);
       const std::string song = R"({"slots":[{"instrument":{"type":"sampler","id":"user:keys"},"gain":1,)"
-                               R"("params":{"release":0.2}},null,null,null]})";
+                               R"("pan":0)" + params + "},null,null,null]}";
       post(R"({"v":1,"op":"prepare","id":3,"patch":)" + song + "}");
       post(R"({"v":1,"op":"commit","id":4,"token":1})");
       post(R"({"v":1,"op":"prepare","id":5,"patch":)" + song + "}");  // same params: the channel is reused
@@ -112,6 +114,9 @@ TEST_SUITE("perform_carry") {
       return t13::db(t13::rms(out, 0.95, 1.05)) - t13::db(t13::rms(out, 0.4, 0.5));
     };
     const double plain = run(false), afterSet = run(true), held3s = run(true, false);
+    // W3A R5: neither song sets release (the manifest's 0.12 s), the playing one's goes to 3 s before the reused
+    // commit: the new song plays the default again (before the fix: the 3 s carried into it)
+    const double plain0 = run(false, true, ""), afterSet0 = run(true, true, ""), held0 = run(true, false, "");
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     MESSAGE("decay 0.4 s after note-off: release 0.2 " << plain << " dB; set to 3 s, no switch " << held3s
@@ -119,6 +124,10 @@ TEST_SUITE("perform_carry") {
                                                        << " dB");
     CHECK(held3s > plain + 10);  // the set is heard (the control)
     CHECK(std::fabs(afterSet - plain) < 1.5);  // the reused channel plays the new song's release again
+    MESSAGE("W3A R5, release left out: default " << plain0 << " dB; set to 3 s, no switch " << held0
+                                                 << " dB; set to 3 s, then the reused commit " << afterSet0 << " dB");
+    CHECK(held0 > plain0 + 10);
+    CHECK(std::fabs(afterSet0 - plain0) < 1.5);
   }
 
   TEST_CASE("T13 O4: a note-off posted between a commit call and its later `when` releases at its own frame") {

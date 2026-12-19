@@ -100,7 +100,7 @@ Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Plannin
 Each needs its own check (fixture, parity or Mac measurement). Most are unreachable or inaudible; two can be heard
 (e2-skeptic): the T15 drawbar rebuild (live input waits up to ~60 ms per drawbar step on this box; unmeasured on the
 Mac), and W3A R5 (a `user:` sampler param set in one song carries into the next song that leaves it out; 1.x does the
-same). The third, T14 monoSwitch legato on a stolen voice, was fixed for 2.0 (lane MONO, Ryan 2026-12-02;
+same; fixed in the native core for 2.0.2, lane SMALLFIX). The third, T14 monoSwitch legato on a stolen voice, was fixed for 2.0 (lane MONO, Ryan 2026-12-02;
 CONTRACT_CHANGES "MONO: mono line after a stolen voice").
 - [ ] **Re-strike under the pedal cuts the old note (Ryan, 2026-12-03: "after 2.0"; first sound change after the
       tag, D13).** Striking a note the sustain pedal holds fades the old voice in 30 ms (SPEC §3.2; the re-strike in
@@ -115,8 +115,9 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       it); CORE1 open 2 (`setEpochSource` unset on the realtime cache: safe by reading, untested); T06 empty
       `protect` list = no protection.
 - [ ] **Core, audio path (fixture each):** T14 tape realtime lead; W3B wash
-      `SetFeedback` at `frameOf(t)`; T16 O4 `DroneUnit::later` cap; T05 `LofiUnit` 32-apply counter, R4 / R5; W3A R5
-      `user:` sampler key reset; T11a bit-exact custom PeriodicWave; CORE3 O2 follow-up / O4 / O5.
+      `SetFeedback` at `frameOf(t)`; T16 O4 `DroneUnit::later` cap; T05 `LofiUnit` 32-apply counter, R4 / R5;
+      T11a bit-exact custom PeriodicWave; CORE3 O2 follow-up / O4 / O5. (W3A R5, the `user:` sampler key reset, is
+      done: 2.0.2 lane SMALLFIX, CONTRACT_CHANGES "SMALLFIX".)
 - [ ] **Shim / test hooks:** CORE2B N1 (`release` null vs undefined; no reader), N4 (`getParam` test hook off the
       control thread).
 - [ ] **UI (today's Edit, cosmetic):** UIA O4 wiring strip columns, UIA O6 820×1180 sideways overflow.
