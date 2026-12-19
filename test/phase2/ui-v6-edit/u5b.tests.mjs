@@ -3,7 +3,7 @@
 // "Effects · Space", "Effects · Sends", "Drone", "Master · …", "Change instrument"). Run from run.mjs on its page
 // (the v6 Edit is on):
 //   - Drone / Effects / Master write today's addresses (data-bind union compared with today's panels, captured with
-//     the flag off by run.mjs, plus real writes of the reused sidebar Drone module and the preset choices);
+//     the flag off and fixed in run.mjs at D64, plus real writes of the reused sidebar Drone module and the presets);
 //   - every category's dot = "changed since the song began" against the Revert snapshot (Sound / Tone EQ / Touch /
 //     Advanced too), live moves (levels, ON) never dot, the rig tabs follow, Revert clears;
 //   - the v6 Perform's bottom row in Edit (Revert / Fade out / PANIC / Lock, range bars), its own test ids (no

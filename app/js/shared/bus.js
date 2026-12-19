@@ -44,6 +44,7 @@ const isCurrent = (c) => c === null || (isObj(c) && isId(c.id) && isStr(c.name) 
  * Check a `state` message against contract v1. `current` may be null (no song), `masterDb` null (master at 0 =
  * −∞ dB, which JSON can't carry), `memoryMB` null (unknown), `midi.name` null (nothing connected).
  * Optional (remote lane D45, still v1): `scene.name` (≤ 40 code points) and `locked` (Perform Lock).
+ * Optional (MIDIFB, 2.0.2, still v1): `midi.fallback`, a boolean (true = the all-ports fallback, no keyboard picked).
  * Optional (mini-theme, still v1): `theme`, the applied theme id (a non-empty string; the popover resolves an unknown
  * id to the default the way the app does). Absent = the publisher doesn't send it; the popover then follows the
  * localStorage mirror alone.
@@ -62,6 +63,9 @@ export function stateError(m) {
   if (!AUDIO_STATES.includes(m.audio)) return 'audio';
   if (!isNum(m.latencyMs)) return 'latencyMs';
   if (!isObj(m.midi) || !isBool(m.midi.connected) || !(m.midi.name === null || isStr(m.midi.name))) return 'midi';
+  // MIDIFB (2.0.2, optional, still v1): true while Rig listens to every port because no keyboard is picked (the
+  // all-ports fallback; `name` is then the port(s) listened to, not a keyboard). Older readers ignore it
+  if (m.midi.fallback !== undefined && !isBool(m.midi.fallback)) return 'midi.fallback';
   if (!isBool(m.lowResource)) return 'lowResource';
   if (!isBool(m.recording)) return 'recording';
   if (!isBool(m.windowVisible)) return 'windowVisible';

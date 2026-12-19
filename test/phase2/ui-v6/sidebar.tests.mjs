@@ -25,8 +25,8 @@ export async function sidebarTests(x) {
   async function resetSidebar() {
     await ev(async () => {
       localStorage.removeItem('worship-rig.v6.sidebar');
-      await window.__rig.setUiV6(false);
-      await window.__rig.setUiV6(true);
+      window.__rig.unmountViews(); // D64: a remount rereads the layout
+      await window.__rig.mountViews();
     });
     await until(() => !!document.querySelector('[data-testid="v6-perform"] .v6-side'));
   }
@@ -270,8 +270,8 @@ export async function sidebarTests(x) {
       await ev((k) => localStorage.setItem(k,
         '{"order":["zzz"],"hidden":["drone","setlist","notes","metronome"],"width":5}'), KEY);
       await ev(async () => {
-        await window.__rig.setUiV6(false);
-        await window.__rig.setUiV6(true);
+        window.__rig.unmountViews(); // D64: a remount rereads the layout
+        await window.__rig.mountViews();
       });
       await until(() => !!document.querySelector('[data-testid="v6-perform"] .v6-side'));
       const p = await prefs();
@@ -750,8 +750,8 @@ export async function sidebarTests(x) {
     await ev((k) => localStorage.setItem(k, JSON.stringify({ open: true, starts: 'open', width: null, tab: 'notes',
       order: ['notes', 'drone', 'setlist'], hidden: [] })), KEY);
     await ev(async () => {
-      await window.__rig.setUiV6(false);
-      await window.__rig.setUiV6(true);
+      window.__rig.unmountViews(); // D64: a remount rereads the layout
+      await window.__rig.mountViews();
     });
     await until(() => !!document.querySelector('[data-testid="v6-perform"] .v6-side'));
     assert.deepEqual(await tabIds(), ['notes', 'drone', 'setlist', 'metronome']);
@@ -819,7 +819,7 @@ export async function sidebarTests(x) {
       p.on('response', (r) => {
         if (r.status() >= 400) errs.push(`HTTP ${r.status()} ${r.url()}`);
       });
-      await p.goto(`${origin}/?ui6=1`);
+      await p.goto(`${origin}/`);
       await waitRigReady(p, { timeout: 40000 });
       await p.waitForFunction(() => !!window.__rig.views.v6, null, { timeout: 20000 });
       await p.waitForTimeout(800);

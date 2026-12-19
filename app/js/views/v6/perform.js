@@ -1,6 +1,5 @@
 // UI v6 Perform shell (D16–D22; native/docs/lanes/UI6-build-plan.md U1; mockup native/docs/design/mockups/
-// perform-v6.html). Mounted by main.js instead of views/perform.js whenever uiV6On() (D64: always, but for the
-// test-only ?ui6=0, under which nothing here is loaded). Rows: song bar · snapshots (foldable) · board (left panel:
+// perform-v6.html). Mounted by main.js: the only Perform (D64; 2.0.2 removed the classic views/perform.js). Rows: song bar · snapshots (foldable) · board (left panel:
 // Quick + wheel, U4; the strips; right sidebar, U3) · keyboard with range bars + Revert / Fade out / PANIC / Lock. The
 // top bar (index.html) is today's.
 // Module boundaries (CLAUDE.md): writes go through store.set / store helpers and controller.*, never the engine; the
@@ -15,7 +14,7 @@ import { SPACE_PRESETS } from '../../shared/fx-presets.js';
 import { isValidPath, SLOT_COUNT } from '../../shared/params.js';
 import { midiListen } from '../../midi.js';
 import { isIpadShell } from '../components/startCard.js';
-import { slotMuteState, slotWheelFactor, changeCount } from '../perform.js';
+import { slotMuteState, slotWheelFactor, changeCount } from './perform-lib.js';
 import { instrumentNames } from './lib.js';
 import { songBar } from './songbar.js';
 import { snapshotsRow } from './snapshots.js';

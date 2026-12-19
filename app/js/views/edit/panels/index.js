@@ -1,12 +1,8 @@
-// Panel modules the shell registers (views/edit/CONTRACT.md §2). Owned by the shell/integrator: panel agents edit
-// only their own file, never this list.
-import slot from './slot.js';
-import drone from './drone.js';
-import effects from './effects.js';
-import master from './master.js';
+// Panel modules the Edit core registers (views/edit/CONTRACT.md §2). D64 (2.0.2): only the ones the v6 Edit still
+// mounts (views/v6/edit/edit.js: the library column, the song header and the Song panel); the classic sound, drone,
+// effects, master and bottom panels went with the classic Edit (the v6 Edit has its own).
 import song from './song.js';
 import songHeader from './song-header.js';
 import setlist from './setlist.js';
-import bottom from './bottom.js';
 
-export default [slot, drone, effects, master, song, songHeader, setlist, bottom];
+export default [song, songHeader, setlist];

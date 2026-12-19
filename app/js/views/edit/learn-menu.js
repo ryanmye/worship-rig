@@ -19,7 +19,7 @@ const ccText = (m) => (m && Number.isInteger(m.cc)
   ? `CC ${m.cc} · ${m.channel === null || m.channel === undefined ? 'any ch' : `ch ${m.channel + 1}`}` : '');
 
 /**
- * Attach the learn menu to an Edit root (shell.js createCore; the full view and mountSinglePanel alike).
+ * Attach the learn menu to an Edit root (core.js createCore; the v6 Edit and mountSinglePanel alike).
  * @param {object} core   the shell core (listen, escapes, viewHooks, cleanups, toast)
  * @param {HTMLElement} root  the .ev2 root
  * @param {{store:object, controller:object}} appCtx

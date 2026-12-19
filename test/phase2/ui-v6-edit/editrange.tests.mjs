@@ -4,7 +4,7 @@
 //   pick first on a mouse (a press on an unpicked bar only picks it), live throttled writes while dragging (D24.2),
 //   one commit on release (nothing more once the last live write said it) that Revert undoes, a changed dot;
 //   every cancel path puts the start value back on the song and instrument it wrote: Esc, pointercancel, a window
-//   blur, leaving Edit, a song switch, Lock, an Add, a move, the flag going off; Lock blocks a pick; 16 instruments.
+//   blur, leaving Edit, a song switch, Lock, an Add, a move, an unmount; Lock blocks a pick; 16 instruments.
 
 /**
  * @param {object} x  run.mjs's helpers: {T, page, ev, until, tid, toEdit, assert, settled, setSlots}
@@ -167,7 +167,7 @@ export async function editRangeTests(x) {
   });
 
   await T('U-EDITRANGE every cancel path puts the start value back: Esc, pointercancel, a window blur, leaving '
-    + 'Edit, a song switch, Lock, an Add, a move, the flag going off', async () => {
+    + 'Edit, a song switch, Lock, an Add, a move, an unmount', async () => {
     await toEdit();
     await setSlots(3);
     const id = await ev(() => window.__rig.store.currentSong().id);
@@ -211,10 +211,10 @@ export async function editRangeTests(x) {
         at: 2,
         after: () => ev(() => window.__rig.store.moveSlot(window.__rig.store.currentSong().id, 2, 1)),
       },
-      flag: {
-        run: () => ev(() => window.__rig.setUiV6(false)),
+      unmount: {
+        run: () => ev(() => window.__rig.unmountViews()), // D64: the views taken down (was the flag going off)
         after: async () => {
-          await ev(() => window.__rig.setUiV6(true));
+          await ev(() => window.__rig.mountViews());
           await until(() => !!window.__rig.views.edit?._debug?.v6 && !!window.__rig.views.v6);
           await toEdit();
           await until(() => !!window.__rig.views.edit._debug.bottomKb());
@@ -237,7 +237,7 @@ export async function editRangeTests(x) {
       await page.mouse.up();
       await page.waitForTimeout(150);
       assert.equal(await hiOf(at, id), 64, `${k}: the release wrote nothing`);
-      assert.equal(await ev(() => window.__rig.views.edit._debug.bottomKb?.()?.dragging || false), false, k);
+      assert.equal(await ev(() => window.__rig.views.edit?._debug.bottomKb?.()?.dragging || false), false, k);
       if (k === 'song') {
         assert.equal(await ev((o) => JSON.stringify(window.__rig.store.getSong(o).patch.slots), other), otherBefore,
           'song switch: the next song is untouched');

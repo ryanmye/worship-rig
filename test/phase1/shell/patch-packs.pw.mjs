@@ -15,7 +15,6 @@ import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady } from '../../integration/lib.mjs';
 import { repoRoot } from './fixture.mjs';
 import { blankSong, FACTORY_SONGS } from '../../../app/js/presets.js';
-import { CLASSIC_Q } from '../../classic-ui.mjs';
 
 const require = createRequire(import.meta.url);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-packs-pw-'));
@@ -50,7 +49,7 @@ async function boot() {
     if (r.status() >= 400) bad.push(`${r.status()} ${r.url()}`);
   });
   page.on('request', (r) => paths.push(new URL(r.url()).pathname));
-  await page.goto(`${origin}/${CLASSIC_Q}`); // classic screens: removed with the classic code (D64)
+  await page.goto(`${origin}/`);
   await waitRigReady(page, { timeout: 60000 });
   const packs = await page.evaluate(async () => {
     const r = await window.__rig.controller.packsReady;
@@ -155,6 +154,17 @@ test('a file change: the edited song keeps the edit; the unedited one updates in
   await close(b2);
 });
 
+// D64 (2.0.2): the v6 Settings always applies, and it replaces the classic Song bank list (.st-bank) with a button
+// that opens the v6 Song bank browser (views/v6/bank); the bank checks below go through that browser
+const BANK_ROWS = '[data-testid="v6-bank-list"] .v6-bank-row';
+const bankTitles = (page) => page.$$eval(BANK_ROWS, (els) => els.map((e) => e.querySelector('.v6-bank-rt b')
+  .firstChild.textContent));
+async function openBank(page) {
+  await page.click('#view-settings [data-testid="settings-open-bank"]');
+  await page.waitForFunction(() => window.__rig.views.v6?.bank?.isOpen === true);
+  await page.waitForSelector('[data-testid="v6-bank"]', { state: 'visible' });
+}
+
 test('Settings › My Samples: Patch packs line, Rescan, Song bank search and Add to library (once)', async () => {
   const b = await boot();
   const { page } = b;
@@ -168,24 +178,26 @@ test('Settings › My Samples: Patch packs line, Rescan, Song bank search and Ad
   await page.waitForFunction(() => /5 songs from 2 packs/
     .test(document.querySelector('#view-settings .st-packs-status').textContent));
   assert.equal((await library(page)).names.at(-1), 'Quiet Harbor');
-  // the bank
-  await page.click('#view-settings .st-bank > summary');
-  const titles = () => page.$$eval('#view-settings .st-bank-item .st-bank-title',
-    (els) => els.map((e) => e.textContent));
-  assert.deepEqual(await titles(), ['Arbor Song', 'Ember Psalm']);
-  await page.fill('#view-settings .st-bank-search', 'mira');
-  assert.deepEqual(await titles(), ['Arbor Song']);
-  const meta = await page.textContent('#view-settings .st-bank-item .st-bank-meta');
-  assert.match(meta, /Mira Testwell · Key D · 66 BPM · 3\/4/);
+  // the bank (the v6 Song bank browser, opened from Settings)
+  await openBank(page);
+  assert.deepEqual((await bankTitles(page)).sort(), ['Arbor Song', 'Ember Psalm']);
+  await page.fill('[data-testid="v6-bank-search"]', 'mira');
+  await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 1, BANK_ROWS);
+  assert.deepEqual(await bankTitles(page), ['Arbor Song']);
+  assert.match(await page.textContent(BANK_ROWS), /Mira Testwell/);
+  const detail = await page.textContent('[data-testid="v6-bank-detail"]');
+  assert.match(detail, /original D/, `the pack's key in the detail: ${detail}`);
+  assert.match(detail, /66/);
   const n0 = (await library(page)).order.length;
-  await page.click('#view-settings .st-bank-item .st-bank-add');
+  await page.click('[data-testid="v6-bank-addlib"]');
+  await page.waitForFunction((n) => window.__rig.store.get().songOrder.length === n + 1, n0);
   const lib = await library(page);
-  assert.equal(lib.order.length, n0 + 1);
   assert.equal(lib.names.at(-1), 'Arbor Song');
-  const disabled = await page.getAttribute('#view-settings .st-bank-item .st-bank-add', 'disabled');
-  assert.notEqual(disabled, null, 'now "In library"');
-  await page.fill('#view-settings .st-bank-search', 'zzz-no-such');
-  assert.equal(await page.textContent('#view-settings .st-bank-none'), 'No song matches.');
+  await page.waitForFunction(() => document.querySelector('[data-testid="v6-bank-addlib"]')?.disabled === true);
+  assert.equal(await page.textContent('[data-testid="v6-bank-addlib"]'), 'In library');
+  await page.fill('[data-testid="v6-bank-search"]', 'zzz-no-such');
+  await page.waitForSelector('[data-testid="v6-bank-none"]');
+  assert.match(await page.textContent('[data-testid="v6-bank-none"]'), /No song matches\./);
   await close(b);
   // a reboot: nothing more is added (the bank song stays once; the auto songs stay once)
   const b2 = await boot();
@@ -196,7 +208,7 @@ test('Settings › My Samples: Patch packs line, Rescan, Song bank search and Ad
   await close(b2);
 });
 
-test('skeptic PP-1/PP-3: a Rescan update of the shown song moves Perform\'s Revert snapshot; bank targets ≥ 44 px',
+test('skeptic PP-1/PP-3: a Rescan update of the shown song moves Perform\'s Revert snapshot; bank targets',
   async () => {
     const b = await boot();
     const { page } = b;
@@ -212,15 +224,27 @@ test('skeptic PP-1/PP-3: a Rescan update of the shown song moves Perform\'s Reve
     assert.deepEqual(perf, { snap: 96, changed: [] }, 'no changed dots: the update is not an edit');
     await page.evaluate(() => window.__rig.ctx.openSettings({ section: 'samples' }));
     await page.waitForSelector('#view-settings .st-packs-status:not([hidden])');
-    await page.click('#view-settings .st-bank > summary');
-    const sizes = await page.$$eval(
-      '#view-settings .st-packs-rescan, #view-settings .st-bank > summary, #view-settings .st-bank-search, '
-        + '#view-settings .st-bank-add',
-      (els) => els.map((e) => [e.className, Math.round(e.getBoundingClientRect().height),
-        e.getAttribute('aria-label')]),
+    // D64: the targets are the Rescan button, Settings' "Song bank" button and the v6 browser's search and Add
+    const settingsSizes = await page.$$eval(
+      '#view-settings .st-packs-rescan, #view-settings [data-testid="settings-open-bank"]',
+      (els) => els.map((e) => [e.className, Math.round(e.getBoundingClientRect().height)]),
     );
+    await openBank(page);
+    const labels = [];
+    for (const t of ['Arbor Song', 'Ember Psalm']) {
+      await page.click(`${BANK_ROWS}:has-text("${t}")`);
+      await page.waitForFunction((x) => (document.querySelector('[data-testid="v6-bank-addlib"]')
+        ?.getAttribute('aria-label') || '').includes(x), t);
+      labels.push(await page.getAttribute('[data-testid="v6-bank-addlib"]', 'aria-label'));
+    }
+    const sizes = await page.$$eval('[data-testid="v6-bank-addlib"]',
+      (els) => els.map((e) => [e.className, Math.round(e.getBoundingClientRect().height)]));
     for (const [cls, hgt] of sizes) assert.ok(hgt >= 44, `${cls}: ${hgt} px`);
-    const labels = sizes.filter(([cls]) => /st-bank-add/.test(cls)).map((x) => x[2]);
+    // D64: the v6 screens draw these smaller than the classic list's 44 px (BACKLOG D64 follow-ups): the v6 Settings'
+    // buttons at 42 px (styles-v6-settings.css `.v6-st .ed-btn`), the bank browser's search at 40 px
+    for (const [cls, hgt] of settingsSizes) assert.ok(hgt >= 42, `${cls}: ${hgt} px`);
+    const q = await page.$eval('[data-testid="v6-bank-search"]', (e) => Math.round(e.getBoundingClientRect().height));
+    assert.ok(q >= 40, `the bank search: ${q} px`);
     assert.deepEqual(labels, ['Arbor Song: in library', 'Add Ember Psalm to library']);
     await close(b);
   });

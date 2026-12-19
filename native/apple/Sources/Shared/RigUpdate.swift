@@ -20,7 +20,18 @@
 // That allowlist guards the feed → open path (a feed's URLs reach the browser only through it). It is defence in
 // depth, not a boundary against page script: a main-frame navigation or window.open to http(s) goes to the browser
 // through RigNavigation / RigExternal unfiltered (n9-skeptic N2).
-// Never installs, quits or shows a dialog (1.x: the builds are ad-hoc signed, so nothing could install them anyway).
+// AUTOUPDATE (2.0.2): one click installs. Two more methods (the pure parts are RigUpdateInstall.swift):
+//     updateInstall               → the install status (below): starts it. Swift reads the release list itself (the
+//                                   fixed URL, or RIG_UPDATE_FEED), downloads that release's Worship-Rig-arm64.zip and
+//                                   SHA256SUMS, checks the SHA-256, unzips (ditto), checks the bundle (id, version,
+//                                   arm64, codesign), strips quarantine, then quits through the normal quit path with
+//                                   a helper (RigUpdateHelper) waiting to swap the bundles and relaunch. The page
+//                                   passes nothing
+//     updateInstallStatus         → {state: idle | checking | downloading | verifying | restarting | failed,
+//                                   progress?, received?, total?, version?, error?, detail?}
+//   updateInfo adds install {ok, reason} (RigUpdateLocation: ok | translocated | read-only | not-writable |
+//   not-an-app | unsupported) and lastInstall {result, detail} (the helper's line from the last update, once).
+// Otherwise it never quits or shows a dialog.
 // `supported` follows 1.x's updateSupported(): a feed set → on; the self-test without a feed, RIG_UPDATE_CHECK=0 or a
 // Debug build (1.x: running from source) → off, and then updateFetch never touches the network.
 // The self-test sets persist = false (the cache stays in memory) and opensBrowser = false (updateOpen records the URL
@@ -32,7 +43,8 @@ import AppKit
 import Foundation
 
 final class RigUpdate: RigShellFeature {
-    let methods: [String] = ["updateInfo", "updateSetEnabled", "updateFetch", "updateSaveCache", "updateOpen"]
+    let methods: [String] = ["updateInfo", "updateSetEnabled", "updateFetch", "updateSaveCache", "updateOpen",
+                             "updateInstall", "updateInstallStatus"]
 
     static let repo = "ryanmye/worship-rig"
     /// 70-update.js LATEST_API: the release list. Not /releases/latest, which can be a 1.x release (D44's 1.1.2 after
@@ -83,6 +95,17 @@ final class RigUpdate: RigShellFeature {
     private var recent: [Date] = [] // network requests in the last hour
     private var lastAnswer: [String: Any]?
     private let redirects = RigUpdateRedirects()
+    // AUTOUPDATE (2.0.2): the installer's state (see the header)
+    /// false in the self-test: updateInstall refuses (the run never quits or replaces the app).
+    var installsSelf = true
+    private var installState: [String: Any] = ["state": "idle"]
+    private var installBusy = false
+    private var installWork: URL?
+    private var helper: Process?
+    private var downloader: RigUpdateDownloader?
+    private var lastInstall: [String: Any]?
+    private var lastInstallRead = false
+    private var autoInstallArmed = false
     private lazy var session: URLSession = {
         // no cookies, no cache, nothing on disk (1.x: its own in-memory session partition, { cache: false })
         let conf = URLSessionConfiguration.ephemeral
@@ -165,6 +188,10 @@ final class RigUpdate: RigShellFeature {
             reply(saveCache(body["cache"]), nil)
         case "updateOpen":
             reply(openURL(body["url"]), nil)
+        case "updateInstall":
+            reply(startInstall(), nil)
+        case "updateInstallStatus":
+            reply(installState, nil)
         default:
             reply(["error": "unknown method \(m)"], nil)
         }
@@ -175,6 +202,10 @@ final class RigUpdate: RigShellFeature {
         var out: [String: Any] = ["current": Self.currentVersion, "arch": Self.arch, "supported": supported,
                                   "feed": feedURL != nil]
         if let c = cache { out["cache"] = c }
+        let place: String = installVerdict()
+        out["install"] = ["ok": place == "ok", "reason": place]
+        if let last = readLastInstall() { out["lastInstall"] = last }
+        armTestAutoInstall()
         if let d = launchDelayMs {
             out["launchDelayMs"] = d
         } else if cache == nil {
@@ -295,6 +326,257 @@ final class RigUpdate: RigShellFeature {
         return out
     }
 
+    // MARK: one-click install (AUTOUPDATE 2.0.2)
+
+    /// The running app's bundle (what the helper replaces).
+    static var appURL: URL { Bundle.main.bundleURL }
+    /// The helper's one line from the last update (RigUpdateHelper), read once on the next launch.
+    static var resultURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent(RigPaths.supportDirName, isDirectory: true)
+            .appendingPathComponent("update-result.txt")
+    }
+    static var logURL: URL {
+        let lib = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        return lib.appendingPathComponent("Logs/Worship Rig", isDirectory: true).appendingPathComponent("update.log")
+    }
+    /// The largest zip accepted (the app's size budget is 500 MB; today's zip is 80 MB).
+    static let maxZip: Int64 = 1024 * 1024 * 1024
+    /// How long the helper waits for this process to exit (a quit that asks about a recording can take a while).
+    static let helperWaitSeconds = 600
+
+    /// RIG_UPDATE_DOWNLOAD_BASE (tests only, gated like RIG_UPDATE_FEED): replaces
+    /// https://github.com/ryanmye/worship-rig/releases/download, e.g. http://127.0.0.1:8999/download for a local
+    /// fake release. Only https, or http to 127.0.0.1.
+    static var downloadBase: String {
+        guard feedAllowed, let s = ProcessInfo.processInfo.environment["RIG_UPDATE_DOWNLOAD_BASE"], !s.isEmpty,
+              let c = URLComponents(string: s) else { return RigUpdateRelease.defaultDownloadBase }
+        let ok = c.scheme == "https" || (c.scheme == "http" && c.host == "127.0.0.1")
+        if !ok { NSLog("rig update: RIG_UPDATE_DOWNLOAD_BASE must be https or http://127.0.0.1; ignored") }
+        return ok ? s : RigUpdateRelease.defaultDownloadBase
+    }
+
+    /// ok | translocated | read-only | not-writable | not-an-app | unsupported
+    func installVerdict() -> String {
+        guard supported, installsSelf else { return "unsupported" }
+        return RigUpdateLocation.check(Self.appURL).rawValue
+    }
+
+    private func readLastInstall() -> [String: Any]? {
+        if lastInstallRead { return lastInstall }
+        lastInstallRead = true
+        guard persist, installsSelf else { return nil }
+        let url = Self.resultURL
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        try? FileManager.default.removeItem(at: url)
+        let line = text.split(separator: "\n").first.map(String.init) ?? ""
+        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        guard let result = parts.first, ["ok", "rolled-back", "aborted", "failed"].contains(result) else { return nil }
+        lastInstall = ["result": result, "detail": parts.count > 1 ? String(parts[1].prefix(300)) : ""]
+        NSLog("rig update: the last update says: %@", line)
+        return lastInstall
+    }
+
+    /// RIG_UPDATE_TEST_AUTOINSTALL=1 (gated like RIG_UPDATE_FEED): the end-to-end test's stand-in for the click.
+    private func armTestAutoInstall() {
+        guard !autoInstallArmed, Self.feedAllowed, !RigSelfTest.requested,
+              ProcessInfo.processInfo.environment["RIG_UPDATE_TEST_AUTOINSTALL"] == "1" else { return }
+        autoInstallArmed = true
+        NSLog("rig update: RIG_UPDATE_TEST_AUTOINSTALL: installing in 3 s")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in _ = self?.startInstall() }
+    }
+
+    private func setInstall(_ state: String, _ extra: [String: Any] = [:]) {
+        var s: [String: Any] = ["state": state]
+        if let v = installState["version"], state != "idle" { s["version"] = v }
+        for (k, v) in extra { s[k] = v }
+        installState = s
+    }
+
+    private func failInstall(_ error: String, _ detail: String = "") {
+        NSLog("rig update: install failed: %@ %@", error, detail)
+        installBusy = false
+        downloader = nil
+        if let w = installWork { try? FileManager.default.removeItem(at: w) }
+        installWork = nil
+        setInstall("failed", ["error": error, "detail": detail])
+    }
+
+    func startInstall() -> [String: Any] {
+        if installBusy { return installState }
+        let place = installVerdict()
+        guard place == "ok" else {
+            setInstall("failed", ["error": "location", "detail": place])
+            return installState
+        }
+        installBusy = true
+        installState = ["state": "checking"]
+        releaseList { [weak self] data, err in
+            guard let self else { return }
+            guard let data else { return self.failInstall("offline", err ?? "") }
+            switch RigUpdateRelease.pick(data, current: Self.currentVersion, downloadBase: Self.downloadBase) {
+            case .failure(let f): self.failInstall(f.rawValue)
+            case .success(let rel): self.download(rel)
+            }
+        }
+        return installState
+    }
+
+    /// The release list for the installer: the feed file, or one GET of the fixed URL (a click, so outside the
+    /// check's floor, but counted in it).
+    private func releaseList(_ done: @escaping (Data?, String?) -> Void) {
+        let finish: ([String: Any]) -> Void = { answer in
+            DispatchQueue.main.async {
+                let status = answer["status"] as? Int ?? 0
+                let body = answer["body"] as? String ?? ""
+                if status == 200, !body.isEmpty { return done(Data(body.utf8), nil) }
+                done(nil, status == 0 ? (answer["detail"] as? String ?? "no answer") : "HTTP \(status)")
+            }
+        }
+        if let feed = feedURL { return readFeed(feed, finish) }
+        guard let url = URL(string: Self.releasesAPI) else { return finish(["error": "bad URL"]) }
+        recent.append(Date())
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: Self.timeout)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("Worship-Rig/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("en", forHTTPHeaderField: "Accept-Language")
+        session.dataTask(with: req) { data, response, error in
+            if let error { return finish(["detail": error.localizedDescription]) }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            finish(RigUpdate.answer(status: status, data: data ?? Data(), rate: nil))
+        }.resume()
+    }
+
+    private func download(_ rel: RigUpdateRelease) {
+        installState = ["state": "downloading", "version": rel.version, "progress": 0]
+        let work: URL
+        do {
+            // a folder on the app's volume, so the helper's moves are renames
+            work = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                               appropriateFor: Self.appURL, create: true)
+        } catch {
+            return failInstall("disk", error.localizedDescription)
+        }
+        installWork = work
+        let dl = RigUpdateDownloader(base: Self.downloadBase, maxBytes: Self.maxZip)
+        downloader = dl
+        dl.fetch(rel.sumsURL, to: work.appendingPathComponent(RigUpdateRelease.sumsName), progress: nil) {
+            [weak self] err in
+            guard let self, self.downloader === dl else { return }
+            if let err { return self.failInstall("download", "SHA256SUMS: \(err)") }
+            let zip = work.appendingPathComponent(RigUpdateRelease.zipName)
+            dl.fetch(rel.zipURL, to: zip, progress: { [weak self] got, total in
+                guard let self, self.downloader === dl else { return }
+                var s: [String: Any] = ["received": got]
+                if total > 0 {
+                    s["total"] = total
+                    s["progress"] = min(1, Double(got) / Double(total))
+                }
+                self.setInstall("downloading", s)
+            }) { [weak self] err in
+                guard let self, self.downloader === dl else { return }
+                if let err { return self.failInstall("download", err) }
+                self.verify(rel, work: work, zip: zip)
+            }
+        }
+    }
+
+    private func verify(_ rel: RigUpdateRelease, work: URL, zip: URL) {
+        setInstall("verifying")
+        let bundleID = Bundle.main.bundleIdentifier ?? ""
+        let current = Self.currentVersion
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result: (String, String, URL?) = RigUpdate.check(rel, work: work, zip: zip, bundleID: bundleID,
+                                                                 current: current)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let app = result.2 else { return self.failInstall(result.0, result.1) }
+                self.restart(into: app, work: work)
+            }
+        }
+    }
+
+    /// Off the main thread: checksum, unzip, bundle checks, quarantine. ("", "", app) or (error, detail, nil).
+    static func check(_ rel: RigUpdateRelease, work: URL, zip: URL, bundleID: String,
+                      current: String) -> (String, String, URL?) {
+        let sumsFile = work.appendingPathComponent(RigUpdateRelease.sumsName)
+        guard let sumsData = try? Data(contentsOf: sumsFile), sumsData.count <= RigUpdateSums.maxBytes else {
+            return ("checksum", "SHA256SUMS unreadable", nil)
+        }
+        let sums = RigUpdateSums.parse(String(decoding: sumsData, as: UTF8.self))
+        if let bad = RigUpdateSums.verify(file: zip, name: RigUpdateRelease.zipName, sums: sums,
+                                          apiDigest: rel.zipDigest) {
+            return ("checksum", bad, nil)
+        }
+        let out = work.appendingPathComponent("unzipped", isDirectory: true)
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-x", "-k", "--noqtn", zip.path, out.path]
+        ditto.standardOutput = FileHandle.nullDevice
+        ditto.standardError = FileHandle.nullDevice
+        do { try ditto.run() } catch { return ("unzip", error.localizedDescription, nil) }
+        ditto.waitUntilExit()
+        try? FileManager.default.removeItem(at: zip)
+        guard ditto.terminationStatus == 0 else { return ("unzip", "ditto exit \(ditto.terminationStatus)", nil) }
+        guard let app = RigUpdateBundle.find(in: out) else { return ("bundle", "not-an-app", nil) }
+        RigUpdateQuarantine.strip(app) // URLSession downloads carry none; ditto --noqtn adds none; belt and braces
+        if RigUpdateQuarantine.anyLeft(app) { return ("bundle", "quarantine", nil) }
+        if let bad = RigUpdateBundle.validate(app, bundleID: bundleID, current: current, expected: rel.version) {
+            return ("bundle", bad, nil)
+        }
+        return ("", "", app)
+    }
+
+    /// Writes the helper, starts it (it waits for this process to exit), then quits through the normal quit path
+    /// (RigAppDelegate: the recording question, the last backup). A cancelled quit stops the helper.
+    private func restart(into app: URL, work: URL) {
+        let script = work.appendingPathComponent("rig-update.sh")
+        do {
+            try RigUpdateHelper.script.write(to: script, atomically: true, encoding: .utf8)
+        } catch {
+            return failInstall("disk", error.localizedDescription)
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = RigUpdateHelper.arguments(script: script, pid: getpid(), app: Self.appURL, new: app, work: work,
+                                                result: Self.resultURL)
+        p.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": NSHomeDirectory(),
+                         "RIG_SWAP_WAIT": String(Self.helperWaitSeconds)]
+        try? FileManager.default.createDirectory(at: Self.resultURL.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: Self.logURL.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: Self.logURL.path) {
+            FileManager.default.createFile(atPath: Self.logURL.path, contents: nil)
+        }
+        if let log = try? FileHandle(forWritingTo: Self.logURL) {
+            _ = try? log.seekToEnd()
+            p.standardOutput = log
+            p.standardError = log
+        } else {
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+        }
+        p.standardInput = FileHandle.nullDevice
+        do { try p.run() } catch { return failInstall("helper", error.localizedDescription) }
+        helper = p
+        setInstall("restarting")
+        NSLog("rig update: helper %d waiting; quitting to install %@", p.processIdentifier, app.path)
+        RigAppDelegate.quitCancelled = { [weak self] in self?.quitWasCancelled() }
+        // a moment for the page's next poll to show "Restarting…". A run-loop timer, not a main-queue block: the quit
+        // path answers .terminateLater and replies from main-queue blocks, which can't run while terminate(_:) waits
+        // inside one (the e2e run hung there)
+        Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { _ in NSApp.terminate(nil) }
+    }
+
+    /// The quit was cancelled (the recording question): stop the helper, nothing changes, the page says so.
+    private func quitWasCancelled() {
+        RigAppDelegate.quitCancelled = nil
+        if let h = helper, h.isRunning { h.terminate() }
+        helper = nil
+        failInstall("quit-cancelled")
+    }
+
     // MARK: opening
 
     func openURL(_ raw: Any?) -> [String: Any] {
@@ -404,6 +686,103 @@ final class RigUpdateRedirects: NSObject, URLSessionTaskDelegate {
         let host: Bool = comps.host?.lowercased() == RigUpdate.apiHost
         let noPort: Bool = comps.port == nil || comps.port == 443
         return https && host && noPort
+    }
+}
+/// AUTOUPDATE (2.0.2): the installer's downloads, one at a time, to a file, with progress. Redirects (GitHub's assets
+/// go to release-assets.githubusercontent.com) are followed only to https://github.com or an https
+/// *.githubusercontent.com host, or within the test base's origin (RIG_UPDATE_DOWNLOAD_BASE). Ephemeral: no cookies,
+/// no cache. Callbacks on the main thread.
+final class RigUpdateDownloader: NSObject, URLSessionDownloadDelegate {
+    private let testOrigin: String?
+    private let maxBytes: Int64
+    private var dest: URL?
+    private var progress: ((Int64, Int64) -> Void)?
+    private var done: ((String?) -> Void)?
+    private var moved: String? // nil = moved; else why not
+    private lazy var session: URLSession = {
+        let conf = URLSessionConfiguration.ephemeral
+        conf.timeoutIntervalForRequest = 60
+        conf.timeoutIntervalForResource = 30 * 60
+        conf.requestCachePolicy = .reloadIgnoringLocalCacheData
+        conf.urlCache = nil
+        conf.httpCookieStorage = nil
+        conf.httpShouldSetCookies = false
+        return URLSession(configuration: conf, delegate: self, delegateQueue: nil)
+    }()
+
+    init(base: String, maxBytes: Int64) {
+        self.maxBytes = maxBytes
+        if base != RigUpdateRelease.defaultDownloadBase, let c = URLComponents(string: base) {
+            testOrigin = Self.origin(c)
+        } else {
+            testOrigin = nil
+        }
+    }
+
+    deinit { session.invalidateAndCancel() }
+
+    private static func origin(_ c: URLComponents) -> String {
+        "\(c.scheme?.lowercased() ?? "")://\(c.host?.lowercased() ?? ""):\(c.port ?? (c.scheme == "http" ? 80 : 443))"
+    }
+
+    func allowed(_ url: URL?) -> Bool {
+        guard let url, let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        if let t = testOrigin { return Self.origin(c) == t }
+        let host = c.host?.lowercased() ?? ""
+        let port = c.port == nil || c.port == 443
+        return c.scheme?.lowercased() == "https" && port && (host == "github.com"
+            || host.hasSuffix(".githubusercontent.com"))
+    }
+
+    func fetch(_ url: URL, to file: URL, progress: ((Int64, Int64) -> Void)?, done: @escaping (String?) -> Void) {
+        guard allowed(url) else { return done("refused \(url.host ?? "?")") }
+        dest = file
+        self.progress = progress
+        self.done = done
+        moved = "no file"
+        var req = URLRequest(url: url)
+        req.setValue("Worship-Rig/\(RigUpdate.currentVersion)", forHTTPHeaderField: "User-Agent")
+        session.downloadTask(with: req).resume()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(allowed(request.url) ? request : nil)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        if totalBytesWritten > maxBytes || totalBytesExpectedToWrite > maxBytes {
+            downloadTask.cancel()
+            return
+        }
+        let p = progress
+        DispatchQueue.main.async { p?(totalBytesWritten, max(totalBytesExpectedToWrite, 0)) }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        // the temporary file is gone when this returns: move it now
+        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            moved = "HTTP \(status)"
+            return
+        }
+        guard let dest else { return }
+        do {
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.moveItem(at: location, to: dest)
+            moved = nil
+        } catch {
+            moved = error.localizedDescription
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let why: String? = error.map { $0.localizedDescription } ?? moved
+        let d = done
+        done = nil
+        progress = nil
+        DispatchQueue.main.async { d?(why) }
     }
 }
 #endif

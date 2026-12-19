@@ -9,7 +9,7 @@
 //   meta.packSongs record as today's add), Add to setlist; Try it (storage bytes, export, meta.edited, the library
 //   order unchanged, even after fader moves in the trial), Back (song, setlist entry, Revert snapshot), Keep (added +
 //   selected), the banner's Add to setlist, Perform lock, reload ends a trial; My library mode; iPad portrait layout;
-//   flag off: today's Settings list, nothing of v6 fetched; zero console.error and no HTTP ≥ 400. U7c: the song menu
+//   zero console.error and no HTTP ≥ 400 (D64 2.0.2: the flag-off check is gone with the classic screens). U7c: the song menu
 //   (⋯ by the song name) on a trial song.
 //   node test/phase2/ui-v6-bank/run.mjs   (screenshots → ./screenshots or UI7A_SHOTS=<dir>; UI7A_ONLY=<regex>)
 import { createRequire } from 'node:module';
@@ -20,7 +20,6 @@ import os from 'node:os';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
-import { CLASSIC_Q } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 import { blankSong, defaultFx } from '../../../app/js/presets.js';
 import { defaultSlot } from '../../../app/js/shared/params.js';
 import { SPACE_PRESETS, ECHO_PRESETS } from '../../../app/js/shared/fx-presets.js';
@@ -189,11 +188,10 @@ const flushed = async () => {
 try {
   await newPage();
 
-  await T('no pack: today’s app asks nothing; v6 entries disabled; the browser says so', async () => {
-    await boot(CLASSIC_Q);
-    assert.equal(reqs.includes('/api/user-patches'), false, 'never requested without a pack');
-    await boot('?ui6=1');
+  await T('no pack: the app asks nothing; v6 entries disabled; the browser says so', async () => {
+    await boot();
     await until(() => !!window.__rig.views.v6);
+    assert.equal(reqs.includes('/api/user-patches'), false, 'never requested without a pack');
     await page.click(tid('v6-sb-tab-setlist'));
     await page.click(tid('v6-sl-add'));
     await until(() => !!document.querySelector('[data-testid="v6-addsong"]'));
@@ -733,7 +731,7 @@ try {
     async () => {
       await context.close();
       await newPage();
-      await boot('?ui6=1');
+      await boot();
       // a library just under LIBRARY_RESTORE_MAX_CHARS (an unknown nested field: kept as it is), so a Keep is refused
       const size = await ev(() => {
         const { store } = window.__rig;
@@ -783,21 +781,7 @@ try {
       await back();
     });
 
-  await T('flag off (a fresh profile, packs present): today’s Settings Song bank list; nothing of v6 fetched',
-    async () => {
-      await context.close();
-      v6Fetches.length = 0;
-      await newPage();
-      await boot(CLASSIC_Q);
-      assert.equal(await ev(() => window.__rig.views.v6), null);
-      assert.equal(await ev(() => typeof window.__rig.controller.trial()), 'object');
-      await ev(() => window.__rig.ctx.openSettings({ section: 'bank' }));
-      await until(() => document.querySelector('details.st-bank')?.open === true);
-      assert.equal(await ev(() => document.querySelectorAll('.st-bank-item').length), 7);
-      assert.deepEqual(v6Fetches, []);
-      assert.equal(await ev(() => document.querySelectorAll('.v6, [data-testid^="v6-"]').length), 0);
-      await ev(() => window.__rig.ctx.closeSettings());
-    });
+  // D64 (2.0.2): the flag-off check (today's Settings Song bank list, nothing of v6) went with the classic screens
 
   await T('zero console.error and no HTTP ≥ 400', async () => {
     assert.deepEqual(errors, []);

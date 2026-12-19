@@ -5103,7 +5103,12 @@ export function createController(o) {
       // restarting → 'stalled'; 'asleep' (lowres2 audio sleep) is a contract v1 value too
       audio: ['running', 'stalled', 'suspended', 'asleep'].includes(status.audio) ? status.audio : 'stalled',
       latencyMs: Number.isFinite(lat) ? Math.round(lat * 10) / 10 : 0,
-      midi: { connected: !!(status.midi && status.midi.connected), name: (status.midi && status.midi.name) || null },
+      midi: {
+        connected: !!(status.midi && status.midi.connected),
+        name: (status.midi && status.midi.name) || null,
+        // MIDIFB (2.0.2, bus optional): the all-ports fallback, so the popover says "Listening: <port>" as the lamp
+        ...(status.midi && status.midi.connected && status.midi.fallback ? { fallback: true } : {}),
+      },
       lowResource: lowResEff,
       recording: !!status.recording,
       windowVisible: isWindowVisible(),

@@ -42,6 +42,16 @@ const WHEEL_GLIDE_STEP = 0.025;
  * keys and input still count.
  */
 const PEDAL_STUCK_SEC = 30;
+/**
+ * RESTRIKE (2.0.2, BACKLOG "Re-strike under the pedal"): striking a note the sustain pedal holds lets the old voice
+ * release over RESTRIKE_RELEASE (s to −60 dB) next to the new one, as a re-struck piano string keeps ringing; before
+ * 2.0.2 it was cut in 30 ms. 0.25 is a first guess, to be tuned by ear. At most RESTRIKE_MAX_VOICES voices of one
+ * sounding note per slot (the new one included): a further re-strike cuts the oldest released one in RESTRIKE_CUT.
+ * Steals (20 ms) and PANIC (30 ms) are unchanged. Native twin: native/core/src/model/perform.cpp kRestrike*.
+ */
+const RESTRIKE_RELEASE = 0.25;
+const RESTRIKE_MAX_VOICES = 3;
+const RESTRIKE_CUT = 0.03;
 const PAD_LIKE = new Set(['synth:warm-pad', 'synth:glass-pad', 'synth:strings', 'synth:supersaw-pad', 'synth:juno-pad', 'synth:shimmer-pad', 'organ:soft-pad']);
 /** Default sample manifests, relative to the app root: factory + the optional "My Samples" one. */
 export const DEFAULT_MANIFEST_URLS = Object.freeze(['./samples/manifest.json', './api/user-samples/manifest.json']);
@@ -308,6 +318,7 @@ export class AudioEngine extends EventTarget {
     this.pedal = false;
     this._pedalSwell = false; // v11-touch: the drone (rebuilt with the graph) starts unswelled
     this.pedaled = new Set();
+    this.restruck = []; // RESTRIKE: {channel, sn, voice, until} re-struck voices still releasing, oldest first
     this._inputAt = -Infinity; // v11-reverb-quiet: audio time of the last input (noteInput); a new context: none yet
     this._pedalDownAt = 0;
     this.bend = 0;
@@ -2158,17 +2169,20 @@ export class AudioEngine extends EventTarget {
         entries.push({ slotIndex: i, instrument: sc.inst, voice: null, channel: sc, mono: true, phys: n });
         return;
       }
-      // re-strike of a pedaled note on this slot: fade the old voice 30 ms, then start the new one
+      // re-strike of a pedaled note on this slot: the old voice releases over RESTRIKE_RELEASE (RESTRIKE, 2.0.2;
+      // it was a 30 ms fade), then the new one starts
       for (const pe of this.pedaled) {
         if (pe.voice?.state === 'dead') {
           this._unpedal(pe); // rang out while the pedal stayed down
           continue;
         }
         if (pe.channel === sc && pe.soundingNote === sn) {
-          this._fadeVoice(sc.inst, pe.voice, t, 0.03);
+          this._fadeVoice(sc.inst, pe.voice, t, RESTRIKE_RELEASE);
+          this.restruck.push({ channel: sc, sn, voice: pe.voice, until: t + RESTRIKE_RELEASE });
           this._unpedal(pe);
         }
       }
+      this._restrikeCap(sc, sn, t);
       let voice = null;
       try {
         voice = sc.inst.noteOn(sn, v01, t);
@@ -2266,6 +2280,24 @@ export class AudioEngine extends EventTarget {
     this.pedaled.clear();
   }
 
+  /**
+   * RESTRIKE: keep at most RESTRIKE_MAX_VOICES voices of sounding note `sn` on channel `sc` once the next one starts:
+   * the oldest re-struck voices still releasing are cut in RESTRIKE_CUT. An entry counts until its release reaches
+   * −60 dB (`until`), by the audio clock only, as native perform.cpp restrikeCap does.
+   */
+  _restrikeCap(sc, sn, t) {
+    if (!this.restruck.length) return;
+    this.restruck = this.restruck.filter((r) => r.until > t);
+    let n = 0;
+    for (const r of this.restruck) if (r.channel === sc && r.sn === sn) n++;
+    while (n + 1 > RESTRIKE_MAX_VOICES) {
+      const i = this.restruck.findIndex((r) => r.channel === sc && r.sn === sn);
+      const [r] = this.restruck.splice(i, 1);
+      this._fadeVoice(sc.inst, r.voice, t, RESTRIKE_CUT);
+      n--;
+    }
+  }
+
   _fadeVoice(inst, voice, t, sec) {
     if (!voice) return;
     if (typeof inst.fadeOutVoice === 'function') inst.fadeOutVoice(voice, t, sec);
@@ -2341,6 +2373,7 @@ export class AudioEngine extends EventTarget {
     }
     this.sounding.clear();
     this._unpedalAll();
+    this.restruck = [];
     this.held.clear();
     this.pedal = false;
     this._syncPedalSwell(t);
@@ -2366,6 +2399,7 @@ export class AudioEngine extends EventTarget {
       for (const sc of [...this.slots, ...this.retiring]) if (sc) sc.mono = { notes: new Map(), cur: null, pedalHold: false };
       this.sounding.clear();
       this._unpedalAll();
+      this.restruck = [];
     });
   }
 

@@ -135,7 +135,7 @@ test('views: every pad gate reads a member (choosePadFolder / listPads), none re
   const settings = read('views/settings.js');
   assert.match(settings,
     /const canPadFolder = isElectron \|\| \(nativeShell && typeof rig\.choosePadFolder === 'function'\);/);
-  for (const f of ['views/perform.js', 'views/v6/edit/drone.js', 'views/v6/sidebar/drone.js']) {
+  for (const f of ['views/v6/edit/drone.js', 'views/v6/sidebar/drone.js']) {
     assert.match(read(f), /rig\.isElectron \|\| \(rig\.shell === 'native' && typeof rig\.listPads === 'function'\)/,
       f);
   }

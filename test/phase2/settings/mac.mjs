@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { runImporterTests } from './importer.mjs';
 import { runDeleteSoundsTests, FAKE_DELETABLE } from './delete-sounds.mjs';
-import { classic } from '../../classic-ui.mjs'; // classic screens: removed with the classic code (D64)
 
 /** L11-9: the press-to-test result when the press arrives */
 const WORKS = 'Worship Rig gets it. If another app also reacts, pick another.';
@@ -160,6 +159,13 @@ function installFakeRig() {
       F.calls.push(['openUpdate', kind]);
       return { ok: true, url: kind === 'download' ? F.up.downloadUrl : F.up.pageUrl };
     },
+    // AUTOUPDATE (2.0.2): 70-update.js installUpdate; F.installSeq = the install states pushed after the click
+    installUpdate: async () => {
+      F.calls.push(['installUpdate']);
+      (F.installSeq || []).forEach((inst, n) => setTimeout(() => F.pushUp({ install: { ...F.up.install, ...inst } }),
+        150 * (n + 1)));
+      return F.pushUp({ install: { ...F.up.install, state: 'checking' } });
+    },
     rescanUserSamples: async () => {
       F.calls.push(['rescanUserSamples']);
       return { count: 0, instruments: [], packs: [], roots: [], errors: [] };
@@ -244,7 +250,7 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
   };
   const ev = (fn, arg) => page.evaluate(fn, arg);
   const until = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout, polling: 50 });
-  const fixture = classic(`${origin}/test/phase2/settings/fixture.html?key=rig.v1`);
+  const fixture = `${origin}/test/phase2/settings/fixture.html?key=rig.v1`;
   const boot = async (p) => {
     await p.goto(fixture);
     await p.waitForFunction(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null,
@@ -316,15 +322,16 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
         const host = document.getElementById('view-settings');
         const catOf = (sel) => host.querySelector(sel)?.closest('[role=tabpanel]')?.dataset.cat ?? null;
         return {
-          tabs: [...host.querySelectorAll('[role=tab]')].map((t) => t.textContent),
+          tabs: [...host.querySelectorAll('[role=tab]')].map((t) => t.dataset.cat),
           menubar: catOf('[data-testid="settings-menubar"]'), hotkeys: catOf('[data-testid="settings-hotkeys"]'),
           toggle: catOf('[data-testid="setting-update-check"]'), line: catOf('[data-testid="update-status"]'),
           login: catOf('[data-testid="setting-mb-login"]'), lowres: catOf('[data-testid="setting-mb-lowres"]'),
           gb: catOf('[data-testid="gb-open"]'), resource: catOf('[data-testid="setting-mb-resource"]'),
         };
       });
-      assert.deepEqual(r.tabs, ['Sound', 'Keyboards & MIDI', 'Sounds & Samples', 'Look', 'Library & Backup', 'Mac',
-        'About']);
+      // D64 (2.0.2): the v6 Settings always applies (MIDI Learn and Perform layout are categories; names carry summaries)
+      assert.deepEqual(r.tabs, ['sound', 'keyboards', 'midilearn', 'samples', 'layout', 'look', 'library', 'mac',
+        'about']);
       assert.deepEqual({ ...r, tabs: undefined }, { tabs: undefined, menubar: 'mac', hotkeys: 'mac', toggle: 'mac',
         line: 'about', login: 'mac', lowres: 'mac', gb: 'samples', resource: 'about' });
       await closeSettings();
@@ -611,6 +618,52 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
       await ev(() => window.__fake.pushUp({ state: 'unsupported', error: null }));
       await until((s) => document.querySelector(s).textContent === 'Update checks run in the installed Mac app.', line);
       assert.equal(await page.isHidden('[data-testid="update-check-now"]'), true);
+      await closeSettings();
+    });
+    await T('updates (AUTOUPDATE 2.0.2): Update and restart shows progress; a failure says why and offers Download; '
+      + 'a dmg copy says where to move it', async () => {
+      const line = '[data-testid="update-status"]';
+      await openSettings(page, 'about');
+      await ev(() => window.__fake.pushUp({ state: 'update', latest: '1.1.1', error: null,
+        pageUrl: 'https://github.com/ryanmye/worship-rig/releases/tag/v1.1.1', asset: 'Worship-Rig-arm64.dmg',
+        downloadUrl: 'https://github.com/ryanmye/worship-rig/releases/download/v1.1.1/Worship-Rig-arm64.dmg',
+        install: { can: true, reason: 'ok', state: 'idle', last: null } }));
+      await page.locator('[data-testid="settings-update"]').scrollIntoViewIfNeeded();
+      await until((s) => document.querySelector(s).textContent === 'Version 1.1.1 is available. You have 1.0.1.', line);
+      assert.equal(await page.isVisible('[data-testid="update-install"]'), true);
+      assert.equal(await page.textContent('[data-testid="update-install"]'), 'Update and restart');
+      assert.equal(await page.isHidden('[data-testid="update-download"]'), true, 'one click replaces Download');
+      await ev(() => {
+        window.__fake.installSeq = [{ state: 'downloading', version: '1.1.1', progress: 0.42, received: 42, total: 100 },
+          { state: 'downloading', version: '1.1.1', progress: 0.42, received: 42, total: 100 },
+          { state: 'downloading', version: '1.1.1', progress: 0.42, received: 42, total: 100 },
+          { state: 'verifying' }, { state: 'failed', error: 'checksum', detail: 'mismatch' }];
+      });
+      await page.click('[data-testid="update-install"]');
+      await until(() => window.__fake.calls.some((c) => c[0] === 'installUpdate'));
+      await until((s) => document.querySelector(s).textContent === 'Downloading version 1.1.1… 42%', line);
+      assert.equal(await page.isVisible('[data-testid="update-progress"]'), true);
+      assert.equal(await ev(() => document.querySelector('[data-testid="update-progress"]').value), 0.42);
+      assert.equal(await page.isHidden('[data-testid="update-install"]'), true, 'no second click while it runs');
+      assert.equal(await page.isHidden('[data-testid="update-check-now"]'), true);
+      await ev(() => document.activeElement?.blur?.());
+      await page.locator('.st-section[aria-label="About"]').screenshot({ path: path.join(SHOTS, 'mac-about-install.png') });
+      await until((s) => /didn’t match its checksum/.test(document.querySelector(s).textContent), line);
+      assert.equal(await page.isHidden('[data-testid="update-progress"]'), true);
+      assert.equal(await page.isVisible('[data-testid="update-download"]'), true, 'Download is the fallback');
+      assert.equal(await page.textContent('[data-testid="update-install"]'), 'Try again');
+      // running from the dmg: no one-click button, Download plus where to move it
+      await ev(() => window.__fake.pushUp({ install: { can: false, reason: 'read-only', state: 'idle', last: null } }));
+      await until(() => !document.querySelector('[data-testid="update-where"]').hidden);
+      assert.match(await page.textContent('[data-testid="update-where"]'), /disk image.*Applications/);
+      assert.equal(await page.isHidden('[data-testid="update-install"]'), true);
+      assert.equal(await page.isVisible('[data-testid="update-download"]'), true);
+      // after the restart: the helper's result, once
+      await ev(() => window.__fake.pushUp({ state: 'latest', latest: '1.0.1', downloadUrl: null,
+        install: { can: true, reason: 'ok', state: 'idle', last: { result: 'ok', detail: '' } } }));
+      await until((s) => document.querySelector(s).textContent === 'Updated to version 1.0.1.', line);
+      assert.equal(await page.isHidden('[data-testid="update-where"]'), true);
+      await ev(() => window.__fake.pushUp({ install: { can: true, reason: 'ok', state: 'idle', last: null } }));
       await closeSettings();
     });
     await runImporterTests({ page, T, ev, until, openSettings: () => openSettings(page, 'samples'), calls, SHOTS });

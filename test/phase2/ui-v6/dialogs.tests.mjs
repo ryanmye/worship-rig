@@ -142,7 +142,7 @@ export async function dialogTests(x) {
   });
 
   await T('U7c Learn: right-click picks and opens it; Esc leaves (no panic; Esc always panics: panics and leaves); '
-    + 'Lock refuses / ends it; a song switch drops the half-made learn; Edit / flag off leave it', async () => {
+    + 'Lock refuses / ends it; a song switch drops the half-made learn; Edit / an unmount leave it', async () => {
     await toPerform();
     await page.click(tid('v6-echo-1'), { button: 'right' });
     await until(() => window.__rig.views.v6.learn.active);
@@ -194,14 +194,14 @@ export async function dialogTests(x) {
     await ev(() => window.__rig.ctx.setView('edit'));
     await until(() => !window.__rig.views.v6.learn.active);
     await toPerform();
-    // the flag going off with learn mode on: the capture is cancelled
+    // the v6 Perform taken down with learn mode on (D64: __rig.unmountViews): the capture is cancelled
     await ev(() => window.__rig.views.v6.learn.enter());
     assert.equal(await ev(() => window.__rig.midi.learning), '(capture)');
-    await ev(() => window.__rig.setUiV6(false));
+    await ev(() => window.__rig.unmountViews());
     assert.deepEqual(await ev(() => ({ learning: window.__rig.midi.learning,
       body: document.body.classList.contains('v6-learning'), marks: document.querySelectorAll('[data-v6-learn]').length,
     })), { learning: null, body: false, marks: 0 });
-    await ev(() => window.__rig.setUiV6(true));
+    await ev(() => window.__rig.mountViews());
     await until(() => !!document.querySelector('[data-testid="v6-perform"]'));
     await ev(() => window.__rig.store.set('settings.midiLearn', {}));
   });
@@ -666,6 +666,38 @@ export async function dialogTests(x) {
     await ev((id) => window.__rig.controller.selectSong(id), s0.id);
     await until((id) => window.__rig.store.currentSong().id === id, s0.id);
     await settled();
+    await clearToasts();
+  });
+
+  await T('U7CFIX Q7: Lock off takes the lock warnings down; a full stack never drops the toast just '
+    + 'added', async () => {
+    await toPerform();
+    await clearToasts();
+    const live = () => ev(() => [...document.querySelectorAll('#toasts .toast:not(.leaving) .toast-msg')]
+      .map((t) => t.textContent));
+    // two "Perform lock is on" warnings (7 s each), as Edit and ⚙ give them under Lock
+    await ev(() => window.__rig.store.set('settings.performLock', true));
+    try {
+      await ev(() => {
+        window.__rig.ctx.setView('edit');
+        window.__rig.ctx.openSettings();
+      });
+      const up = await live();
+      assert.equal(up.filter((t) => t.startsWith('Perform lock is on')).length, 2, up.join(' | '));
+    } finally {
+      await ev(() => window.__rig.store.set('settings.performLock', false));
+    }
+    // Lock off: both gone at once (well inside their 7 s)
+    const after = await live();
+    assert.deepEqual(after.filter((t) => t.startsWith('Perform lock is on')), [], after.join(' | '));
+    // any two warnings still up: the ok toast added third stays; the oldest warning makes room
+    await ev(() => {
+      const { ui } = window.__rig;
+      ui.toast('Q7 warning one', 'warn');
+      ui.toast('Q7 warning two', 'warn');
+      ui.toast('Q7 deleted, with its backup hint', 'ok');
+    });
+    assert.deepEqual(await live(), ['Q7 warning two', 'Q7 deleted, with its backup hint']);
     await clearToasts();
   });
 

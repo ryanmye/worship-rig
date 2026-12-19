@@ -60,12 +60,11 @@ export async function shutdown() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Mount one registered panel (or the full view) in a fresh browser context.
- * @param {string|null} panelId  'slot' | 'drone' | 'effects' | 'master' | 'song' | 'song-header' | 'setlist' | 'bottom'
- *                               (null with {full:true})
+ * Mount one registered panel in a fresh browser context (D64, 2.0.2: the classic whole view and its slot / drone /
+ * effects / master / bottom panels are gone; the v6 Edit mounts these three through the Edit core).
+ * @param {string} panelId  'song' | 'song-header' | 'setlist'
  * @param {object} [o]
  * @param {object} [o.panelOpts]     mount options, e.g. {slot: 2} or {focus: 'wheels'}
- * @param {boolean} [o.full]         mount the whole view (shell.mountEdit) instead of one panel
  * @param {{width:number,height:number}} [o.viewport]  default 1440×900
  * @param {string} [o.song]          factory id ('factory:glass-ocean'), song name or song id to select first
  * @param {boolean} [o.waitLoaded=true]  wait until the controller has loaded the current song (engine params valid)
@@ -80,7 +79,7 @@ export async function mountPanelForTest(panelId, o = {}) {
       return await mountOnce(panelId, o);
     } catch (err) {
       lastErr = err;
-      console.warn(`[edit-v2 harness] mount ${panelId ?? 'full'} attempt ${attempt} failed: ${err && err.message}`);
+      console.warn(`[edit-v2 harness] mount ${panelId} attempt ${attempt} failed: ${err && err.message}`);
     }
   }
   throw lastErr;
@@ -101,8 +100,7 @@ async function mountOnce(panelId, o) {
   });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   const q = new URLSearchParams();
-  if (o.full) q.set('full', '1');
-  else q.set('panel', panelId);
+  q.set('panel', panelId);
   if (o.panelOpts) q.set('opts', JSON.stringify(o.panelOpts));
   if (o.song) q.set('song', o.song);
   if (o.components === 'fallback') q.set('components', 'fallback');
@@ -130,9 +128,9 @@ async function mountOnce(panelId, o) {
   }
 
   const t = {
-    page, context, origin, errors, panelId: o.full ? null : panelId, full: !!o.full,
+    page, context, origin, errors, panelId,
     /** CSS selector of the mounted panel's host (block panel body or region host). */
-    host: o.full ? '#view-edit .ev2' : `#view-edit [data-panel="${panelId}"]`,
+    host: `#view-edit [data-panel="${panelId}"]`,
     ev, until, sleep,
     /** The current song (plain JSON). */
     song: () => ev(() => window.__rig.store.currentSong()),

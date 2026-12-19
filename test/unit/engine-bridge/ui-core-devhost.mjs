@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Opt-in: the ui-core Perform suite (test/phase2/ui-core/run.mjs, unchanged) against rig-devhost = the real UI on the
-// NATIVE core. ui-core-devhost.preload.cjs swaps server.js's createServer for rig-devhost; everything else (Chromium,
+// Opt-in: the ui-core Perform suite (test/phase2/ui-core/run.mjs, unchanged; since D64 / 2.0.2 its smaller v6 Perform
+// port) against rig-devhost = the real UI on the NATIVE core. ui-core-devhost.preload.cjs swaps server.js's createServer for rig-devhost; everything else (Chromium,
 // the page, the assertions) is the suite's own. NOT in run-all (it needs the C++ build and the native modules that
 // later waves land; until then most failures say what the core does not do yet, not what the shim gets wrong).
 //   node test/unit/engine-bridge/ui-core-devhost.mjs [--bin path/to/rig-devhost] [--grep <regex>] [--json]

@@ -7,7 +7,7 @@ import { holdButton } from '../components/holdButton.js';
 import { say } from '../components/voice.js';
 import { KEY_MAP } from '../../controller.js';
 import { MAX_SLOTS } from '../../shared/params.js';
-import { slotMuteState } from '../perform.js';
+import { slotMuteState } from './perform-lib.js';
 import { slotColor, button, icon, HOLD_MS } from './lib.js';
 import { rangeKeyboard } from './keyboard.js';
 

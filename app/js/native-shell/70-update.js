@@ -13,8 +13,10 @@
 //     works too).
 //   - the request is the shell's (`updateFetch`): Swift GETs the one fixed GitHub URL (or RIG_UPDATE_FEED, a file URL,
 //     for tests), so the page can't point it anywhere else; the page parses the answer.
-// Nothing is ever installed: Download opens the release's .dmg (Worship-Rig-arm64.dmg, else the .zip: N10's names,
-// package-release.sh) in the browser, and Swift opens only what its own copy of safeOpenUrl accepts (`updateOpen`).
+// Download opens the release's .dmg (Worship-Rig-arm64.dmg, else the .zip: N10's names, package-release.sh) in the
+// browser, and Swift opens only what its own copy of safeOpenUrl accepts (`updateOpen`). AUTOUPDATE (2.0.2): "Update
+// and restart" (rig.installUpdate) asks Swift to install; Swift picks the release, downloads and checks it and
+// restarts into it (RigUpdate.swift / RigUpdateInstall.swift). The page sends no URL and only shows the progress.
 //
 //   rig.setUpdateCheck(on)   → Promise<UpdateStatus | {error}>   shell-mirror.js mirrors settings.updateCheck (absent
 //                              = on); turning on schedules the launch check if one is due (≤ 1 a day)
@@ -25,10 +27,15 @@
 //                              idle (1.x's shape)
 //   rig.onUpdateStatus(cb)   → unsubscribe; cb(UpdateStatus) on every change
 //   rig.openUpdate(kind)     → Promise<{ok, url} | {error}>      'download' (falls back to the release page) | 'page'
+//   rig.installUpdate()      → Promise<UpdateStatus>             AUTOUPDATE: one-click install; every UpdateStatus
+//                              carries install {can, reason, state, progress, received, total, version, error,
+//                              detail, last}: state idle | checking | downloading | verifying | restarting | failed;
+//                              `last` = the helper's result from the update before this launch ({result, detail})
 // Swift methods: updateInfo → {current (CFBundleShortVersionString), arch, supported, launchDelayMs, cache (JSON text
 // or null)}; updateSetEnabled {on}; updateFetch → {status, body, rateRemaining} | {error}; updateSaveCache {cache};
-// updateOpen {url}. Swift keeps its own copy of the switch, a request floor (60 s, 10 an hour) and the URL allowlist,
-// so none of the off rule, the rate or the open rests on this page alone.
+// updateOpen {url}; updateInstall / updateInstallStatus → the install state. Swift keeps its own copy of the switch,
+// a request floor (60 s, 10 an hour) and the URL allowlist, so none of the off rule, the rate or the open rests on
+// this page alone.
 (function () {
   'use strict';
   var w = window;
@@ -360,6 +367,44 @@
     });
   }
 
+  // ---- AUTOUPDATE (2.0.2): the one-click install's state, polled from Swift while it runs
+  var INSTALL_POLL_MS = 300;
+  var WORKING = { checking: true, downloading: true, verifying: true, restarting: true };
+  var place = { can: false, reason: 'unsupported', last: null }; // from updateInfo
+  var inst = { state: 'idle' };
+  var polling = false;
+  var installCore = null; // the checker, once made
+
+  /** The page's UpdateStatus plus `install` (a copy: callers can't change the shared state). */
+  function withInstall(s) {
+    var i = { can: place.can, reason: place.reason, last: place.last, state: 'idle' };
+    ['state', 'progress', 'received', 'total', 'version', 'error', 'detail'].forEach(function (k) {
+      if (inst[k] !== undefined && inst[k] !== null) i[k] = inst[k];
+    });
+    return Object.assign({}, s, { install: i });
+  }
+  function setInst(r) {
+    if (!isObj(r) || typeof r.state !== 'string') return false;
+    inst = r;
+    if (installCore) emit(withInstall(installCore.status()));
+    return true;
+  }
+  function poll() {
+    if (polling) return;
+    polling = true;
+    (function step() {
+      w.setTimeout(function () {
+        shell.call('updateInstallStatus').then(function (r) {
+          setInst(r);
+          if (WORKING[inst.state]) return step();
+          polling = false;
+        }, function () {
+          polling = false;
+        });
+      }, INSTALL_POLL_MS);
+    })();
+  }
+
   var starting = null;
   /** The checker, made once per document from updateInfo (asked on the first member call, not at document start). */
   function checker() {
@@ -372,7 +417,14 @@
         try { cache = JSON.parse(info.cache); } catch (e) { cache = null; }
       }
       var delay = ok && typeof info.launchDelayMs === 'number' ? info.launchDelayMs : NaN;
-      return createUpdateChecker({
+      if (ok && isObj(info.install)) {
+        place.can = info.install.ok === true;
+        place.reason = typeof info.install.reason === 'string' ? info.install.reason : 'unsupported';
+      }
+      if (ok && isObj(info.lastInstall) && typeof info.lastInstall.result === 'string') {
+        place.last = { result: info.lastInstall.result, detail: String(info.lastInstall.detail || '') };
+      }
+      installCore = createUpdateChecker({
         fetch: shellFetch,
         supported: ok && info.supported === true,
         currentVersion: ok ? info.current : '?',
@@ -384,8 +436,9 @@
           });
         },
         launchDelayMs: Number.isFinite(delay) && delay >= 0 ? delay : 20000,
-        onStatus: emit,
+        onStatus: function (st) { emit(withInstall(st)); },
       });
+      return installCore;
     });
     return starting;
   }
@@ -396,21 +449,41 @@
     return checker().then(function (c) {
       return shell.call('updateSetEnabled', { on: on }).then(function (r) {
         if (r && r.error) console.warn('[rig] updateSetEnabled:', r.error);
-        return c.setEnabled(on);
+        c.setEnabled(on);
+        return withInstall(c.status());
       });
     });
   };
-  rig.getUpdateStatus = function () { return checker().then(function (c) { return c.status(); }); };
+  rig.getUpdateStatus = function () { return checker().then(function (c) { return withInstall(c.status()); }); };
   // N9 (Ryan, 2026-11-29: an off switch that means no request): with Settings › Mac › Updates off (setUpdateCheck
   // false, settings.updateCheck) Check now sends nothing either and answers the status. 1.x's Check now ignored the
   // switch; Settings hides the button while it is off (settings-mac.js)
   rig.checkForUpdate = function () {
-    return checker().then(function (c) { return c.status().enabled ? c.checkNow() : c.status(); });
+    return checker().then(function (c) {
+      return (c.status().enabled ? c.checkNow() : Promise.resolve(c.status())).then(withInstall);
+    });
   };
   rig.onUpdateStatus = function (cb) {
     if (typeof cb !== 'function') return function () {};
     statusCbs.push(cb);
     return function () { statusCbs = statusCbs.filter(function (f) { return f !== cb; }); };
+  };
+  /**
+   * AUTOUPDATE (2.0.2): "Update and restart". Swift does everything (it reads the release itself; nothing is sent);
+   * the page polls updateInstallStatus while it works. Answers the status with `install`.
+   */
+  rig.installUpdate = function () {
+    return checker().then(function (c) {
+      if (WORKING[inst.state]) return withInstall(c.status());
+      return shell.call('updateInstall').then(function (r) {
+        if (!setInst(r)) setInst({ state: 'failed', error: (r && r.error) || 'no answer' });
+        if (WORKING[inst.state]) poll();
+        return withInstall(c.status());
+      }, function (e) {
+        setInst({ state: 'failed', error: 'no answer', detail: String((e && e.message) || e) });
+        return withInstall(c.status());
+      });
+    });
   };
   rig.openUpdate = function (kind) {
     return checker().then(function (c) {

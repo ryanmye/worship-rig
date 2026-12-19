@@ -16988,3 +16988,302 @@ file?" guess on a real Intel Mac.
 - Tests: ui-v6-edit `DRONEPAD-SB` (Perform › Pad → chooser → Cancel / Use → back to Perform, Synth drops the pad);
   ui-v6 sidebar asserts Sustain is hidden. ui-v6 99/99, ui-v6-edit 65/65, ui-v6-ipad 42/42.
 - Version 2.0.1 (native/VERSION, project.yml), notes in docs/release-notes-2.0.1.md.
+
+## RESTRIKE (2.0.2)
+
+Ryan (2026-12-03: "after 2.0"; approved for 2.0.2): the first sound change after the tag (D13). BACKLOG 2.0.x
+"Re-strike under the pedal cuts the old note". The JS engine (`app/js/engine/audio.js`) and the native core
+(`native/core/src/model/perform.cpp`) change together and behave the same.
+
+**The problem.** Striking a note the sustain pedal holds faded the old voice in 30 ms (SPEC §3.2), then started the
+new one. After a loud note, a soft re-strike cut the loud tail dead and left only the soft note. A real piano lets
+the re-struck string keep ringing.
+
+**Change.**
+- A re-struck pedaled voice now releases over **`RESTRIKE_RELEASE` / `kRestrikeRelease` = 0.25 s** (to −60 dB;
+  τ = 0.25 / 6.9 = 36 ms; the voice stops at 1.3 × 0.25 = 0.325 s), next to the new voice. **0.25 is a guess, to be
+  tuned by ear.** It was 0.03 s.
+- **Cap: `RESTRIKE_MAX_VOICES` / `kRestrikeMaxVoices` = 3** voices of one sounding note per slot, the new one included.
+  A further re-strike while earlier re-struck voices are still releasing cuts the oldest one in
+  **`RESTRIKE_CUT` / `kRestrikeCut` = 0.03 s**. A re-struck voice counts for its 0.25 s release, by the audio clock
+  only (both engines keep a list: audio.js `this.restruck`, Perform `restruck_`). PANIC and the end of fadeOutAll
+  clear the list.
+- Unchanged: voice steals (20 ms), PANIC / allNotesOff (30 ms), the mono retrigger (30 ms), pedalHold (25 % of the
+  hold), and a re-strike without the pedal (note-off through the normal release, then note-on).
+- Native interface (INTERFACE_LOG "RESTRIKE", rows 1..3): `Op::FadeNote` with the `aux` flag `kFadeNoteKilled`
+  (0x100), `f.b` = the frame the re-strike fade started at, decoded into the new `Instrument::refadeNote(note, frame,
+  killedFrame, seconds)` (default no-op; synth.js, sampler and the synth-extra / organ hosts override it).
+  `VoicePool::killedSince(note, t)` picks the Killed voice of that note killed first at or after `t`. A late command's
+  kill time is clamped forward (voice.js `atTime`), never back, so it finds the voice the re-strike faded. FadeNote
+  alone touches only Held voices, and a re-struck voice is already Killed.
+- Known difference, by design: audio.js cuts a voice object, native finds it by kill time. They differ only when the
+  pedaled voice had already rung out (sampler buffer end) before its re-strike: audio.js drops it from the count, the
+  native Model cannot see that and still counts it, so a cut can come one re-strike early there.
+
+**Measurements** (44.1 kHz offline, left channel RMS):
+
+| scenario | window | before (30 ms) | after (250 ms) |
+|---|---|---|---|
+| synth.js warm-pad, C4 vel 127 held by the pedal (−27.71 dB), C4 vel 20 re-strike at 1.5 s | 40–90 ms after the re-strike | −54.30 dB (the soft note alone: −53.96) | **−40.11 dB** (−12.4 dB re held) |
+| same | 400–500 ms after | −36.17 dB | −36.17 dB (soft note alone −36.74: the old voice is gone) |
+| Salamander piano, C4 vel 120 at 0.3 s (key up 0.5, pedal down), C4 vel 20 re-strike at 1.0 s; held −22.92 dB | 40–90 ms after | −30.22 dB | **−28.47 dB** |
+| same | 100–200 ms after | −32.00 dB | −31.88 dB |
+| same | 500–700 ms after | −40.50 dB | −40.50 dB |
+
+The warm-pad numbers are the same in both engines to 1e-4 dB (JS suite `restrikeTail` with the real synth.js
+modules, native unit.perform "RESTRIKE: a soft re-strike ..."). The piano render matches between engines within
+max |diff| 6.2e-5, before and after. With the bundled piano the difference is smaller than with the pad: the soft
+layer is only 10 dB under the loud one, and the new note covers much of the old tail. The by-ear check is Ryan's.
+
+Cap (synth.js strings, pedal down, strikes at 0.1, 1.0, 1.05, 1.1): voice stop times 1.139 / 1.375 / 1.425 s / held
+(JS); native, 3 live voices at 1.2 s instead of 4 (strings and organ church). Without the cap the first re-struck
+voice stops at 1.325 s.
+
+**Tests** (each fails with the old constants 0.03 / no cap, checked):
+- JS `test/phase1/engine/suites.mjs`: new `offline.restrikeTail`, `offline.restrikeCap`; `offline.restrike` unchanged
+  and still passing.
+- Native `tests/test_perform.cpp`: the "duplicate note-on = re-strike" probe test now expects a 0.25 s FadeNote; the
+  synth.js strings test expects the re-struck voice to still sound 0.2 s on and to be gone at 0.4 s (it checked "gone
+  after 0.3 s", true only for a 30 ms fade); new "RESTRIKE: at most 3 voices ..." (probe: the refade frames and kill
+  frames, per channel, FIFO order D-R-N), "VoicePool::killedSince", "a soft re-strike ... loud tail ringing"
+  (warm-pad), "the 4th quick re-strike cuts the oldest re-struck voice" (strings, organ).
+- Goldens / fixtures: **none changed.** No fixture in `native/golden/manifest.json` (118) strikes a note the pedal
+  holds (scanned for a noteOn of a pedaled or held note while the pedal is down), so every golden render is the same.
+
+**Not measured:** CPU of the extra releasing voices. Re-struck voices are Killed, so they do not count toward the
+per-slot cap or the D4 limit (as steal victims before), and up to 2 extra voices per note sound for 0.325 s. In
+native they use the pool's 32 spare slots for fading voices; 16 notes re-struck at once inside 0.325 s would fill
+them, and the next note-on then cuts the oldest fading voice (VoicePool `emplaceEvicting`). Mac / iPad timing not
+checked. SPEC §3.2 still reads "fade old voice 30 ms" (the original contract); this section supersedes it.
+
+## AUTOUPDATE (2.0.2): one-click update in the Mac app
+
+Ryan (2026-12-19): "make auto-update available, where you can one-click update in app and it refreshes by quitting
+and re-entering". Mac app only (the iPad installs from Xcode; 1.x Electron's update-check.js is unchanged). No
+Sparkle, no new third-party code: URLSession, CryptoKit, `ditto`, `codesign` and a /bin/sh helper.
+
+- **Flow.** Settings › About shows "Version x is available. You have y." with **Update and restart** (Download stays
+  as the fallback). One click: "Getting version x…" → "Downloading version x… 42%" with a progress bar → "Checking
+  the download…" → "Restarting into the new version…". The app quits through the normal quit path (the recording
+  question and last backup, RigAppDelegate), a helper swaps the bundle and opens the new one. On the next launch
+  About (and one toast) says "Updated to version x." or "The last update didn't finish. You still have version y."
+  A toast "Version x is available." with **Update…** (opens Settings › About) shows once per version, only in the
+  first 3 minutes after launch (`UPDATE_TOAST_WINDOW_MS`) and never while Perform is locked; an hourly check that
+  finds a release mid-service stays in About (N9). The switch is now labelled "Check for updates automatically"
+  (Settings › Mac › Updates; "Once a day, from GitHub. Nothing installs until you click.").
+- **Bridge.** RigUpdate gains `updateInstall` (no arguments: Swift reads the release itself) and
+  `updateInstallStatus` → `{state: idle|checking|downloading|verifying|restarting|failed, progress, received, total,
+  version, error, detail}`. `updateInfo` adds `install {ok, reason}` (ok | translocated | read-only | not-writable |
+  not-an-app | unsupported) and `lastInstall {result, detail}` (read once, then deleted). 70-update.js adds
+  `rig.installUpdate()` and an `install` object on every UpdateStatus (`can, reason, state, progress, …, last`); it
+  polls `updateInstallStatus` every 300 ms while an install runs. The iPad still gets no update members.
+- **What Swift checks** (RigUpdateInstall.swift, Foundation only):
+  1. the release list (the fixed GitHub API URL, or RIG_UPDATE_FEED): newest non-draft, non-prerelease release of the
+     running major, newer than this one, with `Worship-Rig-arm64.zip` and `SHA256SUMS`. The download URLs are built
+     from the tag (`https://github.com/ryanmye/worship-rig/releases/download/<tag>/<name>`, the tag plain:
+     `^v?N.N.N(-[A-Za-z0-9.]+)?$`), never taken from the feed;
+  2. downloads over HTTPS (ephemeral URLSession, no cookies or cache); redirects only to `github.com` or an https
+     `*.githubusercontent.com` host; HTTP 200 only; zip at most 1 GB;
+  3. the zip's SHA-256 equals its `SHA256SUMS` line, and the API's `digest` of the zip when the feed has one;
+  4. `ditto -x -k --noqtn` into a folder from `.itemReplacementDirectory` on the app's volume (so the swap is renames);
+     exactly one `.app`;
+  5. `com.apple.quarantine` stripped from every item, and none left;
+  6. the bundle: same `CFBundleIdentifier`, `CFBundleShortVersionString` newer than the running one and equal to the
+     release's, an arm64 slice in the executable, `codesign --verify --deep --strict` passes (ad hoc is fine).
+- **Where it can run.** `RigUpdateLocation`: not translocated (`/AppTranslocation/`), not a read-only volume (the
+  mounted dmg), and the folder, the bundle and its Contents writable by this user. Otherwise About says why and how
+  ("Drag it to Applications…") and offers Download. Every failure is one plain sentence plus Download; nothing is
+  installed.
+- **The helper** (`RigUpdateHelper.script`, written next to the download and run with `/bin/sh`; started before the
+  quit, stopped if the quit is cancelled): waits up to 600 s for the app's pid; moves the app to
+  `<folder>/.<name>.rig-update-old`, the new app into place, checks `Contents/MacOS`, then deletes the backup; on any
+  failure deletes the half-placed copy and moves the backup back (or `ditto`s it back). It always deletes the work
+  folder and opens whatever app is at the path; if the app never quits it changes and opens nothing. Its one result
+  line goes to `~/Library/Application Support/Worship Rig Native/update-result.txt`, its log to
+  `~/Library/Logs/Worship Rig/update.log`.
+- **User data survives** because none is in the bundle: WKWebView's default data store (localStorage: the library,
+  settings) and UserDefaults are keyed by the bundle id (`~/Library/WebKit/<bundle id>`, the defaults domain);
+  backups, recordings and My Samples are under Application Support / ~/Music (RigPaths). RigHost uses
+  `.nonPersistent()` only for the self-test.
+- **Trust.** HTTPS to GitHub and whoever can publish releases on ryanmye/worship-rig. The app is ad hoc signed (no
+  Developer ID), so the signature check proves the bundle is intact and self-consistent, not who built it;
+  SHA256SUMS comes from the same release, so it catches a broken or truncated download, not a malicious release.
+- **Tests-only overrides** (honoured only where RIG_UPDATE_FEED is: a Debug build, the self-test, or the
+  `RigUpdateFeedAllowed` default): `RIG_UPDATE_DOWNLOAD_BASE` (https, or http://127.0.0.1) and
+  `RIG_UPDATE_TEST_AUTOINSTALL=1` (installs 3 s after the first updateInfo, the e2e run's stand-in for the click). The
+  self-test sets `installsSelf = false`: it never installs or quits.
+- **Fix found by the e2e run:** `NSApp.terminate` from a main-queue block hung (the quit path answers
+  `.terminateLater` and replies from main-queue blocks, which can't run while terminate waits inside one). It runs
+  from a run-loop Timer.
+- **Tests.**
+  - `tools/update/swift-unit.sh` (native/apple/tests/update/main.swift): 82 checks (version compare, release pick,
+    SHA256SUMS parsing / verify / digest, location incl. a real read-only dmg, Mach-O arch, bundle validation incl.
+    real ad-hoc codesign and a tampered bundle, quarantine strip).
+  - `test/unit/native-shell/update-install.test.mjs`: the Swift unit run; the helper on fake .app folders (waits for
+    the pid, swap, rollback via a failing move, missing new app, app that never quits, stale backup, bad arguments);
+    `updateToastFor`; the Swift wiring read as text.
+  - `test/unit/native-shell/update.test.mjs`: `rig.installUpdate` over the fake shell (no arguments sent, progress
+    polled, polling stops, a second click sends nothing, install place / last result from updateInfo).
+  - `test/phase2/settings` (mac): Update and restart → progress → checksum failure → Download; dmg copy → where to
+    move it; "Updated to version x.". 40/40.
+- **End to end (Mac mini, scratch builds, bundle id `com.ryanmye.worshiprig.native.e2etest` so no real data is
+  touched):** a 2.0.2 Release build in a scratch folder, a 2.0.3-test zip + SHA256SUMS served from 127.0.0.1, the
+  feed file pointing at it: download, checksum, unzip, bundle checks passed; the app quit, the helper swapped the
+  bundle (log "ok"), the 2.0.3-test app relaunched and read the result; a song renamed in localStorage before the
+  update and an extra localStorage key were still there after. The app's self-test on the build still passes its
+  `update`, `update-urls`, `update-off` rows.
+- UNVERIFIED: an install in /Applications (macOS App Management may ask "Worship Rig wants to modify apps" or refuse
+  the move for an ad-hoc app replacing itself; refusal ends in the rollback path), a real GitHub download (the
+  redirect to release-assets.githubusercontent.com is allowed by the rule but was not exercised by the app), and
+  whether macOS asks again for Local Network or other permissions after the update (ad-hoc signatures differ per
+  build; a guess).
+- Release workflow: nothing new needed. release-native.yml already publishes `Worship-Rig-arm64.zip` (ditto
+  `--keepParent`) and `SHA256SUMS`, and GitHub adds a `digest` to each asset. 2.0.2 itself has to be installed by
+  hand once; one-click works from 2.0.2 to the next release.
+
+## SMALLFIX (2.0.2): small fixes from the 2.0.x backlog
+
+### Toasts: a confirmation no longer drops behind stale warnings (U7CFIX skeptic Q7)
+
+- `main.js` `toast()`: when the stack is trimmed to 2, the toast just added is never the one dropped. Before, two
+  7 s warnings on screen and then an ok toast (the song menu's "Deleted …" with its backup hint) dropped the ok
+  toast the moment it appeared, because it had the lowest rank. The oldest of the lowest rank among the others goes.
+- `main.js` `onSettings`: when Perform lock turns off, every live toast whose text starts with "Perform lock is on"
+  (main.js and the v6 views all use those words) is taken down at once, not after its 7 s.
+- No API change. Test: ui-v6 `U7CFIX Q7` (both halves; each fails with its half reverted).
+
+### W3A R5: a `user:` sampler param no longer carries into a song that leaves it out (native core)
+
+- Where it was: `native/core/src/model/song.cpp` `SongGraph::applyReused`. `user:` samplers are outside the native
+  catalogue, so `paramsMatch` compares their params text and the reuse path re-sends only the keys the new song has
+  (T13 O3). A key the playing song had and the new song leaves out was never reset. That happens when the playing
+  song's value is set after the prepare chose to reuse the channel: the new song then kept it (a 3 s release stayed
+  3 s).
+- Fix: in that reuse path, `release` / `tone` present in the playing song's params and absent from the new song's go
+  to the default a fresh build uses (`sampler_service.cpp`: the manifest's release, tone 1), when they differ.
+- Not changed, and why: the JS engine (`app/js/engine`, frozen) already does this. Its registry gives `user:`
+  samplers the `release` / `tone` metas, and `_applySlotCfg` sends `cfg.params[key] ?? default` for every meta,
+  comparing with the instrument's live value. The controller's diff (`resetParams`) gets the defaults from
+  `listInstruments()`, which carries them for `user:` entries in both engines (native `userCatalogueJson`). So only
+  the native reuse path carried the value. This was checked by reading the code, not with a JS test.
+- Test: `unit.perform_carry` "T13 O3 / W3A R5" (neither song sets release, then a set to 3 s before the reused
+  commit). Decay 0.4 s after note-off: default −35.3 dB, 3 s with no switch −5.9 dB (the control), after the reused
+  commit −35.3 dB. With the fix reverted: −5.9 dB, and the check fails.
+
+### Drone: a failed pad retry at a new Speed no longer glides the fallback synth (DRONESPEED skeptic P7, R3-N1)
+
+- `native/core/src/drone/drone_core.cpp` `DroneCore::synthHolds` (core only; the web engine has no pad drone). A pad
+  too short at the new Speed retries its bake at each Speed move and fails again. The synth drone that stood in was
+  then glided into itself in two cases R2-1 did not cover. Both are now held as they are:
+  - **P7, a frozen fallback (low-resource mode).** `frozen_` of the drone key, not fading out, counts as holding.
+    `start()` had already cleared `sendMuted_` without touching the gate, so `padFailed` sets it again when a
+    frozen loop holds. Otherwise the next thaw would leave the live synth without its reverb send.
+  - **R3-N1, chord follow on the fallback.** Follow voices have no key, so `Follow::key` (new) records the drone
+    key when follow begins, and the voices hold while that is still the key. A key change still brings the static
+    drone in the new key, as on the synth drone.
+- Measured (drone_speed, 1 s windows against the same run with no Speed move): frozen 0 dB (3.57 dB worst before),
+  chord follow 0 dB (3.34 dB worst before). The frozen run also checks that no new render happens and that the send
+  gate is still 0, then 0.4 after low resource goes off. Each check fails with its part of the fix reverted, the
+  `sendMuted_` line included.
+
+### MIDIFB: the menu-bar bus carries the all-ports fallback (bus contract v1, optional field)
+
+- `shared/bus.js` `stateError` and its native twin `hostkit/bus_check.cpp` (rig_bus): `state.midi.fallback` is
+  optional. When present it must be a boolean, else the reason is `'midi.fallback'` (same string on both sides; the
+  bus-parity corpus now covers the path). `v` stays 1. Older readers ignore it, and older publishers never send it.
+- `controller.js` `menuBarState()`: `midi.fallback: true` only in the all-ports fallback (`status.midi.connected`
+  and `status.midi.fallback`). Otherwise the field is absent, so a keyboard state is byte-identical to before.
+  `midi.name` is unchanged: the port(s) listened to.
+- `views/mini.js` `statusLine`: with `fallback: true` the MIDI part reads "Listening: <name>" ("Listening: all MIDI
+  ports" with no name), matching the main lamp, instead of the bare port name. The popover used to read "Sound OK ·
+  4 ms · IAC Driver Bus 1" while the lamp said "Listening: IAC Driver Bus 1" (MIDIFB skeptic R1-3).
+- docs/menubar-mode.md documents the field.
+- Tests: shell `midi-default` (the controller's bus state in and out of the fallback, validation, the popover line;
+  fails with the JS half reverted) and `unit.hostkit-bus-parity` (fails with the bus_check.cpp half reverted).
+
+### T15: drawbar rebuild time measured on the Mac (no change)
+
+- What runs: a drawbar step arms one 30 ms timer per slot. When it fires, `T15TablesService::rebuildDrawbars`
+  calls `drawbarWaves()` (8 phase-rotated PeriodicWaves) on the control thread, which is where note input is handled
+  too. A note posted during the rebuild waits for it.
+- Measured on the Mac mini (Apple M4, Release core at b606ef24, `drawbarWaves` timed alone with steady_clock; 40
+  steps a run, a different drawbar value each step; freeing the old set ≈ 0 ms):
+
+  | device rate | median | p90 | max |
+  | --- | --- | --- | --- |
+  | 44.1 kHz | 7.0–7.2 ms | 7.4–8.4 ms | 8.2–11.0 ms |
+  | 48 kHz (this Mac's outputs) | 7.0–7.2 ms | 7.2–7.9 ms | 7.3–8.7 ms |
+  | 96 kHz | 42.9–43.7 ms | 44.8–63.9 ms | 45.8–73.2 ms |
+
+  These are three runs at load average ≈ 3.5. An earlier run, beside other lanes' compiles, gave a 48 kHz median of
+  11.3 ms with a max of 21.7 ms.
+- Decision: at 48 kHz a step blocks input for about 7 ms, under the ~10 ms bar, so the code is left as it is. At
+  96 kHz it is about 43 ms, longer than the 30 ms debounce, so a drawbar drag would keep the control thread busy. It
+  is in BACKLOG ("Core, measure first") to revisit if the organ is used at 96 kHz. The figure is the rebuild alone,
+  not an end-to-end note-latency measurement.
+
+## D64: classic screens removed (2.0.2)
+
+Ryan's go for 2.0.2 ("get rid of classic UI in 2.0.2"); DECISIONS D64, BACKLOG "2.0.x: D64: remove the classic
+screens". v6 was already the only layout a player could reach (V6ONLY, 2.0); this removes the code behind the test-only
+`?ui6=0`. No engine (`app/js/engine`) or native change.
+
+- **Deleted** (app, about 7,100 lines): `views/perform.js` (the classic Perform), `views/chart/index.js` (the classic
+  chart view; the v6 chart keeps `chart/{core,history,import,logic,render}.js`), `views/edit/panels/{slot,drone,
+  effects,master,bottom}.{js,css}`, `ui-layout.js`, and the classic "Add chart…" dialog `openChartImport` in
+  `chart/import.js` (its `chartReview` stays: the v6 Edit chart dialog uses it).
+- **`views/edit/shell.js` → `views/edit/core.js`**: `mountEdit`, the tab row (`tabId`, `LANES`, `slotControl`) are
+  gone; `createCore` (exported as `createEditCore`), `EditState`, `registerPanel` / `registeredPanels`, `panelFrame`,
+  `defaultTab` (its drone branch now names the source itself: Pad / My Pads / Synth, as the drone panel's `tab()` did),
+  `followSelectedSlot` and `mountSinglePanel` stay. `panels/index.js` registers `song`, `song-header`, `setlist`;
+  `styles-edit-v2.css` imports `base.css`, `song-header.css`, `setlist.css`.
+- **Moved, not changed**: the classic modules' helpers the v6 views import: `views/v6/perform-lib.js` (from
+  perform.js: `SILENT_NOTE`, `stepPanelNeed`, `wheelTargetLabel`, `slotWheelFactor`, `slotMuteState`, `changeCount`,
+  `songFxValue`, `singItInShift`, `brightnessWord`, `movementWord`, `holdGate`) and `views/edit/slot-lib.js` (from
+  panels/slot.js: `INSTRUMENT_GROUPS`, `TOUCH_LABELS`, `groupOf`, `groupOrder`, `parseKey`, `UNDO_MS`, `followSlot`).
+- **main.js**: mounts `views/v6/perform.js` and `views/v6/edit/edit.js` only (a placeholder if one fails to load);
+  `swapPerform`, `applyEditV6`, `applyPerformV6`, `applyUiV6`, `setUiV6` and the classic chart path are gone; the chart
+  is the v6 chart only (`?chart=1` / `?chart=0` still set `settings.chartView`). `__rig.views.v6` is the Perform view.
+- **Test hooks** (not an API): `__rig.setUiV6` is gone. `__rig.unmountViews()` takes the Perform, Edit and chart views
+  down (returns true); `__rig.mountViews()` mounts them again (resolves true). The Revert snapshot carries across
+  (`ctx.carrySnapshot`), as the old off / on flip kept it.
+- **`?ui6=0` and `?ui6=1`** are ignored (no reader in app/). A stored `settings.uiV6` (any value) is still kept in the
+  store and still chooses nothing.
+- **Settings**: `views/v6/settings.js` always applies (a one-time import; if it fails, the plain dialog stays and a
+  warning is logged). The `onUiV6Change` subscription and the flag-off branch (taking the v6 Settings off a live
+  dialog) are gone; `destroy()` still undoes the v6 Settings with the view.
+- **Not reachable before either, now without a caller**: `views/edit/output-pick.js` (`outputPick`: only the classic
+  panels had a per-sound / drone Output row; the v6 Edit has none, BACKLOG follow-up). Kept for that follow-up.
+- **Tests**:
+  - new in `v6-only`: `?ui6=0` still gives the v6 Perform, Edit and Settings at the Mac and iPad sizes and a Settings
+    change under it stores nothing else; `__rig.setUiV6` is undefined and unmount / mount cycles work; none of the
+    classic modules is in app/ and no page requests one; no `ui6` query reader in app/. On the base build (b606ef24)
+    6 of its 16 checks fail; on this branch 16/16.
+  - moved to v6: ui-core (a v6 Perform port of its core checks: every factory song's sound from the setlist cue + GO,
+    Prev / GO, fader → engine + store + localStorage, ON tile mute, drone key grid, transpose, PANIC with pedalled
+    voices, REC, first-run overlay; bridge-aware helpers kept for ui-core-devhost); settings app / fixture / mac modes
+    (Learn rows in MIDI Learn, Chord charts / Tapping a song in Perform layout, the eight v6 categories, arrows and
+    deep links over them); settings v6.mjs (the control-count proof now counts the plain DOM through a stubbed
+    `views/v6/settings.js` and applies the real module to that DOM); chart (`?chart=` boot and `setChartView` on v6;
+    v6.tests.mjs flips through unmount / mount); ui-v6, ui-v6-edit, ui-v6-bank, ui-v6-ipad (flag flips → unmount /
+    mount; `?ui6=1` → `/`); native-shell (KBD's Played from row in v6 Edit › Range); migration-1x (the imported
+    library read off the v6 song bar and Setlist module); shell patch-packs (the Song bank through the v6 browser that
+    Settings opens; the v6 sizes are 42 px Settings buttons and a 40 px search, BACKLOG); themes boots the default,
+    v11 EQ canvas runs on v6 Edit › Tone EQ, the Studio lamp and Ember keys checks on the v6 Perform.
+  - deleted with the screens they covered: `test/classic-ui.mjs`; edit-v2 `shell.test.mjs`,
+    `panels/{slot,slots,drone,effects,master,bottom,learn}.test.mjs`, `integration*.test.mjs` (6 files) and the
+    harness's whole-view mode; ui-core's ~80 classic Perform tests, `scenes.mjs`, `slots.mjs`; chart's classic half
+    (Chart toggle, import dialog, lazy load); the flag-off / purity tests in ui-v6, ui-v6-edit, ui-v6-bank,
+    ui-v6-ipad; settings' narrow tab strip and the classic Edit response-curve CVD test (the v6 ones: settings v6.mjs
+    iPad drill-in, ui-v6 cvd.tests.mjs); themes' v11 voice per theme, the set's end after Fade out, the Sanctuary /
+    Nave lancet and the scenes lancet (classic Perform decorations).
+  - still red: themes coverage, a consequence of the removal that needs a theme pass (the theme files keep their
+    classic-screen rules: 37–47 % unmatched on the v6 walk, 12–22 dead-class selectors per file); themes
+    `layers → studio` (23 layers on the v6 Perform, budget 22: the suite measured the classic Perform before); settings
+    `[v6] TOUCH3` (fails the same way on the base build). BACKLOG D64 follow-ups.
+  - results (`node test/run-all.mjs --fast`, this machine): 19 of 24 suites pass; ui-core 10/10, edit-v2 36/36,
+    settings 158/159, chart 31/31, ui-v6 94/94, v6-only 16/16, ui-v6-edit 62/62, ui-v6-bank 23/23, ui-v6-ipad 41/41,
+    native-shell 51/51, migration-1x 123/123, shell 576/576, ui-v6-themes pass; themes 40/47 (the red ones above;
+    the EQ canvas test was made to rebuild the EQ per theme after one daylight-stage miss in the full run, then 12/12
+    with `--only v11`); unit and engine fail only where `ffmpeg` is missing on this machine; remote 29/30 once (an
+    `ERR_EMPTY_RESPONSE` in the PANIC burst test), 30/30 on a rerun.

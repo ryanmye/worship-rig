@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { MidiInput, classifyInput, NO_KEYBOARD_HINT, midiListen } from '../../../app/js/midi.js';
 import { createController } from '../../../app/js/controller.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
+import { stateError } from '../../../app/js/shared/bus.js';
+import { statusLine } from '../../../app/js/views/mini.js';
 
 const quiet = { warn: () => {} };
 
@@ -255,8 +257,13 @@ test('MIDIFB: one virtual port → fallback: connected, not a keyboard; midiList
   assert.deepEqual([m.connected, m.fallback, m.keyboard, m.hint], [true, true, false, NO_KEYBOARD_HINT]);
   assert.deepEqual(midiListen(m), { state: 'listening', label: 'Network Session 1', count: 1 });
   assert.equal(warns.filter((w) => w === NO_KEYBOARD_HINT).length, 1, 'the toast stays');
-  assert.deepEqual(ctl.menuBarState().midi, { connected: true, name: 'Network Session 1' },
-    'bus contract v1 unchanged');
+  // MIDIFB (2.0.2): the bus carries the fallback (optional, still v1), and the popover's status line names the port
+  // as the main lamp does
+  const mb = ctl.menuBarState();
+  assert.deepEqual(mb.midi, { connected: true, name: 'Network Session 1', fallback: true });
+  assert.equal(stateError(mb), null);
+  assert.equal(statusLine({ audio: 'running', latencyMs: 4, midi: mb.midi }).text,
+    'Sound OK · 4 ms · Listening: Network Session 1');
   // two virtual ports: "2 ports"
   access.plug(port('iac', 'IAC Driver Bus 1', 'Apple Inc.'));
   await tick();
@@ -267,6 +274,9 @@ test('MIDIFB: one virtual port → fallback: connected, not a keyboard; midiList
   const k = ctl.status.midi;
   assert.deepEqual([k.connected, k.fallback, k.keyboard, k.hint], [true, false, true, null]);
   assert.deepEqual(midiListen(k), { state: 'keyboard', label: 'Arturia KeyLab 61', count: 1 });
+  assert.deepEqual(ctl.menuBarState().midi, { connected: true, name: 'Arturia KeyLab 61' }, 'no fallback field');
+  assert.equal(statusLine({ audio: 'running', latencyMs: 4, midi: ctl.menuBarState().midi }).text,
+    'Sound OK · 4 ms · Arturia KeyLab 61');
   ctl.dispose?.();
 });
 
@@ -279,4 +289,21 @@ test('MIDIFB: midiListen reads status.midi, a bare bus {connected,name}, and not
   assert.equal(midiListen({ connected: true, fallback: true, name: 'Network Session 1', inputs }).label,
     'Network Session 1');
   assert.equal(midiListen({ connected: true, keyboard: false, name: 'X', inputs: [] }).label, 'X');
+});
+
+test('MIDIFB (2.0.2): bus midi.fallback is optional and boolean; the popover reads it, older states unchanged', () => {
+  const st = (midi) => ({ v: 1, current: null, modes: [], master: 1, masterDb: 0, droneOn: false, droneKey: '',
+    audio: 'running', latencyMs: 4, midi, lowResource: false, recording: false, windowVisible: true, memoryMB: null });
+  assert.equal(stateError(st({ connected: true, name: 'IAC Driver Bus 1' })), null);
+  assert.equal(stateError(st({ connected: true, name: 'IAC Driver Bus 1', fallback: true })), null);
+  assert.equal(stateError(st({ connected: false, name: null, fallback: false })), null);
+  for (const bad of ['yes', 1, null, {}]) {
+    assert.equal(stateError(st({ connected: true, name: 'IAC', fallback: bad })), 'midi.fallback', String(bad));
+  }
+  const line = (midi) => statusLine({ audio: 'running', latencyMs: 4, midi }).text;
+  assert.equal(line({ connected: true, name: 'IAC Driver Bus 1', fallback: true }),
+    'Sound OK · 4 ms · Listening: IAC Driver Bus 1');
+  assert.equal(line({ connected: true, name: null, fallback: true }), 'Sound OK · 4 ms · Listening: all MIDI ports');
+  assert.equal(line({ connected: true, name: 'Keystation 49' }), 'Sound OK · 4 ms · Keystation 49');
+  assert.equal(line({ connected: false, name: null, fallback: true }), 'Sound OK · 4 ms · No MIDI keyboard');
 });

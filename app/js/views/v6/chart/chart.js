@@ -1,6 +1,6 @@
 // UI v6 chart (D7, D33: ships in 2.0; D12, D16 "Chart placement is the player's choice" + "Chart text size is one tap
 // away, in percent"; native/docs/lanes/UI6-build-plan.md U7b; mockup native/docs/design/mockups/chart.html).
-// main.js imports this instead of views/chart/index.js on the v6 Perform while chord charts are on (settings.chartView
+// main.js imports this on the v6 Perform (D64 2.0.2: the only chart view) while chord charts are on (settings.chartView
 // not false), and only once the chart is used (C-SHIP: until then the sidebar has modules.js chartPlaceholder). It
 // mounts:
 //   - the Chart module in the right sidebar, in the placeholder's place (sidebar.js addModule; a tab, the sidebar

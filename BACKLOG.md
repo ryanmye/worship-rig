@@ -100,30 +100,38 @@ Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Plannin
 Each needs its own check (fixture, parity or Mac measurement). Most are unreachable or inaudible; two can be heard
 (e2-skeptic): the T15 drawbar rebuild (live input waits up to ~60 ms per drawbar step on this box; unmeasured on the
 Mac), and W3A R5 (a `user:` sampler param set in one song carries into the next song that leaves it out; 1.x does the
-same). The third, T14 monoSwitch legato on a stolen voice, was fixed for 2.0 (lane MONO, Ryan 2026-12-02;
+same; fixed in the native core for 2.0.2, lane SMALLFIX). The third, T14 monoSwitch legato on a stolen voice, was fixed for 2.0 (lane MONO, Ryan 2026-12-02;
 CONTRACT_CHANGES "MONO: mono line after a stolen voice").
-- [ ] **Re-strike under the pedal cuts the old note (Ryan, 2026-12-03: "after 2.0"; first sound change after the
+- [x] **Re-strike under the pedal cuts the old note (Ryan, 2026-12-03: "after 2.0"; first sound change after the
       tag, D13).** Striking a note the sustain pedal holds fades the old voice in 30 ms (SPEC §3.2; the re-strike in
       `audio.js` and in native `perform.cpp`). Ryan hears it most when a loud note is followed by a soft one: the
       loud tail stops dead and only the soft note is left. A real piano re-strikes a string that is still ringing.
       Proposal: let the old voice release over ~250 ms [guess, tune by ear], cap same-note voices at 2–3, and keep
       30 ms for steals and PANIC. Native core and JS engine together, fixtures / goldens updated, by-ear check. **S–M**
+      Done for 2.0.2 (lane RESTRIKE, CONTRACT_CHANGES "RESTRIKE (2.0.2)"): 250 ms release, cap 3, 30 ms cut; no
+      golden changed. Open: Ryan's by-ear check of the 250 ms guess (audition pair JS + native).
 - [ ] **Core, measure first:** CORE3 O6 (one 148 ms first `cache estimate`; in-memory path, not reproduced); T15
       drawbar change rebuilds 8 PeriodicWaves (~60 ms) on the control thread (CORE3 builder item 3).
+      T15 measured on the Mac mini (2.0.2, lane SMALLFIX; `drawbarWaves` timed in the Release core, 40 drawbar steps
+      a run): **~7 ms per step at 48 kHz** (median 7.0–7.2, max 7.3–8.7 ms over three quiet runs; 44.1 kHz the
+      same) is under the ~10 ms bar, so it stays as is. One run beside other lanes' builds gave a median of 11.3 ms.
+      At a 96 kHz device rate it is ~43 ms (max 47–73), which is over the 30 ms debounce. Revisit (cache by
+      registration, or build on a worker) if anyone runs the organ at 96 kHz. CONTRACT_CHANGES "SMALLFIX".
 - [ ] **Core, cache / prepare edges:** CORE2A O3 (`prepare` waits for reused samplers still loading), O4 (load after
       a future-`when` commit; raw bridge only), O5 (`ThreadPool::pending()` counts re-posted copies; nothing reads
       it); CORE1 open 2 (`setEpochSource` unset on the realtime cache: safe by reading, untested); T06 empty
       `protect` list = no protection.
 - [ ] **Core, audio path (fixture each):** T14 tape realtime lead; W3B wash
-      `SetFeedback` at `frameOf(t)`; T16 O4 `DroneUnit::later` cap; T05 `LofiUnit` 32-apply counter, R4 / R5; W3A R5
-      `user:` sampler key reset; T11a bit-exact custom PeriodicWave; CORE3 O2 follow-up / O4 / O5.
+      `SetFeedback` at `frameOf(t)`; T16 O4 `DroneUnit::later` cap; T05 `LofiUnit` 32-apply counter, R4 / R5;
+      T11a bit-exact custom PeriodicWave; CORE3 O2 follow-up / O4 / O5. (W3A R5, the `user:` sampler key reset, is
+      done: 2.0.2 lane SMALLFIX, CONTRACT_CHANGES "SMALLFIX".)
 - [ ] **Shim / test hooks:** CORE2B N1 (`release` null vs undefined; no reader), N4 (`getParam` test hook off the
       control thread).
 - [ ] **UI (today's Edit, cosmetic):** UIA O4 wiring strip columns, UIA O6 820×1180 sideways overflow.
 - [ ] **Engine comment (after the D13 freeze):** `app/js/engine/audio.js` `setDynamicRange` JSDoc still says
       `range 1..3`; the range is 1..6 since 1.1.2 / TOUCH (D43, D44). main's 5473b04 fixed it on 1.x; MAINMERGE
       kept the engine byte-identical (mainmerge-skeptic). Comment only, no behaviour.
-- [ ] **Drone: a failed pad retry at a new Speed still glides the fallback synth in two cases (DRONESPEED skeptic
+- [x] **Drone: a failed pad retry at a new Speed still glides the fallback synth in two cases (DRONESPEED skeptic
       round 3, P7 and R3-N1; native/docs/reviews/dronespeed-skeptic.md, lane doc "Known, not fixed").** Both need a
       pad too short at the new speed; each Speed move then dips 2–3 dB for 1–2 s. (1) Low-resource mode with the
       fallback frozen into a loop. Fix idea (the skeptic's, from reading the code, not built): let `synthHolds`
@@ -131,6 +139,8 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       must set it again or the next thaw leaves the live synth without its reverb send. (2) Chord follow on the
       fallback: hold when `follow_.voices` is non-empty and the key is unchanged. Core only, a drone_speed test
       each. **S**
+      Done (2.0.2, lane SMALLFIX): both, as proposed. Each Speed move now matches a run with no move (0 dB in every
+      1 s window; 3.6 dB and 3.3 dB before). drone_speed "skeptic P7 (2.0.2)", "skeptic R3-N1 (2.0.2)".
 - [ ] **iPad narrow windows: Split View, Slide Over and Stage Manager (lane PORTRAIT skeptic F2; U9 item 41).** 2.0
       keeps `UIRequiresFullScreen` with all four orientations, so the iPad app is always full screen. iPadOS 26
       says the key is deprecated and will be ignored. Before that happens, give the iPad window a minimum size
@@ -144,10 +154,12 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       edit-v2 harness.mjs, integration.test.mjs, integration-widths.test.mjs; themes run.mjs. Switch them to
       `clearToastsInPage` (test/integration/lib.mjs). ui-core scenes.mjs's "Scene 1 updated" wait has the U7c shape
       (latent, not failing). **S**
-- [ ] **Toasts: a confirmation dropped behind stale warnings (U7CFIX skeptic Q7, Ryan's call).** Two "Perform lock is
+- [x] **Toasts: a confirmation dropped behind stale warnings (U7CFIX skeptic Q7, Ryan's call).** Two "Perform lock is
       on" warnings (7 s) on screen, then unlock and Delete: the "Deleted …" toast (with its backup hint) is trimmed
       the moment it appears (round4-perform P8). Options: take the lock warnings down when Lock turns off, or never
       make the toast just added the trim victim. **S**
+      Done (2.0.2, lane SMALLFIX): both. Lock off takes every "Perform lock is on …" toast down; the trim skips the
+      toast just added. ui-v6 `U7CFIX Q7`.
 - [ ] **PL8's reported-only page rows failed on CI: understand both before the CI flip (REDPL8 skeptic R1-6).** They
       are the only CI evidence on the lag governor so far, and both failed on macos-15 in run 47885093956 (708eddff)
       and again in its re-run (attempt 2): (1) `page-hidden-governor` shape 3 (60 ms page tasks for 2 s) refused 3
@@ -177,12 +189,14 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
       ("PL8's reported-only page rows failed on CI" above has the two that haven't), empty
       `RigSelfTestCI.ciReportedRows` and the list in `native/apple/tests/plugins/selftest-ci.swift` /
       `test/unit/selftest/selftest-scripts.test.mjs`. `page-hold-plugins` is already required there. **S**
-- [ ] **MIDIFB: carry the all-ports fallback over the menu-bar bus** (skeptic R1-3;
+- [x] **MIDIFB: carry the all-ports fallback over the menu-bar bus** (skeptic R1-3;
       native/docs/reviews/midifb-skeptic.md). In the fallback (only a virtual port, e.g. an IAC bus) the Mac / Electron
       popover's status line (views/mini.js `statusLine`, from controller `menuBarState().midi`) reads "Sound OK · 4 ms ·
       IAC Driver Bus 1", while the main lamp says "Listening: IAC Driver Bus 1". Bus contract v1 carries only
       `{connected, name}` and is frozen (`shared/bus.js`). Add an optional `midi.fallback` (validated, ignored by older
       readers) and have the popover say "Listening: <port>". Contract change, CONTRACT_CHANGES entry. **S**
+      Done (2.0.2, lane SMALLFIX): `midi.fallback` in bus.js and rig_bus (bus_check.cpp), sent by the controller,
+      read by views/mini.js; CONTRACT_CHANGES "SMALLFIX".
 - [ ] **Tooling / orchestrator:** mackit O4 (`check.sh` lock), CORE1 open 4 (`probe.null.cold`), T15 note 7 (idle
       organ rotary skip), T17-style fixtures (pedalHold with a live pedal-up, T02 #3, T05 R3).
 
@@ -198,40 +212,56 @@ CONTRACT_CHANGES "MONO: mono line after a stolen voice").
   stays local (not on GitHub); PL8 stays held until Ryan releases it; tier 2 is reattached by hand after a reboot
   (no login item).
 
-### 2.0.x: D64: remove the classic screens (2.0.x, needs Ryan's go)
+### 2.0.x: D64: remove the classic screens (done in 2.0.2, lane D64)
 
-V6ONLY (D64): v6 is the only layout from 2.0; the classic Perform (`views/perform.js`), Edit (`views/edit/shell.js`
-and its panels) and today's Settings look stay in the code behind the test-only `?ui6=0` (`app/js/ui-layout.js`).
-Removing them is 2.0.x and needs Ryan's go. With them go `?ui6=0`, `__rig.setUiV6` / `setUiV6Override`, main.js's
-swap code (`swapPerform`, `applyEditV6`, `applyPerformV6`), Settings' `syncV6` off branch, and `test/classic-ui.mjs`.
+V6ONLY (D64): v6 is the only layout from 2.0. Ryan said go for 2.0.2 ("get rid of classic UI in 2.0.2"). Removed: the
+classic Perform (`views/perform.js`), the classic Edit (`edit/shell.js` `mountEdit` and its slot / drone / effects /
+master / bottom panels; the core stays as `edit/core.js`), the classic chart view (`views/chart/index.js`) and its
+"Add chart…" dialog, Settings' `syncV6` off branch, `?ui6=0`, `__rig.setUiV6` / `setUiV6Override`, main.js's swap
+code, `app/js/ui-layout.js` and `test/classic-ui.mjs`. Details: CONTRACT_CHANGES "## D64: classic screens removed
+(2.0.2)".
 
-- [ ] **Suites that load the classic screens with `?ui6=0`** (all through `test/classic-ui.mjs`; grep it): ui-core
-      (`run.mjs`, `scenes.mjs`, `slots.mjs`); edit-v2 (`integration.test.mjs`, `integration-enter.test.mjs`,
-      `integration-widths.test.mjs`, and the classic half of `integration-menu900*.test.mjs`); settings (`run.mjs`
-      app and fixture modes, `mac.mjs`, `plugins.mjs`, `sound2.mjs`, the boot of `v6.mjs`); chart (`run.mjs`, the
-      classic half; `v6.tests.mjs` is v6); themes (`bootApp`); native-shell (`native-shell.pw.mjs`, which flips to v6
-      with `__rig.setUiV6` for its v6 checks); migration-1x (`browser.pw.mjs`); shell (`patch-packs.pw.mjs`); and
-      the v6 suites' flag-off / purity checks: ui-v6 (`run.mjs` flag off + purity, `cvd2.tests.mjs`), ui-v6-edit
-      (`run.mjs` flag off + purity, `snapres.tests.mjs`, `layout-fu2.tests.mjs`), ui-v6-bank (two flag-off boots),
-      ui-v6-ipad (LAMPS' today's layout, the flag-off Start here check). Not affected (no layout, or already
-      layout-neutral; checked by running them on the v6 default): eq (fixture), mini, native-midi, chrome-fallback,
-      electron-full, the unit devhost tests, shell's other browser / Electron files.
-      Each either moves to v6 (its behaviour checked on the v6 screens) or is deleted with the screen it covers.
-- [ ] **Gaps: behaviour checked only through the classic screens** (best effort, from the suites above; port these to v6
-      before deleting the suites): the settings suite, the largest (about 120 behaviour tests in `settings/run.mjs`, app
-      and fixture modes, plus `mac.mjs` importer and Delete sounds, `plugins.mjs`, and `sound2.mjs` stored Sound
-      settings to the bridge engine; `settings/v6.mjs` only checks the controls exist in the v6 Settings, not what they
-      do, skeptic V6ONLY #5); ui-core's FR-1 Start card at 1280 × 800, Perform's Chart toggle size and the first-run
-      autoplay overlay; ui-core's every-factory-song sound check from the setlist strip, next / prev, Lane S cue + GO
-      and TAPGO from the setlist chips, fader drag → `engine.getParam` + localStorage, key grid → drone key, transpose
-      display, PANIC with held + pedalled voices, the H-v2 Perform LOCK table, REC with the OPFS sink, scenes and
-      slot-strip layout (`scenes.mjs`, `slots.mjs`); edit-v2's real-app integration (changed dots against Perform's
-      Revert snapshot, Enter handling, widths); migration-1x's Settings › Import / Import latest backup / native first
-      launch through the UI (the v6 Settings reuses the same DOM, but no suite clicks it there); native-shell's Settings
-      Library / Import / About wording checks; the themes suite (boot mirror, runtime switch frames, compositor layers,
-      picker, Quick › This Mac › Theme) on today's screens only; chart's lazy load and `?chart=` boot on today's
-      Perform; patch packs' Settings › My Samples Rescan + Song bank add (ui-v6-bank covers the v6 browser, not this
-      list).
+- [x] **Suites that loaded the classic screens with `?ui6=0`**: each moved to v6 or went with the screen it covered.
+      ui-core: a v6 Perform port of its core checks (scenes.mjs and slots.mjs deleted with the classic strip row and
+      scene buttons; ui-v6 has its own snapshot tests in snap.tests.mjs and 16-instrument cases in cvd2, editrange
+      and u5b, but no footswitch-steps-a-snapshot check: see Follow-ups); edit-v2: the song / song-header / setlist panel files stay, the classic shell, panel and
+      integration files are deleted; settings: app and fixture modes drive the v6 Settings, v6.mjs counts the plain
+      DOM through a stubbed module; chart: the classic half replaced by `?chart=` / `setChartView` checks on v6;
+      themes, native-shell, migration-1x, patch-packs: boot the default (v6); the v6 suites' flag-off / purity checks
+      are deleted or turned into `__rig.unmountViews()` / `mountViews()` cycles.
+- [x] **Gaps** (behaviour checked only through the classic screens), ported where v6 has the feature: ui-core's
+      every-factory-song sound check (setlist cue + GO), Prev / GO, fader drag → engine + localStorage, key grid →
+      drone key, transpose, PANIC with held + pedalled voices, REC (OPFS), the first-run overlay; chart's `?chart=`
+      boot; settings' Learn table (now MIDI Learn), Chord charts / Tapping a song rows (now Perform layout), the
+      category list, arrows and deep links on the v6 category set. Dropped with the classic screens (no v6
+      counterpart, or v6 has its own test): the classic Perform's LOCK table, banners, meters, responsive and
+      contrast checks, FR-1 Start card and Chart toggle size (ui-v6 / ui-v6-ipad test the v6 ones); edit-v2's Enter
+      handling and widths on the classic Edit (ui-v6-edit has the v6 Edit's changed dots and layouts); the classic
+      chart import dialog's tests (the v6 Edit chart dialog shares `chartReview`, tested in chart v6.tests.mjs);
+      the classic narrow Settings tab strip (the v6 Settings drills in, settings v6.mjs).
+- [ ] **Follow-ups found while removing:**
+  - The v6 Edit has no per-sound or drone Output picker (OUT D42): only the classic panels called `outputPick`
+    (`edit/output-pick.js`, kept, no caller now). Nothing reachable in 2.0 lost it; add a v6 Output row or retire
+    the module.
+  - **Theme pass (the themes suite is red until it is done):** `app/styles.css` keeps about 211 rules (~285 lines) for
+    classes only the classic Perform produced (a dead-selector scan), and every theme file keeps its classic-screen
+    rules. The themes suite's coverage check now walks the v6 screens and finds 37–47 % of each theme file's selectors
+    unmatched (limit 5 %; 0.3–1.6 % before D64) and 12–22 selectors per file naming classes that exist nowhere now
+    (the classic Edit panels' `ev2-slot-*`, `ev2-fx-*`, …). Prune those rules, and port `walkStates`' classic states
+    (slot-muted, key-pop, step-panel, faded) and its v6 Edit category clicks, which time out, to the v6 screens.
+    Ember's title face (`Ember Title`) styled the classic `.song-name` only; the v6 song bar's name has the body
+    font. The Sanctuary / Nave lancet was a classic drone-card decoration.
+  - Touch targets the classic Song bank list had at 44 px are smaller on the v6 screens: the v6 Settings' buttons
+    (Rescan, Song bank) are 42 px (`.v6-st .ed-btn`), the Song bank browser's search 40 px (shell patch-packs PP-3
+    now checks those numbers). Decide whether the iPad wants 44.
+  - themes `layers → studio`: on the v6 Perform the Studio theme draws 23 composited layers against the budget of
+    Classic 14 + 8 (the suite measured the classic Perform before D64). A v6 + Studio finding, not a D64 change.
+  - `views/components/headerChipRow.js` and `components/setlist.js` are reachable only through `components/index.js`
+    now (the classic Perform used them).
+  - `test/unit/engine-bridge/ui-core-devhost.mjs` (opt-in) now runs the smaller v6 ui-core port.
+  - The classic ui-core `scenes.mjs` checked that a footswitch steps the scenes and that Edit › Song lists them; no
+    v6 suite checks the footswitch → snapshot step through the UI (the controller's own unit tests do). Port it to
+    ui-v6 if wanted.
 
 ### 2.0.x: remote-lane nits (NITS triage, 2026-12-02; reasons in native/docs/reviews/nits-triage.md)
 
@@ -485,8 +515,9 @@ The full remote stays off by default; none of these is reachable with it off.
   in tests) that need per-platform branches, and the My Samples paths / GarageBand importer are macOS-only. Estimate:
   a Windows build is a **M** (platform branches + a Windows tray icon + NSIS target + testing on a Windows machine we
   don't have); Linux similar. Not an overhaul, but blocked on having a test machine — park until then.
-- Auto-update / one-click update script (`git pull && npm run build:mac` behind a `.command`, or GitHub Releases +
-  electron-updater; `app-update.yml` is already emitted but inert). **S (script) / M (updater), local**
+- ~~Auto-update / one-click update script (`git pull && npm run build:mac` behind a `.command`, or GitHub Releases +
+  electron-updater; `app-update.yml` is already emitted but inert). **S (script) / M (updater), local**~~ Done for the 2.x Mac app in 2.0.2:
+  Settings › About › Update and restart (CONTRACT_CHANGES "AUTOUPDATE (2.0.2)"). 1.x Electron stays download-only.
 - Set the app icon/branding properly (current icon is a placeholder monogram). **S, cloud/design**
 - Custom key sensitivity (velocity) curve tuning (Ryan 2026-11-02). Today each slot picks one of four fixed curves
   (soft / normal / hard / fixed: `slots.<i>.velocityCurve`, applied by `curveVelocity` in engine/audio.js). Add a

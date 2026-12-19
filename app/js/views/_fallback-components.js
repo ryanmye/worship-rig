@@ -1,5 +1,5 @@
-// Minimal stand-ins for ui-core's component library (SPEC §13), used by settings.js and the H-v2 Edit
-// (views/edit/shell.js, ctx.C) ONLY when
+// Minimal stand-ins for ui-core's component library (SPEC §13), used by settings.js and the Edit core
+// (views/edit/core.js, ctx.C) ONLY when
 // ./components/index.js cannot be imported. Same call shapes: every factory takes an options object with an
 // onChange-style callback and returns { el, set(value), destroy() } (+ a few extras ui-core also exposes:
 // input, get(), setDisabled()). Plain native inputs; styled by styles-settings.css (.fc-*).

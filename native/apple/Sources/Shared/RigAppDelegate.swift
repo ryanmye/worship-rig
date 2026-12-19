@@ -26,6 +26,9 @@ final class RigAppDelegate: NSObject, NSApplicationDelegate {
     private var launched = false
     /// Lane N7: true while menu-bar mode keeps the app alive with its window closed.
     static var keepsRunningWithoutWindow: () -> Bool = { false }
+    /// AUTOUPDATE (2.0.2): RigUpdate's "Update and restart" quits through here; a cancelled quit (the recording
+    /// question) tells it, so its waiting helper stops and nothing is installed.
+    static var quitCancelled: (() -> Void)?
 
     /// Called by the main window's view when it appears (again after a reopen); idempotent.
     func attach(_ host: RigHost, openMain: @escaping () -> Void) {
@@ -69,6 +72,7 @@ final class RigAppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.quitApproved = false }
             }
             sender.reply(toApplicationShouldTerminate: outcome.proceed)
+            if !outcome.proceed { Self.quitCancelled?() }
             // Cancel after the last window closed (the red button while recording): bring the window back, as 1.x
             // kept it open (the page never went away: RigHost owns the web view). S2: the web view may still sit in
             // the closed window, so ask RigApp, not `webView.window == nil`

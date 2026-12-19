@@ -16,7 +16,7 @@ import { clearToastsInPage } from '../../integration/lib.mjs';
 export async function polish2BankTests(x) {
   const { T, page, ev, until, tid, settled, assert, closeBank, QUIET } = x;
 
-  await T('polish2 O2: a flag flip mid-trial (the v6 Perform goes Back as it unmounts) lands in the gap too',
+  await T('polish2 O2: an unmount mid-trial (the v6 Perform goes Back as it unmounts) lands in the gap too',
     async () => {
       await closeBank();
       const set = await ev(async () => {
@@ -34,7 +34,7 @@ export async function polish2BankTests(x) {
         await until(() => window.__rig.controller.trial()?.playing === true);
         await settled();
         assert.equal(await ev((s) => window.__rig.store.removeFromSetlist(s.sl, 1), set), true);
-        await ev(() => window.__rig.setUiV6(false));
+        await ev(() => window.__rig.unmountViews()); // D64: was the flag flip (__rig.setUiV6(false))
         await until(() => !window.__rig.controller.trial() && !window.__rig.views.v6);
         await settled();
         const r = await ev(() => {
@@ -46,7 +46,7 @@ export async function polish2BankTests(x) {
         });
         assert.deepEqual(r, { cur: set.b, gap: true, at: 1, prev: set.a, next: set.c });
       } finally {
-        await ev(() => window.__rig.setUiV6(true));
+        await ev(() => window.__rig.mountViews());
         await until(() => !!window.__rig.views.v6);
         await ev(async (s) => {
           const { store } = window.__rig;

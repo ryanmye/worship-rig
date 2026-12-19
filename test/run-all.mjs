@@ -55,13 +55,14 @@ const SUITES = [
   { name: 'remote', groups: ['phase2'], cmd: [node, 'test/phase2/remote/run.mjs'], timeout: 10 * MIN },
   // full remote (D49, REMOTE-FULL §9 steps 4–5): the full page through rig-remote-dev --v2 --static, a fake Mac
   { name: 'remote-full', groups: ['phase2'], cmd: [node, 'test/phase2/remote-full/run.mjs'], timeout: 10 * MIN },
-  // Chart view (D7, hidden): flag off = nothing; flag on = import, transpose follow, scroll, song switch; UI v6 U7b:
-  // the chart in the v6 layout (v6.tests.mjs, ~2.5 min more on the 2-CPU box)
+  // Chart (D7, C-SHIP D33): ?chart= boot and setChartView on the v6 Perform; UI v6 U7b: the chart in the v6 layout
+  // (v6.tests.mjs). D64: the classic chart view's tests went with it
   { name: 'chart', groups: ['phase2'], cmd: [node, 'test/phase2/chart/run.mjs'], timeout: 9 * MIN },
-  // UI v6 (D22, UI6-build-plan U1; hidden): flag-off purity vs the base build, the v6 Perform's strips / snapshots /
-  // song bar / holds, on-off cycles
+  // UI v6 (D22, UI6-build-plan U1): the v6 Perform's strips / snapshots / song bar / holds, unmount / mount cycles
+  // (D64: the flag-off purity checks went with the classic screens)
   { name: 'ui-v6', groups: ['phase2'], cmd: [node, 'test/phase2/ui-v6/run.mjs'], timeout: 10 * MIN },
-  // V6ONLY (D64): v6 with no flag (Mac + iPad sizes, old stored libraries), no preview row, ?ui6=0 stores nothing
+  // V6ONLY / D64: v6 with no flag (Mac + iPad sizes, old stored libraries), no preview row; ?ui6=0 and a stored
+  // uiV6 false still give v6; __rig.setUiV6 is gone; the classic modules are not in app/
   { name: 'v6-only', groups: ['phase2'], cmd: [node, 'test/phase2/v6-only/run.mjs'], timeout: 6 * MIN },
   // FU2: 8 → 12 min (snapres + layout-fu2 open 10 contexts of their own, ≈ 2.5 min on the 2-CPU box)
   { name: 'ui-v6-edit', groups: ['phase2'], cmd: [node, 'test/phase2/ui-v6-edit/run.mjs'], timeout: 12 * MIN },

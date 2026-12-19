@@ -24,8 +24,8 @@
 <div id="view-settings" class="settings-modal" hidden></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <script type="module">
-  // Bootstrap (store → engine → midi/recorder → controller) like test/phase2/ui-edit/fixture.html, then either ONE
-  // panel (?panel=<id>&opts=<json>, shell.mountSinglePanel) or the whole view (?full=1, shell.mountEdit).
+  // Bootstrap (store → engine → midi/recorder → controller) like test/phase2/ui-edit/fixture.html, then ONE panel
+  // (?panel=<id>&opts=<json>, core.mountSinglePanel). D64 (2.0.2): the classic whole view (?full=1) is gone.
   // ?key=<localStorage key> isolates the library; ?song=<factory id|song name> selects a song before mounting.
   const q = new URLSearchParams(location.search);
   if (q.get('components') === 'fallback') globalThis.__RIG_FORCE_FALLBACK_COMPONENTS = true;
@@ -81,7 +81,7 @@
     openSettings: () => {}, closeSettings: () => {}, setView: () => true,
     getBaseline: () => baseline,
   };
-  const shell = await import('/app/js/views/edit/shell.js');
+  const shell = await import('/app/js/views/edit/core.js');
   // lib + the component set on the handle, so tests never import() inside page.evaluate (flaky under load)
   const lib = await import('/app/js/views/edit/lib.js');
   const C = await import('/app/js/views/_fallback-components.js').then((m) => m.loadComponents());
@@ -89,14 +89,14 @@
   const host = document.getElementById('view-edit');
   const panel = q.get('panel');
   const opts = JSON.parse(q.get('opts') || '{}');
-  const view = q.get('full') ? shell.mountEdit(host, ctx) : shell.mountSinglePanel(host, ctx, panel, opts);
+  const view = shell.mountSinglePanel(host, ctx, panel, opts);
   globalThis.__rig = {
     store, engine, controller, midi, recorder, ctx, toasts, shell, lib, C, view, ready,
     setBaseline: (s) => { baseline = s; },
     /** the mounted panel's ctx (single-panel mode) */
     get panelCtx() { return view.ctx || null; },
   };
-  globalThis.__ev2 = { ready: true, panel, full: !!q.get('full'), components: C.__source };
+  globalThis.__ev2 = { ready: true, panel, components: C.__source };
 </script>
 </body>
 </html>

@@ -143,7 +143,7 @@ after(async () => {
 
 test('My Samples on the native core (rig-devhost): launch list, Settings count, Rescan live, notes sound, bank song',
   { skip, timeout: 300000 }, async () => {
-    await page.goto(`${host.base}/?ui6=1`);
+    await page.goto(`${host.base}/`);
     await waitRigReady(page, { timeout: 60000 });
     const overlay = await page.$('#overlay-start:not([hidden])');
     if (overlay) await overlay.click();

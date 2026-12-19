@@ -13,7 +13,7 @@ import { onTile } from '../../components/onTile.js';
 import { say } from '../../components/voice.js';
 import { keyName, transposeSemis, mod12 } from '../../../shared/music.js';
 import { droneOnMode } from '../../../shared/song-diff.js';
-import { holdGate, brightnessWord, movementWord } from '../../perform.js';
+import { holdGate, brightnessWord, movementWord } from '../perform-lib.js';
 import { button } from '../lib.js';
 
 /** A shell that rescans a pad folder itself: Electron, and the native app since lane N4 (its rig.listPads). */

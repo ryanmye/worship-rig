@@ -240,7 +240,7 @@ export async function moveTests(x) {
       const touch = (type, px, py) => cdp.send('Input.dispatchTouchEvent',
         { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x: px, y: py }] });
       try {
-        await tp.goto(`${origin}/?ui6=1`);
+        await tp.goto(`${origin}/`);
         await waitRigReady(tp, { timeout: 40000 });
         await tuntil(() => !!window.__rig.views.v6);
         await tev(() => {
@@ -409,18 +409,11 @@ export async function moveTests(x) {
     await toPerform();
   }
 
-  await T('U-MOVE Edit: the selected instrument tab and the 8 s Undo follow a move (v6 Edit; today’s, flag off)',
-    async () => {
-      await editFollowsMove('v6');
-      assert.equal(await ev(() => window.__rig.setUiV6(false)), false);
-      try {
-        await editFollowsMove('today');
-      } finally {
-        await ev(() => window.__rig.setUiV6(true));
-        await until(() => !!document.querySelector('[data-testid="v6-perform"]'));
-        await toPerform();
-      }
-    });
+  // D64 (2.0.2): the classic Edit's half of this check went with the classic Edit
+  await T('U-MOVE Edit: the selected instrument tab and the 8 s Undo follow a move (v6 Edit)', async () => {
+    await editFollowsMove('v6');
+    await toPerform();
+  });
 
   await T('D23.1 PANIC is one tap; Lock: one tap locks, unlocking needs the hold (as today’s Perform)', async () => {
     await armPanics();
@@ -571,7 +564,7 @@ export async function moveTests(x) {
     const touch = (type, px, py) => cdp.send('Input.dispatchTouchEvent',
       { type, touchPoints: type === 'touchCancel' || type === 'touchEnd' ? [] : [{ x: px, y: py }] });
     try {
-      await tp.goto(`${origin}/?ui6=1`);
+      await tp.goto(`${origin}/`);
       await waitRigReady(tp, { timeout: 40000 });
       await tp.waitForFunction(() => !!window.__rig.views.v6);
       await tp.evaluate(() => {
@@ -693,7 +686,7 @@ export async function moveTests(x) {
       };
     });
     try {
-      await sp.goto(`${origin}/?ui6=1`);
+      await sp.goto(`${origin}/`);
       await waitRigReady(sp, { timeout: 40000 });
       await suntil(() => !!window.__rig.views.v6);
       await sev(({ list }) => {

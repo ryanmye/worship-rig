@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "inst/voice_alloc.h"
@@ -207,23 +208,70 @@ TEST_SUITE("perform") {
     CHECK(rigtest::contains(r3, R"("held":[],"chord":null})"));
   }
 
-  TEST_CASE("duplicate note-on = re-strike; under the pedal the pedaled voice fades 30 ms first (restrike)") {
+  TEST_CASE("duplicate note-on = re-strike; under the pedal the pedaled voice releases over 250 ms (restrike)") {
     P p({probe()});
     p.e.on(60, 0.1);
     p.e.on(60, 0.2);  // no pedal: note-off, then note-on
     p.e.pedal(true, 0.3);
     p.e.off(60, 0.4);  // pedaled (no NoteOff reaches the instrument)
-    p.e.on(60, 0.5);   // re-strike of the pedaled note: FadeNote 30 ms, then NoteOn (same frame, FIFO)
+    p.e.on(60, 0.5);   // re-strike of the pedaled note: FadeNote 250 ms (RESTRIKE; was 30), then NoteOn (FIFO)
     p.e.until(0.6);
     CHECK(ops(t14::calls()) == "N60 F60 N60 D60 N60 ");
     const auto d = t14::callsOf('D');
     REQUIRE(d.size() == 1);
-    CHECK(d[0].a == doctest::Approx(0.03));
+    CHECK(d[0].a == doctest::Approx(0.25));
     CHECK(d[0].frame == fr(0.5));
     CHECK(p.perf().pedaledCount() == 0);
     p.e.pedal(false, 0.7);
     p.e.until(0.8);
     CHECK(ops(t14::calls()) == "N60 F60 N60 D60 N60 ");  // the struck note is still held by its key
+  }
+
+  TEST_CASE("RESTRIKE: at most 3 voices of one note; a 4th re-strike cuts the oldest re-struck voice in 30 ms") {
+    // audio.js _restrikeCap: the re-struck voices count until their 250 ms release ends; the cap is per channel
+    P p({probe(), probe()});
+    p.e.pedal(true, 0.1);
+    const double hits[] = {0.2, 0.3, 0.35, 0.4, 0.45};
+    for (double h : hits) {
+      p.e.on(60, h);
+      p.e.off(60, h + 0.02);  // pedaled
+    }
+    p.e.on(60, 0.9);  // 0.45 + 0.25 < 0.9: the earlier re-struck voices have ended, no cut
+    p.e.until(1.0);
+    for (int ch = 0; ch < 2; ++ch) {
+      const auto d = t14::callsOf('D', ch);
+      REQUIRE(d.size() == 5);  // every re-strike releases the pedaled voice over 250 ms
+      for (const auto &x : d) CHECK(x.a == doctest::Approx(0.25));
+      const auto r = t14::callsOf('R', ch);
+      REQUIRE(r.size() == 2);  // the 4th (0.4) cuts the voice re-struck at 0.3, the 5th (0.45) the one at 0.35
+      CHECK(r[0].frame == fr(0.4));
+      CHECK(r[0].frame2 == fr(0.3));
+      CHECK(r[0].a == doctest::Approx(0.03));
+      CHECK(r[1].frame == fr(0.45));
+      CHECK(r[1].frame2 == fr(0.35));
+    }
+    // FIFO per hit: the 250 ms release of the pedaled voice, then the cut, then the new note
+    std::string seq;
+    for (const auto &c : t14::calls())
+      if (c.channel == 0 && c.frame == fr(0.4)) seq += c.op;
+    CHECK(seq == "DRN");
+    p.panic(1.1);  // PANIC forgets the re-struck voices
+    p.e.until(1.2);
+    CHECK(t14::callsOf('A').size() == 2);
+  }
+
+  TEST_CASE("RESTRIKE: VoicePool::killedSince finds the voice killed first at or after a time") {
+    rig::inst::VoicePool<int> pool;
+    const int a = pool.emplace(60, 0.0, 1), b = pool.emplace(60, 0.1, 2), c = pool.emplace(60, 0.2, 3);
+    const int o = pool.emplace(62, 0.0, 4);
+    pool.markKilled(o, 0.3);    // another note
+    pool.markKilled(b, 0.4);    // re-struck at 0.4
+    pool.markKilled(a, 0.25);   // e.g. a pedalHold fade before it
+    CHECK(pool.killedSince(60, 0.4) == b);
+    CHECK(pool.killedSince(60, 0.2) == a);
+    CHECK(pool.killedSince(60, 0.41) == -1);  // c is Held: never picked
+    CHECK(pool.killedSince(61, 0.0) == -1);
+    CHECK(pool.meta(c).state == rig::inst::VoiceState::Held);
   }
 
   TEST_CASE("sustain: pedal holds released notes of sustain slots; pedal up releases them (sustainDeferral)") {
@@ -441,7 +489,8 @@ TEST_SUITE("perform") {
     CHECK(pool.fadeNote(61, 0.5, [&](int) { FAIL("no voice plays 61"); }) == 0);
   }
 
-  TEST_CASE("re-strike under the pedal on a synth.js instrument: the old voice is gone after its 30 ms fade") {
+  TEST_CASE("re-strike under the pedal on a synth.js instrument: the old voice is gone after its 250 ms release") {
+    // RESTRIKE (2.0.2): the release was a 30 ms fade; the voice stops at 1.3 x 250 ms (stopAfterRelease)
     Eng e;
     REQUIRE(e.use(patch({slot("synth", "strings", 1)})));
     e.pedal(true, 0.05);
@@ -450,13 +499,63 @@ TEST_SUITE("perform") {
     e.until(0.9);
     CHECK(e.meters().voices == 1);
     e.on(60, 1.0);
-    e.until(1.3);
+    e.until(1.2);
+    CHECK(e.meters().voices == 2);  // the re-struck voice is still releasing next to the new one
+    e.until(1.4);
     CHECK(e.meters().voices == 1);  // without FadeNote the pedaled voice would still sound next to the new one
     e.on(64, 1.4);
     e.off(64, 1.5);
     e.on(64, 1.6);  // a second pedaled re-strike: 60 (pedaled) + the new 64
-    e.until(1.8);
+    e.until(2.0);
     CHECK(e.meters().voices == 2);
+  }
+
+  TEST_CASE("RESTRIKE: a soft re-strike under the pedal leaves the loud tail ringing (synth.js warm-pad)") {
+    // BACKLOG "Re-strike under the pedal": a loud C4, then a soft C4 struck while the pedal holds the first. Before
+    // 2.0.2 the loud voice was gone (-60 dB) 30 ms after the re-strike; now it releases over 250 ms. warm-pad's 1.2 s
+    // attack keeps the soft note itself quiet in the first 100 ms, so the window after the re-strike shows the old
+    // voice. Same scenario and bounds as the JS engine suite `restrikeTail` (test/phase1/engine/suites.mjs).
+    auto run = [](bool loud) {
+      Eng e;
+      REQUIRE(e.use(patch({slot("synth", "warm-pad", 1)})));
+      e.pedal(true, 0.05);
+      if (loud) {
+        e.on(60, 0.1, 127);
+        e.off(60, 0.3);  // pedaled
+      }
+      e.on(60, 1.5, 20);  // the re-strike
+      e.until(2.0);
+      return std::vector<double>{t13::db(t13::rms(e.L, 1.4, 1.5)), t13::db(t13::rms(e.L, 1.54, 1.59)),
+                                 t13::db(t13::rms(e.L, 1.9, 2.0))};
+    };
+    const auto a = run(true), b = run(false);
+    MESSAGE("held " << a[0] << " dB; 40-90 ms after the re-strike " << a[1] << " dB (soft note alone " << b[1]
+                    << " dB); 400-500 ms " << a[2] << " vs " << b[2]);
+    CHECK(a[1] > a[0] - 20);  // the loud tail still sounds 40-90 ms on (a 30 ms fade: below -50 dB re held)
+    CHECK(a[1] < a[0] - 3);   // and is releasing
+    CHECK(a[1] > b[1] + 10);
+    CHECK(std::fabs(a[2] - b[2]) < 1.5);  // gone by 400 ms: only the soft note is left
+  }
+
+  TEST_CASE("RESTRIKE: the 4th quick re-strike cuts the oldest re-struck voice (synth.js, organ)") {
+    // refadeNote end to end: SynthInstrument and XHost (organ). Strikes under the pedal at 1.0, 1.05, 1.1: the third
+    // makes 4 voices of 60, so the voice re-struck at 1.0 is cut in 30 ms (stops by 1.14) instead of at 1.325
+    for (const char *ty : {"synth:strings", "organ:church"}) {
+      CAPTURE(ty);
+      const std::string t(ty);
+      const auto c = t.find(':');
+      Eng e;
+      REQUIRE(e.use(patch({slot(t.substr(0, c), t.substr(c + 1), 1)})));
+      e.pedal(true, 0.05);
+      e.on(60, 0.1);
+      e.off(60, 0.3);
+      for (double h : {1.0, 1.05, 1.1}) {
+        e.on(60, h);
+        e.off(60, h + 0.02);
+      }
+      e.until(1.2);
+      CHECK(e.meters().voices == 3);  // without the cap: 4 (three releasing + the new one)
+    }
   }
 
   TEST_CASE("slots 4..15 play like slot 0 (DECISIONS D3)") {
