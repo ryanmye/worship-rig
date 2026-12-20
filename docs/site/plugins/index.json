@@ -1,19 +1,19 @@
 {
-  "seq": 1,
-  "generated": "2026-12-20T03:34:41.538Z",
+  "seq": 2,
+  "generated": "2026-12-20T19:43:17.649Z",
   "keyId": "rig-2026-a",
   "plugins": [
     {
       "id": "com.ryanmye.setflow",
       "name": "SetFlow",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "minRig": "2.1.0",
       "description": "Follows SetFlow on your network (song, key, sections, vamp, end, next song); optional pedal control.",
       "kind": "integration",
       "zip": {
-        "url": "https://github.com/ryanmye/worship-rig-setflow/releases/download/v1.0.0/com.ryanmye.setflow-1.0.0.zip",
-        "sha256": "8bbbe2b9494310b254455def72c55526d08e84f2aa89d33ab7193244c53b14eb",
-        "size": 110443
+        "url": "https://github.com/ryanmye/worship-rig-setflow/releases/download/v1.0.1/com.ryanmye.setflow-1.0.1.zip",
+        "sha256": "d26ce1948670be1ef4063363028af3e587f95551d1ad8a2d87f3bec7bce9ccc5",
+        "size": 111221
       },
       "permissionsSummary": [
         "Sees the current song, the playing snapshot, the set list and your library's song list",
@@ -25,5 +25,5 @@
     }
   ],
   "revoked": [],
-  "sig": "fRu/xviKi2AvtZ42U1mQ+vytFMA0YL5txHEDPwDGVQI0QeE0gBOSfw7lbgQqKGZFrWSzKWrXhMq/jPI3SwpCAw=="
+  "sig": "VJm8gKM67NmHiLRk7YRO/zDd486cqMryJTJmo8AnaCfsYPQLbtTWXZ4VLS/DAic4Qtuvd9n91Hux90+Hzu5TCw=="
 }
