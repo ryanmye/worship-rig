@@ -701,6 +701,12 @@ final class RigBus: NSObject, RigShellFeature {
         return json.withCString { rig_remote_publish_state(r, $0, json.utf8.count) } == 1
     }
 
+    /// The port the browser remote listens on, while it runs (LOOPBACK, 2.1: plugins never reach it on this Mac).
+    var listeningPort: Int? {
+        guard running else { return nil }
+        return (info() as? [String: Any])?["port"] as? Int
+    }
+
     /// Self-test: start on a given port (0 = 8450..8459) without touching the setting. Returns the port or nil.
     func startForTest() -> Int? {
         let saved = persist

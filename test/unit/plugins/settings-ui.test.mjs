@@ -9,7 +9,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { permissionLines, addedPermissions, covers, stateOf, lastErrorOf, parseField, fieldInput, UNSIGNED_LINE,
-  ACTION_WORDS, TOPIC_WORDS } from '../../../app/js/shared/plugin-sheet.js';
+  RIG_OWN_PORTS, ACTION_WORDS, TOPIC_WORDS } from '../../../app/js/shared/plugin-sheet.js';
 import { PLUGIN_GRANTABLE } from '../../../app/js/shared/plugin-ops.js';
 import { loadShell, plain } from '../native-shell/fake-shell.mjs';
 
@@ -41,15 +41,17 @@ test('sheet: every permission kind in plain words; the spec\'s own wording where
     'Control Rig: Panic: stop every note', 'Control Rig: Go to a snapshot',
     'Connect to the address in its “host” setting, port 5280, on your local network',
     'Connect to api.example.com, port 443, on the internet',
+    'Connect to this Mac on port 5280',
     'Add “SetFlow: Next” to MIDI Learn and pedals',
   ]);
   // SETFLOWTEST: SetFlow's ws + http to the same `$setting:host` and port read as one line, not the same line twice
   const both = { net: [{ proto: 'ws', host: '$setting:host', port: 5280, scope: 'lan' },
     { proto: 'http', host: '$setting:host', port: 5280, scope: 'lan' }] };
   assert.deepEqual(texts(both, 'integration', both, [{ key: 'host', type: 'lan-host', label: 'SetFlow host' }]),
-    ['Connect to the address in its “SetFlow host” setting (none until you type one), port 5280, on your local network']);
+    ['Connect to the address in its “SetFlow host” setting (none until you type one), port 5280, on your local network',
+      'Connect to this Mac on port 5280']);
   assert.equal(texts({ net: [...both.net, { proto: 'http', host: '$setting:host', port: 80, scope: 'lan' }] },
-    'integration').length, 2, 'another port is its own line');
+    'integration').length, 4, 'another port is its own line (and its own this-Mac line)');
   assert.deepEqual(texts({}, 'integration'), ['Nothing: it asks for no permissions.']);
   assert.equal(UNSIGNED_LINE, 'Not signed: nobody has reviewed this plugin.');
   // every grantable action and topic has its own words
@@ -109,9 +111,27 @@ test('sheet: a $setting: host names its default (PL4 review N6)', () => {
   assert.deepEqual(texts({ net: [{ proto: 'https', host: '$setting:host', port: 443, scope: 'internet' },
     { proto: 'ws', host: '$setting:lan', port: 80, scope: 'lan' }] }, 'integration', undefined, fields), [
     'Connect to the address in its “Server” setting (by default evil.example), port 443, on the internet',
-    'Connect to the address in its “Mixer” setting (none until you type one), port 80, on your local network']);
+    'Connect to the address in its “Mixer” setting (none until you type one), port 80, on your local network',
+    'Connect to this Mac on port 80']);
   assert.deepEqual(texts({ net: [{ host: 'api.example.com', port: 443, scope: 'internet' }] }, 'integration'),
     ['Connect to api.example.com, port 443, on the internet']);
+});
+
+test('sheet: LOOPBACK (2.1) says when a plugin may reach this Mac', () => {
+  const lan = (port, proto = 'ws', host = '$setting:host') => ({ proto, host, port, scope: 'lan' });
+  const mac = (perms) => texts(perms, 'integration').filter((t) => t.includes('this Mac'));
+  assert.deepEqual(mac({ net: [lan(5280), lan(5280, 'http'), lan(5280, 'ws', '127.0.0.1')] }),
+    ['Connect to this Mac on port 5280'], 'one line per port, whatever the proto or host');
+  assert.deepEqual(mac({ net: [lan(5280), lan(9000, 'http', 'mixer.local')] }),
+    ['Connect to this Mac on port 5280', 'Connect to this Mac on port 9000']);
+  // Rig's own ports never reach this Mac (RigNetGuard.rigPorts), so the sheet doesn't promise them
+  for (const p of [8437, 8438, 8450, 8459]) assert.deepEqual(mac({ net: [lan(p)] }), [], `port ${p}`);
+  assert.deepEqual(mac({ net: [lan(8436), lan(8460)] }),
+    ['Connect to this Mac on port 8436', 'Connect to this Mac on port 8460']);
+  // an internet entry, a `$setting:` port or a broken port: no this-Mac line
+  assert.deepEqual(mac({ net: [{ proto: 'https', host: 'api.example.com', port: 443, scope: 'internet' }] }), []);
+  assert.deepEqual(mac({ net: [lan('$setting:port'), lan(0), lan(5280.5), lan(70000)] }), []);
+  assert.deepEqual(RIG_OWN_PORTS, { from: 8437, to: 8459 });
 });
 
 test('rows: the states the list shows, and the last error', () => {

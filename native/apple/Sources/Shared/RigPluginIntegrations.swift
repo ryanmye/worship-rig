@@ -131,6 +131,12 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
                                })
         // pl7-skeptic S5: the connection line follows the broker (RigPlugins.changed: throttled, only while shown)
         net.onChange = { [weak self] in self?.plugins?.changed() }
+        // LOOPBACK (2.1): the browser remote's bound port, refused on this Mac even if declared (it is inside
+        // RigNetGuard.rigPorts' range today; this keeps it refused if that range ever changes)
+        net.rigPorts = { [weak self] in
+            guard let p = self?.plugins?.host?.bus.listeningPort else { return [] }
+            return [p]
+        }
         let x = Run(session: r.runSession, net: net)
         runs[id] = x
         return x

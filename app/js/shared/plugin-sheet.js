@@ -24,6 +24,12 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 export const UNSIGNED_LINE = 'Not signed: nobody has reviewed this plugin.';
 /** PLUGINS21 (2.1): the badge's tooltip and the sheet's line for a plugin a pinned key signed. */
 export const SIGNED_LINE = 'Signed: from Worship Rig’s plugin catalogue, unchanged since it was signed.';
+/**
+ * LOOPBACK (2.1): the ports Worship Rig's own servers use (the browser remote 8450..8459, the Chrome and 1.x page
+ * servers 8437 and up), never reachable by a plugin on this Mac. Mirrors RigNetGuard.rigPorts, which is the authority.
+ */
+export const RIG_OWN_PORTS = Object.freeze({ from: 8437, to: 8459 });
+
 /** permissions.md `quotaGB`: the default for an importer that writes. */
 export const DEFAULT_QUOTA_GB = 2;
 
@@ -104,6 +110,7 @@ export function permissionLines(perms, kind, full, fields) {
   const actions = list(p.actions).filter((a) => typeof a === 'string');
   for (const a of actions) add('actions', `Control Rig: ${ACTION_WORDS[a] || clean(a, 64)}`);
   const netSeen = new Set(); // SETFLOWTEST: ws + http to the same host and port is one line, not the same one twice
+  const macPorts = []; // LOOPBACK: a lan entry's declared port reaches this Mac too, unless Rig itself uses it
   for (const n of list(p.net)) {
     if (!isObj(n)) continue;
     const host = String(n.host || '');
@@ -120,7 +127,11 @@ export function permissionLines(perms, kind, full, fields) {
     const line = `Connect to ${where}, port ${Number(n.port) || '?'}, on ${scope}`;
     if (!netSeen.has(line)) add('net', line);
     netSeen.add(line);
+    const port = Number(n.port);
+    if (n.scope === 'lan' && Number.isInteger(port) && port >= 1 && port <= 65535 && !macPorts.includes(port)
+        && (port < RIG_OWN_PORTS.from || port > RIG_OWN_PORTS.to)) macPorts.push(port);
   }
+  for (const port of macPorts) add('net', `Connect to this Mac on port ${port}`);
   for (const e of list(p.exports)) {
     if (isObj(e)) add('exports', `Add ${quoted(clean(e.label))} to MIDI Learn and pedals`);
   }

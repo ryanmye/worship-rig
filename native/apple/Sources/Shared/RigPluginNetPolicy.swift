@@ -8,7 +8,8 @@
 //                    literal, strictly (no port, no userinfo, no path, no zone, no octal or shorthand IPv4)
 //   RigNetURL        a ws / wss / http / https URL as the broker accepts it (printable ASCII, no userinfo)
 //   RigNetRules      which manifest `net` entry a URL is allowed by (proto, host, port; `$setting:` resolved)
-//   RigNetGuard      the after-DNS check: every resolved address must be in the entry's scope and not the Mac's own
+//   RigNetGuard      the after-DNS check: every resolved address must be in the entry's scope and not the Mac's own,
+//                    except (LOOPBACK, 2.1) a lan entry's declared port on this Mac that none of Rig's servers use
 //   RigWS            WebSocket (RFC 6455) client handshake and framing: masked frames out, a bounded decoder in
 //   RigHTTP          an HTTP/1.1 request (header injection refused) and a bounded response parser
 //   RigTopicCoalescer state.* events at most 20 a second per topic (api.md §10)
@@ -192,8 +193,9 @@ struct RigNetAddr: Hashable, CustomStringConvertible {
         }
     }
 
-    /// The Mac's own addresses, every interface (permissions.md `net`: "any address of the Mac itself" is never a
-    /// target, so a plugin can't reach Rig's own phone-remote server through the Wi-Fi address). Read on every check.
+    /// The Mac's own addresses, every interface (permissions.md `net`: an address of the Mac itself is a target only
+    /// on a lan entry's declared port that isn't Rig's own, so a plugin can't reach Rig's phone-remote server through
+    /// the Wi-Fi address; LOOPBACK). Read on every check.
     static func own() -> Set<RigNetAddr> {
         var out = Set<RigNetAddr>()
         var head: UnsafeMutablePointer<ifaddrs>?
@@ -370,7 +372,7 @@ enum RigNetRules {
         var problems: [String] = []
         for (i, x) in net.enumerated() {
             guard let d = x as? [String: Any], let proto = d["proto"] as? String, let raw = d["host"] as? String,
-                  let port = (d["port"] as? NSNumber)?.intValue, let scope = d["scope"] as? String else { continue }
+                  let port = Self.port(d["port"]), let scope = d["scope"] as? String else { continue }
             var name = raw
             if raw.hasPrefix("$setting:") {
                 let key = String(raw.dropFirst(9))
@@ -389,6 +391,16 @@ enum RigNetRules {
         return (out, problems)
     }
 
+    /// A port as the manifest writes it: a whole number 1-65535, nothing else (LOOPBACK: the port that may reach this
+    /// Mac is always the one written in the manifest, never a setting, a string, a bool or a fraction; the manifest
+    /// check refuses those too, this is the broker's own guard).
+    static func port(_ v: Any?) -> Int? {
+        guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+        let d = n.doubleValue
+        guard d >= 1, d <= 65535, d == d.rounded() else { return nil }
+        return Int(d)
+    }
+
     /// The first entry allowing `u` (the same proto, host and port), or nil.
     static func match(_ u: RigNetURL, _ entries: [Entry]) -> Entry? {
         entries.first { $0.proto == u.proto && $0.port == u.port && $0.host == u.host }
@@ -401,10 +413,31 @@ enum RigNetGuard {
     /// Mac's own, so a fake server on loopback can be reached through the real broker. Never set in the app.
     static let testLan = RigNetAddr(bytes: [127, 0, 0, 1])
 
-    /// Every address must be in `scope` and none may be the Mac's own; an empty answer is a failure. A name that
-    /// answers a mix (one private, one public) is refused whole, so a connect can't be steered to the bad one.
-    static func check(_ addrs: [RigNetAddr], scope: String, own: Set<RigNetAddr>,
-                      loopbackAsLan: Bool = false) -> Result<[RigNetAddr], RigNetRefusal> {
+    /// LOOPBACK (2.1): the ports Worship Rig's own servers listen on, refused on this Mac even when a plugin's
+    /// manifest declares one. The browser remote (rig_remote_start with port 0: the first free of 8450..8459), and the
+    /// page servers of the Chrome version and the 1.x Electron app, which can run on the same Mac (server.js: 8437 and
+    /// up to 5 more for `npm run serve`; main.js: 8438 and up to 20 more). The Mac app itself binds nothing else: its
+    /// pages and plugin pages are served over the rig: and rig-plugin: schemes, with no port. The whole range, not
+    /// only what is bound now, so a server that starts after the check is covered; the broker adds the remote's port
+    /// at the moment of the check too (RigPluginNet.rigPorts).
+    static let rigPorts: Set<Int> = Set(8437...8459)
+
+    /// The address is this Mac: one of its interfaces' addresses, or any loopback address (127/8, ::1).
+    static func isThisMac(_ a: RigNetAddr, own: Set<RigNetAddr>) -> Bool { own.contains(a) || a.kind == .loopback }
+
+    /// LOOPBACK (2.1): a connection to this Mac is allowed only for a lan entry, on the port its manifest declares
+    /// (`port`: the matched entry's, which equals the URL's), and only when that port is none of Rig's own
+    /// (`rigPorts` and `rigPortsNow`). nil `port`: never (the rule before 2.1).
+    static func thisMacAllowed(scope: String, port: Int?, rigPortsNow: Set<Int>) -> Bool {
+        guard scope == "lan", let port, (1...65535).contains(port) else { return false }
+        return !rigPorts.contains(port) && !rigPortsNow.contains(port)
+    }
+
+    /// Every address must be in `scope` and none may be the Mac's own, except as thisMacAllowed says; an empty answer
+    /// is a failure. A name that answers a mix (one private, one public) is refused whole, so a connect can't be
+    /// steered to the bad one.
+    static func check(_ addrs: [RigNetAddr], scope: String, own: Set<RigNetAddr>, loopbackAsLan: Bool = false,
+                      port: Int? = nil, rigPortsNow: Set<Int> = []) -> Result<[RigNetAddr], RigNetRefusal> {
         guard !addrs.isEmpty else { return .failure(RigNetRefusal("failed", "the name has no address")) }
         for a in addrs {
             // the messages name no address: the plugin needn't learn what its names resolve to (N5)
@@ -412,7 +445,11 @@ enum RigNetGuard {
                 if scope == "lan" { continue }
                 return .failure(RigNetRefusal("scope", "the host is not on the internet"))
             }
-            if own.contains(a) {
+            // checked before the scope, so a loopback address (not a lan class) can pass, and an own address of any
+            // class (a public one on a Mac with a public IP) is still this Mac. v4-mapped and unspecified forms
+            // (::ffff:127.0.0.1, 0.0.0.0) are not loopback here and stay refused below
+            if isThisMac(a, own: own) {
+                if thisMacAllowed(scope: scope, port: port, rigPortsNow: rigPortsNow) { continue }
                 return .failure(RigNetRefusal("scope", "the host is this Mac (never a target)"))
             }
             let k = a.kind
