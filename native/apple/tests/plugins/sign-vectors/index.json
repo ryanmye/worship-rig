@@ -1,0 +1,33 @@
+{
+  "seq": 2,
+  "generated": "2026-12-19T12:00:00.000Z",
+  "keyId": "test-vector",
+  "plugins": [
+    {
+      "id": "com.example.vector",
+      "name": "Vector",
+      "version": "1.0.0",
+      "minRig": "2.1.0",
+      "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+      "kind": "importer",
+      "zip": {
+        "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip",
+        "sha256": "ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b",
+        "size": 1320
+      },
+      "permissionsSummary": [
+        "Adds pads to your library"
+      ]
+    }
+  ],
+  "revoked": [
+    {
+      "id": "com.example.withdrawn",
+      "versions": [
+        "0.9.0",
+        "0.9.1"
+      ]
+    }
+  ],
+  "sig": "2TxltcsdB2I+3vfxar1n7ND1rHPrXmJQe1u5/C3X1eaqra80YzREwDGDE+04tVg3uxZyHcDVk+q/sYPMvj4JAQ=="
+}

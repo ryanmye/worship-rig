@@ -8,10 +8,12 @@
 //            path: remote-ops.js checks, the tier 'trusted' as the cap, the device stamped 'plugin:<id>' here, never
 //            from the message; MAC_ONLY / R9 names never pass (not grantable, and remote-host refuses them again)
 //
-// The developer switch (§4.3): RigPluginSwitch, read once at launch from UserDefaults `RigPluginDeveloper`. Off: no
-// RigPlugins exists (RigHost.plugins is nil), nothing is listed, read, compiled or started, and main.js never loads
-// plugin-actions.js (only this file calls __rigShell.pluginAct). Safe start (⌥ held at launch, or `RigPluginsOff`):
-// listed, nothing starts by itself.
+// PLUGINS21 (2.1, D65): plugins for everyone. RigHost always makes RigPlugins on the Mac; Settings › Plugins shows
+// Installed and Available (RigPluginCatalogHost: the signed catalogue, signed installs and updates). The developer
+// switch (§4.3, RigPluginSwitch, read once at launch from UserDefaults `RigPluginDeveloper`) now gates only the
+// developer tools (Install from folder, Reload, the Web Inspector) and unsigned plugins: with it off an unsigned
+// plugin is listed, kept on disk with its Enabled setting, and never started (`blocked`). Safe start (⌥ held at
+// launch, or `RigPluginsOff`): listed, nothing starts by itself. Pause all works as before.
 //
 // Seams for the next lanes (LANE.md "Seams"):
 //   PL3 importer kind: `extraMethods` (fs.*, out.*, convert answered by PL3's code: the session already checks the
@@ -24,7 +26,8 @@
 //       window.rig.plugins (app/js/plugin-host/rig-plugins.js, injected by RigHost only with the switch on),
 //       `changed()` → __rigShell.pluginChanged (the list redraws), RigPluginGrants (the sheet's approval),
 //       RigPluginForm (the form; secrets never reach the page), an install staged off the main thread (N7).
-//   2.1 signing (PL6): RigPluginStore.reservedIdPolicy (ruling (k): today every id installs under the switch).
+//   2.1 signing (PLUGINS21): RigPluginStore.reservedIdPolicy (a com.ryanmye.* id needs a pinned key's signature),
+//       RigPluginSignature (SIGNATURE.json, checked at install and at every load), RigPluginCatalogHost.
 //   PL7 integration kind: `extraMethods` for rig.get / rig.subscribe / net.*, `runInfo` (list's connection line),
 //       Pause all (`pluginPauseAll`: running integrations stop, none starts until it is off).
 #if os(macOS)
@@ -42,16 +45,22 @@ final class RigPlugins: NSObject, RigShellFeature {
                              "pluginApprove", "pluginReload", "pluginSettings", "pluginSetSettings", "pluginLogs",
                              "pluginWatch",
                              // lane PL7: Pause all plugins (PLUGINS-PROPOSAL §4.1, Q3)
-                             "pluginPauseAll", "pluginExports"]
+                             "pluginPauseAll", "pluginExports",
+                             // PLUGINS21 (2.1): the catalogue (Available) and a signed install from it
+                             "pluginCatalog", "pluginInstallAvailable"]
     weak var host: RigHost?
     let store: RigPluginStore
     var limits: RigPluginLimits
     /// Start enabled integrations at launch (false in safe start).
     let autoStart: Bool
-    /// The Web Inspector for plugin pages (the developer switch is on whenever this object exists; not in the
-    /// self-test).
+    /// The Web Inspector for plugin pages (the developer switch only; not in the self-test).
     var inspectable = true
     let rigVersion: String
+    /// PLUGINS21: the developer switch at launch (§4.3). Off: no Install from folder / Reload / Inspector, and
+    /// unsigned plugins never start.
+    let developer: Bool
+    /// PLUGINS21: the catalogue (Available, signed installs and updates, revocations); made by RigHost.
+    var catalog: RigPluginCatalogHost?
 
     // seams (see the header)
     var extraMethods: [String: RigPluginMethod] = [:]
@@ -96,10 +105,11 @@ final class RigPlugins: NSObject, RigShellFeature {
     private(set) var reaped: [pid_t] = []
     private var quitObserver: NSObjectProtocol?
 
-    /// nil unless the developer switch is on (§4.3): the only way RigHost makes one.
+    /// PLUGINS21: always made (decision.enabled is always true since 2.1); the switch is `developer`.
     static func make(decision: RigPluginSwitch.Decision, root: URL, persist: Bool) -> RigPlugins? {
         guard decision.enabled else { return nil }
-        return RigPlugins(store: RigPluginStore(root: root, persist: persist), autoStart: decision.autoStart)
+        return RigPlugins(store: RigPluginStore(root: root, persist: persist), autoStart: decision.autoStart,
+                          developer: decision.developer)
     }
 
     /// The switch as the app reads it at launch (UserDefaults and the ⌥ key now).
@@ -110,14 +120,18 @@ final class RigPlugins: NSObject, RigShellFeature {
                                       optionHeld: NSEvent.modifierFlags.contains(.option))
     }
 
-    init(store: RigPluginStore, autoStart: Bool, limits: RigPluginLimits = RigPluginLimits()) {
+    init(store: RigPluginStore, autoStart: Bool, developer: Bool = true, limits: RigPluginLimits = RigPluginLimits(),
+         rigVersion: String? = nil) {
         self.store = store
         self.autoStart = autoStart
+        self.developer = developer
         self.limits = limits
-        rigVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.0.0"
+        inspectable = developer
+        let bundled: String = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.0.0"
+        self.rigVersion = rigVersion ?? bundled
         super.init()
         // PL4 review S2: nothing runs on an approval it doesn't have (an entry enabled before the permission sheet)
-        let off = store.disableUnapproved(rigVersion: rigVersion)
+        let off = store.disableUnapproved(rigVersion: self.rigVersion)
         if !off.isEmpty { NSLog("rig plugins: %d enabled without approval, disabled until approved", off.count) }
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                               object: nil, queue: .main) { [weak self] _ in
@@ -173,10 +187,22 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// At launch, once the engine is up: start the enabled integrations (§2.3), unless safe start. Importers start on
     /// Run (PL3), content packs never.
     func launch() {
+        catalog?.launch() // PLUGINS21: the last catalogue's revocations apply before anything starts
         let all = store.list(rigVersion: rigVersion)
-        NSLog("rig plugins: developer switch on, %d installed%@", all.count, autoStart ? "" : " (safe start)")
+        NSLog("rig plugins: developer switch %@, %d installed%@", developer ? "on" : "off", all.count,
+              autoStart ? "" : " (safe start)")
         guard autoStart else { return }
-        for p in all where p.enabled && p.manifest.kind == .integration { _ = start(p.id, user: false) }
+        for p in all where p.enabled && p.manifest.kind == .integration && blocked(p) == nil {
+            _ = start(p.id, user: false)
+        }
+    }
+
+    /// PLUGINS21: why `p` may not run at all now, whatever its Enabled setting: unsigned without the developer
+    /// switch (api.md §15), or a version the catalogue withdrew (§4.5). nil = it may.
+    func blocked(_ p: RigInstalledPlugin) -> String? {
+        if !developer && !p.signed { return "unsigned: it runs only with the developer switch on" }
+        if store.revokedVersion(p.id) == p.manifest.version { return "this version was withdrawn: update or remove it" }
+        return nil
     }
 
     func runner(_ id: String) -> RigPluginRunner? { runners[id] }
@@ -189,6 +215,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         if let r = runners[id] {
             if paused, r.plugin.manifest.kind == .integration { return pausedWhy }
             guard store.isEnabled(id) else { return "not enabled" }
+            if let why = blocked(r.plugin) { return why }
             if let why = notApproved(r.plugin) { return why }
             if let why = needsSettings(r.plugin) { return why }
             if r.state == .stopping {
@@ -206,6 +233,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         case .success(let p):
             guard p.enabled else { return "not enabled" }
             guard p.manifest.kind != .content else { return "a content pack runs no code" }
+            if let why = blocked(p) { return why }
             if paused, p.manifest.kind == .integration { return pausedWhy }
             if let why = notApproved(p) { return why }
             if let why = needsSettings(p) { return why }
@@ -273,20 +301,28 @@ final class RigPlugins: NSObject, RigShellFeature {
                     return done(.failure(RigPluginFilesError(
                         code: "other-plugin", message: "that folder now holds \(id), not \(expect)")))
                 }
-                let go = { [weak self] in
-                    guard let self else { return }
-                    self.runners.removeValue(forKey: id)
-                    do { done(.success(try self.store.commit(staged))) } catch let e as RigPluginFilesError {
-                        done(.failure(e))
-                    } catch {
-                        done(.failure(RigPluginFilesError(code: "failed", message: "\(error)")))
-                    }
-                    self.changed()
-                    self.pushExports()
-                }
-                if self.runners[id] != nil { self.stop(id, reason: RigPluginStopReason.reload, done: go) } else { go() }
+                self.commitStaged(staged, origin: "folder", done: done)
             }
         }
+    }
+
+    /// The main-thread half of every install (a folder, Reload, the catalogue, an update): a running copy of the same
+    /// id is stopped and its runner dropped, then the staged folder is installed, disabled (S1).
+    func commitStaged(_ staged: RigPluginStore.Staged, origin: String,
+                      done: @escaping (Result<RigInstalledPlugin, RigPluginFilesError>) -> Void) {
+        let id = staged.manifest.id
+        let go = { [weak self] in
+            guard let self else { return }
+            self.runners.removeValue(forKey: id)
+            do { done(.success(try self.store.commit(staged, origin: origin))) } catch let e as RigPluginFilesError {
+                done(.failure(e))
+            } catch {
+                done(.failure(RigPluginFilesError(code: "failed", message: "\(error)")))
+            }
+            self.changed()
+            self.pushExports()
+        }
+        if runners[id] != nil { stop(id, reason: RigPluginStopReason.reload, done: go) } else { go() }
     }
 
     func remove(_ id: String, done: @escaping (String?) -> Void) {
@@ -315,6 +351,11 @@ final class RigPlugins: NSObject, RigShellFeature {
                     "author": RigPluginText.display(m.author, max: RigPluginText.authorMax),
                     "description": RigPluginText.display(m.description, max: RigPluginText.descriptionMax),
                     "license": m.license, "signed": p.signed, "reserved": m.reserved,
+                    // PLUGINS21: the signing key, why it can't run at all (unsigned without the switch, withdrawn),
+                    // where it came from, and a newer catalogue version (Update)
+                    "keyId": p.keyId ?? NSNull(), "blocked": blocked(p) ?? NSNull(),
+                    "revoked": store.revokedVersion(p.id) == m.version, "origin": store.origin(p.id) ?? NSNull(),
+                    "update": catalog?.updateInfo(p) ?? NSNull(),
                     "enabled": p.enabled, "state": (r?.state ?? .stopped).rawValue, "reason": r?.reason ?? NSNull(),
                     "permissions": m.permissions, "settings": m.settings,
                     // lane PL4: the sheet (what the user approved; nil = never), Reload, the crash rule's stop, the
@@ -326,7 +367,7 @@ final class RigPlugins: NSObject, RigShellFeature {
                     "net": r?.state == .running ? (runInfo?(p.id) ?? NSNull()) : NSNull()]
         }
         return ["plugins": items, "problems": store.problems, "safeStart": !autoStart, "api": RigPluginAPI.version,
-                "paused": paused]
+                "paused": paused, "developer": developer]
     }
 
     // MARK: rigShell (PL4's Settings › Plugins calls these; registered only while the switch is on)
@@ -346,13 +387,27 @@ final class RigPlugins: NSObject, RigShellFeature {
             // lands disabled; an upgrade asking for more needs the sheet again, §5 flow 3)
             let on = body["on"] as? Bool == true
             if on, let why = notApproved(id) { return reply(["ok": false, "error": why], nil) }
+            if on, case .success(let p) = store.load(id, rigVersion: rigVersion), let why = blocked(p) {
+                return reply(["ok": false, "error": why], nil)
+            }
             setEnabled(id, on)
             changed()
             reply(["ok": true], nil)
         case "pluginApprove":
             reply(approve(id, version: body["version"] as? String ?? "",
                           shown: body["permissions"] as? [String: Any]), nil)
+        case "pluginCatalog":
+            guard let c = catalog else { return reply(["ok": false, "error": "no catalogue"], nil) }
+            if body["refresh"] as? Bool == true {
+                c.refresh(reason: "settings") { reply(c.view(), nil) }
+            } else {
+                reply(c.view(), nil)
+            }
+        case "pluginInstallAvailable":
+            guard let c = catalog else { return reply(["ok": false, "error": "no catalogue"], nil) }
+            c.install(id) { r in reply(Self.installAnswer(r), nil) }
         case "pluginReload":
+            guard developer else { return reply(Self.developerOnly, nil) }
             guard let srcURL = store.source(id) else {
                 return reply(["ok": false, "error": "not installed from a folder this Mac still knows"], nil)
             }
@@ -380,6 +435,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         case "pluginRemove":
             remove(id) { e in reply(e == nil ? ["ok": true] : ["ok": false, "error": e!], nil) }
         case "pluginInstallFromFolder":
+            guard developer else { return reply(Self.developerOnly, nil) }
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
             panel.canChooseFiles = false
@@ -398,6 +454,10 @@ final class RigPlugins: NSObject, RigShellFeature {
     }
 
     // MARK: Settings › Plugins (lane PL4)
+
+    /// PLUGINS21: Install from folder and Reload without the developer switch.
+    static let developerOnly: [String: Any] = ["ok": false, "code": "developer",
+                                               "error": "only with the developer switch on"]
 
     static func installAnswer(_ r: Result<RigInstalledPlugin, RigPluginFilesError>) -> [String: Any] {
         switch r {
@@ -491,7 +551,7 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// export that is gone (the plugin removed, disabled, or updated without it) plays its note again.
     func liveExports() -> [String] {
         store.list(rigVersion: rigVersion).filter { $0.enabled && $0.manifest.kind == .integration
-            && notApproved($0) == nil }
+            && notApproved($0) == nil && blocked($0) == nil }
             .flatMap { p in RigInvokeGate.exports(p.manifest.permissions).map { "plugin:\(p.id):\($0)" } }
             .sorted()
     }
@@ -528,7 +588,7 @@ final class RigPlugins: NSObject, RigShellFeature {
     }
 
     /// app/js/plugin-host/rig-plugins.js (window.rig.plugins for Settings › Plugins), or nil when it can't be read.
-    /// Injected only while the switch is on (RigHost.attachPlugins): with it off, the page has no plugin code at all.
+    /// PLUGINS21: injected in every Mac launch (RigHost.attachPlugins); before 2.1 only with the switch on.
     static func pageAPIScript() -> String? {
         let url = RigPaths.appDir.appendingPathComponent("js/plugin-host/rig-plugins.js")
         guard let src = try? String(contentsOf: url, encoding: .utf8), !src.isEmpty else {

@@ -236,9 +236,12 @@ test('Swift: the page passes nothing; checks in order; helper before quit; cance
   assert.match(inst, /guard supported, installsSelf else \{ return "unsupported" \}/);
   assert.match(inst, /guard feedAllowed, let s = ProcessInfo\.processInfo\.environment\["RIG_UPDATE_DOWNLOAD_BASE"\]/);
   assert.match(inst, /guard !autoInstallArmed, Self\.feedAllowed, !RigSelfTest\.requested,/);
-  // downloads: redirects only to GitHub's hosts over https (or the test base's own origin)
-  assert.match(s, /host == "github\.com"\s+\|\| host\.hasSuffix\("\.githubusercontent\.com"\)/);
-  assert.match(s, /guard status == 200 else/);
+  // downloads: redirects only to GitHub's hosts over https (or the test base's own origin). PLUGINS21 moved the
+  // downloader and RigDownloadHosts to RigUpdateInstall.swift (the plugin catalogue reuses them)
+  const dl = swift('RigUpdateInstall.swift');
+  assert.match(dl, /host == "github\.com"\s+\|\| \(host\.hasSuffix\("\.githubusercontent\.com"\) && host\.count > /);
+  assert.match(dl, /guard status == 200 else/);
+  assert.match(s, /RigUpdateDownloader\(base: Self\.downloadBase/);
   // where user data lives: not in the bundle (WKWebView's default store and UserDefaults are keyed by bundle id)
   const host = swift('RigHost.swift');
   assert.ok(!/websiteDataStore = WKWebsiteDataStore\(forIdentifier/.test(host));

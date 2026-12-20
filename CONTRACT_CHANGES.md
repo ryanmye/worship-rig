@@ -17287,3 +17287,145 @@ screens". v6 was already the only layout a player could reach (V6ONLY, 2.0); thi
     the EQ canvas test was made to rebuild the EQ per theme after one daylight-stage miss in the full run, then 12/12
     with `--only v11`); unit and engine fail only where `ffmpeg` is missing on this machine; remote 29/30 once (an
     `ERR_EMPTY_RESPONSE` in the PANIC burst test), 30/30 on a rerun.
+
+## PLUGINS21 (2.1): plugins for everyone, signed installs and the catalogue (D65)
+
+Mac app only (the iPad and Chrome have no plugin host). No new third-party code: CryptoKit, URLSession and `ditto`.
+MARKETING_VERSION stays 2.0.2; the minRig comparison handles 2.1.0.
+
+- **Settings › Plugins for everyone.** Without the developer switch the category shows **Installed** and
+  **Available**; Install from folder, Reload and the Web Inspector need the switch (`pluginInstallFromFolder` and
+  `pluginReload` answer `{ok:false, code:'developer'}` without it). An unsigned plugin is listed with an **Unsigned**
+  badge and "Unsigned: it runs only with the developer switch on" and never starts; a signed one shows **Signed**.
+  Pause all and hold-⌥ safe start are unchanged. `RigPluginPolicy.decide()` now always gives a host
+  (`Decision.developer` says which tools it has); RigHost attaches plugins outside the self-test in every launch.
+- **Keys.** `RigPluginKeys.pinned`: `rig-2026-a` = `x9wp6s0lHl/J1zwWHTNXeSqA3TgPe0kUqlxhe27xA0I=`, `rig-2026-b` =
+  `p58rGfwuQ66QXeuowsLkQCEdBRIaQNdcYkEHfP9DPJQ=` (raw Ed25519, base64). Tests add throwaway keys whose id starts
+  with `test-` (`RIG_PLUGIN_TEST_KEY=test-x:BASE64`, gated like `RIG_UPDATE_FEED`); a test key can't shadow a pinned id.
+- **Canonical JSON** (`RigCanonicalJSON`, same as the SDK): object keys sorted by UTF-16 code units, recursively;
+  no whitespace; UTF-8; strings escaped like `JSON.stringify` (`\" \\ \b \f \n \r \t`, other C0 as lowercase
+  `\u00xx`; `/`, DEL, U+2028 and non-ASCII raw); integers only (|n| ≤ 2^53−1); arrays in order.
+- **SIGNATURE.json** (spec §16) at the plugin's root: `{"alg":"ed25519","keyId":"rig-2026-a","files":{"<relPath>":
+  "<sha256 lowercase hex>",…},"sig":"<base64>"}`; `sig` signs the canonical JSON of `{id, version, files}` (id and
+  version from manifest.json). Strict: no other fields; `files` must list every file except SIGNATURE.json itself
+  (manifest.json included), nothing missing or extra, no dot files, links, absolute paths, `..`, backslashes or names
+  that differ only in case. The copy's hashes are checked after staging, and the store re-verifies SIGNATURE.json
+  at every launch; the scheme handler still re-hashes every file on every serve. A `com.ryanmye.*` id installs only
+  when a pinned key (or a test key) signed it (`RigPluginStore.reservedRule`; the default was "accept").
+- **Catalogue** `https://ryanmye.github.io/worship-rig/plugins/index.json` (docs/site/plugins/index.json, deployed
+  by pages.yml): `{"seq":<int>,"generated":"<ISO 8601>","keyId":"rig-2026-a","plugins":[{"id","name","version",
+  "minRig","description","kind","zip":{"url","sha256","size"},"permissionsSummary"?:[…]}],"revoked":[{"id",
+  "versions":[…]}],"sig":"<base64 Ed25519>"}`; `sig` covers the canonical JSON of the object without `sig`. One bad
+  entry refuses the whole file; unknown fields are allowed; at most 1 MiB and 500 entries; `zip.url` must be HTTPS
+  on github.com or *.githubusercontent.com; `zip.size` ≤ 72 MiB. A lower `seq`, or the same `seq` with different
+  bytes, is refused ("rollback"); the accepted copy is kept in UserDefaults `RigPluginCatalog` and re-verified at
+  launch. Read when Settings › Plugins opens (at most once a minute) and with the daily update check, only when
+  "Check for updates automatically" is on (otherwise Available says "Update checks are off"). Entries needing a
+  newer Rig are greyed ("Needs Worship Rig x"); an older version than the installed one is never offered.
+- **Revocation.** A listed id + version is marked revoked, disabled and stopped, with a notice; it can't be enabled
+  again until it is updated or removed.
+- **Install from Available** (`pluginInstallAvailable {id}`): download through `RigUpdateDownloader` (moved to
+  RigUpdateInstall.swift; redirects only to github.com / *.githubusercontent.com, `RigDownloadHosts`), size and
+  SHA-256 against the entry, a central-directory pre-scan (`RigPluginZip.scan`: no `..`, absolute paths, links,
+  special files, dot files, `__MACOSX`, encryption, zip64, duplicates, case clashes), `ditto -x -k --noqtn --norsrc
+  --noextattr --noacl` into staging, then the signed stage (`requireSigned`), id and version must match the entry.
+  It lands disabled, then the existing permission sheet asks (plus "Signed: from Worship Rig's plugin catalogue,
+  unchanged since it was signed.").
+- **Updates.** Installed signed plugins with a newer catalogue version are fetched in the background. If the new
+  manifest asks for nothing beyond the approval, the update is applied at a quiet moment (polled every 30 s:
+  `__rigShell.pluginQuiet()` = no input for 2 min, no drone, not recording), never mid-song, then re-enabled and
+  restarted as before. If it asks for more, Installed shows **Update** and the sheet. A pending update not applied
+  before quit is dropped.
+- **Bridge.** New methods `pluginCatalog {refresh}` → `{ok, off, fetching, installing, rigVersion, available:[{…,
+  state: install|installed|update|older|needs-rig}], seq, generated, fetchedAt, error}` and `pluginInstallAvailable
+  {id}`; `pluginList` items add `signed`, `keyId`, `blocked`, `revoked`, `origin`, `update {version, pending,
+  needsApproval}` and the top level adds `developer`. `window.rig.plugins` adds `catalog(refresh)` and
+  `installAvailable(id)`. Test-only env (gated by `RigUpdate.feedAllowed`): `RIG_PLUGIN_CATALOG` (path, file URL,
+  https, or http://127.0.0.1), `RIG_PLUGIN_DOWNLOAD_BASE`, `RIG_PLUGIN_TEST_KEY`.
+- **Privacy.** docs/site/privacy.html: the plugin list comes from GitHub Pages under the same update switch; plugin
+  zips come from GitHub; nothing is sent about you.
+- **Tests.** Swift unit (`tools/plugins/swift-unit.sh`): canonical JSON, keys, signed install (tampered, unlisted,
+  dot file, wrong key, unknown key, reserved id unsigned), zip pre-scan, catalogue (seq rollback, downgrade,
+  revocation, minRig), download hosts, sha mismatch, and the SDK's published vectors (copied to
+  `native/apple/tests/plugins/sign-vectors/`, MIT). node:test: node:crypto-signed vectors through the Swift code, and
+  an end-to-end install of the real `plugins/setflow` signed with a throwaway key from a local signed catalogue over
+  HTTP (good zip, flipped byte → checksum, redirect off the allowlist → refused). Settings suite: the category without
+  the switch.
+
+## SETFLOWTEST (2.1, D65 gate): the SetFlow plugin against a real SetFlow, in the real Release app
+
+A Release 2.1.0 build (scratch bundle id `com.ryanmye.worshiprig.native.e2etest`) installed SetFlow 1.0.0 from the live
+Pages catalogue (signed `rig-2026-a`, zip SHA-256 as listed), through Settings › Plugins and the permission sheet, and
+followed andteklin/setflow at 59a1eb1 running on the same Mac (song, key, sections, REPEAT / JUMP / PREVIOUS, vamp
+swell, end fade, next song; pedal exports by MIDI Learn in clicker and full-conductor mode). Three fixes:
+
+- **Integrations got no state at launch** (RigPluginIntegrations, new RigPluginStateWatch.swift). An integration
+  enabled before launch starts right after loadUI; its rig.subscribe reached the page before main.js had defined
+  `__rigShell.pluginState`, the page answered nothing, but the topic set was recorded as watched, so no later subscribe
+  was ever sent: the plugin got no `state.*` event for the whole run (SetFlow: "no Rig song" for every song) until it
+  was stopped and started. A page reload lost the watch the same way. Now a watch the page didn't answer is forgotten
+  and tried again every 0.5 s (`watchRetrySeconds`) until it is answered, the waiting subscribers then get their first
+  values; `pageDidCommit` calls `pluginIntegrations.pageReloaded()`, which watches again and gives every run each of
+  its topics. Stat `watchRetries`. Test: `tests/plugins/state-watch.swift` (swift-unit; fails on the old rule). In the
+  app: relaunched with SetFlow on song B, Rig was on B in its key within 6 s.
+- **A first setup left the plugin Stopped** (views/settings-plugins.js). Install → Allow and enable → the host in
+  Settings… → Save did not start it (Run, or a relaunch, did). Saving the settings an enabled, approved, unblocked
+  integration was waiting for (`missing` non-empty before, empty after, not running, Pause all off) now starts it, as
+  Run would. Test: settings suite, Plugins "Run / Stop / Disable; Run waits for a required setting" (161/161).
+- **The sheet listed the same network line twice** (shared/plugin-sheet.js `permissionLines`): SetFlow's ws and http
+  entries to `$setting:host`:5280 are one line now. Test: test/unit/plugins/settings-ui.test.mjs.
+
+Measured (real app, real SetFlow, loopback): SetFlow command POST → the main page's `scene` event, 40 changes 200 ms
+apart with the app hidden (`document.hidden` true): p50 2 ms, p95 3 ms, max 3 ms (gate p95 ≤ 50 ms). The self-test
+on the same build: 85 checks, none required failed; plugins-setflow-gate p95 6.5 ms.
+
+Not changed, for the owner: Rig never connects to its own Mac (RigNetGuard: the Mac's LAN addresses and loopback are
+"the host is this Mac"), so SetFlow can't run on the Rig Mac itself; the plugin now says so in its status. The
+real-app run reached SetFlow on 127.0.0.1 only through a test-only hook (lane commit "e2e driver", not for merge).
+
+## LOOPBACK (2.1): a plugin may reach this Mac on the port its manifest declares
+
+The owner's call after SETFLOWTEST: SetFlow should run on the same Mac as Rig. Until now RigNetGuard refused every
+address of this Mac (loopback, and the Mac's own interface addresses) with "the host is this Mac (never a target)".
+
+- **The rule** (RigPluginNetPolicy.swift `RigNetGuard.check` / `thisMacAllowed`, after DNS as before). An address is
+  this Mac when it is any loopback address (127/8, `::1`) or one of `RigNetAddr.own()` (every interface, read on
+  every check). A connection to this Mac is allowed only when all of these hold:
+  - the URL matched a manifest `permissions.net` entry for its proto, host and port (unchanged), so the port is the
+    entry's own; `RigNetRules.port` takes only a whole number 1-65535 (a `$setting:` port, a string, a bool, a
+    fraction or 0 makes no entry; the manifest check already refused those);
+  - the entry's scope is `lan`;
+  - the port is none of Rig's own: `RigNetGuard.rigPorts` = 8437...8459, plus `RigPluginNet.rigPorts()` at the
+    moment of the check (RigPluginIntegrations gives `RigBus.listeningPort`, the browser remote's bound port).
+  Anything else to this Mac is refused, code `scope`, with the same message as before. The unspecified address,
+  v4-mapped and the other v4-carrying IPv6 forms (`::ffff:127.0.0.1`, `::127.0.0.1`, `64:ff9b::7f00:1`) are not
+  loopback and stay refused. A name answering this Mac and a LAN address passes (both are allowed); this Mac and a
+  public address is refused whole, as before.
+- **Rig's own ports, always refused on this Mac** (declared or not): the browser remote (`rig_remote_start(r, 0)`:
+  the first free of 8450..8459), and the page servers that can run on the same Mac: the Chrome version (server.js,
+  8437 and up to 5 more) and the 1.x Electron app (main.js, 8438 and up to 20 more). The Mac app binds nothing else:
+  its page is served over `rig:` and plugin pages over `rig-plugin:`, with no port. The whole range rather than
+  what is bound now, so a server that starts after the check is covered; the remote's live port is added too.
+- **The connection.** `RigPluginNet.resolve` now takes the entry and answers `Checked {addrs, thisMac}`;
+  `connection(u, a, thisMac:)` drops the loopback-interface prohibition only for an address the guard passed as this
+  Mac (the Mac's own LAN address is reached over lo0 too). Every other connection keeps it, and the remote-endpoint
+  check is unchanged.
+- **The sheet** (shared/plugin-sheet.js `permissionLines`): each `lan` entry's port adds "Connect to this Mac on port
+  N", one line per port, none for 8437-8459 (`RIG_OWN_PORTS`, mirroring `RigNetGuard.rigPorts`). SetFlow's sheet is
+  now two network lines. docs/site/privacy.html says the same.
+- **Spec.** permissions.md `net` (SDK and worship-rig-plugins): "This Mac (Rig 2.1)". `rigp validate` still refuses a
+  literal loopback host; a plugin lets the user type `127.0.0.1` in a `lan-host` setting (`localhost` stays refused
+  as a host).
+- **Tests.** swift-unit (`tests/plugins/net.swift`): `testNetGuardThisMac` (127.0.0.1, `::1`, 127.0.0.2, an own LAN
+  and an own link-local address pass on a declared port and are refused with no port, under internet, on 8437 / 8438
+  / 8442 / 8450 / 8455 / 8459 and on a port Rig listens on now; the v4-carrying forms stay refused; remote LAN and
+  internet hosts as before), `RigNetRules.port` (`$setting:port`, "5280", "*", true, 5280.5, 0, 65536, null: no
+  entry), and `testLoopbackBroker`: the real broker without the self-test's hook against a server on every
+  interface: ws and http on 127.0.0.1, `[::1]`, the LAN address and a name resolving to 127.0.0.1 connect; an
+  undeclared port (`no-permission`), declared 8450 / 8438 (`scope`), a declared port Rig listens on now (`scope`), a
+  `$setting:` port, 127.0.0.2 under internet are refused. The allowed cases fail with the old rule ("the host is this
+  Mac"), and with the loopback prohibition kept ("Network is down"). testBroker's ::1 / 127.0.0.2 / own-address
+  escapes now run with the fake server's port as one of Rig's. node test/unit/plugins (settings-ui: the sheet line).
+- **Results.** swift-unit ok 1917, net escapes 56 of 56 refused as expected; node test/unit/plugins 150/150; settings
+  suite 161/161; site (privacy) 12 checks; tools/mac/check.sh apple-mac + selftest PASS (85 checks, every required
+  one; not required, did not pass: window-visible, window-timers), plugins-integration and plugins-setflow ok.

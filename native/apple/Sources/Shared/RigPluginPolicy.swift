@@ -6,7 +6,8 @@
 //   RigTokenBucket    a rate with a burst
 //   RigEventWindow    "N in a minute" / "3 in 10 minutes" counters
 //   RigCrashPolicy    restart after 1 s, 5 s, 30 s; 3 failures in 10 minutes → Stopped
-//   RigPluginSwitch   the developer switch and safe start (§4.3, §2.3)
+//   RigPluginSwitch   the developer switch and safe start (§4.3, §2.3; PLUGINS21: plugins for everyone, the switch
+//                     gates the developer tools and unsigned plugins)
 //   RigPluginSession  one run of one plugin: the channel's frames in, what the host must do out
 //
 // The channel (app/js/native-plugin/channel.js, in an isolated content world the plugin's code can't reach) posts
@@ -296,15 +297,17 @@ enum RigPluginSwitch {
     static let offKey = "RigPluginsOff"
 
     struct Decision: Equatable {
-        /// Make RigPlugins (list, install, start on request).
+        /// Make RigPlugins (list, install, start on request). PLUGINS21 (2.1, D65): always, for everyone.
         let enabled: Bool
-        /// Start the enabled integrations at launch.
+        /// Start the enabled integrations at launch (not in safe start: ⌥ held, or RigPluginsOff).
         let autoStart: Bool
+        /// The developer switch (§4.3): Install from folder, Reload, the Web Inspector, and unsigned plugins run.
+        /// Off: unsigned plugins are listed but never start (kept on disk, their Enabled setting kept: api.md §15).
+        var developer: Bool = false
     }
 
     static func decide(developer: Bool, pluginsOff: Bool, optionHeld: Bool) -> Decision {
-        guard developer else { return Decision(enabled: false, autoStart: false) }
-        return Decision(enabled: true, autoStart: !(pluginsOff || optionHeld))
+        Decision(enabled: true, autoStart: !(pluginsOff || optionHeld), developer: developer)
     }
 }
 

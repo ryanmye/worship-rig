@@ -1,7 +1,8 @@
 // Settings suite, "mac" mode: Settings › Plugins (lane PL4, views/settings-plugins.js) on the settings fixture with a
-// FAKE native window.rig (shell 'native', platform 'macos') standing in for the Mac app. With the developer switch off
-// the fake has no rig.plugins (Swift injects app/js/plugin-host/rig-plugins.js only with it on); with it on, a fake
-// rig.plugins answers like RigPlugins.swift (states, approval, the form's view without secrets, logs, remove). What
+// FAKE native window.rig (shell 'native', platform 'macos') standing in for the Mac app. Without rig.plugins (Swift
+// didn't inject app/js/plugin-host/rig-plugins.js: the iPad, Chrome, a host before 2.1) there is no category; with it,
+// a fake rig.plugins answers like RigPlugins.swift (PLUGINS21: `developer` says whether the developer switch is on;
+// `catalog` / `installAvailable` answer like RigPluginCatalogHost) (states, approval, the form's view without secrets, logs, remove). What
 // the host itself does (the approval check, the Keychain, the copy off the main thread, the storage fence) is tested
 // in the Swift unit tests and the self-test's plugins-ui row. Called by run.mjs's mac mode; results go into its table.
 import path from 'node:path';
@@ -45,6 +46,9 @@ function installFakeNative(o) {
     list: o.plugins ? JSON.parse(JSON.stringify(o.plugins)) : null,
     problems: o.problems || {},
     safeStart: !!o.safeStart,
+    developer: o.developer !== false,
+    catalog: o.catalog ? JSON.parse(JSON.stringify(o.catalog)) : null,
+    catalogOff: false,
     secrets: {},
     values: {},
     next: null, // the next install's plugin entry (or {error}/{cancelled})
@@ -63,7 +67,8 @@ function installFakeNative(o) {
   window.rig.plugins = {
     list: () => {
       F.calls.push(['list']);
-      return later({ plugins: F.list, problems: F.problems, safeStart: F.safeStart, api: '1.0', paused: !!F.paused });
+      return later({ plugins: F.list, problems: F.problems, safeStart: F.safeStart, api: '1.0', paused: !!F.paused,
+        developer: F.developer });
     },
     install: async () => {
       F.calls.push(['install']);
@@ -189,7 +194,47 @@ function installFakeNative(o) {
       return { ok: true };
     },
   };
+  if (!F.catalog) return;
+  // PLUGINS21: RigPluginCatalogHost.view / install (Swift downloads and checks; the plugin lands disabled, signed)
+  window.rig.plugins.catalog = async (refresh) => {
+    F.calls.push(['catalog', refresh]);
+    return later(F.catalogOff ? { ok: true, off: true, available: F.catalog.available, installing: [] }
+      : { ok: true, off: false, available: F.catalog.available, installing: [], seq: 4 });
+  };
+  window.rig.plugins.installAvailable = async (id) => {
+    F.calls.push(['installAvailable', id]);
+    const a = F.catalog.available.find((x) => x.id === id);
+    if (!a || !['install', 'update'].includes(a.state)) return { ok: false, error: 'refused', code: 'installed' };
+    const old = find(id);
+    const entry = { id, name: a.name, version: a.version, kind: a.kind, author: 'Worship Rig', description: '',
+      license: 'MIT', signed: true, keyId: 'rig-2026-a', reserved: false, enabled: false, state: 'stopped',
+      reason: null, permissions: F.catalog.permissions[id] || { notify: true }, settings: [],
+      approved: old ? old.approved : null, canReload: false, crashStopped: false, missing: [], status: null, logs: 0,
+      blocked: null, update: null, origin: 'catalogue' };
+    F.list = F.list.filter((p) => p.id !== id).concat([entry]);
+    a.state = 'installed';
+    return later({ ok: true, id, version: a.version }, 80);
+  };
 }
+
+/** PLUGINS21: what a user without the developer switch has: a signed plugin with an update, an unsigned one. */
+const EVERYONE = [
+  base('org.example.signedone', { name: 'Signed One', signed: true, keyId: 'rig-2026-a', canReload: true,
+    update: { version: '1.1.0', pending: false, needsApproval: false } }),
+  base('org.example.devone', { name: 'Dev One', enabled: false, canReload: true,
+    blocked: 'unsigned: it runs only with the developer switch on' }),
+];
+const offer = (id, extra) => ({ id, name: id.split('.').pop(), version: '1.0.0', minRig: '2.0.0',
+  kind: 'integration', description: 'Does a thing', size: 1000, permissionsSummary: ['Show short messages'],
+  state: 'install', ...extra });
+const CATALOG = {
+  available: [
+    offer('org.example.avail', { name: 'Avail' }),
+    offer('com.ryanmye.setflow', { name: 'SetFlow', minRig: '2.1.0', state: 'needs-rig' }),
+    offer('org.example.signedone', { name: 'Signed One', version: '1.1.0', state: 'update', installed: '1.0.0' }),
+  ],
+  permissions: { 'org.example.avail': { notify: true, read: ['song'] } },
+};
 
 /**
  * @param {{browser: import('playwright').Browser, createServer: Function, ROOT: string, SHOTS: string,
@@ -242,7 +287,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
 
   console.log(`\n[${mode}] ${origin} (fake native window.rig: Settings › Plugins)`);
   try {
-    await T('Plugins, switch off: no category, no DOM, no request for its modules, no plugin call', async () => {
+    await T('Plugins, no rig.plugins (iPad, Chrome, an older host): no category, no DOM, no request, no call',
+      async () => {
       const { context, page, requests, ev, until, show } = await open({ plugins: null });
       try {
         await show('about');
@@ -275,6 +321,79 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         await context.close();
       }
     });
+
+    await T('Plugins for everyone (2.1, switch off): Installed and Available; developer tools hidden; signed install',
+      async () => {
+        const off = await open({ plugins: EVERYONE, developer: false, catalog: CATALOG });
+        const q = (sel) => off.page.$(sel);
+        try {
+          await off.show('about');
+          const tabs = await off.ev(() => [...document.querySelectorAll('#view-settings [role=tab]')]
+            .map((t) => t.dataset.cat));
+          assert.ok(tabs.includes('plugins'), `the Plugins category for everyone: ${tabs}`);
+          await off.page.click('[data-testid="settings-tab-plugins"]');
+          await off.until(() => !!document.querySelector('[data-testid="pl-avail-org.example.avail"]'));
+          // Installed and Available are both there
+          assert.equal(await off.page.isVisible('[data-testid="pl-installed-h"]'), true);
+          assert.equal(await off.page.isVisible('[data-testid="pl-avail-section"]'), true);
+          assert.deepEqual(await off.calls('catalog'), [[true]], 'the catalogue is read (refresh) when it opens');
+          // the developer tools are not
+          assert.equal(await off.page.isHidden('[data-testid="pl-install"]'), true, 'Install from folder hidden');
+          assert.equal(await q('[data-testid="pl-reload-org.example.signedone"]'), null, 'no Reload');
+          assert.equal(await q('[data-testid="pl-reload-org.example.devone"]'), null, 'no Reload');
+          assert.equal(await off.page.isHidden('[data-testid="pl-developer"]'), true);
+          assert.match(await off.page.textContent('[data-testid="pl-intro"]'), /own sandbox/);
+          assert.doesNotMatch(await off.page.innerText('[data-testid="settings-plugins"]'), /developer switch is on/);
+          // badges: Signed / Unsigned; the unsigned one says why it can't run and has no Enable or Run
+          assert.equal(await off.page.textContent('[data-testid="pl-signed-org.example.signedone"]'), 'Signed');
+          assert.equal(await off.page.textContent('[data-testid="pl-unsigned-org.example.devone"]'), 'Unsigned');
+          assert.match(await off.page.textContent('[data-testid="pl-blocked-org.example.devone"]'),
+            /developer switch/);
+          assert.equal(await q('[data-testid="pl-enable-org.example.devone"]'), null);
+          assert.equal(await q('[data-testid="pl-run-org.example.devone"]'), null);
+          assert.ok(await q('[data-testid="pl-remove-org.example.devone"]'), 'Remove stays');
+          // Update on the installed signed plugin; Pause all stays
+          assert.equal(await off.page.textContent('[data-testid="pl-update-org.example.signedone"]'), 'Update');
+          assert.equal(await off.page.isVisible('[data-testid="pl-pause"]'), true, 'Pause all for everyone');
+          // Available: Install; a newer Rig needed is greyed out; the update entry says Update
+          const st = (id) => off.page.getAttribute(`[data-testid="pl-avail-${id}"]`, 'data-state');
+          assert.equal(await st('org.example.avail'), 'install');
+          assert.equal(await st('com.ryanmye.setflow'), 'needs-rig');
+          assert.equal(await off.page.isDisabled('[data-testid="pl-avail-btn-com.ryanmye.setflow"]'), true);
+          assert.equal(await off.page.textContent('[data-testid="pl-avail-btn-com.ryanmye.setflow"]'),
+            'Needs Worship Rig 2.1.0');
+          assert.equal(await off.page.getAttribute('[data-testid="pl-avail-com.ryanmye.setflow"]', 'aria-disabled'),
+            'true');
+          assert.equal(await off.page.textContent('[data-testid="pl-avail-btn-org.example.signedone"]'), 'Update');
+          assert.match(await off.page.textContent('[data-testid="pl-avail-org.example.avail"]'), /Show short messages/);
+          await off.page.locator('[data-testid="settings-panel-plugins"]').screenshot({
+            path: path.join(SHOTS, 'mac-plugins-everyone.png') });
+          // Install: Swift downloads and checks it; it lands disabled and the sheet opens, signed (no unsigned line)
+          await off.page.click('[data-testid="pl-avail-btn-org.example.avail"]');
+          await off.until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
+          assert.deepEqual(await off.calls('installAvailable'), [['org.example.avail']]);
+          assert.ok(await q('[data-testid="pl-sheet-signed"]'), 'the sheet says it is signed');
+          assert.equal(await q('[data-testid="pl-sheet-unsigned"]'), null);
+          const lines = await off.page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent));
+          assert.deepEqual(lines, permissionLines({ notify: true, read: ['song'] }, 'integration').map((l) => l.text));
+          assert.deepEqual(await off.calls('approve'), [], 'nothing approved before Allow');
+          await off.page.click('[data-testid="pl-sheet-enable"]');
+          await off.until(() => document.querySelector('[data-testid="pl-row-org.example.avail"]')?.dataset.state
+            === 'stopped');
+          assert.deepEqual(await off.calls('approve'), [['org.example.avail', '1.0.0']]);
+          await off.until(() => document.querySelector('[data-testid="pl-avail-org.example.avail"]')?.dataset.state
+            === 'installed');
+          // update checks off: no catalogue request answer, and the section says how to turn it on
+          await off.ev(() => { window.__pl.catalogOff = true; });
+          await off.page.click('[data-testid="settings-tab-about"]');
+          await off.page.click('[data-testid="settings-tab-plugins"]');
+          await off.until(() => /Update checks are off/.test(document.querySelector('[data-testid="pl-avail-status"]')
+            ?.textContent || ''));
+          assert.equal(await off.page.isDisabled('[data-testid="pl-avail-check"]'), true);
+        } finally {
+          await off.context.close();
+        }
+      });
 
     const on = await open({ plugins: FAKE_PLUGINS, problems: { 'org.example.broken': 'manifest.json changed since it '
       + 'was installed' } });
@@ -364,6 +483,24 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       assert.equal(await page.isDisabled('[data-testid="pl-run-org.example.secret"]'), true);
       assert.equal(await page.textContent('[data-testid="pl-missing-org.example.secret"]'),
         'Needs settings before it can run: API token.');
+      // SETFLOWTEST: saving the one missing setting starts the enabled, approved integration (as Run would)
+      const starts = (await calls('start')).length;
+      await page.click('[data-testid="pl-settings-org.example.secret"]');
+      await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
+      await page.fill('[data-testid="pl-field-token"]', 'a-new-token');
+      await page.click('[data-testid="pl-form-save"]');
+      await until(() => window.__pl.calls.filter((c) => c[0] === 'start').length > 0
+        && !document.querySelector('[data-testid="pl-missing-org.example.secret"]'));
+      assert.deepEqual((await calls('start')).slice(starts), [['org.example.secret']]);
+      // put the fake back as the next tests expect it (no save or start of this plugin, stopped, no secret)
+      await ev(() => {
+        const F = window.__pl;
+        F.calls = F.calls.filter((c) => !(['saveSettings', 'start'].includes(c[0]) && c[1] === 'org.example.secret'));
+        Object.assign(F.list.find((p) => p.id === 'org.example.secret'), { state: 'stopped', missing: ['API token'] });
+        delete F.secrets['org.example.secret'];
+        delete F.values['org.example.secret'];
+        F.change();
+      });
       await closeSettings();
     });
 

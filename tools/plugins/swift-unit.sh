@@ -5,7 +5,9 @@
 # (tests/plugins/net.swift). Lane PL8: RigPower.swift's `page` hold (tests/plugins/power.swift), the self-test's CI
 # policy (RigSelfTestCI.swift, tests/plugins/selftest-ci.swift), the plugins hold's debounce (RigPluginPageHold.swift,
 # tests/plugins/page-hold.swift). Lane REDPL8: the self-test's page stamp (RigSelfTestClock.swift,
-# tests/plugins/selftest-clock.swift).
+# tests/plugins/selftest-clock.swift). Lane PLUGINS21 (2.1): signing, the catalogue and the package check
+# (RigPluginSigning.swift, RigPluginCatalog.swift, with RigUpdateInstall.swift's downloader; tests/plugins/signing.swift);
+# `plugin-unit --sign-vectors <file>` and `--catalog-e2e …` are run by test/unit/plugins/swift-unit.test.mjs.
 #   bash tools/plugins/swift-unit.sh [--out <dir>]     → exit 0 when every test passed (leaves <dir>/plugin-unit,
 #                                                        which manifest-schema.test.mjs runs with --classify)
 # test/unit/plugins/swift-unit.test.mjs runs it on a Mac (skipped where there is no swiftc).
@@ -26,6 +28,9 @@ command -v xcrun > /dev/null 2>&1 || swiftc=(swiftc)
   "$src/RigPluginDiag.swift" "$src/RigPluginGrants.swift" "$src/RigPluginImportPolicy.swift" \
   "$src/RigPluginImportFS.swift" "$src/RigPluginNetPolicy.swift" "$src/RigPluginNet.swift" "$src/RigPower.swift" \
   "$src/RigSelfTestCI.swift" "$src/RigPluginPageHold.swift" "$src/RigSelfTestClock.swift" \
+  "$src/RigPluginSigning.swift" "$src/RigPluginCatalog.swift" "$src/RigUpdateInstall.swift" \
+  "$src/RigPluginStateWatch.swift" "$root/native/apple/tests/plugins/state-watch.swift" \
+  "$root/native/apple/tests/plugins/signing.swift" \
   "$root/native/apple/tests/plugins/import.swift" "$root/native/apple/tests/plugins/net.swift" \
   "$root/native/apple/tests/plugins/power.swift" "$root/native/apple/tests/plugins/page-hold.swift" \
   "$root/native/apple/tests/plugins/selftest-ci.swift" "$root/native/apple/tests/plugins/selftest-clock.swift" \

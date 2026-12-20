@@ -128,16 +128,19 @@ func testCrashPolicy() {
 
 func testSwitch() {
     typealias D = RigPluginSwitch.Decision
+    // PLUGINS21 (2.1): plugins for everyone; the switch is `developer`; safe start (⌥, RigPluginsOff) either way
     expect(RigPluginSwitch.decide(developer: false, pluginsOff: false, optionHeld: false)
-           == D(enabled: false, autoStart: false), "off")
+           == D(enabled: true, autoStart: true, developer: false), "off: plugins on, no developer tools")
     expect(RigPluginSwitch.decide(developer: false, pluginsOff: false, optionHeld: true)
-           == D(enabled: false, autoStart: false), "off + ⌥")
+           == D(enabled: true, autoStart: false, developer: false), "off + ⌥")
+    expect(RigPluginSwitch.decide(developer: false, pluginsOff: true, optionHeld: false)
+           == D(enabled: true, autoStart: false, developer: false), "off + RigPluginsOff")
     expect(RigPluginSwitch.decide(developer: true, pluginsOff: false, optionHeld: false)
-           == D(enabled: true, autoStart: true), "on")
+           == D(enabled: true, autoStart: true, developer: true), "on")
     expect(RigPluginSwitch.decide(developer: true, pluginsOff: false, optionHeld: true)
-           == D(enabled: true, autoStart: false), "on + ⌥")
+           == D(enabled: true, autoStart: false, developer: true), "on + ⌥")
     expect(RigPluginSwitch.decide(developer: true, pluginsOff: true, optionHeld: false)
-           == D(enabled: true, autoStart: false), "on + RigPluginsOff")
+           == D(enabled: true, autoStart: false, developer: true), "on + RigPluginsOff")
 }
 
 func testActions() {
@@ -739,14 +742,14 @@ func testStore(_ scratch: String) {
     try! JSONSerialization.data(withJSONObject: man).write(to: src.appendingPathComponent("manifest.json"))
     try! Data("x".utf8).write(to: src.appendingPathComponent("main.js"))
     let store = RigPluginStore(root: root.appendingPathComponent("Plugins"), persist: false)
-    let p = try? store.install(from: src, rigVersion: "2.0.0")
-    expect(p?.id == "com.ryanmye.t" && p?.enabled == false, "installed, disabled (a reserved id: ruling k)")
-    expect(store.list(rigVersion: "2.0.0").map(\.id) == ["com.ryanmye.t"], "listed")
-    store.reservedIdPolicy = { m, signed in m.reserved && !signed ? "reserved for Ryan's signed plugins" : nil }
-    do { _ = try store.install(from: src, rigVersion: "2.0.0"); failures.append("the 2.1 seam did not refuse") }
-    catch let e as RigPluginFilesError { expect(e.message.contains("reserved"), "the 2.1 seam: \(e.message)") }
+    // PLUGINS21 (2.1): the default refuses a reserved id unsigned; the self-test's relaxed seam accepts it
+    do { _ = try store.install(from: src, rigVersion: "2.0.0"); failures.append("2.1: a reserved id installed unsigned") }
+    catch let e as RigPluginFilesError { expect(e.message.contains("reserved"), "2.1 reserved rule: \(e.message)") }
     catch { failures.append("\(error)") }
     store.reservedIdPolicy = { _, _ in nil }
+    let p = try? store.install(from: src, rigVersion: "2.0.0")
+    expect(p?.id == "com.ryanmye.t" && p?.enabled == false, "installed, disabled (the relaxed seam)")
+    expect(store.list(rigVersion: "2.0.0").map(\.id) == ["com.ryanmye.t"], "listed")
     expect(store.settings("com.ryanmye.t") == nil, "no settings stored")
     store.setSettings("com.ryanmye.t", RigPluginSettingsRecord(version: 2, values: ["a": NSNull(), "b": 1]))
     let rec = store.settings("com.ryanmye.t")
@@ -1596,6 +1599,8 @@ func testInstallAndFence(_ scratch: String) {
 
 let args = CommandLine.arguments
 if args.count > 2 && args[1] == "--classify" { classify(args[2]) }
+if args.count > 2 && args[1] == "--sign-vectors" { signVectors(args[2]) } // lane PLUGINS21 (signing.swift)
+if args.count > 7 && args[1] == "--catalog-e2e" { catalogE2E(Array(args[2...7])) }
 runVectors(args.count > 1 ? args[1] : "manifest-vectors.json")
 testSemver()
 testBuckets()
@@ -1633,6 +1638,10 @@ testPagePower() // lane PL8 (power.swift): the D39 gate's host fix
 testSelftestCI() // lane PL8 (selftest-ci.swift): skeptic S1
 testSelftestClock() // lane REDPL8 (selftest-clock.swift): page-hidden-flood's input stamp
 testPluginPageHold() // lane PL8 (page-hold.swift): skeptic S6
+testPluginStateWatch() // lane SETFLOWTEST (state-watch.swift): the launch race
+testSigningAll(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PLUGINS21 (signing.swift): 2.1 signing
+testPublishedVectors(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
+    .appendingPathComponent("sign-vectors", isDirectory: true), args.count > 2 ? args[2] : NSTemporaryDirectory())
 if failures.isEmpty {
     print("ok \(passed)")
     exit(0)

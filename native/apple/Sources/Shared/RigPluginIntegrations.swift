@@ -49,8 +49,14 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
     }
 
     private var runs: [String: Run] = [:]
-    /// The topics the main page watches now (the union of every run's).
-    private var watched = Set<String>()
+    /// The topics the main page watches now (the union of every run's). SETFLOWTEST: forgotten when the page didn't
+    /// answer (launch, reload), so it is sent again (RigPluginStateWatch).
+    private var watch = RigPluginStateWatch()
+    private var watched: Set<String> { watch.watched }
+    /// SETFLOWTEST: a watch the page didn't answer is tried again this often until it does (the page loads in ~1 s)
+    static let watchRetrySeconds = 0.5
+    private var watchRetrying = false
+    private var watchWaiting: [() -> Void] = []
     /// The latest value of each watched topic (from the page's last push or watch answer).
     private var latest: [String: Any] = [:]
     /// For the self-test and LANE.md.
@@ -125,6 +131,12 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
                                })
         // pl7-skeptic S5: the connection line follows the broker (RigPlugins.changed: throttled, only while shown)
         net.onChange = { [weak self] in self?.plugins?.changed() }
+        // LOOPBACK (2.1): the browser remote's bound port, refused on this Mac even if declared (it is inside
+        // RigNetGuard.rigPorts' range today; this keeps it refused if that range ever changes)
+        net.rigPorts = { [weak self] in
+            guard let p = self?.plugins?.host?.bus.listeningPort else { return [] }
+            return [p]
+        }
         let x = Run(session: r.runSession, net: net)
         runs[id] = x
         return x
@@ -263,15 +275,50 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
     /// The union of every live run's topics, told to the page when it changed; the values it answers are the latest.
     private func rewatch(_ then: (() -> Void)? = nil) {
         let want = runs.values.reduce(into: Set<String>()) { $0.formUnion($1.topics) }
-        guard want != watched else { then?(); return }
-        watched = want
+        guard let sent = watch.send(want) else { then?(); return }
         latest = latest.filter { want.contains($0.key) }
-        page(["op": "watch", "topics": want.sorted()], read: []) { [weak self] v in
+        page(["op": "watch", "topics": sent.sorted()], read: []) { [weak self] v in
             guard let self else { return }
-            for (t, val) in (v?["values"] as? [String: Any] ?? [:]) where self.watched.contains(t) {
+            let ok = (v?["ok"] as? Bool) == true
+            self.watch.answered(ok, for: sent)
+            guard ok, let v else {
+                // SETFLOWTEST: the page isn't up yet (an integration that starts at launch subscribes before main.js
+                // runs) or is reloading: ask again shortly; the subscribers get their first values then
+                if let then { self.watchWaiting.append(then) }
+                self.retryWatch()
+                return
+            }
+            for (t, val) in (v["values"] as? [String: Any] ?? [:]) where self.watched.contains(t) {
                 self.latest[t] = val
             }
             then?()
+        }
+    }
+
+    private func retryWatch() {
+        guard !watchRetrying else { return }
+        watchRetrying = true
+        bump("watchRetries")
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.watchRetrySeconds) { [weak self] in
+            guard let self else { return }
+            self.watchRetrying = false
+            let waiting = self.watchWaiting
+            self.watchWaiting = []
+            self.rewatch { waiting.forEach { $0() } }
+        }
+    }
+
+    /// SETFLOWTEST: a new document in the main page (RigHost.pageDidCommit) watches nothing: watch again, and give
+    /// every run each of its topics' values once the page answers.
+    func pageReloaded() {
+        guard !runs.isEmpty else { watch.pageReloaded(); return }
+        watch.pageReloaded()
+        rewatch { [weak self] in
+            guard let self, let pl = self.plugins else { return }
+            for (id, x) in self.runs {
+                guard let r = pl.runner(id) else { continue }
+                for t in x.topics.sorted() where self.latest[t] != nil { self.offer(r, x, t) }
+            }
         }
     }
 

@@ -41,8 +41,8 @@ final class RigHost: NSObject, ObservableObject {
     let hotkeys: RigHotkeys
     /// The GarageBand / Logic importer: its hidden page, scoped primitives and converter (lane N6b, RigImporter.swift).
     let importer: RigImporter
-    /// Plugins (lane PL2, RigPlugins.swift): nil unless the developer switch was on at launch (§4.3), so with the
-    /// switch off nothing is listed, read or started and no plugin method is registered.
+    /// Plugins (lane PL2, RigPlugins.swift). PLUGINS21 (2.1, D65): made at every Mac launch (not in the self-test,
+    /// which makes its own); the developer switch now gates only the developer tools and unsigned plugins.
     private(set) var plugins: RigPlugins?
     /// Lane PL3: the importer kind (grants, fs, streams, staging, commit, convert), made with `plugins` only.
     private(set) var pluginImports: RigPluginImports?
@@ -195,10 +195,15 @@ final class RigHost: NSObject, ObservableObject {
         hotkeys.host = self
         importer.host = self
         // lane PL2: the developer switch is read once, here (the self-test turns plugins on in its own step, on a
-        // temporary root: enableSelfTestPlugins)
+        // temporary root: enableSelfTestPlugins). PLUGINS21: plugins for everyone, with the catalogue
         if selfTest == nil,
            let p = RigPlugins.make(decision: RigPlugins.launchDecision, root: RigPaths.pluginsDir, persist: true) {
             attachPlugins(p)
+            let c = RigPluginCatalogHost(plugins: p, persist: true)
+            c.host = self
+            c.updatesEnabled = { [weak self] in self?.update.enabled ?? false }
+            p.catalog = c
+            update.onCheck = { [weak c] in c?.refresh(reason: "daily check") }
         }
         // lane PL8: WebKit's visibility-based process suppression off for the main page while the remote is on or a
         // plugin runs (RigPower `page`; PL8-LANE.md "Host fix design")
@@ -242,7 +247,7 @@ final class RigHost: NSObject, ObservableObject {
         p.host = self
         shellRouter.register(p)
         plugins = p
-        // lane PL4: window.rig.plugins (Settings › Plugins) exists only now, with the switch on; this runs before the
+        // lane PL4: window.rig.plugins (Settings › Plugins; PLUGINS21: every Mac launch); this runs before the
         // page's first load (init), so its first document has it. The self-test's mid-run host doesn't add it (its
         // `plugins-ui` row evaluates the same file into the page it checks)
         if pageAPI, let src = RigPlugins.pageAPIScript() {
@@ -265,6 +270,9 @@ final class RigHost: NSObject, ObservableObject {
         if let p = plugins { return p }
         let p = RigPlugins(store: RigPluginStore(root: root, persist: false), autoStart: false, limits: limits)
         p.inspectable = false
+        // PLUGINS21: the self-test installs its unsigned copy of plugins/setflow (com.ryanmye.setflow) from a folder,
+        // as a developer would before signing; the reserved-id rule is tested in the plugin unit tests
+        p.store.reservedIdPolicy = { _, _ in nil }
         attachPlugins(p, pageAPI: false)
         return p
     }
@@ -312,6 +320,7 @@ final class RigHost: NSObject, ObservableObject {
         bus.pageCommitted()
         #if os(macOS)
         hotkeys.pageCommitted() // lane N8: another document's hot keys go (the new page mirrors its own)
+        pluginIntegrations?.pageReloaded() // SETFLOWTEST: the new document watches nothing for integrations yet
         #endif
     }
 

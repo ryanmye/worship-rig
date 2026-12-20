@@ -1,7 +1,12 @@
 // Settings › Plugins (lane PL4; PLUGINS-PROPOSAL §5 "Distribution and UI", §4.3 the developer switch, §4.5; D58 /
-// D60 / D61, cut C). The Mac app only, and only with the developer switch on: settings.js imports this module only
-// when window.rig.plugins exists, which Swift injects only then (app/js/plugin-host/rig-plugins.js). With the switch
-// off there is no Plugins category, no DOM, no request for this file and no plugin call at all.
+// D60 / D61). The Mac app only: settings.js imports this module only when window.rig.plugins exists
+// (app/js/plugin-host/rig-plugins.js, which Swift injects). PLUGINS21 (2.1, D65): for everyone, in two parts:
+//   Installed     as below, with a Signed / Unsigned badge, an Update button when the catalogue has a newer version,
+//                 and the reason a plugin can't run at all (unsigned without the developer switch, or withdrawn).
+//   Available     the signed catalogue (rig.plugins.catalog): name, version, what it does and asks for, and Install
+//                 (or Installed / Update / a newer one installed / "Needs Worship Rig x", greyed). Install downloads
+//                 and checks it in Swift, installs it disabled, then the permission sheet opens.
+// The developer tools (Install from folder…, Reload) show only with the developer switch on (`list().developer`).
 //
 //   Installed     one row per plugin: name, version, id, kind, Unsigned, its state (running / stopped / suspended /
 //                 stopped after crashing / disabled, and the moments between), the last error, its own status light,
@@ -28,7 +33,7 @@
 // the v6 Settings read as "a panel over Settings owns Esc", so Esc closes the overlay only.
 import { cleanPluginName, cleanPluginText } from '../shared/plugin-text.js';
 import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, parseField, UNSIGNED_LINE,
-  countText } from '../shared/plugin-sheet.js';
+  SIGNED_LINE, countText } from '../shared/plugin-sheet.js';
 
 const KIND_WORDS = { importer: 'Importer', integration: 'Integration', content: 'Content pack' };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -49,7 +54,10 @@ export function mountPlugins(d) {
   const { plugins: api, h, btn, host } = d;
   const toast = typeof d.toast === 'function' ? d.toast : () => {};
   const learn = isObj(d.learn) && typeof d.learn.start === 'function' ? d.learn : null;
-  let data = { plugins: [], problems: {}, safeStart: false, paused: false };
+  let data = { plugins: [], problems: {}, safeStart: false, paused: false, developer: false };
+  // PLUGINS21: the catalogue (Available), as rig.plugins.catalog last answered
+  let cat = { available: [], off: false, error: null, fetching: false, installing: [] };
+  const hasCatalog = typeof api.catalog === 'function' && typeof api.installAvailable === 'function';
   let learning = null; // the export control id waiting for a note / CC
   let busy = false;
   let destroyed = false;
@@ -70,16 +78,34 @@ export function mountPlugins(d) {
     text: 'Safe start: plugins were not started automatically this time (⌥ was held at launch, or RigPluginsOff is '
       + 'set). Run starts one.' });
   const listEl = h('div.st-pl-list', { role: 'list', 'aria-label': 'Installed plugins', 'data-testid': 'pl-list' });
+  const intro = h('p.st-hint', { 'data-testid': 'pl-intro' });
+  const devLine = h('p.st-hint', { 'data-testid': 'pl-developer', hidden: true,
+    text: 'The developer switch is on: Install from folder and Reload are available, and unsigned plugins run.' });
+  // PLUGINS21: Available (the signed catalogue)
+  const availStatus = h('p.st-hint', { 'data-testid': 'pl-avail-status', role: 'status', 'aria-live': 'polite' });
+  const availList = h('div.st-pl-list', { role: 'list', 'aria-label': 'Available plugins',
+    'data-testid': 'pl-available' });
+  const checkBtn = btn('Check again', () => loadCatalog(true), { 'data-testid': 'pl-avail-check',
+    title: 'Read Worship Rig’s plugin catalogue again' });
+  const availEl = hasCatalog ? h('div.st-pl-avail', { 'data-testid': 'pl-avail-section' },
+    h('h3.st-h3', { text: 'Available' }),
+    h('p.st-hint', { text: 'Plugins from Worship Rig’s catalogue. Each is signed, and checked again on your Mac '
+      + 'before it installs.' }),
+    h('div.st-inline.st-pl-actions', {}, checkBtn), availStatus, availList) : null;
   const el = h('section.st-section.st-plugins', { 'aria-label': 'Plugins', 'data-section': 'plugins',
     'data-testid': 'settings-plugins' },
   h('h2.st-h2', { text: 'Plugins' }),
-  h('p.st-hint', { text: 'The developer switch is on. Each plugin runs in its own sandbox and can do only what you '
-    + 'allowed on its permission sheet. Audio never depends on a plugin.' }),
+  intro,
+  devLine,
   safe,
   pausedLine,
   h('div.st-inline.st-pl-actions', {}, installBtn, typeof api.pauseAll === 'function' ? pauseBtn : null),
   status,
-  listEl);
+  h('h3.st-h3', { text: 'Installed', 'data-testid': 'pl-installed-h' }),
+  listEl,
+  availEl);
+  intro.textContent = 'Each plugin runs in its own sandbox and can do only what you allowed on its permission sheet. '
+    + 'Audio never depends on a plugin.';
 
   // ------------------------------------------------------------------------------------------------ the overlay
   const titleId = 'st-pl-title';
@@ -166,7 +192,7 @@ export function mountPlugins(d) {
       return;
     }
     data = { plugins: r.plugins, problems: isObj(r.problems) ? r.problems : {}, safeStart: r.safeStart === true,
-      paused: r.paused === true };
+      paused: r.paused === true, developer: r.developer === true };
     render();
     if (overlayKind === 'logs' && overlayId) showLogs(overlayId, true);
   }
@@ -294,18 +320,23 @@ export function mountPlugins(d) {
   // ------------------------------------------------------------------------------------------------ install
   /** Install (or Reload: the same from the folder it came from), then the sheet: everything for a first install,
    *  only the new for an upgrade; an upgrade asking for nothing new is enabled again if it was (§5 flow 3). */
-  async function install(reloadId = null) {
+  async function install(reloadId = null, from = null) {
     if (busy) return;
     const before = new Map(data.plugins.map((p) => [p.id, p]));
-    say(reloadId ? `Reloading ${nameOf(byId(reloadId))}…` : 'Choose a plugin folder. Copying it can take a moment.');
+    const verb = from ? (from.update ? 'Updated' : 'Installed') : reloadId ? 'Reloaded' : 'Installed';
+    say(from ? `Downloading ${cleanPluginName(from.name)} ${cleanPluginText(from.version, 32)} and checking its `
+      + 'signature…' : reloadId ? `Reloading ${nameOf(byId(reloadId))}…`
+      : 'Choose a plugin folder. Copying it can take a moment.');
     busy = true;
     render();
     let r;
     try {
-      r = reloadId ? await api.reload(reloadId) : await api.install();
+      // PLUGINS21: from the catalogue (Available's Install, Installed's Update): Swift downloads and checks it
+      r = from ? await api.installAvailable(from.id) : reloadId ? await api.reload(reloadId) : await api.install();
     } catch (err) {
       r = { ok: false, error: String((err && err.message) || err) };
     }
+    if (from) loadCatalog(false);
     busy = false;
     if (destroyed) return;
     if (!r || r.cancelled) {
@@ -337,11 +368,11 @@ export function mountPlugins(d) {
       } else if (prev) {
         after = ' It stays off, as it was.';
       }
-      say(`${reloadId ? 'Reloaded' : 'Installed'} ${nameOf(p)} ${p.version}. It asks for nothing new.${after}`);
+      say(`${verb} ${nameOf(p)} ${p.version}. It asks for nothing new.${after}`);
       await refresh();
       return;
     }
-    say(`${reloadId ? 'Reloaded' : 'Installed'} ${nameOf(p)} ${p.version}. It stays off until you allow it.`);
+    say(`${verb} ${nameOf(p)} ${p.version}. It stays off until you allow it.`);
     openSheet(p, { restart: !!(prev && prev.state === 'running') });
   }
 
@@ -364,7 +395,8 @@ export function mountPlugins(d) {
         ? `Version ${p.version} asks for ${countText(n, true)}:`
         : 'If you allow it, it can:' }),
       permissionList(p, upgrade ? added : p.permissions, p.permissions),
-      p.signed ? null : h('p.st-pl-unsigned', { 'data-testid': 'pl-sheet-unsigned', text: UNSIGNED_LINE }),
+      p.signed ? h('p.st-hint', { 'data-testid': 'pl-sheet-signed', text: SIGNED_LINE })
+        : h('p.st-pl-unsigned', { 'data-testid': 'pl-sheet-unsigned', text: UNSIGNED_LINE }),
       h('p.st-hint', { text: 'It can’t do anything else: no other files, no other network, nothing of your library '
         + 'or settings. Disable or Remove it at any time.' }));
     oFoot.replaceChildren(
@@ -440,6 +472,19 @@ export function mountPlugins(d) {
         for (const x of rows) x.clearSecret(); // a secret is never put back into a box
         closeOverlay();
         toast(`${nameOf(p)}: settings saved`);
+        // SETFLOWTEST (the D65 gate): an enabled, approved integration that waited only for these settings starts
+        // now, as Run would. Before, a first setup (Install, Allow and enable, then the host) left it Stopped until
+        // the user found Run or restarted Rig
+        if (p.kind === 'integration' && p.enabled && isObj(p.approved) && Array.isArray(p.missing) && p.missing.length
+          && p.state !== 'running' && !p.blocked && !data.paused) {
+          const now = await api.list().catch(() => null);
+          const q = now && Array.isArray(now.plugins) ? now.plugins.find((x) => x.id === p.id) : null;
+          if (q && q.enabled && !(Array.isArray(q.missing) && q.missing.length) && q.state !== 'running' && !q.blocked
+            && !now.paused) {
+            await act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
+              : `Not started: ${errText(r)}.`));
+          }
+        }
         refresh();
       }, { class: 'st-pl-primary', 'data-testid': 'pl-form-save' }),
       btn('Cancel', () => closeOverlay(), { 'data-testid': 'pl-form-cancel' }));
@@ -561,7 +606,10 @@ export function mountPlugins(d) {
       : null;
     const b = (text, on, key, extra = {}) => btn(text, on, { 'data-testid': `pl-${key}-${p.id}`, disabled: busy,
       ...extra });
-    const enable = p.enabled
+    // PLUGINS21: an unsigned plugin without the developer switch, or a withdrawn version, can't run at all
+    const blocked = typeof p.blocked === 'string' && p.blocked ? cleanPluginText(p.blocked, 200) : '';
+    const upd = isObj(p.update) && typeof p.update.version === 'string' ? p.update : null;
+    const enable = blocked && !p.enabled ? null : p.enabled
       ? b('Disable', () => act(() => api.setEnabled(p.id, false), (r) => say(r.ok ? `${nameOf(p)} is off.`
         : `Not disabled: ${errText(r)}.`)), 'disable')
       : b('Enable', async () => {
@@ -571,7 +619,7 @@ export function mountPlugins(d) {
           : `Not enabled: ${errText(r)}.`));
       }, 'enable');
     const codeKind = p.kind === 'importer' || p.kind === 'integration';
-    const run = !codeKind ? null : running
+    const run = !codeKind || (blocked && !running) ? null : running
       ? b('Stop', () => act(() => api.stop(p.id), (r) => say(r.ok ? `${nameOf(p)} stopped.`
         : `Not stopped: ${errText(r)}.`)), 'stop')
       : b('Run', () => act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
@@ -586,28 +634,110 @@ export function mountPlugins(d) {
       h('span.st-pl-name', { text: nameOf(p) }),
       h('span.st-pl-ver', { text: String(p.version || '') }),
       h('span.st-pl-kind', { text: KIND_WORDS[p.kind] || '' }),
-      p.signed ? null : h('span.st-pl-badge', { text: 'Unsigned', title: UNSIGNED_LINE }),
+      p.signed ? h('span.st-pl-badge.st-pl-signed', { text: 'Signed', title: SIGNED_LINE,
+        'data-testid': `pl-signed-${p.id}` })
+        : h('span.st-pl-badge', { text: 'Unsigned', title: UNSIGNED_LINE, 'data-testid': `pl-unsigned-${p.id}` }),
       h('span.st-pl-state', { 'data-tone': st.tone, 'data-testid': `pl-state-${p.id}`, text: st.text }),
       light),
     h('div.st-pl-id', { text: p.id }),
     p.description ? h('div.st-pl-desc', { text: cleanPluginText(p.description, 300) }) : null,
     err ? h('div.st-pl-error', { 'data-testid': `pl-error-${p.id}`, text: `Last error: ${err}` }) : null,
+    blocked ? h('div.st-pl-error', { 'data-testid': `pl-blocked-${p.id}`, text: `Can’t run: ${blocked}.` }) : null,
+    upd ? h('div.st-pl-desc', { 'data-testid': `pl-update-line-${p.id}`, text: upd.pending
+      ? `Version ${cleanPluginText(upd.version, 32)} is ready: it installs at a quiet moment (never mid-song).`
+      : upd.needsApproval ? `Version ${cleanPluginText(upd.version, 32)} asks for more: Update shows what.`
+        : `Version ${cleanPluginText(upd.version, 32)} is available.` }) : null,
     missing.length ? h('div.st-pl-error', { 'data-testid': `pl-missing-${p.id}`,
       text: `Needs settings before it can run: ${missing.join(', ')}.` }) : null,
     netLine(p),
     exportRows(p),
     h('div.st-inline.st-pl-buttons', {},
       enable, run,
-      p.canReload ? b('Reload', () => install(p.id), 'reload', { title: 'Copy it again from its folder' }) : null,
+      upd && hasCatalog ? b('Update', () => install(null, { id: p.id, name: p.name, version: upd.version,
+        update: true }), 'update', { class: 'st-pl-primary', title: `Install version ${upd.version}` }) : null,
+      p.canReload && data.developer ? b('Reload', () => install(p.id), 'reload',
+        { title: 'Copy it again from its folder' }) : null,
       hasFields ? b('Settings…', () => showSettings(p), 'settings') : null,
       b('Permissions', () => showPermissions(p), 'perms'),
       b('Log', () => showLogs(p.id), 'logs'),
       b('Remove…', () => confirmRemove(p), 'remove', { class: 'danger' })));
   }
 
+  // ------------------------------------------------------------------------------------------------ Available
+  const AVAIL = {
+    install: 'Install', installed: 'Installed', update: 'Update', older: 'A newer version is installed',
+  };
+  async function loadCatalog(refresh) {
+    if (!hasCatalog) return;
+    if (refresh) {
+      cat = { ...cat, fetching: true };
+      renderAvailable();
+    }
+    let r;
+    try {
+      r = await api.catalog(refresh === true);
+    } catch (err) {
+      r = { ok: false, error: { message: String((err && err.message) || err) } };
+    }
+    if (destroyed) return;
+    cat = {
+      available: r && Array.isArray(r.available) ? r.available.filter(isObj) : [],
+      off: !!(r && r.off), fetching: false, installing: r && Array.isArray(r.installing) ? r.installing : [],
+      error: r && isObj(r.error) ? r.error : r && r.ok === false ? { message: String(r.error || 'no answer') } : null,
+    };
+    renderAvailable();
+  }
+
+  function availRow(a) {
+    const id = String(a.id || '');
+    const state = ['install', 'installed', 'update', 'older', 'needs-rig'].includes(a.state) ? a.state : 'install';
+    const needs = state === 'needs-rig';
+    const working = cat.installing.includes(id);
+    const summary = Array.isArray(a.permissionsSummary) ? a.permissionsSummary.map((t) => cleanPluginText(t, 200))
+      .filter(Boolean) : [];
+    const canAct = state === 'install' || state === 'update';
+    const label = needs ? `Needs Worship Rig ${cleanPluginText(a.minRig, 16)}` : working ? 'Installing…'
+      : AVAIL[state];
+    return h('div.st-pl-row.st-pl-offer', { role: 'listitem', 'data-id': id, 'data-state': state,
+      'data-testid': `pl-avail-${id}`, 'aria-disabled': needs ? 'true' : null },
+    h('div.st-pl-top', {},
+      h('span.st-pl-name', { text: cleanPluginName(a.name) }),
+      h('span.st-pl-ver', { text: cleanPluginText(a.version, 32) }),
+      h('span.st-pl-kind', { text: KIND_WORDS[a.kind] || '' }),
+      h('span.st-pl-badge.st-pl-signed', { text: 'Signed', title: SIGNED_LINE })),
+    a.description ? h('div.st-pl-desc', { text: cleanPluginText(a.description, 300) }) : null,
+    summary.length ? h('ul.st-pl-perms.st-pl-summary', {}, ...summary.map((t) => h('li', { text: t }))) : null,
+    h('div.st-inline.st-pl-buttons', {},
+      btn(label, () => install(null, { id, name: a.name, version: a.version, update: state === 'update' }),
+        { 'data-testid': `pl-avail-btn-${id}`, disabled: busy || !canAct || working,
+          class: canAct ? 'st-pl-primary' : null,
+          title: needs ? `This plugin needs Worship Rig ${a.minRig} or later. Update Worship Rig first.` : null })));
+  }
+
+  function renderAvailable() {
+    if (!hasCatalog || destroyed) return;
+    checkBtn.disabled = busy || cat.fetching || cat.off;
+    const rows = cat.available.map(availRow);
+    let line = '';
+    if (cat.fetching) line = 'Reading the catalogue…';
+    else if (cat.off) {
+      line = 'Update checks are off (Settings › Mac › Updates), so the catalogue isn’t read. Turn them on to see and '
+        + 'update plugins.';
+    } else if (cat.error && cat.error.code !== 'unsupported') {
+      line = `The catalogue couldn’t be read: ${cleanPluginText(cat.error.message, 200)}.`;
+    }
+    if (!rows.length && !cat.fetching && !cat.off) {
+      rows.push(h('p.st-hint', { 'data-testid': 'pl-avail-empty', text: 'Nothing to show yet.' }));
+    }
+    availStatus.textContent = line;
+    availList.replaceChildren(...rows);
+  }
+
   function render() {
     if (destroyed) return;
     safe.hidden = !data.safeStart;
+    devLine.hidden = !data.developer;
+    installBtn.hidden = !data.developer; // PLUGINS21: a developer tool
     installBtn.disabled = busy;
     pausedLine.hidden = !data.paused;
     pauseBtn.disabled = busy;
@@ -624,20 +754,25 @@ export function mountPlugins(d) {
         { class: 'danger', disabled: busy, 'data-testid': `pl-remove-${id}` }))));
     }
     if (!rows.length) {
-      rows.push(h('p.st-hint', { 'data-testid': 'pl-empty', text: 'No plugins yet. Install from folder… copies a '
-        + 'plugin’s folder (the one with its manifest.json) into Worship Rig.' }));
+      rows.push(h('p.st-hint', { 'data-testid': 'pl-empty', text: data.developer
+        ? 'No plugins yet. Install one from Available, or Install from folder… copies a plugin’s folder (the one with '
+          + 'its manifest.json) into Worship Rig.'
+        : 'No plugins yet. Install one from Available below.' }));
     }
     listEl.replaceChildren(...rows);
+    renderAvailable();
   }
 
   render();
   refresh();
+  loadCatalog(true); // PLUGINS21: the catalogue is read when Settings › Plugins opens (only if update checks are on)
   return {
     el,
     refresh,
     /** settings.js: the Plugins category was shown (state may have changed while it was hidden). */
     shown: () => {
       watch(true);
+      loadCatalog(true);
       return refresh();
     },
     /** settings.js: another category was shown, or Settings closed: no more pushes (PL4 review N9). */

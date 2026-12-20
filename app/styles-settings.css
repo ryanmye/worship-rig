@@ -487,7 +487,7 @@
 .st-pair-name { flex: 1 1 auto; min-width: 0; }
 
 /* ------------------------------------------------------------------ Plugins (lane PL4, settings-plugins.js) */
-/* Mac app with the plugin developer switch on only; the overlay (sheet, form, log, remove) has the import panel's
+/* Mac app (PLUGINS21: for everyone since 2.1; before, with the developer switch only); the overlay (sheet, form, log, remove) has the import panel's
    look */
 .st-pl-safe { margin: 0 0 8px; padding: 8px 10px; border-radius: var(--radius-sm, 7px); font-size: 13.5px;
   border: 1px solid var(--warn, #ffb020); color: var(--text, #f1f4f8); }
@@ -511,6 +511,13 @@
 .st-pl-light[data-light="error"], .st-pl-light[data-light="bad-config"],
   .st-pl-light[data-light="warning"] { color: var(--warn, #ffb020); }
 .st-pl-error { font-size: 12.5px; color: var(--warn, #ffb020); overflow-wrap: anywhere; }
+/* PLUGINS21: the Signed badge, Available, and an entry that needs a newer Worship Rig (greyed) */
+.st-pl-badge.st-pl-signed { border-color: var(--ok, #39d98a); color: var(--ok, #39d98a); }
+.st-pl-avail { margin-top: 18px; }
+.st-pl-offer[data-state="needs-rig"] { opacity: .55; }
+.st-pl-summary { margin: 2px 0 0; }
+.st-plugins .st-h3 { margin-top: 12px; }
+.st-plugins [hidden] { display: none; }
 /* lane PL7: an integration's connection line and its pedal / MIDI exports */
 .st-pl-net { font-size: 12.5px; color: var(--muted, #a3acb8); overflow-wrap: anywhere; }
 .st-pl-exports { display: grid; gap: 4px; }

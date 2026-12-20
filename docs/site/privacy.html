@@ -42,11 +42,11 @@
       <li>Worship Rig has no accounts, no telemetry, no analytics, no ads and no crash reporting. The app sends its
         maker, Ryan Ye, nothing at all.</li>
       <li>Your songs, setlists, chord charts, notes, recordings, backups, sounds and settings stay on your Mac or
-        iPad, unless you turn on plugins and approve one that sends them somewhere (see
+        iPad, unless you install a plugin and approve one that sends them somewhere (see
         <a href="#plugins">Plugins</a>).</li>
-      <li>The only thing the Mac app sends over the internet by itself is a once-a-day check for a new version, to
-        GitHub. You can turn it off. Plugins can connect too, but only with a hidden developer switch turned on and
-        only to the addresses you approve (see <a href="#plugins">Plugins</a>).</li>
+      <li>The only things the Mac app sends over the internet by itself are a once-a-day check for a new version and
+        a read of Worship Rig's plugin list, both to GitHub. One switch turns both off. A plugin you install can
+        connect too, but only to the addresses you approve (see <a href="#plugins">Plugins</a>).</li>
       <li>The remote for phones and laptops works only on your local network, and it is off until you switch it on.</li>
     </ul>
 
@@ -122,18 +122,31 @@
         you trust, and switch it off when you don't need it.</li>
     </ul>
 
-    <h2 id="plugins">Plugins (hidden developer switch)</h2>
-    <p>The Mac app can run plugins, but only with a hidden developer switch. It is off unless you turn it on yourself,
-      with a command typed in Terminal, and relaunch. With it off, the app shows no plugin settings, loads no plugin
-      and nothing in this section applies. The iPad app has no plugins.</p>
+    <h2 id="plugins">Plugins</h2>
+    <p>From version 2.1 the Mac app can run plugins. None is installed until you install one in Settings › Plugins.
+      The iPad app has no plugins.</p>
     <ul>
+      <li><strong>The plugin list.</strong> Settings › Plugins › Available reads Worship Rig's signed plugin list
+        from GitHub Pages (<code>ryanmye.github.io</code>) when you open it and with the daily update check, and only
+        while <strong>Check for updates automatically</strong> is on (Settings › Mac › Updates). The request carries
+        no information about you or your library; like any web request it shows GitHub your IP address. A plugin you
+        install, and its updates, are downloaded from GitHub and checked against Worship Rig's signing key before they
+        are installed. An installed plugin never needs the internet to run.</li>
+      <li><strong>Updates.</strong> An update that asks for nothing new installs by itself at a quiet moment (never
+        while you play). One that asks for more waits until you approve it. A version Worship Rig withdraws is
+        turned off at the next check.</li>
+      <li><strong>Developers.</strong> Plugins that are not signed (a developer's own, installed from a folder) run
+        only with a hidden developer switch, turned on with a command typed in Terminal. Without it, they are kept
+        but never start.</li>
       <li><strong>You are asked first.</strong> When you install a plugin, Settings › Plugins shows what it asks for,
         including each address and port it wants to connect to, and whether that is on your local network or on the
         internet. The plugin doesn't start until you approve that list.</li>
       <li><strong>Only the addresses on its list.</strong> An approved plugin can connect only to the addresses its
         list names, or to an address you type into its settings where the list allows that. A local-network entry
         reaches only addresses on your local network; an internet entry reaches only public internet addresses.
-        Worship Rig refuses every other connection, and a plugin can never connect to the Mac itself.</li>
+        Worship Rig refuses every other connection. A plugin reaches the Mac itself only on a port its local-network
+        entry names (the list then says, for example, "Connect to this Mac on port 5280"), and never Worship Rig's
+        own servers.</li>
       <li><strong>What it can send.</strong> A plugin can send those addresses what its list lets it read in
         Worship Rig, such as the current song, the setlist or your charts, and anything you type into its settings,
         passwords included. What happens to it there is up to that server and the plugin's author, not Worship
