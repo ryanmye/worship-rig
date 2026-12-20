@@ -4,10 +4,12 @@
 // that no plugin is given, and a loopback TCP + UDP listener on random ports. The host is RigHost's own RigPlugins
 // (enableSelfTestPlugins: no UserDefaults, no Web Inspector, the shorter `limits` below).
 //
-//   plugins-off       the switch off: RigHost.plugins is nil, RigPlugins.make makes nothing and writes no folder, the
-//                     main page's rigShell has no pluginList, plugin-actions.js was never requested; safe start (⌥ or
-//                     RigPluginsOff) lists but starts nothing, and the same store with auto-start starts its plugin
-//                     (negative control)
+//   plugins-off       PLUGINS21 (2.1): the developer switch off makes a host for everyone (no folder until an
+//                     install, no Web Inspector) where an unsigned plugin is listed `blocked` and never starts, and
+//                     Install from folder / Reload answer "developer only"; the self-test's own host made none at
+//                     launch (its page has no pluginList, no rig.plugins, and never requested plugin-actions.js);
+//                     safe start (⌥ or RigPluginsOff) lists but starts nothing, and the same store with auto-start
+//                     starts its plugin (negative control)
 //   plugins-install   install from folder through RigPlugins.install: ten plugins copied in (disabled), the copy is
 //                     the installed bytes (the source changed afterwards doesn't matter); a folder with a symlink, an
 //                     unknown manifest key, an id ending in "\n" (PL1 review N3), an entry with "..", and a
@@ -543,18 +545,42 @@ final class RigSelfTestPlugins {
     private func rowOff(_ next: @escaping () -> Void) {
         let t = Date()
         var bad: [String] = []
-        if host.plugins != nil { bad.append("RigHost.plugins exists with the switch off") }
+        if host.plugins != nil { bad.append("RigHost.plugins exists before the self-test made one") }
         for (pluginsOff, option) in [(false, false), (true, false), (false, true), (true, true)] {
             let d = RigPluginSwitch.decide(developer: false, pluginsOff: pluginsOff, optionHeld: option)
-            if d.enabled || d.autoStart { bad.append("developer off, off=\(pluginsOff) ⌥=\(option) → \(d)") }
+            if !d.enabled || d.developer || d.autoStart == (pluginsOff || option) {
+                bad.append("developer off, off=\(pluginsOff) ⌥=\(option) → \(d)")
+            }
         }
         let offRoot = tmp.appendingPathComponent("PluginsOff", isDirectory: true)
-        if RigPlugins.make(decision: RigPluginSwitch.decide(developer: false, pluginsOff: false, optionHeld: false),
-                           root: offRoot, persist: false) != nil {
-            bad.append("RigPlugins.make made a host with the switch off")
-        }
         let fm = FileManager.default
-        if fm.fileExists(atPath: offRoot.path) { bad.append("a plugins folder was made with the switch off") }
+        if let everyone = RigPlugins.make(decision: RigPluginSwitch.decide(developer: false, pluginsOff: false,
+                                                                           optionHeld: false),
+                                          root: offRoot, persist: false) {
+            if everyone.developer || everyone.inspectable { bad.append("switch off: developer tools on") }
+            if fm.fileExists(atPath: offRoot.path) { bad.append("a plugins folder was made before any install") }
+            let unsignedSrc = tmp.appendingPathComponent("plugin-src-off/unsigned", isDirectory: true)
+            write(unsignedSrc, ["manifest.json": manifest(Self.crashId, name: "Selftest Unsigned"),
+                                "main.js": js("hello();\n", Self.crashId)])
+            _ = try? everyone.store.install(from: unsignedSrc, rigVersion: everyone.rigVersion)
+            allow(everyone, Self.crashId)
+            everyone.launch()
+            let row = (everyone.list()["plugins"] as? [[String: Any]])?.first
+            if row?["blocked"] as? String == nil || row?["signed"] as? Bool != false {
+                bad.append("switch off: the unsigned plugin is not listed blocked: \(row.map { "\($0)" } ?? "none")")
+            }
+            if everyone.start(Self.crashId, user: true) == nil || !everyone.runners.isEmpty {
+                bad.append("switch off: an unsigned plugin started")
+            }
+            everyone.handle("pluginInstallFromFolder", [:]) { r, _ in
+                if (r as? [String: Any])?["code"] as? String != "developer" {
+                    bad.append("switch off: Install from folder answered \(r.map { "\($0)" } ?? "nil")")
+                }
+            }
+            everyone.stopAll(now: true)
+        } else {
+            bad.append("RigPlugins.make made no host with the switch off (2.1: plugins for everyone)")
+        }
         if fm.fileExists(atPath: RigPaths.pluginsDir.path) { bad.append("\(RigPaths.pluginsDir.path) exists") }
         // safe start: listed, nothing starts by itself; and auto-start does start (negative control)
         let safe = RigPluginSwitch.decide(developer: true, pluginsOff: false, optionHeld: true)
@@ -606,12 +632,13 @@ final class RigSelfTestPlugins {
             if !req.isEmpty { bad.append("the main page requested \(req)") }
             if d?["rp"] as? String != "undefined" || d?["hook"] as? String != "undefined"
                 || d?["tab"] as? Bool != false {
-                bad.append("PL4: with the switch off the page has rig.plugins \(d?["rp"] ?? "?"), pluginChanged "
+                bad.append("PL4: the self-test's page (no host at launch) has rig.plugins \(d?["rp"] ?? "?"), pluginChanged "
                            + "\(d?["hook"] ?? "?"), a Plugins category \(d?["tab"] ?? "?")")
             }
             section["offMs"] = ms(since: t)
             check("plugins-off", bad.isEmpty, ms: ms(since: t), bad.isEmpty
-                ? "no host, no folder, no pluginList, no plugin script, no rig.plugins or Plugins category; ⌥ / "
+                ? "switch off: unsigned listed blocked, never started, no developer tools, no folder before an "
+                    + "install; no pluginList, plugin script or rig.plugins before the self-test's host; ⌥ / "
                     + "RigPluginsOff start 0 of 1 enabled (auto-start: 1)"
                 : bad.joined(separator: "; "))
             next()

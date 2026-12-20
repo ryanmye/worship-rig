@@ -22,6 +22,8 @@ const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 /** permissions.md: the line an unsigned plugin's sheet adds (verbatim). */
 export const UNSIGNED_LINE = 'Not signed: nobody has reviewed this plugin.';
+/** PLUGINS21 (2.1): the badge's tooltip and the sheet's line for a plugin a pinned key signed. */
+export const SIGNED_LINE = 'Signed: from Worship Rig’s plugin catalogue, unchanged since it was signed.';
 /** permissions.md `quotaGB`: the default for an importer that writes. */
 export const DEFAULT_QUOTA_GB = 2;
 

@@ -3,12 +3,18 @@
 // schema rule cases through the Swift parser: every valid PL1 document is accepted and every document schema-lite
 // generates to break one rule (test/unit/plugins/lib/rule-cases.mjs, PL1's) is refused. Mac only (swiftc); skipped
 // elsewhere. About 30 s on the mini (one swiftc, -Onone).
-import { test } from 'node:test';
+// Lane PLUGINS21 (2.1): node:crypto signs with throwaway Ed25519 keys made here (never the real ones) and the Swift
+// side checks them (`--sign-vectors`: the same canonical bytes, valid signatures, a SIGNATURE.json and a catalogue);
+// then the real plugins/setflow is signed, zipped and served with a signed catalogue from a local HTTP server, and
+// `--catalog-e2e` runs the app's whole pipeline against it (and against a wrong zip and a redirect off the origin).
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFile } from 'node:child_process';
+import crypto from 'node:crypto';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { compile } from '../../../tools/plugins/schema-lite.mjs';
 import { ruleCases } from './lib/rule-cases.mjs';
@@ -61,5 +67,154 @@ test('swift parser vs PL1 schema: valid documents pass, every generated rule cas
   });
   assert.deepEqual(wrong, [], `${wrong.length} of ${cases.length} disagree`);
   assert.ok(cases.length > 300, `${cases.length} cases`);
-  fs.rmSync(out, { recursive: true, force: true });
 });
+
+after(() => {
+  if (out) fs.rmSync(out, { recursive: true, force: true });
+});
+
+// ------------------------------------------------------------------------------------------------ PLUGINS21
+
+/** api.md §16's canonical JSON as the tools write it: JSON.stringify with every object's keys sorted. */
+function canonical(v) {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (v && typeof v === 'object') {
+    return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/** A throwaway Ed25519 key pair: {pub (raw 32 bytes, base64), sign(text) → base64}. */
+function throwawayKey() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const pub = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64');
+  return { pub, sign: (text) => crypto.sign(null, Buffer.from(text, 'utf8'), privateKey).toString('base64') };
+}
+
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+/** SIGNATURE.json for every file under `dir` (relative paths), signed as `keyId`. */
+function signFolder(dir, id, version, key, keyId) {
+  const files = {};
+  const walk = (rel) => {
+    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(r);
+      else if (r !== 'SIGNATURE.json') files[r] = sha256(fs.readFileSync(path.join(dir, r)));
+    }
+  };
+  walk('');
+  const sig = key.sign(canonical({ id, version, files }));
+  fs.writeFileSync(path.join(dir, 'SIGNATURE.json'), JSON.stringify({ alg: 'ed25519', keyId, files, sig }, null, 2));
+  return files;
+}
+
+function signCatalogue(doc, key) {
+  return JSON.stringify({ ...doc, sig: key.sign(canonical(doc)) }, null, 2);
+}
+
+test('PLUGINS21: node:crypto signatures over node\'s canonical JSON verify in Swift, byte for byte', { skip }, () => {
+  assert.ok(out && fs.existsSync(path.join(out, 'plugin-unit')), 'the unit binary (first test)');
+  const key = throwawayKey();
+  const values = [
+    { b: 1, a: [true, false, null, 'x"\\\n\u0001\té/\u2028'], c: { z: 2, y: {} } },
+    { '\uFF61': 1, '\u{1F600}': 2, B: 3, a: 4 }, // UTF-16 order: the emoji (D83D…) before U+FF61
+    { s: 'a/b', n: -7, big: 9007199254740991, e: [], o: {} },
+    { text: 'café — ✓ "q" \u0000 \u007f \u2029' },
+  ];
+  const vectors = values.map((value) => ({ value, sig: key.sign(canonical(value)) }));
+  const files = { 'manifest.json': sha256('m'), 'lib/x.js': sha256('x') };
+  const signature = JSON.stringify({ alg: 'ed25519', keyId: 'test-node', files,
+    sig: key.sign(canonical({ id: 'org.example.n', version: '1.2.3', files })) });
+  const catalogue = signCatalogue({ seq: 7, generated: new Date(0).toISOString(), keyId: 'test-node',
+    plugins: [{ id: 'org.example.n', name: 'N', version: '1.2.3', minRig: '2.1.0', description: 'a / b',
+      kind: 'integration', zip: { url: 'http://127.0.0.1:1/n.zip', sha256: sha256('z'), size: 10 } }],
+    revoked: [{ id: 'org.example.old', versions: ['0.1.0'] }] }, key);
+  const file = path.join(out, 'sign-vectors.json');
+  fs.writeFileSync(file, JSON.stringify({ keyId: 'test-node', pub: key.pub, vectors, signature,
+    sigId: 'org.example.n', sigVersion: '1.2.3', catalogue }));
+  const r = spawnSync(path.join(out, 'plugin-unit'), ['--sign-vectors', file], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const got = JSON.parse(r.stdout);
+  got.vectors.forEach((g, i) => {
+    assert.equal(g.canonical, canonical(values[i]), `vector ${i}: the same canonical bytes`);
+    assert.equal(g.valid, true, `vector ${i}: the signature verifies`);
+  });
+  assert.equal(got.signature, 'ok');
+  assert.deepEqual(got.catalogue, { seq: 7, ids: ['org.example.n'] });
+});
+
+test('PLUGINS21 e2e: the real plugins/setflow, signed with a throwaway key, installs from a local signed catalogue',
+  { skip, timeout: 180000 }, async () => {
+    assert.ok(out && fs.existsSync(path.join(out, 'plugin-unit')), 'the unit binary (first test)');
+    const work = fs.mkdtempSync(path.join(out, 'e2e-'));
+    const pkg = path.join(work, 'setflow');
+    fs.cpSync(path.join(root, 'plugins/setflow'), pkg, { recursive: true,
+      filter: (src) => !path.basename(src).startsWith('.') });
+    const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'manifest.json'), 'utf8'));
+    const key = throwawayKey();
+    const files = signFolder(pkg, manifest.id, manifest.version, key, 'test-e2e');
+    const zip = path.join(work, `${manifest.id}-${manifest.version}.zip`);
+    const z = spawnSync('/usr/bin/ditto', ['-c', '-k', '--norsrc', '--noextattr', pkg, zip]);
+    assert.equal(z.status, 0, String(z.stderr));
+    const zipBytes = fs.readFileSync(zip);
+    let mode = 'good';
+    const server = http.createServer((req, res) => {
+      if (req.url === '/plugins/index.json') {
+        res.setHeader('content-type', 'application/json');
+        return res.end(catalogue);
+      }
+      if (req.url === `/dl/${path.basename(zip)}`) {
+        if (mode === 'redirect') {
+          res.writeHead(302, { location: `http://localhost:${port}/dl/${path.basename(zip)}` });
+          return res.end();
+        }
+        const body = Buffer.from(zipBytes);
+        if (mode === 'wrong') body[100] ^= 0xff; // one byte changed, the same size: only the SHA-256 can tell
+        res.setHeader('content-length', body.length);
+        return res.end(body);
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    const catalogue = signCatalogue({ seq: 1, generated: new Date().toISOString(), keyId: 'test-e2e',
+      plugins: [{ id: manifest.id, name: manifest.name, version: manifest.version, minRig: manifest.minRig,
+        description: manifest.description, kind: manifest.kind,
+        zip: { url: `http://127.0.0.1:${port}/dl/${path.basename(zip)}`, sha256: sha256(zipBytes),
+          size: zipBytes.length },
+        permissionsSummary: ['Connect to SetFlow on your local network'] }], revoked: [] }, key);
+    const run = (name) => new Promise((resolve) => {
+      const scratch = path.join(work, name);
+      fs.mkdirSync(scratch);
+      execFile(path.join(out, 'plugin-unit'), ['--catalog-e2e', `http://127.0.0.1:${port}/plugins/index.json`,
+        `test-e2e:${key.pub}`, `http://127.0.0.1:${port}/dl`, scratch, '2.1.0', manifest.id], { encoding: 'utf8' },
+      (err, stdout, stderr) => resolve({ err, stdout, stderr }));
+    });
+    try {
+      const good = await run('good');
+      assert.equal(good.err, null, good.stderr);
+      const r = JSON.parse(good.stdout);
+      assert.equal(r.ok, true, r.error);
+      assert.equal(r.id, 'com.ryanmye.setflow');
+      assert.equal(r.version, manifest.version);
+      assert.equal(r.signed, true);
+      assert.equal(r.keyId, 'test-e2e');
+      assert.equal(r.enabled, false, 'installed disabled: the permission sheet enables it');
+      assert.equal(r.entryServes, true, 'main.js served (its hash checked)');
+      assert.deepEqual(r.files, Object.keys(files).sort());
+      assert.deepEqual(r.offers202, ['needs-rig'], 'minRig 2.1.0 is greyed out in 2.0.2');
+      assert.deepEqual(r.offers, ['install']);
+      mode = 'wrong';
+      const wrong = JSON.parse((await run('wrong')).stdout);
+      assert.equal(wrong.ok, false);
+      assert.match(wrong.error, /checksum/);
+      mode = 'redirect';
+      const redir = JSON.parse((await run('redirect')).stdout);
+      assert.equal(redir.ok, false);
+      assert.match(redir.error, /download/, 'a redirect off the allowed origin is not followed');
+    } finally {
+      server.close();
+    }
+  });

@@ -3,9 +3,13 @@
 //
 //   <root> = ~/Library/Application Support/Worship Rig Native/Plugins   (RigPaths.pluginsDir; the self-test's temp)
 //   <root>/<id>/<version>/        the plugin's files, as copied at install (0700)
-//   <root>/<id>/installed.json    the host's record: {id, version, files: {path: sha256}, installedAt, signed: false}.
+//   <root>/<id>/installed.json    the host's record: {id, version, files: {path: sha256}, installedAt, signed, keyId?}.
 //                                 The scheme handler serves only these paths, and only while each still hashes to
-//                                 its value (RigPluginFiles.readVerified). PL6's signature covers the same map.
+//                                 its value (RigPluginFiles.readVerified). PLUGINS21 (2.1): a signed plugin's
+//                                 version folder also holds its SIGNATURE.json (never served: not in `files`), and
+//                                 `files` must be exactly the map it signs. `signed` is never taken from this record:
+//                                 every load checks the signature again with the pinned keys (an edited record, a
+//                                 changed file list or an unknown key is a problem, not a signed plugin).
 //   <root>/<id>/data.json         storage.get / .set, at most 256 KB (RigPluginLimits.storageMaxBytes)
 //   UserDefaults `rigPlugins`     {<id>: {enabled: Bool, settings: "<JSON>", settingsVersion: Int, approved: "<JSON>",
 //                                 source: "<path>"}} (PL3 adds the grants here; PL4's form writes the settings through
@@ -35,6 +39,8 @@ struct RigInstalledPlugin {
     let signed: Bool
     let installedAt: Double
     var enabled: Bool
+    /// PLUGINS21: the key that signed it (verified at load), nil when unsigned.
+    var keyId: String? = nil
 
     var id: String { manifest.id }
 }
@@ -64,11 +70,29 @@ final class RigPluginStore {
         }
     }
 
-    /// Ruling (k): in 2.0 there is no signing and the developer switch is the only gate, so an unsigned folder
-    /// install may use any id, `com.ryanmye.*` included. TODO(2.1 signing, PL6): set this to refuse a reserved id
-    /// unless the signature is Ryan's (`signed` is always false in 2.0). The seam is here so the unit tests and the
-    /// self-test pin today's answer and 2.1 changes one place.
-    var reservedIdPolicy: (_ manifest: RigPluginManifest, _ signed: Bool) -> String? = { _, _ in nil }
+    /// PLUGINS21 (2.1, api.md §3.1 / §17, D65): a `com.ryanmye.*` id installs only when a pinned key signed it.
+    /// The self-test's store relaxes it for its unsigned copy of plugins/setflow (RigHost.enableSelfTestPlugins).
+    static let reservedRule: (_ manifest: RigPluginManifest, _ keyId: String?) -> String? = { m, keyId in
+        guard m.reserved else { return nil }
+        if let k = keyId, RigPluginKeys.isPinned(k) || k.hasPrefix(RigPluginKeys.testPrefix) { return nil }
+        return "\(m.id) is reserved for Worship Rig's own signed plugins"
+    }
+    var reservedIdPolicy: (_ manifest: RigPluginManifest, _ keyId: String?) -> String? = RigPluginStore.reservedRule
+
+    /// PLUGINS21: the catalogue withdrew this version (RigPluginCatalog.revoked): it stays off until another version
+    /// is installed. Kept in the id's state.
+    func revokedVersion(_ id: String) -> String? { (state[id] as? [String: Any])?["revoked"] as? String }
+
+    func setRevoked(_ id: String, _ version: String?) {
+        var s = state
+        var e = s[id] as? [String: Any] ?? [:]
+        e["revoked"] = version
+        s[id] = e
+        state = s
+    }
+
+    /// PLUGINS21: where the installed copy came from (`catalogue` or `folder`).
+    func origin(_ id: String) -> String? { (state[id] as? [String: Any])?["origin"] as? String }
 
     /// Lane PL3: an importer's picks, [{index, pick, bookmark (security-scoped, read-only), name}]; forgotten on
     /// remove with the rest of the id's state.
@@ -148,6 +172,22 @@ final class RigPluginStore {
     /// PL4: the folder `id` was last installed from (Settings › Plugins' Reload copies it again); nil if unknown.
     func source(_ id: String) -> URL? {
         ((state[id] as? [String: Any])?["source"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    private func clearSource(_ id: String) {
+        var s = state
+        var e = s[id] as? [String: Any] ?? [:]
+        e.removeValue(forKey: "source")
+        s[id] = e
+        state = s
+    }
+
+    private func setOrigin(_ id: String, _ origin: String) {
+        var s = state
+        var e = s[id] as? [String: Any] ?? [:]
+        e["origin"] = origin
+        s[id] = e
+        state = s
     }
 
     private func setSource(_ id: String, _ url: URL) {
@@ -269,6 +309,18 @@ final class RigPluginStore {
             return .failure(.init(code: "invalid", message: "installed.json is missing or damaged"))
         }
         let dir = base.appendingPathComponent(version, isDirectory: true)
+        var keyId: String?
+        if rec["signed"] as? Bool == true {
+            // PLUGINS21: the signature again, every load (installed.json is only a record)
+            guard let sd = RigPluginFiles.readSmall(dir, RigPluginSignature.fileName, max: RigPluginSignature.maxBytes),
+                  case .success(let sig) = RigPluginSignature.parse(sd), sig.files == files else {
+                return .failure(.init(code: "bad-signature", message: "its signature no longer matches its files"))
+            }
+            if let why = sig.verify(id: id, version: version) {
+                return .failure(.init(code: "bad-signature", message: why))
+            }
+            keyId = sig.keyId
+        }
         guard let sha = files["manifest.json"],
               let mdata = RigPluginFiles.readVerified(dir, "manifest.json", sha: sha, max: RigPluginManifest.maxBytes)
         else {
@@ -281,10 +333,9 @@ final class RigPluginStore {
             guard m.id == id, m.version == version else {
                 return .failure(.init(code: "invalid", message: "manifest.json is not \(id) \(version)"))
             }
-            return .success(RigInstalledPlugin(manifest: m, dir: dir, files: files,
-                                               signed: rec["signed"] as? Bool == true,
+            return .success(RigInstalledPlugin(manifest: m, dir: dir, files: files, signed: keyId != nil,
                                                installedAt: rec["installedAt"] as? Double ?? 0,
-                                               enabled: isEnabled(id)))
+                                               enabled: isEnabled(id), keyId: keyId))
         }
     }
 
@@ -306,13 +357,43 @@ final class RigPluginStore {
         let hashes: [String: String]
         /// The folder it was copied from (Settings › Plugins' Reload copies it again).
         let source: URL
+        /// PLUGINS21: the key that signed it, nil when unsigned.
+        var keyId: String? = nil
     }
 
     /// The slow half of an install (PL4, PL2 review N7): list, validate, copy and hash, into a staging folder. Touches
     /// only files (nothing of `state`, the storage cache or `problems`), so it may run on any thread; the main
     /// thread's `commit` installs it.
-    func stage(from src: URL, rigVersion: String) throws -> Staged {
+    /// PLUGINS21: a folder with a SIGNATURE.json (a catalogue package, or a signed folder under the developer switch)
+    /// is a signed install: every file must be listed with its hash, nothing else may be there (dot files included:
+    /// api.md §16), and a pinned key must have signed {id, version, files}. `requireSigned` (the catalogue) refuses a
+    /// folder without one.
+    func stage(from src: URL, rigVersion: String, requireSigned: Bool = false) throws -> Staged {
         let listing = try RigPluginFiles.list(src)
+        let signedFolder = listing.files.contains(RigPluginSignature.fileName)
+        if requireSigned && !signedFolder {
+            throw RigPluginFilesError(code: "bad-signature", message: "the package is not signed (no SIGNATURE.json)")
+        }
+        var sig: RigPluginSignature?
+        if signedFolder {
+            if let dot = listing.skipped.first {
+                throw RigPluginFilesError(code: "bad-signature", message: "\(dot): a signed plugin has no dot files")
+            }
+            guard let sd = RigPluginFiles.readSmall(src, RigPluginSignature.fileName, max: RigPluginSignature.maxBytes)
+            else { throw RigPluginFilesError(code: "bad-signature", message: "SIGNATURE.json cannot be read") }
+            switch RigPluginSignature.parse(sd) {
+            case .failure(let e): throw e
+            case .success(let x): sig = x
+            }
+            let present = Set(listing.files).subtracting([RigPluginSignature.fileName])
+            let listed = Set(sig!.files.keys)
+            if let extra = present.subtracting(listed).sorted().first {
+                throw RigPluginFilesError(code: "bad-signature", message: "\(extra) is not listed in SIGNATURE.json")
+            }
+            if let gone = listed.subtracting(present).sorted().first {
+                throw RigPluginFilesError(code: "bad-signature", message: "\(gone) is listed but missing")
+            }
+        }
         guard listing.files.contains("manifest.json"),
               let mdata = RigPluginFiles.readSmall(src, "manifest.json", max: RigPluginManifest.maxBytes + 1) else {
             throw RigPluginFilesError(code: "invalid", message: "the folder has no manifest.json")
@@ -326,7 +407,8 @@ final class RigPluginStore {
             // the content-pack installer comes with the CC0 sound packs (§1, 2.0.x); its own lane, not this one
             throw RigPluginFilesError(code: "invalid", message: "content packs are installed by Worship Rig 2.0.x")
         }
-        if let why = reservedIdPolicy(m, false) {
+        // the reserved-id rule is applied once the signature is checked (below): an unsigned folder now
+        if sig == nil, let why = reservedIdPolicy(m, nil) {
             throw RigPluginFilesError(code: "invalid", message: why)
         }
         if let e = m.entry, !listing.files.contains(e) {
@@ -343,7 +425,7 @@ final class RigPluginStore {
         }
         let staging = base.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
         do {
-            let hashes = try RigPluginFiles.copy(src, listing.files, to: staging)
+            var hashes = try RigPluginFiles.copy(src, listing.files, to: staging)
             // the manifest that was validated is the one copied (re-read from the copy: no TOCTOU on the source)
             let msha = hashes["manifest.json"] ?? ""
             guard let copied = RigPluginFiles.readVerified(staging, "manifest.json", sha: msha),
@@ -351,7 +433,31 @@ final class RigPluginStore {
                   cm.id == m.id, cm.version == m.version else {
                 throw RigPluginFilesError(code: "invalid", message: "manifest.json changed while it was copied")
             }
-            return Staged(manifest: cm, staging: staging, hashes: hashes, source: src)
+            var keyId: String?
+            if let sig {
+                // PLUGINS21: the bytes installed are the bytes signed (hashed while copied), then the signature
+                hashes.removeValue(forKey: RigPluginSignature.fileName)
+                for (p, h) in sig.files where hashes[p] != h {
+                    throw RigPluginFilesError(code: "bad-signature", message: "\(p) doesn't match its signed hash")
+                }
+                guard hashes == sig.files else {
+                    throw RigPluginFilesError(code: "bad-signature", message: "the files don't match SIGNATURE.json")
+                }
+                if let why = sig.verify(id: cm.id, version: cm.version) {
+                    throw RigPluginFilesError(code: "bad-signature", message: why)
+                }
+                guard let copiedSig = RigPluginFiles.readSmall(staging, RigPluginSignature.fileName,
+                                                               max: RigPluginSignature.maxBytes),
+                      case .success(let again) = RigPluginSignature.parse(copiedSig), again.files == sig.files,
+                      again.sig == sig.sig, again.keyId == sig.keyId else {
+                    throw RigPluginFilesError(code: "bad-signature", message: "SIGNATURE.json changed while copied")
+                }
+                if let why = reservedIdPolicy(cm, sig.keyId) {
+                    throw RigPluginFilesError(code: "invalid", message: why)
+                }
+                keyId = sig.keyId
+            }
+            return Staged(manifest: cm, staging: staging, hashes: hashes, source: src, keyId: keyId)
         } catch {
             try? fm.removeItem(at: staging)
             if let e = error as? RigPluginFilesError { throw e }
@@ -385,7 +491,7 @@ final class RigPluginStore {
     /// The quick half of an install, on the main thread: the staged folder becomes `<id>/<version>`, installed.json is
     /// written, older versions go, and the plugin is disabled (S1). A storage fence left by a Remove is lifted (PL2
     /// review round 2 R2-N4).
-    func commit(_ s: Staged) throws -> RigInstalledPlugin {
+    func commit(_ s: Staged, origin: String = "folder") throws -> RigInstalledPlugin {
         let m = s.manifest
         let fm = FileManager.default
         let base = root.appendingPathComponent(m.id, isDirectory: true)
@@ -404,8 +510,9 @@ final class RigPluginStore {
                 aside = a
             }
             try fm.moveItem(at: s.staging, to: dir)
-            let rec: [String: Any] = ["id": m.id, "version": m.version, "files": s.hashes, "signed": false,
+            var rec: [String: Any] = ["id": m.id, "version": m.version, "files": s.hashes, "signed": s.keyId != nil,
                                       "installedAt": Date().timeIntervalSince1970, "api": m.api]
+            if let k = s.keyId { rec["keyId"] = k }
             let data = try JSONSerialization.data(withJSONObject: rec, options: [.sortedKeys])
             try data.write(to: base.appendingPathComponent("installed.json"), options: [.atomic])
             // what goes is moved aside here and deleted on the install queue (a big old version is not deleted on the
@@ -428,9 +535,11 @@ final class RigPluginStore {
                 setApproval(m.id, m.permissions, kind: m.kind.rawValue, enable: false)
             }
             setEnabled(m.id, false)
-            setSource(m.id, s.source)
-            return RigInstalledPlugin(manifest: m, dir: dir, files: s.hashes, signed: false,
-                                      installedAt: rec["installedAt"] as? Double ?? 0, enabled: false)
+            if origin == "folder" { setSource(m.id, s.source) } else { clearSource(m.id) }
+            setOrigin(m.id, origin)
+            return RigInstalledPlugin(manifest: m, dir: dir, files: s.hashes, signed: s.keyId != nil,
+                                      installedAt: rec["installedAt"] as? Double ?? 0, enabled: false,
+                                      keyId: s.keyId)
         } catch {
             discard(s)
             if let e = error as? RigPluginFilesError { throw e }

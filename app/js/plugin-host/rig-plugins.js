@@ -1,12 +1,22 @@
 // Lane PL4 (PLUGINS-PROPOSAL §5, §4.3): window.rig.plugins, what Settings › Plugins (views/settings-plugins.js)
 // calls. Main-page code (not the plugin side's app/js/native-plugin/, PL4 review N10). A classic document-start
-// script for the Mac app's main page, but NOT one of app/js/native-shell/*.js: Swift
-// injects it only while the developer switch is on (RigHost.attachPlugins, after the shell script), so with the switch
-// off the page has no plugin code, no rig.plugins and no Plugins category (PL2's "nothing loads", extended to the UI).
+// script for the Mac app's main page, but NOT one of app/js/native-shell/*.js: Swift injects it
+// (RigHost.attachPlugins, after the shell script). PLUGINS21 (2.1, D65): in every Mac launch, so Settings › Plugins
+// shows for everyone (Installed and Available); before 2.1 only with the developer switch on. The developer tools
+// (Install from folder, Reload) answer only with the switch on (`list().developer`).
 // The phone remote never sees any of it (remote-ops.js has no plugin op; RigShellRouter answers rig:// main frames
 // only).
 //
-//   rig.plugins.list()                 → {plugins:[…], problems:{id: why}, safeStart, api}  (RigPlugins.list)
+//   rig.plugins.list()                 → {plugins:[…], problems:{id: why}, safeStart, api, paused, developer}
+//                                        (RigPlugins.list; PLUGINS21 adds each plugin's keyId, blocked, revoked,
+//                                        origin and update {version, pending, needsApproval})
+// Lane PLUGINS21 (the catalogue: RigPluginCatalogHost):
+//   rig.plugins.catalog(refresh)       → {ok, available:[{id, name, version, minRig, kind, description, size,
+//                                        permissionsSummary, state: install|installed|update|older|needs-rig,
+//                                        installed?}], off, fetching, installing, seq?, fetchedAt?, error?}
+//                                        `refresh`: read it again first (only while update checks are on)
+//   rig.plugins.installAvailable(id)   → {ok, id, version} | {ok:false, error, code}   download, check the SHA-256,
+//                                        the zip, SIGNATURE.json and a pinned key; installed disabled (the sheet next)
 //   rig.plugins.install()              → {ok, id, version} | {ok:false, cancelled} | {ok:false, error, code}
 //                                        a folder picked in the native panel, copied and hashed off the main thread,
 //                                        installed disabled (PL2 review S1)
@@ -79,6 +89,8 @@
   rig.plugins = Object.freeze({
     list: function () { return shell.call('pluginList'); },
     install: function () { return shell.call('pluginInstallFromFolder'); },
+    catalog: function (refresh) { return shell.call('pluginCatalog', { refresh: refresh === true }); },
+    installAvailable: byId('pluginInstallAvailable'),
     reload: byId('pluginReload'),
     approve: function (id, version, permissions) {
       return shell.call('pluginApprove', { id: str(id), version: str(version), permissions: obj(permissions) });

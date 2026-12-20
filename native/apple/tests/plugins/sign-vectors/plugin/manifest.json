@@ -1,0 +1,22 @@
+{
+  "api": "1.0",
+  "id": "com.example.vector",
+  "name": "Vector",
+  "version": "1.0.0",
+  "author": "Example",
+  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+  "kind": "importer",
+  "minRig": "2.1.0",
+  "entry": "main.js",
+  "license": "MIT",
+  "permissions": {
+    "write": [
+      "pads"
+    ]
+  },
+  "importer": {
+    "outputs": [
+      "pads"
+    ]
+  }
+}
