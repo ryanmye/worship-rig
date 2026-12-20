@@ -1175,3 +1175,18 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   (Ryan, 12-17: automatic checks only). Details: CONTRACT_CHANGES "## D64: classic screens removed (2.0.2)".
 - This supersedes item 2 of `native/docs/RELEASE-CHECKLIST-2.0.md` ("Default: not yet") and MAC_CHECK step 6.
   Details: CONTRACT_CHANGES "## V6ONLY (D64)".
+
+## D65: 2.1 = public plugins + SetFlow (Ryan, 2026-12-19, in chat)
+
+- **Scope.** 2.1 ships plugins to everyone and the SetFlow plugin as the first official one (PLUGINS-PROPOSAL cut B
+  plus PL6). Answers PLUGINS-PROPOSAL §8 Q1 for 2.1.
+- **Settings › Plugins shows for everyone.** Its Available list installs only plugins signed with a pinned key. Install
+  from folder (unsigned) stays behind the developer switch, as in 2.0.
+- **Signing (§8 Q5): Ryan signs locally.** Two Ed25519 keys: `rig-2026-a` (signs) and `rig-2026-b` (offline spare).
+  The app pins both public keys. The private halves never go into any repository or CI secret. `rigp sign` takes the
+  key file as an argument.
+- **Catalogue:** a signed `index.json` on the project's Pages site (`seq` only goes up, `revoked` list), fetched by the
+  daily update check under the same switch.
+- **Repos (D58 addendum, 2026-12-06):** public, one per plugin. The SDK and spec go in their own repo under MIT, and
+  SetFlow moves out of `plugins/setflow` into its own repo under PolyForm Noncommercial.
+- **Gate before release:** one session with a real SetFlow on Ryan's network.
