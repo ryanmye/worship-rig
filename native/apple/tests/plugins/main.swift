@@ -1638,6 +1638,7 @@ testPagePower() // lane PL8 (power.swift): the D39 gate's host fix
 testSelftestCI() // lane PL8 (selftest-ci.swift): skeptic S1
 testSelftestClock() // lane REDPL8 (selftest-clock.swift): page-hidden-flood's input stamp
 testPluginPageHold() // lane PL8 (page-hold.swift): skeptic S6
+testPluginStateWatch() // lane SETFLOWTEST (state-watch.swift): the launch race
 testSigningAll(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PLUGINS21 (signing.swift): 2.1 signing
 testPublishedVectors(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
     .appendingPathComponent("sign-vectors", isDirectory: true), args.count > 2 ? args[2] : NSTemporaryDirectory())

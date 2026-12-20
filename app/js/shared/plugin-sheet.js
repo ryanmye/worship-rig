@@ -103,6 +103,7 @@ export function permissionLines(perms, kind, full, fields) {
   if (p.convert === true) add('convert', 'Convert audio to AAC or WAV for what it adds');
   const actions = list(p.actions).filter((a) => typeof a === 'string');
   for (const a of actions) add('actions', `Control Rig: ${ACTION_WORDS[a] || clean(a, 64)}`);
+  const netSeen = new Set(); // SETFLOWTEST: ws + http to the same host and port is one line, not the same one twice
   for (const n of list(p.net)) {
     if (!isObj(n)) continue;
     const host = String(n.host || '');
@@ -116,7 +117,9 @@ export function permissionLines(perms, kind, full, fields) {
       if (f) where += d ? ` (by default ${clean(d, 253)})` : ' (none until you type one)';
     }
     const scope = n.scope === 'internet' ? 'the internet' : 'your local network';
-    add('net', `Connect to ${where}, port ${Number(n.port) || '?'}, on ${scope}`);
+    const line = `Connect to ${where}, port ${Number(n.port) || '?'}, on ${scope}`;
+    if (!netSeen.has(line)) add('net', line);
+    netSeen.add(line);
   }
   for (const e of list(p.exports)) {
     if (isObj(e)) add('exports', `Add ${quoted(clean(e.label))} to MIDI Learn and pedals`);

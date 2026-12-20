@@ -43,6 +43,13 @@ test('sheet: every permission kind in plain words; the spec\'s own wording where
     'Connect to api.example.com, port 443, on the internet',
     'Add “SetFlow: Next” to MIDI Learn and pedals',
   ]);
+  // SETFLOWTEST: SetFlow's ws + http to the same `$setting:host` and port read as one line, not the same line twice
+  const both = { net: [{ proto: 'ws', host: '$setting:host', port: 5280, scope: 'lan' },
+    { proto: 'http', host: '$setting:host', port: 5280, scope: 'lan' }] };
+  assert.deepEqual(texts(both, 'integration', both, [{ key: 'host', type: 'lan-host', label: 'SetFlow host' }]),
+    ['Connect to the address in its “SetFlow host” setting (none until you type one), port 5280, on your local network']);
+  assert.equal(texts({ net: [...both.net, { proto: 'http', host: '$setting:host', port: 80, scope: 'lan' }] },
+    'integration').length, 2, 'another port is its own line');
   assert.deepEqual(texts({}, 'integration'), ['Nothing: it asks for no permissions.']);
   assert.equal(UNSIGNED_LINE, 'Not signed: nobody has reviewed this plugin.');
   // every grantable action and topic has its own words

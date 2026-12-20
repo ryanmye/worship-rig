@@ -320,6 +320,7 @@ final class RigHost: NSObject, ObservableObject {
         bus.pageCommitted()
         #if os(macOS)
         hotkeys.pageCommitted() // lane N8: another document's hot keys go (the new page mirrors its own)
+        pluginIntegrations?.pageReloaded() // SETFLOWTEST: the new document watches nothing for integrations yet
         #endif
     }
 

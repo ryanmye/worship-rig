@@ -17351,3 +17351,34 @@ MARKETING_VERSION stays 2.0.2; the minRig comparison handles 2.1.0.
   an end-to-end install of the real `plugins/setflow` signed with a throwaway key from a local signed catalogue over
   HTTP (good zip, flipped byte → checksum, redirect off the allowlist → refused). Settings suite: the category without
   the switch.
+
+## SETFLOWTEST (2.1, D65 gate): the SetFlow plugin against a real SetFlow, in the real Release app
+
+A Release 2.1.0 build (scratch bundle id `com.ryanmye.worshiprig.native.e2etest`) installed SetFlow 1.0.0 from the live
+Pages catalogue (signed `rig-2026-a`, zip SHA-256 as listed), through Settings › Plugins and the permission sheet, and
+followed andteklin/setflow at 59a1eb1 running on the same Mac (song, key, sections, REPEAT / JUMP / PREVIOUS, vamp
+swell, end fade, next song; pedal exports by MIDI Learn in clicker and full-conductor mode). Three fixes:
+
+- **Integrations got no state at launch** (RigPluginIntegrations, new RigPluginStateWatch.swift). An integration
+  enabled before launch starts right after loadUI; its rig.subscribe reached the page before main.js had defined
+  `__rigShell.pluginState`, the page answered nothing, but the topic set was recorded as watched, so no later subscribe
+  was ever sent: the plugin got no `state.*` event for the whole run (SetFlow: "no Rig song" for every song) until it
+  was stopped and started. A page reload lost the watch the same way. Now a watch the page didn't answer is forgotten
+  and tried again every 0.5 s (`watchRetrySeconds`) until it is answered, the waiting subscribers then get their first
+  values; `pageDidCommit` calls `pluginIntegrations.pageReloaded()`, which watches again and gives every run each of
+  its topics. Stat `watchRetries`. Test: `tests/plugins/state-watch.swift` (swift-unit; fails on the old rule). In the
+  app: relaunched with SetFlow on song B, Rig was on B in its key within 6 s.
+- **A first setup left the plugin Stopped** (views/settings-plugins.js). Install → Allow and enable → the host in
+  Settings… → Save did not start it (Run, or a relaunch, did). Saving the settings an enabled, approved, unblocked
+  integration was waiting for (`missing` non-empty before, empty after, not running, Pause all off) now starts it, as
+  Run would. Test: settings suite, Plugins "Run / Stop / Disable; Run waits for a required setting" (161/161).
+- **The sheet listed the same network line twice** (shared/plugin-sheet.js `permissionLines`): SetFlow's ws and http
+  entries to `$setting:host`:5280 are one line now. Test: test/unit/plugins/settings-ui.test.mjs.
+
+Measured (real app, real SetFlow, loopback): SetFlow command POST → the main page's `scene` event, 40 changes 200 ms
+apart with the app hidden (`document.hidden` true): p50 2 ms, p95 3 ms, max 3 ms (gate p95 ≤ 50 ms). The self-test
+on the same build: 85 checks, none required failed; plugins-setflow-gate p95 6.5 ms.
+
+Not changed, for the owner: Rig never connects to its own Mac (RigNetGuard: the Mac's LAN addresses and loopback are
+"the host is this Mac"), so SetFlow can't run on the Rig Mac itself; the plugin now says so in its status. The
+real-app run reached SetFlow on 127.0.0.1 only through a test-only hook (lane commit "e2e driver", not for merge).

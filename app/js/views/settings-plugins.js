@@ -472,6 +472,19 @@ export function mountPlugins(d) {
         for (const x of rows) x.clearSecret(); // a secret is never put back into a box
         closeOverlay();
         toast(`${nameOf(p)}: settings saved`);
+        // SETFLOWTEST (the D65 gate): an enabled, approved integration that waited only for these settings starts
+        // now, as Run would. Before, a first setup (Install, Allow and enable, then the host) left it Stopped until
+        // the user found Run or restarted Rig
+        if (p.kind === 'integration' && p.enabled && isObj(p.approved) && Array.isArray(p.missing) && p.missing.length
+          && p.state !== 'running' && !p.blocked && !data.paused) {
+          const now = await api.list().catch(() => null);
+          const q = now && Array.isArray(now.plugins) ? now.plugins.find((x) => x.id === p.id) : null;
+          if (q && q.enabled && !(Array.isArray(q.missing) && q.missing.length) && q.state !== 'running' && !q.blocked
+            && !now.paused) {
+            await act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
+              : `Not started: ${errText(r)}.`));
+          }
+        }
         refresh();
       }, { class: 'st-pl-primary', 'data-testid': 'pl-form-save' }),
       btn('Cancel', () => closeOverlay(), { 'data-testid': 'pl-form-cancel' }));

@@ -29,6 +29,7 @@ command -v xcrun > /dev/null 2>&1 || swiftc=(swiftc)
   "$src/RigPluginImportFS.swift" "$src/RigPluginNetPolicy.swift" "$src/RigPluginNet.swift" "$src/RigPower.swift" \
   "$src/RigSelfTestCI.swift" "$src/RigPluginPageHold.swift" "$src/RigSelfTestClock.swift" \
   "$src/RigPluginSigning.swift" "$src/RigPluginCatalog.swift" "$src/RigUpdateInstall.swift" \
+  "$src/RigPluginStateWatch.swift" "$root/native/apple/tests/plugins/state-watch.swift" \
   "$root/native/apple/tests/plugins/signing.swift" \
   "$root/native/apple/tests/plugins/import.swift" "$root/native/apple/tests/plugins/net.swift" \
   "$root/native/apple/tests/plugins/power.swift" "$root/native/apple/tests/plugins/page-hold.swift" \

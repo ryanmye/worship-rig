@@ -483,6 +483,24 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       assert.equal(await page.isDisabled('[data-testid="pl-run-org.example.secret"]'), true);
       assert.equal(await page.textContent('[data-testid="pl-missing-org.example.secret"]'),
         'Needs settings before it can run: API token.');
+      // SETFLOWTEST: saving the one missing setting starts the enabled, approved integration (as Run would)
+      const starts = (await calls('start')).length;
+      await page.click('[data-testid="pl-settings-org.example.secret"]');
+      await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
+      await page.fill('[data-testid="pl-field-token"]', 'a-new-token');
+      await page.click('[data-testid="pl-form-save"]');
+      await until(() => window.__pl.calls.filter((c) => c[0] === 'start').length > 0
+        && !document.querySelector('[data-testid="pl-missing-org.example.secret"]'));
+      assert.deepEqual((await calls('start')).slice(starts), [['org.example.secret']]);
+      // put the fake back as the next tests expect it (no save or start of this plugin, stopped, no secret)
+      await ev(() => {
+        const F = window.__pl;
+        F.calls = F.calls.filter((c) => !(['saveSettings', 'start'].includes(c[0]) && c[1] === 'org.example.secret'));
+        Object.assign(F.list.find((p) => p.id === 'org.example.secret'), { state: 'stopped', missing: ['API token'] });
+        delete F.secrets['org.example.secret'];
+        delete F.values['org.example.secret'];
+        F.change();
+      });
       await closeSettings();
     });
 
