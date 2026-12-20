@@ -17287,3 +17287,67 @@ screens". v6 was already the only layout a player could reach (V6ONLY, 2.0); thi
     the EQ canvas test was made to rebuild the EQ per theme after one daylight-stage miss in the full run, then 12/12
     with `--only v11`); unit and engine fail only where `ffmpeg` is missing on this machine; remote 29/30 once (an
     `ERR_EMPTY_RESPONSE` in the PANIC burst test), 30/30 on a rerun.
+
+## PLUGINS21 (2.1): plugins for everyone, signed installs and the catalogue (D65)
+
+Mac app only (the iPad and Chrome have no plugin host). No new third-party code: CryptoKit, URLSession and `ditto`.
+MARKETING_VERSION stays 2.0.2; the minRig comparison handles 2.1.0.
+
+- **Settings › Plugins for everyone.** Without the developer switch the category shows **Installed** and
+  **Available**; Install from folder, Reload and the Web Inspector need the switch (`pluginInstallFromFolder` and
+  `pluginReload` answer `{ok:false, code:'developer'}` without it). An unsigned plugin is listed with an **Unsigned**
+  badge and "Unsigned: it runs only with the developer switch on" and never starts; a signed one shows **Signed**.
+  Pause all and hold-⌥ safe start are unchanged. `RigPluginPolicy.decide()` now always gives a host
+  (`Decision.developer` says which tools it has); RigHost attaches plugins outside the self-test in every launch.
+- **Keys.** `RigPluginKeys.pinned`: `rig-2026-a` = `x9wp6s0lHl/J1zwWHTNXeSqA3TgPe0kUqlxhe27xA0I=`, `rig-2026-b` =
+  `p58rGfwuQ66QXeuowsLkQCEdBRIaQNdcYkEHfP9DPJQ=` (raw Ed25519, base64). Tests add throwaway keys whose id starts
+  with `test-` (`RIG_PLUGIN_TEST_KEY=test-x:BASE64`, gated like `RIG_UPDATE_FEED`); a test key can't shadow a pinned id.
+- **Canonical JSON** (`RigCanonicalJSON`, same as the SDK): object keys sorted by UTF-16 code units, recursively;
+  no whitespace; UTF-8; strings escaped like `JSON.stringify` (`\" \\ \b \f \n \r \t`, other C0 as lowercase
+  `\u00xx`; `/`, DEL, U+2028 and non-ASCII raw); integers only (|n| ≤ 2^53−1); arrays in order.
+- **SIGNATURE.json** (spec §16) at the plugin's root: `{"alg":"ed25519","keyId":"rig-2026-a","files":{"<relPath>":
+  "<sha256 lowercase hex>",…},"sig":"<base64>"}`; `sig` signs the canonical JSON of `{id, version, files}` (id and
+  version from manifest.json). Strict: no other fields; `files` must list every file except SIGNATURE.json itself
+  (manifest.json included), nothing missing or extra, no dot files, links, absolute paths, `..`, backslashes or names
+  that differ only in case. The copy's hashes are checked after staging, and the store re-verifies SIGNATURE.json
+  at every launch; the scheme handler still re-hashes every file on every serve. A `com.ryanmye.*` id installs only
+  when a pinned key (or a test key) signed it (`RigPluginStore.reservedRule`; the default was "accept").
+- **Catalogue** `https://ryanmye.github.io/worship-rig/plugins/index.json` (docs/site/plugins/index.json, deployed
+  by pages.yml): `{"seq":<int>,"generated":"<ISO 8601>","keyId":"rig-2026-a","plugins":[{"id","name","version",
+  "minRig","description","kind","zip":{"url","sha256","size"},"permissionsSummary"?:[…]}],"revoked":[{"id",
+  "versions":[…]}],"sig":"<base64 Ed25519>"}`; `sig` covers the canonical JSON of the object without `sig`. One bad
+  entry refuses the whole file; unknown fields are allowed; at most 1 MiB and 500 entries; `zip.url` must be HTTPS
+  on github.com or *.githubusercontent.com; `zip.size` ≤ 72 MiB. A lower `seq`, or the same `seq` with different
+  bytes, is refused ("rollback"); the accepted copy is kept in UserDefaults `RigPluginCatalog` and re-verified at
+  launch. Read when Settings › Plugins opens (at most once a minute) and with the daily update check, only when
+  "Check for updates automatically" is on (otherwise Available says "Update checks are off"). Entries needing a
+  newer Rig are greyed ("Needs Worship Rig x"); an older version than the installed one is never offered.
+- **Revocation.** A listed id + version is marked revoked, disabled and stopped, with a notice; it can't be enabled
+  again until it is updated or removed.
+- **Install from Available** (`pluginInstallAvailable {id}`): download through `RigUpdateDownloader` (moved to
+  RigUpdateInstall.swift; redirects only to github.com / *.githubusercontent.com, `RigDownloadHosts`), size and
+  SHA-256 against the entry, a central-directory pre-scan (`RigPluginZip.scan`: no `..`, absolute paths, links,
+  special files, dot files, `__MACOSX`, encryption, zip64, duplicates, case clashes), `ditto -x -k --noqtn --norsrc
+  --noextattr --noacl` into staging, then the signed stage (`requireSigned`), id and version must match the entry.
+  It lands disabled, then the existing permission sheet asks (plus "Signed: from Worship Rig's plugin catalogue,
+  unchanged since it was signed.").
+- **Updates.** Installed signed plugins with a newer catalogue version are fetched in the background. If the new
+  manifest asks for nothing beyond the approval, the update is applied at a quiet moment (polled every 30 s:
+  `__rigShell.pluginQuiet()` = no input for 2 min, no drone, not recording), never mid-song, then re-enabled and
+  restarted as before. If it asks for more, Installed shows **Update** and the sheet. A pending update not applied
+  before quit is dropped.
+- **Bridge.** New methods `pluginCatalog {refresh}` → `{ok, off, fetching, installing, rigVersion, available:[{…,
+  state: install|installed|update|older|needs-rig}], seq, generated, fetchedAt, error}` and `pluginInstallAvailable
+  {id}`; `pluginList` items add `signed`, `keyId`, `blocked`, `revoked`, `origin`, `update {version, pending,
+  needsApproval}` and the top level adds `developer`. `window.rig.plugins` adds `catalog(refresh)` and
+  `installAvailable(id)`. Test-only env (gated by `RigUpdate.feedAllowed`): `RIG_PLUGIN_CATALOG` (path, file URL,
+  https, or http://127.0.0.1), `RIG_PLUGIN_DOWNLOAD_BASE`, `RIG_PLUGIN_TEST_KEY`.
+- **Privacy.** docs/site/privacy.html: the plugin list comes from GitHub Pages under the same update switch; plugin
+  zips come from GitHub; nothing is sent about you.
+- **Tests.** Swift unit (`tools/plugins/swift-unit.sh`): canonical JSON, keys, signed install (tampered, unlisted,
+  dot file, wrong key, unknown key, reserved id unsigned), zip pre-scan, catalogue (seq rollback, downgrade,
+  revocation, minRig), download hosts, sha mismatch, and the SDK's published vectors (copied to
+  `native/apple/tests/plugins/sign-vectors/`, MIT). node:test: node:crypto-signed vectors through the Swift code, and
+  an end-to-end install of the real `plugins/setflow` signed with a throwaway key from a local signed catalogue over
+  HTTP (good zip, flipped byte → checksum, redirect off the allowlist → refused). Settings suite: the category without
+  the switch.
