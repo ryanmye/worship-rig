@@ -17382,3 +17382,50 @@ on the same build: 85 checks, none required failed; plugins-setflow-gate p95 6.5
 Not changed, for the owner: Rig never connects to its own Mac (RigNetGuard: the Mac's LAN addresses and loopback are
 "the host is this Mac"), so SetFlow can't run on the Rig Mac itself; the plugin now says so in its status. The
 real-app run reached SetFlow on 127.0.0.1 only through a test-only hook (lane commit "e2e driver", not for merge).
+
+## LOOPBACK (2.1): a plugin may reach this Mac on the port its manifest declares
+
+The owner's call after SETFLOWTEST: SetFlow should run on the same Mac as Rig. Until now RigNetGuard refused every
+address of this Mac (loopback, and the Mac's own interface addresses) with "the host is this Mac (never a target)".
+
+- **The rule** (RigPluginNetPolicy.swift `RigNetGuard.check` / `thisMacAllowed`, after DNS as before). An address is
+  this Mac when it is any loopback address (127/8, `::1`) or one of `RigNetAddr.own()` (every interface, read on
+  every check). A connection to this Mac is allowed only when all of these hold:
+  - the URL matched a manifest `permissions.net` entry for its proto, host and port (unchanged), so the port is the
+    entry's own; `RigNetRules.port` takes only a whole number 1-65535 (a `$setting:` port, a string, a bool, a
+    fraction or 0 makes no entry; the manifest check already refused those);
+  - the entry's scope is `lan`;
+  - the port is none of Rig's own: `RigNetGuard.rigPorts` = 8437...8459, plus `RigPluginNet.rigPorts()` at the
+    moment of the check (RigPluginIntegrations gives `RigBus.listeningPort`, the browser remote's bound port).
+  Anything else to this Mac is refused, code `scope`, with the same message as before. The unspecified address,
+  v4-mapped and the other v4-carrying IPv6 forms (`::ffff:127.0.0.1`, `::127.0.0.1`, `64:ff9b::7f00:1`) are not
+  loopback and stay refused. A name answering this Mac and a LAN address passes (both are allowed); this Mac and a
+  public address is refused whole, as before.
+- **Rig's own ports, always refused on this Mac** (declared or not): the browser remote (`rig_remote_start(r, 0)`:
+  the first free of 8450..8459), and the page servers that can run on the same Mac: the Chrome version (server.js,
+  8437 and up to 5 more) and the 1.x Electron app (main.js, 8438 and up to 20 more). The Mac app binds nothing else:
+  its page is served over `rig:` and plugin pages over `rig-plugin:`, with no port. The whole range rather than
+  what is bound now, so a server that starts after the check is covered; the remote's live port is added too.
+- **The connection.** `RigPluginNet.resolve` now takes the entry and answers `Checked {addrs, thisMac}`;
+  `connection(u, a, thisMac:)` drops the loopback-interface prohibition only for an address the guard passed as this
+  Mac (the Mac's own LAN address is reached over lo0 too). Every other connection keeps it, and the remote-endpoint
+  check is unchanged.
+- **The sheet** (shared/plugin-sheet.js `permissionLines`): each `lan` entry's port adds "Connect to this Mac on port
+  N", one line per port, none for 8437-8459 (`RIG_OWN_PORTS`, mirroring `RigNetGuard.rigPorts`). SetFlow's sheet is
+  now two network lines. docs/site/privacy.html says the same.
+- **Spec.** permissions.md `net` (SDK and worship-rig-plugins): "This Mac (Rig 2.1)". `rigp validate` still refuses a
+  literal loopback host; a plugin lets the user type `127.0.0.1` in a `lan-host` setting (`localhost` stays refused
+  as a host).
+- **Tests.** swift-unit (`tests/plugins/net.swift`): `testNetGuardThisMac` (127.0.0.1, `::1`, 127.0.0.2, an own LAN
+  and an own link-local address pass on a declared port and are refused with no port, under internet, on 8437 / 8438
+  / 8442 / 8450 / 8455 / 8459 and on a port Rig listens on now; the v4-carrying forms stay refused; remote LAN and
+  internet hosts as before), `RigNetRules.port` (`$setting:port`, "5280", "*", true, 5280.5, 0, 65536, null: no
+  entry), and `testLoopbackBroker`: the real broker without the self-test's hook against a server on every
+  interface: ws and http on 127.0.0.1, `[::1]`, the LAN address and a name resolving to 127.0.0.1 connect; an
+  undeclared port (`no-permission`), declared 8450 / 8438 (`scope`), a declared port Rig listens on now (`scope`), a
+  `$setting:` port, 127.0.0.2 under internet are refused. The allowed cases fail with the old rule ("the host is this
+  Mac"), and with the loopback prohibition kept ("Network is down"). testBroker's ::1 / 127.0.0.2 / own-address
+  escapes now run with the fake server's port as one of Rig's. node test/unit/plugins (settings-ui: the sheet line).
+- **Results.** swift-unit ok 1917, net escapes 56 of 56 refused as expected; node test/unit/plugins 150/150; settings
+  suite 161/161; site (privacy) 12 checks; tools/mac/check.sh apple-mac + selftest PASS (85 checks, every required
+  one; not required, did not pass: window-visible, window-timers), plugins-integration and plugins-setflow ok.

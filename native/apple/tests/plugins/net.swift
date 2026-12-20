@@ -116,6 +116,13 @@ func testNetRules() {
     }
     expect(RigNetRules.entries(net, settings: ["host": 5]).entries.count == 1, "a number setting gives no entry")
     expect(entry("ws://[fd00::1]:5280/", ["host": "fd00::1"]) != nil, "an IPv6 setting matches its URL form")
+    // LOOPBACK: the port is always the manifest's own whole number; a `$setting:` port, a string, a bool, a fraction
+    // or 0 makes no entry, so nothing (this Mac included) can be reached through it
+    for bad: Any in ["$setting:port", "5280", "*", true, 5280.5, 0, 65536, NSNull()] {
+        let n: [Any] = [["proto": "ws", "host": "127.0.0.1", "port": bad, "scope": "lan"]]
+        expect(RigNetRules.entries(n, settings: ["port": 5280]).entries.isEmpty, "LOOPBACK port \(bad): an entry")
+    }
+    expect(RigNetRules.port(5280) == 5280 && RigNetRules.port(NSNumber(value: 5280.0)) == 5280, "a whole port")
 }
 
 func testNetGuard() {
@@ -141,6 +148,42 @@ func testNetGuard() {
     expect(code(["127.0.0.2"], test: true) == "scope", "the hook is 127.0.0.1 alone")
     expect(code(["::1"], test: true) == "scope", "the hook is not ::1")
     expect(code(["127.0.0.1"], "internet", test: true) == "scope", "the hook is LAN only")
+    testNetGuardThisMac(own)
+}
+
+/// LOOPBACK (2.1): this Mac is reachable only on a lan entry's declared port that none of Rig's servers use.
+func testNetGuardThisMac(_ own: Set<RigNetAddr>) {
+    func code(_ a: [String], _ scope: String = "lan", port: Int?, now: Set<Int> = [],
+              test: Bool = false) -> String? {
+        if case .failure(let r) = RigNetGuard.check(a.map(addr), scope: scope, own: own, loopbackAsLan: test,
+                                                    port: port, rigPortsNow: now) {
+            return r.code
+        }
+        return nil
+    }
+    for a in ["127.0.0.1", "::1", "127.0.0.2", "192.168.1.5", "fe80::5"] {
+        expect(code([a], port: 5280) == nil, "LOOPBACK: \(a) on a declared port passes")
+        expect(code([a], port: nil) == "scope", "LOOPBACK: \(a) with no declared port is refused (the old rule)")
+        expect(code([a], "internet", port: 5280) == "scope", "LOOPBACK: \(a) under an internet entry is refused")
+        for p in [8437, 8438, 8442, 8450, 8455, 8459] {
+            expect(code([a], port: p) == "scope", "LOOPBACK: \(a) on Rig's own port \(p) is refused")
+        }
+        expect(code([a], port: 5280, now: [5280]) == "scope", "LOOPBACK: \(a) on a port Rig listens on now")
+    }
+    expect(code(["127.0.0.1", "192.168.1.20"], port: 5280) == nil, "this Mac and a LAN device: both pass")
+    expect(code(["127.0.0.1", "8.8.8.8"], port: 5280) == "scope", "this Mac and a public address: refused whole")
+    for a in ["::ffff:127.0.0.1", "0.0.0.0", "::", "::127.0.0.1", "64:ff9b::7f00:1", "169.254.169.254"] {
+        expect(code([a], port: 5280) == "scope", "LOOPBACK: \(a) stays refused on a declared port")
+    }
+    expect(code(["192.168.1.20"], port: 8450) == nil, "a LAN device on 8450 is not this Mac (as before)")
+    expect(code(["8.8.8.8"], "internet", port: 8438) == nil, "an internet host on 8438 (as before)")
+    expect(code(["93.184.216.34"], port: 5280) == "scope", "a public address under lan (as before)")
+    expect(code(["127.0.0.2"], port: 5280, test: true) == nil, "the hook leaves the rule as it is")
+    expect(RigNetGuard.rigPorts.contains(8437) && RigNetGuard.rigPorts.contains(8459)
+           && !RigNetGuard.rigPorts.contains(5280), "Rig's ports: 8437...8459")
+    if case .failure(let r) = RigNetGuard.check([addr("127.0.0.1")], scope: "lan", own: own, port: 8450) {
+        expect(r.message == "the host is this Mac (never a target)", "the refusal's words are as before: \(r.message)")
+    }
 }
 
 // MARK: WebSocket framing, HTTP
@@ -395,9 +438,10 @@ final class FakeNetServer {
     var closeFrames: [UInt16] { lock.lock(); defer { lock.unlock() }; return _closeFrames }
     var ended: Int { lock.lock(); defer { lock.unlock() }; return _ended }
 
-    init?() {
+    /// `everywhere`: every interface, IPv4 and IPv6 (LOOPBACK's tests reach it on 127.0.0.1, ::1 and the LAN address).
+    init?(everywhere: Bool = false) {
         let p = NWParameters.tcp
-        p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        if !everywhere { p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any) }
         guard let l = try? NWListener(using: p) else { return nil }
         listener = l
         var ready = false
@@ -615,6 +659,9 @@ func testBroker() {
     limits.httpTimeout = 3
     let net = RigPluginNet(pluginId: "org.example.t", net: entries, limits: limits, hooks: hooks,
                            settings: { settings }, event: { events.append(($0, $1)) })
+    // LOOPBACK: the fake server's port counts as one Rig listens on, so ::1, 127.0.0.2 and the Mac's own LAN
+    // address (all this Mac, all declared) are refused below; 127.0.0.1 is the hook's LAN stand-in and still passes
+    net.rigPorts = { [port] }
     func call(_ f: (@escaping RigNetDone) -> Void) -> Result<Any, RigPluginCallError>? {
         var r: Result<Any, RigPluginCallError>?
         f { r = $0 }
@@ -680,9 +727,11 @@ func testBroker() {
     refused("DNS rebinding: private, then public (2nd)", open("ws://rebind2.test:\(port)/"), "scope")
     refused("a mixed answer", open("ws://mixed.test:\(port)/"), "scope")
     refused("v4-mapped ::ffff:127.0.0.1", open("ws://mapped.test:\(port)/"), "scope")
-    refused("::1", open("ws://loop6.test:\(port)/"), "scope")
-    refused("127.0.0.2", open("ws://loop2.test:\(port)/"), "scope")
-    if dns["own.test"] != nil { refused("the Mac's own LAN address", open("ws://own.test:\(port)/"), "scope") }
+    refused("::1 on a port Rig uses", open("ws://loop6.test:\(port)/"), "scope")
+    refused("127.0.0.2 on a port Rig uses", open("ws://loop2.test:\(port)/"), "scope")
+    if dns["own.test"] != nil {
+        refused("the Mac's own LAN address on a port Rig uses", open("ws://own.test:\(port)/"), "scope")
+    }
     refused("loopback under internet scope", open("ws://127.0.0.1:\(port)/"), "scope")
     refused("the server refuses the upgrade", open("ws://lan.test:\(port)/refuse"), "failed")
     // floods and sizes (each closes that socket; the plugin hears net.ws.closed)
@@ -1351,6 +1400,105 @@ func testReviewBroker() {
     }
 }
 
+/// LOOPBACK (2.1): the real broker, as the app runs it (no loopbackAsLan hook), against a server on every interface.
+func testLoopbackBroker() {
+    guard let srv = FakeNetServer(everywhere: true) else { return expect(false, "LOOPBACK: no server") }
+    defer { srv.stop() }
+    let port = Int(srv.port)
+    let lanIP = RigNetAddr.own().first { $0.isV4 && $0.kind == .privateLan }
+    var hooks = RigNetHooks()
+    hooks.resolve = { $0 == "self.test" ? [addr("127.0.0.1")] : nil }
+    var entries: [Any] = []
+    for proto in ["ws", "http"] {
+        for h in ["127.0.0.1", "::1", "$setting:host", "self.test"] {
+            entries.append(["proto": proto, "host": h, "port": port, "scope": "lan"])
+        }
+        for p in [8438, 8450] { entries.append(["proto": proto, "host": "127.0.0.1", "port": p, "scope": "lan"]) }
+    }
+    entries.append(["proto": "ws", "host": "127.0.0.2", "port": port, "scope": "internet"])
+    entries.append(["proto": "ws", "host": "127.0.0.1", "port": "$setting:port", "scope": "lan"])
+    var settings: [String: Any] = ["host": lanIP?.description ?? "192.168.1.250", "port": port + 1]
+    var limits = RigNetLimits()
+    limits.openTimeout = 3
+    limits.httpTimeout = 3
+    limits.httpRate = 100
+    limits.httpBurst = 100
+    limits.sockets = 64 // the opens below stay open; the refusals must be the guard's, not the socket cap's
+    let net = RigPluginNet(pluginId: "org.example.loop", net: entries, limits: limits, hooks: hooks,
+                           settings: { settings }, event: { _, _ in })
+    defer { net.closeAll() }
+    var clock: TimeInterval = 0
+    func call(_ f: (@escaping RigNetDone) -> Void) -> Result<Any, RigPluginCallError>? {
+        var r: Result<Any, RigPluginCallError>?
+        f { r = $0 }
+        spinMain(until: { r != nil }, timeout: 8)
+        return r
+    }
+    func open(_ url: String) -> Result<Any, RigPluginCallError>? { call { net.wsOpen(["url": url], $0) } }
+    func get(_ url: String) -> Result<Any, RigPluginCallError>? {
+        clock += 2.1
+        return call { net.http(["url": url], now: clock, $0) }
+    }
+    func code(_ r: Result<Any, RigPluginCallError>?) -> String? {
+        if case .failure(let e)? = r { return e.code }
+        return r == nil ? "no answer" : nil
+    }
+    func message(_ r: Result<Any, RigPluginCallError>?) -> String {
+        if case .failure(let e)? = r { return "\(e.code): \(e.message)" }
+        return "ok"
+    }
+    func refused(_ name: String, _ r: Result<Any, RigPluginCallError>?, _ want: String) {
+        let c = code(r)
+        netEscapes.append(("LOOPBACK " + name, c, want))
+        expect(c == want, "LOOPBACK escape \(name): \(c ?? "it passed") (want \(want))")
+    }
+    func status(_ r: Result<Any, RigPluginCallError>?) -> Int? {
+        if case .success(let v)? = r { return (v as? [String: Any])?["status"] as? Int }
+        return nil
+    }
+    // allowed: the declared port on 127.0.0.1, ::1, the LAN address (a $setting host) and a name that resolves here
+    let before = srv.accepted
+    for u in ["ws://127.0.0.1:\(port)/chat", "ws://[::1]:\(port)/chat", "ws://self.test:\(port)/chat"] {
+        let r = open(u)
+        expect(code(r) == nil, "LOOPBACK: \(u) opens: \(message(r))")
+    }
+    expect(Array(net.connectedTo.suffix(3)) == ["127.0.0.1", "::1", "127.0.0.1"],
+           "to the checked addresses: \(net.connectedTo)")
+    for u in ["http://127.0.0.1:\(port)/ok", "http://[::1]:\(port)/ok"] {
+        let r = get(u)
+        expect(status(r) == 200, "LOOPBACK: \(u) answers: \(message(r))")
+    }
+    if let lanIP {
+        let r = open("ws://\(lanIP.description):\(port)/chat")
+        expect(code(r) == nil, "LOOPBACK: the LAN address \(lanIP) opens: \(message(r))")
+        let g = get("http://\(lanIP.description):\(port)/ok")
+        expect(status(g) == 200, "LOOPBACK: http to the LAN address answers: \(message(g))")
+    } else {
+        print("note: LOOPBACK LAN-address case skipped: no private IPv4 address on this Mac")
+    }
+    expect(srv.accepted > before, "the server saw them: \(srv.accepted - before)")
+    // refused: an undeclared port, Rig's own ports (declared or not), a port Rig listens on now, an internet entry,
+    // a `$setting:` port, and the v4-mapped / unspecified forms
+    refused("an undeclared port on 127.0.0.1", open("ws://127.0.0.1:\(port + 1)/"), "no-permission")
+    refused("an undeclared port on ::1", get("http://[::1]:\(port + 1)/ok"), "no-permission")
+    refused("the remote's port, declared", open("ws://127.0.0.1:8450/"), "scope")
+    refused("the remote's port over http, declared", get("http://127.0.0.1:8450/"), "scope")
+    refused("the page server's port, declared", open("ws://127.0.0.1:8438/"), "scope")
+    refused("a $setting port", open("ws://127.0.0.1:\(port + 1)/"), "no-permission")
+    refused("127.0.0.2 under an internet entry", open("ws://127.0.0.2:\(port)/"), "scope")
+    net.rigPorts = { [port] }
+    refused("a declared port Rig listens on now", open("ws://127.0.0.1:\(port)/"), "scope")
+    refused("… over http", get("http://[::1]:\(port)/ok"), "scope")
+    net.rigPorts = { [] }
+    settings["host"] = "192.168.1.250"
+    if lanIP?.description != "192.168.1.250" {
+        // a remote LAN host behaves as before: in scope, so it is tried (nothing answers there: failed or timeout)
+        let c = code(open("ws://192.168.1.250:\(port)/"))
+        expect(c != "scope" && c != "no-permission" && c != nil, "LOOPBACK: a remote LAN host is tried: \(c ?? "ok")")
+    }
+    print("note: LOOPBACK broker port \(port), LAN address \(lanIP?.description ?? "none")")
+}
+
 func testNet() {
     testNetAddresses()
     testNetHosts()
@@ -1365,6 +1513,7 @@ func testNet() {
     testReviewPure()
     testMigratePinned()
     testReviewBroker()
+    testLoopbackBroker()
     testInvokeGate()
     testForgetHostCall()
     let passedEscapes = netEscapes.filter { $0.1 != $0.2 }

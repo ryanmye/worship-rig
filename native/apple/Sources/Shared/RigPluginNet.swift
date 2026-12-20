@@ -10,11 +10,12 @@
 //   1. the URL is parsed strictly (RigNetURL) and must match a manifest `net` entry: proto, host, port; a `$setting:`
 //      host is the setting's value now, and must itself be a bare host (RigNetRules);
 //   2. the host is resolved here (getaddrinfo, off the main thread), and every address must pass RigNetGuard: in the
-//      entry's scope (lan: private, link-local, ULA; internet: public), never loopback, unspecified, v4-mapped or
-//      another v4-carrying IPv6 form, never the Mac's own;
+//      entry's scope (lan: private, link-local, ULA; internet: public), never unspecified, v4-mapped or another
+//      v4-carrying IPv6 form; loopback or the Mac's own address only for a lan entry, on its declared port, when
+//      that port is none of Rig's own servers' (LOOPBACK, 2.1: RigNetGuard.rigPorts plus `rigPorts` now);
 //   3. the connection goes to a checked address (an IP endpoint, never the name: no second resolution can differ),
-//      with proxies off and the loopback interface prohibited, and once it is up its remote endpoint must still be
-//      that address;
+//      with proxies off and the loopback interface prohibited (unless step 2 passed it as this Mac), and once it is
+//      up its remote endpoint must still be that address;
 //   4. a redirect is followed only to the same host, through steps 1-3 again; any other is refused (`scope`).
 // TLS (wss, https) verifies the server's certificate for the URL's host name (SNI), with the system's trust.
 //
@@ -74,6 +75,9 @@ final class RigPluginNet {
     private(set) var connectedTo: [String] = []
     private(set) var connections = 0
     static let connectedKeep = 16
+    /// LOOPBACK (2.1): the ports Rig listens on right now, beyond RigNetGuard.rigPorts' fixed range
+    /// (RigPluginIntegrations gives the browser remote's bound port). Read at each check that finds this Mac (main).
+    var rigPorts: () -> Set<Int> = { [] }
     /// pl7-skeptic S5: a socket opened or ended, or a refusal (main thread): Settings › Plugins' connection line is
     /// redrawn (RigPlugins.changed, at most one push every 0.3 s and only while the category shows).
     var onChange: (() -> Void)?
@@ -139,14 +143,28 @@ final class RigPluginNet {
         return .success((u, e))
     }
 
-    /// Resolve `host` off the main thread and check every address (step 2); `done` on main.
-    func resolve(_ u: RigNetURL, scope: String, _ done: @escaping (Result<[RigNetAddr], RigNetRefusal>) -> Void) {
+    /// The checked addresses, and whether the first (the one connected to) is this Mac (LOOPBACK: then, and only
+    /// then, the connection may use the loopback interface).
+    struct Checked {
+        let addrs: [RigNetAddr]
+        let thisMac: Bool
+    }
+
+    /// Resolve `host` off the main thread and check every address for the entry `e` (step 2); `done` on main.
+    func resolve(_ u: RigNetURL, _ e: RigNetRules.Entry, _ done: @escaping (Result<Checked, RigNetRefusal>) -> Void) {
         let hooks = self.hooks
+        let ports = rigPorts
         let finish = { (addrs: [RigNetAddr]?) in
             guard let addrs else { return done(.failure(RigNetRefusal("failed", "\(u.host.text) did not resolve"))) }
             var own = RigNetAddr.own()
             if hooks.loopbackAsLan { own.remove(RigNetGuard.testLan) }
-            done(RigNetGuard.check(addrs, scope: scope, own: own, loopbackAsLan: hooks.loopbackAsLan))
+            // LOOPBACK: the entry's own port (RigNetRules.match: the URL's), never a port from anywhere else
+            let now = addrs.contains { RigNetGuard.isThisMac($0, own: own) } ? ports() : []
+            switch RigNetGuard.check(addrs, scope: e.scope, own: own, loopbackAsLan: hooks.loopbackAsLan,
+                                     port: e.port == u.port ? e.port : nil, rigPortsNow: now) {
+            case .failure(let r): done(.failure(r))
+            case .success(let a): done(.success(Checked(addrs: a, thisMac: RigNetGuard.isThisMac(a[0], own: own))))
+            }
         }
         switch u.host {
         case .ip(let a):
@@ -212,8 +230,9 @@ final class RigPluginNet {
         return out
     }
 
-    /// A connection to one checked address (step 3).
-    func connection(_ u: RigNetURL, _ a: RigNetAddr) -> NWConnection {
+    /// A connection to one checked address (step 3). `thisMac`: RigNetGuard passed it as this Mac (LOOPBACK), so the
+    /// loopback interface is allowed for it (the Mac's own LAN address is reached over lo0 too); otherwise prohibited.
+    func connection(_ u: RigNetURL, _ a: RigNetAddr, thisMac: Bool = false) -> NWConnection {
         let ip: NWEndpoint.Host
         if a.isV4 {
             ip = .ipv4(IPv4Address(Data(a.bytes))!)
@@ -235,7 +254,7 @@ final class RigPluginNet {
             params = NWParameters(tls: nil, tcp: tcp)
         }
         params.preferNoProxies = true
-        if !hooks.loopbackAsLan { params.prohibitedInterfaceTypes = [.loopback] }
+        if !hooks.loopbackAsLan && !thisMac { params.prohibitedInterfaceTypes = [.loopback] }
         return NWConnection(host: ip, port: NWEndpoint.Port(rawValue: UInt16(u.port))!, using: params)
     }
 
@@ -327,17 +346,18 @@ final class RigPluginNet {
         DispatchQueue.main.asyncAfter(deadline: .now() + limits.openTimeout) {
             answer(.failure(RigPluginCallError(code: "timeout", message: "net.ws.open: no answer in time")))
         }
-        resolve(u, scope: e.scope) { [weak self] r in
+        resolve(u, e) { [weak self] r in
             guard let self, s.state == .connecting else { return }
             switch r {
             case .failure(let f): answer(Self.err(f))
-            case .success(let addrs): self.connect(s, u, addrs[0], answer)
+            case .success(let ok): self.connect(s, u, ok.addrs[0], thisMac: ok.thisMac, answer)
             }
         }
     }
 
-    private func connect(_ s: Socket, _ u: RigNetURL, _ a: RigNetAddr, _ answer: @escaping RigNetDone) {
-        let c = connection(u, a)
+    private func connect(_ s: Socket, _ u: RigNetURL, _ a: RigNetAddr, thisMac: Bool,
+                         _ answer: @escaping RigNetDone) {
+        let c = connection(u, a, thisMac: thisMac)
         s.conn = c
         let key = RigWS.newKey()
         let maxHead = limits.headMaxBytes, maxLines = limits.headMaxLines
@@ -630,22 +650,23 @@ final class RigPluginNet {
             guard !answered, !closed else {
                 return answer(.failure(RigPluginCallError(code: "stopped", message: "the plugin is stopping")))
             }
-            resolve(u, scope: e.scope) { [weak self] r in
+            resolve(u, e) { [weak self] r in
                 guard let self, !answered else { return }
                 // S5: a name that resolves after the stop began opens nothing
                 guard !self.closed else {
                     return answer(.failure(RigPluginCallError(code: "stopped", message: "the plugin is stopping")))
                 }
-                let addrs: [RigNetAddr]
+                let ok: Checked
                 switch r {
                 case .failure(let f): return answer(Self.err(f))
-                case .success(let a): addrs = a
+                case .success(let a): ok = a
                 }
+                let addrs = ok.addrs
                 guard case .success(let req) = RigHTTP.request(method, u, headers: headers, body: body,
                                                                limits: self.limits) else {
                     return answer(Self.err(RigNetRefusal("invalid", "net.http request")))
                 }
-                let c = self.connection(u, addrs[0])
+                let c = self.connection(u, addrs[0], thisMac: ok.thisMac)
                 current = c
                 self.exchange(c, addrs[0], req) { res in
                     guard !answered else { return }
