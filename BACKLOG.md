@@ -344,15 +344,22 @@ The full remote stays off by default; none of these is reachable with it off.
       `RENAME_EXCL` or hard links (exFAT) the new list goes in with a plain rename after `fstatat` finds no
       manifest.json: a writer racing between those two calls is overwritten (round 2, R2-S1). SMB untested. **S**
 - [ ] **PL2 follow-ups (pl2-skeptic N2, N5, N7, R2-N4; seams):** ~~N7 Install from folder copies and hashes up to 64 MiB
-      on the main thread~~ (done in PL4: `RigPluginStore.stageAsync` / `commit`). N5 spec §15 "switching the developer
-      switch off disables unsigned plugins": in 2.0 the switch off means no host at all; persisting a disabled state
-      across off→on is PL6 (signing, 2.1). R2-N4 a `storageSet` after `remove` rebuilds the memory cache entry, so a
+      on the main thread~~ (done in PL4: `RigPluginStore.stageAsync` / `commit`). ~~N5 spec §15 "switching the developer
+      switch off disables unsigned plugins"~~ (done in PLUGINS21: without the switch an unsigned plugin is blocked). R2-N4 a `storageSet` after `remove` rebuilds the memory cache entry, so a
       reinstall of the same id would inherit it (~~fence it when PL4 adds Remove~~: done in PL4, fenced until the next
       install). N2 DNS lookups are invisible to the self-test's loopback listener, so a new kind of resolver leak would
       go unseen. The sandbox relies on private WebKit switches that fail closed when missing; re-run plugins-escape on
       every macOS/WebKit update. The scheme-gate numbers (20/s, burst 100, 2 reads, wait listed+100) and the flood
       thresholds are measured on the mini, not derived. PL3 owns the `/~f/` stream caps and abort handling (outside the
       2-read gate) and the importer paging rules. **S–M**
+- [ ] **PLUGINS21 follow-ups (2.1, D65; unverified in the running app):** nobody has opened Settings › Plugins without
+      the switch in the built app, installed from Available against the real Pages catalogue and a GitHub release, or
+      seen a quiet-moment update apply (all covered by unit / fake-host tests only). The first real catalogue must be
+      signed with rig-2026-a and checked by the app before the 2.1 tag. Choices to confirm with Ryan: a catalogue
+      install lands disabled and the sheet follows (not the sheet before the download); "quiet" = no input for 2 min,
+      no drone, not recording; the catalogue is read only when update checks are on, also when Settings opens; one
+      bad entry refuses the whole catalogue; Logs stays visible without the switch. A pending quiet update is dropped
+      at quit and fetched again next launch. **S, local**
 - [ ] **PL5 host follow-ups (found by plugin #1, worship-rig-conversion 553c78b plugin/NOTES.md; unverified causes):**
       (1) `Blob.stream()`/`arrayBuffer()`/`Response(blob)` reject with NotReadableError in plugin pages (measured; cause
       guessed: the content rule list blocks WebKit's `blob:` loads). Ruling: keep the fail-closed rule list and document

@@ -1,0 +1,267 @@
+{
+  "about": "Worship Rig plugin signing vectors (spec sections 16 and 19). The key is a throwaway test key whose seed is public in test/lib/vectors.mjs: trust it in tests only, never in an app build.",
+  "key": {
+    "keyId": "test-vector",
+    "publicKey": "HCwTtzEvr+zlQWfcKHU8JORUGa+8SUIHQ85X+ewkPVQ="
+  },
+  "canonical": [
+    {
+      "about": "keys sorted at every level; arrays keep their order",
+      "value": {
+        "b": 1,
+        "a": [
+          3,
+          {
+            "d": null,
+            "c": true
+          }
+        ]
+      },
+      "canonical": "{\"a\":[3,{\"c\":true,\"d\":null}],\"b\":1}"
+    },
+    {
+      "about": "empty containers",
+      "value": {
+        "y": [],
+        "x": {}
+      },
+      "canonical": "{\"x\":{},\"y\":[]}"
+    },
+    {
+      "about": "integers only",
+      "value": {
+        "zero": 0,
+        "neg": -5,
+        "big": 9007199254740991
+      },
+      "canonical": "{\"big\":9007199254740991,\"neg\":-5,\"zero\":0}"
+    },
+    {
+      "about": "strings as JSON.stringify writes them: only \", \\ and controls below U+0020 escaped (\\b \\f \\n \\r \\t short, others \\u00xx lowercase); \"/\", DEL, U+2028 and non-ASCII stay raw UTF-8",
+      "value": {
+        "s": "q\" b\\ /slash\ttab\nnl\u0001ctl\u007fdel\u2028ls é→✓😀"
+      },
+      "canonical": "{\"s\":\"q\\\" b\\\\ /slash\\ttab\\nnl\\u0001ctl\u007fdel\u2028ls é→✓😀\"}"
+    },
+    {
+      "about": "key order is by UTF-16 code unit, as JavaScript sorts (U+1F600 is D83D DE00, so before U+FB00); the signed formats only ever hold ASCII keys",
+      "value": {
+        "ﬀ": 1,
+        "😀": 2,
+        "é": 3,
+        "_": 4,
+        "a": 5,
+        "Z": 6
+      },
+      "canonical": "{\"Z\":6,\"_\":4,\"a\":5,\"é\":3,\"😀\":2,\"ﬀ\":1}"
+    }
+  ],
+  "signature": {
+    "plugin": "plugin/",
+    "file": "plugin/SIGNATURE.json",
+    "zip": "com.example.vector-1.0.0.zip",
+    "zipSha256": "ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b",
+    "zipSize": 1320,
+    "payload": "{\"files\":{\"lib/util.js\":\"e62dc0313e49adb07bfbcaf692aef5fdb2a8df015731d5fdbbdf63e648b15b8c\",\"main.js\":\"167e09ce9d049f2331fe9524c0bc8a8bb254a8547303ac355d61d5f42e487160\",\"manifest.json\":\"96990d04108efdd05ce3980419381d13f5530037c19360bde723c0f8b1ecaa51\"},\"id\":\"com.example.vector\",\"version\":\"1.0.0\"}",
+    "sig": "aG/0v5xKbfps8ZjMHepD5qB9a1Jm/hNyti6F64f/WS/2RgcYDSC6JrerhyXJE47XufZPKKq4Q12X4ik207VoCQ=="
+  },
+  "catalogue": {
+    "file": "index.json",
+    "payload": "{\"generated\":\"2026-12-19T12:00:00.000Z\",\"keyId\":\"test-vector\",\"plugins\":[{\"description\":\"A test plugin for signature vectors — café ✓ \\\"quoted\\\" / slash\",\"id\":\"com.example.vector\",\"kind\":\"importer\",\"minRig\":\"2.1.0\",\"name\":\"Vector\",\"permissionsSummary\":[\"Adds pads to your library\"],\"version\":\"1.0.0\",\"zip\":{\"sha256\":\"ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b\",\"size\":1320,\"url\":\"https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip\"}}],\"revoked\":[{\"id\":\"com.example.withdrawn\",\"versions\":[\"0.9.0\",\"0.9.1\"]}],\"seq\":2}",
+    "sig": "2TxltcsdB2I+3vfxar1n7ND1rHPrXmJQe1u5/C3X1eaqra80YzREwDGDE+04tVg3uxZyHcDVk+q/sYPMvj4JAQ=="
+  },
+  "mustFail": {
+    "signatures": [
+      {
+        "about": "a file hash changed after signing",
+        "signature": {
+          "alg": "ed25519",
+          "keyId": "test-vector",
+          "files": {
+            "lib/util.js": "e62dc0313e49adb07bfbcaf692aef5fdb2a8df015731d5fdbbdf63e648b15b8c",
+            "main.js": "0000000000000000000000000000000000000000000000000000000000000000",
+            "manifest.json": "96990d04108efdd05ce3980419381d13f5530037c19360bde723c0f8b1ecaa51"
+          },
+          "sig": "aG/0v5xKbfps8ZjMHepD5qB9a1Jm/hNyti6F64f/WS/2RgcYDSC6JrerhyXJE47XufZPKKq4Q12X4ik207VoCQ=="
+        }
+      },
+      {
+        "about": "the signature of a different version",
+        "signature": {
+          "alg": "ed25519",
+          "keyId": "test-vector",
+          "files": {
+            "lib/util.js": "e62dc0313e49adb07bfbcaf692aef5fdb2a8df015731d5fdbbdf63e648b15b8c",
+            "main.js": "167e09ce9d049f2331fe9524c0bc8a8bb254a8547303ac355d61d5f42e487160",
+            "manifest.json": "96990d04108efdd05ce3980419381d13f5530037c19360bde723c0f8b1ecaa51"
+          },
+          "sig": "DkzTzr8RBCzJZkoGX29xRK1yr5Xb0p1gXF+nC9F8D4pBWIKK/EtFC1mDVbPCD+PfsSC0MSOb2zcsNHkHROnLDg=="
+        }
+      },
+      {
+        "about": "an unknown key id",
+        "signature": {
+          "alg": "ed25519",
+          "keyId": "rig-1999-z",
+          "files": {
+            "lib/util.js": "e62dc0313e49adb07bfbcaf692aef5fdb2a8df015731d5fdbbdf63e648b15b8c",
+            "main.js": "167e09ce9d049f2331fe9524c0bc8a8bb254a8547303ac355d61d5f42e487160",
+            "manifest.json": "96990d04108efdd05ce3980419381d13f5530037c19360bde723c0f8b1ecaa51"
+          },
+          "sig": "aG/0v5xKbfps8ZjMHepD5qB9a1Jm/hNyti6F64f/WS/2RgcYDSC6JrerhyXJE47XufZPKKq4Q12X4ik207VoCQ=="
+        }
+      },
+      {
+        "about": "not 64 bytes of base64",
+        "signature": {
+          "alg": "ed25519",
+          "keyId": "test-vector",
+          "files": {
+            "lib/util.js": "e62dc0313e49adb07bfbcaf692aef5fdb2a8df015731d5fdbbdf63e648b15b8c",
+            "main.js": "167e09ce9d049f2331fe9524c0bc8a8bb254a8547303ac355d61d5f42e487160",
+            "manifest.json": "96990d04108efdd05ce3980419381d13f5530037c19360bde723c0f8b1ecaa51"
+          },
+          "sig": "v5xKbfps8ZjMHepD5qB9a1Jm/hNyti6F64f/WS/2RgcYDSC6JrerhyXJE47XufZPKKq4Q12X4ik207VoCQ=="
+        }
+      }
+    ],
+    "catalogues": [
+      {
+        "about": "seq changed after signing",
+        "index": {
+          "seq": 3,
+          "generated": "2026-12-19T12:00:00.000Z",
+          "keyId": "test-vector",
+          "plugins": [
+            {
+              "id": "com.example.vector",
+              "name": "Vector",
+              "version": "1.0.0",
+              "minRig": "2.1.0",
+              "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+              "kind": "importer",
+              "zip": {
+                "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip",
+                "sha256": "ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b",
+                "size": 1320
+              },
+              "permissionsSummary": [
+                "Adds pads to your library"
+              ]
+            }
+          ],
+          "revoked": [
+            {
+              "id": "com.example.withdrawn",
+              "versions": [
+                "0.9.0",
+                "0.9.1"
+              ]
+            }
+          ],
+          "sig": "2TxltcsdB2I+3vfxar1n7ND1rHPrXmJQe1u5/C3X1eaqra80YzREwDGDE+04tVg3uxZyHcDVk+q/sYPMvj4JAQ=="
+        }
+      },
+      {
+        "about": "a zip hash changed after signing",
+        "index": {
+          "seq": 2,
+          "generated": "2026-12-19T12:00:00.000Z",
+          "keyId": "test-vector",
+          "plugins": [
+            {
+              "id": "com.example.vector",
+              "name": "Vector",
+              "version": "1.0.0",
+              "minRig": "2.1.0",
+              "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+              "kind": "importer",
+              "zip": {
+                "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip",
+                "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                "size": 1320
+              },
+              "permissionsSummary": [
+                "Adds pads to your library"
+              ]
+            }
+          ],
+          "revoked": [
+            {
+              "id": "com.example.withdrawn",
+              "versions": [
+                "0.9.0",
+                "0.9.1"
+              ]
+            }
+          ],
+          "sig": "2TxltcsdB2I+3vfxar1n7ND1rHPrXmJQe1u5/C3X1eaqra80YzREwDGDE+04tVg3uxZyHcDVk+q/sYPMvj4JAQ=="
+        }
+      },
+      {
+        "about": "a revocation removed after signing",
+        "index": {
+          "seq": 2,
+          "generated": "2026-12-19T12:00:00.000Z",
+          "keyId": "test-vector",
+          "plugins": [
+            {
+              "id": "com.example.vector",
+              "name": "Vector",
+              "version": "1.0.0",
+              "minRig": "2.1.0",
+              "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+              "kind": "importer",
+              "zip": {
+                "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip",
+                "sha256": "ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b",
+                "size": 1320
+              },
+              "permissionsSummary": [
+                "Adds pads to your library"
+              ]
+            }
+          ],
+          "revoked": [],
+          "sig": "2TxltcsdB2I+3vfxar1n7ND1rHPrXmJQe1u5/C3X1eaqra80YzREwDGDE+04tVg3uxZyHcDVk+q/sYPMvj4JAQ=="
+        }
+      },
+      {
+        "about": "an unknown key id",
+        "index": {
+          "seq": 2,
+          "generated": "2026-12-19T12:00:00.000Z",
+          "keyId": "rig-1999-z",
+          "plugins": [
+            {
+              "id": "com.example.vector",
+              "name": "Vector",
+              "version": "1.0.0",
+              "minRig": "2.1.0",
+              "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+              "kind": "importer",
+              "zip": {
+                "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip",
+                "sha256": "ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b",
+                "size": 1320
+              },
+              "permissionsSummary": [
+                "Adds pads to your library"
+              ]
+            }
+          ],
+          "revoked": [
+            {
+              "id": "com.example.withdrawn",
+              "versions": [
+                "0.9.0",
+                "0.9.1"
+              ]
+            }
+          ],
+          "sig": "2TxltcsdB2I+3vfxar1n7ND1rHPrXmJQe1u5/C3X1eaqra80YzREwDGDE+04tVg3uxZyHcDVk+q/sYPMvj4JAQ=="
+        }
+      }
+    ]
+  }
+}

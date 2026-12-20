@@ -1,0 +1,10 @@
+{
+  "alg": "ed25519",
+  "keyId": "test-vector",
+  "files": {
+    "lib/util.js": "e62dc0313e49adb07bfbcaf692aef5fdb2a8df015731d5fdbbdf63e648b15b8c",
+    "main.js": "167e09ce9d049f2331fe9524c0bc8a8bb254a8547303ac355d61d5f42e487160",
+    "manifest.json": "96990d04108efdd05ce3980419381d13f5530037c19360bde723c0f8b1ecaa51"
+  },
+  "sig": "aG/0v5xKbfps8ZjMHepD5qB9a1Jm/hNyti6F64f/WS/2RgcYDSC6JrerhyXJE47XufZPKKq4Q12X4ik207VoCQ=="
+}

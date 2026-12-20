@@ -1,0 +1,348 @@
+// The plugin catalogue (Rig 2.1, D65; PLUGINS-PROPOSAL §4.4, §5 flows 1, 3, 5). Lane PLUGINS21. Pure (Foundation,
+// CryptoKit), so tools/plugins/swift-unit.sh tests it without the app; RigPluginCatalogHost drives it in the app.
+//
+// index.json, on the project's Pages site (docs/site/plugins/index.json → RigPluginCatalog.defaultURL):
+//   {"seq": <int>, "generated": "<ISO 8601>", "keyId": "rig-2026-a",
+//    "plugins": [{"id", "name", "version", "minRig", "description", "kind",
+//                 "zip": {"url", "sha256", "size"}, "permissionsSummary"?: ["…"]}],
+//    "revoked": [{"id", "versions": ["1.0.0"]}],
+//    "sig": "<base64 Ed25519>"}
+// `sig` is keyId's signature over RigCanonicalJSON of the whole object with "sig" removed (no detached file).
+//
+//   parse       the signature first (a pinned key, or a test key), then every field. One bad entry refuses the whole
+//               catalogue: it is signed, so a bad field is a publishing bug that should be loud. Unknown fields are
+//               allowed (they are signed too) so a later catalogue can add some.
+//   accept      `seq` never goes back; the same seq must be the same catalogue (a changed one without a new seq is
+//               refused); a first catalogue needs nothing.
+//   offers      what Settings › Available shows for each entry against what is installed: install / installed /
+//               update / older (a downgrade: no button) / needs-rig (greyed); a revoked version isn't offered.
+//   installCheck   the same rules at the moment of an install: needs a newer Rig, revoked, a downgrade, or already
+//               installed are refused, whatever the page asked.
+//   RigPluginCatalogClient   one GET of the URL (ephemeral, 15 s, 1 MiB, redirects within the same origin only),
+//               or a read of a file for tests.
+//   RigPluginPackage         the downloaded zip: its size and SHA-256 against the entry, RigPluginZip's check, then
+//               `ditto -x -k` into a new folder. RigPluginStore.stage then checks SIGNATURE.json and every file.
+#if os(macOS)
+import CryptoKit
+import Foundation
+
+struct RigPluginCatalogError: Error, Equatable {
+    let code: String
+    let message: String
+}
+
+struct RigPluginCatalogEntry: Equatable {
+    let id: String
+    let name: String
+    let version: String
+    let minRig: String
+    let description: String
+    let kind: String
+    let zipURL: URL
+    let sha256: String
+    let size: Int
+    let permissionsSummary: [String]
+}
+
+struct RigPluginCatalog {
+    static let defaultURL = "https://ryanmye.github.io/worship-rig/plugins/index.json"
+    static let maxBytes = 1 << 20
+    static let maxEntries = 500
+    static let maxZip = Int(RigPluginFiles.maxBytes) + (8 << 20)
+
+    let seq: Int
+    let generated: String
+    let keyId: String
+    let plugins: [RigPluginCatalogEntry]
+    let revoked: [String: Set<String>]
+    /// SHA-256 of the signed content's canonical bytes: two catalogues with one seq must have the same.
+    let digest: String
+    /// The bytes as fetched (kept so the next launch can check them again and apply the revocations offline).
+    let raw: Data
+
+    func entry(_ id: String) -> RigPluginCatalogEntry? { plugins.first { $0.id == id } }
+
+    func isRevoked(_ id: String, _ version: String) -> Bool { revoked[id]?.contains(version) == true }
+
+    /// The download hosts a catalogue may name: GitHub and its asset host, over https on 443; or, for tests, one
+    /// origin (`scheme://host:port`, RigDownloadHosts.origin).
+    static func zipURLAllowed(_ url: URL, testOrigin: String?) -> Bool {
+        RigDownloadHosts.allowed(url, testOrigin: testOrigin)
+    }
+
+    static func parse(_ data: Data, testOrigin: String? = nil) -> Result<RigPluginCatalog, RigPluginCatalogError> {
+        func bad(_ code: String, _ m: String) -> Result<RigPluginCatalog, RigPluginCatalogError> {
+            .failure(RigPluginCatalogError(code: code, message: m))
+        }
+        guard data.count <= maxBytes else { return bad("invalid", "the catalogue is over 1 MiB") }
+        guard var o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return bad("invalid", "the catalogue is not a JSON object")
+        }
+        guard let sigText = o.removeValue(forKey: "sig") as? String, let sig = Data(base64Encoded: sigText),
+              sig.count == 64 else { return bad("bad-signature", "the catalogue has no signature") }
+        guard let keyId = o["keyId"] as? String else { return bad("bad-signature", "the catalogue names no key") }
+        guard let canon = RigCanonicalJSON.encode(o) else {
+            return bad("invalid", "the catalogue holds a value with no canonical form")
+        }
+        if let why = RigPluginKeys.verify(sig, of: canon, keyId: keyId) { return bad("bad-signature", why) }
+        // signed: now every field
+        guard let seqN = o["seq"] as? NSNumber, CFGetTypeID(seqN) != CFBooleanGetTypeID(),
+              let seq = Int(exactly: seqN.doubleValue), seq >= 0 else { return bad("invalid", "seq") }
+        guard let generated = o["generated"] as? String, generated.count <= 64 else {
+            return bad("invalid", "generated")
+        }
+        guard let list = o["plugins"] as? [Any], list.count <= maxEntries else { return bad("invalid", "plugins") }
+        var entries: [RigPluginCatalogEntry] = []
+        var seen = Set<String>()
+        for (i, x) in list.enumerated() {
+            switch entry(x, testOrigin: testOrigin) {
+            case .failure(let m): return bad("invalid", "plugins[\(i)]: \(m.message)")
+            case .success(let e):
+                guard seen.insert(e.id).inserted else { return bad("invalid", "plugins[\(i)]: \(e.id) listed twice") }
+                entries.append(e)
+            }
+        }
+        var revoked: [String: Set<String>] = [:]
+        guard let rlist = (o["revoked"] ?? [Any]()) as? [Any] else { return bad("invalid", "revoked") }
+        for (i, x) in rlist.enumerated() {
+            guard let r = x as? [String: Any], let id = r["id"] as? String, RigPluginManifest.validId(id),
+                  let vs = r["versions"] as? [Any], vs.count <= 1000 else { return bad("invalid", "revoked[\(i)]") }
+            var set = revoked[id] ?? []
+            for v in vs {
+                guard let s = v as? String, RigPluginManifest.semver(s) != nil else {
+                    return bad("invalid", "revoked[\(i)].versions")
+                }
+                set.insert(s)
+            }
+            revoked[id] = set
+        }
+        let digest = SHA256.hash(data: canon).map { String(format: "%02x", $0) }.joined()
+        return .success(RigPluginCatalog(seq: seq, generated: generated, keyId: keyId, plugins: entries,
+                                         revoked: revoked, digest: digest, raw: data))
+    }
+
+    private static func entry(_ x: Any, testOrigin: String?) -> Result<RigPluginCatalogEntry, RigPluginCatalogError> {
+        func bad(_ f: String) -> Result<RigPluginCatalogEntry, RigPluginCatalogError> {
+            .failure(RigPluginCatalogError(code: "invalid", message: f))
+        }
+        guard let e = x as? [String: Any] else { return bad("not an object") }
+        guard let id = e["id"] as? String, RigPluginManifest.validId(id) else { return bad("id") }
+        guard let name = e["name"] as? String, RigPluginText.isPlain(name, min: 1, max: 64) else { return bad("name") }
+        guard let version = e["version"] as? String, RigPluginManifest.semver(version) != nil else {
+            return bad("version")
+        }
+        guard let minRig = e["minRig"] as? String,
+              RigPluginManifest.matches(minRig, RigPluginManifest.rigVersionPattern),
+              RigPluginManifest.semver(minRig) != nil else { return bad("minRig") }
+        let description = e["description"] as? String ?? ""
+        guard e["description"] == nil || e["description"] is String,
+              RigPluginText.isPlain(description, min: 0, max: 1000) else { return bad("description") }
+        guard let kind = e["kind"] as? String, RigPluginManifest.kinds.contains(kind) else { return bad("kind") }
+        guard let zip = e["zip"] as? [String: Any], let u = zip["url"] as? String, u.utf8.count <= 2048,
+              let url = URL(string: u), zipURLAllowed(url, testOrigin: testOrigin) else { return bad("zip.url") }
+        guard let sha = zip["sha256"] as? String, RigPluginSignature.isHex64(sha) else { return bad("zip.sha256") }
+        guard let sizeN = zip["size"] as? NSNumber, CFGetTypeID(sizeN) != CFBooleanGetTypeID(),
+              let size = Int(exactly: sizeN.doubleValue), size > 0, size <= maxZip else { return bad("zip.size") }
+        var summary: [String] = []
+        if let s = e["permissionsSummary"] {
+            guard let a = s as? [Any], a.count <= 32 else { return bad("permissionsSummary") }
+            for v in a {
+                guard let t = v as? String, RigPluginText.isPlain(t, min: 1, max: 200) else {
+                    return bad("permissionsSummary")
+                }
+                summary.append(t)
+            }
+        }
+        return .success(RigPluginCatalogEntry(id: id, name: name, version: version, minRig: minRig,
+                                              description: description, kind: kind, zipURL: url, sha256: sha,
+                                              size: size, permissionsSummary: summary))
+    }
+
+    /// nil when `new` may replace the catalogue last accepted (`lastSeq`, `lastDigest`; nil for none); else why not.
+    static func accept(_ new: RigPluginCatalog, lastSeq: Int?, lastDigest: String?) -> RigPluginCatalogError? {
+        guard let last = lastSeq else { return nil }
+        if new.seq < last {
+            return RigPluginCatalogError(code: "rollback", message: "an older catalogue (\(new.seq) < \(last))")
+        }
+        if new.seq == last, let d = lastDigest, d != new.digest {
+            return RigPluginCatalogError(code: "rollback", message: "a changed catalogue with the same seq (\(last))")
+        }
+        return nil
+    }
+
+    /// Available: one row per entry not revoked, with its state against `installed` (id → version) and this Rig.
+    func offers(installed: [String: String], rigVersion: String) -> [[String: Any]] {
+        plugins.filter { !isRevoked($0.id, $0.version) }.map { e in
+            var o: [String: Any] = ["id": e.id, "name": RigPluginText.display(e.name, max: RigPluginText.nameMax),
+                                    "version": e.version, "minRig": e.minRig, "kind": e.kind, "size": e.size,
+                                    "description": RigPluginText.display(e.description,
+                                                                         max: RigPluginText.descriptionMax),
+                                    "permissionsSummary": e.permissionsSummary.map {
+                                        RigPluginText.display($0, max: RigPluginText.labelMax)
+                                    }]
+            o["state"] = Self.state(e, installed: installed[e.id], rigVersion: rigVersion)
+            if let v = installed[e.id] { o["installed"] = v }
+            return o
+        }
+    }
+
+    /// install | installed | update | older | needs-rig
+    static func state(_ e: RigPluginCatalogEntry, installed: String?, rigVersion: String) -> String {
+        if (RigPluginManifest.compareVersions(e.minRig, rigVersion) ?? 1) > 0 { return "needs-rig" }
+        guard let v = installed else { return "install" }
+        switch RigPluginManifest.compareVersions(e.version, v) ?? 0 {
+        case 1: return "update"
+        case 0: return "installed"
+        default: return "older"
+        }
+    }
+
+    /// nil when `id` may be installed from this catalogue now; else why not.
+    func installCheck(_ id: String, installed: String?, rigVersion: String) -> RigPluginCatalogError? {
+        guard let e = entry(id) else { return .init(code: "not-found", message: "\(id) is not in the catalogue") }
+        if isRevoked(e.id, e.version) { return .init(code: "revoked", message: "\(e.version) was withdrawn") }
+        switch Self.state(e, installed: installed, rigVersion: rigVersion) {
+        case "needs-rig": return .init(code: "needs-rig", message: "needs Worship Rig \(e.minRig) (this is \(rigVersion))")
+        case "installed": return .init(code: "installed", message: "\(e.version) is already installed")
+        case "older": return .init(code: "downgrade", message: "\(e.version) is older than the installed \(installed!)")
+        default: return nil
+        }
+    }
+}
+
+// MARK: fetch
+
+/// One GET of the catalogue (or a read of a test file). Callbacks on the main queue.
+final class RigPluginCatalogClient: NSObject, URLSessionTaskDelegate {
+    static let timeout: TimeInterval = 15
+    let url: URL
+    private var sessionMade = false
+    private lazy var session: URLSession = {
+        sessionMade = true
+        let conf = URLSessionConfiguration.ephemeral
+        conf.timeoutIntervalForRequest = Self.timeout
+        conf.timeoutIntervalForResource = Self.timeout
+        conf.requestCachePolicy = .reloadIgnoringLocalCacheData
+        conf.urlCache = nil
+        conf.httpCookieStorage = nil
+        conf.httpShouldSetCookies = false
+        return URLSession(configuration: conf, delegate: self, delegateQueue: nil)
+    }()
+
+    init(url: URL) {
+        self.url = url
+    }
+
+    // only a session that was made: touching the lazy one here would make a session whose delegate is this dying
+    // object (a crash once it is invalidated)
+    deinit { if sessionMade { session.invalidateAndCancel() } }
+
+    /// A redirect stays on the catalogue's own origin (GitHub Pages may add a slash; it never leaves the host).
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(Self.sameOrigin(url, request.url) ? request : nil)
+    }
+
+    static func sameOrigin(_ a: URL, _ b: URL?) -> Bool {
+        guard let b, let x = URLComponents(url: a, resolvingAgainstBaseURL: false),
+              let y = URLComponents(url: b, resolvingAgainstBaseURL: false) else { return false }
+        return RigDownloadHosts.origin(x) == RigDownloadHosts.origin(y) && y.user == nil && y.password == nil
+    }
+
+    func fetch(userAgent: String, _ done: @escaping (Result<Data, RigPluginCatalogError>) -> Void) {
+        let finish: (Result<Data, RigPluginCatalogError>) -> Void = { r in DispatchQueue.main.async { done(r) } }
+        if url.isFileURL {
+            let path = url.path
+            DispatchQueue.global(qos: .utility).async {
+                let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+                guard attrs?[.type] as? FileAttributeType == .typeRegular,
+                      ((attrs?[.size] as? NSNumber)?.intValue ?? Int.max) <= RigPluginCatalog.maxBytes,
+                      let d = FileManager.default.contents(atPath: path) else {
+                    return finish(.failure(.init(code: "offline", message: "the test catalogue cannot be read")))
+                }
+                finish(.success(d))
+            }
+            return
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: Self.timeout)
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        session.dataTask(with: req) { data, response, error in
+            if let error { return finish(.failure(.init(code: "offline", message: error.localizedDescription))) }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else { return finish(.failure(.init(code: "offline", message: "HTTP \(status)"))) }
+            guard let data, data.count <= RigPluginCatalog.maxBytes else {
+                return finish(.failure(.init(code: "invalid", message: "the catalogue is over 1 MiB")))
+            }
+            finish(.success(data))
+        }.resume()
+    }
+}
+
+// MARK: the package
+
+enum RigPluginPackage {
+    /// `zip` (downloaded for `entry`) checked and unpacked into `work`/unzipped (a new folder). Off the main thread.
+    static func unpack(zip: URL, entry: RigPluginCatalogEntry, work: URL) -> Result<URL, RigPluginFilesError> {
+        func bad(_ code: String, _ m: String) -> Result<URL, RigPluginFilesError> {
+            .failure(RigPluginFilesError(code: code, message: m))
+        }
+        let size = ((try? FileManager.default.attributesOfItem(atPath: zip.path))?[.size] as? NSNumber)?.intValue
+        guard size == entry.size else { return bad("checksum", "the download is \(size ?? -1) bytes, not \(entry.size)") }
+        guard let sha = try? RigUpdateSums.sha256(of: zip) else { return bad("failed", "the download cannot be read") }
+        guard sha == entry.sha256 else { return bad("checksum", "the download's SHA-256 doesn't match the catalogue") }
+        switch RigPluginZip.scan(zip) {
+        case .failure(let e): return .failure(e)
+        case .success: break
+        }
+        let out = work.appendingPathComponent("unzipped", isDirectory: true)
+        guard !FileManager.default.fileExists(atPath: out.path) else { return bad("failed", "the folder is in use") }
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-x", "-k", "--noqtn", "--norsrc", "--noextattr", "--noacl", zip.path, out.path]
+        ditto.standardOutput = FileHandle.nullDevice
+        ditto.standardError = FileHandle.nullDevice
+        do { try ditto.run() } catch { return bad("failed", "unzip: \(error.localizedDescription)") }
+        ditto.waitUntilExit()
+        guard ditto.terminationStatus == 0 else { return bad("invalid", "unzip failed (ditto \(ditto.terminationStatus))") }
+        return .success(out)
+    }
+
+    /// The whole download: `entry`'s zip to `work` (made here; the caller deletes it), checked and unpacked, then
+    /// staged into `store` as a signed plugin that must be `entry.id` `entry.version`. `done` on the main queue.
+    static func fetch(_ entry: RigPluginCatalogEntry, store: RigPluginStore, rigVersion: String, downloadBase: String,
+                      work: URL, userAgent: String,
+                      done: @escaping (Result<RigPluginStore.Staged, RigPluginFilesError>) -> Void) -> RigUpdateDownloader {
+        let dl = RigUpdateDownloader(base: downloadBase, maxBytes: Int64(entry.size), userAgent: userAgent)
+        let zip = work.appendingPathComponent("package.zip")
+        try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        dl.fetch(entry.zipURL, to: zip, progress: nil) { err in
+            if let err { return done(.failure(RigPluginFilesError(code: "download", message: err))) }
+            RigPluginStore.installQueue.async {
+                let r: Result<RigPluginStore.Staged, RigPluginFilesError>
+                switch unpack(zip: zip, entry: entry, work: work) {
+                case .failure(let e): r = .failure(e)
+                case .success(let dir):
+                    do {
+                        let s = try store.stage(from: dir, rigVersion: rigVersion, requireSigned: true)
+                        if s.manifest.id != entry.id || s.manifest.version != entry.version {
+                            store.discard(s)
+                            r = .failure(RigPluginFilesError(code: "invalid", message: "the package is "
+                                + "\(s.manifest.id) \(s.manifest.version), not \(entry.id) \(entry.version)"))
+                        } else {
+                            r = .success(s)
+                        }
+                    } catch let e as RigPluginFilesError {
+                        r = .failure(e)
+                    } catch {
+                        r = .failure(RigPluginFilesError(code: "failed", message: "\(error)"))
+                    }
+                }
+                DispatchQueue.main.async { done(r) }
+            }
+        }
+        return dl
+    }
+}
+#endif

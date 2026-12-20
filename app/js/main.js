@@ -1656,8 +1656,9 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
 // Plugins (lane PL2, native/apple/Sources/Shared/RigPlugins.swift): a plugin's granted `rig.act` arrives here from
 // Swift as __rigShell.pluginAct(from, msg), its `ui.notify` as __rigShell.pluginNotify(name, text), and (lane PL7)
 // an integration's rig.get / rig.subscribe as __rigShell.pluginState(from, req). Native Mac only; Swift calls them
-// only while the developer switch is on, so plugin-actions.js (and its remote-host instance) is never requested
-// otherwise. `from` is Swift's stamp of the installed plugin, never the plugin's own words.
+// only while a plugin runs, so plugin-actions.js (and its remote-host instance) is never requested otherwise. `from`
+// is Swift's stamp of the installed plugin, never the plugin's own words. PLUGINS21 (2.1): __rigShell.pluginQuiet()
+// answers RigPluginCatalogHost's "is now a quiet moment?" before it installs a staged plugin update.
 if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__rigShell
   && typeof globalThis.__rigShell === 'object') {
   let pluginActions = null;
@@ -1685,6 +1686,19 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
     });
   // lane PL8 (midway review M4): the plugin instance's lag governor, read-only, for the self-test (null: none yet)
   globalThis.__rigShell.pluginLag = () => (pluginActions ? pluginActions.then((pa) => pa.lag(), () => null) : null);
+  // PLUGINS21: a plugin update installs only at a quiet moment, never mid-song: no input (notes, keys, pedals, the
+  // remote) for PLUGIN_QUIET_MS, no drone sounding and no recording. Synchronous and cheap (Swift polls it).
+  const PLUGIN_QUIET_MS = 2 * 60 * 1000;
+  globalThis.__rigShell.pluginQuiet = () => {
+    try {
+      const d = typeof controller._sleepDebug === 'function' ? controller._sleepDebug() : null;
+      const m = typeof controller.menuBarState === 'function' ? controller.menuBarState() : null;
+      const st = controller.status || {};
+      return !!(d && Number.isFinite(d.idleMs) && d.idleMs >= PLUGIN_QUIET_MS && m && !m.droneOn && !st.recording);
+    } catch (e) {
+      return false;
+    }
+  };
   globalThis.__rigShell.pluginNotify = (name, text) => {
     import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${m.cleanPluginText(text, 80)}`))
       .catch(() => {});

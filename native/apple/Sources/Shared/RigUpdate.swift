@@ -90,6 +90,9 @@ final class RigUpdate: RigShellFeature {
     private(set) var opened: [String] = []
     /// updateFetch calls that went out (the network or the feed); the self-test's `update-off` reads it.
     private(set) var fetchCount = 0
+    /// PLUGINS21 (2.1): called when a check goes out (enabled, within the limits): RigHost reads the plugin catalogue
+    /// then (RigPluginCatalogHost.refresh), so it follows the same toggle and the same once-a-day rule.
+    var onCheck: (() -> Void)?
     private var memoryCache: String?
     private var fetching = false
     private var recent: [Date] = [] // network requests in the last hour
@@ -273,6 +276,7 @@ final class RigUpdate: RigShellFeature {
         }
         fetching = true
         fetchCount += 1
+        onCheck?() // PLUGINS21: the plugin catalogue is read with each check, under the same toggle
         let done: ([String: Any]) -> Void = { [weak self] answer in
             DispatchQueue.main.async {
                 self?.fetching = false
@@ -458,7 +462,8 @@ final class RigUpdate: RigShellFeature {
             return failInstall("disk", error.localizedDescription)
         }
         installWork = work
-        let dl = RigUpdateDownloader(base: Self.downloadBase, maxBytes: Self.maxZip)
+        let dl = RigUpdateDownloader(base: Self.downloadBase, maxBytes: Self.maxZip,
+                                     userAgent: "Worship-Rig/\(Self.currentVersion)")
         downloader = dl
         dl.fetch(rel.sumsURL, to: work.appendingPathComponent(RigUpdateRelease.sumsName), progress: nil) {
             [weak self] err in
@@ -686,103 +691,6 @@ final class RigUpdateRedirects: NSObject, URLSessionTaskDelegate {
         let host: Bool = comps.host?.lowercased() == RigUpdate.apiHost
         let noPort: Bool = comps.port == nil || comps.port == 443
         return https && host && noPort
-    }
-}
-/// AUTOUPDATE (2.0.2): the installer's downloads, one at a time, to a file, with progress. Redirects (GitHub's assets
-/// go to release-assets.githubusercontent.com) are followed only to https://github.com or an https
-/// *.githubusercontent.com host, or within the test base's origin (RIG_UPDATE_DOWNLOAD_BASE). Ephemeral: no cookies,
-/// no cache. Callbacks on the main thread.
-final class RigUpdateDownloader: NSObject, URLSessionDownloadDelegate {
-    private let testOrigin: String?
-    private let maxBytes: Int64
-    private var dest: URL?
-    private var progress: ((Int64, Int64) -> Void)?
-    private var done: ((String?) -> Void)?
-    private var moved: String? // nil = moved; else why not
-    private lazy var session: URLSession = {
-        let conf = URLSessionConfiguration.ephemeral
-        conf.timeoutIntervalForRequest = 60
-        conf.timeoutIntervalForResource = 30 * 60
-        conf.requestCachePolicy = .reloadIgnoringLocalCacheData
-        conf.urlCache = nil
-        conf.httpCookieStorage = nil
-        conf.httpShouldSetCookies = false
-        return URLSession(configuration: conf, delegate: self, delegateQueue: nil)
-    }()
-
-    init(base: String, maxBytes: Int64) {
-        self.maxBytes = maxBytes
-        if base != RigUpdateRelease.defaultDownloadBase, let c = URLComponents(string: base) {
-            testOrigin = Self.origin(c)
-        } else {
-            testOrigin = nil
-        }
-    }
-
-    deinit { session.invalidateAndCancel() }
-
-    private static func origin(_ c: URLComponents) -> String {
-        "\(c.scheme?.lowercased() ?? "")://\(c.host?.lowercased() ?? ""):\(c.port ?? (c.scheme == "http" ? 80 : 443))"
-    }
-
-    func allowed(_ url: URL?) -> Bool {
-        guard let url, let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
-        if let t = testOrigin { return Self.origin(c) == t }
-        let host = c.host?.lowercased() ?? ""
-        let port = c.port == nil || c.port == 443
-        return c.scheme?.lowercased() == "https" && port && (host == "github.com"
-            || host.hasSuffix(".githubusercontent.com"))
-    }
-
-    func fetch(_ url: URL, to file: URL, progress: ((Int64, Int64) -> Void)?, done: @escaping (String?) -> Void) {
-        guard allowed(url) else { return done("refused \(url.host ?? "?")") }
-        dest = file
-        self.progress = progress
-        self.done = done
-        moved = "no file"
-        var req = URLRequest(url: url)
-        req.setValue("Worship-Rig/\(RigUpdate.currentVersion)", forHTTPHeaderField: "User-Agent")
-        session.downloadTask(with: req).resume()
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(allowed(request.url) ? request : nil)
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        if totalBytesWritten > maxBytes || totalBytesExpectedToWrite > maxBytes {
-            downloadTask.cancel()
-            return
-        }
-        let p = progress
-        DispatchQueue.main.async { p?(totalBytesWritten, max(totalBytesExpectedToWrite, 0)) }
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        // the temporary file is gone when this returns: move it now
-        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else {
-            moved = "HTTP \(status)"
-            return
-        }
-        guard let dest else { return }
-        do {
-            try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.moveItem(at: location, to: dest)
-            moved = nil
-        } catch {
-            moved = error.localizedDescription
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let why: String? = error.map { $0.localizedDescription } ?? moved
-        let d = done
-        done = nil
-        progress = nil
-        DispatchQueue.main.async { d?(why) }
     }
 }
 #endif

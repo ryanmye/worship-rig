@@ -131,7 +131,7 @@ export const PRIVACY_URL = 'https://ryanmye.github.io/worship-rig/privacy.html';
 /**
  * 2.0 Settings categories, in sidebar order. `mac`: only in the Mac app (rig.isElectron; the native 2.0 app once it
  * has a Mac-only feature: lane N0 `macFeatures`); in Chrome its Menu bar section (mini panel, low-resource) sits in
- * Look instead. `plugins`: only in the native Mac app with the plugin developer switch on (lane PL4).
+ * Look instead. `plugins`: only in the native Mac app (lane PL4; PLUGINS21: for everyone there since 2.1).
  */
 export const SETTINGS_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'sound', label: 'Sound' }),
@@ -140,7 +140,7 @@ export const SETTINGS_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'look', label: 'Look' }),
   Object.freeze({ id: 'library', label: 'Library & Backup' }),
   Object.freeze({ id: 'mac', label: 'Mac', mac: true }),
-  // lane PL4: only with the developer switch on (window.rig.plugins exists only then: plugin-host/rig-plugins.js)
+  // lane PL4: only where Swift injected window.rig.plugins (plugin-host/rig-plugins.js: every Mac launch since 2.1)
   Object.freeze({ id: 'plugins', label: 'Plugins', plugins: true }),
   Object.freeze({ id: 'about', label: 'About' }),
 ]);
@@ -407,8 +407,8 @@ export function mountSettings(el, ctx) {
   const closeBtn = btn('Close', requestClose, { class: 'st-close', 'aria-label': 'Close settings' });
   // 2.0 restructure: a tab list (role=tablist, roving tabindex, arrows move and select) and one tabpanel per category
   // inside the scrolling .st-body; only the selected panel is shown
-  // lane PL4: Settings › Plugins exists only while Swift gave the page rig.plugins (the developer switch is on). Off:
-  // no category, no DOM, and views/settings-plugins.js is never requested
+  // lane PL4: Settings › Plugins exists only while Swift gave the page rig.plugins (PLUGINS21: the Mac app, for
+  // everyone). Elsewhere: no category, no DOM, and views/settings-plugins.js is never requested
   const hasPlugins = !!(nativeShell && rig.platform === 'macos' && rig.plugins
     && typeof rig.plugins.list === 'function');
   const cats = SETTINGS_CATEGORIES.filter((c) => (!c.mac || macFeatures) && (!c.plugins || hasPlugins));
@@ -2193,7 +2193,7 @@ export function mountSettings(el, ctx) {
     else if (pluginsView) pluginsView.hidden(); // no change pushes while another category shows (PL4 review N9)
     return cat;
   }
-  // lane PL4: the Plugins category's module loads the first time the category is shown (never with the switch off)
+  // lane PL4: the Plugins category's module loads the first time the category is shown (never outside the Mac app)
   function showPlugins() {
     if (!hasPlugins) return;
     if (pluginsView) return pluginsView.shown();
