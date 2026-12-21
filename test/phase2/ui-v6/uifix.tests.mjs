@@ -117,4 +117,50 @@ export async function uifixTests(x) {
     await page.keyboard.press('Escape');
     await until(() => !document.querySelector('[data-testid="v6-space-pop"]'));
   });
+
+  await T('UIFIX UI-8: the wheel caption opens a small picker over Perform (mod wheel, expression, swell time); '
+    + 'Lock freezes it', async () => {
+    await toPerform();
+    await setSlots(3);
+    const sid = await ev(() => window.__rig.store.currentSong().id);
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-wheel-target"]')?.tagName), 'BUTTON');
+    await page.click('[data-testid="v6-wheel-target"]');
+    await until(() => !!document.querySelector('#view-perform [data-testid="v6-wheel-pop"]'));
+    assert.equal(await ev(() => document.body.dataset.view), 'perform');
+    // inside the window
+    const r = await ev(() => {
+      const b = document.querySelector('[data-testid="v6-wheel-pop"]').getBoundingClientRect();
+      return { top: b.top, bottom: b.bottom, h: innerHeight };
+    });
+    assert.ok(r.top >= 0 && r.bottom <= r.h, JSON.stringify(r));
+    // the options name the song's instruments (D15); picking one writes the song's wheel target
+    const opts = await ev(() => [...document.querySelectorAll('[data-testid="v6-wheel-modWheel"] option')]
+      .map((o) => [o.value, o.textContent]));
+    const name1 = await ev(() => document.querySelector('[data-testid="v6-name-1"]').textContent);
+    assert.deepEqual(opts.find(([v]) => v === 'slots.1.gain'), ['slots.1.gain', `${name1} level`]);
+    await page.selectOption('[data-testid="v6-wheel-modWheel"]', 'drone.gain');
+    await until((id) => window.__rig.store.getSong(id).patch.modWheel.target === 'drone.gain', sid);
+    await until(() => /Drone/.test(document.querySelector('[data-testid="v6-wheel"] .wheel-target').textContent));
+    await page.selectOption('[data-testid="v6-wheel-expression"]', 'slots.1.gain');
+    await until((id) => window.__rig.store.getSong(id).patch.expression.target === 'slots.1.gain', sid);
+    // swell time
+    await ev(() => {
+      const s = document.querySelector('[data-testid="v6-wheel-swell"]');
+      s.value = '1000';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await until((id) => window.__rig.store.getSong(id).patch.swell.seconds === 60, sid);
+    // Esc closes it (no panic), still Perform
+    await x.armPanics();
+    await page.keyboard.press('Escape');
+    await until(() => !document.querySelector('[data-testid="v6-wheel-pop"]'));
+    assert.deepEqual(await ev(() => [document.body.dataset.view, window.__panics]), ['perform', 0]);
+    // Lock: the caption is frozen, as Edit is
+    await ev(() => window.__rig.store.set('settings.performLock', true));
+    await until(() => document.querySelector('[data-testid="v6-wheel-target"]').disabled);
+    await ev(() => window.__rig.store.set('settings.performLock', false));
+    await until(() => !document.querySelector('[data-testid="v6-wheel-target"]').disabled);
+    // put the song back
+    await ev(() => window.__rig.views.v6.revert());
+  });
 }

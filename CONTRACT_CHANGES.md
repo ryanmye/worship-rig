@@ -17464,3 +17464,9 @@ lives in Edit) are left for Ryan.
   is the saved one; a tap writes the Revert snapshot's values of every path a Space preset sets (`SPACE_PATHS`,
   perform-lib.js) by `applySpace`'s rule (a playing snapshot takes them first, D26.1). New on the Perform view
   context: `restoreSpace()`, `applySpaceParams(params)`; perform-lib.js `SPACE_PATHS`, `roomSizeWord`.
+- **UI-8 (the clear-fix part). The wheel caption opens a picker over Perform.** The left column's "→ Warm Pad level"
+  is a button (`v6-wheel-target`, wrapping readouts.js's `.wheel-target`) that opens a small popover (`v6-wheel-pop`):
+  Mod wheel controls, Expression pedal controls (the song's instruments by name, then presets.js WHEEL_TARGETS) and
+  Swell time (1–60 s, log), writing `patch.modWheel.target`, `patch.expression.target`, `patch.swell.seconds` as Edit
+  › Master does. Disabled under Perform lock (a song edit); closes on Lock or a song switch. `leftPanel(v, {host})`
+  takes the popover's host. Where Wheels & pedal lives in Edit is unchanged (a design call).

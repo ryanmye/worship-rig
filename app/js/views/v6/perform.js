@@ -332,7 +332,7 @@ export function mountPerformV6(root, ctx) {
   const bar = songBar(v, el, snaps.chip);
   const row = stripsRow(v);
   // U4: the left panel (views/v6/left.js): a Quick button (the same sheet as the top bar's) + today's wheel column
-  const lp = leftPanel(v, { onQuick: (btn) => toggleQuick(btn) });
+  const lp = leftPanel(v, { onQuick: (btn) => toggleQuick(btn), host: el }); // UI-8: the wheel picker's host
   d.add(() => lp.destroy());
   const left = lp.el;
   // U3: the right sidebar (views/v6/sidebar/): Drone · Setlist · Notes as tabs, a rail when folded, resizable
