@@ -184,6 +184,11 @@ export async function mountViews(els, o) {
     // does not star or unstar: the library's favorites change on the Mac only (the safer choice;
     // native/docs/lanes/MENU900-LANE.md)
     instrumentStars: false,
+    // UI-1: Perform's Change / Choose open the instrument chooser over Perform; a device that may not edit goes the
+    // old way (setView('edit') → need('edit')), so it hears why
+    get canEdit() {
+      return trusted();
+    },
     // D52: the Charts & notes level writes the chart only: the importer's offers to copy tempo / key / time
     // signature to the song are for full access (views/chart/import.js chartReview reads it at each review)
     get chartOffers() {

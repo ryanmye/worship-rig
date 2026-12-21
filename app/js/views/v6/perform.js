@@ -30,6 +30,7 @@ import { PORTRAIT_MQ } from './portrait.js';
 import { learnMode } from './learn-mode.js';
 import { arrangeMode } from './arrange.js';
 import { startBand, emptyLibrary } from './start.js';
+import { openSlotChooser } from './slot-chooser.js';
 
 /** The v6 stylesheet; linked only while the v6 Perform is mounted (removed again by destroy()). */
 export const V6_CSS_HREF = './styles-v6.css';
@@ -80,6 +81,7 @@ export function mountPerformV6(root, ctx) {
   const names = instrumentNames(engine);
   let shownId = null;
   let rangePicked = null; // the instrument whose range bar is picked (onRangePick)
+  let chooser = null; // UI-1: the instrument chooser open over Perform (slot-chooser.js)
   let kbPicked = null; // …when that pick came from the keyboard (Enter / Space on its name: focusPicked)
   // the range bars' write rule and cancel guards (range-guard.js, shared with the v6 Edit's bottom row, D26.2); its
   // song is shownId (both follow the same render)
@@ -169,13 +171,31 @@ export function mountPerformV6(root, ctx) {
         if (!controller.scenes?.take?.(target, val)) store.set(target, val); // D26.1: a snapshot's room first
       }
     },
-    /** "+ Add instrument": an empty slot at the end, then Edit's instrument picker on it (as Edit's "Slots" menu). */
+    /**
+     * "+ Add instrument": an empty slot at the end, then the instrument chooser on it over Perform (UI-1: it went to
+     * Edit's picker and left you in Edit).
+     */
     addSlot() {
       if (!shownId || isLocked()) return;
       const i = store.addSlot(shownId);
       if (i < 0) return;
-      // after the store's change event (a microtask), so Edit's tab for the new slot exists when it is selected
-      queueMicrotask(() => ctx.setView?.('edit', { block: `slot:${i}`, focus: 'instrument' }));
+      // after the store's change event (a microtask), so the strip for the new slot is drawn under the chooser
+      queueMicrotask(() => v.chooseInstrument(i));
+    },
+    /**
+     * UI-1: a strip's Change / Choose: Edit's instrument chooser as a sheet over Perform (slot-chooser.js); Use,
+     * Cancel and Esc leave you in Perform. A device that may not edit (the full remote's control tier, ctx.canEdit
+     * false) goes the old way, so it hears why (views.js need('edit')).
+     * @param {number} i
+     */
+    chooseInstrument(i) {
+      if (!shownId || isLocked()) return;
+      if (ctx.canEdit === false) {
+        ctx.setView?.('edit', { block: `slot:${i}`, focus: 'instrument' });
+        return;
+      }
+      chooser?.close('api');
+      chooser = openSlotChooser(v, el, shownId, i);
     },
     /**
      * ⋯ Duplicate (D23.2): a deep copy right after the original (store.insertSlot), with the original's scene entries
@@ -392,6 +412,7 @@ export function mountPerformV6(root, ctx) {
     if (newId !== shownId) {
       // round2-ui #2 (as perform.js): a hand on a fader must not carry its drag into the next song
       row.cancelDrags();
+      chooser?.close('api'); // UI-1: the chooser is for that song's place (as Edit's closes on a song switch)
       row.closePanels();
       bar.closePops();
     }
@@ -412,6 +433,11 @@ export function mountPerformV6(root, ctx) {
     } else if (!snap || (st.view === 'perform' && lastView === 'edit')) takeSnapshot(song);
     lastView = st.view;
     if (st.view !== 'perform') quick.close();
+    // UI-1: Lock, leaving Perform, or the place gone (a Remove) close the chooser (Cancel: a preview goes back)
+    if (chooser?.open && (locked || st.view !== 'perform' || chooser.slot >= (song?.patch.slots.length || 0))) {
+      chooser.close('api');
+    }
+    if (chooser && !chooser.open) chooser = null;
     const base = song && snap && snap.id === song.id ? snap.song : null;
     const changed = base ? changedPaths(song, base, V6_DIFF_WATCH) : new Set();
     const live = liveOf(song);
@@ -745,7 +771,13 @@ export function mountPerformV6(root, ctx) {
     get songMenu() {
       return bar.menu;
     },
+    /** UI-1: open the instrument chooser on place `i` over Perform; the open one (tests). */
+    chooseInstrument: (i) => v.chooseInstrument(i),
+    get chooser() {
+      return chooser?.open ? chooser : null;
+    },
     destroy() {
+      chooser?.close('api');
       // U7a: a trial is a v6 Perform thing; leaving the v6 Perform (the flag going off) goes back from it
       if (typeof controller.trial === 'function' && controller.trial()) controller.backFromTrial();
       bank?.destroy();

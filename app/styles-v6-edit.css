@@ -354,6 +354,9 @@
   background: color-mix(in srgb, var(--c) 24%, var(--panel-2)); }
 .v6.v6-edit .v6e-ch-use:disabled { opacity: .5; }
 .v6.v6-edit .v6e-ch-remove { color: var(--v6-danger); }
+/* UI-1: the same chooser over Perform (views/v6/slot-chooser.js): its host covers the Perform view (not the top bar,
+   so PANIC stays live) and carries .v6.v6-edit for the rules above; it undoes the .v6 root's flex column and padding */
+.v6.v6-edit.v6-pchoose { position: absolute; inset: 0; z-index: 70; height: auto; padding: 0; display: block; }
 /* UI6-U5b O3: an instrument the engine's list doesn't have (manifest gone), as U5a's menu said it */
 .v6.v6-edit .v6e-ch-missing { margin: 0; padding: 6px 10px; border-radius: 9px; font-size: 13px;
   border: 1px solid color-mix(in srgb, var(--warn, #d9a441) 60%, transparent);

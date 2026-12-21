@@ -17429,3 +17429,19 @@ address of this Mac (loopback, and the Mac's own interface addresses) with "the 
 - **Results.** swift-unit ok 1917, net escapes 56 of 56 refused as expected; node test/unit/plugins 150/150; settings
   suite 161/161; site (privacy) 12 checks; tools/mac/check.sh apple-mac + selftest PASS (85 checks, every required
   one; not required, did not pass: window-visible, window-timers), plugins-integration and plugins-setflow ok.
+
+## UIFIX (2.1.x): the UI review's clear fixes
+
+From the 2.1.0 UI review (items UI-n). Design calls (UI-2, 4, 5, 7, 9, 11, 14, 15, 26–28 and where Wheels & pedal
+lives in Edit) are left for Ryan.
+
+- **UI-1. Change / Choose / + Add instrument stay in Perform.** A strip's Change (Choose on an empty place) and the
+  "+ Add instrument" column open Edit's instrument chooser (`v6/edit/chooser.js`, unchanged) as a sheet over the
+  Perform view, through the new `v6/slot-chooser.js`; Use, Cancel, Esc and a click outside leave you in Perform. The
+  writes are Edit's: `defaultSlot` for an empty place, an instrument swap with the 8 s Undo (`followSlot`). Preview
+  and stars are feature-detected as in Edit. The chooser closes on a song switch, Lock, leaving Perform or a Remove
+  of its place. New: `v.chooseInstrument(i)` on the Perform view context, `performView.chooseInstrument(i)` and
+  `performView.chooser` (test hooks), and `ctx.canEdit` (the full remote's ctx: false on a control-tier device,
+  which keeps the old route to Edit and its "Full access is needed" toast). ⋯ › Open in Edit and Edit's own Change
+  still open Edit. CSS: `.v6.v6-edit.v6-pchoose` (styles-v6-edit.css), the host over `#view-perform` (not the top
+  bar, so PANIC stays live).

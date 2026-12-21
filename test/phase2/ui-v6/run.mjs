@@ -286,12 +286,59 @@ try {
     assert.equal(await ev(() => !document.querySelector('[data-testid="v6-octave-0"] .cdi').hidden), true);
   });
 
-  await T('Change opens Edit’s instrument picker on that slot; ⋯ Earlier off on the first, Later on', async () => {
+  await T('UI-1: Change opens the instrument chooser over Perform (Use / Cancel / Esc stay in Perform); ⋯ Earlier '
+    + 'off on the first, Later on', async () => {
+    const chooserOpen = () => ev(() => !!document.querySelector('#view-perform [data-testid="v6e-chooser"]'));
+    const before = await song();
     await page.click(tid('v6-change-1'));
+    await until(() => !!document.querySelector('#view-perform [data-testid="v6e-chooser"]'));
+    assert.equal(await ev(() => document.body.dataset.view), 'perform', 'UI-1: Change stays in Perform');
+    assert.equal(await ev(() => window.__rig.views.v6.chooser?.slot), 1);
+    // the chooser looks like Edit's (its CSS applies over Perform: a fixed-size dialog, not unstyled flow)
+    const box = await ev(() => {
+      const r = document.querySelector('#view-perform [data-testid="v6e-chooser"]').getBoundingClientRect();
+      return { w: Math.round(r.width), pos: getComputedStyle(document.querySelector('[data-testid="v6-pchoose"]'))
+        .position };
+    });
+    assert.ok(box.w > 300 && box.pos === 'absolute', JSON.stringify(box));
+    // Cancel: still Perform, nothing written
+    await page.click(tid('v6e-ch-cancel'));
+    await until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
+    assert.equal(await ev(() => document.body.dataset.view), 'perform');
+    // Esc: closes without a panic, stays in Perform
+    await armPanics();
+    await page.click(tid('v6-change-1'));
+    await until(() => !!document.querySelector('#view-perform [data-testid="v6e-chooser"]'));
+    await page.keyboard.press('Escape');
+    await until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
+    assert.deepEqual(await ev(() => [document.body.dataset.view, window.__panics]), ['perform', 0]);
+    // Use: another sound in that place (with Undo), still Perform
+    await page.click(tid('v6-change-1'));
+    await until(() => document.querySelectorAll('#view-perform .v6e-ch-tile').length > 1);
+    const pick = await ev((cur) => [...document.querySelectorAll('#view-perform .v6e-ch-tile')]
+      .map((t) => t.dataset.value).find((x) => x && x !== cur), `${before.patch.slots[1].instrument.type}:`
+      + `${before.patch.slots[1].instrument.id}`);
+    await page.click(`#view-perform .v6e-ch-tile[data-value="${pick}"]`);
+    await page.click(tid('v6e-ch-use'));
+    await until((p) => {
+      const r = window.__rig.store.currentSong().patch.slots[1].instrument;
+      return `${r.type}:${r.id}` === p;
+    }, pick);
+    assert.equal(await chooserOpen(), false);
+    assert.equal(await ev(() => document.body.dataset.view), 'perform', 'UI-1: Use stays in Perform');
+    // put it back (the rest of the suite expects the song as it was)
+    await ev(({ i, ref }) => {
+      const { store } = window.__rig;
+      store.set(`songs.${store.currentSong().id}.patch.slots.${i}.instrument`, ref);
+    }, { i: 1, ref: before.patch.slots[1].instrument });
+    await ev(clearToastsInPage);
+    // Edit's own entry points still go to Edit: ⋯ › Open in Edit (below) and the Edit route itself
+    await ev(() => window.__rig.ctx.setView('edit', { block: 'slot:1', focus: 'instrument' }));
     await until(() => document.body.dataset.view === 'edit');
     assert.equal(await ev(() => window.__rig.views.edit.editState.selected), 'slot:1');
     await ev(() => window.__rig.ctx.setView('perform'));
     await until(() => document.body.dataset.view === 'perform');
+    await until(() => !document.querySelector('.v6e-chooser'));
     await page.click(tid('v6-more-0'));
     await until(() => !!document.querySelector('[data-testid="v6-menu-0"]'));
     const r = await ev(() => ({
@@ -309,7 +356,8 @@ try {
     assert.equal(await ev(() => window.__panics), 0);
   });
 
-  await T('⋯ Duplicate puts a copy next to it; Remove needs a hold; Open in Edit; + Add instrument → Edit picker',
+  await T('⋯ Duplicate puts a copy next to it; Remove needs a hold; Open in Edit; UI-1: + Add instrument → the '
+    + 'chooser over Perform',
     async () => {
     const n0 = (await song()).patch.slots.length;
     await page.click(tid('v6-more-0'));
@@ -332,13 +380,15 @@ try {
     await until(() => document.body.dataset.view === 'edit');
     await ev(() => window.__rig.ctx.setView('perform'));
     await until(() => document.body.dataset.view === 'perform');
-    // + Add instrument: an empty slot at the end, then Edit
+    // + Add instrument: an empty slot at the end, then the chooser on it over Perform (UI-1)
     await page.click(tid('v6-add'));
     await until((n) => window.__rig.store.currentSong().patch.slots.length === n + 1, n0);
-    await until(() => document.body.dataset.view === 'edit');
+    await until((n) => window.__rig.views.v6.chooser?.slot === n, n0);
+    assert.equal(await ev(() => document.body.dataset.view), 'perform', 'UI-1: Add stays in Perform');
+    assert.match(await page.textContent('#view-perform .v6e-ch-title'), /Choose a sound/);
     assert.equal((await song()).patch.slots[n0], null, 'an empty slot');
-    await ev(() => window.__rig.ctx.setView('perform'));
-    await until(() => document.body.dataset.view === 'perform');
+    await page.click(tid('v6e-ch-cancel'));
+    await until(() => !window.__rig.views.v6.chooser);
     await until((n) => document.querySelector(`[data-testid="v6-name-${n}"]`)?.textContent === 'Empty', n0);
     assert.equal(await page.textContent(tid(`v6-change-${n0}`)), 'Choose');
   });

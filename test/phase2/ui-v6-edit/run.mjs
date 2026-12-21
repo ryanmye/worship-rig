@@ -293,14 +293,24 @@ try {
     await until(() => window.__rig.views.edit.editState.selected === 'song');
     await page.click(tid('v6e-tab-slot-0'));
     await until(() => !!document.querySelector('[data-testid="v6e-inst"][data-slot="0"]'));
-    // Perform's strip Change → Edit picker on that slot
+    // the Edit route with focus 'instrument' (⋯ › Open in Edit's way in) → Edit's picker on that slot. UI-1: Perform's
+    // strip Change opens the chooser over Perform instead (ui-v6 run.mjs) and stays there
     await ev(() => window.__rig.ctx.setView('perform'));
     await until(() => document.body.dataset.view === 'perform');
-    await page.click(tid('v6-change-2'));
+    await ev(() => window.__rig.ctx.setView('edit', { block: 'slot:2', focus: 'instrument' }));
     await until(() => document.body.dataset.view === 'edit' && window.__rig.views.edit.editState.selected === 'slot:2'
       && !!document.querySelector('[data-testid="v6e-chooser"]'));
     await page.keyboard.press('Escape');
     await until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
+    await ev(() => window.__rig.ctx.setView('perform'));
+    await until(() => document.body.dataset.view === 'perform');
+    await page.click(tid('v6-change-2'));
+    await until(() => !!document.querySelector('#view-perform [data-testid="v6e-chooser"]'));
+    assert.equal(await ev(() => document.body.dataset.view), 'perform', 'UI-1');
+    await page.keyboard.press('Escape');
+    await until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
+    await ev(() => window.__rig.ctx.setView('edit'));
+    await until(() => document.body.dataset.view === 'edit');
     await ev(() => window.__rig.views.edit.editState.select('slot:0'));
   });
 

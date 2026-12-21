@@ -111,10 +111,12 @@ export function createStrip(v, i) {
   });
   const chips = [space, echo, octave, sustain];
 
-  // Change: today's instrument picker lives in Edit's slot panel (opened with focus 'instrument', as Perform's
-  // empty-slot "+" does)
+  // Change / Choose: the instrument chooser over Perform (UI-1, perform.js chooseInstrument; it used to switch to
+  // Edit and stay there). Edit's own Change and ⋯ › Open in Edit still open Edit. A host without it (the Edit view's
+  // strip) keeps the Edit route.
   const changeBtn = button(d, '.v6-change', 'Change', { 'data-testid': `v6-change-${i}` });
-  d.listen(changeBtn, 'click', () => ctx.setView?.('edit', { block: `slot:${i}`, focus: 'instrument' }));
+  d.listen(changeBtn, 'click', () => (typeof v.chooseInstrument === 'function' ? v.chooseInstrument(i)
+    : ctx.setView?.('edit', { block: `slot:${i}`, focus: 'instrument' })));
   const moreBtn = button(d, '.v6-more', '⋯', {
     'aria-haspopup': 'true', 'aria-expanded': 'false', 'data-testid': `v6-more-${i}`,
   });
