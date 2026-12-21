@@ -494,8 +494,8 @@ export async function dialogTests(x) {
     });
   });
 
-  await T('U7c song menu: Rename… / Duplicate / Add to setlist ▸ / Export / Reset to as saved (hold) / Delete (hold); '
-    + 'Lock freezes all but Reset', async () => {
+  await T('U7c song menu: Rename… / Duplicate / Add to setlist ▸ / Export / Undo changes since it loaded (hold) / '
+    + 'Delete (hold); Lock freezes all but Undo changes (UI-22 words)', async () => {
     await toPerform();
     await settled();
     // a clean baseline: the checks above changed levels (Revert puts the song back as it was selected)
@@ -548,7 +548,7 @@ export async function dialogTests(x) {
     assert.match(dl.suggestedFilename(), /\.rig-song\.json$/);
     const text = fs.readFileSync(await dl.path(), 'utf8');
     assert.ok(text.includes(JSON.stringify(s0.name).slice(1, -1)), 'the song is in the file');
-    // Reset to as saved (hold) = Revert: disabled while nothing changed; puts a change back
+    // Undo changes since it loaded (hold) = Revert: disabled while nothing changed; puts a change back
     await openMenu();
     assert.equal(await page.isDisabled(tid('v6-sm-reset')), true);
     await page.keyboard.press('Escape');
@@ -583,13 +583,13 @@ export async function dialogTests(x) {
     await until((id) => window.__rig.store.currentSong().id === id, s0.id);
     await settled();
     await ev((sl) => window.__rig.store.deleteSetlist(sl), slId);
-    // Lock: everything that changes the library is frozen; Reset stays (a hold, as Revert)
+    // Lock: everything that changes the library is frozen; Undo changes stays (a hold, as Revert)
     await ev(() => window.__rig.store.set('settings.performLock', true));
     try {
       await openMenu();
-      const dis = await ev(() => ['rename', 'dup', 'set', 'export', 'delete'].map((k) =>
-        document.querySelector(`[data-testid="v6-sm-${k}"]`).disabled));
-      assert.deepEqual(dis, [true, true, true, true, true]);
+      const dis = await ev(() => ['rename', 'dup', 'set', 'export', 'delete', 'factory'].map((k) =>
+        document.querySelector(`[data-testid="v6-sm-${k}"]`)?.disabled ?? 'absent'));
+      assert.deepEqual(dis, [true, true, true, true, true, s0.factoryId ? true : 'absent']);
       await page.keyboard.press('Escape');
     } finally {
       await ev(() => window.__rig.store.set('settings.performLock', false));

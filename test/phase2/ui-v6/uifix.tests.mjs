@@ -292,4 +292,32 @@ export async function uifixTests(x) {
         await page.setViewportSize(vp);
       }
     });
+
+  await T('UIFIX UI-22: Perform’s ⋯ and Edit’s ⋯ Song are one list: the same items, order and words; Undo changes, '
+    + 'Reset to factory and Delete are holds in both', async () => {
+    await toPerform();
+    const s = await ev(() => window.__rig.store.currentSong());
+    await page.click(tid('v6-songmenu-btn'));
+    await until(() => !!document.querySelector('[data-testid="v6-songmenu"]'));
+    const perf = await ev(() => [...document.querySelectorAll('[data-testid="v6-songmenu"] [role="menuitem"]')]
+      .map((b) => ({ w: b.querySelector('b').textContent, hold: b.classList.contains('hold-btn') })));
+    await page.keyboard.press('Escape');
+    await until(() => !document.querySelector('[data-testid="v6-songmenu"]'));
+    await ev(() => window.__rig.ctx.setView('edit'));
+    await until(() => document.body.dataset.view === 'edit' && !!document.querySelector('#view-edit .ev2-song-menubtn'));
+    try {
+      await page.click('#view-edit .ev2-song-menubtn');
+      await until(() => !document.querySelector('#view-edit .ev2-song-pop').hidden);
+      const edit = await ev(() => [...document.querySelectorAll('#view-edit .ev2-song-pop [role="menuitem"]')]
+        .map((b) => ({ w: (b.querySelector('b') || b).textContent, hold: b.classList.contains('hold-btn') })));
+      await page.keyboard.press('Escape');
+      const want = ['Rename…', 'Duplicate', 'Add to setlist ▸', 'Export this song…',
+        'Undo changes since it loaded (hold)', ...(s.factoryId ? ['Reset to factory (hold)'] : []), 'Delete (hold)'];
+      assert.deepEqual(perf.map((x) => x.w), want, 'Perform');
+      assert.deepEqual(edit, perf, 'Edit = Perform');
+      assert.deepEqual(perf.filter((x) => x.hold).map((x) => x.w), want.filter((w) => /\(hold\)$/.test(w)));
+    } finally {
+      await toPerform();
+    }
+  });
 }

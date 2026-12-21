@@ -17520,3 +17520,14 @@ lives in Edit) are left for Ryan.
   aria-label, the Lock note) by platform: `o.device`, else "This iPad" when `isIpadShell(window.rig)` (startCard.js),
   else "This Mac" (Chrome keeps "This Mac", as before). Checked with the native-shell suite's iPad shell stub, not on
   a device.
+- **UI-22. One song menu.** New `views/song-menu-items.js`: `SONG_MENU` (order, words, which items hold),
+  `songMenuItems(song)`, `revertToBase`, `SAVED_FIELDS`, `deleteSongBackedUp` (Delete's backup-first rule, moved out
+  of song-menu.js) and `hasBackups` / `deleteSmall`. Perform's ⋯ (`v6/song-menu.js`) and Edit's ⋯ Song
+  (`edit/panels/song-header.js`) both render it: Rename…, Duplicate, Add to setlist ▸, Export this song…, Undo
+  changes since it loaded (hold; was "Reset to as saved (hold)"), Reset to factory (hold; factory songs only, new in
+  Perform: `data-testid="v6-sm-factory"`, frozen under Lock), Delete (hold). Edit's menu lost its confirm dialogs
+  (`role=alertdialog`, `reset-go` / `delete-go`): Reset to factory and Delete are holds (holdButton, 0.6 s; Enter /
+  Space held too), Delete makes the Mac app's backup first as Perform's does, and Add to setlist ▸ lists the
+  setlists in the same popover (`data-act="set:<id>"`). Edit's Undo changes reverts to Edit's baseline (Perform's
+  Revert snapshot) and is disabled while nothing differs. Toasts: "“…” is back to its factory sound.", Edit's Delete
+  now "Deleted “…”." as Perform's.

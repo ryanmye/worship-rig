@@ -67,8 +67,8 @@ export async function uifixIpadTests(x) {
       assert.deepEqual(fails, []);
     });
 
-  await T('UIFIX UI-20: a tap on the top bar\u2019s narrow master opens a large master slider (touch only); it sets the '
-    + 'volume, Done / a tap outside close it', async () => {
+  await T('UIFIX UI-20: a tap on the top bar’s narrow master opens a large master slider (touch only); it sets '
+    + 'the volume, Done / a tap outside close it', async () => {
     const fails = [];
     for (const [vp, ipad] of [[PORTRAIT, true], [LANDSCAPE, true], [LANDSCAPE, false]]) {
       const { context, page } = await open({ viewport: vp, ipad });

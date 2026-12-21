@@ -121,9 +121,19 @@
 .ev2 .ev2-song-mi:focus-visible { box-shadow: inset 0 0 0 2px var(--focus, #7cc4ff); }
 .ev2 .ev2-song-mi.danger { color: #ff8a8c; }
 .ev2 .ev2-song-sep { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line, #2d333d); }
-.ev2 .ev2-song-pop[role="alertdialog"] { padding: 12px 14px; gap: 10px; width: 340px; }
-.ev2 .ev2-song-q { margin: 0; font-size: 14px; line-height: 1.4; }
-.ev2 .ev2-song-qbtns { display: flex; gap: 8px; justify-content: flex-end; }
+/* UI-22: the hold items (Perform's song menu: hold to confirm) read as menu rows: words left, a second line under */
+.ev2 .ev2-song-pop { width: 300px; }
+.ev2 .ev2-song-mi.ev2-song-hold { justify-content: flex-start; min-height: 44px; padding: 4px 12px; }
+.ev2 .ev2-song-mi.two { flex-direction: column; align-items: flex-start; justify-content: center; min-height: 44px;
+  padding: 4px 12px; }
+.ev2 .ev2-song-mi.two b { font-weight: 600; }
+.ev2 .ev2-song-mi.two small, .ev2 .ev2-song-hold .hb-body small { font-size: 12px; font-weight: 500;
+  color: var(--muted, #9aa3af); }
+.ev2 .ev2-song-hold .hb-body { align-items: flex-start; text-align: left; }
+.ev2 .ev2-song-hold .hb-body b { font-weight: 600; }
+.ev2 .ev2-song-hold:disabled { opacity: .5; }
+.ev2 .ev2-song-poph { padding: 6px 12px 4px; font-size: 12px; font-weight: 700; color: var(--muted, #9aa3af); }
+.ev2 .ev2-song-q { margin: 0; padding: 6px 12px; font-size: 14px; line-height: 1.4; }
 
 /* ------------------------------------------------------------------ Song panel (block 'song') */
 .ev2 .ev2-song-cols { grid-template-columns: minmax(0, 1.15fr) minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr); }

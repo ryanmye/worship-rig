@@ -1,10 +1,13 @@
 // OWNER: song agent (views/edit/CONTRACT.md §6). The song header (region 'head'; H-v2 concept §3,
 // edit.html .shead):
 // ☰ Songs (≤ 1250 px) · LIVE · inline song name · KEY chip · BPM chip + Tap · Notes chip · Loading… · live hint ·
-// "⋯ Song" menu (Duplicate, Rename, Export song, Reset to factory…, Delete song…).
+// "⋯ Song" menu. UI-22: the same list, words and hold confirms as Perform's ⋯ (views/song-menu-items.js SONG_MENU):
+// Rename…, Duplicate, Add to setlist ▸, Export this song…, Undo changes since it loaded (hold), Reset to factory
+// (hold; factory songs), Delete (hold). They were Duplicate, Rename, Export song, Reset to factory…, Delete song…
+// behind a confirm dialog.
 //
-// The menu and its confirms are fixed-position popovers inside this region: `.ev2-head` clips its overflow (shell
-// CSS), and a fixed box escapes that without touching the shell. They follow CONTRACT §5 (role=menu / alertdialog,
+// The menu (and its Add to setlist list) is a fixed-position popover inside this region: `.ev2-head` clips its
+// overflow (shell CSS), and a fixed box escapes that without touching the shell. It follows CONTRACT §5 (role=menu,
 // ctx.onEscape, ctx.markDialog, outside click, focus return).
 import { keyName } from '../../../shared/music.js';
 import { h, setText, icon, createBinder, changedDot, download, safeName, TRIAL_EXPORT_MESSAGE } from '../lib.js';
@@ -12,10 +15,13 @@ import { isTrialId } from '../../../store.js';
 import { scenesOf } from '../../../shared/scenes.js';
 import { say } from '../../components/voice.js';
 import { KEY_RELS, octaveWord, createTapper, flashTap } from './song.js';
+import { songMenuItems, revertToBase, SAVED_FIELDS, deleteSongBackedUp, hasBackups, deleteSmall }
+  from '../../song-menu-items.js';
+import { holdButton } from '../../components/holdButton.js';
 
 const LIVE_HINT = 'The song that’s playing. Changes are heard now and saved with it.';
-const RESET_Q = 'Put this song’s sound back to the factory version? The key and notes stay.';
-let uid = 0; // unique ids for aria-describedby (CONTRACT §4: ids only through a generator)
+/** UI-22: the hold time of the menu's hold items (Perform's, views/v6/lib.js HOLD_MS) */
+const HOLD_MS = 600;
 
 /** First line of the notes for the Notes chip tooltip. */
 const firstLine = (t) => {
@@ -32,7 +38,7 @@ export default {
    * @param {{v6?:boolean}} [opts]  v6: mounted by the v6 Edit (views/v6/edit/edit.js): its words ("snapshot", names)
    */
   mount(el, ctx, opts = {}) {
-    const { store, editState } = ctx;
+    const { store, editState, controller } = ctx;
     const binder = createBinder(ctx);
     const song = () => ctx.song();
 
@@ -174,29 +180,36 @@ export default {
       }));
     }
 
-    // ---- ⋯ Song menu + confirms
+    // ---- ⋯ Song menu (UI-22: views/song-menu-items.js, as Perform's)
     const menuBtn = h('button.ev2-btn.sm.ghost.ev2-song-menubtn', {
       type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Song menu',
-      title: 'Song menu: Duplicate, Rename, Export, Reset to factory… (asks first), Delete… (asks first)',
+      title: 'Song menu: Rename, Duplicate, Add to setlist, Export, Undo changes, Reset to factory, Delete (hold)',
     }, icon('dots', 18), h('span.ev2-song-menutext', { text: 'Song' }));
     const pop = h('div.ev2-song-pop', { hidden: true });
-    let mode = null; // null | 'menu' | 'confirm'
+    let mode = null; // null | 'menu' | 'sets'
     let viaKeys = false; // return focus to the ⋯ button only for keyboard use (pointer clicks blur, CONTRACT §5)
+    let holds = []; // the open menu's hold buttons (destroyed with it)
+    const notDeleted = new Map(); // song-menu-items.js deleteSongBackedUp: id → its "was not deleted" toast
+    const isLocked = () => !!store.get().settings.performLock;
 
     const place = () => {
       const r = menuBtn.getBoundingClientRect();
       pop.style.top = `${Math.round(r.bottom + 6)}px`;
       pop.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
     };
+    const clearPop = () => {
+      for (const hb of holds) hb.destroy();
+      holds = [];
+      pop.replaceChildren();
+    };
     const close = (focusBack) => {
       if (!mode) return false;
       const was = mode;
       mode = null;
       pop.hidden = true;
-      pop.replaceChildren();
+      clearPop();
       pop.removeAttribute('role');
       pop.removeAttribute('aria-label');
-      pop.removeAttribute('aria-describedby');
       delete pop.dataset.kind;
       menuBtn.setAttribute('aria-expanded', 'false');
       ctx.markDialog(false, `song-${was}`);
@@ -205,37 +218,63 @@ export default {
     };
 
     const items = () => [...pop.querySelectorAll('[role="menuitem"]')];
-    const menuItem = (act, text, fn, cls = '') => {
+    const menuItem = (act, text, fn, cls = '', small = '') => {
       const b = h('button.ev2-song-mi', {
-        type: 'button', role: 'menuitem', tabindex: '-1', dataset: { act }, class: cls,
-      }, text);
+        type: 'button', role: 'menuitem', tabindex: '-1', dataset: { act }, class: `${cls}${small ? ' two' : ''}`,
+      }, ...(small ? [h('b', { text }), h('small', { text: small })] : [text]));
       b.addEventListener('click', (e) => {
         viaKeys = e.detail === 0;
         fn();
       });
       return b;
     };
+    /** A hold item (Perform's song menu: a 0.6 s press; Enter / Space held too). */
+    const holdItem = (act, text, small, fn, cls = '') => {
+      const hb = holdButton({
+        content: [h('b', { text }), h('small', { text: small || '' })], ms: HOLD_MS, requireHold: true,
+        className: `ev2-song-mi ev2-song-hold ${cls}`.trim(), onActivate: fn,
+      });
+      hb.el.setAttribute('role', 'menuitem');
+      hb.el.tabIndex = -1;
+      hb.el.dataset.act = act;
+      holds.push(hb);
+      return hb;
+    };
+    /** Nothing differs from the Revert snapshot (Perform's isSaved), so Undo changes has nothing to do. */
+    const unchanged = (s) => {
+      const base = editState.baseline;
+      return !base || base.id !== s.id || SAVED_FIELDS.every((k) => JSON.stringify(s[k]) === JSON.stringify(base[k]));
+    };
+    const showPop = (kind, label) => {
+      mode = kind;
+      pop.setAttribute('role', 'menu');
+      pop.setAttribute('aria-label', label);
+      pop.dataset.kind = kind;
+      pop.hidden = false;
+      place();
+      menuBtn.setAttribute('aria-expanded', 'true');
+      ctx.markDialog(true, `song-${kind}`);
+      items()[0]?.focus();
+    };
     function openMenu(keys) {
       const s = song();
       if (!s) return;
       close(false);
       viaKeys = keys;
-      mode = 'menu';
-      pop.setAttribute('role', 'menu');
-      pop.setAttribute('aria-label', `Song: ${s.name}`);
-      pop.dataset.kind = 'menu';
-      pop.replaceChildren(
-        menuItem('duplicate', 'Duplicate', () => {
-          close(viaKeys);
-          const id = store.duplicateSong(s.id);
-          if (id) ctx.toast(`Duplicated “${s.name}”`);
-        }),
-        menuItem('rename', 'Rename', () => {
+      const trial = isTrialId(s.id);
+      const run = {
+        rename: (x) => menuItem('rename', x.title, () => {
           close(false);
           nameInput.focus();
           nameInput.select();
         }),
-        menuItem('export', 'Export song', () => {
+        duplicate: (x) => menuItem('duplicate', x.title, () => {
+          close(viaKeys);
+          const id = store.duplicateSong(s.id);
+          if (id) ctx.toast(`Duplicated “${s.name}”`);
+        }, '', x.small),
+        setlist: (x) => menuItem('setlist', x.title, () => openSets(s)),
+        export: (x) => menuItem('export', x.title, () => {
           close(viaKeys);
           // UI6-U7a O3: a Song bank trial song is not in the library (nothing saved): no file with its `trial:` id
           if (isTrialId(s.id)) {
@@ -244,49 +283,60 @@ export default {
           }
           const text = store.exportSong(s.id);
           if (text) download(`${safeName(s.name)}.rig-song.json`, text);
-        }),
-        h('hr.ev2-song-sep', { role: 'separator' }),
-        s.factoryId ? menuItem('reset', 'Reset to factory…', () => openConfirm('reset', s)) : null,
-        menuItem('delete', 'Delete song…', () => openConfirm('delete', s), 'danger'),
-      );
-      pop.hidden = false;
-      place();
-      menuBtn.setAttribute('aria-expanded', 'true');
-      ctx.markDialog(true, 'song-menu');
-      items()[0]?.focus();
+        }, '', x.small),
+        revert: (x) => {
+          const hb = holdItem('revert', x.title, x.small, () => {
+            close(viaKeys);
+            if (revertToBase(store, controller, s.id, editState.baseline)) {
+              ctx.toast(`“${s.name}” is back to how it was when you selected it.`, 'ok', { ms: 3000 });
+            }
+          });
+          if (unchanged(s)) {
+            hb.setDisabled(true);
+            hb.el.title = 'Nothing changed since it loaded';
+          }
+          return hb.el;
+        },
+        reset: (x) => holdItem('reset', x.title, x.small, () => {
+          close(viaKeys);
+          if (store.resetToFactory(s.id)) ctx.toast(`“${s.name}” is back to its factory sound.`);
+          else ctx.toast('Already the factory sound');
+        }).el,
+        delete: (x) => {
+          const rig = ctx.app?.rig || null;
+          const hb = holdItem('delete', x.title, deleteSmall(hasBackups({ rig, controller })), () => {
+            close(viaKeys);
+            deleteSongBackedUp({ store, controller, rig, toast: ctx.toast, isLocked, notDeleted }, s.id);
+          }, 'danger');
+          if (trial) {
+            hb.setDisabled(true);
+            hb.el.title = 'Trying a Song bank song: nothing to delete (Back ends the trial)';
+          }
+          return hb.el;
+        },
+      };
+      const list = songMenuItems(s);
+      clearPop();
+      pop.append(...list.flatMap((x, k) => (x.hold && !list[k - 1]?.hold
+        ? [h('hr.ev2-song-sep', { role: 'separator' }), run[x.act](x)] : [run[x.act](x)])));
+      showPop('menu', `Song: ${s.name}`);
     }
-    function openConfirm(kind, s) {
+    /** Add to setlist ▸: the setlists, in the same popover (Perform's opens the Song bank's setlist picker). */
+    function openSets(s) {
       const keys = viaKeys;
       close(false);
       viaKeys = keys;
-      mode = 'confirm';
-      const qid = `ev2-song-q-${++uid}`;
-      const reset = kind === 'reset';
-      const q = h('p.ev2-song-q', {
-        id: qid, text: reset ? RESET_Q : `Delete “${s.name}” from your library? It is removed from every setlist.`,
-      });
-      const go = h('button.ev2-btn.sm.danger.ev2-song-go', { type: 'button', dataset: { act: `${kind}-go` } },
-        reset ? 'Reset' : 'Delete song');
-      const cancel = h('button.ev2-btn.sm.ev2-song-cancel', { type: 'button', dataset: { act: 'cancel' } }, 'Cancel');
-      go.addEventListener('click', () => {
-        close(viaKeys);
-        if (reset) {
-          if (store.resetToFactory(s.id)) ctx.toast(`“${s.name}” reset to factory`);
-          else ctx.toast('Already the factory sound');
-        } else if (store.deleteSong(s.id)) ctx.toast(`Deleted “${s.name}”`);
-        else ctx.toast(`Could not delete “${s.name}”.`, 'error');
-      });
-      cancel.addEventListener('click', () => close(viaKeys));
-      pop.setAttribute('role', 'alertdialog');
-      pop.setAttribute('aria-label', reset ? 'Reset to factory' : 'Delete song');
-      pop.setAttribute('aria-describedby', qid);
-      pop.dataset.kind = kind;
-      pop.replaceChildren(q, h('div.ev2-song-qbtns', {}, go, cancel));
-      pop.hidden = false;
-      place();
-      menuBtn.setAttribute('aria-expanded', 'false');
-      ctx.markDialog(true, 'song-confirm');
-      cancel.focus(); // CONTRACT §5: focus Cancel on open
+      const st = store.get();
+      const sets = st.setlistOrder.map((k) => st.setlists[k]).filter(Boolean);
+      clearPop();
+      pop.append(h('div.ev2-song-poph', { text: 'Add to setlist' }), ...sets.map((sl) => menuItem(`set:${sl.id}`,
+        `${sl.name}${sl.songIds.includes(s.id) ? ' (in it)' : ''}`, () => {
+          close(viaKeys);
+          if (store.addToSetlist(sl.id, s.id)) ctx.toast(`Added “${s.name}” to ${sl.name}.`);
+          else ctx.toast(`Could not add “${s.name}” to ${sl.name}.`, 'error');
+        })));
+      if (!sets.length) pop.append(h('p.ev2-song-q', { text: 'No setlists yet: make one in the list on the left.' }));
+      showPop('sets', `Add “${s.name}” to a setlist`);
     }
     menuBtn.addEventListener('click', (e) => {
       if (mode === 'menu') close(e.detail === 0);
@@ -299,7 +349,7 @@ export default {
       openMenu(true);
     });
     pop.addEventListener('keydown', (e) => {
-      if (mode === 'menu') {
+      if (mode) {
         const list = items();
         const k = list.indexOf(document.activeElement);
         let n = -1;
@@ -315,15 +365,10 @@ export default {
         e.preventDefault();
         e.stopPropagation(); // arrows are Prev/Next song and the mod wheel outside
         list[n].focus();
-      } else if (mode === 'confirm' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        e.stopPropagation(); // never switch songs from inside the question
-        e.preventDefault();
-        const bs = [...pop.querySelectorAll('button')];
-        const k = bs.indexOf(document.activeElement);
-        bs[(k + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]?.focus();
       }
     });
-    ctx.onEscape(() => close(true)); // Esc closes the menu / cancels the confirm; never panics (shell)
+    ctx.onEscape(() => close(true)); // Esc closes the menu; never panics (shell)
+    ctx.cleanup(() => clearPop()); // the open menu's hold buttons
     ctx.listen(document, 'pointerdown', (e) => {
       if (!mode || pop.contains(e.target) || menuBtn.contains(e.target)) return;
       close(false); // outside click: nothing changes
