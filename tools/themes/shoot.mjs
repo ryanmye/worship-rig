@@ -108,11 +108,11 @@ try {
   await clearToasts(page);
   if (want('perform')) summary.shots.perform = await shoot(page, 'perform');
   if (want('quick')) {
-    await page.click('#btn-quick');
+    await page.click('[data-testid="v6-quick"]');
     await page.waitForTimeout(400);
     await clearToasts(page);
     summary.shots.quick = await shoot(page, 'quick');
-    await page.click('#btn-quick');
+    await page.click('[data-testid="v6-quick"]');
     await page.waitForTimeout(200);
   }
   await release(page);

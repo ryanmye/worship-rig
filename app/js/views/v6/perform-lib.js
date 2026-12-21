@@ -28,7 +28,8 @@ export function wheelTargetLabel(target) {
   return (
     {
       'drone.gain': 'Drone',
-      'fx.reverb.returnGain': 'Space level', // round4-perform P12: polish-2B's one name (Edit, Settings learn table)
+      // UI-4 (was 'Space level'); round4-perform P12: polish-2B's one name (Edit, Settings learn table)
+      'fx.reverb.returnGain': 'Room level',
       'master.volume': 'Master',
       'macro.intensity': 'Intensity',
       'macro.wash': 'Wash',

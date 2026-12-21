@@ -5,7 +5,8 @@
 // Module boundaries (CLAUDE.md): writes go through store.set / store helpers and controller.*, never the engine; the
 // engine is only read (instrument names, wheel values, pedal / fade state), as perform.js reads it.
 // The returned object keeps perform.js's interface for main.js: savedSnapshot (Edit's changed dots, getBaseline),
-// toggleQuick / openQuick / closeQuick (the top-bar Quick button), chartMounts (the hidden chart view), destroy.
+// toggleQuick / openQuick / closeQuick (the Quick sheet; UI-15: the left column's Quick is the one on screen),
+// chartMounts (the hidden chart view), destroy.
 import { h, disposer, rafCoalesce } from '../components/util.js';
 import { quickSheet } from '../components/quickSheet.js';
 import { say, onVoiceChange } from '../components/voice.js';
@@ -18,7 +19,7 @@ import { slotMuteState, slotWheelFactor, changeCount, songFxValue, SPACE_PATHS }
 import { instrumentNames } from './lib.js';
 import { songBar } from './songbar.js';
 import { snapshotsRow } from './snapshots.js';
-import { stripsRow } from './strips-row.js';
+import { stripsRow, addPlace } from './strips-row.js';
 import { bottomRow } from './bottom.js';
 import { rangeGuard } from './range-guard.js';
 import { rightSidebar } from './sidebar/sidebar.js';
@@ -143,7 +144,7 @@ export function mountPerformV6(root, ctx) {
     },
     sceneLevel,
     liveOf,
-    /** U3: the song bar's Setlist / Notes buttons open the sidebar on that module. */
+    /** Open the sidebar on a module (UI-27: the song bar's BPM opens Click; the Notes module's Chart). */
     openSidebar: (id) => side?.open(id),
     /** U7a: the Song bank browser over the stage (the Setlist module's + Add song › From the Song bank). */
     openBank: (o) => openBank(o),
@@ -192,12 +193,16 @@ export function mountPerformV6(root, ctx) {
       }
     },
     /**
-     * "+ Add instrument": an empty slot at the end, then the instrument chooser on it over Perform (UI-1: it went to
-     * Edit's picker and left you in Edit).
+     * "+ Add instrument": an empty place (UI-2: a hidden one after the last instrument, else a new one at the end),
+     * then the instrument chooser on it over Perform (UI-1: it went to Edit's picker and left you in Edit).
      */
     addSlot() {
       if (!shownId || isLocked()) return;
-      const i = store.addSlot(shownId);
+      // UI-2: empty places are hidden; the first one after the last instrument is reused (a Cancel left it empty),
+      // else a new place goes at the end (strips-row.js addPlace)
+      const at = addPlace(store.getSong(shownId));
+      if (at === -1) return;
+      const i = at.append ? store.addSlot(shownId) : at.index;
       if (i < 0) return;
       // after the store's change event (a microtask), so the strip for the new slot is drawn under the chooser
       queueMicrotask(() => v.chooseInstrument(i));
@@ -336,7 +341,7 @@ export function mountPerformV6(root, ctx) {
   d.add(() => lp.destroy());
   const left = lp.el;
   // U3: the right sidebar (views/v6/sidebar/): Drone · Setlist · Notes as tabs, a rail when folded, resizable
-  const side = rightSidebar(v, { onChange: (s) => bar.setSide(s) });
+  const side = rightSidebar(v);
   const right = side.el;
   // U8a: an empty library says so where the strips go (start.js emptyLibrary)
   const empty = emptyLibrary(v);
@@ -367,7 +372,10 @@ export function mountPerformV6(root, ctx) {
       const from = quickFrom;
       quickFrom = null;
       lp.setQuickOpen(false);
-      if (reason === 'escape' && from === lp.quickBtn && document.activeElement === ctx.quickButton) from.focus();
+      // UI-15: the top bar's Quick is display:none, so quickSheet's anchor.focus() leaves focus in the closed sheet
+      const act = document.activeElement;
+      const lost = act === ctx.quickButton || quick.el.contains(act) || act === document.body;
+      if (reason === 'escape' && from === lp.quickBtn && lost) from.focus();
     },
   });
   let quickFrom = null; // the button that opened the sheet (U4)
@@ -505,13 +513,24 @@ export function mountPerformV6(root, ctx) {
     });
   }
   /**
+   * UI-15: the opener when none is named (main.js / a test / Quick's own paths): the top bar's Quick only where it
+   * shows (iPad portrait with the chart on the stage), else the left column's, the one Quick there is.
+   * @returns {HTMLElement|null}
+   */
+  const quickOpener = () => {
+    const top = ctx.quickButton || null;
+    const shown = (b) => !!b && b.isConnected && b.getClientRects().length > 0;
+    if (shown(top)) return top;
+    return shown(lp.quickBtn) ? lp.quickBtn : top;
+  };
+  /**
    * Open the sheet by the button that asked (U4, mockup "Left · Quick open"): from the left panel's Quick it is a
    * panel beside that button, over the strips (.from-left; its arrow points left at the button); from the top bar's
    * it drops under that button (its arrow points up, as today). Either way it floats: nothing reflows while playing.
    * @param {object} [opts]  quickSheet open() options ({focus})
-   * @param {HTMLElement} [from]  the opener (default: the top bar's Quick)
+   * @param {HTMLElement} [from]  the opener (default: quickOpener(), UI-15)
    */
-  const openQuick = (opts, from = ctx.quickButton || null) => {
+  const openQuick = (opts, from = quickOpener()) => {
     if (quick.isOpen) return;
     renderQuick();
     quickFrom = from;
@@ -650,7 +669,6 @@ export function mountPerformV6(root, ctx) {
     status = s;
     start.setMidi(s.midi || null); // MIDIFB: keyboard / all-ports fallback / none
     renderLetters();
-    bar.renderSetlist();
     if (quick.isOpen) renderQuick();
   }));
   d.listen(controller, 'kb-octave', renderLetters);
@@ -747,8 +765,8 @@ export function mountPerformV6(root, ctx) {
       const song = store.currentSong();
       return song && snap && snap.id === song.id ? [...changedPaths(song, snap.song, V6_DIFF_WATCH)] : [];
     },
-    toggleQuick: () => toggleQuick(ctx.quickButton || null),
-    /** main.js / tests: open the sheet (by the top bar's Quick unless `from` says otherwise). */
+    toggleQuick: () => toggleQuick(quickOpener()),
+    /** main.js / tests: open the sheet (by the Quick on screen, UI-15, unless `from` says otherwise). */
     openQuick: (opts, from) => openQuick(opts, from),
     closeQuick: () => quick.close(),
     get quickOpen() {
@@ -760,7 +778,7 @@ export function mountPerformV6(root, ctx) {
      * the instrument names; C-SHIP: `placeholder`, the Chart module main.js registers until the chart is used.
      */
     chartMounts: {
-      after: bar.notesBtn, stage: board, v6: { v, side, board, strips: row.el, names, placeholder: chartPlaceholder },
+      stage: board, v6: { v, side, board, strips: row.el, names, placeholder: chartPlaceholder },
     },
     /** Test hooks. */
     get strips() {

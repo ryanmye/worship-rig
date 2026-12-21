@@ -314,6 +314,13 @@
 .v6 .v6-side .v6-notes-t { flex: 1 1 auto; min-height: 60px; max-height: none; }
 .v6 .v6-notes-chart { flex: none; }
 .v6 .v6-side .v6-notes-chart[hidden] { display: none; } /* C-SHIP: chord charts off */
+/* UI-11: notes are edited here with Edit (a tap on the text stays a read: UI6-U7b O1); Done ends it */
+.v6 .v6-notes :is(.v6-notes-t, .v6-notes-area, .v6-notes-edit, .v6-notes-done)[hidden] { display: none; }
+.v6 .v6-notes-area { flex: 1 1 auto; min-height: 140px; resize: vertical; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--accent); background: var(--panel-2); color: var(--text); font: 15px/1.5 var(--font); }
+.v6 .v6-notes-tools { display: flex; justify-content: flex-end; gap: 6px; flex: none; }
+.v6 .v6-notes-tools .btn { min-height: 44px; min-width: 88px; }
+.v6 .v6-notes-done { border-color: var(--accent); color: var(--accent-text, var(--accent)); }
 
 /* ---- Click (the metronome, U-METRO): ON tile · − BPM + · Tap · hint · setup line · Count-in & level… */
 .v6 .v6-metro { display: flex; flex-direction: column; gap: 8px; }

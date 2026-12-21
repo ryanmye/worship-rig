@@ -59,7 +59,7 @@ export async function leftTests(x) {
       swell: true, pedal: true, bend: true, width: 84, sheets: 1, leftOfStrips: true });
   });
 
-  await T('U4 Quick: both buttons open the one sheet, anchored to the opener; strips don’t move; Esc closes',
+  await T('U4 Quick (UI-15: one button, the left column’s): the sheet beside it; strips don’t move; Esc closes',
     async () => {
     const strips0 = await rect('.v6-stripsarea');
     const btn = await rect(tid('v6-quick'));
@@ -81,20 +81,12 @@ export async function leftTests(x) {
     assert.ok(Math.abs(qs.t - btn.t) <= 1, `top-aligned with the button (${qs.t} vs ${btn.t})`);
     assert.ok(qs.b <= 800, `inside the window (${qs.b})`);
     assert.deepEqual(await rect('.v6-stripsarea'), strips0, 'nothing reflows');
-    // the top bar's Quick closes the same sheet; opening from it drops it under that button instead
-    await page.click('#btn-quick');
-    await until(() => window.__rig.views.v6.quickOpen === false);
-    assert.equal(await page.getAttribute(tid('v6-quick'), 'aria-expanded'), 'false');
-    await page.click('#btn-quick');
-    await until(() => window.__rig.views.v6.quickOpen === true);
-    const tb = await rect('#btn-quick');
-    const qs2 = await rect('.qs');
-    assert.equal(await ev(() => document.querySelector('.qs').className), 'qs from-top');
-    assert.equal(await ev(() => document.querySelectorAll('[data-testid="quick-sheet"]').length), 1);
-    assert.ok(qs2.t > tb.b && qs2.l <= tb.l + tb.w / 2 && qs2.r >= tb.l + tb.w / 2, 'under the top bar’s Quick');
-    // the left button closes it too (one sheet, two openers)
+    // UI-15: the top bar's Quick (the same sheet) is not on screen beside it
+    assert.equal(await page.isVisible('#btn-quick'), false);
+    // the left button closes it again
     await page.click(tid('v6-quick'));
     await until(() => window.__rig.views.v6.quickOpen === false);
+    assert.equal(await page.getAttribute(tid('v6-quick'), 'aria-expanded'), 'false');
     // Esc: closes without a panic, focus back on the opener
     await ev(() => {
       window.__u4panics = 0;
@@ -135,7 +127,7 @@ export async function leftTests(x) {
           : { beside: q.t > b.b && q.l <= b.l + b.w / 2 && q.r >= b.l + b.w / 2, top: true };
       };
       try {
-        for (const from of ['left', 'top']) {
+        for (const from of ['left']) { // UI-15: the top bar's Quick is not on screen (designp.tests.mjs)
           const sel = from === 'left' ? tid('v6-quick') : '#btn-quick';
           await page.setViewportSize({ width: 1280, height: 800 });
           await page.click(sel);

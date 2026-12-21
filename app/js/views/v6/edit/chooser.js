@@ -121,7 +121,7 @@ export function openChooser(o) {
     'data-testid': 'v6e-ch-cats' });
   const tiles = h('div.v6e-ch-tiles', { role: 'tabpanel', id: `${uid}-tiles`, 'data-testid': 'v6e-ch-tiles' });
   const KEEP_TEXT = o.keepText ? o.keepText : o.current
-    ? 'Keeps its level, Space and Echo, range and Sustain; its own sound settings start fresh.'
+    ? 'Keeps its level, Room and Echo, range and Sustain; its own sound settings start fresh.'
     : 'It takes this place with the usual settings for it.';
   // PREVIEW: the same line says how the preview is going (role=status), so the footer keeps its height
   const keep = h('small.v6e-ch-keep', { 'data-testid': 'v6e-ch-keep', text: KEEP_TEXT,

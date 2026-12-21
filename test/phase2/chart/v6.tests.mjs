@@ -285,13 +285,14 @@ export async function v6Tests(x) {
       await until(() => !!document.querySelector('[data-testid="v6-chart-sheet"] .chv-ch'));
       assert.deepEqual(await chordsIn(sel), ['C', 'G/B', 'Am', 'F']);
       assert.match(await page.textContent(tid('v6-chart-key')), /^Key C · written in G · /);
-      await page.click(tid('v6-transpose-up'));
+      // DESIGN-P UI-5: −/+ live in the Key popover now; the controller is the same path
+      await ev(() => window.__rig.controller.transposeUp());
       await until(() => document.querySelector('[data-testid="v6-chart-sheet"] .chv-ch')?.textContent.trim() === 'Db');
       await page.click(tid('v6-chart-play'));
       await until(() => document.querySelector('[data-testid="v6-chart-sheet"] .chv-ch')?.textContent.trim() === 'C');
       assert.match(await page.textContent(tid('v6-chart-key')), /\(your hands\)/);
       await page.click(tid('v6-chart-hear'));
-      await page.click(tid('v6-transpose-down'));
+      await ev(() => window.__rig.controller.transposeDown());
       await until(() => document.querySelector('[data-testid="v6-chart-sheet"] .chv-ch')?.textContent.trim() === 'C');
       // D12: an Em chart on a song in G matches through its relative key (not Gm Eb Bb F)
       const id = await setSong(EM_CHART);

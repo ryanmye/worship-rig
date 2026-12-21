@@ -108,7 +108,7 @@ export default {
     const keyVal = h('b.ev2-song-keyval');
     const keyPlay = h('span.ev2-song-muted');
     const keyChip = h('button.ev2-song-chip.ev2-song-keychip', {
-      type: 'button', dataset: { chip: 'key' }, title: 'Easy Transpose: play in one key, hear another',
+      type: 'button', dataset: { chip: 'key' }, title: 'Key: the band hears one key, your hands play another',
     }, h('span.ev2-song-chipcap', { text: 'Key' }), keyDot, keyVal, keyPlay, icon('down', 14));
     keyChip.addEventListener('click', () => ctx.select('song', { focus: 'key' }));
     binder.fn(KEY_RELS, (s) => {
@@ -122,7 +122,8 @@ export default {
         keyPlay.replaceChildren(h('span.ev2-song-playw', { text: '· you play ' }),
           h('span.ev2-song-playk', { text: `${play}${oct}` }));
       } else setText(keyPlay, `· you play ${play}${oct}`);
-      keyChip.setAttribute('aria-label', `Key ${hear}, you play ${play}${oct}. Open Easy Transpose`);
+      // UI-5: Perform's Key button's words ("Band hears / you play")
+      keyChip.setAttribute('aria-label', `Key: band hears ${hear}, you play ${play}${oct}. Open the key settings`);
     });
 
     // ---- BPM chip: the number opens the tempo field; Tap sets it
@@ -387,8 +388,8 @@ export default {
 
     // ---- UI6-snap O1: while a snapshot plays, Edit's Space / Echo / sends / drone controls change it (heard, for now:
     // the next snapshot change drops it), not the song. One line says so, with the snapshot row's Update (save over
-    // it, its name kept; Lock never blocks it, D24.1) and Own levels (back to the song's own: then Edit edits the
-    // song). Made the first time a snapshot plays, so the header at rest is unchanged (flag-off purity).
+    // it, its name kept; Lock never blocks it, D24.1) and As saved (UI-28; back to the song as saved: then Edit edits
+    // the song). Made the first time a snapshot plays, so the header at rest is unchanged (flag-off purity).
     const scenes = ctx.controller?.scenes;
     const v6 = !!opts.v6;
     let snap = null; // {el, sig}
@@ -409,7 +410,7 @@ export default {
     };
     const doOwn = () => scenes.go(null);
     const buildSnap = (text) => {
-      // the words come from shared/voice.js: the two [..] are the buttons, Update first, then Own levels.
+      // the words come from shared/voice.js: the two [..] are the buttons, Update first, then As saved.
       // UI6-fu O2: one line whatever the name (its height is reserved while the song has snapshots, so a longer
       // name must not wrap): the words before the first button give way (ellipsis), the rest keeps its width.
       const acts = [['update', doUpdate, say('sceneEditUpdateTitle', { noun })],

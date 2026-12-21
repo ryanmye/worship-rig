@@ -34,6 +34,7 @@ import { previewTests } from './preview.tests.mjs';
 import { dronePadEditTests } from './dronepad.tests.mjs';
 import { uifixEditTests } from './uifix.tests.mjs';
 import { designEEditTests } from './design-e.tests.mjs';
+import { designpEditTests } from './designp.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1042,6 +1043,8 @@ try {
   await uifixEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   // DESIGN-E (2.1.x): UI-8 / UI-9 / UI-26 on the v6 Edit (design-e.tests.mjs)
   await designEEditTests({ T, page, ev, until, tid, toEdit, assert, settled, writesOf });
+  // DESIGN-P (2.1.x): Ryan's UI review picks on Edit (designp.tests.mjs)
+  await designpEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
 

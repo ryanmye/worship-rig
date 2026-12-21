@@ -202,11 +202,11 @@ test('describeSlot: sentence parts, keys and changed flags', () => {
   const t2 = p2.map((p) => (typeof p === 'string' ? p : p.text)).join('');
   assert.equal(t2, 'PAD is switched off, but plays Warm Pad on C3 to C5, dry, sustain off');
   assert.ok(p2.some((p) => p.key === 'muted'));
-  // missing instrument, deep send, default space name, octave down
+  // missing instrument, deep send, default room name (UI-4: was "Space"), octave down
   const p3 = describeSlot({ ...slot, octave: -2, sends: { reverb: 0.9 } }, null, { role: 'bass' });
   const t3 = p3.map((p) => (typeof p === 'string' ? p : p.text)).join('');
   assert.equal(t3,
-    'BASS plays salamander-piano (not available) on every key, two octaves down, deep into the Space, sustain on');
+    'BASS plays salamander-piano (not available) on every key, two octaves down, deep into the Room, sustain on');
   // empty slot
   const p4 = describeSlot(null, null, { role: 'Extra' });
   assert.equal(p4.map((p) => (typeof p === 'string' ? p : p.text)).join(''), 'EXTRA is empty. Add a sound');

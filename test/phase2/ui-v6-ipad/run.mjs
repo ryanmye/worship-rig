@@ -33,6 +33,7 @@ import { chromium, webkit } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { THEMES } from '../../../app/js/shared/themes.js';
 import { uifixIpadTests } from './uifix.tests.mjs';
+import { designpIpadTests } from './designp.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -546,12 +547,12 @@ try {
         })(),
         kbWide: kb.width > 760,
         under: panic.top >= kb.bottom,
-        setlist: r('[data-testid="v6-setlist"]').right <= document.documentElement.clientWidth,
+        tempo: r('[data-testid="v6-tempo"]').right <= document.documentElement.clientWidth,
       };
     });
     assert.ok(p.master >= 40, `master slider ${p.master} px`);
     assert.deepEqual({ ...p, master: true }, {
-      lamps: true, master: true, songRows: true, songFull: true, kbWide: true, under: true, setlist: true,
+      lamps: true, master: true, songRows: true, songFull: true, kbWide: true, under: true, tempo: true,
     });
     const f = await fit(page);
     assert.equal(f.rowScroll, 0, 'portrait: 4 instruments without the strips scrolling');
@@ -1253,8 +1254,8 @@ try {
       assert.deepEqual(await state(p), { open: true, portrait: true }, 'portrait shows the panel');
       await rotate(p, W);
       assert.deepEqual(await state(p), { open: false, portrait: false }, 'landscape folds again');
-      // the song bar's Notes opens it for now, without latching smallOpen
-      await p.click(tid('v6-notes'));
+      // the Notes tab (DESIGN-P UI-11: the song bar's Notes button is gone) opens it for now, without latching
+      await p.evaluate(() => window.__rig.views.v6.sidebar.open('notes'));
       await p.waitForFunction(() => window.__rig.views.v6.sidebar.prefs.open);
       assert.equal('smallOpen' in await prefs(p), false, 'a Notes chip does not latch');
       await close(context);
@@ -1548,7 +1549,7 @@ try {
       });
       assert.equal(s.inV6 && s.below, true);
       assert.match(s.text, /Start here/i);
-      assert.match(s.text, /NEXT in the Setlist = next song\. Space in the song bar changes the room\./);
+      assert.match(s.text, /NEXT in the Setlist = next song\. Room in the song bar picks the reverb\./);
       assert.match(s.text, /No keyboard yet\? Play A S D F G H J K/);
       assert.match(s.text, /Before the service tap Lock/);
       await checkLayout(p, 'first run 1280');
@@ -1596,7 +1597,8 @@ try {
       assert.equal(mf.fb.lamp, 'Listening: Network Session 1');
       // Chrome / the Mac (this page has no iPad shell): the letters stay; the iPad never shows them (native-shell)
       if (mf.kbOn) assert.ok(mf.fb.letters > 0, 'not the iPad: fallback keeps the computer keys\' letters');
-      assert.match(mf.kb.card, /Your keyboard is connected: just play\. Space on the computer is a sustain pedal/);
+      assert.match(mf.kb.card,
+        /Your keyboard is connected: just play\. The spacebar on the computer is a sustain pedal/);
       assert.match(mf.kb.led, /\bok\b/);
       assert.equal(mf.kb.lamp, 'Keystation 49');
       assert.equal(mf.kb.letters, 0);
@@ -2008,6 +2010,8 @@ try {
 
   // UIFIX (2.1.x): the UI review's clear fixes at iPad sizes (uifix.tests.mjs)
   await uifixIpadTests({ T, open, boot, close, tid, assert, PORTRAIT, LANDSCAPE });
+  // DESIGN-P (2.1.x): Ryan's UI review picks at iPad sizes (designp.tests.mjs)
+  await designpIpadTests({ T, open, boot, close, tid, assert, PORTRAIT, LANDSCAPE });
 
   await T('zero console.error and no HTTP ≥ 400', async () => {
     assert.deepEqual(errors, []);

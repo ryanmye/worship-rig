@@ -17728,3 +17728,69 @@ No stored data, PARAMS row or store schema changes; app/js/engine untouched.
   Drone) show dimmed words and an OFF tag (`.v6e-rt-off` in the sub line; the sub no longer repeats "off"); the ON
   tile (strips, drone card, Click) keeps its outlined OFF with a dimmed name; a muted fader's value and a chart mini's
   name are dimmed. No `line-through` is left in app/ CSS.
+
+## DESIGN-P (2.1.x): Ryan's picks from the UI review (UI-2, 4, 5, 11, 15, 27, 28)
+
+From the 2.1.0 UI review (items UI-n). No store schema change, no migration, no engine change; stored keys and data
+are unchanged throughout (FACTORY_VERSION stays).
+
+- **UI-2. Empty places are hidden.** The data keeps its places; only the views hide the empty ones, so slot indices
+  (snapshots, the remote, MIDI Learn's "Instrument n level (now X)", `slots.<i>.*` paths) mean what they did.
+  - Perform (`v6/strips-row.js`): an empty place has no strip and no pill (`hidden`); `shown` (getter) lists the
+    filled indices, and `count` (the strips on show) drives few / scroll / slim / `data-n`. Drag targets, the place
+    line, ◀ / ▶ (Arrange), ⋯ Earlier / Later (`strip.js` `prevOf` / `nextOf`) move between places on show, skipping
+    hidden ones. Remove is off on the last strip on show; the grip needs two.
+  - New export `addPlace(song)` → `{index, append}` | -1: the first empty place after the last instrument, else a
+    new place at the end (`append: true`), -1 when full (MAX_SLOTS). The dashed + (Perform) and Edit's + Add both
+    use it, so they reuse a hidden place instead of growing the song; Cancel leaves it empty (and hidden).
+  - Edit (`v6/edit/edit.js`): no "Empty · choose a sound" tab; an empty place has a tab only while it is selected
+    (+ Add, ⋯ › Open in Edit). Arriving on a song whose selected place is empty selects its first instrument (else
+    the Drone). Keyboard navigation skips hidden tabs.
+  - New songs (`presets.js blankSong`, store.addSong) have two places: piano and warm pad. Factory songs keep their 4
+    places (the 1.x songs exactly; uia-slots "every factory song: 4 slots … as the 1.x store did"; libraries already
+    hold them so): the views hide the empty ones, so e.g. Sunday Pad + Piano shows two strips.
+- **UI-4. The reverb is "Room".** Every user-visible "Space" for the reverb now says "Room": the song bar's button
+  (`v6-space`, cap "Room"), strip chips (`strip.js amount(label, send, hint, key)`; the testid stays `v6-space-<i>`),
+  Edit › Effects (category label; the id stays `space`, the choices keep `v6e-fx-space-*` testids and
+  `data-preset="Space"` through `choices(kind, items, key)`), Edit › Instrument, the Save snapshot dialog's rows,
+  the Song bank, MIDI Learn (`<instrument> Room`), smart-controls' words, voice.js, Settings (Chips per sound "2 =
+  Room and Echo only"), the Start here card. PARAMS `fx.reverb.returnGain` label: "Room level" (Settings' Learn
+  table, Edit's Wheels & pedal). The clash: the preset named "Room" (`id: 'room'`) is now **"Small room"**; its id
+  and every stored value are unchanged. The computer keyboard's sustain key reads "spacebar" (Settings hint, Start
+  here card). Not changed: the website (`docs/site/`).
+- **UI-5. One Key button.** The song bar's TRANSPOSE stepper is gone. `Key` (`v6-key`, a holdButton: a hold under
+  Lock) opens one popover (`v6-sing`): two labelled key rows (`.v6-key-row`), "Band hears" (`v6-key-hears-grid`:
+  `hearIn` through controller.transposeBy, the octave shown is kept) and "You play" (`v6-key-plays-grid`: writes
+  `songs.<id>.playIn`, the path Edit › Song's "You play" writes; Ryan's addition); under Lock a key needs a hold
+  (HOLD_MS, `.v6-holding` ring) as − / + do. 44 px keys; the popover fits without a scroll at 1440 × 900, 1024 ×
+  700 and both iPad orientations. Also − / + a semitone
+  (`v6-transpose-down` / `-up`, holds under Lock, value `v6-transpose-val`), Octave −1 / 0 / +1 (`v6-oct-down`,
+  `v6-oct-0`, `v6-oct-up`; `songs.<id>.transposeOctave`), "Band hears X · you play Y" (`.v6-key-words`) and "Back to
+  the original key (K)" (`v6-sing-back`: both keys and the octave as the song was selected, i.e. Perform's Revert
+  snapshot, or no transpose without one; off when there). The popover closes if Lock comes on. Same store paths (`hearIn`, `playIn`, `transposeOctave`) and
+  controller calls. songbar.js exports `BAND_HEARS`, `YOU_PLAY`, `ROOM`. Edit › Song's Easy Transpose: section
+  "Key", selects "Band hears" then "You play", readout "Band hears D · you play C (+2 semitones)." / "…: no
+  transpose."; Edit's header key chip keeps its look ("KEY C · you play C"), its title / aria say "band hears / you
+  play".
+- **UI-11. Notes are edited where they are read.** The Perform Notes module (`sidebar/notes.js`): Edit
+  (`v6-notes-edit`), or Enter on the notes focused from the keyboard, opens a textarea (`v6-notes-area`, 10 000
+  chars) with Done (`v6-notes-done`); writes `songs.<id>.notes` debounced (`NOTES_DEBOUNCE_MS`, Edit › Song's), and
+  Esc / blur / Done / Lock / a song switch / unmount flush to the song the edit began on. Off under Perform lock and
+  when the ctx says `canEditNotes === false` (the full remote's ctx: false on a Control-tier device; `CONTROL_ONLY_HIDDEN`
+  gains `v6-notes-edit`). The song bar's Notes and Setlist buttons (`v6-notes`, `v6-setlist`) are gone (both only
+  opened sidebar tabs); `bar.renderSetlist` is gone. A tap on the text still edits nothing and leaves nothing focused
+  (UI6-U7b O1: Space stays the pedal, Esc Panic), so a tap while playing never takes the computer keyboard.
+- **UI-15. One Quick.** The top bar's `#btn-quick` is `display: none` (styles.css); the left column's Quick
+  (`v6-quick`) is the one on screen. The button stays in the DOM: in iPad portrait with the chart on the stage the
+  left column is hidden, so `#btn-quick` shows there (styles-v6-chart.css). `openQuick()` / `toggleQuick()` (the
+  keyboard's Quick, remote) anchor to whichever button is on screen (`quickOpener()`); Esc hands focus back to it.
+- **UI-27. BPM + Tap in the song bar; the chord only while notes are held.** `v6-tempo` holds `v6-bpm` (the song's
+  tempo or "—"; opens the sidebar's Click) and `v6-bpm-tap` (tap tempo: `tapper` from `sidebar/metronome.js`, writes
+  `songs.<id>.tempo`, live under Lock like Click's Tap, reset on a song switch; hidden below full access on the
+  remote, `CONTROL_HIDDEN`). The CHORD readout is `hidden` unless a chord is named (no lone "—").
+- **UI-28. "As saved".** The snapshot row's chip for the song's own levels (was "Own levels"; remote "Song levels")
+  says "As saved" (`snapshots.js` `AS_SAVED`), as do voice.js's `sceneOwn`, `sceneBack`, `sceneEditLine`,
+  `sceneEditOwnTitle` and the remote.
+- Tests: `test/unit/v6/design-p.test.mjs`, `test/phase2/ui-v6/designp.tests.mjs`, `ui-v6-edit/designp.tests.mjs`,
+  `ui-v6-ipad/designp.tests.mjs`, settings `v6.mjs` "DESIGN-P UI-4"; suites asserting the old words / controls
+  updated (ui-v6, ui-v6-ipad, chart, settings, ui-core, migration-1x, themes, edit-v2 song, shell bank / packs).

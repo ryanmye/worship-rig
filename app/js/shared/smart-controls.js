@@ -228,7 +228,7 @@ export function sendWords(v) {
  * @param {object|null} meta     listInstruments() entry (null = unknown / not loaded)
  * @param {{role:string, name?:string, spaceName?:string, isChanged?:(field:string) => boolean}} o
  *        role = 'KEYS'; name = the display name (default meta.name, else "<id> (not available)"); spaceName = the
- *        matched Space preset ('Hall'), default 'Space'
+ *        matched room preset ('Hall'), default 'Room'
  * @returns {Array<string|{text:string, role?:true, key?:string, changed?:boolean}>}
  */
 export function describeSlot(slot, meta, o = {}) {
@@ -245,7 +245,7 @@ export function describeSlot(slot, meta, o = {}) {
   const oct = Math.round(Number(slot.octave) || 0);
   if (oct) parts.push(', ', { text: OCTAVE_WORDS[oct] || `${oct} octaves`, key: 'octave', changed: ch('octave') });
   const how = sendWords(slot.sends ? slot.sends.reverb : 0);
-  const space = o.spaceName || 'Space';
+  const space = o.spaceName || 'Room'; // UI-4: the reverb is "Room" on screen
   if (how) parts.push(`, ${how} into the `, { text: space, key: 'reverb', changed: ch('sends.reverb') });
   else parts.push(', ', { text: 'dry', key: 'reverb', changed: ch('sends.reverb') });
   parts.push(', sustain ', { text: slot.sustain === false ? 'off' : 'on', key: 'sustain', changed: ch('sustain') });

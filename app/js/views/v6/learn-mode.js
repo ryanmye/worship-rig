@@ -93,7 +93,7 @@ export function learnMode(v) {
       if (!slot) continue;
       const nm = v.names.name(slot.instrument);
       add(host.querySelector(`[data-testid="v6-fader-${i}"]`), `slots.${i}.gain`, `${nm} level`);
-      add(host.querySelector(`[data-testid="v6-space-${i}"]`), `slots.${i}.sends.reverb`, `${nm} Space`);
+      add(host.querySelector(`[data-testid="v6-space-${i}"]`), `slots.${i}.sends.reverb`, `${nm} Room`); // UI-4
       add(host.querySelector(`[data-testid="v6-echo-${i}"]`), `slots.${i}.sends.delay`, `${nm} Echo`);
     }
     add(host.querySelector('[data-testid="v6-drone-level"]'), 'drone.gain', 'Drone level');

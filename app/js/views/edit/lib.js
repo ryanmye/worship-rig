@@ -246,7 +246,7 @@ export function droneKeyText(s) {
  * @param {{id:string, name:string}|null} sp  matchPreset(SPACE_PRESETS, …)
  * @returns {string}
  */
-export const spaceNoun = (sp) => (sp ? (sp.id === 'dry' ? 'dry Space' : sp.name) : 'song’s own Space');
+export const spaceNoun = (sp) => (sp ? (sp.id === 'dry' ? 'dry room' : sp.name) : 'song’s own room'); // UI-4
 /** Chorus depth → 'gentle' / 'medium' / 'deep' (the wiring lane, the Effects title and its Chorus line). */
 export const chorusWord = (d) => (Number(d) < 0.34 ? 'gentle' : Number(d) < 0.67 ? 'medium' : 'deep');
 
@@ -258,10 +258,10 @@ export const TARGET_LABELS = Object.freeze({
   'slots.2.gain': 'Instrument 3 level',
   'slots.3.gain': 'Instrument 4 level',
   'drone.gain': 'Drone level',
-  'fx.reverb.returnGain': 'Space level', // polish-2B (ux-round2 #5): the room is "Space" everywhere
+  'fx.reverb.returnGain': 'Room level', // UI-4: the reverb is "Room" everywhere (polish-2B had "Space")
   'master.volume': 'Master volume',
-  'macro.intensity': 'Intensity (pad, filter and Space together)',
-  'macro.wash': 'Wash (Space size and echo together)',
+  'macro.intensity': 'Intensity (pad, filter and Room together)',
+  'macro.wash': 'Wash (Room size and echo together)',
   none: 'Nothing',
 });
 /** Pitch-bend wheel mode words (views/edit.js BEND_LABELS). */

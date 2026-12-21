@@ -1,7 +1,7 @@
 // U-SNAP follow-up (UI6-snap O1 / O2; native/docs/lanes/UI6-build-plan.md "Queued small tasks"), the v6 Edit:
-// - O1: while a snapshot plays, the header says "Changing snapshot “<name>” for now: Update keeps it, Own levels edits
-//   the song" (shared/voice.js sceneEditLine), on a line under the chips; Update / Own levels do what the snapshots
-//   row's Update / Own levels do; no line (nor element) while none plays.
+// - O1: while a snapshot plays, the header says "Changing snapshot “<name>” for now: Update keeps it, As saved edits
+//   the song" (shared/voice.js sceneEditLine), on a line under the chips; Update / As saved do what the snapshots
+//   row's Update / As saved do; no line (nor element) while none plays.
 // - O2: Effects › Sends' summary ("n of m in the Space") and the instrument's Space & Echo summary read the song as it
 //   plays (ctx.view), so they agree with the controls under them.
 // Run from run.mjs on its page (the v6 Edit is on).
@@ -29,7 +29,7 @@ export async function snaplineEditTests(x) {
       own: s.patch.slots[0].sends?.reverb ?? 0, heard: controller.scenes.view(s).patch.slots[0].sends?.reverb ?? 0 };
   });
 
-  await T('UI6-snap O1/O2: v6 Edit under a snapshot: the header line, its Update / Own levels; the Sends and '
+  await T('UI6-snap O1/O2: v6 Edit under a snapshot: the header line, its Update / As saved; the Sends and '
     + 'Space & Echo summaries read what plays', async () => {
     await ev(() => window.__rig.ctx.setView('perform'));
     await settled();
@@ -56,20 +56,20 @@ export async function snaplineEditTests(x) {
     await until(() => !!document.querySelector('#view-edit [data-testid="edit-snapline"]:not([hidden])'
       + ':not(.ev2-snapidle)'));
     let l = await line();
-    assert.equal(l.text, 'Changing snapshot “Hall keys” for now: Update keeps it, Own levels edits the song');
+    assert.equal(l.text, 'Changing snapshot “Hall keys” for now: Update keeps it, As saved edits the song');
     assert.ok(l.shown && l.below && l.oneLine, `a line of its own under the chips at 1280: ${JSON.stringify(l)}`);
     assert.equal(await page.textContent(tid('edit-snap-update')), 'Update');
-    assert.equal(await page.textContent(tid('edit-snap-own')), 'Own levels');
+    assert.equal(await page.textContent(tid('edit-snap-own')), 'As saved'); // UI-28 (was "As saved")
 
     // O2: Effects › Sends ("1 of n in the Space": only Keys goes into the Space under the snapshot)
     const filled = await ev(() => window.__rig.store.currentSong().patch.slots.filter(Boolean).length);
     await ev(() => window.__rig.views.edit.editState.select('effects'));
     await until(() => !!document.querySelector('[data-testid="v6e-effects-cat-sends"]'));
-    assert.match(await sum(tid('v6e-effects-cat-sends')), new RegExp(`1 of ${filled} in the Space`));
+    assert.match(await sum(tid('v6e-effects-cat-sends')), new RegExp(`1 of ${filled} in the Room`));
     // O2: the instrument's Space & Echo row (90 %, as its slider)
     await ev(() => window.__rig.views.edit.editState.select('slot:0'));
     await until(() => !!document.querySelector('[data-testid="v6e-cat-sends"]'));
-    assert.match(await sum(tid('v6e-cat-sends')), /^Space & Echo.*90%/);
+    assert.match(await sum(tid('v6e-cat-sends')), /^Room & Echo.*90%/);
 
     // a change in Edit goes on top of the snapshot (heard, the song not written); Update keeps it
     const json0 = await ev(() => JSON.stringify(window.__rig.store.currentSong().patch));
@@ -89,7 +89,7 @@ export async function snaplineEditTests(x) {
     l = await line();
     assert.ok(l.shown, 'still playing it: the line stays');
 
-    // Own levels: back to the song's own; the line goes, the summaries read the song again
+    // As saved: back to the song's own; the line goes, the summaries read the song again
     await page.click(tid('edit-snap-own'));
     await until(() => window.__rig.controller.scenes.state().n === null);
     await until(() => !!document.querySelector('#view-edit [data-testid="edit-snapline"].ev2-snapidle'));
@@ -97,10 +97,10 @@ export async function snaplineEditTests(x) {
     assert.equal((await line()).shown, false, 'UI6-fu O2: the line keeps its room, invisible');
     await until(() => /25%/.test(document.querySelector('[data-testid="v6e-cat-sends"]')?.innerText || ''));
     await ev(() => window.__rig.views.edit.editState.select('effects'));
-    await until((f) => new RegExp(`${f} of ${f} in the Space`).test(document.querySelector(
+    await until((f) => new RegExp(`${f} of ${f} in the Room`).test(document.querySelector(
       '[data-testid="v6e-effects-cat-sends"]')?.innerText || ''), filled);
 
-    // the snapshots row's Update and Own levels do the same (one path: controller.scenes.save(n) / go(null))
+    // the snapshots row's Update and As saved do the same (one path: controller.scenes.save(n) / go(null))
     const viaRow = await ev(() => {
       const { store, controller } = window.__rig;
       controller.scenes.go(0);

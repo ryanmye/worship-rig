@@ -37,7 +37,7 @@ function mixOnlyName(live, prev) {
   if (live.drone && prev.drone && Math.abs(db(live.drone.gain) - db(prev.drone.gain)) > 0.5) return null;
   const words = [];
   const preset = (list, own) => (song) => matchPreset(list, fxReader(song))?.name || own;
-  for (const [name, keys] of [[preset(SPACE_PRESETS, 'Own Space'), ['size', 'damp', 'predelay', 'returnGain']],
+  for (const [name, keys] of [[preset(SPACE_PRESETS, 'Own room'), ['size', 'damp', 'predelay', 'returnGain']],
     [preset(ECHO_PRESETS, 'Own Echo'), ['time', 'feedback', 'pingpong', 'tone', 'sync', 'returnGain']]]) {
     const unit = keys.length === 4 ? 'reverb' : 'delay';
     const differs = keys.some((k) => {
@@ -232,8 +232,8 @@ export function saveSnapshotDialog(v, o = {}) {
       const fxv = (p) => p.split('.').slice(1).reduce((o, k) => o?.[k], live.patch.fx);
       const space = matchPreset(SPACE_PRESETS, fxv);
       const echo = matchPreset(ECHO_PRESETS, fxv);
-      // UI-14: a room that is no preset is the song's own, as the song bar says it (was "Custom")
-      const spaceEcho = `Space: ${space ? space.name : 'Song’s own'} · Echo: ${echo ? echo.name : 'Song’s own'}`;
+      // UI-14: a room that is no preset is the song's own, as the song bar says it (was "Custom"); UI-4: "Room"
+      const spaceEcho = `Room: ${space ? space.name : 'Song’s own'} · Echo: ${echo ? echo.name : 'Song’s own'}`;
       const dr = live.drone || {};
       const droneNow = dr.mode && dr.mode !== 'off' ? `on · ${dr.mode === 'files' ? 'My Pads' : 'Synth'}` : 'off';
       // D26.1a: the drone's key follows the song's key unless one is chosen here (kept as semitones above the song's
@@ -260,9 +260,9 @@ export function saveSnapshotDialog(v, o = {}) {
           names.length > 4 ? `${names.slice(0, 4).join(', ')} + ${names.length - 4} more` : names.join(', ') || '—',
           true, 'v6-keeps-levels'),
         // D26.1: the sends, the Space room / Echo with their levels, the drone's ON / sound / key (what plays now)
-        keepRow('Each instrument’s Space and Echo', 'how much of each goes to the Space and the Echo', true,
+        keepRow('Each instrument’s Room and Echo', 'how much of each goes to the Room and the Echo', true,
           'v6-keeps-sends'),
-        keepRow('Space and Echo', `${spaceEcho}, with their levels`, true, 'v6-keeps-fx'),
+        keepRow('Room and Echo', `${spaceEcho}, with their levels`, true, 'v6-keeps-fx'),
         (() => {
           // UI6-snap O5: the title says what is always kept; the key is the choice below (it follows the song's key
           // unless one is chosen), so the title no longer reads as if the key were pinned

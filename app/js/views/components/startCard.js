@@ -45,9 +45,10 @@ export function startCard(o = {}) {
       {},
       kbLine,
       o.songBar
-        ? h('li', {}, b('→'), ' or ', b('NEXT'), ' in the Setlist = next song. ', b('Space'),
-          ' in the song bar changes the room.')
-        : h('li', {}, b('→'), ' or ', b('NEXT'), ' = next song. The ', b('Space'), ' row changes the room.'),
+        // UI-4: the reverb is "Room" (it was "Space", the same word as the sustain key in the line above)
+        ? h('li', {}, b('→'), ' or ', b('NEXT'), ' in the Setlist = next song. ', b('Room'),
+          ' in the song bar picks the reverb.')
+        : h('li', {}, b('→'), ' or ', b('NEXT'), ' = next song. The ', b('Room'), ' row picks the reverb.'),
       h('li', {}, 'Before the service tap ', b('Lock'), '. To unlock, hold it until it lets go.'),
     ),
   );
@@ -66,8 +67,8 @@ export function startCard(o = {}) {
     if (listen.state === 'keyboard') {
       if (ipad) kbLine.replaceChildren('Your keyboard is connected: just play.');
       else {
-        kbLine.replaceChildren('Your keyboard is connected: just play. ', b('Space'), ' on the computer is a sustain',
-          ' pedal too.');
+        kbLine.replaceChildren('Your keyboard is connected: just play. The ', b('spacebar'), ' on the computer is a',
+          ' sustain pedal too.');
       }
     } else if (listen.state === 'listening') {
       kbLine.replaceChildren(
@@ -79,7 +80,7 @@ export function startCard(o = {}) {
       kbLine.replaceChildren('No keyboard yet? Plug a MIDI keyboard into the iPad any time: it connects by itself.');
     } else {
       kbLine.replaceChildren(
-        'No keyboard yet? Play ', b('A S D F G H J K'), ' on your computer (', b('Space'), ' = sustain). ',
+        'No keyboard yet? Play ', b('A S D F G H J K'), ' on your computer (', b('spacebar'), ' = sustain). ',
         'Plug a USB keyboard in any time: it connects by itself.',
       );
     }

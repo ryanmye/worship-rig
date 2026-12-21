@@ -64,8 +64,9 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
 }
 
 /* ---- song bar at iPad portrait widths (UI6-U7c O1): two rows instead of a name cut to "Sun…" and a Setlist button
-   cut at the edge. Row 1: the song (its full width) · ⋯ · Notes · Setlist; row 2: Key · Transpose · Space · the
-   folded snapshot chip · the chord. The ::before is the line break (a flex item 100 % wide, ordered between them).
+   cut at the edge. Row 1: the song (its full width) · ⋯ · BPM + Tap (UI-27; Notes / Setlist were here until UI-11);
+   row 2: Key · Room · the folded snapshot chip · the chord (UI-5: no Transpose stepper). The ::before is the line
+   break (a flex item 100 % wide, ordered between them).
    PORTRAIT: every portrait iPad too (PORTRAIT_MQ), not only ≤ 900 px: at 1024 / 1032 px the one row still cut the
    name to "Sunday Pad + Pi…", and a portrait screen has the height for the second row. */
 @media (max-width: 900px), (orientation: portrait) and (max-width: 1024px),
@@ -74,7 +75,7 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
   .v6.v6-perform .v6-songbar::before { content: ''; order: 3; flex: 1 0 100%; height: 0; }
   .v6.v6-perform .v6-songbar > * { order: 4; }
   .v6.v6-perform .v6-songbar > .v6-song { order: 0; flex: 1 1 0; max-width: none; font-size: 24px; }
-  .v6.v6-perform .v6-songbar > :is([data-testid="v6-songmenu-btn"], .v6-notes-btn, .v6-setbtn) { order: 1; }
+  .v6.v6-perform .v6-songbar > :is([data-testid="v6-songmenu-btn"], .v6-tempo) { order: 1; }
   .v6.v6-perform .v6-songbar > .v6-gap { order: 4; }
   .v6.v6-perform .v6-songbar .v6-chord .chord-caption { display: none; }
 }

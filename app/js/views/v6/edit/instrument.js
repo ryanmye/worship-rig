@@ -51,7 +51,7 @@ export const CATEGORIES = Object.freeze([
     'fixedVelocity'] }, // TOUCH2 (D48): + a Fixed layer's own value
   { id: 'sustain', label: 'Sustain', blurb: 'what the sustain pedal does to it', dot: ['sustain', 'release',
     'pedalHold'] },
-  { id: 'sends', label: 'Space & Echo', blurb: 'how much of it goes into the shared effects', dot: ['sends'] },
+  { id: 'sends', label: 'Room & Echo', blurb: 'how much of it goes into the shared effects', dot: ['sends'] },
   { id: 'adv', label: 'Advanced', blurb: 'pan, width, transpose, voices and the instrument’s own settings',
     dot: ['pan', 'width', 'transpose', 'mono', 'bendEnabled'] },
 ]);
@@ -869,7 +869,7 @@ export function mountInstrument(host, ctx, opts, env) {
       label, min: 0, max: 1, default: 0, ends, word, format: (v) => (Number(v) > 0.0005 ? pct(v) : ''), onChange,
     }));
     const spaceWord = (v) => capital(sendWords(v) || 'dry');
-    const space = send('reverb', 'Space', ['dry', 'deep'], spaceWord);
+    const space = send('reverb', 'Room', ['dry', 'deep'], spaceWord); // UI-4: was "Space"
     const echo = send('delay', 'Echo', ['none', 'lots'], (v) => capital(sendWords(v) || 'off'));
     const chorus = send('chorus', 'Chorus', ['none', 'lots'], (v) => capital(sendWords(v) || 'off'));
     pane.ctl.space = space;
@@ -879,10 +879,10 @@ export function mountInstrument(host, ctx, opts, env) {
     binder.fn(['patch.fx.reverb', 'patch.fx.delay'], () => {
       const sp = matchPreset(SPACE_PRESETS, ctx.valueOf);
       const ec = matchPreset(ECHO_PRESETS, ctx.valueOf);
-      setText(what, `This song’s Space is ${sp ? sp.name : 'its own'}; its Echo is `
+      setText(what, `This song’s Room is ${sp ? sp.name : 'its own'}; its Echo is `
         + `${ec ? (ec.id === 'none' ? 'off' : ec.name) : 'its own'}. Every instrument shares them.`);
     });
-    const toFx = h('button.btn.ghost.v6e-link', { type: 'button', text: 'Shape the Space and Echo ▸',
+    const toFx = h('button.btn.ghost.v6e-link', { type: 'button', text: 'Shape the Room and Echo ▸',
       'data-testid': 'v6e-to-effects' });
     toFx.addEventListener('click', () => ctx.select('effects'));
     return h('div.v6e-sends', {}, space.el, echo.el, chorus.el, what, h('div.v6e-row', {}, toFx));

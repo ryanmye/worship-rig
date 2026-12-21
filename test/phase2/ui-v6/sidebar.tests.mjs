@@ -78,13 +78,13 @@ export async function sidebarTests(x) {
     assert.equal(await mounted(), 'setlist');
     await page.keyboard.press('ArrowLeft');
     assert.equal(await mounted(), 'drone');
-    // the song bar's buttons
-    await page.click(tid('v6-notes'));
+    // UI-11: the song bar's Notes / Setlist buttons (they only switched these tabs) are gone; the tabs do it
+    assert.equal(await ev(() => !!document.querySelector('[data-testid="v6-notes"], [data-testid="v6-setlist"]')),
+      false);
+    await page.click(tid('v6-sb-tab-notes'));
     assert.equal(await mounted(), 'notes');
-    await page.click(tid('v6-setlist'));
+    await page.click(tid('v6-sb-tab-setlist'));
     assert.equal(await mounted(), 'setlist');
-    assert.deepEqual(await ev(() => ['v6-notes', 'v6-setlist'].map((t) => document
-      .querySelector(`[data-testid="${t}"]`).getAttribute('aria-pressed'))), ['false', 'true']);
     assert.equal((await prefs()).tab, 'setlist');
   });
 
@@ -495,7 +495,7 @@ export async function sidebarTests(x) {
     await ev(() => window.__rig.controller.clearCue());
   });
 
-  await T('U3 Notes: the song’s notes, read only; arrow keys scroll them and stay out of the controller',
+  await T('U3 Notes: the song’s notes, read until tapped (UI-11); arrow keys scroll them, out of the controller',
     async () => {
       await page.click(tid('v6-sb-tab-notes'));
       const id = (await song()).id;
@@ -503,8 +503,9 @@ export async function sidebarTests(x) {
       const long = Array.from({ length: 60 }, (_, i) => `Line ${i + 1}: verse, chorus, bridge.`).join('\n');
       await ev(({ id, long }) => window.__rig.store.set(`songs.${id}.notes`, long), { id, long });
       await until((t) => document.querySelector('[data-testid="v6-notes-text"]').textContent === t, long);
-      assert.equal(await ev(() => document.querySelector('[data-testid="v6-notes-mod"]')
-        .querySelectorAll('input, textarea, [contenteditable="true"]').length), 0, 'read only, as today');
+      assert.equal(await ev(() => [...document.querySelector('[data-testid="v6-notes-mod"]')
+        .querySelectorAll('input, textarea, [contenteditable="true"]')].filter((e) => !e.hidden).length), 0,
+      'read until tapped (UI-11: the text box shows only while editing)');
       await page.focus(tid('v6-notes-text'));
       const prevented = await ev(() => {
         const el = document.querySelector('[data-testid="v6-notes-text"]');

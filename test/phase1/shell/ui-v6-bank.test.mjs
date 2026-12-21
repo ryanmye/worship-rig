@@ -73,9 +73,9 @@ test('alsoIn: only what the song has; instrumentsOf skips empty slots, keeps pos
     const [, u, k] = p.split('.');
     full.patch.fx[u][k] = v;
   }
-  assert.deepEqual(alsoIn(full), ['Drone on Eb', 'Space: Cathedral', 'Echo: Dotted Eighth', 'chart ✓']);
+  assert.deepEqual(alsoIn(full), ['Drone on Eb', 'Room: Cathedral', 'Echo: Dotted Eighth', 'chart ✓']); // UI-4
   full.patch.fx.reverb.size = 0.123;
-  assert.equal(alsoIn(full)[1], 'Space: Custom');
+  assert.equal(alsoIn(full)[1], 'Room: Custom');
   assert.deepEqual(alsoIn(null), []);
   const s = song();
   s.patch.slots = [s.patch.slots[0], null, s.patch.slots[1]];

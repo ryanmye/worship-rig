@@ -114,7 +114,6 @@ html[data-theme="daylight-day"] .v6 { --v6-pos-4: #f08fb8; --v6-pos-5: #c9d867; 
 .v6 .v6-key-t { font: 800 22px/1 var(--v6-book); }
 .v6 .v6-playin { color: var(--accent-text, var(--accent)); font-weight: 700; font-size: 14px; white-space: nowrap; }
 .v6 .v6-playin[hidden] { display: none; }
-.v6 .v6-trn { display: flex; align-items: center; gap: 6px; }
 .v6 .hold-btn.v6-sq { min-width: 44px; min-height: 44px; padding: 0; border-radius: 10px; font-size: 22px;
   font-weight: 700; }
 .v6 .v6-tval { width: 34px; text-align: center; font: 800 20px/1 var(--font-display);
@@ -130,14 +129,16 @@ html[data-theme="daylight-day"] .v6 { --v6-pos-4: #f08fb8; --v6-pos-5: #c9d867; 
 .v6 .v6-chord { flex-direction: row; align-items: baseline; gap: 6px; padding: 0 6px; }
 .v6 .v6-chord .chord-caption { color: var(--v6-cap); }
 .v6 .v6-chord .chord-name { font-size: 22px; min-width: 2.2ch; }
-.v6 .v6-notes-btn { display: inline-flex; align-items: center; gap: 6px; }
-.v6 .v6-notes-btn.has-notes::after { content: ''; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--accent); }
-.v6 .v6-setbtn { display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
-  padding: 3px 12px;
-  line-height: 1.2; max-width: 210px; }
-.v6 .v6-setbtn small { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; max-width: 100%; }
+/* UI-27: the chord only while notes are held (no lone "—"; on the iPad no dash without its caption) */
+.v6 .v6-chord[hidden] { display: none; }
+/* UI-27: the song's tempo (opens Click) and Tap; UI-11 dropped the Notes / Setlist buttons that stood here */
+.v6 .v6-tempo { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.v6 .v6-bpm { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; white-space: nowrap; }
+.v6 .v6-bpm-v { font: 800 20px/1 var(--font-display); font-variant-numeric: tabular-nums; min-width: 2.2ch;
+  text-align: right; }
+.v6 .v6-bpm-tap { min-width: 56px; font-weight: 700; }
+.v6 .v6-bpm-tap.flash { animation: qs-flash .25s ease-out; }
+@media (prefers-reduced-motion: reduce) { .v6 .v6-bpm-tap.flash { animation: none; } }
 
 /* ---- snapshots row */
 .v6 .v6-snaps { flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; min-width: 0; }
@@ -288,6 +289,19 @@ html[data-theme="daylight-day"] .v6 { --v6-pos-4: #f08fb8; --v6-pos-5: #c9d867; 
 .v6 .v6-more-pop { width: 280px; }
 .v6 .v6-keypop { width: 430px; }
 .v6 .v6-keypop .key-btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+/* UI-5 (Ryan): two labelled key rows, Band hears and You play; 44 px keys so both fit without a scroll */
+.v6 .v6-key-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.v6 .v6-keypop .key-grid { gap: 5px; }
+.v6 .v6-keypop .key-btn { min-height: 44px; font-size: 16px; }
+/* under Perform lock a key is held to pick it (songbar.js lockedKeyGrid): the ring says it is being held */
+.v6 .v6-keypop .key-btn.v6-holding { box-shadow: inset 0 0 0 3px var(--accent); }
+/* UI-5: − / + a semitone and the octave, in the Key popover (the song bar's TRANSPOSE stepper moved here) */
+.v6 .v6-key-steps { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+.v6 .v6-key-step { display: flex; align-items: center; gap: 6px; }
+.v6 .v6-octs { display: inline-flex; gap: 4px; }
+.v6 .v6-oct { min-width: 48px; min-height: 44px; padding: 0 8px; font-weight: 700; }
+.v6 .v6-oct.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.v6 .v6-key-words { white-space: nowrap; }
 .v6 .v6-rooms { display: flex; flex-direction: column; gap: 4px; }
 .v6 .v6-room { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 6px 10px;
   gap: 1px;
@@ -348,5 +362,4 @@ html[data-theme="daylight-day"] .v6 { --v6-pos-4: #f08fb8; --v6-pos-5: #c9d867; 
 }
 @media (max-width: 1100px) {
   .v6 .v6-left { width: 64px; }
-  .v6 .v6-setbtn small { display: none; }
 }

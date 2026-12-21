@@ -194,6 +194,10 @@ export async function mountViews(els, o) {
     get chartOffers() {
       return o.tier() === 'trusted';
     },
+    // UI-11: a tap on the Notes module's text edits it; Control reads them only (D52: Charts & notes writes notes)
+    get canEditNotes() {
+      return o.tier() !== 'control';
+    },
   };
 
   perform = mountPerformV6(els.perform, ctx);
