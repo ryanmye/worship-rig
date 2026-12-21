@@ -42,7 +42,9 @@ export const FRIENDLY_HIDDEN = Object.freeze([
   '[data-testid="v6e-cat-eq"]', '[data-testid="v6e-cat-touch"]', '[data-testid="v6e-cat-sustain"]',
   '[data-testid="v6e-cat-adv"]', '[data-testid="v6e-drone-cat-pads"]', '[data-testid="v6e-drone-cat-behave"]',
   '[data-testid="v6e-effects-cat-chorus"]', '[data-testid="v6e-effects-cat-sends"]',
-  '[data-testid="v6e-master-cat-tape"]', '[data-testid="v6e-master-cat-glue"]', '[data-testid="v6e-master-cat-wheels"]',
+  '[data-testid="v6e-master-cat-tape"]', '[data-testid="v6e-master-cat-glue"]',
+  // DESIGN-E UI-8: Wheels & pedal moved from Master into Edit › Song; it stays behind More… on a phone
+  '[data-testid="v6e-song-wheels"]',
 ]);
 /**
  * Controls of the views that are Mac-only (§3) and hidden on every remote layout: Quick › This Mac (Touch, Sustain

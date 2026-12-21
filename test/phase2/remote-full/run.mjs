@@ -338,6 +338,10 @@ try {
       await sleep(200);
       await probe(FRIENDLY_HIDDEN);
     }
+    // DESIGN-E UI-8: Wheels & pedal lives in Edit › Song now (no rig tab: select it as the header does)
+    await page.evaluate(() => window.__remote.views.edit.editState.select('song'));
+    await sleep(200);
+    await probe(FRIENDLY_HIDDEN);
     await page.click(tid(`v6e-tab-slot-${firstSlot()}`));
     for (const c of ['range', 'eq']) {
       await page.click(tid(`v6e-cat-${c}`));
