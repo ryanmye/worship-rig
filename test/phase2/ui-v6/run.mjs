@@ -442,7 +442,7 @@ try {
     assert.equal(await ev(() => document.querySelector('.v6-stripsarea').classList.contains('overflow')), false);
   });
 
-  await T('snapshots: + Save, chips play, edited · Update · Save as new, Own levels', async () => {
+  await T('snapshots: + Save, chips play, edited · Update · Save as new, As saved', async () => {
     await setSlots(2);
     // a clean song state: no scenes yet
     await ev(() => window.__rig.store.set(`songs.${window.__rig.store.currentSong().id}.scenes`, []));
@@ -477,7 +477,8 @@ try {
     await page.click(tid('v6-savesnap-new'));
     await until(() => (window.__rig.store.currentSong().scenes || []).length === 2);
     await until(() => document.querySelector('[data-testid="v6-snap-2"]')?.classList.contains('plate'));
-    // Own levels / Scene 1 by tap
+    // As saved (UI-28: was "Own levels") / Scene 1 by tap
+    assert.equal(await page.textContent(tid('v6-snap-own')), 'As saved');
     await page.click(tid('v6-snap-own'));
     await until(() => window.__rig.controller.scenes.state().n === null);
     await page.click(tid('v6-snap-1'));
@@ -497,7 +498,7 @@ try {
     await until(() => !!window.__rig.views.v6, null, 20000);
     await settled();
     assert.equal(await ev(() => document.querySelector('[data-testid="v6-snaps"]').hidden), true);
-    assert.equal(await page.textContent(`${tid('v6-snap-chip')} .v6-snapchip-n`), 'Own levels');
+    assert.equal(await page.textContent(`${tid('v6-snap-chip')} .v6-snapchip-n`), 'As saved'); // UI-28
     await page.click(tid('v6-snap-chip'));
     await until(() => !document.querySelector('[data-testid="v6-snaps"]').hidden);
     assert.equal(await ev(() => localStorage.getItem('worship-rig.v6.snapshots')), null);

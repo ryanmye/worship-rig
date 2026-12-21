@@ -387,8 +387,8 @@ export default {
 
     // ---- UI6-snap O1: while a snapshot plays, Edit's Space / Echo / sends / drone controls change it (heard, for now:
     // the next snapshot change drops it), not the song. One line says so, with the snapshot row's Update (save over
-    // it, its name kept; Lock never blocks it, D24.1) and Own levels (back to the song's own: then Edit edits the
-    // song). Made the first time a snapshot plays, so the header at rest is unchanged (flag-off purity).
+    // it, its name kept; Lock never blocks it, D24.1) and As saved (UI-28; back to the song as saved: then Edit edits
+    // the song). Made the first time a snapshot plays, so the header at rest is unchanged (flag-off purity).
     const scenes = ctx.controller?.scenes;
     const v6 = !!opts.v6;
     let snap = null; // {el, sig}
@@ -409,7 +409,7 @@ export default {
     };
     const doOwn = () => scenes.go(null);
     const buildSnap = (text) => {
-      // the words come from shared/voice.js: the two [..] are the buttons, Update first, then Own levels.
+      // the words come from shared/voice.js: the two [..] are the buttons, Update first, then As saved.
       // UI6-fu O2: one line whatever the name (its height is reserved while the song has snapshots, so a longer
       // name must not wrap): the words before the first button give way (ellipsis), the rest keeps its width.
       const acts = [['update', doUpdate, say('sceneEditUpdateTitle', { noun })],

@@ -2,7 +2,7 @@
 // the v6 Edit (D64 2.0.2: the only Edit; today's, flag off, went with the classic code) keeps the snapshot line's room (`.ev2-snapres`; with none
 // playing the line is `.ev2-snapidle`: laid out, visibility hidden), so a footswitch snapshot change shifts nothing.
 // Measured: every visible element of #view-edit outside the line (meters aside) keeps its rect, to 0.5 px, when a
-// snapshot starts, when another (a 40-character name) follows, and on Own levels; at 1280×800 and 1024×700 with a
+// snapshot starts, when another (a 40-character name) follows, and on As saved; at 1280×800 and 1024×700 with a
 // mouse and 820×1180 on touch (pointer: coarse, the 44 px line). A song without snapshots has today's header: no
 // .ev2-snapres, the line hidden (or absent), the header as tall as before it had them.
 // Run from run.mjs (own contexts on its server), before the console check.
@@ -88,7 +88,7 @@ export async function snapresEditTests(x) {
           const rest = await measure(page);
           assert.deepEqual([rest.line.hidden, rest.line.idle, rest.line.vis], [false, true, 'hidden'], at);
           assert.ok(rest.line.h > 0, `${at}: the room is there (${rest.line.h} px)`);
-          const steps = [['the first snapshot', 0], ['a long-named one', 1], ['Own levels', null]];
+          const steps = [['the first snapshot', 0], ['a long-named one', 1], ['As saved', null]];
           let prev = rest;
           for (const [what, n] of steps) {
             await ev((k) => window.__rig.controller.scenes.go(k), n);

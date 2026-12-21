@@ -336,7 +336,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       setText($('song'), v.song || 'No song');
       var snap = '—';
       if (v.snapshotCount > 0) {
-        snap = v.snapshotN === null || v.snapshotN === undefined ? 'Song levels' :
+        snap = v.snapshotN === null || v.snapshotN === undefined ? 'As saved' :
           (v.snapshot || ('Snapshot ' + (v.snapshotN + 1)));
       }
       setText($('snap'), snap);

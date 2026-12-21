@@ -65,7 +65,7 @@
   flex: 0 100 auto; min-width: 0; max-height: 100%; overflow: hidden;
 }
 .ev2 .ev2-song-head .ev2-btn.ev2-song-menubtn { flex: none; }
-/* UI6-snap O1: "Changing snapshot “Hall” for now: Update keeps it, Own levels edits the song" while a snapshot plays.
+/* UI6-snap O1: "Changing snapshot “Hall” for now: Update keeps it, As saved edits the song" while a snapshot plays.
    A line of its own under the chips row (squeezed in beside the chips it took the song name's room and ran to 4–6
    lines at 1280 px): the header region stacks the two; today's Edit gives that region the line's height meanwhile,
    the v6 Edit's header grows by itself.

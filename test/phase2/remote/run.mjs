@@ -243,7 +243,7 @@ if (host) {
     await sleep(300);
     assert.equal(host.cmds.splice(0).length, 1, 'one tap, one command');
     host.state({ scene: { n: null, count: 3 } });
-    await waitText(page, 'snap', 'Song levels');
+    await waitText(page, 'snap', 'As saved'); // UI-28: the song as saved (was "Song levels")
     await page.screenshot({ path: path.join(SHOTS, 'remote-drone-on.png') });
     await ctx.close();
   });
