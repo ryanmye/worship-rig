@@ -13,6 +13,11 @@
 //   await rig.start();                       // hello → welcome
 //   const info = await rig.call('rig.info');
 //
+// API 1.1 (Rig 2.2) adds `play` (spec/api.md §9.5): with "api": "1.1" in the manifest and `api: '1.1'` here,
+//   await rig.play.start();  await rig.play.notes([{at: rig.play.now() + 1, note: 60, vel: 50, dur: 4}]);
+// API 1.1 (Rig 2.2) adds `setlist` (spec/api.md §9.7): with "api": "1.1" in the manifest and `api: '1.1'` here,
+//   await rig.setlist.set({name: 'Sunday', items: [{song: id, key: 'G'}]});   await rig.setlist.undo();
+//
 // Copy this file into your plugin folder: the host serves only your own files.
 //
 // API 1.1 (Rig 2.2) adds `panel` (spec/api.md §9.6), a tab in Perform's sidebar: with "api": "1.1", a "panel" block
@@ -25,7 +30,7 @@
 export const API_VERSION = '1.1';
 /**
  * The `api` a plugin says in hello when it doesn't pass one: 1.0, so a 1.0 manifest keeps working with this SDK.
- * A plugin whose manifest says "1.1" (to use `panel`) passes `api: '1.1'`.
+ * A plugin whose manifest says "1.1" (to use `play`, `panel` or `setlist`) passes `api: '1.1'`.
  */
 export const DEFAULT_API = '1.0';
 
@@ -65,14 +70,93 @@ export const METHODS = Object.freeze({
   'net.ws.send': 'plugin',
   'net.ws.close': 'plugin',
   'net.http': 'plugin',
+  'setlist.set': 'plugin',
+  'setlist.undo': 'plugin',
   'action.invoke': 'host',
+  'play.start': 'plugin',
+  'play.notes': 'plugin',
+  'play.stop': 'plugin',
 });
 
 /** Event names. state.<topic> events come from rig.subscribe. */
 export const EVENTS = Object.freeze(['settings.changed', 'system.sleep', 'system.wake', 'stop.warning',
   'panel.input', 'panel.shown',
   'net.ws.message', 'net.ws.closed', 'state.song', 'state.setlist', 'state.snapshot', 'state.transport',
-  'state.lock', 'state.library.index', 'state.library.charts']);
+  'state.lock', 'state.library.index', 'state.library.charts', 'play.stopped', 'play.released', 'play.player']);
+
+/** API 1.1 `play`: Rig's caps on a plugin's notes (spec/api.md §9.5). Rig enforces them; the SDK checks the
+ * per-call ones before sending, so a mistake fails fast without a round trip. */
+export const PLAY_CAPS = Object.freeze({
+  eventsPerCall: 64, notesPerSecond: 12, maxSounding: 16, velMax: 96, aheadSec: 10, lateSec: 1, durMin: 0.05,
+  durMax: 60, noteMin: 21, noteMax: 108, pendingMax: 256, placeMax: 15,
+});
+
+const PLAY_EVENT_KEYS = ['at', 'note', 'vel', 'dur', 'place'];
+
+/**
+ * The per-call checks of `play.notes` (spec/api.md §9.5): null when `events` may be sent, else why.
+ * @param {*} events
+ * @returns {{code: string, message: string}|null}
+ */
+export function checkPlayEvents(events) {
+  const c = PLAY_CAPS;
+  if (!Array.isArray(events) || !events.length) return { code: 'invalid', message: 'events: a list of 1 or more' };
+  if (events.length > c.eventsPerCall) return { code: 'too-large', message: `at most ${c.eventsPerCall} events a call` };
+  const num = (v) => typeof v === 'number' && Number.isFinite(v);
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    const bad = (why) => ({ code: 'invalid', message: `events[${i}]: ${why}` });
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return bad('an event is {at, note, vel, dur, place?}');
+    for (const k of Object.keys(e)) if (!PLAY_EVENT_KEYS.includes(k)) return bad(`unknown field ${k}`);
+    if (!num(e.at) || e.at < 0) return bad('at is session seconds, 0 or more');
+    if (!Number.isInteger(e.note) || e.note < c.noteMin || e.note > c.noteMax) {
+      return bad(`note is a whole number from ${c.noteMin} to ${c.noteMax}`);
+    }
+    if (!Number.isInteger(e.vel) || e.vel < 1 || e.vel > c.velMax) return bad(`vel is 1 to ${c.velMax}`);
+    if (!num(e.dur) || e.dur < c.durMin || e.dur > c.durMax) return bad(`dur is ${c.durMin} to ${c.durMax} seconds`);
+    if (e.place !== undefined && (!Number.isInteger(e.place) || e.place < 0 || e.place > c.placeMax)) {
+      return bad(`place is a whole number from 0 to ${c.placeMax}`);
+    }
+  }
+  return null;
+}
+
+/** API 1.1 `setlist`: Rig's limits (spec/api.md §9.7). */
+export const SETLIST_LIMITS = Object.freeze({ items: 100, nameMax: 60, perPlugin: 20 });
+const SETLIST_KEY_RE = /^[A-G][#b]?m?$/;
+
+/**
+ * The per-call checks of `setlist.set` (spec/api.md §9.7): null when `args` may be sent, else why. Rig checks the
+ * library itself (song ids, the setlist's owner); this catches a malformed call without a round trip.
+ * @param {*} args
+ * @returns {{code: string, message: string}|null}
+ */
+export function checkSetlist(args) {
+  const L = SETLIST_LIMITS;
+  const bad = (message) => ({ code: 'invalid', message });
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return bad('setlist.set needs {name, items}');
+  for (const k of Object.keys(args)) if (!['name', 'items', 'hands'].includes(k)) return bad(`unknown field ${k}`);
+  if (typeof args.name !== 'string' || !args.name.trim()) return bad(`name: 1-${L.nameMax} characters`);
+  if (args.hands !== undefined && args.hands !== 'follow' && args.hands !== 'keep') {
+    return bad('hands: "follow" or "keep"');
+  }
+  if (!Array.isArray(args.items)) return bad('items: a list');
+  if (args.items.length > L.items) return { code: 'too-large', message: `items: at most ${L.items}` };
+  const keys = new Map();
+  for (let i = 0; i < args.items.length; i++) {
+    const it = args.items[i];
+    if (!it || typeof it !== 'object' || Array.isArray(it) || Object.keys(it).some((k) => k !== 'song' && k !== 'key')
+      || typeof it.song !== 'string' || !it.song) return bad(`items[${i}]: {song, key?}`);
+    if (it.key !== undefined) {
+      if (typeof it.key !== 'string' || !SETLIST_KEY_RE.test(it.key)) {
+        return bad(`items[${i}].key: a key name like G, Bb or F#m`);
+      }
+      if (keys.has(it.song) && keys.get(it.song) !== it.key) return bad(`items[${i}]: the same song in two keys`);
+      keys.set(it.song, it.key);
+    }
+  }
+  return null;
+}
 
 /** Error codes a result can carry. */
 export const ERROR_CODES = Object.freeze(['invalid', 'locked', 'mac-only', 'rate-limited', 'too-large', 'failed',
@@ -473,7 +557,7 @@ export function webkitChannel(g = globalThis) {
  * @param {object} opts
  * @param {string} opts.id the manifest id
  * @param {string} opts.version the manifest version
- * @param {string} [opts.api] the manifest api (default DEFAULT_API, "1.0"; pass "1.1" to use `panel`)
+ * @param {string} [opts.api] the manifest api (default DEFAULT_API, "1.0"; "1.1" for `play`, `panel`, `setlist`)
  * @param {{send: Function, onMessage: Function}} [opts.channel] default: webkitChannel()
  * @param {(from: number, to: number, values: object) => object|Promise<object>} [opts.migrate] settings migration
  * @param {number} [opts.callTimeoutMs] default timeout for calls (30 s; none for convert and out.commit)
@@ -527,7 +611,62 @@ export class RigPlugin {
     this._storageChain = Promise.resolve(); // storage calls waiting for a token, in order
     this._storageWaiting = 0;
     this.droppedLogs = 0;
+    this._play = null;           // API 1.1: {now, at} of the last play answer (session seconds, performance ms)
     this._channel.onMessage((text) => this._receive(text));
+  }
+
+  /**
+   * API 1.1 `play` (spec/api.md §9.5; needs the `play` permission and `api: '1.1'`). The plugin says which notes
+   * when; Rig plays them on the user's instruments, within its caps.
+   *   start()        → {now, caps}   opens a session; times are session seconds from here
+   *   notes(events)  → {now, queued} [{at, note, vel, dur, place?}], 1–64 a call (checked here first: invalid / too-large)
+   *   stop()         → null          releases every note the session started
+   *   now()          → the session's time now (from the last answer and this page's clock), or null before start
+   *   on(fn)         → unsubscribe; fn(name, data) for play.stopped / play.released / play.player
+   */
+  get play() {
+    const clock = () => (globalThis.performance?.now ? globalThis.performance.now() : Date.now());
+    const mark = (v) => {
+      if (v && typeof v.now === 'number') this._play = { now: v.now, at: clock() };
+      return v;
+    };
+    return {
+      start: () => this.call('play.start').then(mark),
+      notes: (events) => {
+        const bad = checkPlayEvents(events);
+        if (bad) return Promise.reject(new RigError(bad.code, `play.notes: ${bad.message}`));
+        return this.call('play.notes', { events }).then(mark);
+      },
+      stop: () => this.call('play.stop').then((v) => {
+        this._play = null;
+        return v;
+      }),
+      now: () => (this._play ? this._play.now + (clock() - this._play.at) / 1000 : null),
+      on: (fn) => {
+        const offs = ['play.stopped', 'play.released', 'play.player'].map((n) => this.on(n, (data) => {
+          if (n === 'play.stopped') this._play = null;
+          fn(n, data);
+        }));
+        return () => offs.forEach((off) => off());
+      },
+    };
+  }
+
+  /**
+   * API 1.1 `setlist` (spec/api.md §9.7; needs the `setlist` permission and `api: '1.1'`). Builds a setlist from
+   * library songs and sets those songs' keys; Rig never touches a setlist the user made.
+   *   set({name, items, hands?}) → {id, created, songs, keys}   checked here first (invalid / too-large)
+   *   undo()                     → {undone}                     the last set, taken back
+   */
+  get setlist() {
+    return {
+      set: (args) => {
+        const bad = checkSetlist(args);
+        if (bad) return Promise.reject(new RigError(bad.code, `setlist.set: ${bad.message}`));
+        return this.call('setlist.set', args);
+      },
+      undo: () => this.call('setlist.undo', {}),
+    };
   }
 
   /** The welcome message: {api, rig, grants, settings, limits}; null before start() resolves. */

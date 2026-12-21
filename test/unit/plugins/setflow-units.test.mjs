@@ -147,10 +147,10 @@ test('package: only shippable files; the SDK is an exact copy; licences', () => 
   for (const f of files) assert.match(f, /^([A-Za-z0-9_][A-Za-z0-9_ .-]*\/)*[A-Za-z0-9_][A-Za-z0-9_ .-]*$/);
   const sdk = fs.readFileSync(path.join(dir, 'rig-plugin.js'));
   assert.match(sdk.toString('utf8', 0, 80), /^\/\/ SPDX-License-Identifier: MIT\n\/\/ Copyright \(c\) 2026 Ryan Ye/);
-  // the copy of the plugin SDK's sdk/js/rig-plugin.js at a008b78 (API 1.1 panel and setSettings), byte for byte, as
+  // the copy of the plugin SDK's sdk/js/rig-plugin.js at 9ba2f49 (API 1.1), byte for byte, as
   // SetFlow 1.1 bundles it (a re-copy changes this on purpose)
   assert.equal(crypto.createHash('sha256').update(sdk).digest('hex'),
-    'cf18c2dad4840a5d41aca1874ba8be6bd0e7127f340a507675ebd0daae64f047');
+    'd2e8cad4699677bcf120d6dda377d09a607d8282c1b62f56d6eef92fe6dbf5c6');
   const beside = path.resolve(root, '../worship-rig-plugins/sdk/js/rig-plugin.js');
   // a checkout of the SDK beside this repo, at the same API version (one still at 1.0 is older than SetFlow 1.1's)
   const apiOf = (b) => (/export const API_VERSION = '([0-9.]+)'/.exec(b.toString('utf8')) || [])[1];
