@@ -1205,3 +1205,24 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   withdrew stays refused (now also at a folder install); the network rules are unchanged. A folder plugin and a
   catalogue plugin never replace each other: the installed one has to be removed first.
 - The developer switch now turns on only the Web Inspector for plugin pages.
+
+## D67: Plugins can play notes (plugin API 1.1 `play`, Rig 2.2; coordinator rulings for Ryan, 2026-12-21)
+
+- An integration with the new `play` permission (manifest `"permissions": {"play": true}`, `"api": "1.1"`, minRig
+  2.2.0) decides which notes when; Rig plays them on the user's own instruments with its own engine. The sheet says
+  "Play notes on your instruments (stops when you play or press Panic)". API 1.0 manifests load unchanged.
+- **Rig's caps, not the plugin's**: 64 events a call, 12 note-ons in any second, 16 notes at once, 256 waiting,
+  velocity 96 at most, at most 10 s ahead (1 s late plays at once), notes 0.05 to 60 s, notes 21 to 108. One plugin
+  plays at a time.
+- **It stops by itself**: when the player plays a note (default), on PANIC, an audio restart, a reload of Rig's
+  window, and with the plugin's run (Stop, Pause all, disable, remove, update, revocation, crash, quit). Safe start
+  starts no plugin. A song switch releases every note and keeps the session. Per plugin, the user may turn on
+  "Keep playing quietly while I play" (Rig keeps it): the plugin then goes on under the player at velocity 40 at most;
+  PANIC and Pause all always stop it.
+- **Places** (Ryan's ruling via the coordinator): a note may name one place of the current song (`place` 0..15); it
+  then sounds there only, whatever that place's key range or keyboard filter. Without `place` a note plays as a
+  keyboard would. The native core aims it (capability `noteSlot`, bridge minor 8); the web engine can't, so there a
+  placed note is skipped, never stacked on every place. The `song` topic lists the filled places
+  (`places: [{place, name, kind, group, muted}]`) under `read: song`.
+- **Agreed**: the sustain pedal doesn't count as the player playing; Perform Lock doesn't stop or block plugin notes;
+  no `player` topic (play.player in keep-playing mode is enough).

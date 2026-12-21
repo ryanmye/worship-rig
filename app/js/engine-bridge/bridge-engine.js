@@ -1191,6 +1191,15 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * PLAYNOTES (D67): true once the core said it aims a source's notes at one place (`play {from: {slot}}`): hello
+   * capability 'noteSlot' (minor 8). The controller then plays a plugin's play.notes `place`.
+   * @returns {boolean}
+   */
+  get noteSlots() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('noteSlot'));
+  }
+
+  /**
    * KBD (D42): each layer's Keyboard / Channel filter, resolved by the controller (a named keyboard that is not
    * connected is sent as Any). Sent as `song {inputs}`, only to a core with 'noteSource'.
    * @param {Array<{keyboard?:string, channel?:number}|null>} inputs  one entry per slot (missing = Any)
@@ -1212,12 +1221,14 @@ export class BridgeEngine extends EventTarget {
     return true;
   }
 
-  /** KBD: `from` as the wire takes it ({port, keyboard?, channel?}); nothing without a port. */
+  /** KBD: `from` as the wire takes it ({port, keyboard?, channel?, slot?}); nothing without a port. */
   _fromArg(from) {
     if (!from || typeof from.port !== 'string' || !from.port) return {};
     const f = { port: from.port };
     if (typeof from.keyboard === 'string' && from.keyboard) f.keyboard = from.keyboard;
     if (Number.isInteger(from.channel) && from.channel >= 1 && from.channel <= 16) f.channel = from.channel;
+    // PLAYNOTES (D67): a plugin note aimed at one place (only to a core with 'noteSlot': controller.canAimPlaces)
+    if (Number.isInteger(from.slot) && from.slot >= 0 && from.slot < MAX_SLOTS && this.noteSlots) f.slot = from.slot;
     return { from: f };
   }
 

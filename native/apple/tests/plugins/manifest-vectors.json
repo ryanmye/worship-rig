@@ -198,16 +198,83 @@
    }
   },
   {
-   "name": "api 1.1 is refused (newer minor)",
+   "name": "api 1.2 is refused (newer minor)",
    "base": "importer",
    "set": {
-    "api": "1.1"
+    "api": "1.2"
    },
    "expect": {
     "code": "api-version",
     "field": "api"
    },
    "host": true
+  },
+  {
+   "name": "PLAYNOTES: api 1.1 is accepted",
+   "base": "integration",
+   "set": {
+    "api": "1.1"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PLAYNOTES: play true on an API 1.1 integration",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.play": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PLAYNOTES: play needs API 1.1",
+   "base": "integration",
+   "set": {
+    "permissions.play": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.play"
+   },
+   "host": true
+  },
+  {
+   "name": "PLAYNOTES: play false is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.play": false
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.play"
+   }
+  },
+  {
+   "name": "PLAYNOTES: play as a list is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.play": [
+     "song"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.play"
+   }
+  },
+  {
+   "name": "PLAYNOTES: an importer can't ask for play",
+   "base": "importer",
+   "set": {
+    "api": "1.1",
+    "permissions.play": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.play"
+   }
   },
   {
    "name": "api 2.0 is refused",

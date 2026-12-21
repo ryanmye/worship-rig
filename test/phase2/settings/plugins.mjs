@@ -188,6 +188,13 @@ function installFakeNative(o) {
       F.calls.push(['invoke', id, name]);
       return { ok: true };
     },
+    // PLAYNOTES: RigPluginPlay.setUnder (Rig keeps "Keep playing quietly while I play"; RigPlugins.list playUnder)
+    setPlayUnder: async (id, on) => {
+      F.calls.push(['setPlayUnder', id, on]);
+      const p = F.list.find((x) => x.id === id);
+      if (p) p.playUnder = on;
+      return { ok: true };
+    },
     // pl7-skeptic S1: the export controls the host lists (RigPlugins.liveExports)
     hasExport: (c) => (F.live || []).includes(c),
     watch: async (on) => {
@@ -902,6 +909,44 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       });
     await on.context.close();
   } finally {
+    await T('Plugins (PLAYNOTES): a `play` integration has "Keep playing quietly while I play", off by default',
+      async () => {
+        const { context, page, ev, until, show, calls } = await open({ plugins: FAKE_PLUGINS });
+        try {
+          const id = 'org.example.stopped';
+          await show();
+          await until((i) => !!document.querySelector(`[data-testid="pl-row-${i}"]`), id);
+          assert.equal(await ev((i) => !!document.querySelector(`[data-testid="pl-under-${i}"]`), id), false,
+            'no play permission: no row');
+          await ev((i) => {
+            const p = window.__pl.list.find((x) => x.id === i);
+            p.permissions = { ...p.permissions, play: true };
+            window.__pl.change();
+          }, id);
+          await page.waitForTimeout(150);
+          assert.equal(await ev((i) => !!document.querySelector(`[data-testid="pl-under-${i}"]`), id), false,
+            'asked for but not approved yet: no row');
+          await ev((i) => {
+            const p = window.__pl.list.find((x) => x.id === i);
+            p.approved = { ...p.approved, play: true };
+            window.__pl.change();
+          }, id);
+          await until((i) => !!document.querySelector(`[data-testid="pl-under-${i}"]`), id);
+          assert.equal(await page.isChecked(`[data-testid="pl-under-${id}"]`), false, 'off by default');
+          assert.equal(await page.textContent(`label[for="st-pl-under-${id}"]`), 'Keep playing quietly while I play');
+          await page.click(`[data-testid="pl-under-${id}"]`);
+          await until(() => /keeps playing quietly while you play/.test(document.querySelector(
+            '[data-testid="pl-status"]').textContent));
+          assert.deepEqual(await calls('setPlayUnder'), [[id, true]]);
+          await until((i) => document.querySelector(`[data-testid="pl-under-${i}"]`)?.checked === true, id);
+          await page.click(`[data-testid="pl-under-${id}"]`);
+          await until(() => /stops when you play/.test(document.querySelector('[data-testid="pl-status"]')
+            .textContent));
+          assert.deepEqual(await calls('setPlayUnder'), [[id, true], [id, false]]);
+        } finally {
+          await context.close();
+        }
+      });
     await T('Plugins: zero console.error', async () => {
       assert.deepEqual(errors, []);
     });

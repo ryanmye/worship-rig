@@ -1702,6 +1702,8 @@ export function createController(o) {
   // ---- perform input
   const heldBySrc = new Map(); // src → Set<note>; MIDI src = `${inputId}:${channel}` (M3), else 'kb' / 'ui'
   const heldCount = new Map(); // note → number of sources holding it
+  const PLUGIN_SRC = '@plugin:'; // PLAYNOTES (2.2): a plugin's held-note source is '@plugin:<id>' (pluginNote)
+  const playerNoteCbs = new Set(); // PLAYNOTES: onPlayerNote listeners
   const pedalBySrc = new Map(); // src (inputId / 'kb' / 'ui') → bool
   const pedalRaw = new Map(); // MIDI inputId → raw CC64 ≥ 64 (so pedalInvert can be re-applied mid-press, L9)
   const midiSrc = (d) => `${d.inputId}:${d.channel ?? 0}`;
@@ -1860,6 +1862,14 @@ export function createController(o) {
   /** A held-note source (`${inputId}:${channel 0..15}`, 'kb', 'ui') as the engine's {port, keyboard, channel 1..16}. */
   function fromOf(src) {
     if (src === 'kb' || src === 'ui') return fromPort(src);
+    // PLAYNOTES (2.2): a plugin's notes are their own source, no keyboard name and no channel, so on the Mac's
+    // engine a layer filtered to one of the player's keyboards (or a channel) never plays them. A note aimed at one
+    // place ('@plugin:<id>#<place>', pluginNote) carries the place as the core's `from.slot` (capability noteSlot)
+    if (src.startsWith(PLUGIN_SRC)) {
+      const h = src.lastIndexOf('#');
+      const place = h > 0 ? Number(src.slice(h + 1)) : NaN;
+      return Number.isInteger(place) ? { port: src, keyboard: '', slot: place } : { port: src, keyboard: '' };
+    }
     const i = src.lastIndexOf(':');
     const f = fromPort(i > 0 ? src.slice(0, i) : src);
     const ch = i > 0 ? Number(src.slice(i + 1)) : NaN;
@@ -1870,6 +1880,17 @@ export function createController(o) {
   function noteOnFrom(src, note, vel, opts) {
     if (!Number.isInteger(note) || note < 0 || note > 127) return;
     noteActivity(src); // lowres2: every note is input (the engine also queues it while the audio wakes)
+    // PLAYNOTES (2.2): a note the player played (any key, MIDI note or on-screen key; never a plugin's own) stops
+    // or ducks a plugin's play session (plugin-actions.js createPlayHost)
+    if (playerNoteCbs.size && !src.startsWith(PLUGIN_SRC)) {
+      for (const cb of [...playerNoteCbs]) {
+        try {
+          cb(note);
+        } catch (err) {
+          console.warn('[controller] player-note listener', err);
+        }
+      }
+    }
     const sm = sourceMode();
     let set = heldBySrc.get(src);
     if (!set) heldBySrc.set(src, (set = new Set()));
@@ -1884,15 +1905,70 @@ export function createController(o) {
     }
   }
 
-  function noteOffFrom(src, note) {
+  function noteOffFrom(src, note, opts) {
     const set = heldBySrc.get(src);
     if (!set || !set.has(note)) return;
     set.delete(note);
     const c = (heldCount.get(note) || 0) - 1;
     if (c <= 0) heldCount.delete(note);
     else heldCount.set(note, c);
-    if (srcMode) call('noteOff', note, { from: fromOf(src) }); // KBD: the mode its note-on went (latched)
-    else if (c <= 0) call('noteOff', note);
+    // PLAYNOTES: `opts` ({when}) only from pluginNote; every other caller releases now, as before
+    if (srcMode) call('noteOff', note, { ...(opts || {}), from: fromOf(src) }); // KBD: the mode its note-on went
+    else if (c <= 0) {
+      if (opts) call('noteOff', note, opts);
+      else call('noteOff', note);
+    }
+  }
+
+  // ---- PLAYNOTES (2.2, plugin API 1.1 `play`): a plugin's notes. plugin-actions.js schedules them (Rig's caps in
+  // shared/plugin-play.js) and hands each one here a moment before it is due, with its engine time `when`; this is
+  // the only way they reach the engine. Each plugin is one held-note source ('@plugin:<id>'), so its notes and the
+  // player's never release each other (the shared refcount above), and a panic or an audio restart forgets them
+  // with the rest.
+  /**
+   * One plugin note-on (vel > 0) or note-off. `force` (a note-off only): sent to the engine even when the
+   * controller no longer holds the note (a PANIC forgot it, but its note-on was already queued for `when`).
+   * @param {string} id the plugin's id (stamped by Swift)
+   * @param {boolean} on
+   * @param {number} note 0..127
+   * @param {number} vel 1..127 (note-on)
+   * @param {{when?:number, force?:boolean, place?:number}} [o] place (12-21): this one place of the song (0-based,
+   *   slots.<place>) instead of every place whose range covers the note; skipped when the engine can't aim
+   */
+  function pluginNote(id, on, note, vel, o = {}) {
+    if (typeof id !== 'string' || !id || secondary) return;
+    const aimed = Number.isInteger(o.place) && o.place >= 0 && o.place < MAX_SLOTS;
+    if (o.place !== undefined && !aimed) return;
+    // a note aimed at a place is never played on every place: without an engine that aims (the Mac's core,
+    // capability noteSlot) it is skipped. Each (plugin, place) is its own source, so its pitches are its own
+    const src = aimed ? `${PLUGIN_SRC}${id}#${o.place}` : PLUGIN_SRC + id;
+    if (aimed && !(sourceMode() && canAimPlaces()) && !heldBySrc.get(src)?.has(note)) return;
+    const opts = Number.isFinite(o.when) ? { when: o.when } : undefined;
+    if (on) return noteOnFrom(src, note, vel, opts);
+    const held = heldBySrc.get(src);
+    if (held && held.has(note)) return noteOffFrom(src, note, opts);
+    if (o.force && Number.isInteger(note) && note >= 0 && note <= 127) {
+      if (sourceMode()) call('noteOff', note, { ...(opts || {}), from: fromOf(src) });
+      else if (!heldCount.has(note)) call('noteOff', note, opts || {});
+    }
+  }
+  /**
+   * PLAYNOTES (12-21): whether a plugin note can be aimed at one place: an engine that takes each note's source and
+   * aims one at a slot (the 2.0 core's capability 'noteSlot'). The web engine (app/js/engine, frozen) can't.
+   * @returns {boolean}
+   */
+  function canAimPlaces() {
+    return !!(engine && engine.noteSources === true && engine.noteSlots === true);
+  }
+  /**
+   * PLAYNOTES: `cb(note)` on every note-on the player plays (not a plugin's).
+   * @param {(note:number) => void} cb
+   * @returns {() => void} unsubscribe
+   */
+  function onPlayerNote(cb) {
+    if (typeof cb !== 'function') return () => {};
+    playerNoteCbs.add(cb);
+    return () => playerNoteCbs.delete(cb);
   }
 
   function updatePedal() {
@@ -5328,6 +5404,9 @@ export function createController(o) {
     goTarget,
     switchPromise,
     panic,
+    pluginNote, // PLAYNOTES (2.2)
+    onPlayerNote, // PLAYNOTES (2.2)
+    canAimPlaces, // PLAYNOTES (2.2, play.notes `place`)
     /** PANIC2: the id of the song whose drone a double PANIC stopped (transient; null = none). */
     droneStopped: () => panicDroneId,
     fadeOutAll,

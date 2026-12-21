@@ -8,7 +8,8 @@
 // fixed view of that mirror, built field by field (an allowlist, like remote-host's remoteStatus), and capped so its
 // event fits in one 64 KiB message (api.md §8.1).
 //
-//   song            the current song: {id, name, key, playKey, tempo, timeSig, index, cued}
+//   song            the current song: {id, name, key, playKey, tempo, timeSig, index, cued, places}; places
+//                   (PLAYNOTES 2.2) = its filled places: [{place, name, kind, group, muted}] (play.notes `place`)
 //   setlist         the current setlist: {id, name, index, songs: [{id, name, key, tempo}], more}
 //   snapshot        the playing song's snapshot: {songId, n, count} (n is 0-based, null when none plays)
 //   transport       the click and the tempo: {click: {on, counting, available}, tempo, timeSig}
@@ -18,6 +19,7 @@
 //   library.charts  the current song's chart: {id, name, chart: {text, format?, key?} | null, truncated}
 
 import { keyName } from './music.js';
+import { humanizeId, kindOf, stageName } from './instrument-names.js';
 
 /** permissions.md `read` (integrations): the topics, in the spec's order. */
 export const TOPICS = Object.freeze(['song', 'setlist', 'snapshot', 'transport', 'lock', 'library.index',
@@ -60,9 +62,9 @@ export function utf8Bytes(s) {
 }
 const bytesOf = (v) => utf8Bytes(JSON.stringify(v));
 
-/** A remote-host feed mirror: {lib, ctl, seq}. */
+/** A remote-host feed mirror: {lib, ctl, seq, inst} (inst: the snap's instrument list, for the places' names). */
 export function createMirror() {
-  return { lib: null, ctl: null, seq: null };
+  return { lib: null, ctl: null, seq: null, inst: null };
 }
 
 function setIn(root, path, value) {
@@ -114,6 +116,7 @@ export function applyFeed(m, frame) {
     m.lib = copy(f.lib);
     m.ctl = isObj(f.ctl) ? f.ctl : m.ctl;
     m.seq = int(f.seq);
+    if (Array.isArray(f.inst)) m.inst = copy(f.inst);
     return 'snap';
   }
   if (f.t === 'patch') {
@@ -144,6 +147,38 @@ const pc = (v) => (Number.isInteger(v) && v >= 0 && v <= 11 ? v : null);
 function brief(id, s) {
   const hear = pc(s.hearIn) ?? pc(s.playIn) ?? 0;
   return { id, name: str(s.name) ?? '', key: keyName(hear, s.minor === true), tempo: num(s.tempo) };
+}
+
+/** The most places a song has (shared/params.js MAX_SLOTS). */
+const MAX_PLACES = 16;
+/**
+ * PLAYNOTES (2.2): a song's filled places, as a plugin aims notes at them (play.notes `place`): {place (0-based,
+ * the song's slots.<place>), name (the stage name Perform shows), kind (instrument-names.js kindOf), group (the
+ * picker group), muted}. Empty places are left out.
+ */
+function placesOf(song, inst) {
+  const slots = Array.isArray(song?.patch?.slots) ? song.patch.slots : [];
+  const byRef = new Map();
+  for (const e of Array.isArray(inst) ? inst : []) {
+    if (isObj(e) && isObj(e.ref) && typeof e.ref.id === 'string') byRef.set(`${e.ref.type}:${e.ref.id}`, e);
+  }
+  const out = [];
+  for (let i = 0; i < Math.min(slots.length, MAX_PLACES); i++) {
+    const sl = slots[i];
+    const ref = isObj(sl) && isObj(sl.instrument) && typeof sl.instrument.id === 'string' ? sl.instrument : null;
+    if (!ref) continue;
+    const e = byRef.get(`${ref.type}:${ref.id}`) || null;
+    const before = num(sl.gainBeforeMute) ?? num(sl.mutedGain);
+    const muted = sl.muted === true || (sl.muted === undefined && sl.gain === 0 && before !== null);
+    out.push({
+      place: i,
+      name: str(stageName(e && typeof e.name === 'string' ? e.name : humanizeId(ref.id), ref), 80) ?? '',
+      kind: kindOf(e || { ref }),
+      group: str(e && typeof e.group === 'string' ? e.group : '', 40) ?? '',
+      muted,
+    });
+  }
+  return out;
 }
 
 /** As many items of `list` as fit in `budget` bytes of JSON; `more` when some didn't. */
@@ -191,6 +226,7 @@ export function topicValue(topic, m) {
         timeSig: str(cur.timeSig, 8),
         index,
         cued: gt && gt.cued && typeof gt.id === 'string' ? gt.id : null,
+        places: placesOf(cur, m.inst),
       };
     }
     case 'setlist': {

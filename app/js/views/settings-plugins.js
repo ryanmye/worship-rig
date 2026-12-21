@@ -287,6 +287,25 @@ export function mountPlugins(d) {
       }));
   }
 
+  /**
+   * PLAYNOTES (API 1.1): an approved `play` integration's "Keep playing quietly while I play" (off: it stops when the
+   * player plays, the default; on: it goes on under the player at velocity 40 at most). PANIC and Pause all always
+   * stop it. Rig keeps the choice (RigPluginStore.playUnder), not the plugin.
+   */
+  function playRow(p) {
+    const approved = isObj(p.approved) && p.approved.play === true;
+    if (p.kind !== 'integration' || !approved || !api.setPlayUnder) return null;
+    const id = `st-pl-under-${p.id}`;
+    const box = h('input', { type: 'checkbox', id, 'data-testid': `pl-under-${p.id}`, disabled: busy,
+      on: { change: () => act(() => api.setPlayUnder(p.id, box.checked), (r) => say(!r.ok
+        ? `Not changed: ${errText(r)}.` : box.checked
+          ? `${nameOf(p)} keeps playing quietly while you play. Panic still stops it.`
+          : `${nameOf(p)} stops when you play.`)) } });
+    box.checked = p.playUnder === true;
+    return h('div.st-inline.st-pl-play', {},
+      box, h('label', { for: id, text: 'Keep playing quietly while I play' }));
+  }
+
   /** pl7-skeptic S3: closing Settings or leaving the category ends a pending export Learn (the next key would
    *  otherwise be taken with nothing on screen). */
   function cancelLearn() {
@@ -670,6 +689,7 @@ export function mountPlugins(d) {
       text: `Needs settings before it can run: ${missing.join(', ')}.` }) : null,
     netLine(p),
     exportRows(p),
+    playRow(p),
     h('div.st-inline.st-pl-buttons', {},
       enable, run,
       upd && hasCatalog ? b('Update', () => install(null, { id: p.id, name: p.name, version: upd.version,

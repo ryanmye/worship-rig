@@ -111,6 +111,7 @@ final class RigSelfTestPlugins {
     /// Lane PL7's integration row (RigSelfTestIntegrations.swift), run after the importer rows.
     private var integrations: RigSelfTestIntegrations?
     private var setflow: RigSelfTestSetFlow?
+    private var play: RigSelfTestPlay?
 
     /// Shorter supervision than the app's (RigPluginLimits defaults), so the rows fit the self-test's budget; the
     /// message, act and flood limits are the app's own.
@@ -169,7 +170,7 @@ final class RigSelfTestPlugins {
         rowOff { [self] in
             guard let p = host.enableSelfTestPlugins(root: root, limits: Self.limits) else {
                 for r in ["install", "escape", "bridge", "reload", "watchdog", "migrate", "crashloop", "flood",
-                          "fetch", "graph", "ui", "integration"] {
+                          "fetch", "graph", "ui", "integration", "play"] {
                     check("plugins-\(r)", false, "not run: RigHost.enableSelfTestPlugins gave no host")
                 }
                 return finish(done)
@@ -191,7 +192,9 @@ final class RigSelfTestPlugins {
                                                     rowUI { [self] in
                                                         rowImports { [self] in
                                                             rowIntegrations { [self] in
-                                                                rowSetFlow { [self] in finish(done) }
+                                                                rowSetFlow { [self] in
+                                                                    rowPlay { [self] in finish(done) }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -1755,6 +1758,18 @@ extension RigSelfTestPlugins {
         setflow = step
         step.run { [self] in
             setflow = nil
+            next()
+        }
+    }
+
+    /// PLAYNOTES (D67): plugins-play (RigSelfTestPlay.swift): a play plugin's notes reach the core, and stop.
+    private func rowPlay(_ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        let step = RigSelfTestPlay(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline,
+                                   allow: { [weak self] id in self?.allow(p, id) })
+        play = step
+        step.run { [self] in
+            play = nil
             next()
         }
     }

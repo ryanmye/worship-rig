@@ -367,6 +367,8 @@ final class RigPlugins: NSObject, RigShellFeature {
                     "canReload": store.source(p.id) != nil && !store.fromCatalogue(p.id),
                     "crashStopped": r?.crashStopped ?? false,
                     "missing": missingSettings(p), "status": statusOf(r), "logs": r?.recentLogs.count ?? 0,
+                    // PLAYNOTES (2.2): "Keep playing quietly while I play" (a plugin with `play`; off by default)
+                    "playUnder": store.playUnder(p.id),
                     // lane PL7 step 5: a running integration's sockets, last address and last refusal
                     "net": r?.state == .running ? (runInfo?(p.id) ?? NSNull()) : NSNull()]
         }

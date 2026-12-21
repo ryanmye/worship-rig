@@ -34,7 +34,7 @@ test('topic values: fixed fields only (an allowlist), from a snap and a ctl', ()
   assert.equal(topicValue('song', m), null, 'no library yet');
   assert.equal(applyFeed(m, snap(lib())), 'snap');
   assert.deepEqual(topicValue('song', m), { id: 'a', name: 'Amazing', key: 'D', tempo: 72, playKey: 'C',
-    timeSig: '3/4', index: 1, cued: null });
+    timeSig: '3/4', index: 1, cued: null, places: [] });
   assert.deepEqual(topicValue('setlist', m), { id: 's1', name: 'Sunday', index: 1, more: false,
     songs: [{ id: 'b', name: 'Blessed', key: 'Am', tempo: 120 }, { id: 'a', name: 'Amazing', key: 'D', tempo: 72 }] });
   assert.deepEqual(topicValue('library.index', m), { more: false, songs: [
@@ -53,6 +53,46 @@ test('topic values: fixed fields only (an allowlist), from a snap and a ctl', ()
   // nothing else of the library leaks: notes, settings, ids of other things
   for (const t of TOPICS) assert.ok(!JSON.stringify(topicValue(t, m)).includes('secret'), t);
   assert.equal(topicValue('nope', m), undefined);
+});
+
+test('PLAYNOTES: song.places lists the filled places with the stage name, a kind word and the mute', async () => {
+  const { kindOf, INSTRUMENT_KINDS } = await import('../../../app/js/shared/instrument-names.js');
+  const slots = [
+    { instrument: { type: 'sampler', id: 'grand' }, gain: 1 },
+    null,
+    { instrument: { type: 'synth', id: 'warm-pad' }, gain: 0, gainBeforeMute: 0.8 },
+    { instrument: { type: 'synth', id: 'drone' }, gain: 1 },
+    { instrument: { type: 'sampler', id: 'user:my-bells' }, gain: 1, muted: false },
+    { gain: 1 }, // no instrument: empty
+  ];
+  const inst = [
+    { ref: { type: 'sampler', id: 'grand' }, name: 'Grand Piano (Salamander)', group: 'Piano', secret: 'x' },
+    { ref: { type: 'synth', id: 'warm-pad' }, name: 'Warm Pad', group: 'Synth Pads' },
+    { ref: { type: 'synth', id: 'drone' }, name: 'Drone Oscillator', group: 'Synth Pads' },
+    { ref: { type: 'sampler', id: 'user:my-bells' }, name: 'My Bells (CC0)', category: 'mallet' },
+  ];
+  const l = lib();
+  l.songs.a.patch = { slots };
+  const m = createMirror();
+  applyFeed(m, JSON.stringify({ t: 'snap', seq: 1, epoch: 'e', lib: l, inst, ctl: null }));
+  assert.deepEqual(topicValue('song', m).places, [
+    { place: 0, name: 'Grand Piano', kind: 'piano', group: 'Piano', muted: false },
+    { place: 2, name: 'Warm Pad', kind: 'pad', group: 'Synth Pads', muted: true },
+    { place: 3, name: 'Sub Drone', kind: 'drone', group: 'Synth Pads', muted: false },
+    { place: 4, name: 'My Bells (CC0)', kind: 'bells', group: '', muted: false }, // a user name is kept whole
+  ]);
+  assert.ok(!JSON.stringify(topicValue('song', m)).includes('secret'));
+  // a patch that changes a place's sound changes the topic; a sound the list doesn't know reads as its id
+  assert.equal(applyFeed(m, JSON.stringify({ t: 'patch', seq: 2,
+    set: [['songs.a.patch.slots.1', { instrument: { type: 'synth', id: 'glass-keys' }, gain: 1 }]] })), 'patch');
+  assert.deepEqual(topicValue('song', m).places[1], { place: 1, name: 'Glass Keys', kind: 'other', group: '',
+    muted: false });
+  for (const [it, k] of [[{ group: 'Electric Piano' }, 'keys'], [{ group: 'Organ' }, 'organ'],
+    [{ group: 'Synth Keys' }, 'synth'], [{ group: 'Mallets & Bells' }, 'bells'], [{ category: 'pluck' }, 'guitar'],
+    [null, 'other']]) {
+    assert.equal(kindOf(it), k);
+    assert.ok(INSTRUMENT_KINDS.includes(k));
+  }
 });
 
 test('a name cut at 200 units never ends in half a surrogate pair (pl7-security-midway S7)', () => {

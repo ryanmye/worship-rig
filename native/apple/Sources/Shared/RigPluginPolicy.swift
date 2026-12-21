@@ -73,6 +73,12 @@ struct RigPluginLimits {
     var wsCallBurst = 50.0
     var httpRate = 1.0
     var httpBurst = 1.0
+    /// PLAYNOTES (API 1.1, api.md §9.5/§12): play.notes 4 calls a second, burst 8 (each carries up to 64 events
+    /// scheduled up to 10 s ahead, so a plugin needs about one a second); play.start / play.stop 2 a second, burst 4.
+    var playNotesRate = 4.0
+    var playNotesBurst = 8.0
+    var playStartRate = 2.0
+    var playStartBurst = 4.0
     /// PL3, api.md §8.1 / §12: an importer's `out.write` call may carry one chunk of at most `chunkBytes` decoded bytes
     /// (base64) on top of the 64 KiB (`limits.chunk` in welcome). 0: no message may pass 64 KiB (the runner sets it
     /// for every kind but importers). Such big messages also take their size from a bytes bucket of their own, in the
@@ -675,6 +681,10 @@ final class RigPluginSession {
         "net.ws.send": Method(kind: .integration, permission: "net"),
         "net.ws.close": Method(kind: .integration, permission: "net"),
         "net.http": Method(kind: .integration, permission: "net"),
+        // PLAYNOTES (API 1.1): answered by RigPluginPlay (extraMethods) after integrationGate
+        "play.start": Method(kind: .integration, permission: "play"),
+        "play.notes": Method(kind: .integration, permission: "play"),
+        "play.stop": Method(kind: .integration, permission: "play"),
     ]
     /// Answered here, in this file or by the runner (storage): PL2's own methods.
     static let builtIn: Set<String> = ["rig.info", "settings.get", "storage.get", "storage.set", "status.set",
@@ -725,6 +735,9 @@ final class RigPluginSession {
     private var subscribeBucket: RigTokenBucket
     private var wsBucket: RigTokenBucket
     private var httpBucket: RigTokenBucket
+    /// PLAYNOTES: play.notes, and play.start / play.stop.
+    private var playNotesBucket: RigTokenBucket
+    private var playStartBucket: RigTokenBucket
     private var lastNotify: TimeInterval?
     private var badWindow: RigEventWindow
     private var deniedWindow: RigEventWindow
@@ -789,6 +802,8 @@ final class RigPluginSession {
         subscribeBucket = RigTokenBucket(rate: limits.subscribeRate, burst: limits.subscribeBurst)
         wsBucket = RigTokenBucket(rate: limits.wsCallRate, burst: limits.wsCallBurst)
         httpBucket = RigTokenBucket(rate: limits.httpRate, burst: limits.httpBurst)
+        playNotesBucket = RigTokenBucket(rate: limits.playNotesRate, burst: limits.playNotesBurst)
+        playStartBucket = RigTokenBucket(rate: limits.playStartRate, burst: limits.playStartBurst)
         badWindow = RigEventWindow(window: limits.misbehaviourWindow)
         deniedWindow = RigEventWindow(window: limits.misbehaviourWindow)
         limitedWindow = RigEventWindow(window: limits.misbehaviourWindow)
@@ -1171,9 +1186,17 @@ final class RigPluginSession {
         case "rig.subscribe": ok = subscribeBucket.take(now)
         case "net.ws.open", "net.ws.send", "net.ws.close": ok = wsBucket.take(now)
         case "net.http": ok = httpBucket.take(now)
+        case "play.notes": ok = playNotesBucket.take(now)
+        case "play.start", "play.stop": ok = playStartBucket.take(now)
         default: return nil
         }
         if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
+        // PLAYNOTES: the events' shape and ranges (RigPluginPlayPolicy), before the main page sees them; a refusal
+        // is the plugin's mistake, counted like any other bad call (invalid / too-large answer, no suspension)
+        if let why = RigPluginPlayPolicy.check(method, a) {
+            bump("playRefused")
+            return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
+        }
         return nil
     }
 

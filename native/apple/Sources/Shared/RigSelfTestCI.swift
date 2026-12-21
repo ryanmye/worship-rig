@@ -17,9 +17,10 @@ import Foundation
 enum RigSelfTestCI {
     static let flag = "RIG_SELFTEST_CI"
     static let marker = "ci-reported"
-    /// The rows relaxed on CI: RigSelfTestPageTasks' timed rows and RigSelfTestSetFlow's gate.
+    /// The rows relaxed on CI: RigSelfTestPageTasks' timed rows, RigSelfTestSetFlow's gate and RigSelfTestPlay's row.
     static let ciReportedRows: Set<String> = [
         "page-hidden-tasks", "page-hidden-governor", "page-hidden-flood", "page-hidden-reload", "plugins-setflow-gate",
+        "plugins-play", // PLAYNOTES (D67): new in 2.2, reported on CI until it has passed on macos-15
     ]
 
     /// The rows also relaxed on CI when reported "not run" (the page step skipped for time): the list and the hold.

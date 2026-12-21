@@ -24,6 +24,7 @@ import { lateBaseline } from './remote-mac.js';
 import { pluginDevice, pluginGate, pluginMessage } from './shared/plugin-ops.js';
 import { cleanPluginText, cleanPluginName } from './shared/plugin-text.js';
 import { TOPICS, applyFeed, createMirror, topicValue, topicsFor } from './shared/plugin-topics.js';
+import { PLAY_CAPS, checkEvents, createPlayScheduler } from './shared/plugin-play.js';
 
 // lane PL4: the cleaning moved to shared/plugin-text.js (Settings › Plugins draws the same text); main.js's toast
 // still imports it from here
@@ -118,6 +119,7 @@ export function createPluginActions(o) {
     mirror.lib = null;
     mirror.ctl = null;
     mirror.seq = null;
+    mirror.inst = null;
     lastSent.clear();
   };
   const touch = () => {
@@ -205,20 +207,218 @@ export function createPluginActions(o) {
     return { ok: false, error: 'invalid' };
   }
 
+  // PLAYNOTES (2.2): a plugin's notes (`play.*`), made on the first play call
+  let playHost = null;
+  /**
+   * PLAYNOTES: Swift's play.start / play.notes / play.stop for a plugin (it checked the permission, the rates and the
+   * events' shape first), and its {op:'end'} when the plugin's run ends, {op:'config'} when "Keep playing quietly
+   * while I play" changes. Never throws.
+   * @param {{plugin:string, session:number, under?:boolean}} from stamped by Swift
+   * @param {{op:string, events?:Array<object>, under?:boolean}} req
+   * @returns {Promise<object>}
+   */
+  async function play(from, req) {
+    if (!isObj(from) || !isObj(req) || !pluginDevice(from.plugin)) return { ok: false, error: 'invalid' };
+    if (!playHost) {
+      if (req.op === 'end' || req.op === 'config') return { ok: true, value: null };
+      playHost = createPlayHost({ controller: o.controller, engine: o.engine,
+        timers: typeof o.timers?.setInterval === 'function' ? o.timers : undefined, emit: o.emitPlay });
+    }
+    return playHost.handle(from, req);
+  }
+
   return {
     act,
     state,
+    play,
     /** Lane PL8 (M4): the instance's lag governor now (remote-host `lag()`), or null when there is none. */
     lag: () => (host ? host.lag() : null),
     dispose: () => {
       watched = new Set();
       stop();
+      playHost?.dispose();
+      playHost = null;
     },
     get live() {
       return host !== null;
     },
     get watched() {
       return [...watched];
+    },
+  };
+}
+
+/**
+ * PLAYNOTES (Rig 2.2, plugin API 1.1 `play`): one plugin's play session at a time, on the main page. The plugin's
+ * notes wait in a shared/plugin-play.js queue (Rig's caps) and go to controller.pluginNote PLAY_CAPS.lookaheadSec
+ * before they are due, each with its exact engine time; nothing far ahead is ever queued in the engine, so a stop
+ * really stops.
+ *
+ * Every note the session started is released, and the session ends (event play.stopped {reason}), on:
+ *   - 'player': the player plays a note (any key, MIDI note or on-screen key), unless the user turned on "Keep playing
+ *     quietly while I play" for this plugin (from.under): then notes that start while the player plays are played at
+ *     most PLAY_CAPS.underVelMax loud and the plugin gets play.player {playing};
+ *   - 'panic': PANIC (the engine already silenced everything; a note-on already queued for the next moment gets a
+ *     forced note-off at its own time);
+ *   - 'audio': the audio engine restarted;
+ *   - Swift's {op:'end'}: the plugin's run ended (Stop, Pause all plugins, disable, remove, update, a crash, a
+ *     revocation, quit), or the plugin called play.stop: no event then.
+ * A song switch releases the notes and keeps the session (event play.released {reason:'song'}): no plugin note is
+ * left sounding on a song that is gone, and background music can go on with the new song's sounds.
+ * @param {object} o
+ * @param {object} o.controller controller.js (pluginNote, onPlayerNote, events 'action' / 'song' / 'statechange')
+ * @param {object} [o.engine] for engine time (ctx.currentTime)
+ * @param {{setInterval:Function, clearInterval:Function}} [o.timers]
+ * @param {() => number} [o.now] ms
+ * @param {(id:string, session:number, name:string, data:object) => void} [o.emit] an event for the plugin (to Swift)
+ * @param {object} [o.caps]
+ * @returns {{handle:(from:object, req:object) => object, dispose:() => void, readonly session:object|null}}
+ */
+export function createPlayHost(o) {
+  const caps = o.caps || PLAY_CAPS;
+  const c = o.controller;
+  const timers = o.timers || {
+    setInterval: (...a) => globalThis.setInterval(...a),
+    clearInterval: (t) => globalThis.clearInterval(t),
+  };
+  const nowMs = o.now || (() => (globalThis.performance?.now ? globalThis.performance.now() : Date.now()));
+  const emit = typeof o.emit === 'function' ? o.emit : () => {};
+  const TICK_MS = 40;
+  let s = null; // {id, session, t0, under, sched, timer, ducking}
+  let lastPlayer = -Infinity; // ms of the player's last note-on (kept while the host lives)
+
+  const sec = () => (s ? (nowMs() - s.t0) / 1000 : 0);
+  const ctxNow = () => {
+    const t = o.engine?.ctx?.currentTime;
+    return Number.isFinite(t) ? t : null;
+  };
+  const tell = (name, data) => {
+    if (!s) return;
+    try {
+      emit(s.id, s.session, name, data);
+    } catch (err) {
+      console.warn('[plugins] a play event could not be sent', err);
+    }
+  };
+  /** Hand ops (session times) to the controller with engine times. */
+  const send = (ops, force = false) => {
+    if (!s || !ops.length) return;
+    const t = sec();
+    const base = ctxNow();
+    const playing = nowMs() - lastPlayer < caps.underHoldSec * 1000;
+    for (const op of ops) {
+      const when = base === null ? undefined : base + Math.max(0, op.at - t);
+      // PLAYNOTES (12-21): `place` aims the note at one place of the song (controller.pluginNote skips it when the
+      // engine can't, rather than playing it on every place)
+      const at = op.place === undefined ? {} : { place: op.place };
+      if (op.op === 'on') {
+        const vel = s.under && playing ? Math.min(op.vel, caps.underVelMax) : op.vel;
+        c.pluginNote(s.id, true, op.note, vel, { when, ...at });
+      } else c.pluginNote(s.id, false, op.note, 0, { when, force, ...at });
+    }
+  };
+  const tick = () => {
+    if (!s) return;
+    if (s.ducking && nowMs() - lastPlayer >= caps.underHoldSec * 1000) {
+      s.ducking = false;
+      tell('play.player', { playing: false });
+    }
+    send(s.sched.due(sec() + caps.lookaheadSec));
+  };
+  /** End the session: release (or, after a PANIC / restart, forget) every note; tell the plugin unless it asked. */
+  const end = (reason, { release = true, quiet = false } = {}) => {
+    if (!s) return;
+    const t = sec();
+    send(release ? s.sched.releaseAll(t) : s.sched.forget(t), !release);
+    if (!quiet) tell('play.stopped', { reason });
+    timers.clearInterval(s.timer);
+    s = null;
+  };
+
+  const offPlayer = typeof c?.onPlayerNote === 'function' ? c.onPlayerNote(() => {
+    lastPlayer = nowMs();
+    if (!s) return;
+    if (!s.under) return end('player');
+    if (!s.ducking) {
+      s.ducking = true;
+      tell('play.player', { playing: true });
+    }
+  }) : () => {};
+  const onAction = (e) => {
+    if (e?.detail?.type === 'panic') end('panic', { release: false });
+  };
+  const onSong = () => {
+    if (!s) return;
+    send(s.sched.releaseAll(sec()));
+    tell('play.released', { reason: 'song' });
+  };
+  const onState = (e) => {
+    if (e?.detail?.state === 'restarted') end('audio', { release: false });
+  };
+  c?.addEventListener?.('action', onAction);
+  c?.addEventListener?.('song', onSong);
+  c?.addEventListener?.('statechange', onState);
+
+  const fail = (error, message) => ({ ok: false, error, message });
+
+  /**
+   * @param {{plugin:string, session:number, under?:boolean}} from
+   * @param {{op:string, events?:Array<object>, under?:boolean}} req
+   */
+  function handle(from, req) {
+    const id = from.plugin;
+    const mine = s && s.id === id && s.session === from.session;
+    switch (req.op) {
+      case 'start': {
+        if (typeof c?.pluginNote !== 'function') return fail('failed', 'this Worship Rig cannot play plugin notes');
+        if (mine) return { ok: true, value: { now: sec() } };
+        if (s && s.id !== id) return fail('busy', 'another plugin is playing');
+        if (s) end('stopped', { quiet: true }); // the same plugin's older run
+        if (from.under !== true && nowMs() - lastPlayer < caps.quietSec * 1000) {
+          return fail('busy', 'the player is playing');
+        }
+        s = { id, session: from.session, t0: nowMs(), under: from.under === true, sched: createPlayScheduler(caps),
+          timer: null, ducking: false };
+        s.timer = timers.setInterval(tick, TICK_MS);
+        s.timer?.unref?.();
+        // places: whether notes can be aimed at one place (Swift adds the rest of `caps`)
+        return { ok: true, value: { now: 0, places: c.canAimPlaces?.() === true } };
+      }
+      case 'notes': {
+        if (!mine) return fail('stopped', 'no play session: call play.start');
+        const chk = checkEvents(req.events, caps);
+        if (!chk.ok) return fail(chk.code, chk.message);
+        const r = s.sched.add(chk.events, sec());
+        if (!r.ok) return fail(r.code, r.message);
+        tick();
+        return { ok: true, value: { now: sec(), queued: r.queued } };
+      }
+      case 'stop':
+        if (mine) end('plugin', { quiet: true });
+        return { ok: true, value: null };
+      case 'end':
+        if (s && s.id === id) end('stopped', { quiet: true });
+        return { ok: true, value: null };
+      case 'config':
+        if (s && s.id === id) s.under = req.under === true;
+        return { ok: true, value: null };
+      default:
+        return fail('invalid', 'unknown play op');
+    }
+  }
+
+  return {
+    handle,
+    dispose() {
+      end('stopped', { quiet: true });
+      offPlayer();
+      c?.removeEventListener?.('action', onAction);
+      c?.removeEventListener?.('song', onSong);
+      c?.removeEventListener?.('statechange', onState);
+    },
+    get session() {
+      return s ? { id: s.id, session: s.session, under: s.under, pending: s.sched.pending,
+        sounding: s.sched.sounding } : null;
     },
   };
 }

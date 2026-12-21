@@ -17838,3 +17838,83 @@ dropdown menu. too many sounds". With a large library (393 pads on the test Mac)
   Perform sidebar › Drone…" and `u5b.tests.mjs`'s drone writes go through the chooser; ui-v6-ipad's PORTRAIT sidebar
   test checks the chooser (on screen, covering Perform, 44 px tiles / buttons, still Perform); remote-full opens it on
   the phone and probes `v6-dc-folder`.
+
+## PLAYNOTES (2.2): plugins can play notes (plugin API 1.1 `play`, D67)
+
+Mac app only (only the Mac has a plugin host). Plugin API 1.1 is additive: Rig 2.2 accepts `"api": "1.0"` and
+`"1.1"`, and a 1.0 manifest loads unchanged. The SDK repo's branch `api-1.1-play` has the spec text (api.md §9.5,
+permissions.md `play`); `native/docs/plugin-api/*.schema.json` are its copies. `app/js/engine` is untouched.
+
+- **Permission.** `"permissions": {"play": true}` (integrations only; only `true`), needs `"api": "1.1"` (host
+  rule, RigPluginManifest) and should say minRig 2.2.0 (a rigp rule). Sheet line (shared/plugin-sheet.js
+  `PLAY_WORDS`): "Play notes on your instruments (stops when you play or press Panic)". An upgrade that adds it asks
+  again (addedPermissions / RigPluginGrants.added, unchanged).
+- **Methods** (plugin → host; RigPluginPolicy methods table, permission `play`; RigPlugins.extraMethods →
+  RigPluginPlay.swift → `__rigShell.pluginPlay(from, req)` → plugin-actions.js `createPlayHost`):
+  - `play.start {}` → `{now: 0, caps}` (caps: the numbers below, `places`). `busy` while another plugin plays, or
+    within 2 s of the player's last note unless keep-playing is on.
+  - `play.notes {events: [{at, note, vel, dur, place?}]}` → `{now, queued}`; all or nothing.
+  - `play.stop {}` → `null`.
+  - Events: `play.stopped {reason: player|panic|audio|page}`, `play.released {reason: 'song'}`,
+    `play.player {playing}`.
+- **Caps** (shared/plugin-play.js `PLAY_CAPS` = RigPluginPlayPolicy, test/unit/plugins/play-mirror.test.mjs): 64
+  events a call (`too-large`); note 21..108, vel 1..96, dur 0.05..60 s, at ≥ 0, place 0..15, no other field
+  (`invalid`, checked in Swift and again on the page); at most 10 s ahead, up to 1 s late plays at once, later
+  `invalid`; 12 note-ons in any second of session time, 16 sounding at once, 256 waiting (`rate-limited`, counts
+  toward §12's suspension). Buckets: play.notes 4/s burst 8, play.start + play.stop 2/s burst 4. One plugin plays at
+  a time. The page hands each note to `controller.pluginNote` 0.12 s before it is due (40 ms tick), with its exact
+  engine `when`, so nothing far ahead sits in the engine and a stop is immediate.
+- **Stop rules** (createPlayHost). Released and ended (play.stopped): the player's note-on (controller
+  `onPlayerNote`: every note through noteOnFrom that isn't a plugin's; the pedal doesn't count), PANIC (forgotten,
+  with a forced note-off at its onset for a note-on already queued in the engine), an audio restart, a reload of
+  Rig's window (Swift, `pageDidCommit`). Released quietly: the plugin's run ends (Stop, Pause all, disable, remove,
+  update, revocation, crash, quit: RigPluginPlay chains `runEvent` and sends `{op:'end'}`; a stopping session
+  refuses play.* with `stopped`). A song switch releases every note, drops the queue and keeps the session
+  (play.released). Perform Lock doesn't block plugin notes. Idle sessions are never closed.
+- **"Keep playing quietly while I play"** (Settings › Plugins, `pl-under-<id>`, shown for an approved `play`
+  integration; `rig.plugins.setPlayUnder` → `pluginSetPlayUnder` → RigPluginStore `playUnder`, off by default,
+  listed as `playUnder`). On: the player's notes don't end the session; a note that starts within 4 s of the
+  player's last note plays at velocity 40 at most, and the plugin gets play.player. PANIC and Pause all still stop
+  it.
+- **Notes reach the engine only through controller.pluginNote**, as their own held-note source `@plugin:<id>` (no
+  keyboard name, so on the 2.0 core a layer filtered to one of the player's keyboards or a channel never plays them;
+  the shared refcount means a plugin's note and the player's never release each other). Plugin notes count as input
+  (they keep the audio awake).
+- **Places** (`place`, Ryan's ruling 12-21). A note with `place: i` sounds on that place only: source
+  `@plugin:<id>#<i>` with `from.slot = i`. **Native core** (minor 8, capability `noteSlot`, contract 1.2.0):
+  `NoteFrom.slot` / `Src.slot` (each (port, slot) its own source); `Perform::accepts` takes only that slot, whatever
+  its keyboard / channel filter; the slot's key range doesn't apply (its octave, transpose, touch, mono, sustain
+  and level do); an aimed note, or any note meeting one with no filters on, goes the filtered path (`pressFiltered`,
+  voices held per source), so neither sounds on the other's places. bridge-engine `noteSlots` and `_fromArg` pass
+  `slot` only to such a core; mock-native has the capability. `controller.canAimPlaces()`: without it (the web
+  engine, an older core) a placed note is skipped, never stacked on every place; play.start answers
+  `caps.places`. Empty, soundless or missing places: nothing sounds (no error). A muted place is not skipped: the
+  note plays there at the place's muted level (Ryan, 12-21).
+- **`song` topic** (shared/plugin-topics.js): adds `places: [{place, name, kind, group, muted}]`, the song's filled
+  places: `name` the stage name Perform shows (stageName moved to the new pure shared/instrument-names.js,
+  re-exported by views/components/instrument-groups.js), `kind` one word (piano, keys, organ, pad, synth, lead,
+  bells, guitar, bass, strings, choir, drone, other) from the picker group or the sampler category. Names come from
+  the remote feed's snapshot `inst` list (the mirror keeps it).
+- **Tests** (each fails without its change):
+  - swift-unit `tests/plugins/play.swift` `testPlay`: manifest rules, permission, static checks (place too), 64 /
+    65 events, buckets, stopping, store flag, caps, the play.start answer. manifest-vectors: 6 PLAYNOTES cases;
+    "api 1.1 is refused" became "api 1.2 is refused"; rig.info answers RigPluginAPI.version.
+  - test/unit/plugins/play.test.mjs (21): checkEvents, the scheduler's caps, strikes per place, releaseAll /
+    forget, four simulated hours bounded, host scheduling with engine times, every stop rule, keep-playing ducking
+    and start, idle sessions, song switch dropping the queue, place forwarding and `caps.places`.
+  - play-mirror.test.mjs; topics.test.mjs `places`; settings-ui.test.mjs (sheet line, setPlayUnder member);
+    test/phase1/shell/plugin-notes.test.mjs (5: the source, `when`, sharing with the player, onPlayerNote, forced
+    note-off, places with and without an engine that aims); test/unit/engine-bridge kbd.test.mjs (noteSlots,
+    from.slot); settings suite "Plugins (PLAYNOTES)" (the toggle).
+  - core `tests/test_kbd.cpp`: 3 PLAYNOTES cases (hello minor 8 + noteSlot; aimed notes ignore range and filter,
+    empty / missing places skipped; aimed and unaimed sources of one note hold only their own voices, an aimed note
+    on an empty place doesn't swallow the player's; panic). All three fail with the core change reverted.
+  - Self-test row **plugins-play** (RigSelfTestPlay.swift, after plugins-setflow; reported, not required, on CI:
+    RigSelfTestCI.ciReportedRows, tests/plugins/selftest-ci.swift): a tiny play plugin (api 1.1, read song, play,
+    four exports fired through RigPluginIntegrations.invoke) installs and is approved; play.start answers
+    `caps.places: true`; a note aimed at the song's first filled place raises that slot's meter in the core's render
+    and no other; an unaimed note raises at least one; a long note shows in the core's held count, then the player's
+    note (through `__rig.midi`) ends the session with play.stopped {player} and the core holds nothing; the same for
+    PANIC (play.stopped {panic}) and for the plugin's stop. On the M4 (check.sh apple-mac,selftest at a957f212): the row passed in
+    9.4 s; the self-test 86 checks, every required one passed, in 132 s. The row needs 16 s of the plugin rows'
+    budget, so on a slow CI VM it may be reported "not run".
