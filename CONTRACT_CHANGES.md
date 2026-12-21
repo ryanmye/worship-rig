@@ -17844,7 +17844,8 @@ permissions.md `play`); `native/docs/plugin-api/*.schema.json` are its copies. `
   voices held per source), so neither sounds on the other's places. bridge-engine `noteSlots` and `_fromArg` pass
   `slot` only to such a core; mock-native has the capability. `controller.canAimPlaces()`: without it (the web
   engine, an older core) a placed note is skipped, never stacked on every place; play.start answers
-  `caps.places`. Empty, soundless or missing places: nothing sounds (no error).
+  `caps.places`. Empty, soundless or missing places: nothing sounds (no error). A muted place is not skipped: the
+  note plays there at the place's muted level (Ryan, 12-21).
 - **`song` topic** (shared/plugin-topics.js): adds `places: [{place, name, kind, group, muted}]`, the song's filled
   places: `name` the stage name Perform shows (stageName moved to the new pure shared/instrument-names.js,
   re-exported by views/components/instrument-groups.js), `kind` one word (piano, keys, organ, pad, synth, lead,
@@ -17864,3 +17865,10 @@ permissions.md `play`); `native/docs/plugin-api/*.schema.json` are its copies. `
   - core `tests/test_kbd.cpp`: 3 PLAYNOTES cases (hello minor 8 + noteSlot; aimed notes ignore range and filter,
     empty / missing places skipped; aimed and unaimed sources of one note hold only their own voices, an aimed note
     on an empty place doesn't swallow the player's; panic). All three fail with the core change reverted.
+  - Self-test row **plugins-play** (RigSelfTestPlay.swift, after plugins-setflow; reported, not required, on CI:
+    RigSelfTestCI.ciReportedRows, tests/plugins/selftest-ci.swift): a tiny play plugin (api 1.1, read song, play,
+    four exports fired through RigPluginIntegrations.invoke) installs and is approved; play.start answers
+    `caps.places: true`; a note aimed at the song's first filled place raises that slot's meter in the core's render
+    and no other; an unaimed note raises at least one; a long note shows in the core's held count, then the player's
+    note (through `__rig.midi`) ends the session with play.stopped {player} and the core holds nothing; the same for
+    PANIC (play.stopped {panic}) and for the plugin's stop.
