@@ -198,16 +198,69 @@
    }
   },
   {
-   "name": "api 1.1 is refused (newer minor)",
+   "name": "api 1.2 is refused (newer minor)",
    "base": "importer",
    "set": {
-    "api": "1.1"
+    "api": "1.2"
    },
    "expect": {
     "code": "api-version",
     "field": "api"
    },
    "host": true
+  },
+  {
+   "name": "SETLIST: api 1.1 is accepted",
+   "base": "integration",
+   "set": {
+    "api": "1.1"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "SETLIST: setlist true on an API 1.1 integration",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.setlist": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "SETLIST: setlist needs API 1.1",
+   "base": "integration",
+   "set": {
+    "permissions.setlist": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.setlist"
+   },
+   "host": true
+  },
+  {
+   "name": "SETLIST: setlist false is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.setlist": false
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.setlist"
+   }
+  },
+  {
+   "name": "SETLIST: an importer can't ask for setlist",
+   "base": "importer",
+   "set": {
+    "api": "1.1",
+    "permissions.setlist": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.setlist"
+   }
   },
   {
    "name": "api 2.0 is refused",

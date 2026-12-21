@@ -17794,3 +17794,28 @@ are unchanged throughout (FACTORY_VERSION stays).
 - Tests: `test/unit/v6/design-p.test.mjs`, `test/phase2/ui-v6/designp.tests.mjs`, `ui-v6-edit/designp.tests.mjs`,
   `ui-v6-ipad/designp.tests.mjs`, settings `v6.mjs` "DESIGN-P UI-4"; suites asserting the old words / controls
   updated (ui-v6, ui-v6-ipad, chart, settings, ui-core, migration-1x, themes, edit-v2 song, shell bank / packs).
+
+## SETLIST (2.2, plugin API 1.1): plugins build setlists and set those songs' keys
+
+- **Why.** A Planning Center integration (and later others) needs Rig's setlist to match a service plan: the plan's
+  songs in order, in the plan's keys. Before this, a plugin could read `setlist` / `library.index` and act
+  (`transposeBy` on the current song only), but not make a setlist. Spec: rigbuild SETLIST.md; SDK spec/api.md §9.7.
+- **Manifest.** `permissions.setlist: true` (integrations; needs `api: "1.1"`, host refusal on `permissions.setlist`).
+  `RigPluginAPI.minor` = 1 (Rig 2.2 accepts 1.0 and 1.1; the same edit PLAYNOTES / PANELS make). Sheet line
+  (`plugin-sheet.js` `SETLIST_WORDS`): "Build setlists from your library and set those songs' keys (never deletes
+  songs or changes their sounds)".
+- **Methods.** `setlist.set {name, items:[{song, key?}] (≤ 100), hands?: follow|keep}` → `{id, created, songs, keys}`
+  and `setlist.undo {}` → `{undone}`. RigPluginSession: kind integration, permission `setlist`, one bucket (1/s,
+  burst 3), `RigPluginSetlistPolicy` shape check; `RigPluginSetlist` (extraMethods) → `__rigShell.pluginSetlist(from,
+  req)` (main.js) → `app/js/plugin-setlist.js`.
+- **Library rules.** A setlist the plugin made carries `plugin: <id>` (normalizeSetlist keeps it); a same-named one
+  the user or another plugin made → `busy`, never touched. ≤ 20 per plugin. Never selected. Refused under Perform
+  Lock (`locked`) and in a read-only library (`failed`). Keys reuse the song's `hearIn` / `playIn` /
+  `transposeOctave` (follow = Perform's key grid, keep = Perform's transpose); a key of the other mode is the
+  relative. Nothing else on a song is written. Toast "<Plugin> built “<name>”" with Undo (8 s); Undo / setlist.undo
+  restores the setlist and each key, except what the user changed since.
+- **Store.** `replaceSetlistSongs(id, songIds)`: a setlist's whole list, Perform's position following the current
+  entry (same place, else its first new place, else a gap).
+- Tests: `test/unit/plugins/setlist.test.mjs` (11), `native/apple/tests/plugins/main.swift` `testSetlist`, 5
+  manifest vectors (the old "api 1.1 is refused" vector now says 1.2), settings `plugins.mjs` "Plugins (SETLIST)";
+  schema copies re-pinned to the SDK's api-1.1-setlist.

@@ -244,7 +244,9 @@
                   "net.ws.open",
                   "net.ws.send",
                   "net.ws.close",
-                  "net.http"
+                  "net.http",
+                  "setlist.set",
+                  "setlist.undo"
                 ]
               }
             }
@@ -564,6 +566,8 @@
             "net.ws.send",
             "net.ws.close",
             "net.http",
+            "setlist.set",
+            "setlist.undo",
             "action.invoke"
           ]
         },
@@ -1055,6 +1059,47 @@
             "properties": {
               "args": {
                 "$ref": "#/$defs/args.net.http"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "setlist.set"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.setlist.set"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "setlist.undo"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.setlist.undo"
               }
             }
           }
@@ -1958,6 +2003,87 @@
         "values": {
           "type": "object",
           "maxProperties": 32
+        }
+      }
+    },
+    "args.setlist.set": {
+      "type": "object",
+      "required": [
+        "name",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Rig cleans it and cuts it to 60 characters; a setlist this plugin made with this name is replaced."
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/setlistItem"
+          }
+        },
+        "hands": {
+          "enum": [
+            "follow",
+            "keep"
+          ],
+          "description": "follow (default): the hands move with the key (Perform's key grid); keep: Easy Transpose takes the difference (Perform's transpose)."
+        }
+      }
+    },
+    "setlistItem": {
+      "type": "object",
+      "required": [
+        "song"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "song": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "A library song id (library.index)."
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-G][#b]?m?$",
+          "description": "The key the band hears, e.g. G, Bb, F#m."
+        }
+      }
+    },
+    "args.setlist.undo": {
+      "type": "object",
+      "maxProperties": 0
+    },
+    "value.setlist.set": {
+      "type": "object",
+      "required": [
+        "id",
+        "created",
+        "songs",
+        "keys"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "created": {
+          "type": "boolean"
+        },
+        "songs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "keys": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         }
       }
     }

@@ -451,7 +451,7 @@ func value(_ out: [RigPluginSession.Output]) -> Any? {
 func testSessionPL1() {
     let s = session("integration", #"{"notify":true,"actions":["go"]}"#)
     let info = value(s.receive(call(1, "rig.info", "{}"), now: 1)) as? [String: Any]
-    expect(info?["rig"] as? String == "2.0.0" && info?["api"] as? String == "1.0", "rig.info {rig, api}")
+    expect(info?["rig"] as? String == "2.0.0" && info?["api"] as? String == RigPluginAPI.version, "rig.info {rig, api}")
     expect((info?["methods"] as? [String])?.contains("rig.act") == true, "rig.info methods")
     expect(value(s.receive(call(2, "status.set", #"{"state":"warning","text":"x"}"#), now: 1)) is NSNull,
            "status.set → null; warning is a state")
@@ -1622,6 +1622,62 @@ testReview()
 testRound1()
 testRound2()
 testSchemeQueue()
+
+// MARK: SETLIST (API 1.1): the `setlist` permission, setlist.set / setlist.undo in the session
+
+func setlistManifest(_ perms: String, api: String = "1.1") -> Result<RigPluginManifest, RigPluginManifestError> {
+    let o: [String: Any] = ["api": api, "id": "org.example.t", "name": "T", "version": "1.0.0", "kind": "integration",
+                            "minRig": "2.2.0", "entry": "main.js", "author": "a", "license": "MIT",
+                            "permissions": json(perms), "integration": [String: Any]()]
+    return RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.2.0")
+}
+
+func testSetlist() {
+    expect(RigPluginAPI.version == "1.1", "Rig 2.2 speaks plugin API 1.1")
+    guard case .success(let m) = setlistManifest(#"{"setlist":true,"read":["library.index"]}"#) else {
+        return expect(false, "an API 1.1 integration may ask for setlist")
+    }
+    if case .failure(let e) = setlistManifest(#"{"setlist":true}"#, api: "1.0") {
+        expect(e.field == "permissions.setlist", "setlist with api 1.0 is refused on permissions.setlist: \(e)")
+    } else { expect(false, "setlist needs api 1.1") }
+    if case .success = setlistManifest(#"{"setlist":false}"#) { expect(false, "setlist false is refused") }
+    let s = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.2.0",
+                             extraMethods: ["setlist.set", "setlist.undo"])
+    _ = s.receive(up, now: 0)
+    let hello11 = hello.replacingOccurrences(of: #""api":"1.0""#, with: #""api":"1.1""#)
+    expect(sends(s.receive(msg(hello11), now: 0)).first?["t"] as? String == "welcome", "welcome (API 1.1)")
+    let ok = #"{"name":"Sunday","items":[{"song":"s1","key":"G"},{"song":"s2"}],"hands":"keep"}"#
+    let h = s.receive(call(1, "setlist.set", ok), now: 1)
+    expect(h.contains { if case .hostCall(_, "setlist.set", _) = $0 { return true }; return false },
+           "setlist.set goes to RigPluginSetlist")
+    expect(s.receive(call(2, "setlist.undo", "{}"), now: 1).contains {
+        if case .hostCall(_, "setlist.undo", _) = $0 { return true }; return false
+    }, "setlist.undo goes to RigPluginSetlist")
+    // the shape, before the page sees it
+    for (i, bad) in [#"{"items":[]}"#, #"{"name":"x","items":{}}"#, #"{"name":"x","items":[{"song":3}]}"#,
+                     #"{"name":"x","items":[{"song":"a","sounds":1}]}"#, #"{"name":"x","items":[],"hands":"both"}"#,
+                     #"{"name":"x","items":[{"song":"a","key":"Gmajor"}]}"#, #"{"name":"x","items":[],"select":true}"#]
+        .enumerated() {
+        expect(errCode(s.receive(call(10 + i, "setlist.set", bad), now: Double(10 + 2 * i))) == "invalid",
+               "setlist.set refuses \(bad)")
+    }
+    let many = "[" + Array(repeating: #"{"song":"a"}"#, count: 101).joined(separator: ",") + "]"
+    expect(errCode(s.receive(call(30, "setlist.set", #"{"name":"x","items":"# + many + "}"), now: 40)) == "too-large",
+           "over 100 items: too-large")
+    expect(errCode(s.receive(call(31, "setlist.undo", #"{"x":1}"#), now: 50)) == "invalid", "undo takes no args")
+    // the bucket: 1 a second, burst 3
+    var limited = 0
+    for i in 0..<6 where errCode(s.receive(call(40 + i, "setlist.undo", "{}"), now: 60)) == "rate-limited" {
+        limited += 1
+    }
+    expect(limited == 3, "setlist bucket: burst 3 then rate-limited (\(limited))")
+    // no permission: an integration without `setlist`
+    let n = session("integration", #"{"notify":true}"#, extra: ["setlist.set", "setlist.undo"])
+    expect(errCode(n.receive(call(1, "setlist.set", ok), now: 1)) == "no-permission", "setlist without permission")
+    // an importer can't ask for it
+    expect(RigPluginManifest.permissionsByKind[.importer]?.contains("setlist") == false, "importers: no setlist")
+}
+
 testReviewRound2()
 testDiag()
 testFiles(args.count > 2 ? args[2] : NSTemporaryDirectory())
@@ -1639,6 +1695,7 @@ testSelftestCI() // lane PL8 (selftest-ci.swift): skeptic S1
 testSelftestClock() // lane REDPL8 (selftest-clock.swift): page-hidden-flood's input stamp
 testPluginPageHold() // lane PL8 (page-hold.swift): skeptic S6
 testPluginStateWatch() // lane SETFLOWTEST (state-watch.swift): the launch race
+testSetlist() // lane PCO (SETLIST): API 1.1 `setlist`
 testSigningAll(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PLUGINS21 (signing.swift): 2.1 signing
 testPublishedVectors(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
     .appendingPathComponent("sign-vectors", isDirectory: true), args.count > 2 ? args[2] : NSTemporaryDirectory())

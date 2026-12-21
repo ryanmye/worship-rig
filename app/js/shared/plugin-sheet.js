@@ -71,6 +71,10 @@ export const ACTION_WORDS = Object.freeze({
   toggleClick: 'Turn the click on or off', startClick: 'Start the click', stopClick: 'Stop the click',
 });
 
+/** SETLIST (API 1.1, Rig 2.2): the `setlist` permission's sheet line (spec/permissions.md, SETLIST.md). */
+export const SETLIST_WORDS = 'Build setlists from your library and set those songs\' keys (never deletes songs or '
+  + 'changes their sounds)';
+
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const list = (v) => (Array.isArray(v) ? v : []);
 const quoted = (s) => `“${s}”`;
@@ -142,6 +146,8 @@ export function permissionLines(perms, kind, full, fields) {
   for (const e of list(p.exports)) {
     if (isObj(e)) add('exports', `Add ${quoted(clean(e.label))} to MIDI Learn and pedals`);
   }
+  // SETLIST (API 1.1): spec/permissions.md's sheet wording, word for word
+  if (p.setlist === true) add('setlist', SETLIST_WORDS);
   if (p.notify === true) add('notify', 'Show short messages in Rig (at most one every 10 seconds)');
   if (!out.length && kind !== undefined) add('none', 'Nothing: it asks for no permissions.');
   return out;
