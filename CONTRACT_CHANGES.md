@@ -18125,3 +18125,24 @@ them with its own sidebar parts.
   - swift-unit.test.mjs "CATALOG e2e": two signed packages from a local server; as Rig 2.1.2 it installs 1.0.1, as
     2.2.0 it installs 1.1.0.
   - SDK `npm test`: add, replace, refuse, revoke and the bound; each bad field; release-plugin.sh over three releases.
+
+## REAL22 (2.2): real plugins in the real Mac app (WKWebView, native core)
+
+Lane REAL22 ran four real plugins (a private play plugin, SetFlow 1.1.0, Planning Center, ProPresenter) in the built
+Mac app over the self-test's null output, installed and used by real mouse and key events. No interface changed.
+
+- **Lost first panel** (plugin-panels.js). `pluginPanel` (a panel.set) reaches the page at once, the list that names
+  its tab at most every 0.1 s. A plugin that drew before that list came had its panel dropped, and its tab said
+  "Waiting for …" until its next run. A `set` for a tab the page doesn't know now asks `pluginPanels` again (tabs and
+  items, as at load). Tests: panels-page.test.mjs; the self-test row below found it.
+- **Self-test row `plugins-panel`** (RigSelfTestPanel.swift, after plugins-play; required on a Mac, reported on CI):
+  a tiny panel plugin's tab in the real sidebar, a click to the plugin, settings.set stored, Settings' save back to
+  the tab, stopped + Start, removed. 0.4 s on the M4; it needs 8 s of the plugin rows' budget.
+- **Panel layout** (styles-v6-sidebar.css): segments are as wide as their words (equal shares cut "Evening" beside
+  "Low"); a panel's items never shrink (the status line was squeezed to 22 px under its text, whenever the panel was
+  taller than the sidebar); with `data-many` a tab is as wide as its word (64 px columns cut "ProPresenter", a
+  12-letter title, which is the most a manifest may have). ui-v6 PANELS "five segments …" and "9 tabs …".
+- **Slider values** (shared/plugin-panel.js `acceptPanelInput`, plugin-panels.js): 12 significant digits, and the page
+  sends the accepted value, not the raw one (1.45, not 1.4500000000000002, which settings.set then stored).
+- **Settings › Plugins**: a `map` field's lines have one order (numbers in order, then words by name): the Mac's
+  answer follows a Swift dictionary, whose order changes from launch to launch. "Starting X…" goes once X runs.
