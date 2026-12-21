@@ -107,11 +107,17 @@ export async function u5bTests(x) {
           set('[data-testid="v6e-drone-move"] input', 200);
         });
         await page.waitForTimeout(100);
-        // DRONEPICK: the sound is one button and its menu (opened over Edit: the menu's rows keep their v6- ids)
+        // DRONEPICK / DRONECHOOSE: the sound is one button and the Drone sound chooser (opened over Edit: its ids
+        // are v6-dchoose's and the chooser's own)
         for (const v of ['files', 'synth']) {
           await page.click('[data-testid="v6e-drone-sound"]');
-          await page.click(`[data-testid="v6-drone-menu"] .v6-dm-it[data-value="${v}"]`);
-          await page.click('[data-testid="v6-dm-done"]');
+          await page.click(`[data-testid="v6-dchoose"] .v6e-ch-cat[data-kind="src"]`);
+          await page.click(`[data-testid="v6-dchoose"] .v6e-ch-tile[data-value="drone:${v}"]`);
+          // (the sound it is already: Use has nothing to do, Cancel)
+          const same = await ev((x) => document.querySelector(`[data-testid="v6-dchoose"] .v6e-ch-tile.cur`)
+            ?.dataset.value === `drone:${x}`, v);
+          await page.click(`[data-testid="v6-dchoose"] [data-testid="${same ? 'v6e-ch-cancel' : 'v6e-ch-use'}"]`);
+          await page.waitForFunction(() => !document.querySelector('[data-testid="v6-dchoose"]'));
         }
         await page.click('[data-testid="v6e-drone-keys"] .key-btn[data-pc="2"]');
         await page.click('[data-testid="v6e-drone-quality"] .seg[data-value="true"]');

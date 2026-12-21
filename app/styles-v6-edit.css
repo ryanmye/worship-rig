@@ -243,7 +243,7 @@
    (≥ 600 px: ON · keys · sound + sliders) applies by the room it gets here; Keep / Follow are Behaviour, the pad
    line is My Pads */
 .v6.v6-edit .v6e-dmod { container: v6sb / inline-size; }
-.v6.v6-edit .v6e-dmod :is(.v6-d-tg, .v6-pads) { display: none !important; }
+.v6.v6-edit .v6e-dmod :is(.v6-d-tg, .v6-pads, .v6-d-speed) { display: none !important; } /* Speed: My Pads */
 /* the value ("Gentle · 30%") is wider than the sidebar's 5.6em box at some theme fonts: let it take its width */
 .v6.v6-edit .v6e-dmod .v6-d-sl .fader.compact .fader-value { width: auto; min-width: 5.6em; }
 /* the module's wide columns (180 + 280 + 220 px) are the sidebar's; the pane at 1280 × 800 is ~700 px */
@@ -366,6 +366,13 @@
 /* UI-1: the same chooser over Perform (views/v6/slot-chooser.js): its host covers the Perform view (not the top bar,
    so PANIC stays live) and carries .v6.v6-edit for the rules above; it undoes the .v6 root's flex column and padding */
 .v6.v6-edit.v6-pchoose { position: absolute; inset: 0; z-index: 70; height: auto; padding: 0; display: block; }
+/* DRONECHOOSE (2.1.2): the Drone sound chooser (views/v6/drone-chooser.js) over Perform / Edit: My Pads' folder line
+   under the Synth & My Pads tiles (a row of the tile grid), "More drone settings…" in the footer's first cell */
+.v6.v6-edit .v6-dc-fold { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-top: 4px;
+  padding: 8px 2px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.v6.v6-edit .v6-dc-ft { flex: 1 1 auto; min-width: 0; }
+.v6.v6-edit .v6-dc-folder { flex: none; min-height: 44px; white-space: nowrap; }
+.v6.v6-edit .v6-dc-more { min-height: 44px; color: var(--muted); }
 /* UI6-U5b O3: an instrument the engine's list doesn't have (manifest gone), as U5a's menu said it */
 .v6.v6-edit .v6e-ch-missing { margin: 0; padding: 6px 10px; border-radius: 9px; font-size: 13px;
   border: 1px solid color-mix(in srgb, var(--warn, #d9a441) 60%, transparent);

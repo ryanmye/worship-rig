@@ -50,12 +50,14 @@ export const FRIENDLY_HIDDEN = Object.freeze([
  * Controls of the views that are Mac-only (§3) and hidden on every remote layout: Quick › This Mac (Touch, Sustain
  * pedal: the keys at the Mac), Range's Set lowest / highest by playing (a key at the Mac), the EQ's A / B (it would
  * flip the Mac's EQ to compare by ear: no sound here) and Copy as text (no clipboard over http://, §4.12), the drone's
- * My Pads folder (a Mac folder, padFolder is device-local), and the computer-key letters on the keyboards (the Mac's
+ * My Pads folder (a Mac folder, padFolder is device-local; also in the Drone sound chooser), and the computer-key letters on the keyboards (the Mac's
  * keys play notes; the remote's never do).
  */
 export const MAC_ONLY_HIDDEN = Object.freeze([
   '.qs-sec[aria-label="This Mac"]', '.v6e-arms', '.v6e-armhint', '.eqk-ab', '.eqk-copy',
   '[data-testid="v6-drone-pads"]', '[data-testid="v6e-drone-folder"]', '.pkey-letter',
+  // DRONECHOOSE: the Drone sound chooser's My Pads folder button (Rescan / Choose folder…: the Mac's folder)
+  '[data-testid="v6-dc-folder"]',
   // switch-on review N1: the wheel column (bend, mod, swell by hand) plays at the Mac only (§3.2 "no")
   '.v6-wheel',
 ]);

@@ -958,33 +958,40 @@ try {
                 const sub = document.querySelector('.v6-perform .v6-d-on .ontile .ot-sub');
                 const col = document.querySelector('.v6-perform .v6-drone').getBoundingClientRect().width;
                 return { col, sub: getComputedStyle(sub).display !== 'none' && sub.getBoundingClientRect().width > 20,
+                  // (DRONECHOOSE: the pad's Speed row is hidden unless a pad instrument is the sound)
                   sliders: [...document.querySelectorAll('.v6-perform .v6-d-sl .fader-input')]
+                    .filter((i) => i.getClientRects().length)
                     .map((i) => Math.round(i.getBoundingClientRect().height)) };
               });
               if (dz.col <= 235 && !dz.sub) bad.push(`${tag}: the drone's ON tile lost its key (${dz.col} px column)`);
               if (dz.sliders.some((x) => x < 44)) bad.push(`${tag}: drone sliders ${dz.sliders.join('/')} px tall`);
-              // DRONEPICK: the Sound button's menu opens over Perform, whole on screen, beside (not over) the button,
-              // its rows 44 px targets (the band sits low in portrait: the menu goes above it)
+              // DRONECHOOSE: the Sound button opens the full-screen Drone sound chooser over Perform, whole on screen,
+              // its tiles, Cancel / Use and My Pads' folder button 44 px touch targets; Perform stays the view
               await page.click(`.v6-perform ${tid('v6-drone-sound')}`);
-              await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
+              await until(() => !!document.querySelector('[data-testid="v6-dchoose"] [data-testid="v6e-chooser"]'));
+              await page.click('[data-testid="v6-dchoose"] .v6e-ch-cat[data-kind="src"]');
               await page.waitForTimeout(80);
-              await checkLayout(page, `drone menu ${tag}`, { exempt: EXEMPT });
+              await checkLayout(page, `drone chooser ${tag}`, { exempt: EXEMPT });
               const dm = await ev(() => {
-                const r = document.querySelector('[data-testid="v6-drone-menu"]').getBoundingClientRect();
-                const b = document.querySelector('.v6-perform [data-testid="v6-drone-sound"]').getBoundingClientRect();
-                const list = document.querySelector('[data-testid="v6-dm-list"]');
+                const host = document.querySelector('[data-testid="v6-dchoose"]');
+                const r = host.querySelector('[data-testid="v6e-chooser"]').getBoundingClientRect();
                 const inView = r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 0.5
                   && r.right <= innerWidth + 0.5;
-                return { inView,
-                  overButton: r.top < b.bottom - 1 && r.bottom > b.top + 1 && r.left < b.right && r.right > b.left,
-                  list: list.clientHeight, view: document.body.dataset.view };
+                const small = [...host.querySelectorAll('.v6e-ch-tile, [data-testid="v6e-ch-cancel"], '
+                  + '[data-testid="v6e-ch-use"], [data-testid="v6-dc-folder"], [data-testid="v6-dc-more"]')]
+                  .filter((b) => b.getClientRects().length && b.getBoundingClientRect().height < 44)
+                  .map((b) => b.dataset.testid || b.dataset.value);
+                const back = host.querySelector('[data-testid="v6e-chooser-back"]').getBoundingClientRect();
+                const perf = document.querySelector('.v6-perform').getBoundingClientRect();
+                return { inView, small, view: document.body.dataset.view,
+                  wide: Math.abs(back.width - perf.width) < 2 && Math.abs(back.height - perf.height) < 2 };
               });
-              if (!dm.inView) bad.push(`${tag}: the drone menu runs off the screen`);
-              if (dm.overButton) bad.push(`${tag}: the drone menu covers its button`);
-              if (dm.list < 132) bad.push(`${tag}: the drone menu's list is ${dm.list} px tall`);
-              if (dm.view !== 'perform') bad.push(`${tag}: the drone menu left Perform`);
+              if (!dm.inView) bad.push(`${tag}: the drone chooser runs off the screen`);
+              if (!dm.wide) bad.push(`${tag}: the drone chooser does not cover the Perform view`);
+              if (dm.small.length) bad.push(`${tag}: drone chooser targets under 44 px: ${dm.small.join(', ')}`);
+              if (dm.view !== 'perform') bad.push(`${tag}: the drone chooser left Perform`);
               await page.keyboard.press('Escape');
-              await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+              await until(() => !document.querySelector('[data-testid="v6-dchoose"]'));
             }
             if (mod !== 'setlist') continue;
             // skeptic R2-1: the 180 px short-portrait band left the list 0 px (no song to pick) and cut Up next

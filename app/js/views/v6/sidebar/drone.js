@@ -12,6 +12,12 @@
 // does) and the pad's Speed. A tap applies at once, as Synth / My Pads always did and as Edit's Use does for a pad
 // (Edit has no audition for the drone); the menu stays open so Speed or another pad can follow. Edit › Drone keeps
 // its controls; the menu's "More drone settings" goes there.
+// DRONECHOOSE (2.1.2: "make this a full screen selector too in 2.1.2, not a dropdown menu. too many sounds"):
+// the button opens the Drone sound chooser (drone-chooser.js: Edit's full-screen instrument chooser, as Perform's
+// Change does since UI-1) over the view, in place of the popover. Synth and My Pads (its folder line under them) are
+// its first kind, the pads (Edit's pad chooser's list) the rest, with search and stars; Use writes, Cancel / Esc
+// write nothing, and you stay in the view. The pad's Speed moved into the module (a row under the sliders while a pad
+// instrument is the sound); "More drone settings…" is in the chooser's footer.
 import { h, setText, disposer } from '../../components/util.js';
 import { fader } from '../../components/fader.js';
 import { toggle, segmented } from '../../components/buttons.js';
@@ -21,9 +27,9 @@ import { say } from '../../components/voice.js';
 import { keyName, transposeSemis, mod12 } from '../../../shared/music.js';
 import { droneOnMode } from '../../../shared/song-diff.js';
 import { holdGate, brightnessWord, movementWord } from '../perform-lib.js';
-import { button, popover, icon } from '../lib.js';
-import { chooserKinds } from '../edit/chooser.js';
-import { browserEngine, isDronePad, padSpeedOf, speedWord, speedText, speedKeys } from '../drone-sound.js';
+import { button, icon } from '../lib.js';
+import { browserEngine, padSpeedOf, speedWord, speedText, speedKeys } from '../drone-sound.js';
+import { openDroneChooser, applyDroneSound, droneValue } from '../drone-chooser.js';
 
 /** A shell that rescans a pad folder itself: Electron, and the native app since lane N4 (its rig.listPads). */
 const shellPads = (rig) => !!(rig
@@ -73,7 +79,9 @@ export default {
     const last = lastSources.get(m);
     const lastSourceOf = (s) => (s && last.id === s.id ? last.source : null);
     let padsInfo = null;
-    let menu = null; // DRONEPICK: the open Drone sound menu {el, close(), render()}
+    let chooser = null; // DRONECHOOSE: the open Drone sound chooser (drone-chooser.js)
+    let chooserSong = null; // the song it was opened for (a song change closes it)
+    let chooserFolder = null; // its My Pads folder line {text, btn}
     const song = () => store.currentSong();
     // D26.1: the drone as it plays (a snapshot may hold its ON / sound / key); a field the playing snapshot holds goes
     // on top of it (controller.scenes.take / adjust: heard, transient, kept by Save), never into the song
@@ -97,13 +105,13 @@ export default {
     // chooser); its words are set in render()
     const soundKind = h('b.v6-dsb-k');
     const soundName = h('span.v6-dsb-n');
-    const soundBtn = button(d, '.v6-dsb', [soundKind, soundName, icon('down', 16)], {
-      'data-testid': 'v6-drone-sound', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+    const soundBtn = button(d, '.v6-dsb', [soundKind, soundName, icon('right', 16)], {
+      'data-testid': 'v6-drone-sound', 'aria-haspopup': 'dialog',
     });
-    d.listen(soundBtn, 'click', (e) => {
-      if (menu) return menu.close();
+    d.listen(soundBtn, 'click', () => {
+      if (chooser) return undefined;
       if (m.isLocked() || !song()) return render(); // frozen under lock, as the three buttons were
-      openMenu(e.detail === 0); // detail 0: Enter / Space on the focused button (a pointer click counts 1+)
+      openSoundChooser();
       return undefined;
     });
     const grid = use(keyGrid({
@@ -172,6 +180,18 @@ export default {
       onChange: (on) => setSong('drone.chordFollow', on),
     }));
     follow.el.dataset.testid = 'v6-drone-follow';
+    // DRONECHOOSE: the pad's Speed (DRONESPEED D63), here since the menu that held it went; only while a pad
+    // instrument is the sound (as Edit's row), frozen under lock as Bright / Move
+    const speed = use(fader({
+      ...common, label: 'Speed', min: 0.5, max: 2, curve: 'log', step: 0.05, default: 1,
+      format: (v) => `${speedWord(v)} · ${speedText(v)}`, onChange: (v) => writeSpeed(v),
+    }));
+    speed.el.dataset.testid = 'v6-drone-speed';
+    speedKeys(speed, (v) => writeSpeed(v), { capture: true });
+    const speedReset = button(d, '.v6-d-1x', '1×', { title: 'Back to the recorded speed',
+      'data-testid': 'v6-drone-speedreset' });
+    d.listen(speedReset, 'click', () => setSong('drone.padSpeed', null));
+    const speedRow = h('div.v6-d-speed', { 'data-testid': 'v6-drone-speedrow', hidden: true }, speed.el, speedReset);
     const lockLine = h('div.v6-drone-lockline', {}, h('span.hold-tag', { text: 'HOLD' }),
       h('span', { text: 'a key or Major / Minor to change it while locked' }));
     const padText = h('span.v6-pad-t', { text: '' });
@@ -192,7 +212,7 @@ export default {
       h('div.v6-d-sound', {}, h('span.v6-cap', { text: 'Sound' }), soundBtn),
       h('div.v6-d-on', {}, tile.el, quality.el),
       h('div.v6-d-keys', {}, grid.el),
-      h('div.v6-d-sl', {}, level.el, bright.el, move.el),
+      h('div.v6-d-sl', {}, level.el, bright.el, move.el, speedRow),
       h('div.v6-d-tg', {}, sustain, keep.el, follow.el),
       lockLine,
       pads,
@@ -310,20 +330,10 @@ export default {
       soundBtn.setAttribute('aria-label', `Drone sound: ${full}`);
       soundBtn.dataset.sound = cur.kind;
     }
-    /** DRONEPICK: a choice from the menu, applied now (as Synth / My Pads always were, and Edit's Use for a pad). */
+    /** DRONECHOOSE: the chooser's Use (drone-chooser.js applyDroneSound: DRONEPICK's writes, Edit's for a pad). */
     function pickSound(val) {
-      const s = song();
-      if (!s || m.isLocked()) return;
-      if (val === 'synth') {
-        if (s.drone.instrument) setSong('drone.instrument', null);
-        setSong('drone.mode', 'synth');
-      } else if (val === 'files') {
-        setSong('drone.mode', 'files');
-      } else {
-        const k = val.indexOf(':');
-        setSong('drone.instrument', { type: val.slice(0, k), id: val.slice(k + 1) });
-        if (heard(song())?.drone.mode !== 'synth') setSong('drone.mode', 'synth');
-      }
+      if (m.isLocked()) return;
+      applyDroneSound(val, { write: setSong, song, mode: () => heard(song())?.drone.mode });
     }
     /** The pad Speed, as Edit's (absent = 1×, kept to 1/1000). */
     const writeSpeed = (v) => setSong('drone.padSpeed', Math.abs(v - 1) < 1e-6 ? null : Math.round(v * 1000) / 1000);
@@ -335,220 +345,86 @@ export default {
           if (r && !r.error) m.toast(`Pad folder rescanned: ${r.count} key${r.count === 1 ? '' : 's'} found.`, 'ok');
         });
       } else {
-        close?.(); // Settings opens over the view; the menu would sit under it
+        close?.(); // Settings opens over the view; the chooser would sit under it
         m.ctx.openSettings?.({ section: 'pads' });
       }
     }
 
+    /** DRONECHOOSE: the sound the button names and the chooser marks (as it plays, or the one the ON tile brings). */
+    function currentSound(st, s) {
+      const hs = heard(s);
+      const snap = m.snap();
+      return soundOf(s, hs.drone.mode !== 'off' ? hs.drone.mode
+        : lastSourceOf(s) || droneOnMode(snap && snap.id === s.id ? snap.song : s));
+    }
+    /** My Pads' folder line in the chooser (the module's own, and Edit's): Rescan in the Mac app, else Settings. */
+    function paintChooserFolder(st) {
+      if (!chooserFolder) return;
+      const p = padCount();
+      let t;
+      if (p && p.total > 0) t = `Your pad folder has a pad for ${p.count} key${p.count === 1 ? '' : 's'}.`;
+      else if (st.settings.padFolder) t = 'A pad folder is chosen, but it is not connected: the synth drone plays.';
+      else t = 'No pad folder yet: My Pads plays the synth drone until you choose one.';
+      setText(chooserFolder.text, t);
+      setText(chooserFolder.btn, p && p.total > 0 && shellPads(m.ctx.rig) && st.settings.padFolder ? 'Rescan'
+        : st.settings.padFolder ? 'Pad folder…' : 'Choose folder…');
+    }
     /**
-     * DRONEPICK: the Drone sound menu. A popover over the view (lib.js popover: Esc / a tap outside close it, Perform
-     * stays playable behind it), a menu of menuitemradio rows (↑ / ↓ / Home / End move between them).
-     * @param {boolean} kbd  opened from the keyboard: the focus goes to the chosen row, and comes back to the button
+     * DRONECHOOSE: the Drone sound chooser over the view (drone-chooser.js). Use applies the sound; you stay where
+     * you were. Locking, a song change or this module going away closes it.
      */
-    function openMenu(kbd) {
-      let keysUsed = kbd;
-      let listEl = null;
-      menu = popover({
-        host: m.host, anchor: soundBtn, label: 'Drone sound', className: 'v6-dmenu', testid: 'v6-drone-menu',
-        align: 'end',
-        build: (body, pd, close) => {
-          const list = h('div.v6-dm-list', { role: 'menu', 'aria-label': 'Drone sound', 'data-testid': 'v6-dm-list' });
-          listEl = list;
-          const row = (value, title, sub, testid) => {
-            const small = h('small', { text: sub || '' });
-            const b = button(pd, '.ghost.v6-dm-it', [h('span.v6-dm-dot', { 'aria-hidden': 'true' }),
-              h('span.v6-dm-tx', {}, h('b', { text: title }), small)], {
-              role: 'menuitemradio', 'aria-checked': 'false', 'data-value': value, 'data-testid': testid, title,
-            });
-            pd.listen(b, 'click', () => pickSound(value));
-            return { b, small };
-          };
-          const synth = row('synth', 'Synth', 'The built-in synth drone', 'v6-dm-synth');
-          const files = row('files', 'My Pads', '', 'v6-dm-files');
-          const pads = h('div.v6-dm-pads', { 'data-testid': 'v6-dm-pads' });
-          list.append(synth.b, files.b, pads);
-          // the pads: Edit's chooser list (isDronePad) in its kinds (chooserKinds), rebuilt when the engine's list
-          // changes (the engine starting, a My Samples rescan)
-          let sig = null;
-          let padRows = [];
-          const buildPads = () => {
-            let all = [];
-            try {
-              all = (engine?.listInstruments?.() || []).filter(isDronePad);
-            } catch { /* the list is optional here */ }
-            const next = all.map((it) => `${it.ref.type}:${it.ref.id}:${it.group}:${it.name}`).join('\u0001');
-            if (next === sig) return;
-            sig = next;
-            padRows = [];
-            pads.replaceChildren();
-            if (!all.length) {
-              pads.append(h('p.v6-dm-empty', { text: 'No pad sounds yet: they show once the sounds have loaded.' }));
-              return;
-            }
-            for (const kind of chooserKinds(all)) {
-              const g = h('div.v6-dm-g', { role: 'group', 'aria-label': kind.label },
-                h('div.v6-dm-gh', { 'aria-hidden': 'true', text: kind.label }));
-              for (const it of kind.items) {
-                const r = row(`${it.ref.type}:${it.ref.id}`, it.name, '', 'v6-dm-pad');
-                r.small.remove();
-                padRows.push(r.b);
-                g.append(r.b);
-              }
-              pads.append(g);
-            }
-          };
-          buildPads();
-          for (const [t, ev] of [[engine, 'ready'], [engine, 'instruments'], [controller, 'instruments'],
-            [controller, 'user-samples']]) {
-            if (t && typeof t.addEventListener === 'function') pd.listen(t, ev, () => menu?.render());
+    function openSoundChooser() {
+      const st = store.get();
+      const s = st.songs[st.settings.currentSongId] || null;
+      if (!s) return;
+      const cur = currentSound(st, s);
+      const value = droneValue(cur.kind, cur.ref);
+      const name = cur.kind === 'pad' ? padName(cur.ref) : cur.kind === 'files' ? 'My Pads' : 'Synth';
+      const text = h('span.v6-dc-ft');
+      const btn = h('button.btn.v6-dc-folder', { type: 'button', 'data-testid': 'v6-dc-folder' });
+      chooserFolder = { text, btn };
+      const note = h('div.v6-dc-fold', { 'data-testid': 'v6-dc-foldrow' }, text, btn);
+      btn.addEventListener('click', () => folderAction(() => chooser?.close('api')));
+      const inEdit = st.settings.view === 'edit'; // in Edit, Drone's own categories are right there
+      const more = inEdit ? null : h('button.btn.ghost.v6-dc-more', { type: 'button', text: 'More drone settings…',
+        'data-testid': 'v6-dc-more', title: 'Edit › Drone: My Pads, Speed, key fade and the rest' });
+      more?.addEventListener('click', () => {
+        chooser?.close('api');
+        m.ctx.setView?.('edit', { block: 'drone', focus: 'pads' });
+      });
+      chooserSong = s.id;
+      chooser = openDroneChooser(m, m.host, {
+        current: value,
+        currentName: name,
+        instruments: () => {
+          try {
+            const l = engine?.listInstruments?.() || [];
+            return Array.isArray(l) ? l : [];
+          } catch {
+            return [];
           }
-
-          // the pad's Speed (DRONESPEED D63), only while a pad instrument is the sound (as Edit's row)
-          const speed = fader({
-            compact: true, color: 'var(--drone)', relative: true, resetOnDoubleClick: false, label: 'Speed',
-            min: 0.5, max: 2, curve: 'log', step: 0.05, default: 1,
-            format: (v) => `${speedWord(v)} · ${speedText(v)}`, onChange: (v) => writeSpeed(v),
-          });
-          pd.add(() => speed.destroy());
-          speed.el.dataset.testid = 'v6-dm-speed';
-          speedKeys(speed, writeSpeed, { capture: true });
-          const speedReset = button(pd, '.v6-dm-1x', '1×', { title: 'Back to the recorded speed',
-            'data-testid': 'v6-dm-speedreset' });
-          pd.listen(speedReset, 'click', () => setSong('drone.padSpeed', null));
-          const speedRow = h('div.v6-dm-speed', { 'data-testid': 'v6-dm-speedrow' }, speed.el, speedReset);
-          // (Edit's note, shorter: the menu is short of room)
-          const webNote = h('p.v6-pop-p.v6-dm-note', { 'data-testid': 'v6-dm-webnote',
-            text: 'In this browser the synth drone plays; the pad plays in the Worship Rig app.' });
-          // My Pads' folder line (the sidebar's own, and Edit's): Rescan in the Mac app, else Settings › My Pads
-          const folderText = h('span.v6-dm-ft');
-          const folderBtn = button(pd, '.v6-dm-folder', '', { 'data-testid': 'v6-dm-folder' });
-          pd.listen(folderBtn, 'click', () => folderAction(close));
-          const folderRow = h('div.v6-dm-fold', { 'data-testid': 'v6-dm-foldrow' }, folderText, folderBtn);
-          const more = button(pd, '.ghost.v6-dm-more', 'More drone settings…', { 'data-testid': 'v6-dm-more',
-            title: 'Edit › Drone: My Pads, Speed, key fade and the rest' });
-          pd.listen(more, 'click', () => {
-            close();
-            m.ctx.setView?.('edit', { block: 'drone', focus: 'pads' });
-          });
-          const done = button(pd, '.v6-dm-done', 'Done', { 'data-testid': 'v6-dm-done' });
-          pd.listen(done, 'click', () => close());
-          body.append(h('div.v6-pop-h', { text: 'Drone sound' }), list, speedRow, webNote, folderRow,
-            h('div.v6-dm-foot', {}, more, done));
-
-          // ↑ / ↓ / Home / End between the rows (a menu's keys); they never reach the controller's wheel nudge
-          pd.listen(body, 'keydown', (e) => {
-            if (e.key !== 'Escape') keysUsed = true;
-            const rows = [...list.querySelectorAll('.v6-dm-it')];
-            const i = rows.indexOf(document.activeElement);
-            if (i < 0) return;
-            const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rows.length - 1 }[e.key];
-            if (to === undefined) return;
-            e.preventDefault();
-            e.stopPropagation();
-            rows[(to + rows.length) % rows.length].focus();
-          });
-
-          return () => {
-            const st = store.get();
-            const s = st.songs[st.settings.currentSongId] || null;
-            if (!s) return;
-            buildPads();
-            const hs = heard(s);
-            const on = hs.drone.mode !== 'off';
-            const snap = m.snap();
-            const cur = soundOf(s, on ? hs.drone.mode : lastSourceOf(s)
-              || droneOnMode(snap && snap.id === s.id ? snap.song : s));
-            const curVal = cur.kind === 'pad' ? `${cur.ref.type}:${cur.ref.id}` : cur.kind;
-            setText(files.small, padsShort(st, cur.kind === 'files'));
-            for (const b of list.querySelectorAll('.v6-dm-it')) {
-              const yes = b.dataset.value === curVal;
-              b.setAttribute('aria-checked', String(yes));
-              b.classList.toggle('on', yes);
-              b.tabIndex = yes ? 0 : -1;
-            }
-            // a pad the engine does not list (a My Samples pack that is gone): say so, as Edit's "(not available)"
-            if (cur.kind === 'pad' && !padRows.some((b) => b.dataset.value === curVal)) {
-              let miss = pads.querySelector('.v6-dm-miss');
-              if (miss && miss.dataset.value !== curVal) miss = (miss.remove(), null);
-              if (!miss) {
-                miss = row(curVal, `${cur.ref.id} (not available)`, '', 'v6-dm-pad').b;
-                miss.classList.add('v6-dm-miss');
-                pads.prepend(miss);
-              }
-              miss.setAttribute('aria-checked', 'true');
-              miss.classList.add('on');
-              miss.tabIndex = 0;
-            } else pads.querySelector('.v6-dm-miss')?.remove();
-            if (!list.querySelector('.v6-dm-it[tabindex="0"]')) synth.b.tabIndex = 0;
-            const pad = cur.kind === 'pad';
-            speedRow.hidden = !pad;
-            if (pad) speed.set(padSpeedOf(s.drone));
-            speedReset.disabled = padSpeedOf(s.drone) === 1;
-            webNote.hidden = !(pad && browserEngine(engine));
-            folderRow.hidden = cur.kind !== 'files';
-            const p = padCount();
-            const files0 = cur.kind === 'files';
-            let t;
-            if (p && p.total > 0) t = `Your pad folder has a pad for ${p.count} key${p.count === 1 ? '' : 's'}.`;
-            else if (st.settings.padFolder) {
-              t = files0 ? 'The pad folder is not connected: the synth drone plays.' : 'A pad folder is chosen.';
-            } else t = 'No pad folder yet: the synth drone plays.';
-            setText(folderText, t);
-            setText(folderBtn, p && p.total > 0 && shellPads(m.ctx.rig) && st.settings.padFolder ? 'Rescan'
-              : st.settings.padFolder ? 'Pad folder…' : 'Choose folder…');
-            more.hidden = st.settings.view === 'edit'; // in Edit, Drone's own categories are right there
-          };
         },
-        onClose: (reason) => {
-          menu = null;
-          // the focus comes back to the button when the menu was used from the keyboard; after pointer use nothing
-          // keeps it (Space stays the sustain pedal, SPEC §10), nor after a tap elsewhere took it
-          if (keysUsed && reason !== 'outside' && soundBtn.isConnected && !soundBtn.disabled) {
-            soundBtn.focus();
-          }
+        padsText: () => padsShort(store.get(), false),
+        note,
+        footStart: more || undefined,
+        webNote: browserEngine(engine) ? 'In this browser a pad plays as the synth drone.' : '',
+        onUse: (v) => pickSound(v),
+        onClose: () => {
+          chooser = null;
+          chooserSong = null;
+          chooserFolder = null;
+          soundBtn.classList.remove('open');
         },
       });
-      const paint = menu.render;
-      const el = menu.el;
-      /**
-       * Keep it inside the view: under the button, else above it (the iPad portrait band sits low on the screen),
-       * else on the side with more room, its list scrolling.
-       */
-      const MIN_LIST = 140;
-      const fit = () => {
-        const hostH = m.host.clientHeight;
-        const hr = m.host.getBoundingClientRect();
-        const ar = soundBtn.getBoundingClientRect();
-        const scroll = listEl.scrollTop;
-        listEl.style.maxHeight = '';
-        const natural = el.offsetHeight;
-        const fixed = natural - listEl.offsetHeight;
-        const below = ar.bottom - hr.top + 8;
-        const roomBelow = hostH - 8 - below;
-        const roomAbove = ar.top - hr.top - 16;
-        let top = below;
-        let maxList = 0;
-        if (natural <= roomBelow) top = below;
-        else if (natural <= roomAbove) top = roomAbove + 8 - natural;
-        else if (roomBelow >= roomAbove) maxList = Math.max(MIN_LIST, roomBelow - fixed);
-        else {
-          maxList = Math.max(MIN_LIST, roomAbove - fixed);
-          top = Math.max(8, roomAbove + 8 - fixed - maxList);
-        }
-        // never past the view's bottom (a window too short for even MIN_LIST: the top edge wins)
-        if (maxList) top = Math.max(8, Math.min(top, hostH - 8 - fixed - maxList));
-        if (maxList) listEl.style.maxHeight = `${Math.floor(maxList)}px`;
-        el.style.top = `${Math.round(top)}px`;
-        listEl.scrollTop = scroll;
-      };
-      menu.render = () => {
-        paint();
-        fit();
-      };
-      menu.render();
-      if (kbd) (el.querySelector('.v6-dm-it[tabindex="0"]') || el.querySelector('.v6-dm-it'))?.focus();
+      soundBtn.classList.add('open');
+      paintChooserFolder(st);
     }
-
+    // the instrument list changed under an open chooser (the engine starting, a My Samples rescan)
+    for (const [t, ev] of [[engine, 'ready'], [engine, 'instruments'], [controller, 'instruments'],
+      [controller, 'user-samples']]) {
+      if (t && typeof t.addEventListener === 'function') d.listen(t, ev, () => chooser?.refresh());
+    }
+    d.add(() => chooser?.close('api'));
     /**
      * DRONEPICK (UI review item 4): the grid is the song's key (a tap moves it, Play-In with it) unless the playing
      * snapshot holds a key of its own (D26.1a, the Save snapshot dialog's "Its key"). Then the grid shows the
@@ -598,8 +474,14 @@ export default {
       }
       tile.setDisabled(!s);
       soundBtn.disabled = locked || !s;
-      if (menu && (locked || !s)) menu.close(); // Perform lock freezes the sound: an open menu goes with it
-      else menu?.render();
+      // Perform lock freezes the sound: an open chooser goes with it; so does a song change (Use would write there)
+      if (chooser && (locked || !s || s.id !== chooserSong)) chooser.close('api');
+      else paintChooserFolder(st);
+      const pad = !!s && currentSound(st, s).kind === 'pad';
+      speedRow.hidden = !pad;
+      if (pad) speed.set(padSpeedOf(s.drone));
+      speed.setDisabled(locked || !s);
+      speedReset.disabled = locked || !s || padSpeedOf(s?.drone) === 1;
       grid.setDisabled(!s);
       quality.setDisabled(!s);
       level.setDisabled(!s);
@@ -623,6 +505,7 @@ export default {
     d.listen(controller, 'pads', (e) => {
       padsInfo = e.detail || null;
       render();
+      chooser?.refresh(); // My Pads' tile says the new count
     });
     render();
 

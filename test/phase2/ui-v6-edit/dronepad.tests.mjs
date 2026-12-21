@@ -249,9 +249,10 @@ export async function dronePadEditTests(x) {
     await ev((i) => window.__rig.store.set(`songs.${i}.drone.padSpeed`, null), id);
   });
   // DRONEPICK (2.1.x) replaced DRONEPAD-SB (2.0.1): the sidebar's Pad no longer leaves Perform for Edit's chooser;
-  // the Sound button opens the Drone sound menu over Perform, with the chooser's pads in it
-  await T('DRONEPICK: Perform sidebar › Drone › the Sound button opens the menu over Perform (no trip to Edit); '
-    + 'its pads are Edit’s pad chooser’s; a pad applies at once; Synth drops it; Edit’s own choice still works',
+  // DRONECHOOSE (2.1.2): the Sound button opens the full-screen Drone sound chooser over Perform (no popover menu),
+  // with Edit's pad chooser's pads in it
+  await T('DRONECHOOSE: Perform sidebar › Drone › the Sound button opens the Drone sound chooser over Perform (no trip '
+    + 'to Edit); its pads are Edit’s pad chooser’s; Use applies a pad; Synth drops it; Edit’s own choice still works',
   async () => {
     const id = await ev(() => window.__rig.store.currentSong().id);
     // the pads Edit's chooser lists (every kind of its pads-only list)
@@ -274,23 +275,38 @@ export async function dronePadEditTests(x) {
       for (const v of await ev(() => [...document.querySelectorAll('.v6e-ch-tile[data-value]')]
         .map((t) => t.dataset.value))) chooserPads.add(v);
     }
+    assert.equal(await page.textContent('.v6e-ch-title'), 'Drone sound', 'the shared wording (drone-chooser.js)');
     await page.click(tid('v6e-ch-cancel'));
     await until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
     assert.ok(chooserPads.size > 0);
-    // Perform: the button opens the menu, Perform stays
+    // Perform: the button opens the chooser over Perform, Perform stays
     await ev(() => window.__rig.ctx.setView('perform'));
     await until(() => document.body.dataset.view === 'perform');
     await page.click(tid('v6-sb-tab-drone'));
     await until(() => document.querySelector('[data-testid="v6-drone-sound"]')?.dataset.sound === 'synth');
     await page.click(tid('v6-drone-sound'));
-    await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
+    const DC = '[data-testid="v6-dchoose"]';
+    await until((dc) => !!document.querySelector(`${dc} [data-testid="v6e-chooser"]`), DC);
     assert.equal(await ev(() => document.body.dataset.view), 'perform', 'no trip to Edit');
-    assert.equal(await page.locator('[data-testid="v6e-chooser"]').count(), 0);
-    const menuPads = await ev(() => [...document
-      .querySelectorAll('[data-testid="v6-drone-menu"] [data-testid="v6-dm-pad"]')].map((b) => b.dataset.value));
+    const pkinds = await ev((dc) => [...document.querySelectorAll(`${dc} .v6e-ch-cat[data-kind]`)]
+      .map((b) => b.dataset.kind), DC);
+    const menuPads = new Set();
+    const showKind = (kd) => ev(({ dc, kd }) => [...document.querySelectorAll(`${dc} .v6e-ch-cat[data-kind]`)]
+      .find((b) => b.dataset.kind === kd).click(), { dc: DC, kd });
+    for (const kd of pkinds) {
+      await showKind(kd);
+      for (const v of await ev((dc) => [...document.querySelectorAll(`${dc} .v6e-ch-tile`)]
+        .map((t) => t.dataset.value), DC)) if (!v.startsWith('drone:')) menuPads.add(v);
+    }
     assert.deepEqual([...menuPads].sort(), [...chooserPads].sort(), 'the same pads as Edit’s chooser');
-    const pick = menuPads.includes('synth:warm-pad') ? 'synth:warm-pad' : menuPads[0];
-    await page.click(`[data-testid="v6-drone-menu"] [data-value="${pick}"]`);
+    const pick = menuPads.has('synth:warm-pad') ? 'synth:warm-pad' : [...menuPads][0];
+    for (const kd of pkinds) {
+      await showKind(kd);
+      if (await page.$(`${DC} .v6e-ch-tile[data-value="${pick}"]`)) break;
+    }
+    await page.click(`${DC} .v6e-ch-tile[data-value="${pick}"]`);
+    await page.click(`${DC} [data-testid="v6e-ch-use"]`);
+    await until((dc) => !document.querySelector(dc), DC);
     const k = pick.indexOf(':');
     await until(() => !!window.__rig.store.currentSong().drone.instrument);
     assert.deepEqual(await drone(), { mode: 'synth', instrument: { type: pick.slice(0, k), id: pick.slice(k + 1) } });
@@ -299,21 +315,22 @@ export async function dronePadEditTests(x) {
       'no Follow chords while a pad plays');
     assert.equal(await ev(() => document.body.dataset.view), 'perform');
     // Edit's My Pads shows the same choice (the Speed row and the pad's name)
-    await page.click(tid('v6-dm-done'));
     await toEdit();
     await ev(() => window.__rig.views.edit.editState.select('drone'));
     await page.click(tid('v6e-drone-cat-pads'));
     await until((s) => document.querySelector(`${s} [aria-checked="true"]`)?.dataset.value === 'pad', src);
     assert.equal(await page.isVisible(tid('v6e-drone-speedrow')), true);
-    // Synth from the sidebar's menu: the pad goes
+    // Synth from the sidebar's chooser: the pad goes
     await ev(() => window.__rig.ctx.setView('perform'));
     await until(() => document.body.dataset.view === 'perform');
     await page.click(tid('v6-sb-tab-drone'));
     await page.click(tid('v6-drone-sound'));
-    await page.click('[data-testid="v6-drone-menu"] [data-value="synth"]');
+    await until((dc) => !!document.querySelector(dc), DC);
+    await showKind('src');
+    await page.click(`${DC} .v6e-ch-tile[data-value="drone:synth"]`);
+    await page.click(`${DC} [data-testid="v6e-ch-use"]`);
     await until(() => !window.__rig.store.currentSong().drone.instrument);
     assert.deepEqual(await drone(), { mode: 'synth', instrument: null });
-    await page.keyboard.press('Escape');
-    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    await until((dc) => !document.querySelector(dc), DC);
   });
 }

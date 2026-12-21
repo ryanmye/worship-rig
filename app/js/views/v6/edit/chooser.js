@@ -88,6 +88,12 @@ export function chooserKinds(list) {
  * @param {string} [o.place]  DRONEPAD: what the sound is for, in place of "the 2nd instrument" (e.g. 'the drone')
  * @param {string} [o.keepText]  DRONEPAD: the note on what is kept, in place of the instrument's
  * @param {boolean} [o.outsideCancels]  DRONEPAD (skeptic S1): a click outside is Cancel without a preview too
+ * @param {string} [o.title]  DRONECHOOSE: the heading, in place of "Change instrument" / "Choose a sound"
+ * @param {{label:string, items:() => Array<{value:string, name:string, sub?:string}>, note?:HTMLElement}} [o.sources]
+ *   DRONECHOOSE (2.1.2): choices that are not instruments (the drone's Synth and My Pads), as the first kind: tiles
+ *   with their own small words, no star, not in Recent, found by the search; `note` sits under their tiles. A value
+ *   is 'type:id' as an instrument's is ('drone:synth'), and o.current may name one
+ * @param {HTMLElement} [o.footStart]  DRONECHOOSE: the footer's first cell, where "Remove this sound…" goes
  * @returns {{el:HTMLElement, close(reason?:string):boolean, clearSearch():boolean, refresh():void, _debug:object}}
  */
 export function openChooser(o) {
@@ -108,7 +114,8 @@ export function openChooser(o) {
   let pvPending = false; // the latest click's promise has not settled yet (it will say how it ended)
   let pvCalling = false; // inside o.preview(): the controller's own events then are about this very click
 
-  const title = h('h3.v6e-ch-title', { id: `${uid}-t`, text: o.current ? 'Change instrument' : 'Choose a sound' });
+  const title = h('h3.v6e-ch-title', { id: `${uid}-t`,
+    text: o.title || (o.current ? 'Change instrument' : 'Choose a sound') });
   const sub = h('span.v6e-ch-sub', {
     text: o.current ? `for ${o.place || `the ${ordinal(o.slot + 1)} instrument`}, now ${o.currentName || ''}`
       : `for ${o.place || `the ${ordinal(o.slot + 1)} instrument`}, empty now`,
@@ -142,16 +149,22 @@ export function openChooser(o) {
   h('div.v6e-ch-h', {}, title, sub, h('span.v6e-sp'), search),
   missing,
   h('div.v6e-ch-b', {}, cats, tiles),
-  h('div.v6e-ch-f', {}, remove || h('span'), keep, cancel, use));
+  h('div.v6e-ch-f', {}, remove || o.footStart || h('span'), keep, cancel, use));
   const back = h('div.v6e-ch-back', { 'data-testid': 'v6e-chooser-back',
     style: o.color ? { '--c': o.color } : undefined }, dlg);
   o.host.append(back);
   o.markDialog?.(true);
 
-  const list = () => o.instruments().filter((it) => {
+  // DRONECHOOSE: o.sources' choices, as list entries (`fixed`), ahead of the instruments
+  const fixedList = () => (o.sources ? o.sources.items() : []).map((x) => {
+    const k = x.value.indexOf(':');
+    return { ref: { type: x.value.slice(0, k), id: x.value.slice(k + 1) }, name: x.name, sub: x.sub || '',
+      group: o.sources.label, fixed: true };
+  });
+  const list = () => [...fixedList(), ...o.instruments().filter((it) => {
     const v = refKey(it.ref);
     return (!HIDDEN.has(v) && !it.hidden && (!o.filter || o.filter(it))) || v === cur;
-  });
+  })];
   const nameOf = (v) => list().find((it) => refKey(it.ref) === v)?.name || '';
 
   // MENU900: the kinds are the built-in ones, then each My Samples library (folded by default; its categories under
@@ -204,10 +217,16 @@ export function openChooser(o) {
     const all = list();
     const places = libraryPlaces(all, packMap);
     const favs = new Set(favList());
-    const builtIn = all.filter((it) => !places.has(refKey(it.ref)));
+    const builtIn = all.filter((it) => !it.fixed && !places.has(refKey(it.ref)));
     const kinds = new Map();
     const rows = [];
     const libOf = new Map();
+    // DRONECHOOSE: o.sources first (the drone's Synth / My Pads: the sounds it plays most)
+    const fixed = all.filter((it) => it.fixed);
+    if (fixed.length) {
+      kinds.set('src', { label: o.sources.label, items: fixed });
+      rows.push({ key: 'src' });
+    }
     // MENU900 (Ryan: "a favorites bar"): every starred instrument, the first kind
     const starred = favList().map((v) => all.find((it) => refKey(it.ref) === v)).filter(Boolean);
     if (starred.length) {
@@ -247,7 +266,7 @@ export function openChooser(o) {
       type: 'button', 'aria-pressed': String(v === selected), class: `${v === selected ? 'sel' : ''}${isCur
         ? ' cur' : ''}`, dataset: { value: v }, title: it.license ? `${it.name} — ${it.license}` : it.name,
     }, h('b', { text: shortOf(it) }),
-    h('small', { text: where ? `${TYPE_WORDS[it.ref.type] || it.ref.type} · ${where}`
+    h('small', { text: it.fixed ? it.sub : where ? `${TYPE_WORDS[it.ref.type] || it.ref.type} · ${where}`
       : TYPE_WORDS[it.ref.type] || it.ref.type }),
     src ? h('span.v6e-ch-src', { text: src }) : null);
     paintTile(b);
@@ -261,7 +280,8 @@ export function openChooser(o) {
     // the star: a toggle beside the tile (mouse / touch), or only a mark where stars are read-only (a phone)
     const on = model.favs.has(v);
     let star = null;
-    if (o.onFavorite) {
+    if (it.fixed) star = null; // DRONECHOOSE: Favorites are instruments (settings.favoriteInstruments)
+    else if (o.onFavorite) {
       star = h('button.v6e-ch-star', { type: 'button', tabindex: '-1', 'aria-pressed': String(on),
         'aria-label': `${on ? 'Unstar' : 'Star'} ${it.name}`, title: on ? 'Remove from Favorites' : 'Add to Favorites',
         dataset: { star: v }, text: on ? '★' : '☆' });
@@ -502,7 +522,8 @@ export function openChooser(o) {
     }
     if (!model) buildModel();
     const { all, kinds, rows } = model;
-    const gone = !!cur && all.length > 0 && !all.some((it) => refKey(it.ref) === cur);
+    // (DRONECHOOSE: the instruments only; o.sources' choices are there before the engine lists anything)
+    const gone = !!cur && all.some((it) => !it.fixed) && !all.some((it) => refKey(it.ref) === cur);
     missing.hidden = !gone;
     if (gone) {
       missing.replaceChildren(h('b', { text: `${o.current.instrument.id} (not available)` }),
@@ -565,6 +586,7 @@ export function openChooser(o) {
       const at = (v) => (v === undefined ? -1 : tilesFor.findIndex(({ it }) => refKey(it.ref) === v));
       const want = Math.max(CHUNK, at(selected) + 1, need, at(show) + 1);
       while (drawn < Math.min(want, tilesFor.length)) drawMore();
+      if (!q && kind === 'src' && o.sources?.note) tiles.append(o.sources.note); // DRONECHOOSE: My Pads' folder
     }
     const nm = nameOf(selected);
     const can = !!selected && selected !== cur && !!nm;
@@ -606,7 +628,7 @@ export function openChooser(o) {
     const kept = pvOn;
     pvOn = false;
     close('use');
-    noteRecentInstrument(v);
+    if (!fixedList().some((it) => refKey(it.ref) === v)) noteRecentInstrument(v); // DRONECHOOSE: instruments only
     o.onUse(v);
     if (kept) o.endPreview?.(true); // PREVIEW: after the write, so the controller sees the store hold it
   }
