@@ -17794,3 +17794,47 @@ are unchanged throughout (FACTORY_VERSION stays).
 - Tests: `test/unit/v6/design-p.test.mjs`, `test/phase2/ui-v6/designp.tests.mjs`, `ui-v6-edit/designp.tests.mjs`,
   `ui-v6-ipad/designp.tests.mjs`, settings `v6.mjs` "DESIGN-P UI-4"; suites asserting the old words / controls
   updated (ui-v6, ui-v6-ipad, chart, settings, ui-core, migration-1x, themes, edit-v2 song, shell bank / packs).
+
+## DRONECHOOSE (2.1.2): the Drone sound is the full-screen chooser, not a popover menu
+
+The request (on the Perform sidebar's Drone SOUND button): "make this a full screen selector too in 2.1.2, not a
+dropdown menu. too many sounds". With a large library (393 pads on the test Mac) DRONEPICK's popover was one long scrolling list.
+
+- **The button** (`v6-drone-sound`, sidebar/drone.js) opens the **Drone sound chooser** (`views/v6/drone-chooser.js`
+  `openDroneChooser`, new): Edit's instrument chooser (`edit/chooser.js` `openChooser`, the sheet UI-1's
+  `slot-chooser.js` opens over Perform) in a host `div.v6.v6-edit.v6-pchoose.v6-dchoose` (`data-testid="v6-dchoose"`)
+  covering the view the module is in (Perform's element; Edit's when it is Edit › Drone › Key & sound), so the top bar
+  and PANIC stay live. Search, kinds, tiles, stars (settings.favoriteInstruments, read-only where
+  `ctx.instrumentStars === false`), "playing now", "(not available)" for a pad the engine no longer lists. Nothing is
+  written until Use; Cancel, Esc (the first one empties the search, overlay.js as slot-chooser.js) and a tap outside
+  the dialog (`outsideCancels`) write nothing, and the view stays. The button keeps `aria-haspopup="dialog"`, loses
+  `aria-expanded`, and its icon is a › (`lib.js` icon `right`, new). A song change, Perform lock or the module
+  unmounting closes an open chooser. Under lock the button is disabled, as DRONEPICK's was (no hold: it never had one).
+- **What it lists:** the first kind, **"Synth & My Pads"** (`data-kind="src"`), has two tiles, `drone:synth` ("Synth ·
+  the built-in drone") and `drone:files` ("My Pads · 12 keys | folder chosen | no folder yet"), and under them My Pads'
+  folder line (`v6-dc-foldrow`, its button `v6-dc-folder`: Rescan in the Mac app once the folder has pads, else
+  Settings › My Pads; the module's `folderAction`, which closes the chooser before Settings opens). Then every pad
+  Edit's pad chooser lists (`isDronePad`), in the chooser's own kinds and My Samples libraries. The footer's first cell
+  is "More drone settings…" (`v6-dc-more`, Edit › Drone › My Pads; absent when opened inside Edit). In a browser the
+  footer adds "In this browser a pad plays as the synth drone."
+- **Writes** are unchanged: `drone-chooser.js` `applyDroneSound(value, {write, song, mode})` is DRONEPICK's
+  `pickSound` (Synth drops `drone.instrument`; My Pads sets `drone.mode` `files`; a pad sets `drone.instrument` and the
+  mode `synth`), through the module's `setSong` (`controller.scenes.take` first). Edit › Drone › My Pads' pad chooser
+  uses the same `applyDroneSound` and the shared options `DRONE_CHOOSER` (pads-only filter, `place`, `keepText`,
+  colour, and the title "Drone sound" for both, was "Change instrument"); it also gains the stars.
+- **`edit/chooser.js`** new options (absent: unchanged): `title`; `sources: {label, items() → [{value, name, sub}],
+  note}` (choices that are not instruments, as the first kind: their own small words, no star, not noted in Recent,
+  found by the search; `note` sits under their tiles; the "not available" line counts instruments only);
+  `footStart` (the footer's first cell when there is no Remove).
+- **Speed moved into the module**: `v6-drone-speedrow` (a fader `v6-drone-speed`, 0.5×–2× log, one 0.05 step a key
+  press via `speedKeys({capture:true})`, and 1× `v6-drone-speedreset`) inside the sliders (`.v6-d-sl`), shown only
+  while a pad instrument is the sound (as Edit's row), disabled under lock like Bright / Move; 44 px tall on touch.
+  Hidden in Edit › Drone › Key & sound (My Pads has Edit's own).
+- **Removed**: the popover (`v6-drone-menu`, `v6-dm-*` ids and `.v6-dmenu` / `.v6-dm-*` CSS).
+- **Full remote**: the chooser opens on the phone / laptop Perform as the instrument chooser does; `MAC_ONLY_HIDDEN`
+  gains `[data-testid="v6-dc-folder"]` (the pad folder is the Mac's).
+- Tests: ui-v6 `sidebar.tests.mjs` "DRONECHOOSE: the Sound button opens the full-screen Drone sound chooser…" and
+  "DRONECHOOSE: from the keyboard…" (replace DRONEPICK's two menu tests); ui-v6-edit `dronepad.tests.mjs` "DRONECHOOSE:
+  Perform sidebar › Drone…" and `u5b.tests.mjs`'s drone writes go through the chooser; ui-v6-ipad's PORTRAIT sidebar
+  test checks the chooser (on screen, covering Perform, 44 px tiles / buttons, still Perform); remote-full opens it on
+  the phone and probes `v6-dc-folder`.

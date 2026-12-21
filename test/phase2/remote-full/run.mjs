@@ -355,6 +355,18 @@ try {
     await page.click(tid('rf-edit-more'));
     await select(page, 'drone');
     await probe(MAC_ONLY_HIDDEN);
+    // DRONECHOOSE: the Drone sound chooser opens on the phone too (over its Perform); My Pads' folder button in it is
+    // the Mac's (hidden), the rest of it works as the instrument chooser does here
+    await page.click(tid('v6-drone-sound'));
+    await until(() => page.evaluate(() => !!document.querySelector('[data-testid="v6-dchoose"] .v6e-chooser')), 4000,
+      'the Drone sound chooser');
+    await page.click('[data-testid="v6-dchoose"] .v6e-ch-cat[data-kind="src"]');
+    await probe(MAC_ONLY_HIDDEN);
+    assert.equal(await page.locator('[data-testid="v6-dc-folder"]').evaluateAll((els) => els
+      .filter((e) => e.getClientRects().length).length), 0, 'the pad folder button hidden on the phone');
+    assert.equal(await page.locator('[data-testid="v6-dchoose"] .v6e-ch-tile[data-value="drone:files"]').count(), 1);
+    await page.keyboard.press('Escape');
+    await until(() => page.evaluate(() => !document.querySelector('[data-testid="v6-dchoose"]')), 4000, 'closed');
     await select(page, 'chart');
     await probe(PHONE_HIDDEN);
     await select(page, 'play');

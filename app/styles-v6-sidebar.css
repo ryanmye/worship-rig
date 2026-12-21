@@ -128,8 +128,8 @@
 .v6 .v6-drone { --c: var(--drone); display: flex; flex-direction: column; gap: 7px; }
 .v6 .v6-d-sound { display: flex; align-items: center; gap: 8px; }
 .v6 .v6-d-sound .v6-cap { margin-right: auto; }
-/* DRONEPICK (2.1.x): one button names the sound and opens the Drone sound menu; it takes the row, and a long pad name
-   ellipsizes (the whole name is in its title / accessible name) */
+/* DRONEPICK (2.1.x): one button names the sound and opens the Drone sound chooser (DRONECHOOSE); it takes the row,
+   and a long pad name ellipsizes (the whole name is in its title / accessible name) */
 .v6 .v6-d-sound .v6-cap { flex: none; }
 .v6 .v6-dsb { flex: 1 1 auto; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 6px;
   padding: 0 8px 0 12px; justify-content: flex-start; text-align: left; white-space: nowrap;
@@ -138,9 +138,8 @@
 .v6 .v6-dsb-n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px;
   color: var(--muted); }
 .v6 .v6-dsb-n:not(:empty)::before { content: '· '; }
-.v6 .v6-dsb .ic { flex: none; margin-left: auto; color: var(--muted); transition: transform .15s; }
+.v6 .v6-dsb .ic { flex: none; margin-left: auto; color: var(--muted); }
 .v6 .v6-dsb.open { border-color: color-mix(in oklab, var(--drone) var(--v6-cmix), var(--text)); }
-.v6 .v6-dsb.open .ic { transform: rotate(180deg); }
 .v6 .v6-drone .v6-dsb:disabled { opacity: .45; }
 .v6 .v6-drone .segmented .seg { min-height: 44px; min-width: 0; padding: 0 10px; white-space: nowrap; }
 .v6 .v6-d-on { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -170,9 +169,9 @@
    panel alike; the value keeps its words and the track gives way */
 .v6 .v6-d-sl .fader.compact .fader-value { width: auto; min-width: 5.6em; }
 .v6 .v6-d-sl .fader.horizontal .fader-input { height: 30px; }
-/* DRONEPICK (UI review item 3): a touch screen gets 44 px tall Level / Bright / Move (and the menu's Speed) */
+/* DRONEPICK (UI review item 3): a touch screen gets 44 px tall Level / Bright / Move (and DRONECHOOSE's Speed) */
 @media (pointer: coarse) {
-  .v6 :is(.v6-d-sl, .v6-dm-speed) .fader.horizontal .fader-input { height: 44px; }
+  .v6 .v6-d-sl .fader.horizontal .fader-input { height: 44px; }
 }
 /* DRONEPICK (UI review item 4): the song's key, dashed, while a snapshot holds the drone in another key */
 .v6 .v6-d-keys .key-btn.v6-songkey { outline: 2px dashed color-mix(in oklab, var(--drone) var(--v6-cmix), var(--text));
@@ -192,7 +191,7 @@
 .v6 .v6-d-tg [hidden] { display: none !important; }
 .v6 .v6-d-tg .toggle.on .toggle-led { background: var(--drone); box-shadow: 0 0 8px var(--drone); }
 .v6 .v6-d-tg .toggle.on { border-color: color-mix(in srgb, var(--drone) 55%, var(--line-2)); }
-.v6 .v6-drone.locked :is(.v6-d-sl .fader.disabled, .v6-d-tg .toggle) { opacity: .45; }
+.v6 .v6-drone.locked :is(.v6-d-sl .fader.disabled, .v6-d-tg .toggle, .v6-d-1x) { opacity: .45; }
 .v6 .v6-drone-lockline { display: none; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .v6 .v6-drone-lockline .hold-tag { display: inline-flex; }
 .v6 .v6-drone.locked .v6-drone-lockline { display: flex; }
@@ -242,48 +241,13 @@
   .v6 .v6-d-keys .key-btn { min-height: 44px; }
 }
 
-/* ---- DRONEPICK: the Drone sound menu (a lib.js popover in the view's host, so it is outside the v6sb container).
-   The chosen row's ring and dot are --drone mixed toward the text (--v6-cmix, U8b): plain --drone is 1.2:1 on
-   Daylight's paper */
-.v6 .v6-pop.v6-dmenu { --dm-c: color-mix(in oklab, var(--drone) var(--v6-cmix), var(--text)); width: 330px;
-  max-width: calc(100% - 16px); box-sizing: border-box; overflow: hidden; gap: 8px; }
-.v6 .v6-dm-list { flex: 0 1 auto; min-height: 88px; overflow: hidden auto; overscroll-behavior: contain;
-  display: flex; flex-direction: column; gap: 3px; margin: 0 -6px; padding: 2px 6px; }
-.v6 .v6-dm-it { flex: none; display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%;
-  min-height: 44px; padding: 4px 10px; text-align: left; line-height: 1.2; }
-.v6 .v6-dm-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.v6 .v6-dm-tx :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.v6 .v6-dm-tx b { font-weight: 650; }
-.v6 .v6-dm-tx small { font-size: 12px; color: var(--muted); font-weight: 400; }
-.v6 .v6-dm-dot { flex: none; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%;
-  border: 2px solid var(--line-2); }
-.v6 .v6-dm-it.on { border-color: var(--dm-c); box-shadow: inset 0 0 0 1px var(--dm-c); }
-.v6 .v6-dm-it.on .v6-dm-dot { border-color: var(--dm-c); background: radial-gradient(circle, var(--dm-c) 0 40%,
-  transparent 46%); }
-.v6 .v6-dm-gh { margin: 6px 0 1px 4px; color: var(--v6-cap); font: 650 13px var(--v6-book);
-  font-variant-caps: all-small-caps; letter-spacing: .05em; text-transform: lowercase; }
-.v6 .v6-dm-g { display: flex; flex-direction: column; gap: 3px; }
-.v6 .v6-dm-pads { display: flex; flex-direction: column; gap: 3px; }
-.v6 .v6-dm-empty { margin: 4px; font-size: 13px; color: var(--muted); }
-.v6 .v6-dm-speed { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 8px;
-  border-top: 1px solid var(--line); }
-.v6 .v6-dm-speed .fader.horizontal { flex: 1 1 auto; min-width: 0; align-items: center; gap: 8px; }
-.v6 .v6-dm-speed .fader-label { flex: none; color: var(--v6-cap); font: 650 13px var(--v6-book);
-  font-variant-caps: all-small-caps; letter-spacing: .05em; text-transform: lowercase; }
-.v6 .v6-dm-speed .fader-track { flex: 1 1 auto; min-width: 0; }
-.v6 .v6-dm-speed .fader.compact .fader-value { flex: none; width: auto; min-width: 6.5em; text-align: right;
-  font-size: 12.5px; color: var(--muted); white-space: nowrap; }
-.v6 .v6-dm-speed .fader.horizontal .fader-input { height: 30px; }
-.v6 .v6-dm-1x { flex: none; min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 13px; }
-.v6 .v6-dm-fold { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 8px; font-size: 12.5px;
-  color: var(--muted); border-top: 1px solid var(--line); }
-.v6 .v6-dm-ft { flex: 1 1 auto; min-width: 0; }
-.v6 .v6-dm-folder { flex: none; min-height: 44px; padding: 0 10px; font-size: 12.5px; white-space: nowrap; }
-.v6 .v6-dm-note { flex: none; font-size: 12.5px; }
-.v6 .v6-dm-foot { flex: none; display: flex; align-items: center; gap: 8px; }
-.v6 .v6-dm-more { min-height: 44px; padding: 0 8px; font-size: 13px; color: var(--muted); }
-.v6 .v6-dm-done { min-height: 44px; margin-left: auto; padding: 0 16px; }
-.v6 .v6-dmenu [hidden] { display: none !important; }
+/* ---- DRONECHOOSE (2.1.2): the Drone sound chooser is edit/chooser.js (styles-v6-edit.css); the module keeps the
+   pad's Speed (a row in the sliders while a pad instrument is the sound) and the chooser's My Pads folder line is
+   styled there too */
+.v6 .v6-d-speed { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.v6 .v6-d-speed[hidden] { display: none; }
+.v6 .v6-d-speed .fader.horizontal { flex: 1 1 auto; min-width: 0; }
+.v6 .v6-d-1x { flex: none; min-height: 44px; min-width: 44px; padding: 0 8px; font-size: 13px; }
 
 /* ---- Setlist (mock_v6.py setlist_body()); the rows are U1's .v6-sl / .v6-go (styles-v6.css) */
 .v6 .v6-setlist { display: flex; flex-direction: column; gap: 8px; }
