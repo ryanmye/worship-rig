@@ -32,6 +32,7 @@ import { kbdEditTests } from './kbd.tests.mjs';
 import { touch2EditTests } from './touch2.tests.mjs';
 import { previewTests } from './preview.tests.mjs';
 import { dronePadEditTests } from './dronepad.tests.mjs';
+import { uifixEditTests } from './uifix.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1035,6 +1036,8 @@ try {
   await touch2EditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   // ---------------------------------------------------------------- DRONEPAD (dronepad.tests.mjs, D62): the pad choice
   await dronePadEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
+  // UIFIX (2.1.x): the UI review's clear fixes on Edit (uifix.tests.mjs)
+  await uifixEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
 

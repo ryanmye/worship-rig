@@ -17481,3 +17481,9 @@ lives in Edit) are left for Ryan.
   240–400 px wide; run on each new toast, a view switch and a resize while toasts show. styles.css `.toasts` defaults
   to bottom left. Still click-through except an action button, so the on-screen keys play under them. Measured: no
   overlap with GO, PANIC, Lock or the sidebar tabs at 1440×900, 1180×820 and 820×1180 with two toasts up.
+- **UI-16. Edit's Factory… / Library… float; one "Backup & files".** The two browsers (`.ev2-list-browser`, same
+  markup and `data-browser`) are a fixed-position panel above the add buttons (`setlist.js placePanel`: left at the
+  buttons, bottom 6 px above them, 200–560 px tall, 380 px wide), closed by Esc, × or a tap outside; inside the column
+  they squeezed the setlist to 2 rows and clipped the hint. The file section is titled "Backup & files" with no
+  summary (it read "Library file" · "Export / import"). Not done: Perform's Add song popover markup is not shared;
+  the Edit browsers keep their rows (Factory has descriptions, Perform's popover has none).

@@ -117,7 +117,9 @@ export default {
     const importInput = h('input', {
       type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Import library or song file',
     });
-    const fileSec = section('list-file', 'Library file', { cls: 'ev2-list-file' },
+    // UI-16: one "Backup & files" (the section read "Library file" with "Export / import" beside it: two more
+    // library-ish labels under Factory… and Library…)
+    const fileSec = section('list-file', 'Backup & files', { cls: 'ev2-list-file' },
       h('div.ev2-list-filerow', {},
         btn('Export library', exportLibrary, { dataset: { file: 'export' } }),
         btn('Export song', exportSong, { dataset: { file: 'export-song' } }),
@@ -126,7 +128,6 @@ export default {
       ),
       h('p.ev2-hint', { text: 'Imported songs are added to your library; nothing is overwritten.' }),
     );
-    setText(fileSec.querySelector('.ev2-sec-sum'), 'Export / import');
 
     const root = h('div.ev2-list', {},
       sets, searchInput, gapNote, songList, addRow, factory.box, library.box, fileSec);
@@ -134,13 +135,35 @@ export default {
 
     // ---------------------------------------------------------------------------------------------------------
     // browsers
+    // UI-16: a browser floats above the add buttons, as Perform's Add song popover does; inside the narrow column it
+    // squeezed the setlist to 2 rows and clipped its hint ("Every library song is already in this…")
     function togglePanel(p) {
       const open = p.box.hidden;
       closePanels();
       p.box.hidden = !open;
       (p === factory ? btnFactory : btnLibrary).setAttribute('aria-expanded', String(open));
       if (open && p === library) renderLibraryPanel();
+      if (open) placePanel(p);
     }
+    function placePanel(p) {
+      const a = addRow.getBoundingClientRect();
+      if (!a.width) return; // the column is not laid out (a closed drawer): the stylesheet's place
+      const st = p.box.style;
+      st.left = `${Math.round(Math.max(8, Math.min(a.left, window.innerWidth - p.box.offsetWidth - 8)))}px`;
+      st.bottom = `${Math.round(window.innerHeight - a.top + 6)}px`;
+      st.maxHeight = `${Math.round(Math.max(200, Math.min(560, a.top - 14)))}px`;
+    }
+    const openPanel = () => (!factory.box.hidden ? factory : !library.box.hidden ? library : null);
+    ctx.listen(window, 'resize', () => {
+      const p = openPanel();
+      if (p) placePanel(p);
+    });
+    // a tap outside it (and outside the add buttons, which toggle it) closes it, as a popover
+    ctx.listen(document, 'pointerdown', (e) => {
+      const p = openPanel();
+      if (!p || !(e.target instanceof Node) || p.box.contains(e.target) || addRow.contains(e.target)) return;
+      closePanels();
+    }, true);
     function closePanels() {
       const was = !factory.box.hidden || !library.box.hidden;
       factory.box.hidden = true;

@@ -436,7 +436,9 @@ test('setlist: new (inline rename) + rename + select + delete (ui-edit port); em
 test('setlist: export library → JSON → re-import (merge); export song; bad file → toast (ui-edit port)', async () => {
   await t.click(`${H} details[data-sec="list-file"] > summary`);
   await t.until(() => document.querySelector('details[data-sec="list-file"]').open);
-  assert.equal(await t.page.textContent(`${H} details[data-sec="list-file"] .ev2-sec-sum`), 'Export / import');
+  // UI-16: one label, "Backup & files" (it read "Library file" + "Export / import")
+  assert.equal(await t.page.textContent(`${H} details[data-sec="list-file"] .ev2-sec-title`), 'Backup & files');
+  assert.equal(await t.page.textContent(`${H} details[data-sec="list-file"] .ev2-sec-sum`), '');
   const [dl] = await Promise.all([t.page.waitForEvent('download'), t.click(`${H} [data-file="export"]`)]);
   assert.match(dl.suggestedFilename(), /^Worship Rig library \d{4}-\d{2}-\d{2}\.json$/);
   const text = fs.readFileSync(await dl.path(), 'utf8');
