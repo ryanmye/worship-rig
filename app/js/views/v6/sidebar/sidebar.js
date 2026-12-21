@@ -30,8 +30,19 @@ export const LATE_MODULE_IDS = Object.freeze(['chart']);
 export const SIDEBAR_MIN = 200;
 /** Widest sidebar, as a share of the board (D16: "62 % of the stage"). */
 export const SIDEBAR_MAX_FRAC = 0.62;
-/** Width before the player has dragged it: the mockup's 280 px; 220 px up to 1240 px wide windows (U1's column). */
-export const sidebarDefaultWidth = () => (typeof window !== 'undefined' && window.innerWidth <= 1240 ? 220 : 280);
+/**
+ * Width before the player has dragged it: the mockup's 280 px; 220 px up to 1240 px wide windows (U1's column).
+ * UI-19: with `tabs` modules shown there it is wide enough for them all on one row of 44 px tabs (five need 260 px:
+ * 5 × 44 + 4 × 2 gaps + the tablist's 6 px padding + the sidebar's 20 px padding and 2 px border, and 4 px for a
+ * live dot beside "Drone"), up to 280 px; at 220 px Chart wrapped onto a second row on the iPad turned (1180 × 820)
+ * and cost the module below it 50 px.
+ * @param {number} [tabs] modules shown as tabs
+ * @returns {number} px
+ */
+export const sidebarDefaultWidth = (tabs = 0) => {
+  if (typeof window === 'undefined' || window.innerWidth > 1240) return 280;
+  return Math.min(280, Math.max(220, 30 + tabs * 46));
+};
 /**
  * Small-window fit (UI6-U3 review O1, orchestrator tier 2): in a window this wide or narrower the sidebar starts
  * folded, unless the player has opened it in a window this small before (per device: `smallOpen` in the prefs).
@@ -580,7 +591,7 @@ export function rightSidebar(v, o = {}) {
   const wantWidth = () => {
     const m = ownWidth();
     if (m) return prefs.widths?.[m.id] ?? m.width;
-    return prefs.width ?? sidebarDefaultWidth();
+    return prefs.width ?? sidebarDefaultWidth(shown().length);
   };
   const setWidth = (px) => {
     const m = ownWidth();

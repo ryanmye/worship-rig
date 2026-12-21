@@ -17490,7 +17490,8 @@ lives in Edit) are left for Ryan.
 - **UI-17. Light themes: slider thumbs keep a rim.** Sanctuary Day's word-slider thumb (`.ev2-ws-input`) had no
   border, ivory on a pale track, and vanished at 100%; it gets the faders' ink rim (`--thumb-rim`, 1.5 px) and a
   firmer shadow, in light mode only. Daylight Day's rim goes from #b3a898 (1.9:1 on the track) to #857a6d (3.3:1).
-  Measured on a pixel row through the Warmth thumb: darkest pixel 0.79 → under 0.75 of the track's luminance.
+  Measured on a pixel row through the Warmth thumb (Sanctuary Day): the darkest pixel was 0.94 of the track's
+  luminance (0.785 / 0.835); the test asserts under 0.75 for both themes.
 - **UI-18. Text clipping.** (a) Edit panes that go on below fade at the foot: `v6/lib.js scrollCue(el, listen)` sets
   `data-more` on `.v6e-ccont` (catpanel.js and instrument.js), and styles-v6-edit.css masks its last 36 px; Master ›
   Wheels & pedal ended mid-line at 1440×900 with no cue. (b) The chart editor's placeholder is three short lines
@@ -17499,3 +17500,13 @@ lives in Edit) are left for Ryan.
   header's BPM pill is 44 px tall, so its 44 px Tap stays inside (styles-v6-ipad.css). Not done: the Drone module's
   "Keep across songs" / Studio "Follow chords" (the drone lane's module); the Bend lamp "cut off in chart mode" did
   not reproduce (inside the column at 1440×900, 1280×800, 1024×700 and 1180×820 with the chart on the stage).
+- **UI-19. iPad: sidebar tabs on one row; whole setlist rows upright.** (a) With five modules (Chart on) the
+  sidebar's default width up to 1240 px windows is 260 px (`sidebarDefaultWidth(tabs)`: 30 + 46 px a tab, 220–280);
+  it was 220, where Chart wrapped alone onto a second row and took 50 px from the module. In a 236–259 px row the
+  five tabs' side padding is 1 px and the live dot's gap 2 px (Drone + dot 47 px, the rest 44, no label cut); five
+  still wrap below that. The player's own drag width is kept as before. (b) Upright (PORTRAIT_MQ, taller than short
+  portrait), the Setlist module's title, Prev / Up next and + Add song share one row above the list, and the list is
+  sized to whole rows: 140 px (three rows, nine songs at 820 px) in the 300 px band, 92 px (two rows) under Start
+  here / Learn / Arrange; short portrait caps it at 92 / 44 px. The list scroll-snaps to rows. Measured at
+  820 × 1180: 3 songs + a 10 px sliver → 6 whole songs under Start here; 6 + a 22 px sliver → 9 without it; the band
+  is 14 px shorter (the faders get it).
