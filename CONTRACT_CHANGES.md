@@ -18026,3 +18026,42 @@ them with its own sidebar parts.
 - Tests: `test/unit/plugins/setlist.test.mjs` (11), `native/apple/tests/plugins/main.swift` `testSetlist`, 5
   manifest vectors (the old "api 1.1 is refused" vector now says 1.2), settings `plugins.mjs` "Plugins (SETLIST)";
   schema copies re-pinned to the SDK's api-1.1-setlist.
+
+## CATALOG (2.2): releases for later Rigs in a catalogue entry (D69)
+
+- **Why.** One entry per plugin id meant that SetFlow 1.1.0 (minRig 2.2.0) would take 1.0.1 (minRig 2.1.0) away from
+  everyone on Rig 2.1.
+- **Format** (SDK spec/api.md §19.1). A `plugins[]` entry may have `newer: [{version, minRig, description?, zip,
+  permissionsSummary?}]`. The entry's own fields are the release for the earliest Rig, the only one Rig 2.1 sees. In
+  `newer`: at most 8 releases, each checked by the entry's own rules, each version above the entry's (semver) and
+  listed once; no `description` = the entry's, no `permissionsSummary` = none shown. `id`, `name` and `kind` are the
+  entry's. A malformed `newer` refuses the catalogue, as a malformed entry does. It is signed and in the digest like
+  every field; `seq`, the rollback rule and `revoked` are unchanged.
+- **RigPluginCatalog.** `pick(id, rigVersion:)` replaces `entry(id)`: the highest version, not withdrawn, whose minRig
+  this Rig meets; when none fits, the release with the lowest minRig (`needs-rig`). `offers`, `installCheck` and the
+  new `update(id, installed:, rigVersion:)` go by it, and so do RigPluginCatalogHost's Update, install and background
+  update. `plugins` holds the entries' own releases, `newer` the rest by id.
+- **The page's shape is the same**: `available` has one row per plugin (`version`, `minRig`, `description`, `size`,
+  `permissionsSummary`, `state`), now the picked release's. No change in app/js.
+- **A withdrawn newer release** leaves the older one picked. With the withdrawn one installed, that is `older`, never an
+  update; the background update asks again before each download, as the catalogue may have changed since it was planned.
+- **RigPluginManifest.compareVersions** orders pre-releases as semver does (`rc.2` < `rc.10`; numbers below text). It
+  compared them as text, and so could have refused a list `rigp` had put in the right order.
+- **SDK** (worship-rig-plugin-sdk). `rigp catalogue add` adds a release for a later Rig to `newer`, puts one with the
+  same or a lower minRig in the place of the older releases it covers, and refuses one that no Rig would pick.
+  `catalogue revoke` takes a release out of the list; the next one becomes the entry when the entry's own goes. Both,
+  and `catalogue verify`, say which release each Rig gets. `release-plugin.sh` calls `catalogue add` and needs no new
+  option. An SDK checkout from before this change would replace the entry: release with this one.
+- **Rig 2.1 accepts it, checked with the shipped code.** RigPluginCatalog.swift, RigPluginSigning.swift and the rest of
+  the plugin host were taken from the tags v2.1.0, v2.1.1 and v2.1.2 and built with each tag's own swift-unit.sh. The
+  catalogue came from `release-plugin.sh --dry-run` on the live index.json with SetFlow 1.1.0 and a throwaway key (seq
+  3, the entry 1.0.1, `newer` 1.1.0). Each tag's `plugin-unit --catalog-e2e` verified the signature, offered SetFlow as
+  `install`, downloaded the published 1.0.1 zip from GitHub and installed it, signed by `rig-2026-a`. With one digit in
+  `newer` changed, v2.1.2 refuses the catalogue ("the signature doesn't match").
+- **Tests.**
+  - swift-unit `testCatalogNewer`: the pick, state, row and zip per Rig version, updates, revocations, folder installs,
+    21 malformed lists, the signature and digest; `testPublishedVectors` reads the SDK's index-newer.json and the
+    release each Rig picks from it.
+  - swift-unit.test.mjs "CATALOG e2e": two signed packages from a local server; as Rig 2.1.2 it installs 1.0.1, as
+    2.2.0 it installs 1.1.0.
+  - SDK `npm test`: add, replace, refuse, revoke and the bound; each bad field; release-plugin.sh over three releases.

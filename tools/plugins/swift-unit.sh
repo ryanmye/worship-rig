@@ -10,6 +10,7 @@
 # Lane PLAYNOTES (2.2): the `play` permission and RigPluginPlayPolicy (tests/plugins/play.swift).
 # Lane PANELS (2.2): plugin panels and settings.set (RigPluginPanel.swift; tests/plugins/panel.swift and
 # panel-vectors.json).
+# Lane CATALOG (2.2): a catalogue entry's `newer` releases and the one this Rig picks (signing.swift, testCatalogNewer).
 # `plugin-unit --sign-vectors <file>` and `--catalog-e2e …` are run by test/unit/plugins/swift-unit.test.mjs.
 #   bash tools/plugins/swift-unit.sh [--out <dir>]     → exit 0 when every test passed (leaves <dir>/plugin-unit,
 #                                                        which manifest-schema.test.mjs runs with --classify)

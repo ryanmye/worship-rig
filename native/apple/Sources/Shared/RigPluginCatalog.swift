@@ -4,7 +4,8 @@
 // index.json, on the project's Pages site (docs/site/plugins/index.json → RigPluginCatalog.defaultURL):
 //   {"seq": <int>, "generated": "<ISO 8601>", "keyId": "rig-2026-a",
 //    "plugins": [{"id", "name", "version", "minRig", "description", "kind",
-//                 "zip": {"url", "sha256", "size"}, "permissionsSummary"?: ["…"]}],
+//                 "zip": {"url", "sha256", "size"}, "permissionsSummary"?: ["…"],
+//                 "newer"?: [{"version", "minRig", "description"?, "zip": {…}, "permissionsSummary"?}]}],
 //    "revoked": [{"id", "versions": ["1.0.0"]}],
 //    "sig": "<base64 Ed25519>"}
 // `sig` is keyId's signature over RigCanonicalJSON of the whole object with "sig" removed (no detached file).
@@ -12,6 +13,12 @@
 //   parse       the signature first (a pinned key, or a test key), then every field. One bad entry refuses the whole
 //               catalogue: it is signed, so a bad field is a publishing bug that should be loud. Unknown fields are
 //               allowed (they are signed too) so a later catalogue can add some.
+//   newer       (Rig 2.2, D69) an entry's own fields are the release an older Rig reads (2.1 knows no other); `newer`
+//               holds up to 8 later releases that need a later Rig, each checked like the entry, each version higher
+//               than the entry's and listed once.
+//   pick        the release this Rig works with: the highest version, not withdrawn, whose minRig it meets, among
+//               the entry and its `newer`; when none fits, the one with the lowest minRig (needs-rig names it).
+//               Offers, updates, installs and the package checks all go through it.
 //   accept      `seq` never goes back; the same seq must be the same catalogue (a changed one without a new seq is
 //               refused); a first catalogue needs nothing.
 //   offers      what Settings › Available shows for each entry against what is installed: install / installed /
@@ -31,6 +38,7 @@ struct RigPluginCatalogError: Error, Equatable {
     let message: String
 }
 
+/// One release of a listed plugin: an entry's own, or one of its `newer` (with the entry's id, name and kind).
 struct RigPluginCatalogEntry: Equatable {
     let id: String
     let name: String
@@ -48,19 +56,41 @@ struct RigPluginCatalog {
     static let defaultURL = "https://ryanmye.github.io/worship-rig/plugins/index.json"
     static let maxBytes = 1 << 20
     static let maxEntries = 500
+    /// Releases in one entry's `newer`.
+    static let maxNewer = 8
     static let maxZip = Int(RigPluginFiles.maxBytes) + (8 << 20)
 
     let seq: Int
     let generated: String
     let keyId: String
+    /// Each entry's own release (what Rig 2.1 reads). Use `pick`, not these, for anything this Rig offers or installs.
     let plugins: [RigPluginCatalogEntry]
+    /// id → its `newer` releases (absent when it has none).
+    let newer: [String: [RigPluginCatalogEntry]]
     let revoked: [String: Set<String>]
     /// SHA-256 of the signed content's canonical bytes: two catalogues with one seq must have the same.
     let digest: String
     /// The bytes as fetched (kept so the next launch can check them again and apply the revocations offline).
     let raw: Data
 
-    func entry(_ id: String) -> RigPluginCatalogEntry? { plugins.first { $0.id == id } }
+    /// CATALOG (D69): the release of `id` this Rig (`rigVersion`) works with (the header's `pick`); nil when `id` isn't
+    /// listed or every listed release was withdrawn.
+    func pick(_ id: String, rigVersion: String) -> RigPluginCatalogEntry? {
+        plugins.first { $0.id == id }.flatMap { pick($0, rigVersion: rigVersion) }
+    }
+
+    private func pick(_ top: RigPluginCatalogEntry, rigVersion: String) -> RigPluginCatalogEntry? {
+        func below(_ a: String, _ b: String) -> Bool { RigPluginManifest.compareVersions(a, b) == -1 }
+        let live = ([top] + (newer[top.id] ?? [])).filter { !isRevoked($0.id, $0.version) }
+        let fits = live.filter { Self.fits($0, rigVersion) }
+        if let best = fits.max(by: { below($0.version, $1.version) }) { return best }
+        guard let least = live.map(\.minRig).min(by: below) else { return nil }
+        return live.filter { $0.minRig == least }.max { below($0.version, $1.version) }
+    }
+
+    private static func fits(_ e: RigPluginCatalogEntry, _ rigVersion: String) -> Bool {
+        (RigPluginManifest.compareVersions(e.minRig, rigVersion) ?? 1) <= 0
+    }
 
     func isRevoked(_ id: String, _ version: String) -> Bool { revoked[id]?.contains(version) == true }
 
@@ -93,6 +123,7 @@ struct RigPluginCatalog {
         }
         guard let list = o["plugins"] as? [Any], list.count <= maxEntries else { return bad("invalid", "plugins") }
         var entries: [RigPluginCatalogEntry] = []
+        var newer: [String: [RigPluginCatalogEntry]] = [:]
         var seen = Set<String>()
         for (i, x) in list.enumerated() {
             switch entry(x, testOrigin: testOrigin) {
@@ -100,6 +131,10 @@ struct RigPluginCatalog {
             case .success(let e):
                 guard seen.insert(e.id).inserted else { return bad("invalid", "plugins[\(i)]: \(e.id) listed twice") }
                 entries.append(e)
+                switch newerReleases((x as? [String: Any])?["newer"], of: e, testOrigin: testOrigin) {
+                case .failure(let m): return bad("invalid", "plugins[\(i)].\(m.message)")
+                case .success(let list): if !list.isEmpty { newer[e.id] = list }
+                }
             }
         }
         var revoked: [String: Set<String>] = [:]
@@ -117,7 +152,7 @@ struct RigPluginCatalog {
             revoked[id] = set
         }
         let digest = SHA256.hash(data: canon).map { String(format: "%02x", $0) }.joined()
-        return .success(RigPluginCatalog(seq: seq, generated: generated, keyId: keyId, plugins: entries,
+        return .success(RigPluginCatalog(seq: seq, generated: generated, keyId: keyId, plugins: entries, newer: newer,
                                          revoked: revoked, digest: digest, raw: data))
     }
 
@@ -128,16 +163,52 @@ struct RigPluginCatalog {
         guard let e = x as? [String: Any] else { return bad("not an object") }
         guard let id = e["id"] as? String, RigPluginManifest.validId(id) else { return bad("id") }
         guard let name = e["name"] as? String, RigPluginText.isPlain(name, min: 1, max: 64) else { return bad("name") }
+        guard let kind = e["kind"] as? String, RigPluginManifest.kinds.contains(kind) else { return bad("kind") }
+        return release(e, id: id, name: name, kind: kind, description: "", testOrigin: testOrigin)
+    }
+
+    /// CATALOG (D69): an entry's `newer` (absent: none). The entry `top` was checked first.
+    private static func newerReleases(_ x: Any?, of top: RigPluginCatalogEntry, testOrigin: String?)
+        -> Result<[RigPluginCatalogEntry], RigPluginCatalogError> {
+        func bad(_ f: String) -> Result<[RigPluginCatalogEntry], RigPluginCatalogError> {
+            .failure(RigPluginCatalogError(code: "invalid", message: f))
+        }
+        guard let x else { return .success([]) }
+        guard let list = x as? [Any], list.count <= maxNewer else { return bad("newer") }
+        var out: [RigPluginCatalogEntry] = []
+        for (i, r) in list.enumerated() {
+            guard let o = r as? [String: Any] else { return bad("newer[\(i)]: not an object") }
+            switch release(o, id: top.id, name: top.name, kind: top.kind, description: top.description,
+                           testOrigin: testOrigin) {
+            case .failure(let m): return bad("newer[\(i)]: \(m.message)")
+            case .success(let e):
+                guard RigPluginManifest.compareVersions(e.version, top.version) == 1 else {
+                    return bad("newer[\(i)]: \(e.version) is not above \(top.version)")
+                }
+                guard !out.contains(where: { RigPluginManifest.compareVersions($0.version, e.version) == 0 }) else {
+                    return bad("newer[\(i)]: \(e.version) listed twice")
+                }
+                out.append(e)
+            }
+        }
+        return .success(out)
+    }
+
+    /// The fields each release has of its own, in an entry or in its `newer`; `description` when it gives none.
+    private static func release(_ e: [String: Any], id: String, name: String, kind: String, description other: String,
+                                testOrigin: String?) -> Result<RigPluginCatalogEntry, RigPluginCatalogError> {
+        func bad(_ f: String) -> Result<RigPluginCatalogEntry, RigPluginCatalogError> {
+            .failure(RigPluginCatalogError(code: "invalid", message: f))
+        }
         guard let version = e["version"] as? String, RigPluginManifest.semver(version) != nil else {
             return bad("version")
         }
         guard let minRig = e["minRig"] as? String,
               RigPluginManifest.matches(minRig, RigPluginManifest.rigVersionPattern),
               RigPluginManifest.semver(minRig) != nil else { return bad("minRig") }
-        let description = e["description"] as? String ?? ""
+        let description = e["description"] as? String ?? other
         guard e["description"] == nil || e["description"] is String,
               RigPluginText.isPlain(description, min: 0, max: 1000) else { return bad("description") }
-        guard let kind = e["kind"] as? String, RigPluginManifest.kinds.contains(kind) else { return bad("kind") }
         guard let zip = e["zip"] as? [String: Any], let u = zip["url"] as? String, u.utf8.count <= 2048,
               let url = URL(string: u), zipURLAllowed(url, testOrigin: testOrigin) else { return bad("zip.url") }
         guard let sha = zip["sha256"] as? String, RigPluginSignature.isHex64(sha) else { return bad("zip.sha256") }
@@ -170,11 +241,12 @@ struct RigPluginCatalog {
         return nil
     }
 
-    /// Available: one row per entry not revoked, with its state against `installed` (id → version) and this Rig.
+    /// Available: one row per plugin with a release not revoked: the one this Rig works with (`pick`) and its state
+    /// against `installed` (id → version). A needs-rig row's `minRig` is the lowest that would do.
     /// PLUGFOLDER (D66): an id in `fromFolder` (installed from a folder) is state `folder`: the catalogue never
     /// replaces it (RigPluginStore.originClash).
     func offers(installed: [String: String], fromFolder: Set<String> = [], rigVersion: String) -> [[String: Any]] {
-        plugins.filter { !isRevoked($0.id, $0.version) }.map { e in
+        plugins.compactMap { pick($0, rigVersion: rigVersion) }.map { e in
             var o: [String: Any] = ["id": e.id, "name": RigPluginText.display(e.name, max: RigPluginText.nameMax),
                                     "version": e.version, "minRig": e.minRig, "kind": e.kind, "size": e.size,
                                     "description": RigPluginText.display(e.description,
@@ -191,7 +263,7 @@ struct RigPluginCatalog {
 
     /// install | installed | update | older | needs-rig (and `folder` from `offers`, PLUGFOLDER)
     static func state(_ e: RigPluginCatalogEntry, installed: String?, rigVersion: String) -> String {
-        if (RigPluginManifest.compareVersions(e.minRig, rigVersion) ?? 1) > 0 { return "needs-rig" }
+        if !fits(e, rigVersion) { return "needs-rig" }
         guard let v = installed else { return "install" }
         switch RigPluginManifest.compareVersions(e.version, v) ?? 0 {
         case 1: return "update"
@@ -200,12 +272,23 @@ struct RigPluginCatalog {
         }
     }
 
-    /// nil when `id` may be installed from this catalogue now; else why not.
+    /// The release that would update `id` from `installed` on this Rig, or nil.
+    func update(_ id: String, installed: String, rigVersion: String) -> RigPluginCatalogEntry? {
+        guard let e = pick(id, rigVersion: rigVersion),
+              Self.state(e, installed: installed, rigVersion: rigVersion) == "update" else { return nil }
+        return e
+    }
+
+    /// nil when `id` (its `pick`) may be installed from this catalogue now; else why not.
     /// PLUGFOLDER (D66): `fromFolder` = the installed copy came from a folder, which the catalogue never replaces.
     func installCheck(_ id: String, installed: String?, fromFolder: Bool = false,
                       rigVersion: String) -> RigPluginCatalogError? {
-        guard let e = entry(id) else { return .init(code: "not-found", message: "\(id) is not in the catalogue") }
-        if isRevoked(e.id, e.version) { return .init(code: "revoked", message: "\(e.version) was withdrawn") }
+        guard let top = plugins.first(where: { $0.id == id }) else {
+            return .init(code: "not-found", message: "\(id) is not in the catalogue")
+        }
+        guard let e = pick(top, rigVersion: rigVersion) else {
+            return .init(code: "revoked", message: "\(top.version) was withdrawn")
+        }
         if installed != nil && fromFolder {
             return .init(code: "origin", message: "\(id) was added from a folder. Remove it first to install it from "
                 + "Worship Rig’s catalogue")

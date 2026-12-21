@@ -260,8 +260,21 @@ struct RigPluginManifest {
         case (nil, nil): return 0
         case (nil, _): return 1
         case (_, nil): return -1
-        case let (p?, q?): return p == q ? 0 : (p < q ? -1 : 1) // lexical: enough for minRig (no pre-release there)
+        case let (p?, q?): return comparePre(p, q)
         }
+    }
+
+    /// Semver §11.4 (CATALOG, D69: the same order as `rigp catalogue add`, which writes the versions a catalogue's
+    /// `newer` is checked by): dot-separated identifiers, numbers by value and below text, a longer list last.
+    private static func comparePre(_ a: String, _ b: String) -> Int {
+        let x = a.split(separator: "."), y = b.split(separator: ".")
+        for (p, q) in zip(x, y) where p != q {
+            let pn = p.utf8.allSatisfy { $0 >= 0x30 && $0 <= 0x39 }, qn = q.utf8.allSatisfy { $0 >= 0x30 && $0 <= 0x39 }
+            if pn != qn { return pn ? -1 : 1 }
+            if pn && p.utf8.count != q.utf8.count { return p.utf8.count < q.utf8.count ? -1 : 1 } // no leading zeros
+            return p.utf8.lexicographicallyPrecedes(q.utf8) ? -1 : 1
+        }
+        return x.count == y.count ? 0 : (x.count < y.count ? -1 : 1)
     }
 
     /// A file inside the plugin folder (the schema's relPath, api.md §3 / §4.3): '/'-separated ASCII segments of

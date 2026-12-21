@@ -337,8 +337,10 @@ func testCatalog() {
     guard case .success(let c) = RigPluginCatalog.parse(good) else {
         return failures.append("a good catalogue was refused: \(RigPluginCatalog.parse(good))")
     }
-    expect(c.seq == 3 && c.plugins.count == 1 && c.entry("com.ryanmye.setflow")?.size == 1234, "parsed")
-    expect(c.entry("com.ryanmye.setflow")?.permissionsSummary == ["Connect to SetFlow on your network"], "summary")
+    expect(c.seq == 3 && c.plugins.count == 1 && c.pick("com.ryanmye.setflow", rigVersion: "2.1.0")?.size == 1234,
+           "parsed")
+    expect(c.pick("com.ryanmye.setflow", rigVersion: "2.1.0")?.permissionsSummary
+           == ["Connect to SetFlow on your network"], "summary")
     // the signature covers everything but sig
     var o = try! JSONSerialization.jsonObject(with: good) as! [String: Any]
     o["seq"] = 4
@@ -428,6 +430,148 @@ func testCatalog() {
     expect(cat.installCheck("org.a.gone", installed: nil, rigVersion: "2.1.0")?.code == "revoked", "revoked")
     expect(cat.installCheck("org.a.none", installed: nil, rigVersion: "2.1.0")?.code == "not-found", "not listed")
     expect(cat.installCheck("org.a.up", installed: "1.0.0", rigVersion: "2.1.0") == nil, "an update")
+}
+
+/// CATALOG (2.2, D69): `newer`, the release each Rig picks, and everything that goes by it.
+func testCatalogNewer() {
+    addUnitKey()
+    let id = "com.ryanmye.setflow"
+    func rel(_ version: String, _ minRig: String, sha: String = "b", size: Int = 99,
+             _ more: [String: Any] = [:]) -> [String: Any] {
+        ["version": version, "minRig": minRig,
+         "zip": ["url": "https://github.com/ryanmye/worship-rig-setflow/releases/download/v\(version)/x.zip",
+                 "sha256": String(repeating: sha, count: 64), "size": size]].merging(more) { _, b in b }
+    }
+    func doc(_ newer: Any, top: (String, String) = ("1.0.1", "2.1.0"), revoked: [String] = []) -> [String: Any] {
+        var e = catalogEntry(id, top.0, minRig: top.1)
+        e["newer"] = newer
+        return catalogDoc(plugins: [e, catalogEntry("org.a.other", "1.0.0")],
+                          revoked: revoked.isEmpty ? [] : [["id": id, "versions": revoked]])
+    }
+    func parsed(_ d: [String: Any]) -> RigPluginCatalog? {
+        switch RigPluginCatalog.parse(signCatalog(d)) {
+        case .success(let c): return c
+        case .failure(let e):
+            failures.append("newer: refused: \(e.message)")
+            return nil
+        }
+    }
+    // out of order on purpose: the pick goes by version, not by place
+    let two = [rel("1.10.0", "2.3.0", sha: "d", size: 4), rel("1.1.0", "2.2.0", sha: "c", size: 3, [
+        "description": "A tab too", "permissionsSummary": ["Adds a tab"]])]
+    guard let c = parsed(doc(two)) else { return }
+    func row(_ c: RigPluginCatalog, _ rig: String, _ installed: String? = nil, folder: Bool = false) -> [String: Any] {
+        c.offers(installed: installed.map { [id: $0] } ?? [:], fromFolder: folder ? [id] : [], rigVersion: rig)
+            .first { $0["id"] as? String == id } ?? [:]
+    }
+    func brief(_ c: RigPluginCatalog, _ rig: String, _ installed: String? = nil, folder: Bool = false) -> String {
+        let r = row(c, rig, installed, folder: folder)
+        return "\(r["version"] ?? "-") \(r["minRig"] ?? "-") \(r["state"] ?? "-")"
+    }
+    for (rig, have, want) in [
+        ("2.1.2", nil, "1.0.1 2.1.0 install"), ("2.2.0", nil, "1.1.0 2.2.0 install"),
+        ("2.2.9", nil, "1.1.0 2.2.0 install"), ("2.3.0", nil, "1.10.0 2.3.0 install"),
+        ("2.0.2", nil, "1.0.1 2.1.0 needs-rig"), // none fits: the lowest that would do
+        ("2.1.2", "1.0.1", "1.0.1 2.1.0 installed"), ("2.2.0", "1.0.1", "1.1.0 2.2.0 update"),
+        ("2.2.0", "1.1.0", "1.1.0 2.2.0 installed"), ("2.3.0", "1.1.0", "1.10.0 2.3.0 update"),
+        ("2.2.0", "1.10.0", "1.1.0 2.2.0 older"),
+    ] as [(String, String?, String)] {
+        let got = brief(c, rig, have)
+        expect(got == want, "Rig \(rig), \(have ?? "none") installed: \(got), not \(want)")
+    }
+    expect(brief(c, "2.2.0", "1.0.1", folder: true) == "1.1.0 2.2.0 folder", "a folder plugin is never updated")
+    // the row, the download and the summary are the picked release's
+    let r = row(c, "2.2.0")
+    expect(r["description"] as? String == "A tab too" && r["permissionsSummary"] as? [String] == ["Adds a tab"]
+           && r["size"] as? Int == 3 && r["name"] as? String == "SetFlow" && r["kind"] as? String == "integration",
+           "the picked release's row: \(r)")
+    expect(Set(r.keys) == Set(row(c, "2.1.2").keys), "the page gets the same shape")
+    let ten = c.pick(id, rigVersion: "2.3.0")
+    expect(ten?.sha256 == String(repeating: "d", count: 64) && ten?.size == 4
+           && ten?.zipURL.path.contains("/v1.10.0/") == true, "the picked release's zip")
+    expect(ten?.description == "Follow SetFlow" && ten?.permissionsSummary == [],
+           "no description of its own: the entry's; no summary of its own: none, never the older release's")
+    expect(c.pick("org.a.other", rigVersion: "2.3.0")?.version == "1.0.0", "a plugin without newer")
+    expect(c.pick("org.a.none", rigVersion: "2.3.0") == nil, "not listed")
+    // updates and installs
+    expect(c.update(id, installed: "1.0.1", rigVersion: "2.2.0")?.version == "1.1.0", "an update on 2.2")
+    expect(c.update(id, installed: "1.0.1", rigVersion: "2.1.2") == nil, "none on 2.1")
+    expect(c.installCheck(id, installed: nil, rigVersion: "2.2.0") == nil, "installable")
+    expect(c.installCheck(id, installed: "1.0.1", rigVersion: "2.2.0") == nil, "an update installs")
+    expect(c.installCheck(id, installed: "1.1.0", rigVersion: "2.2.0")?.code == "installed", "installed")
+    expect(c.installCheck(id, installed: "1.10.0", rigVersion: "2.2.0")?.code == "downgrade", "no downgrade")
+    expect(c.installCheck(id, installed: "1.0.1", fromFolder: true, rigVersion: "2.2.0")?.code == "origin", "folder")
+    let needs = c.installCheck(id, installed: nil, rigVersion: "2.0.2")
+    expect(needs?.code == "needs-rig" && needs?.message.contains("needs Worship Rig 2.1.0 ") == true,
+           "the lowest Rig that would do: \(needs?.message ?? "nil")")
+
+    // revocations go by release
+    if let c = parsed(doc(two, revoked: ["1.1.0"])) {
+        expect(brief(c, "2.2.0") == "1.0.1 2.1.0 install", "1.1.0 withdrawn: 2.2 gets the one below")
+        expect(brief(c, "2.3.0") == "1.10.0 2.3.0 install", "a later Rig isn't touched")
+        expect(c.update(id, installed: "1.1.0", rigVersion: "2.2.0") == nil
+               && c.installCheck(id, installed: "1.1.0", rigVersion: "2.2.0")?.code == "downgrade",
+               "never an update back to the older one")
+    }
+    if let c = parsed(doc(two, revoked: ["1.0.1"])) {
+        expect(brief(c, "2.1.2") == "1.1.0 2.2.0 needs-rig" && brief(c, "2.2.0") == "1.1.0 2.2.0 install",
+               "the entry's own withdrawn: the lowest Rig left is named")
+    }
+    if let c = parsed(doc(two, revoked: ["1.0.1", "1.1.0", "1.10.0"])) {
+        expect(row(c, "2.3.0").isEmpty, "every release withdrawn: not offered")
+        expect(c.installCheck(id, installed: nil, rigVersion: "2.3.0")?.code == "revoked", "nor installed")
+    }
+    // a pre-release, in semver's order (rigp writes the list by it)
+    if let c = parsed(doc([rel("1.1.0-rc.10", "2.2.0")], top: ("1.1.0-rc.2", "2.1.0"))) {
+        expect(c.pick(id, rigVersion: "2.2.0")?.version == "1.1.0-rc.10", "rc.10 is above rc.2")
+    }
+    for (a, b, want) in [("1.0.0-rc.2", "1.0.0-rc.10", -1), ("1.0.0-1", "1.0.0-a", -1), ("1.0.0-a", "1.0.0-a.1", -1),
+                         ("1.0.0-b", "1.0.0-a", 1), ("1.0.0-a+x", "1.0.0-a+y", 0)] {
+        expect(RigPluginManifest.compareVersions(a, b) == want, "\(a) against \(b)")
+    }
+
+    // strict: the entry's own rules for each release, above the entry, once each, at most 8
+    let eight = (1...8).map { rel("1.\($0).0", "2.2.0") }
+    expect(parsed(doc(eight))?.pick(id, rigVersion: "2.2.0")?.version == "1.8.0", "eight are allowed")
+    expect(parsed(doc([Any]()))?.pick(id, rigVersion: "2.2.0")?.version == "1.0.1", "an empty list")
+    func bad(_ k: String, _ v: Any?) -> [String: Any] {
+        var o = rel("1.1.0", "2.2.0")
+        o[k] = v
+        return o
+    }
+    let zip = rel("1.1.0", "2.2.0")["zip"] as! [String: Any]
+    for (what, newer) in [
+        ("not a list", ["version": "1.1.0"]), ("null", NSNull()), ("nine releases", eight + [rel("1.9.0", "2.2.0")]),
+        ("not an object", ["1.1.0"]), ("the entry's version", [rel("1.0.1", "2.2.0")]),
+        ("the entry's version, another build", [rel("1.0.1+b", "2.2.0")]),
+        ("a lower version", [rel("1.0.0", "2.2.0")]),
+        ("a version twice", [rel("1.1.0", "2.2.0"), rel("1.1.0", "2.3.0")]),
+        ("a version twice, by build", [rel("1.1.0", "2.2.0"), rel("1.1.0+b", "2.3.0")]),
+        ("no version", [bad("version", nil)]), ("a bad version", [bad("version", "1.1")]),
+        ("no minRig", [bad("minRig", nil)]), ("a bad minRig", [bad("minRig", "2.2")]),
+        ("a bad description", [bad("description", 3)]), ("a control in it", [bad("description", "a\u{7}")]),
+        ("a bad summary", [bad("permissionsSummary", ["a", 1])]), ("no zip", [bad("zip", nil)]),
+        ("another host", [bad("zip", zip.merging(["url": "https://evil.example/x.zip"]) { $1 })]),
+        ("a bad sha", [bad("zip", zip.merging(["sha256": "zz"]) { $1 })]),
+        ("a bad size", [bad("zip", zip.merging(["size": 0]) { $1 })]),
+        ("a second one bad", [rel("1.1.0", "2.2.0"), rel("1.2.0", "2")]),
+    ] as [(String, Any)] {
+        if case .failure(let e) = RigPluginCatalog.parse(signCatalog(doc(newer))) {
+            expect(e.code == "invalid" && e.message.hasPrefix("plugins[0].newer"), "\(what): \(e.message)")
+        } else { failures.append("newer with \(what) was accepted") }
+    }
+    // it is signed and in the digest
+    var o = try! JSONSerialization.jsonObject(with: signCatalog(doc(two))) as! [String: Any]
+    var es = o["plugins"] as! [[String: Any]]
+    es[0]["newer"] = nil
+    o["plugins"] = es
+    if case .failure(let e) = RigPluginCatalog.parse(try! JSONSerialization.data(withJSONObject: o)) {
+        expect(e.code == "bad-signature", "newer taken out breaks the signature")
+    } else { failures.append("a catalogue with newer taken out was accepted") }
+    if let a = parsed(doc(two)), let b = parsed(doc([two[1]])) {
+        expect(RigPluginCatalog.accept(b, lastSeq: a.seq, lastDigest: a.digest)?.code == "rollback",
+               "another newer under the same seq")
+    }
 }
 
 func testDownloadHosts() {
@@ -602,6 +746,7 @@ func testSigningAll(_ scratch: String) {
     testFolderInstalls(scratch)
     testZip(scratch)
     testCatalog()
+    testCatalogNewer()
     testDownloadHosts()
     testPackage(scratch)
     RigPluginKeys.removeTestKeys()
@@ -673,8 +818,9 @@ func catalogE2E(_ a: [String]) -> Never {
                     done = true
                     return
                 }
-                dl = RigPluginPackage.fetch(cat.entry(id)!, store: store, rigVersion: rig, downloadBase: base,
-                                            work: root.appendingPathComponent("work"), userAgent: "Worship-Rig/test") { r in
+                dl = RigPluginPackage.fetch(cat.pick(id, rigVersion: rig)!, store: store, rigVersion: rig,
+                                            downloadBase: base, work: root.appendingPathComponent("work"),
+                                            userAgent: "Worship-Rig/test") { r in
                     switch r {
                     case .failure(let e): result["error"] = "install: \(e.code): \(e.message)"
                     case .success(let staged):
@@ -709,7 +855,7 @@ func catalogE2E(_ a: [String]) -> Never {
 
 // MARK: the tools lane's published vectors
 
-/// tests/plugins/sign-vectors/: copied byte for byte from the plugin SDK repository (worship-rig-plugin-sdk 07a7113,
+/// tests/plugins/sign-vectors/: copied byte for byte from the plugin SDK repository (worship-rig-plugin-sdk 358a12d,
 /// test/vectors/, MIT, Copyright (c) 2026 Ryan Ye; refresh by copying the folder again, never edit it here). Its key,
 /// `test-vector`, is a throwaway whose seed is public there: trusted only here. The exact canonical bytes, the exact
 /// signed payloads, the plugin folder and its zip through the real install path, and every must-fail case.
@@ -773,7 +919,8 @@ func testPublishedVectors(_ dir: URL, _ scratch: String) {
         switch RigPluginCatalog.parse(d) {
         case .failure(let e): failures.append("the vector catalogue: \(e.message)")
         case .success(let cat):
-            expect(cat.seq == 2 && cat.entry("com.example.vector")?.size == 1320, "the vector catalogue's fields")
+            expect(cat.seq == 2 && cat.pick("com.example.vector", rigVersion: "2.1.0")?.size == 1320,
+                   "the vector catalogue's fields")
             expect(cat.isRevoked("com.example.withdrawn", "0.9.1"), "its revocation")
             expect(cat.offers(installed: [:], rigVersion: "2.0.2").first?["state"] as? String == "needs-rig"
                    && cat.offers(installed: [:], rigVersion: "2.1.0").first?["state"] as? String == "install",
@@ -782,11 +929,35 @@ func testPublishedVectors(_ dir: URL, _ scratch: String) {
     } else {
         failures.append("sign-vectors/index.json cannot be read")
     }
+    // index-newer.json (CATALOG, D69): later releases as `rigp catalogue add` writes them, and what each Rig picks
+    let cn = v["catalogueNewer"] as? [String: Any] ?? [:]
+    let picks = cn["picks"] as? [[String: Any]] ?? []
+    expect(picks.count == 5, "five picks")
+    if let d = fm.contents(atPath: dir.appendingPathComponent("index-newer.json").path),
+       var o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+        o.removeValue(forKey: "sig")
+        expect(RigCanonicalJSON.encode(o).map { String(decoding: $0, as: UTF8.self) } == cn["payload"] as? String,
+               "the newer catalogue's payload")
+        switch RigPluginCatalog.parse(d) {
+        case .failure(let e): failures.append("the newer vector catalogue: \(e.message)")
+        case .success(let cat):
+            for p in picks {
+                let rig = p["rig"] as? String ?? ""
+                let r = cat.offers(installed: [:], rigVersion: rig).first ?? [:]
+                expect(r["version"] as? String == p["version"] as? String
+                       && r["minRig"] as? String == p["minRig"] as? String
+                       && r["state"] as? String == (p["fits"] as? Bool == true ? "install" : "needs-rig"),
+                       "Rig \(rig) picks \(r["version"] ?? "nothing"), \(r["state"] ?? "")")
+            }
+        }
+    } else {
+        failures.append("sign-vectors/index-newer.json cannot be read")
+    }
     // every must-fail case fails
     let mf = v["mustFail"] as? [String: Any] ?? [:]
     let sigs = mf["signatures"] as? [[String: Any]] ?? []
     let cats = mf["catalogues"] as? [[String: Any]] ?? []
-    expect(sigs.count == 4 && cats.count == 4, "four of each must-fail case")
+    expect(sigs.count == 4 && cats.count == 8, "the must-fail cases: \(sigs.count), \(cats.count)")
     for x in sigs {
         let d = try! JSONSerialization.data(withJSONObject: x["signature"] ?? [:])
         let ok: Bool
