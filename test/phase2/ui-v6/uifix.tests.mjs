@@ -163,4 +163,50 @@ export async function uifixTests(x) {
     // put the song back
     await ev(() => window.__rig.views.v6.revert());
   });
+
+  await T('UIFIX UI-12: the Click module sets Count-in and Level itself; no tempo reads “Off · set a tempo first”, '
+    + 'not struck through', async () => {
+    await toPerform();
+    const id = await ev(() => window.__rig.store.currentSong().id);
+    const tempo0 = await ev(() => window.__rig.store.currentSong().tempo);
+    const click0 = await ev(() => JSON.parse(JSON.stringify(window.__rig.store.get().settings.click || null)));
+    await ev(() => window.__rig.views.v6.sidebar.open('metronome'));
+    await until(() => !!document.querySelector('[data-testid="v6-click-countin-1"]'));
+    // count-in
+    await page.click('[data-testid="v6-click-countin-2"]');
+    await until(() => window.__rig.store.get().settings.click?.countIn === 2);
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-click-countin-2"]')
+      .getAttribute('aria-pressed')), 'true');
+    await page.click('[data-testid="v6-click-countin-0"]');
+    await until(() => !(window.__rig.store.get().settings.click?.countIn > 0));
+    // level
+    await ev(() => {
+      const r = document.querySelector('[data-testid="v6-click-level"]');
+      r.value = '300';
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await until(() => window.__rig.store.get().settings.click?.level === 0.3);
+    assert.match(await ev(() => document.querySelector('.v6-mt-lvv').textContent), /^30%$/);
+    assert.equal(await ev(() => document.body.dataset.view), 'perform', 'no trip to Edit');
+    // Lock: this Mac's click settings are frozen (as Quick › This Mac)
+    await ev(() => window.__rig.store.set('settings.performLock', true));
+    await until(() => document.querySelector('[data-testid="v6-click-level"]').disabled
+      && document.querySelector('[data-testid="v6-click-countin-1"]').disabled);
+    await ev(() => window.__rig.store.set('settings.performLock', false));
+    // no tempo: plain words, no strikethrough
+    await ev((sid) => window.__rig.store.set(`songs.${sid}.tempo`, null), id);
+    await until(() => document.querySelector('[data-testid="v6-click-bpm"]').textContent === '—');
+    const t = await ev(() => {
+      const tile = document.querySelector('[data-testid="v6-click-on"]');
+      const sub = tile.querySelector('.ot-sub');
+      return { sub: sub.textContent, deco: [tile.querySelector('.ot-name'), sub]
+        .map((e) => getComputedStyle(e).textDecorationLine) };
+    });
+    assert.deepEqual(t, { sub: 'Off · set a tempo first', deco: ['none', 'none'] });
+    await ev(({ sid, t0, c0 }) => {
+      const { store } = window.__rig;
+      store.set(`songs.${sid}.tempo`, t0);
+      store.set('settings.click', c0 || {});
+    }, { sid: id, t0: tempo0, c0: click0 });
+  });
 }

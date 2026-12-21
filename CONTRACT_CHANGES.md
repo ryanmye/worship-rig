@@ -17470,3 +17470,8 @@ lives in Edit) are left for Ryan.
   Swell time (1–60 s, log), writing `patch.modWheel.target`, `patch.expression.target`, `patch.swell.seconds` as Edit
   › Master does. Disabled under Perform lock (a song edit); closes on Lock or a song switch. `leftPanel(v, {host})`
   takes the popover's host. Where Wheels & pedal lives in Edit is unchanged (a design call).
+- **UI-12. The Click module sets Count-in and Level itself.** Count-in (Off / 1 bar / 2 bars, `v6-click-countin-n`)
+  and a Level slider (`v6-click-level`) write `store.setClick` as Edit › Song does; they are this Mac's settings, so
+  frozen under Perform lock like Quick › This Mac. The Edit button is now "More click settings…" (after the
+  count-in, time signature). With no tempo the tile's line reads "Off · set a tempo first" with no strikethrough
+  (`.ontile.no-tempo`); it read "no tempo", struck through.
