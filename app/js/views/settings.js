@@ -1806,9 +1806,10 @@ export function mountSettings(el, ctx) {
   comps.push(songTap);
   settingBinds.push({ key: 'songTapAction', apply: (st) => songTap.set(songTapOf(st)) });
   songTap.set(songTapOf(S()));
+  // UI-24: no "as in 1.x" (a version number is no help choosing)
   const songTapRow = row('Tapping a song', songTap.el, 'In the setlist. Cue: nothing changes until GO (the Go '
-    + 'button, Enter or a footswitch). Play it at once: the tapped song switches in, as in 1.x. Next, Prev, '
-    + 'footswitches and the keyboard’s program buttons keep their own rules.');
+    + 'button, Enter or a footswitch). Play it at once: the tapped song switches in. Next, Prev, footswitches and '
+    + 'the keyboard’s program buttons keep their own rules.');
   songTapRow.dataset.testid = 'setting-row-song-tap';
   const chipsRow = row('Chips per sound', performChips.el, 'Under each fader. 2 = Space and Echo only, for a longer '
     + 'fader.');
@@ -1824,9 +1825,8 @@ export function mountSettings(el, ctx) {
   // listens for it only while it is on
   const escTog = tog('escPanics', 'On');
   escTog.el.dataset.testid = 'setting-esc-panics';
-  const escRow = row('Esc always panics', escTog.el, 'Off: on Perform, Esc first closes what is open (a menu, the '
-    + 'Quick sheet), the next Esc panics. On: Esc on Perform panics at once, menu or sheet open (not while typing '
-    + 'in a box). ⌘. (Ctrl+.) always panics.');
+  // UI-24: one line (it was five)
+  const escRow = row('Esc always panics', escTog.el, 'Off: Esc first closes an open menu. ⌘. (Ctrl+.) always panics.');
   escRow.dataset.testid = 'setting-row-esc-panics';
   place('look', perfSection);
   place('keyboards',

@@ -381,6 +381,25 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       await close();
     });
 
+    await T('UIFIX UI-24: no developer words: no Pianoteq default under Dynamics, no “as in 1.x”, a one-line Esc '
+      + 'always panics', async () => {
+      await open('keyboards');
+      const r = await ev(() => {
+        const t = (sel) => document.querySelector(sel)?.closest('.st-row, .st-section')?.textContent || '';
+        const esc = document.querySelector('[data-testid="setting-row-esc-panics"]');
+        const hint = esc.querySelector('.st-hint');
+        const lh = parseFloat(getComputedStyle(hint).lineHeight) || 18;
+        return { dyn: document.querySelector('[data-testid="dynamic-range-span"]').textContent,
+          tap: t('[data-testid="setting-row-song-tap"]'), esc: hint.textContent,
+          escLines: Math.round(hint.getBoundingClientRect().height / lh) };
+      });
+      assert.doesNotMatch(r.dyn, /Pianoteq/);
+      assert.doesNotMatch(r.tap, /1\.x/);
+      // it took five lines of the label column at 1280 px; now a short line (two in that narrow column)
+      assert.ok(r.esc.length <= 70 && r.escLines <= 2, `Esc hint: ${r.escLines} lines (${r.esc})`);
+      await close();
+    });
+
     await T('search: filters categories and rows by label / hint, Enter jumps on, Esc clears (and only then closes)',
       async () => {
         await open('sound');

@@ -619,7 +619,19 @@ export function mountInstrument(host, ctx, opts, env) {
       kbd.el);
   }
 
-  /** Song-bound note field (slot.js noteField): "C3", "F#2" or a MIDI number. */
+  /**
+   * UI-24: the keyboard's two ends in words, not "C-1" / "G9" (MIDI note names few players know): "lowest C" and
+   * "top G", which the fields also read back.
+   */
+  const EDGE_WORDS = { 0: 'lowest C', 127: 'top G' };
+  const keyWords = (v) => EDGE_WORDS[Number(v)] || noteName(Number(v));
+  const parseKeyWords = (raw) => {
+    const t = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (/^(lowest|bottom)( c)?$/.test(t)) return 0;
+    if (/^(top|highest)( g)?$/.test(t)) return 127;
+    return parseKey(raw);
+  };
+  /** Song-bound note field (slot.js noteField): "C3", "F#2", a MIDI number, or "lowest C" / "top G" (UI-24). */
   let leavingSong = false;
   function noteField(binder, label, f) {
     const addr = P(f);
@@ -631,13 +643,15 @@ export function mountInstrument(host, ctx, opts, env) {
     const comp = {
       el: input,
       set: (v) => {
-        input.value = noteName(Number(v));
-        input.title = `Key ${noteName(Number(v))} (MIDI note ${v})`;
+        input.value = keyWords(v);
+        input.size = Math.max(4, input.value.length);
+        input.title = EDGE_WORDS[Number(v)] ? `The keyboard’s ${Number(v) ? 'top' : 'lowest'} key`
+          : `Key ${noteName(Number(v))}`;
       },
     };
     input.addEventListener('change', () => {
       const raw = input.value.trim();
-      const n = parseKey(raw);
+      const n = parseKeyWords(raw);
       if (n !== null) commit(n);
       else if (!leavingSong) ctx.toast(`“${raw}” is not a key name — try C4 or F#2`, 'warn');
       if (ctx.fieldSongId(input) !== ctx.songId()) return;
@@ -861,7 +875,6 @@ export function mountInstrument(host, ctx, opts, env) {
     const params = (meta && Array.isArray(meta.params) ? meta.params : []).filter((p) => p && p.key);
     const mappedKeys = new Set(specs.filter((s) => s.key).map((s) => s.key));
     const grid = h('div.v6e-params');
-    const moved = [];
     const readParam = (p) => (s) => {
       const sl = slotOf(s);
       if (!sl) return undefined;
@@ -869,10 +882,9 @@ export function mountInstrument(host, ctx, opts, env) {
       return v === undefined ? p.default : v;
     };
     for (const p of params) {
-      if (mappedKeys.has(p.key)) {
-        moved.push(`${p.label || capital(p.key)} → ${specs.find((s) => s.key === p.key).label}`);
-        continue;
-      }
+      // UI-24: a param Sound's smart sliders already show is left out, with no "In Sound: Release (τ) → Ring-out"
+      // line naming the engine's parameter
+      if (mappedKeys.has(p.key)) continue;
       const addr = P(`params.${p.key}`);
       const label = p.label || capital(p.key);
       let c;
@@ -909,7 +921,6 @@ export function mountInstrument(host, ctx, opts, env) {
       row, misc,
       h('div.v6e-row.v6e-insthead', {}, ...instBits),
       hint ? h('p.v6e-hint', { text: hint }) : null,
-      moved.length ? h('p.v6e-hint', { text: `In Sound: ${moved.join(' · ')}.` }) : null,
       grid.childElementCount ? grid : null);
   }
 

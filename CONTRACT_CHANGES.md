@@ -17538,3 +17538,11 @@ lives in Edit) are left for Ryan.
   (`data-testid="settings-bank-section"`) moves from the top to the end of Sounds & Samples and is hidden until a
   pack has bank songs; it no longer shows a disabled button and "None yet: a patch pack set to “bank” in My Samples
   adds them." Not done: the Menu bar section in Look (Chrome only: the Mac app has its own Mac category).
+- **UI-24. Developer words out.** Edit › Advanced drops "In Sound: Release (τ) → Ring-out · Tone → Brightness." (a
+  param Sound already shows is simply left out). Edit › Range's fields read "lowest C" / "top G" at the keyboard's
+  ends (they showed "C-1" / "G9") and accept those words back (also "lowest", "bottom", "top", "highest"); other keys
+  keep their names (C3, F#2) and MIDI numbers still parse. Keyboards › Dynamics no longer says "Pianoteq's default is
+  60 dB"; Tapping a song drops "as in 1.x"; Esc always panics is one line ("Off: Esc first closes an open menu. ⌘.
+  (Ctrl+.) always panics."). Not done: "Voices, buffer size and the voice limit apply with the 2.0 engine" and the
+  drone Freeze "With the 2.0 engine" (Chrome only: hidden in the Mac and iPad apps); the 1.x mentions that point a
+  1.x user to their old library (Import, Restore previous library) stay.

@@ -124,4 +124,38 @@ export async function uifixEditTests(x) {
       await page.setViewportSize(vp);
     }
   });
+
+  await T('UIFIX UI-24: Edit’s Range says “lowest C” / “top G” (and reads them back), Advanced has no “In Sound: '
+    + 'Release (τ) …” line', async () => {
+    await toEdit();
+    await ev(() => {
+      const { store } = window.__rig;
+      const id = store.currentSong().id;
+      store.set(`songs.${id}.patch.slots.0.lowNote`, 0);
+      store.set(`songs.${id}.patch.slots.0.highNote`, 127);
+      window.__rig.views.edit.editState.select('slot:0');
+    });
+    const choose = async (cat) => {
+      await page.click(`[data-testid="v6e-cat-${cat}"]`);
+      await until((c) => document.querySelector('[data-testid="v6e-ccont"]')?.dataset.cat === c, cat);
+    };
+    await choose('range');
+    const fields = () => ev(() => ['lowNote', 'highNote'].map((f) => {
+      const i = document.querySelector(`[data-testid="v6e-${f}"]`);
+      return { v: i.value, cut: i.scrollWidth > i.clientWidth + 1 };
+    }));
+    assert.deepEqual(await fields(), [{ v: 'lowest C', cut: false }, { v: 'top G', cut: false }]);
+    const typeIn = async (f, text) => {
+      await page.fill(`[data-testid="v6e-${f}"]`, text);
+      await page.press(`[data-testid="v6e-${f}"]`, 'Enter');
+    };
+    await typeIn('lowNote', 'C3');
+    await until(() => window.__rig.store.currentSong().patch.slots[0].lowNote === 48);
+    await typeIn('lowNote', 'lowest c');
+    await until(() => window.__rig.store.currentSong().patch.slots[0].lowNote === 0);
+    assert.equal((await fields())[0].v, 'lowest C');
+    await choose('adv');
+    const text = await ev(() => document.querySelector('[data-testid="v6e-ccont"]').textContent);
+    assert.doesNotMatch(text, /In Sound:|τ/);
+  });
 }
