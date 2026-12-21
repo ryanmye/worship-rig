@@ -2,6 +2,9 @@
 // row; with more, the strips keep the five-across width and the row scrolls sideways, and a row of name pills above it
 // shows every instrument (lit = fully on screen) and scrolls to one on a tap. D23.2: a strip's ⠿ grip drags it to
 // another place (a drop line shows where; the row scrolls at its edges); the drop is one store.moveSlot.
+// UI-2 (2.1.x UI review): empty places are not shown. A song's stored empty slots stay where they are (indices, scene
+// entries, wheel targets and MIDI Learn's "Instrument n" numbering keep working); only the instruments get strips, and
+// the dashed + adds one (perform.js addSlot fills the first empty place after the last instrument, else appends).
 import { h, setText, disposer, rafCoalesce } from '../components/util.js';
 import { openOverlay } from '../components/overlay.js';
 import { MAX_SLOTS } from '../../shared/params.js';
@@ -15,6 +18,21 @@ const REORDER_SLOP = 6;
 /** Auto-scroll: within this many px of the row's edge the row scrolls, up to REORDER_SPEED px a frame. */
 const REORDER_EDGE = 48;
 const REORDER_SPEED = 18;
+
+/**
+ * UI-2: where "+ Add instrument" puts the new instrument: the first empty place after the song's last instrument (a
+ * stored empty slot, hidden), else a new place at the end; -1 when the song is full (MAX_SLOTS, none empty there).
+ * Empty places before an instrument stay put: a new instrument never lands left of the ones on show.
+ * @param {object} song
+ * @returns {{index:number, append:boolean}|-1}
+ */
+export function addPlace(song) {
+  const slots = song?.patch?.slots || [];
+  let last = -1;
+  for (let i = 0; i < slots.length; i++) if (slots[i]) last = i;
+  for (let i = last + 1; i < slots.length; i++) if (!slots[i]) return { index: i, append: false };
+  return slots.length < MAX_SLOTS ? { index: slots.length, append: true } : -1;
+}
 
 /**
  * @param {object} v  the v6 shell's view context
@@ -39,6 +57,8 @@ export function stripsRow(v) {
   const sfade = h('div.v6-sfade', {}, row, dropLine);
   const el = h('div.v6-stripsarea', {}, pillsEl, sfade);
   let n = 0;
+  /** UI-2: the indices that have an instrument (the strips on show), in order. */
+  let shown = [];
   let shownFor = null;
   let slotsSig = '';
   let picked = null; // U2: the strip whose range is being changed (pick mode)
@@ -48,23 +68,38 @@ export function stripsRow(v) {
   // ------------------------------------------------------------------ D23.2: drag a strip to another place
   /** {from, pid, x0, x, scroll0, started, to, grip, closeEsc, raf} while a grip is pressed. */
   let re = null;
-  /** Where strip `from` lands (index 0..n-1) for a pointer at clientX `x`: past the middle of each other strip. */
+  /**
+   * Where strip `from` lands (index 0..n-1) for a pointer at clientX `x`: past the middle of each other strip on show.
+   * UI-2: the hidden empty places count as the slots they are (the index is the song's), but never as a target: the
+   * strip lands right after the last strip it passed (or first, before them all).
+   */
   function targetAt(from, x) {
     let to = 0;
+    let k = 0; // index in the slots without `from`
     for (let j = 0; j < n; j++) {
       if (j === from) continue;
+      k += 1;
+      if (!shown.includes(j)) continue;
       const r = strips[j].el.getBoundingClientRect();
-      if (x > r.left + r.width / 2) to += 1;
+      if (x > r.left + r.width / 2) to = k;
     }
     return to;
   }
   /** The drop line in the gap where the strip would land (placed from the strips' rects on every move / scroll). */
   function placeLine(from, to) {
+    // the shown strips other than `from`, with their index in the slots without it (targetAt's `to` numbering)
     const others = [];
-    for (let j = 0; j < n; j++) if (j !== from) others.push(strips[j].el.getBoundingClientRect());
+    let k = 0;
+    for (let j = 0; j < n; j++) {
+      if (j === from) continue;
+      k += 1;
+      if (shown.includes(j)) others.push({ k, r: strips[j].el.getBoundingClientRect() });
+    }
     const gap = parseFloat(getComputedStyle(row).columnGap) || 10;
-    const last = others[others.length - 1];
-    const x = to < others.length ? others[to].left - gap / 2 : last.right + gap / 2;
+    // the first shown strip at or after the landing place; none: past the last one
+    const next = others.find((o) => o.k > to);
+    const last = others[others.length - 1]?.r || strips[from].el.getBoundingClientRect();
+    const x = next ? next.r.left - gap / 2 : last.right + gap / 2;
     const box = sfade.getBoundingClientRect();
     dropLine.style.left = `${Math.round(Math.max(0, Math.min(box.width - 4, x - box.left - 2)))}px`;
     dropLine.hidden = false;
@@ -131,7 +166,7 @@ export function stripsRow(v) {
   }
   d.listen(row, 'pointerdown', (ev) => {
     const grip = ev.target?.closest?.('.v6-grip, .v6-arr-grip'); // U7c: Arrange's big handle is a grip too
-    if (!grip || re || locked || n < 2 || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+    if (!grip || re || locked || shown.length < 2 || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
     const from = Number(grip.dataset.slot);
     if (!Number.isInteger(from) || from >= n) return;
     ev.preventDefault(); // no text selection, no row scroll (the grip is touch-action: none)
@@ -190,6 +225,7 @@ export function stripsRow(v) {
     const a = row.scrollLeft;
     const b = a + row.clientWidth;
     for (let i = 0; i < n; i++) {
+      if (!shown.includes(i)) continue; // UI-2: an empty place has no strip (its pill is hidden too)
       const s = strips[i].el;
       const x = s.offsetLeft - row.offsetLeft;
       const on = x >= a - 4 && x + s.offsetWidth <= b + 4;
@@ -199,14 +235,14 @@ export function stripsRow(v) {
     el.classList.toggle('atend', b >= row.scrollWidth - 4);
     // U3: a wide sidebar can leave less room than the strips' 150 px minimum with ≤ 5 instruments too; the row then
     // scrolls, so it gets the same soft edge and name pills as the > 5 case
-    const over = n > 0 && row.scrollWidth > row.clientWidth + 4;
+    const over = shown.length > 0 && row.scrollWidth > row.clientWidth + 4;
     if (el.classList.contains('overflow') !== over) el.classList.toggle('overflow', over);
     // lane PORTRAIT (skeptic F1, R2-3): the soft edge follows the row's scroll width (+ Add past the edge still gets
     // it), but only an instrument past the edge puts up the name pills. At 744 px upright four strips fit and only
     // the slim + Add tile ran 54 px over, which put up the pills (~36 px the faders need there)
-    const last = n > 0 ? strips[n - 1].el : null;
+    const last = shown.length ? strips[shown[shown.length - 1]].el : null;
     const stripOver = !!last && last.offsetLeft - row.offsetLeft + last.offsetWidth > row.clientWidth + 4;
-    const hide = !(n > STRIPS_ACROSS || stripOver);
+    const hide = !(shown.length > STRIPS_ACROSS || stripOver);
     if (pillsEl.hidden !== hide) pillsEl.hidden = hide;
   });
   d.add(() => visible.cancel());
@@ -239,39 +275,48 @@ export function stripsRow(v) {
     locked = !!x.locked;
     if (locked) endReorder(false);
     ensure(n);
-    const scroll = n > STRIPS_ACROSS;
+    shown = [];
+    for (let i = 0; i < n; i++) if (song.patch.slots[i]) shown.push(i);
+    const count = shown.length;
+    const scroll = count > STRIPS_ACROSS;
     el.classList.toggle('scroll', scroll);
-    el.classList.toggle('few', n < 4);
-    el.dataset.n = String(n);
+    el.classList.toggle('few', count < 4);
+    el.dataset.n = String(count);
     pillsEl.hidden = !(scroll || el.classList.contains('overflow'));
     for (let i = 0; i < strips.length; i++) {
       const S = strips[i];
-      const on = i < n;
+      const k = shown.indexOf(i);
+      const on = k >= 0; // UI-2: past the song's slots or an empty place: no strip
       S.el.hidden = !on;
       pills[i].hidden = !on;
       if (!on) continue;
       const slot = song.patch.slots[i];
-      const nm = slot ? x.names.name(slot.instrument) : 'Empty';
+      const nm = x.names.name(slot.instrument);
       S.render({
         slot,
         base: x.base?.patch.slots[i] || null,
         changed: x.changed,
         name: nm,
-        title: slot ? x.names.full(slot.instrument) : '',
+        title: x.names.full(slot.instrument),
         silent: i >= x.playable,
         n,
+        // UI-2: the strips on show (Remove keeps one) and the neighbours ◀ / ▶ move past (hidden places skipped)
+        count,
+        prev: k > 0 ? shown[k - 1] : -1,
+        next: k < count - 1 ? shown[k + 1] : -1,
         locked: x.locked,
-        wheel: slot ? x.wheel(i) : null,
+        wheel: x.wheel(i),
       });
       setText(pills[i].firstChild, nm);
       pills[i].title = `Scroll to ${nm}`;
     }
-    setText(pillsHint, n ? `${n} instruments · scroll ⟷` : '');
+    setText(pillsHint, count ? `${count} instruments · scroll ⟷` : '');
     addBtn.hidden = !song;
-    addBtn.disabled = x.locked || n >= MAX_SLOTS;
+    const full = !!song && addPlace(song) === -1;
+    addBtn.disabled = x.locked || full;
     addBtn.title = x.locked ? 'Perform lock is on: unlock to add an instrument'
-      : n >= MAX_SLOTS ? `${MAX_SLOTS} is the most a song can have` : 'Add an instrument, then pick its sound';
-    addBtn.classList.toggle('slim', n >= ADD_SLIM_FROM);
+      : full ? `${MAX_SLOTS} is the most a song can have` : 'Add an instrument, then pick its sound';
+    addBtn.classList.toggle('slim', count >= ADD_SLIM_FROM);
     const key = song ? song.id : null;
     if (key !== shownFor) {
       shownFor = key;
@@ -286,8 +331,12 @@ export function stripsRow(v) {
     get strips() {
       return strips.slice(0, n);
     },
+    /** UI-2: the slot indices that have a strip on show. */
+    get shown() {
+      return shown.slice();
+    },
     setWheel(fs) {
-      for (let i = 0; i < n; i++) strips[i].setWheel(fs[i] ?? null);
+      for (const i of shown) strips[i].setWheel(fs[i] ?? null);
     },
     cancelDrags() {
       for (const s of strips) s.cancelDrag();

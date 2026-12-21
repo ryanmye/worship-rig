@@ -73,11 +73,11 @@ export async function dialogTests(x) {
     // back to step 1 for the next one; the learned knob drives the level (a song edit, D20)
     await until(() => window.__rig.views.v6.learn.state?.heard === null && window.__rig.midi.learning === '(capture)');
     await shot('u7c-learn-done-1280.png');
-    // tap first, then the knob: Grand Piano's Space chip; no step panel opens
+    // tap first, then the knob: Grand Piano's Room chip (DESIGN-P UI-4); no step panel opens
     const r0 = (await song()).patch.slots[0].sends.reverb;
     await page.click(tid('v6-space-0'));
     await until(() => window.__rig.views.v6.learn.state?.picked === 'slots.0.sends.reverb');
-    assert.match(await page.textContent(tid('v6-learn-step2')), /Space ✓$/);
+    assert.match(await page.textContent(tid('v6-learn-step2')), /Room ✓$/);
     assert.equal(await ev(() => document.querySelectorAll('.step-panel').length), 0, 'no step panel opened');
     await inject([0xb0, 22, 10]);
     await until(() => !!window.__rig.store.get().settings.midiLearn?.['slots.0.sends.reverb']);
@@ -361,13 +361,21 @@ export async function dialogTests(x) {
       'A + B 3', 40]);
     await page.click(tid('v6-snap-save'));
     await until(() => !!document.querySelector('[data-testid="v6-savesnap"]'));
+    // UI-14 (DESIGN-E): a name and Save; what it keeps is folded away under "What it keeps"
+    const folded = await ev(() => ({
+      open: document.querySelector('[data-testid="v6-savesnap-fold"]').open,
+      shown: document.querySelector('[data-testid="v6-savesnap-keeps"]').checkVisibility(),
+      sum: document.querySelector('[data-testid="v6-savesnap-more"]').textContent,
+    }));
+    assert.deepEqual(folded, { open: false, shown: false, sum: 'What it keeps' });
     const d0 = await ev(() => ({
       name: document.querySelector('[data-testid="v6-savesnap-name"]').value,
       focus: document.activeElement?.dataset.testid,
       modal: document.querySelector('[data-testid="v6-savesnap"]').getAttribute('aria-modal'),
-      keeps: document.querySelector('[data-testid="v6-savesnap-keeps"]').innerText,
       update: !!document.querySelector('[data-testid="v6-savesnap-update"]'),
     }));
+    await page.click(tid('v6-savesnap-more'));
+    d0.keeps = await ev(() => document.querySelector('[data-testid="v6-savesnap-keeps"]').innerText);
     const n0 = await page.textContent(tid('v6-name-0'));
     const n1 = await page.textContent(tid('v6-name-1'));
     assert.equal(d0.name, `${n0} + ${n1}`, 'the instruments that are on (the third is OFF)');
@@ -376,8 +384,10 @@ export async function dialogTests(x) {
     assert.equal(d0.update, false, 'no snapshot plays: nothing to update');
     assert.match(d0.keeps, /level and ON \/ OFF/);
     // D26.1: the sends, Space / Echo (named as the song bar names them) and the drone's ON / key / sound are kept now
-    assert.match(d0.keeps, /Each instrument’s Space and Echo/);
-    assert.match(d0.keeps, /Space: (\w[\w ]*|Custom) · Echo: (\w[\w ]*|Custom), with their levels/);
+    assert.match(d0.keeps, /Each instrument’s Room and Echo/);
+    // UI-14: a room that is no preset is "Song’s own" (as the song bar says), never "Custom"; UI-4: "Room"
+    assert.match(d0.keeps, /Room: (\w[\w ]*|Song’s own) · Echo: (\w[\w ]*|Song’s own), with their levels/);
+    assert.doesNotMatch(d0.keeps, /Custom/);
     // UI6-snap O5: the title says what is always kept; the key is the choice under it, by default the song's
     assert.match(d0.keeps, /The drone: ON \/ OFF, sound and level\n/);
     assert.doesNotMatch(d0.keeps, /and its key/, 'the title no longer reads as if the key were pinned');
@@ -385,7 +395,8 @@ export async function dialogTests(x) {
     assert.match(d0.keeps, /Its key/);
     assert.equal(await ev(() => document.querySelector('[data-testid="v6-savesnap-key"]').value), 'follow');
     assert.match(d0.keeps, /Follows the song’s key \([A-G][#b]? (major|minor)\)/);
-    assert.match(d0.keeps, /Not kept: .*tone \(EQ\).*brightness and movement/);
+    // UI-14: the Not kept paragraph is one line
+    assert.match(d0.keeps, /Not kept: the sounds and how each is set up, the chorus, tape and master\./);
     assert.doesNotMatch(d0.keeps.split('Not kept')[0], /warmer|brighter|octave|sustain/,
       'never claims tone / octave / sustain');
     await shot('u7c-savesnap-1280.png');
@@ -429,15 +440,15 @@ export async function dialogTests(x) {
     await page.fill(tid('v6-savesnap-name'), 'Verse');
     await page.click(tid('v6-savesnap-update'));
     await until(() => window.__rig.store.currentSong().scenes[0].name === 'Verse');
-    // Save as new with an empty field: no name, "Scene 2"
+    // Save as new with an empty field: no name, "Snapshot 2" (UI-3)
     await page.click(tid('v6-snap-save'));
     await until(() => !!document.querySelector('[data-testid="v6-savesnap"]'));
     await page.fill(tid('v6-savesnap-name'), '');
-    assert.match(await ev(() => document.querySelector('.v6-dlg-namebox small').textContent), /Scene n/);
+    assert.match(await ev(() => document.querySelector('.v6-dlg-namebox small').textContent), /Snapshot n/);
     await page.click(tid('v6-savesnap-new'));
     await until(() => (window.__rig.store.currentSong().scenes || []).length === 2);
     assert.equal('name' in (await song()).scenes[1], false);
-    assert.equal(await page.textContent(tid('v6-snap-2')), 'Scene 2');
+    assert.equal(await page.textContent(tid('v6-snap-2')), 'Snapshot 2');
     // the fold chip shows the playing one's name
     await page.click(tid('v6-snap-1'));
     await until(() => window.__rig.controller.scenes.state().n === 0);
@@ -494,8 +505,8 @@ export async function dialogTests(x) {
     });
   });
 
-  await T('U7c song menu: Rename… / Duplicate / Add to setlist ▸ / Export / Reset to as saved (hold) / Delete (hold); '
-    + 'Lock freezes all but Reset', async () => {
+  await T('U7c song menu: Rename… / Duplicate / Add to setlist ▸ / Export / Undo changes since it loaded (hold) / '
+    + 'Delete (hold); Lock freezes all but Undo changes (UI-22 words)', async () => {
     await toPerform();
     await settled();
     // a clean baseline: the checks above changed levels (Revert puts the song back as it was selected)
@@ -548,7 +559,7 @@ export async function dialogTests(x) {
     assert.match(dl.suggestedFilename(), /\.rig-song\.json$/);
     const text = fs.readFileSync(await dl.path(), 'utf8');
     assert.ok(text.includes(JSON.stringify(s0.name).slice(1, -1)), 'the song is in the file');
-    // Reset to as saved (hold) = Revert: disabled while nothing changed; puts a change back
+    // Undo changes since it loaded (hold) = Revert: disabled while nothing changed; puts a change back
     await openMenu();
     assert.equal(await page.isDisabled(tid('v6-sm-reset')), true);
     await page.keyboard.press('Escape');
@@ -583,13 +594,13 @@ export async function dialogTests(x) {
     await until((id) => window.__rig.store.currentSong().id === id, s0.id);
     await settled();
     await ev((sl) => window.__rig.store.deleteSetlist(sl), slId);
-    // Lock: everything that changes the library is frozen; Reset stays (a hold, as Revert)
+    // Lock: everything that changes the library is frozen; Undo changes stays (a hold, as Revert)
     await ev(() => window.__rig.store.set('settings.performLock', true));
     try {
       await openMenu();
-      const dis = await ev(() => ['rename', 'dup', 'set', 'export', 'delete'].map((k) =>
-        document.querySelector(`[data-testid="v6-sm-${k}"]`).disabled));
-      assert.deepEqual(dis, [true, true, true, true, true]);
+      const dis = await ev(() => ['rename', 'dup', 'set', 'export', 'delete', 'factory'].map((k) =>
+        document.querySelector(`[data-testid="v6-sm-${k}"]`)?.disabled ?? 'absent'));
+      assert.deepEqual(dis, [true, true, true, true, true, s0.factoryId ? true : 'absent']);
       await page.keyboard.press('Escape');
     } finally {
       await ev(() => window.__rig.store.set('settings.performLock', false));

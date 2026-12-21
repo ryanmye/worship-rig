@@ -12,12 +12,13 @@ import { SPACE_PRESETS, ECHO_PRESETS, VIBE_PRESETS, matchPreset, applyPreset } f
 import { describe, formatValue, MAX_SLOTS } from '../../../shared/params.js';
 import { slotColor } from '../lib.js';
 import { catPanel, relsDiffer, instrumentRow } from './catpanel.js';
+import { choice } from './choice.js'; // UI-26: ≤ 5 options = segmented buttons
 
 export const EFFECTS_CATS = Object.freeze([
-  { id: 'space', label: 'Space', blurb: 'the room everything plays in' },
+  { id: 'space', label: 'Room', blurb: 'the reverb everything plays in' }, // UI-4: was "Space" (the id stays)
   { id: 'echo', label: 'Echo', blurb: 'repeats every instrument can send into' },
   { id: 'chorus', label: 'Chorus', blurb: 'a shimmer, mostly for pads and electric piano' },
-  { id: 'sends', label: 'Sends', blurb: 'how much of each instrument goes into Space and Echo' },
+  { id: 'sends', label: 'Sends', blurb: 'how much of each instrument goes into Room and Echo' },
 ]);
 
 // ---- today's words and choices (views/edit/panels/effects.js)
@@ -120,13 +121,14 @@ export function mountEffects(host, ctx, opts, env) {
   const baseEchoCustom = () => !!base() && !matchPreset(ECHO_PRESETS, (p) => baseFxv('delay', p.split('.')[2]));
 
   /** Choice tiles (the mockup's .room): one row of pressed-state buttons. */
-  const choices = (kind, items) => {
-    const row = h('div.v6e-rooms', { role: 'group', 'aria-label': `${kind} choices`, dataset: { preset: kind } });
+  // key: the testid / data-preset word (UI-4: the reverb reads "Room" but keeps its v6e-fx-space-* testids)
+  const choices = (kind, items, key = kind) => {
+    const row = h('div.v6e-rooms', { role: 'group', 'aria-label': `${kind} choices`, dataset: { preset: key } });
     const btns = new Map();
     for (const it of items) {
       const b = h('button.v6e-room', {
         type: 'button', 'aria-pressed': 'false', title: it.title || '', dataset: { id: it.id },
-        'data-testid': `v6e-fx-${kind.toLowerCase()}-${it.id}`,
+        'data-testid': `v6e-fx-${key.toLowerCase()}-${it.id}`,
       }, h('b', { text: it.name }), h('small', { text: it.hint }));
       b.addEventListener('click', it.apply);
       btns.set(it.id, b);
@@ -173,13 +175,13 @@ export function mountEffects(host, ctx, opts, env) {
   // ---------------------------------------------------------------- the categories
   function buildSpace(pane) {
     const { binder } = pane;
-    const room = choices('Space', [
+    const room = choices('Room', [
       ...SPACE_PRESETS.map((p) => ({
         id: p.id, name: p.name, hint: SPACE_HINTS[p.id] || '', title: p.blurb, apply: () => applyPreset(p, set),
       })),
-      { id: 'own', name: 'Song’s own', hint: 'as saved', title: 'The Space (reverb) this song was saved with',
+      { id: 'own', name: 'Song’s own', hint: 'as saved', title: 'The room (reverb) this song was saved with',
         apply: () => applyOwnUnit('reverb', REVERB_KEYS) },
-    ]);
+    ], 'Space');
     const blurb = h('p.v6e-hint');
     binder.fn(['patch.fx.reverb'], () => {
       const sp = matchPreset(SPACE_PRESETS, val);
@@ -188,7 +190,7 @@ export function mountEffects(host, ctx, opts, env) {
       ob.hidden = !own;
       if (own) setText(ob.lastChild, sizeWord(baseFxv('reverb', 'size')).toLowerCase());
       room.mark(sp ? sp.id : own && sameUnit('reverb', REVERB_KEYS) ? 'own' : null);
-      setText(blurb, sp ? sp.blurb : 'The Space this song was saved with. Pick one above, or fine-tune it.');
+      setText(blurb, sp ? sp.blurb : 'The room this song was saved with. Pick one above, or fine-tune it.');
     });
     pane.ctl.room = room;
     return h('div.v6e-fxspace', {}, room.row, blurb,
@@ -209,10 +211,9 @@ export function mountEffects(host, ctx, opts, env) {
         apply: () => applyOwnUnit('delay', DELAY_KEYS) },
     ]);
     const blurb = h('p.v6e-hint');
-    const timing = binder.ctl('fx.delay.sync', (onChange) => C.select({
-      label: 'Timing', options: SYNC_OPTS, onChange,
+    const timing = binder.ctl('fx.delay.sync', (onChange) => choice(C, {
+      label: 'Timing', options: SYNC_OPTS, onChange, testid: 'v6e-fx-sync',
     }));
-    timing.el.dataset.testid = 'v6e-fx-sync';
     const noteText = h('span');
     const tempoLink = h('button.btn.ghost.v6e-link', { type: 'button', text: 'set one' });
     tempoLink.addEventListener('click', () => ctx.select('song', { focus: 'tempo' }));
@@ -295,13 +296,13 @@ export function mountEffects(host, ctx, opts, env) {
     binder.fn(['patch.fx.reverb', 'patch.fx.delay'], () => {
       const sp = matchPreset(SPACE_PRESETS, val);
       const ec = matchPreset(ECHO_PRESETS, val);
-      setText(room, `Space: ${sp ? sp.name : 'the song’s own'} · Echo: ${ec ? (ec.id === 'none' ? 'off' : ec.name)
+      setText(room, `Room: ${sp ? sp.name : 'the song’s own'} · Echo: ${ec ? (ec.id === 'none' ? 'off' : ec.name)
         : 'the song’s own'}. `);
     });
     return h('div.v6e-sends', { 'data-testid': 'v6e-fx-sends' },
-      h('div.v6e-sendhead', {}, h('span'), h('span', { text: 'Space' }), h('span', { text: 'Echo' })),
-      ...rows(binder, [['reverb', 'Space'], ['delay', 'Echo']]),
-      h('p.v6e-hint', {}, room, 'The same Space and Echo buttons as each strip on Perform.'));
+      h('div.v6e-sendhead', {}, h('span'), h('span', { text: 'Room' }), h('span', { text: 'Echo' })),
+      ...rows(binder, [['reverb', 'Room'], ['delay', 'Echo']]),
+      h('p.v6e-hint', {}, room, 'The same Room and Echo buttons as each strip on Perform.'));
   }
 
   // ---------------------------------------------------------------- Vibe (today's title-bar menu)
@@ -378,8 +379,8 @@ export function mountEffects(host, ctx, opts, env) {
     'Tape & finish ', h('small', { text: 'on Master ▸' }));
   tapeLink.addEventListener('click', () => ctx.select('master', { focus: 'tape' }));
 
-  const roomWords = (sp) => (sp ? (sp.id === 'dry' ? 'no Space (dry)' : `${article(sp.name)}${sp.name}`)
-    : 'the song’s own Space');
+  const roomWords = (sp) => (sp ? (sp.id === 'dry' ? 'no room (dry)' : `${article(sp.name)}${sp.name}`)
+    : 'the song’s own room'); // UI-4
 
   const panel = catPanel(host, ctx, {
     kind: 'effects',
@@ -418,7 +419,7 @@ export function mountEffects(host, ctx, opts, env) {
       // UI6-snap O2: the sends as they play (a snapshot may hold them; ctx.view), as the cells under it show
       const filled = slotsOf((ctx.view && ctx.view()) || s).filter(Boolean);
       const into = filled.filter((sl) => Number(sl.sends?.reverb) > 0.0005).length;
-      return `${into} of ${filled.length} in the Space`;
+      return `${into} of ${filled.length} in the Room`;
     },
     changes: () => effectsChanges(ctx.song(), base()),
     sentence(s) {

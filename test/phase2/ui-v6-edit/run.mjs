@@ -32,6 +32,9 @@ import { kbdEditTests } from './kbd.tests.mjs';
 import { touch2EditTests } from './touch2.tests.mjs';
 import { previewTests } from './preview.tests.mjs';
 import { dronePadEditTests } from './dronepad.tests.mjs';
+import { uifixEditTests } from './uifix.tests.mjs';
+import { designEEditTests } from './design-e.tests.mjs';
+import { designpEditTests } from './designp.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -293,14 +296,24 @@ try {
     await until(() => window.__rig.views.edit.editState.selected === 'song');
     await page.click(tid('v6e-tab-slot-0'));
     await until(() => !!document.querySelector('[data-testid="v6e-inst"][data-slot="0"]'));
-    // Perform's strip Change → Edit picker on that slot
+    // the Edit route with focus 'instrument' (⋯ › Open in Edit's way in) → Edit's picker on that slot. UI-1: Perform's
+    // strip Change opens the chooser over Perform instead (ui-v6 run.mjs) and stays there
     await ev(() => window.__rig.ctx.setView('perform'));
     await until(() => document.body.dataset.view === 'perform');
-    await page.click(tid('v6-change-2'));
+    await ev(() => window.__rig.ctx.setView('edit', { block: 'slot:2', focus: 'instrument' }));
     await until(() => document.body.dataset.view === 'edit' && window.__rig.views.edit.editState.selected === 'slot:2'
       && !!document.querySelector('[data-testid="v6e-chooser"]'));
     await page.keyboard.press('Escape');
     await until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
+    await ev(() => window.__rig.ctx.setView('perform'));
+    await until(() => document.body.dataset.view === 'perform');
+    await page.click(tid('v6-change-2'));
+    await until(() => !!document.querySelector('#view-perform [data-testid="v6e-chooser"]'));
+    assert.equal(await ev(() => document.body.dataset.view), 'perform', 'UI-1');
+    await page.keyboard.press('Escape');
+    await until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
+    await ev(() => window.__rig.ctx.setView('edit'));
+    await until(() => document.body.dataset.view === 'edit');
     await ev(() => window.__rig.views.edit.editState.select('slot:0'));
   });
 
@@ -325,7 +338,8 @@ try {
         store.set(`songs.${id}.patch.slots.0.lowNote`, 48);
         store.set(`songs.${id}.patch.slots.0.highNote`, 72);
       });
-      await until(() => document.querySelector('[data-testid="v6e-cat-touch"] small').textContent === 'Heavy'
+      // UI-9 (DESIGN-E): 'hard' reads "Harder" (it was "Heavy", the device's word)
+      await until(() => document.querySelector('[data-testid="v6e-cat-touch"] small').textContent === 'Harder'
         && document.querySelector('[data-testid="v6e-cat-range"] small').textContent.startsWith('C3–C5'));
       // ↓ moves through the list
       await page.focus(tid('v6e-cat-adv'));
@@ -1025,6 +1039,12 @@ try {
   await touch2EditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   // ---------------------------------------------------------------- DRONEPAD (dronepad.tests.mjs, D62): the pad choice
   await dronePadEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
+  // UIFIX (2.1.x): the UI review's clear fixes on Edit (uifix.tests.mjs)
+  await uifixEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
+  // DESIGN-E (2.1.x): UI-8 / UI-9 / UI-26 on the v6 Edit (design-e.tests.mjs)
+  await designEEditTests({ T, page, ev, until, tid, toEdit, assert, settled, writesOf });
+  // DESIGN-P (2.1.x): Ryan's UI review picks on Edit (designp.tests.mjs)
+  await designpEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
 

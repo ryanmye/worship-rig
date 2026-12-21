@@ -9,7 +9,8 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { permissionLines, addedPermissions, covers, stateOf, lastErrorOf, parseField, fieldInput, UNSIGNED_LINE,
-  RIG_OWN_PORTS, ACTION_WORDS, TOPIC_WORDS } from '../../../app/js/shared/plugin-sheet.js';
+  RIG_OWN_PORTS, ACTION_WORDS, TOPIC_WORDS, FOLDER_LINE, FOLDER_SIGNED_LINE }
+  from '../../../app/js/shared/plugin-sheet.js';
 import { PLUGIN_GRANTABLE } from '../../../app/js/shared/plugin-ops.js';
 import { loadShell, plain } from '../native-shell/fake-shell.mjs';
 
@@ -54,6 +55,9 @@ test('sheet: every permission kind in plain words; the spec\'s own wording where
     'integration').length, 4, 'another port is its own line (and its own this-Mac line)');
   assert.deepEqual(texts({}, 'integration'), ['Nothing: it asks for no permissions.']);
   assert.equal(UNSIGNED_LINE, 'Not signed: nobody has reviewed this plugin.');
+  // PLUGFOLDER (D66): a plugin added from a folder (for everyone) says plainly that Worship Rig didn't check it
+  assert.equal(FOLDER_LINE, 'Added from a folder: not checked by Worship Rig. Only add plugins you trust.');
+  assert.match(FOLDER_SIGNED_LINE, /^Added from a folder, signed by Worship Rig/);
   // every grantable action and topic has its own words
   for (const a of PLUGIN_GRANTABLE) assert.ok(ACTION_WORDS[a], a);
   assert.deepEqual(Object.keys(TOPIC_WORDS).sort(),

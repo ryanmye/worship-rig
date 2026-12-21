@@ -133,8 +133,9 @@
 //              hidden importer page, the m4a pack on disk, nothing written outside <temp>, then a rescan lists
 //              user:selftest-keys) and importer-cuts (the decoded m4a files frame-exact within the AAC priming)
 //   plugins-*  (lane PL2, RigSelfTestPlugins.swift) the plugin host, switched on mid-run over <temp>/PluginsOn with
-//              shorter supervision limits: plugins-off (2.1: the switch off lists an unsigned plugin blocked and
-//              never starts it, no developer tools; safe start starts nothing), plugins-install (install from folder copies in; a symlink, an
+//              shorter supervision limits: plugins-off (2.1: the switch off, no developer tools; PLUGFOLDER: an
+//              allowed unsigned folder plugin runs, Add from a folder / Update from folder answer; safe start starts
+//              nothing), plugins-install (install from folder copies in; a symlink, an
 //              unknown key, an id ending in a newline, "..", a never-grantable action refused), plugins-escape (~45
 //              probes from a plugin page: network, file://, rig://app, another plugin, unlisted / tampered / linked
 //              files, handles, globals, navigations; a loopback TCP + UDP listener sees nothing, and sees a plain web

@@ -3,14 +3,15 @@
 // count-in from Edit › Song), its "Count-in" / "Click on" state from controller.status.click, and the song's tempo as
 // today's Quick sheet sets it (songs.<id>.tempo; TAP with the Quick sheet's tapBpm rule: a gap > 2 s starts over, the
 // last ≤ 4 taps count, 30–300 BPM written rounded), plus − / + (1 BPM a press; held, it repeats). Lock (perform.js
-// LOCK): the click and Quick › This song are live, so the tile, − / + and Tap stay live; "Count-in & level…" opens
-// Edit, which is frozen. The click's own setup (count-in, after the count-in, level, time signature, output) is shown
-// read only: it lives in Edit › Song and Settings › Sound, as today.
+// LOCK): the click and Quick › This song are live, so the tile, − / + and Tap stay live. UI-12: Count-in (Off / 1 bar
+// / 2 bars) and the click's Level are here too (store.setClick, as Edit › Song writes them; this Mac's settings, so
+// frozen under Lock like Quick › This Mac); "More click settings…" opens Edit › Song (frozen under Lock) for the rest
+// (after the count-in, time signature). The output is shown read only (Settings › Sound).
 import { h, setText, disposer } from '../../components/util.js';
 import { onTile } from '../../components/onTile.js';
 import { tapBpm } from '../../components/quickSheet.js';
 import { say, onVoiceChange } from '../../components/voice.js';
-import { clickSettingsOf } from '../../../shared/click-math.js';
+import { clickSettingsOf, COUNT_IN_BARS } from '../../../shared/click-math.js';
 import { button, MINUS } from '../lib.js';
 
 /** Tempo range the store keeps (store.js song.tempo 30..300) and the Quick sheet's TAP writes. */
@@ -48,6 +49,9 @@ export function tapper(write, now = () => performance.now()) {
     },
   };
 }
+
+/** UI-12: the click level as the module's slider says it. */
+const levelText = (x) => (x > 0.0005 ? `${Math.round(x * 100)}%` : 'off');
 
 /** "1 bar" / "2 bars" / "none". */
 const countInText = (n) => (n > 0 ? `${n} bar${n === 1 ? '' : 's'}` : 'none');
@@ -103,13 +107,30 @@ export default {
     const tapBtn = button(d, '.v6-mt-tap', 'Tap', { 'data-testid': 'v6-click-tap', title: 'Tap along 4 times' });
     const hint = h('p.v6-mt-hint', { 'data-testid': 'v6-click-hint' });
     const setup = h('p.v6-mt-setup', { 'data-testid': 'v6-click-setup' });
-    const edit = button(d, '.v6-qb.v6-mt-edit', [h('b', { text: 'Count-in & level…' }),
+    const edit = button(d, '.v6-qb.v6-mt-edit', [h('b', { text: 'More click settings…' }),
       h('small', { text: 'Edit › Song' })], { 'data-testid': 'v6-click-edit',
-      title: 'The click’s count-in, level and time signature (Edit › Song)' });
+      title: 'After the count-in and the time signature (Edit › Song)' });
+    // UI-12: Count-in and Level in the module (they sent you to Edit › Song)
+    const ciBtns = COUNT_IN_BARS.map((n) => button(d, '.v6-mt-ci', n ? `${n} bar${n === 1 ? '' : 's'}` : 'Off', {
+      'data-testid': `v6-click-countin-${n}`, 'aria-pressed': 'false', 'data-n': String(n),
+    }));
+    for (const b of ciBtns) d.listen(b, 'click', () => store.setClick({ countIn: Number(b.dataset.n) }));
+    const levelOut = h('output.v6-mt-lvv');
+    const level = h('input.v6-mt-level', { type: 'range', min: 0, max: 1000, step: 10, 'aria-label': 'Click level',
+      'data-testid': 'v6-click-level' });
+    d.listen(level, 'input', () => {
+      const x = Math.round(Number(level.value)) / 1000;
+      setText(levelOut, levelText(x));
+      store.setClick({ level: x });
+    });
+    const cfg = h('div.v6-mt-cfg', {},
+      h('div.v6-mt-cirow', { role: 'group', 'aria-label': 'Count-in' }, h('span.v6-cap', { text: 'Count-in' }),
+        h('span.v6-mt-cis', {}, ...ciBtns)),
+      h('label.v6-mt-lvrow', {}, h('span.v6-cap', {}, 'Level ', levelOut), level));
     const root = h('div.v6-metro', { 'data-testid': 'v6-metro', 'aria-label': 'Click' },
       h('div.v6-mt-on', {}, tile.el),
       h('div.v6-mt-tempo', { role: 'group', 'aria-label': 'Tempo' }, dec, bpmBox, inc),
-      tapBtn, hint, setup, edit);
+      tapBtn, hint, cfg, setup, edit);
     el.append(root);
 
     // − / +: a press steps 1 BPM; held, it repeats. A pointer press steps on pointerdown, so its click (detail ≥ 1)
@@ -180,9 +201,11 @@ export default {
       const bpm = s && Number(s.tempo) > 0 ? Math.round(s.tempo) : null;
       const on = !!click.on;
       tile.set(on);
-      tile.setSub(click.counting ? say('clickCounting') : bpm ? `${bpm} BPM` : 'no tempo');
+      // UI-12: with no tempo the tile says why it can't start, in plain words (it read "no tempo", struck through)
+      tile.setSub(click.counting ? say('clickCounting') : bpm ? `${bpm} BPM` : 'No tempo yet');
       tile.setDisabled(!s || (!on && !bpm));
       tile.el.classList.toggle('counting', !!click.counting);
+      tile.el.classList.toggle('no-tempo', !on && !bpm);
       tile.el.title = bpm || on ? say('clickTitle') : 'Set a tempo first (Tap, or Edit › Song)';
       setText(bpmNum, bpm ? String(bpm) : '—');
       dec.disabled = !bpm || bpm <= TEMPO_MIN;
@@ -197,9 +220,19 @@ export default {
       const out = (click.output || c.output) === 'aux' ? 'outputs 3–4' : 'with the music';
       setText(setup, `${s?.timeSig || '4/4'} · count-in ${countInText(c.countIn)}${c.countIn > 0
         ? (c.after === 'quiet' ? ', then quiet' : ', then clicking') : ''} · ${c.level > 0.0005 ? out : 'level off'}`);
-      edit.disabled = !!st.settings.performLock || !s;
+      const locked = !!st.settings.performLock;
+      for (const b of ciBtns) {
+        const lit = Number(b.dataset.n) === c.countIn;
+        b.classList.toggle('on', lit);
+        b.setAttribute('aria-pressed', String(lit));
+        b.disabled = locked;
+      }
+      if (document.activeElement !== level) level.value = String(Math.round(c.level * 1000));
+      setText(levelOut, levelText(c.level));
+      level.disabled = locked;
+      edit.disabled = locked || !s;
       edit.title = st.settings.performLock ? 'Perform lock is on: unlock it to edit'
-        : 'The click’s count-in, level and time signature (Edit › Song)';
+        : 'After the count-in and the time signature (Edit › Song)';
       root.classList.toggle('on', on);
     }
 

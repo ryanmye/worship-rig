@@ -9,9 +9,19 @@
 // values come from engine.wheelValues() and the controller's 'wheel' / 'action' / 'song' events, the bend from MIDI
 // 'bend', the pedal from the shell's 150 ms runtime tick (perform.js readRuntime; no second timer). Lock: all of it
 // stays live (perform.js LOCK: 'wheel', 'Swell', 'top bar: … Quick').
-import { h, disposer, rafCoalesce, blurAfterPointer } from '../components/util.js';
+import { h, disposer, rafCoalesce, blurAfterPointer, setText } from '../components/util.js';
 import { wheelStrip } from '../components/readouts.js';
+import { TARGET_LABELS } from '../edit/lib.js';
+import { WHEEL_TARGETS } from '../../presets.js';
 import { wheelTargetLabel } from './perform-lib.js';
+import { popover } from './lib.js';
+
+/** UI-8: Swell time's range (Edit › Song › Wheels & pedal: 1..60 s on a log scale). */
+const SWELL_MIN = 1;
+const SWELL_MAX = 60;
+const swellToX = (sec) => Math.round(1000 * Math.log(Math.min(SWELL_MAX, Math.max(SWELL_MIN, Number(sec) || 8))
+  / SWELL_MIN) / Math.log(SWELL_MAX / SWELL_MIN));
+const xToSwell = (x) => Math.round(SWELL_MIN * (SWELL_MAX / SWELL_MIN) ** (Number(x) / 1000) * 2) / 2;
 
 /** perform.js PEDAL_STUCK_MS: after this long down, the lamp says "Pedal held" (a pedal that never came up). */
 export const PEDAL_STUCK_MS = 20000;
@@ -44,8 +54,23 @@ export function v6WheelTarget(song, names) {
 }
 
 /**
+ * UI-8: what a wheel / pedal target is called in the picker: the song's instrument levels by instrument (D15),
+ * the rest as Edit › Master names them (edit/lib.js TARGET_LABELS).
+ * @param {string} t
+ * @param {object|null} song
+ * @param {{name(ref:object|null):string}} names
+ * @returns {string}
+ */
+function targetText(t, song, names) {
+  const m = /^slots\.(\d+)\.gain$/.exec(t || '');
+  if (!m) return TARGET_LABELS[t] || wheelTargetLabel(t) || t;
+  const slot = song?.patch.slots[Number(m[1])];
+  return slot ? `${names.name(slot.instrument)} level` : `Instrument ${Number(m[1]) + 1} level`;
+}
+
+/**
  * @param {object} v  the v6 shell's view context (store, controller, engine, ctx.midi)
- * @param {{onQuick:(btn:HTMLElement) => void}} o
+ * @param {{onQuick:(btn:HTMLElement) => void, host?:HTMLElement}} o  host: where the wheel picker opens (UI-8)
  * @returns {{el:HTMLElement, quickBtn:HTMLElement, wheel:object, render(x:{song:object|null, names:object}):void,
  *            renderWheel(w:object):void, setPedal(down:boolean):void, setQuickOpen(open:boolean):void,
  *            destroy():void}}
@@ -70,6 +95,79 @@ export function leftPanel(v, o = {}) {
   });
   d.add(() => wheel.destroy());
   wheel.el.dataset.testid = 'v6-wheel';
+  // UI-8: the "→ Warm Pad level" caption is a button: it opens a small picker over Perform (mod wheel target,
+  // expression pedal target, swell time). Changing them took a trip to Edit › Master › Wheels & pedal.
+  const targetEl = wheel.el.querySelector('.wheel-target');
+  const targetBtn = h('button.v6-wtarget', {
+    type: 'button', 'data-testid': 'v6-wheel-target', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+    title: 'What the wheel and pedal do in this song',
+  });
+  blurAfterPointer(targetBtn, d);
+  if (targetEl) {
+    targetEl.replaceWith(targetBtn);
+    targetBtn.append(targetEl);
+  }
+  let wheelPop = null;
+  let popSong = null; // the song the open picker writes to
+  d.listen(targetBtn, 'click', () => (wheelPop ? wheelPop.close() : openWheelPop()));
+  d.add(() => wheelPop?.close());
+  function openWheelPop() {
+    const { store } = v;
+    const song0 = store.currentSong();
+    if (!song0 || !o.host || v.isLocked?.()) return;
+    const id = song0.id;
+    popSong = id;
+    const write = (rel, val) => store.set(`songs.${id}.patch.${rel}`, val);
+    wheelPop = popover({
+      host: o.host, anchor: targetBtn, label: 'Wheel and pedal', className: 'v6-wheelpop', testid: 'v6-wheel-pop',
+      build: (body, pd) => {
+        const select = (label, key) => {
+          const sel = h('select.v6-wsel', { 'data-testid': `v6-wheel-${key}`, 'aria-label': label });
+          pd.listen(sel, 'change', () => write(`${key}.target`, sel.value));
+          return { key, sel, el: h('label.v6-wrow', {}, h('span.v6-cap', { text: label }), sel) };
+        };
+        const rows = [select('Mod wheel controls', 'modWheel'), select('Expression pedal controls', 'expression')];
+        const swellOut = h('output.v6-wout');
+        const swell = h('input.v6-wswell', { type: 'range', min: 0, max: 1000, step: 1,
+          'aria-label': 'Swell time', 'data-testid': 'v6-wheel-swell' });
+        pd.listen(swell, 'input', () => {
+          setText(swellOut, `${xToSwell(swell.value)} s`);
+          write('swell.seconds', xToSwell(swell.value));
+        });
+        body.append(h('div.v6-pop-h', { text: 'Wheel & pedal' }), ...rows.map((r) => r.el),
+          h('label.v6-wrow', {}, h('span.v6-cap', {}, 'Swell time ', swellOut), swell),
+          h('small.v6-whint', { text: 'Saved with this song. More in Edit › Song › Wheels & pedal.' }));
+        let optsKey = '';
+        return () => {
+          const s = store.getSong(id);
+          if (!s) return;
+          const n = s.patch.slots.length;
+          const targets = [...Array.from({ length: n }, (_, i) => `slots.${i}.gain`),
+            ...WHEEL_TARGETS.filter((t) => !t.startsWith('slots.'))];
+          const labels = targets.map((t) => targetText(t, s, v.names));
+          const key = labels.join('\u0001');
+          for (const r of rows) {
+            if (key !== optsKey) {
+              r.sel.replaceChildren(...targets.map((t, k) => h('option', { value: t, text: labels[k] })));
+            }
+            r.sel.value = s.patch[r.key]?.target || 'none';
+          }
+          optsKey = key;
+          if (document.activeElement !== swell) swell.value = String(swellToX(s.patch.swell?.seconds));
+          setText(swellOut, `${Number(s.patch.swell?.seconds) || 8} s`);
+        };
+      },
+      onClose: () => {
+        wheelPop = null;
+      },
+    });
+    // the caption sits mid-column: keep the picker inside the Perform view (it opens under its anchor)
+    const hr = o.host.getBoundingClientRect();
+    const top = parseFloat(wheelPop.el.style.top) || 0;
+    const max = hr.height - wheelPop.el.offsetHeight - 8;
+    if (top > max) wheelPop.el.style.top = `${Math.max(8, Math.round(max))}px`;
+    wheelPop.render();
+  }
   const el = h('aside.v6-left', { 'data-testid': 'v6-left', 'aria-label': 'Quick and wheel' },
     quickBtn, h('section.panel.v6-wheel', {}, wheel.el));
 
@@ -136,8 +234,18 @@ export function leftPanel(v, o = {}) {
     el,
     quickBtn,
     wheel,
+    /** UI-8: the wheel picker (tests). */
+    get wheelPop() {
+      return wheelPop;
+    },
     /** The song's wheel target and bend mode (the shell's render). */
     render({ song, names }) {
+      const locked = !!v.isLocked?.();
+      targetBtn.disabled = !song || locked; // a song edit: frozen under Perform lock, as Edit is
+      targetBtn.title = locked ? 'Perform lock is on: unlock to change what the wheel does'
+        : 'What the wheel and pedal do in this song';
+      if (locked || song?.id !== popSong) wheelPop?.close(); // Lock, or another song: it wrote to that one
+      wheelPop?.render();
       const target = v6WheelTarget(song, names);
       if (target !== shownTarget) {
         shownTarget = target;

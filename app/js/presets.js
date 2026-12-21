@@ -81,8 +81,9 @@ export function defaultPatch() {
  */
 export function blankSong(over = {}) {
   const patch = defaultPatch();
-  patch.slots[0] = slot(0, 'sampler', 'salamander-piano');
-  patch.slots[1] = slot(1, 'synth', 'warm-pad', { gain: 0.5 });
+  // UI-2 (2.1.x UI review): a new song has only the instruments it uses (it had two empty places too, which Perform
+  // drew as dead strips); the dashed + adds more
+  patch.slots = [slot(0, 'sampler', 'salamander-piano'), slot(1, 'synth', 'warm-pad', { gain: 0.5 })];
   return {
     id: null,
     name: 'New Song',
@@ -141,6 +142,9 @@ function fxMerge(...blocks) {
 
 function song(def) {
   const { slots = [], fx: fxOver, routing = {}, drone } = def;
+  // UI-2 (2.1.x UI review): the factory songs keep their 4 places, empty ones included: they are the 1.x songs exactly
+  // (uia-slots "every factory song: 4 slots … as the 1.x store did") and every library already holds them so. Perform
+  // and Edit hide the empty places, so a factory song shows only the instruments it uses.
   const patch = { slots: [0, 1, 2, 3].map((i) => slots[i] || null), fx: fx(fxOver), ...defaultRouting() };
   for (const [k, v] of Object.entries(routing)) patch[k] = { ...patch[k], ...v };
   const id = `factory:${def.slug}`;

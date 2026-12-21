@@ -170,10 +170,11 @@ async function runMode(mode, browser) {
     await T('settings: open, outputs listed, screenshot, close button', async () => {
       await openSettings();
       assert.ok((await page.locator('select.st-output option').count()) >= 1);
-      assert.equal(await page.textContent('.st-learn-table tbody tr:first-child th'), 'Keys level');
+      assert.match(await page.textContent('.st-learn-table tbody tr:first-child th'), /^Instrument 1 level/); // UI-10
       assert.ok(await page.$('tr[data-control="swell"]'), 'swell row present');
-      // polish-2B naming (ux-round2 #5): the reverb return is "Space level", as in Edit's Wheels & pedal
-      assert.equal(await page.textContent('tr[data-control="fx.reverb.returnGain"] th'), 'Space level');
+      // polish-2B naming (ux-round2 #5): the reverb return is "Room level" (DESIGN-P UI-4; was "Space level"), as in
+      // Edit's Wheels & pedal
+      assert.equal(await page.textContent('tr[data-control="fx.reverb.returnGain"] th'), 'Room level');
       assert.equal(await ev(() => /Reverb level/.test(document.querySelector('.st-learn-table').textContent)), false);
       assert.equal(await ev(() => document.body.dataset.dialogOpen), '1', 'dialog flag while Settings is open');
       for (const [w, hgt] of SIZES) {
@@ -212,6 +213,10 @@ async function runMode(mode, browser) {
       await page.click('[data-bind="settings.monoOutput"]');
       await until(() => window.__rig.store.get().settings.monoOutput === false && window.__rig.engine._monoOut === false);
       await adv('keyboards'); // Song buttons (program change) is a Keyboards & MIDI › Advanced row
+      // DESIGN-E UI-9: the row says whose touch it is and which wins (Edit's per-sound Touch follows it by default)
+      assert.match(await page.evaluate(() => document.querySelector('[data-bind="settings.velocitySens"]')
+        .closest('.st-row').querySelector('.st-hint')?.textContent || ''),
+      /^Your keyboard on this device\. Every sound whose Touch in Edit is Follow keyboard plays with it\.$/);
       await page.click('[data-bind="settings.velocitySens"] button[data-value="soft"]');
       await until(() => window.__rig.store.get().settings.velocitySens === 'soft');
       await page.click('[data-bind="settings.velocitySens"] button[data-value="normal"]');
@@ -300,9 +305,10 @@ async function runMode(mode, browser) {
         assert.equal(grown.length, 19);
         assert.deepEqual(grown.slice(0, 7), ['slots.0.gain', 'slots.1.gain', 'slots.2.gain', 'slots.3.gain',
           'slots.4.gain', 'slots.5.gain', 'drone.gain'], 'the levels stay together');
-        assert.equal(await page.textContent('tr[data-control="slots.5.gain"] th'), 'Sound 6 level');
+        // UI-10: named by place and the song's instrument there
+        assert.match(await page.textContent('tr[data-control="slots.5.gain"] th'), /^Instrument 6 level \(now .+\)$/);
         const label = await page.getAttribute('tr[data-control="slots.5.gain"] .st-learn', 'aria-label');
-        assert.equal(label, 'Learn Sound 6 level');
+        assert.match(label, /^Learn Instrument 6 level/);
         // learn Sound 6 from the table and move it with the hardware fader (pickup: sweep up past the stored level)
         await page.click('tr[data-control="slots.5.gain"] .st-learn');
         await until(() => window.__rig.midi.learning === 'slots.5.gain');
@@ -1427,7 +1433,7 @@ async function runMode(mode, browser) {
         await sleep(100);
         assert.ok(await ev(() => window.__rig.controller._debug().held.some(([n]) => n === 63)), 'no panic (Perform)');
         await ev(() => window.__rig.controller.perform.noteOff(63));
-        await page.click('#btn-quick');
+        await page.click('[data-testid="v6-quick"]'); // DESIGN-P UI-15: the left column's Quick is the one button
         await until(() => window.__rig.views.perform.quickOpen === true);
         await ev(() => window.__rig.controller.perform.noteOn(64, 100));
         await page.keyboard.press('Escape');
@@ -1439,7 +1445,7 @@ async function runMode(mode, browser) {
         await page.click(tog);
         await until(() => !('escPanics' in window.__rig.store.get().settings));
         await closeSettings();
-        await page.click('#btn-quick');
+        await page.click('[data-testid="v6-quick"]');
         await until(() => window.__rig.views.perform.quickOpen === true);
         await ev(() => window.__rig.controller.perform.noteOn(65, 100));
         await page.keyboard.press('Escape');

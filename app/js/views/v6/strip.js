@@ -91,13 +91,14 @@ export function createStrip(v, i) {
   // the steps keep 44 px; a strip without room above the chip opens the panel over the strip below the tile
   // underModal (polish batch 2, UI6-polish1 O1): the Esc that closes Settings over an open step panel is Settings'
   const chip = (o) => use(stepChip({ color, placement: 'auto', placementNeed: stepPanelNeed, underModal: true, ...o }));
-  const amount = (label, send, hint) => chip({
+  // UI-4: the reverb chip says "Room" (was "Space"); its testid stays v6-space-<i> (MIDI Learn, tests, the remote)
+  const amount = (label, send, hint, key = label.toLowerCase()) => chip({
     label, steps: AMOUNT_STEPS, format: formatAmount, lit: (x) => Number(x) > 0.0005, amount: (x) => Number(x) || 0,
     fine: { min: 0, max: 1, format: (x) => `${Math.round(x * 100)}%` }, hint,
-    footnote: 'Tap a step: done. Slide for in-between.', testid: `v6-${label.toLowerCase()}-${i}`,
+    footnote: 'Tap a step: done. Slide for in-between.', testid: `v6-${key}-${i}`,
     onChange: (x) => v.setSlot(i, `sends.${send}`, x),
   });
-  const space = amount('Space', 'reverb', 'how much goes into the Space');
+  const space = amount('Room', 'reverb', 'how much goes into the Room', 'space');
   const echo = amount('Echo', 'delay', 'how much goes into the Echo');
   const octave = chip({
     label: 'Octave', steps: OCTAVE_STEPS, format: formatOctave, lit: (x) => Number(x) !== 0,
@@ -111,10 +112,12 @@ export function createStrip(v, i) {
   });
   const chips = [space, echo, octave, sustain];
 
-  // Change: today's instrument picker lives in Edit's slot panel (opened with focus 'instrument', as Perform's
-  // empty-slot "+" does)
+  // Change / Choose: the instrument chooser over Perform (UI-1, perform.js chooseInstrument; it used to switch to
+  // Edit and stay there). Edit's own Change and ⋯ › Open in Edit still open Edit. A host without it (the Edit view's
+  // strip) keeps the Edit route.
   const changeBtn = button(d, '.v6-change', 'Change', { 'data-testid': `v6-change-${i}` });
-  d.listen(changeBtn, 'click', () => ctx.setView?.('edit', { block: `slot:${i}`, focus: 'instrument' }));
+  d.listen(changeBtn, 'click', () => (typeof v.chooseInstrument === 'function' ? v.chooseInstrument(i)
+    : ctx.setView?.('edit', { block: `slot:${i}`, focus: 'instrument' })));
   const moreBtn = button(d, '.v6-more', '⋯', {
     'aria-haspopup': 'true', 'aria-expanded': 'false', 'data-testid': `v6-more-${i}`,
   });
@@ -126,6 +129,12 @@ export function createStrip(v, i) {
     'aria-hidden': 'true', 'data-testid': `v6-grip-${i}`, dataset: { slot: String(i) },
     title: 'Drag to move this instrument (or ⋯ › Earlier / Later)', text: '⠿',
   });
+
+  // UI-2: the strips row hides empty places, so ◀ / ▶ move to the neighbour on show and Remove keeps the last one on
+  // show (render's prev / next / count). The v6 Edit's single strip doesn't pass them: every place counts there.
+  const prevOf = () => (info && Number.isInteger(info.prev) ? info.prev : i - 1);
+  const nextOf = () => (info && Number.isInteger(info.next) ? info.next : info && i < info.n - 1 ? i + 1 : -1);
+  const countOf = () => (info && Number.isInteger(info.count) ? info.count : info ? info.n : 0);
 
   // U7c Arrange (views/v6/arrange.js; mockup dialogs.html "Arrange"): shown only while the shell is .arranging. The big
   // "⠿ drag" handle is a grip for strips-row.js's own drag; ◀ / ▶ = ⋯ Earlier / Later; ✕ = Remove (hold)
@@ -142,8 +151,12 @@ export function createStrip(v, i) {
   const arrLater = button(d, '.v6-arr-b.v6-arr-later', '▶', {
     'data-testid': `v6-arr-later-${i}`, 'aria-label': 'Move this instrument one place to the right',
   });
-  d.listen(arrEarlier, 'click', (ev) => arrMove(i - 1, 'earlier')(ev));
-  d.listen(arrLater, 'click', (ev) => arrMove(i + 1, 'later')(ev));
+  d.listen(arrEarlier, 'click', (ev) => {
+    if (prevOf() >= 0) arrMove(prevOf(), 'earlier')(ev);
+  });
+  d.listen(arrLater, 'click', (ev) => {
+    if (nextOf() >= 0) arrMove(nextOf(), 'later')(ev);
+  });
   const arrRemove = use(holdButton({
     label: '✕', ms: HOLD_MS, requireHold: true, className: 'v6-arr-b v6-arr-x', testid: `v6-arr-remove-${i}`,
     ariaLabel: 'Remove this instrument (press and hold)', title: 'Press and hold to remove this instrument',
@@ -190,13 +203,13 @@ export function createStrip(v, i) {
         };
         const earlier = item('.v6-earlier', '◀ Earlier', {
           'data-testid': `v6-earlier-${i}`, title: 'Move this instrument one place to the left',
-          disabled: locked || i <= 0,
+          disabled: locked || prevOf() < 0,
         });
         const later = item('.v6-later', 'Later ▶', {
           'data-testid': `v6-later-${i}`, title: 'Move this instrument one place to the right',
-          disabled: locked || i >= info.n - 1,
+          disabled: locked || nextOf() < 0,
         });
-        for (const [b, to] of [[earlier, i - 1], [later, i + 1]]) {
+        for (const [b, to] of [[earlier, prevOf()], [later, nextOf()]]) {
           pd.listen(b, 'click', (ev) => {
             close();
             move(to)(ev);
@@ -218,7 +231,7 @@ export function createStrip(v, i) {
             v.removeSlot(i);
           },
         });
-        rm.setDisabled(locked || info.n <= 1);
+        rm.setDisabled(locked || countOf() <= 1);
         pd.add(() => rm.destroy());
         body.append(
           h('div.v6-pop-h', {}, name, h('span', { text: ' more' })),
@@ -235,7 +248,8 @@ export function createStrip(v, i) {
 
   /**
    * @param {{slot:object|null, base:object|null, changed:Set<string>, name:string, title:string, silent:boolean,
-   *          n:number, locked:boolean, wheel:number|null}} x
+   *          n:number, count?:number, prev?:number, next?:number, locked:boolean, wheel:number|null}} x
+   *   count / prev / next (UI-2): the strips on show and this one's neighbours on show (-1: none)
    */
   function render(x) {
     info = x;
@@ -255,11 +269,11 @@ export function createStrip(v, i) {
     tile.setDisabled(empty);
     setText(changeBtn, empty ? 'Choose' : 'Change');
     changeBtn.disabled = x.locked; // Edit is frozen under Perform lock (LOCK table)
-    grip.hidden = x.locked || x.n < 2; // no reorder under Lock (D23.2 task) or with nothing to swap with
+    grip.hidden = x.locked || countOf() < 2; // no reorder under Lock (D23.2 task) or with nothing to swap with
     arrGrip.hidden = grip.hidden;
-    arrEarlier.disabled = x.locked || i <= 0;
-    arrLater.disabled = x.locked || i >= x.n - 1;
-    arrRemove.setDisabled(x.locked || x.n <= 1);
+    arrEarlier.disabled = x.locked || prevOf() < 0;
+    arrLater.disabled = x.locked || nextOf() < 0;
+    arrRemove.setDisabled(x.locked || countOf() <= 1);
     changeBtn.title = x.locked ? 'Perform lock is on: unlock to change the instrument' : 'Choose another instrument';
     // U8a (Lock's one look): the name picks the range bar, which Lock freezes (D18 / LOCK table); it said so nowhere
     // and kept the pointer cursor. Its words stay at full strength (it is the instrument's name).

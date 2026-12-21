@@ -11,9 +11,14 @@ function lib() {
   store.seedFactory(FACTORY_SONGS);
   return store;
 }
-/** Put sound `id` on slot `slot` (a whole slot: factory songs have empty ones). */
-const use = (store, songId, slot, id) => assert.ok(store.set(`songs.${songId}.patch.slots.${slot}`,
-  { instrument: { type: 'sampler', id }, gain: 0.8 }));
+/**
+ * Put sound `id` on slot `slot` (a whole slot). UI-2: factory songs end at their last instrument now, so the place is
+ * made first when the song is shorter.
+ */
+const use = (store, songId, slot, id) => {
+  while (store.get().songs[songId].patch.slots.length <= slot) store.addSlot(songId);
+  assert.ok(store.set(`songs.${songId}.patch.slots.${slot}`, { instrument: { type: 'sampler', id }, gain: 0.8 }));
+};
 
 test('songsUsing: each sound’s songs in library order, with the slots; unused sounds have an empty list', () => {
   const store = lib();

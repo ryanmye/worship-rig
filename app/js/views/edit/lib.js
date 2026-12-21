@@ -246,21 +246,22 @@ export function droneKeyText(s) {
  * @param {{id:string, name:string}|null} sp  matchPreset(SPACE_PRESETS, …)
  * @returns {string}
  */
-export const spaceNoun = (sp) => (sp ? (sp.id === 'dry' ? 'dry Space' : sp.name) : 'song’s own Space');
+export const spaceNoun = (sp) => (sp ? (sp.id === 'dry' ? 'dry room' : sp.name) : 'song’s own room'); // UI-4
 /** Chorus depth → 'gentle' / 'medium' / 'deep' (the wiring lane, the Effects title and its Chorus line). */
 export const chorusWord = (d) => (Number(d) < 0.34 ? 'gentle' : Number(d) < 0.67 ? 'medium' : 'deep');
 
-/** Mod wheel / expression / volume-knob target words (views/edit.js TARGET_LABELS; Master › Wheels & pedal). */
+/** Mod wheel / expression / volume-knob target words (views/edit.js TARGET_LABELS; Song › Wheels & pedal). */
 export const TARGET_LABELS = Object.freeze({
-  'slots.0.gain': 'Keys level',
-  'slots.1.gain': 'Pad level',
-  'slots.2.gain': 'Extra level',
-  'slots.3.gain': 'Bass level',
+  // UI-10: by place, as the strips (D15); master.js names a filled place by its instrument ("Warm Pad level")
+  'slots.0.gain': 'Instrument 1 level',
+  'slots.1.gain': 'Instrument 2 level',
+  'slots.2.gain': 'Instrument 3 level',
+  'slots.3.gain': 'Instrument 4 level',
   'drone.gain': 'Drone level',
-  'fx.reverb.returnGain': 'Space level', // polish-2B (ux-round2 #5): the room is "Space" everywhere
+  'fx.reverb.returnGain': 'Room level', // UI-4: the reverb is "Room" everywhere (polish-2B had "Space")
   'master.volume': 'Master volume',
-  'macro.intensity': 'Intensity (pad, filter and Space together)',
-  'macro.wash': 'Wash (Space size and echo together)',
+  'macro.intensity': 'Intensity (pad, filter and Room together)',
+  'macro.wash': 'Wash (Room size and echo together)',
   none: 'Nothing',
 });
 /** Pitch-bend wheel mode words (views/edit.js BEND_LABELS). */
@@ -297,10 +298,8 @@ const SHARED_BLOCKS = Object.freeze([
   }),
   Object.freeze({
     id: 'master', panel: 'master', opts: Object.freeze({}), role: 'Master', color: 'var(--fx, #9fb3c8)', shared: true,
-    prefixes: Object.freeze([
-      'patch.fx.lofi', 'patch.fx.eq', 'patch.fx.comp', 'patch.swell', 'patch.modWheel', 'patch.expression',
-      'patch.bend', 'patch.volume',
-    ]),
+    // DESIGN-E UI-8: the wheels (patch.swell / modWheel / expression / bend / volume) are Edit › Song's now
+    prefixes: Object.freeze(['patch.fx.lofi', 'patch.fx.eq', 'patch.fx.comp']),
   }),
 ]);
 /**
@@ -320,7 +319,9 @@ export const BLOCKS = blocksFor(SLOT_COUNT);
 /** The 'song' block has no tab (header chips select it). */
 export const SONG_BLOCK = Object.freeze({
   id: 'song', panel: 'song', opts: Object.freeze({}), role: 'Song', color: 'var(--accent, #ffc94d)',
-  prefixes: Object.freeze(['hearIn', 'playIn', 'transposeOctave', 'minor', 'tempo', 'timeSig', 'name', 'notes']),
+  prefixes: Object.freeze(['hearIn', 'playIn', 'transposeOctave', 'minor', 'tempo', 'timeSig', 'name', 'notes',
+    // DESIGN-E UI-8: Wheels & pedal moved here from Master
+    'patch.swell', 'patch.modWheel', 'patch.expression', 'patch.bend', 'patch.volume']),
 });
 /**
  * Resolve a block id ('slot:2', 'drone', 'effects', 'master', 'song').

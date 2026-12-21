@@ -45,6 +45,13 @@ export async function sidebarTests(x) {
     await page.mouse.up();
   }
   const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
+  /** DRONEPICK: choose a drone sound from the Drone sound menu (its one button), then close the menu. */
+  async function pickDroneSound(value) {
+    if (!await page.$(tid('v6-drone-menu'))) await page.click(tid('v6-drone-sound'));
+    await page.click(`${tid('v6-drone-menu')} .v6-dm-it[data-value="${value}"]`);
+    await page.click(tid('v6-dm-done'));
+    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+  }
   let keyBefore = null; // the song's key and drone before the Drone / Lock tests, put back after them
 
   await T('U3 sidebar: one module at a time as tabs; the song bar’s Notes / Setlist open it there', async () => {
@@ -71,13 +78,13 @@ export async function sidebarTests(x) {
     assert.equal(await mounted(), 'setlist');
     await page.keyboard.press('ArrowLeft');
     assert.equal(await mounted(), 'drone');
-    // the song bar's buttons
-    await page.click(tid('v6-notes'));
+    // UI-11: the song bar's Notes / Setlist buttons (they only switched these tabs) are gone; the tabs do it
+    assert.equal(await ev(() => !!document.querySelector('[data-testid="v6-notes"], [data-testid="v6-setlist"]')),
+      false);
+    await page.click(tid('v6-sb-tab-notes'));
     assert.equal(await mounted(), 'notes');
-    await page.click(tid('v6-setlist'));
+    await page.click(tid('v6-sb-tab-setlist'));
     assert.equal(await mounted(), 'setlist');
-    assert.deepEqual(await ev(() => ['v6-notes', 'v6-setlist'].map((t) => document
-      .querySelector(`[data-testid="${t}"]`).getAttribute('aria-pressed'))), ['false', 'true']);
     assert.equal((await prefs()).tab, 'setlist');
   });
 
@@ -317,9 +324,9 @@ export async function sidebarTests(x) {
     await until(() => window.__rig.store.currentSong().drone.mode === 'off');
     await page.click(tid('v6-drone-on'));
     await until(() => window.__rig.store.currentSong().drone.mode === 'synth');
-    await page.click(`${tid('v6-drone-mode')} [data-value="files"]`);
+    await pickDroneSound('files');
     await until(() => window.__rig.store.currentSong().drone.mode === 'files');
-    await page.click(`${tid('v6-drone-mode')} [data-value="synth"]`);
+    await pickDroneSound('synth');
     await page.click(`${tid('v6-drone-keys')} .key-btn[data-pc="7"]`);
     await until(() => window.__rig.store.currentSong().hearIn === 7);
     assert.equal((await song()).playIn, 5, 'the transpose (+2) is kept');
@@ -360,7 +367,7 @@ export async function sidebarTests(x) {
       return {
         tile: q('v6-drone-on').disabled,
         level: q('v6-drone-level').querySelector('input').disabled,
-        mode: [...q('v6-drone-mode').querySelectorAll('button')].every((b) => b.disabled),
+        mode: q('v6-drone-sound').disabled, // DRONEPICK: the sound's one button, frozen as the three were
         bright: q('v6-drone-bright').querySelector('input').disabled,
         move: q('v6-drone-move').querySelector('input').disabled,
         keep: q('v6-drone-keep').disabled,
@@ -488,7 +495,7 @@ export async function sidebarTests(x) {
     await ev(() => window.__rig.controller.clearCue());
   });
 
-  await T('U3 Notes: the song’s notes, read only; arrow keys scroll them and stay out of the controller',
+  await T('U3 Notes: the song’s notes, read until tapped (UI-11); arrow keys scroll them, out of the controller',
     async () => {
       await page.click(tid('v6-sb-tab-notes'));
       const id = (await song()).id;
@@ -496,8 +503,9 @@ export async function sidebarTests(x) {
       const long = Array.from({ length: 60 }, (_, i) => `Line ${i + 1}: verse, chorus, bridge.`).join('\n');
       await ev(({ id, long }) => window.__rig.store.set(`songs.${id}.notes`, long), { id, long });
       await until((t) => document.querySelector('[data-testid="v6-notes-text"]').textContent === t, long);
-      assert.equal(await ev(() => document.querySelector('[data-testid="v6-notes-mod"]')
-        .querySelectorAll('input, textarea, [contenteditable="true"]').length), 0, 'read only, as today');
+      assert.equal(await ev(() => [...document.querySelector('[data-testid="v6-notes-mod"]')
+        .querySelectorAll('input, textarea, [contenteditable="true"]')].filter((e) => !e.hidden).length), 0,
+      'read until tapped (UI-11: the text box shows only while editing)');
       await page.focus(tid('v6-notes-text'));
       const prevented = await ev(() => {
         const el = document.querySelector('[data-testid="v6-notes-text"]');
@@ -551,8 +559,14 @@ export async function sidebarTests(x) {
     await until(() => window.__rig.store.currentSong().drone.mode === 'off');
     await page.click(tid('v6-sb-tab-setlist'));
     await page.click(tid('v6-sb-tab-drone'));
-    assert.equal(await ev(() => document.querySelector('[data-testid="v6-drone-mode"] [aria-checked="true"]')
-      ?.dataset.value), 'files', 'the off drone shows the sound it will come back with');
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-drone-sound"]').dataset.sound), 'files',
+      'the off drone shows the sound it will come back with');
+    // DRONEPICK: and so does the Drone sound menu
+    await page.click(tid('v6-drone-sound'));
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-drone-menu"] [aria-checked="true"]')
+      ?.dataset.value), 'files', 'the menu marks the sound the tile brings back');
+    await page.keyboard.press('Escape');
+    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
     await page.click(tid('v6-drone-on'));
     await until(() => window.__rig.store.currentSong().drone.mode !== 'off');
     assert.equal((await song()).drone.mode, 'files');
@@ -577,6 +591,243 @@ export async function sidebarTests(x) {
     await ev(({ o, was }) => window.__rig.store.set(`songs.${o}.drone.mode`, was), other);
     await ev((sid) => window.__rig.controller.selectSong(sid), id);
     await settled();
+    await ev(({ sid, m }) => window.__rig.store.set(`songs.${sid}.drone.mode`, m), { sid: id, m: mode0 });
+  });
+
+  // ---------------------------------------------------------------- DRONEPICK (2.1.x): one button, one menu
+  await T('DRONEPICK: the Sound row is one button naming the sound; it opens the Drone sound menu over Perform '
+    + '(Synth, My Pads + folder line, the pads, Speed); a tap applies at once; Esc / outside / Done close it',
+  async () => {
+    await ev(() => window.__rig.controller.scenes?.go(null));
+    await ev(() => window.__rig.ctx.setView('perform'));
+    await page.click(tid('v6-sb-tab-drone'));
+    const id = (await song()).id;
+    const was = (await song()).drone;
+    const drone = () => ev(() => {
+      const d = window.__rig.store.currentSong().drone;
+      return { mode: d.mode, instrument: d.instrument || null, padSpeed: d.padSpeed ?? null };
+    });
+    const btn = () => ev(() => {
+      const b = document.querySelector('[data-testid="v6-drone-sound"]');
+      return { text: b.textContent, sound: b.dataset.sound, label: b.getAttribute('aria-label'),
+        popup: b.getAttribute('aria-haspopup'), expanded: b.getAttribute('aria-expanded') };
+    });
+    await ev((sid) => {
+      const { store } = window.__rig;
+      store.set(`songs.${sid}.drone.instrument`, null);
+      store.set(`songs.${sid}.drone.mode`, 'synth');
+      store.set(`songs.${sid}.drone.padSpeed`, null);
+    }, id);
+    // the three buttons are gone; one names the sound
+    assert.equal(await page.locator('[data-testid="v6-drone-mode"]').count(), 0, 'no Synth | Pad | My Pads row');
+    await until(() => document.querySelector('[data-testid="v6-drone-sound"]')?.dataset.sound === 'synth');
+    assert.deepEqual(await btn(), { text: 'Synth', sound: 'synth', label: 'Drone sound: Synth', popup: 'dialog',
+      expanded: 'false' });
+    // opens over Perform: the view stays, the strips stay on screen behind it
+    await page.click(tid('v6-drone-sound'));
+    await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
+    const o = await ev(() => {
+      const menu = document.querySelector('[data-testid="v6-drone-menu"]');
+      const r = menu.getBoundingClientRect();
+      return {
+        view: document.body.dataset.view, inPerform: !!menu.closest('[data-testid="v6-perform"]'),
+        role: menu.getAttribute('role'), list: menu.querySelector('[role="menu"]')?.getAttribute('aria-label'),
+        strips: document.querySelectorAll('.v6-strip:not([hidden])').length > 0,
+        inView: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
+        rows: [...menu.querySelectorAll('.v6-dm-it')].map((b) => [b.dataset.value, b.getAttribute('role'),
+          b.getAttribute('aria-checked')]),
+        speed: !menu.querySelector('[data-testid="v6-dm-speedrow"]').hidden,
+        folder: !menu.querySelector('[data-testid="v6-dm-foldrow"]').hidden,
+        expanded: document.querySelector('[data-testid="v6-drone-sound"]').getAttribute('aria-expanded'),
+      };
+    });
+    assert.equal(o.view, 'perform');
+    assert.deepEqual([o.inPerform, o.role, o.list, o.strips, o.inView, o.expanded],
+      [true, 'dialog', 'Drone sound', true, true, 'true']);
+    assert.deepEqual(o.rows.slice(0, 2), [['synth', 'menuitemradio', 'true'], ['files', 'menuitemradio', 'false']]);
+    // the pads are Edit's pad chooser's (drone-sound.js isDronePad over the engine's list)
+    const pads = o.rows.slice(2).map((r) => r[0]);
+    const expected = await ev(async () => {
+      const { isDronePad } = await import('/js/views/v6/drone-sound.js');
+      return window.__rig.engine.listInstruments().filter(isDronePad).map((it) => `${it.ref.type}:${it.ref.id}`);
+    });
+    assert.ok(pads.length > 0, 'pads listed');
+    assert.deepEqual([...pads].sort(), [...expected].sort());
+    assert.deepEqual([o.speed, o.folder], [false, false], 'Synth: no Speed, no folder line');
+    // a pad: applied at once, the menu stays (Speed shows), the button names it
+    const pick = pads.includes('synth:warm-pad') ? 'synth:warm-pad' : pads[0];
+    const k = pick.indexOf(':');
+    await page.click(`${tid('v6-drone-menu')} .v6-dm-it[data-value="${pick}"]`);
+    await until(() => !!window.__rig.store.currentSong().drone.instrument);
+    assert.deepEqual(await drone(), { mode: 'synth', instrument: { type: pick.slice(0, k), id: pick.slice(k + 1) },
+      padSpeed: null });
+    const padName = await ev((v) => document.querySelector(`[data-testid="v6-drone-menu"] [data-value="${v}"]`)
+      .textContent, pick);
+    await until((v) => document.querySelector(`[data-testid="v6-drone-menu"] [data-value="${v}"]`)
+      .getAttribute('aria-checked') === 'true', pick);
+    const b1 = await btn();
+    assert.deepEqual([b1.sound, b1.text, b1.label], ['pad', `Pad${padName}`, `Drone sound: Pad, ${padName}`]);
+    assert.equal(await page.isVisible(tid('v6-dm-speedrow')), true, 'a pad: its Speed');
+    assert.equal(await page.isVisible(tid('v6-drone-menu')), true, 'the menu stays open after a choice');
+    // Speed: one 0.05 step a key press (as Edit's), from the end too; 1× clears it
+    await page.focus(`${tid('v6-dm-speed')} input`);
+    await page.keyboard.press('ArrowRight');
+    await until(() => window.__rig.store.currentSong().drone.padSpeed === 1.05);
+    await page.keyboard.press('Home');
+    await until(() => window.__rig.store.currentSong().drone.padSpeed === 0.5);
+    await page.keyboard.press('ArrowRight');
+    await until(() => window.__rig.store.currentSong().drone.padSpeed === 0.55);
+    assert.match(await page.textContent(`${tid('v6-dm-speed')} .fader-value`), /Slower · 0\.55×/);
+    await page.click(tid('v6-dm-speedreset'));
+    await until(() => !('padSpeed' in window.__rig.store.currentSong().drone));
+    // My Pads: the folder line (no folder in this browser: Choose folder…), the button says so
+    await page.click(`${tid('v6-drone-menu')} .v6-dm-it[data-value="files"]`);
+    await until(() => window.__rig.store.currentSong().drone.mode === 'files');
+    assert.equal(await page.isVisible(tid('v6-dm-foldrow')), true);
+    assert.equal(await page.isVisible(tid('v6-dm-speedrow')), false);
+    assert.match(await page.textContent(tid('v6-dm-folder')), /folder/i);
+    assert.equal((await btn()).sound, 'files');
+    assert.match((await btn()).text, /^My Pads/);
+    // Synth: the pad goes (as the old Synth did)
+    await page.click(`${tid('v6-drone-menu')} .v6-dm-it[data-value="synth"]`);
+    await until(() => window.__rig.store.currentSong().drone.mode === 'synth');
+    assert.deepEqual(await drone(), { mode: 'synth', instrument: null, padSpeed: null });
+    // Done, Esc, a tap outside and the button again all close it
+    await page.click(tid('v6-dm-done'));
+    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    assert.equal((await btn()).expanded, 'false');
+    for (const how of ['escape', 'outside', 'button']) {
+      await page.click(tid('v6-drone-sound'));
+      await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
+      if (how === 'escape') await page.keyboard.press('Escape');
+      else if (how === 'outside') await page.click('[data-testid="v6-snaps"] > .v6-cap'); // a plain caption
+      else await page.click(tid('v6-drone-sound'));
+      await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    }
+    assert.equal(await ev(() => document.body.dataset.view), 'perform');
+    // a long name ellipsizes in the narrow column; the whole name is in the title and the accessible name
+    const long = 'user:dronepick-a-very-long-pad-name-that-never-fits-the-column';
+    await ev(({ sid, long }) => {
+      window.__rig.store.set(`songs.${sid}.drone.instrument`, { type: 'sampler', id: long });
+    }, { sid: id, long });
+    await until(() => document.querySelector('[data-testid="v6-drone-sound"]').dataset.sound === 'pad');
+    const fit = await ev(() => {
+      const b = document.querySelector('[data-testid="v6-drone-sound"]');
+      const n = b.querySelector('.v6-dsb-n');
+      const side = document.querySelector('.v6-side').getBoundingClientRect();
+      const r = b.getBoundingClientRect();
+      return { clipped: n.scrollWidth > n.clientWidth, inside: r.right <= side.right + 0.5 && r.left >= side.left,
+        title: b.title, label: b.getAttribute('aria-label'), ov: getComputedStyle(n).textOverflow };
+    });
+    assert.deepEqual([fit.clipped, fit.inside, fit.ov], [true, true, 'ellipsis']);
+    assert.ok(fit.title.includes(long) && fit.label.includes(long), fit.title);
+    // the menu shows a pad the engine does not list as chosen, "(not available)" (as Edit's pad line)
+    await page.click(tid('v6-drone-sound'));
+    await until(() => !!document.querySelector('[data-testid="v6-drone-menu"] .v6-dm-miss'));
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-drone-menu"] .v6-dm-miss')
+      .getAttribute('aria-checked')), 'true');
+    await page.keyboard.press('Escape');
+    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    await ev(({ sid, d }) => {
+      const { store } = window.__rig;
+      store.set(`songs.${sid}.drone.instrument`, d.instrument || null);
+      store.set(`songs.${sid}.drone.mode`, d.mode);
+      store.set(`songs.${sid}.drone.padSpeed`, d.padSpeed ?? null);
+    }, { sid: id, d: was });
+  });
+
+  await T('DRONEPICK (UI review item 1): a column too short for the module shows a More fade at its fold; scrolled to '
+    + 'the end it goes', async () => {
+    await page.click(tid('v6-sb-tab-drone'));
+    const st = () => ev(() => {
+      const body = document.querySelector('[data-testid="v6-sb-body"]');
+      const more = document.querySelector('.v6-drone .v6-d-more');
+      const r = more.querySelector('button').getBoundingClientRect();
+      const b = body.getBoundingClientRect();
+      return { over: body.scrollHeight - body.clientHeight - body.scrollTop > 4, shown: !more.hidden,
+        atFold: !more.hidden && Math.abs(r.bottom - (b.bottom - parseFloat(getComputedStyle(body).paddingBottom || 0)))
+          < 12 };
+    });
+    // a short column (as 1440 × 900 with the Start here card): the body held short here, so no window-size rule
+    // (the small-window snapshot fold) changes anything else for the tests after this one
+    const shorten = (px) => ev((h) => {
+      document.querySelector('[data-testid="v6-sb-body"]').style.maxHeight = h ? `${h}px` : '';
+    }, px);
+    await shorten(300);
+    await page.waitForTimeout(200);
+    let r = await st();
+    assert.deepEqual(r, { over: true, shown: true, atFold: true }, 'short: More at the fold');
+    await page.click(tid('v6-drone-more'));
+    await until(() => {
+      const body = document.querySelector('[data-testid="v6-sb-body"]');
+      return body.scrollTop > 0;
+    });
+    await ev(() => {
+      const body = document.querySelector('[data-testid="v6-sb-body"]');
+      body.scrollTop = body.scrollHeight;
+    });
+    await until(() => document.querySelector('.v6-drone .v6-d-more').hidden);
+    assert.equal(await page.isVisible(tid('v6-drone-keep')), true, 'Keep across songs reached');
+    await shorten(0);
+    await page.waitForTimeout(200);
+    r = await st();
+    assert.equal(r.shown, r.over, 'tall enough: no More unless the module still overflows');
+  });
+
+  await T('DRONEPICK: the menu from the keyboard (focus on the chosen row, ↑ / ↓ stay in it, Esc gives the focus '
+    + 'back); Perform lock freezes the button and closes an open menu; More drone settings… opens Edit › Drone',
+  async () => {
+    await page.click(tid('v6-sb-tab-drone'));
+    const id = (await song()).id;
+    const mode0 = (await song()).drone.mode;
+    await ev((sid) => window.__rig.store.set(`songs.${sid}.drone.mode`, 'files'), id);
+    const act = () => ev(() => {
+      const a = document.activeElement;
+      return a?.dataset.testid === 'v6-dm-pad' ? a.dataset.value : a?.dataset.testid || a?.tagName;
+    });
+    await ev(() => {
+      window.__dpArrows = 0;
+      window.__dpArrow = (e) => { if (/^Arrow/.test(e.key)) window.__dpArrows += 1; };
+      document.addEventListener('keydown', window.__dpArrow);
+    });
+    const song0 = await ev(() => window.__rig.store.get().settings.currentSongId);
+    await page.focus(tid('v6-drone-sound'));
+    await page.keyboard.press('Enter');
+    await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
+    assert.equal(await act(), 'v6-dm-files', 'the focus starts on the chosen row');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await act(), 'v6-dm-synth');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    const third = await act();
+    assert.ok(/:/.test(third), `the first pad has the focus (${third})`);
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await act(), 'v6-dm-synth', '↓ from the last row wraps');
+    assert.equal(await ev(() => window.__dpArrows), 0, 'the arrows never reached the controller');
+    assert.equal(await ev(() => window.__rig.store.get().settings.currentSongId), song0);
+    assert.equal((await song()).drone.mode, 'files', 'moving the focus chooses nothing');
+    await page.keyboard.press('Escape');
+    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    assert.equal(await act(), 'v6-drone-sound', 'Esc gives the focus back to the button');
+    await ev(() => document.removeEventListener('keydown', window.__dpArrow));
+    await ev(() => document.activeElement?.blur());
+    // Lock: the button is frozen (as the three buttons were); locking closes an open menu
+    await page.click(tid('v6-drone-sound'));
+    await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
+    await ev(() => window.__rig.store.set('settings.performLock', true));
+    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    assert.equal(await page.isDisabled(tid('v6-drone-sound')), true);
+    await ev(() => window.__rig.store.set('settings.performLock', false));
+    await until(() => !document.querySelector('[data-testid="v6-drone-sound"]').disabled);
+    // More drone settings… → Edit › Drone (My Pads); Edit is still the full editor
+    await page.click(tid('v6-drone-sound'));
+    await page.click(tid('v6-dm-more'));
+    await until(() => document.body.dataset.view === 'edit');
+    await until(() => !!document.querySelector('[data-testid="v6e-drone-source"]'));
+    assert.equal(await page.locator(tid('v6-drone-menu')).count(), 0);
+    await ev(() => window.__rig.ctx.setView('perform'));
+    await until(() => document.body.dataset.view === 'perform');
     await ev(({ sid, m }) => window.__rig.store.set(`songs.${sid}.drone.mode`, m), { sid: id, m: mode0 });
   });
 

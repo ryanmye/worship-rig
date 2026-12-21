@@ -1,7 +1,7 @@
 // UI v6 snapshots row (D16; UI6-build-plan U1). Shows the song's existing scenes (shared/scenes.js, controller.scenes:
-// up to 3 saved sets of levels / ON switches / drone level / wheel) as chips: "Own levels" (the song itself) and each
-// scene by its name (D25, U7c: the optional scene `name`; "Scene n" without one). A tap plays that one; "+ Save" opens
-// the Save snapshot dialog (dialogs.js: a name, what it keeps, Update / Save as new). While a scene plays and the
+// up to 3 saved sets of levels / ON switches / drone level / wheel) as chips: "As saved" (the song itself; UI-28: was
+// "Own levels") and each scene by its name (D25, U7c: the optional scene `name`; "Scene n" without one). A tap plays
+// that one; "+ Save" opens the Save snapshot dialog (dialogs.js: a name, what it keeps, Update / Save as new). While a scene plays and the
 // levels moved since, "edited · Update · Save as new" appears (Update saves at once and keeps the name; Save as new
 // opens the dialog). Arrange (U7c, arrange.js) puts the strips and the sidebar in arrange mode. ⌃ folds the row into
 // one chip in the song bar (gold dot when edited), ▾ brings it back; the fold is remembered on this device.
@@ -43,6 +43,9 @@ export function setSnapsFolded(on) {
   else writeFold(!!on);
 }
 
+/** UI-28: the first chip's words (no snapshot playing: the song as saved). */
+export const AS_SAVED = 'As saved';
+
 /**
  * @param {object} v  the v6 shell's view context
  * @param {{onFold?:(folded:boolean) => void, onArrange?:() => void}} [o]
@@ -52,8 +55,10 @@ export function setSnapsFolded(on) {
 export function snapshotsRow(v, o = {}) {
   const { controller } = v;
   const d = disposer();
-  const own = button(d, '.chip.v6-snap', 'Own levels', {
-    'data-testid': 'v6-snap-own', title: 'The song’s own levels, as saved', 'aria-pressed': 'false',
+  // UI-28: "As saved" (was "Own levels"): the song as saved, its room, echo and drone too, not only its levels
+  const own = button(d, '.chip.v6-snap', AS_SAVED, {
+    'data-testid': 'v6-snap-own', title: 'The song as saved: levels, room, echo and drone. Tap to go back to it',
+    'aria-pressed': 'false',
   });
   d.listen(own, 'click', () => controller.scenes?.go(null));
   const list = h('span.v6-snap-list', { role: 'group', 'aria-label': 'Snapshots' });
@@ -95,7 +100,7 @@ export function snapshotsRow(v, o = {}) {
     h('span.v6-cap', { text: 'Snapshots' }), own, list, save, dirty, arrange, fold);
 
   // the folded row's chip, shown in the song bar
-  const chipName = h('b.v6-snapchip-n', { text: 'Own levels' });
+  const chipName = h('b.v6-snapchip-n', { text: AS_SAVED });
   const chipDot = h('span.v6-edot', { hidden: true, title: 'edited since saved' });
   const chip = button(d, '.v6-snapchip', [h('span.v6-cap', { text: 'Snapshot' }), chipName, chipDot, '▾'], {
     hidden: true, 'data-testid': 'v6-snap-chip', 'aria-label': 'Snapshots: show the row',
@@ -149,7 +154,7 @@ export function snapshotsRow(v, o = {}) {
     dirty.hidden = !edited;
     saveNew.title = count >= max ? `${max} snapshots is the most a song keeps for now: update this one` : '';
     own.disabled = !song;
-    setText(chipName, n === null ? 'Own levels' : label(n));
+    setText(chipName, n === null ? AS_SAVED : label(n));
     arrange.disabled = !song || !!v.isLocked();
     arrange.title = v.isLocked() ? 'Perform lock is on: unlock to arrange'
       : 'Move the instruments and the sidebar’s modules around';

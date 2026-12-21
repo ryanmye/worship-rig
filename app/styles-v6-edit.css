@@ -108,8 +108,13 @@
   text-overflow: ellipsis; }
 .v6.v6-edit .v6e-rt.on { background: color-mix(in srgb, var(--c, var(--accent)) 20%, var(--panel-2));
   border-color: var(--c, var(--accent)); }
-.v6.v6-edit .v6e-rt.off .v6e-rt-name { text-decoration: line-through; color: var(--muted); }
+/* UI-26 (DESIGN-E): off is dimmed words and a small OFF tag (edit.js renderTabs), never struck through ("deleted") */
+.v6.v6-edit .v6e-rt.off .v6e-rt-name, .v6.v6-edit .v6e-rt.off .v6e-rt-sub { color: var(--faint, var(--muted)); }
+.v6.v6-edit .v6e-rt-off { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 4px;
+  font: 800 10px/16px var(--font, inherit); letter-spacing: .06em; vertical-align: 1px; color: var(--muted);
+  box-shadow: inset 0 0 0 1.5px var(--line-2); }
 .v6.v6-edit .v6e-rt.empty .v6e-rt-name { color: var(--faint); font-style: italic; }
+.v6.v6-edit .v6e-rt[hidden] { display: none; } /* UI-2: an empty place has no tab unless it is the selected one */
 .v6.v6-edit .v6e-rt-cd { position: absolute; top: 6px; right: 8px; width: 8px; height: 8px; border-radius: 50%;
   background: var(--chg); }
 .v6.v6-edit .v6e-rt.add { flex: 0 0 76px; min-width: 76px; border-style: dashed; border-top: 1px dashed var(--line-2);
@@ -170,6 +175,10 @@
 
 .v6.v6-edit .v6e-ccont { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0;
   overflow-y: auto; scrollbar-width: thin; padding-right: 2px; }
+/* UI-18: a fade at the foot of a pane that goes on below (v6/lib.js scrollCue sets data-more): Wheels & pedal ended
+   mid-line with no cue that it scrolls */
+.v6.v6-edit .v6e-ccont[data-more] { -webkit-mask-image: linear-gradient(#000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
 .v6.v6-edit .v6e-h4 { margin: 0; font: 700 15px var(--v6-book); color: var(--v6-cap); font-variant-caps: all-small-caps;
   letter-spacing: .03em; }
 .v6.v6-edit .v6e-h4 small { font: 400 12px var(--font, inherit); color: var(--muted); font-variant-caps: normal;
@@ -354,6 +363,9 @@
   background: color-mix(in srgb, var(--c) 24%, var(--panel-2)); }
 .v6.v6-edit .v6e-ch-use:disabled { opacity: .5; }
 .v6.v6-edit .v6e-ch-remove { color: var(--v6-danger); }
+/* UI-1: the same chooser over Perform (views/v6/slot-chooser.js): its host covers the Perform view (not the top bar,
+   so PANIC stays live) and carries .v6.v6-edit for the rules above; it undoes the .v6 root's flex column and padding */
+.v6.v6-edit.v6-pchoose { position: absolute; inset: 0; z-index: 70; height: auto; padding: 0; display: block; }
 /* UI6-U5b O3: an instrument the engine's list doesn't have (manifest gone), as U5a's menu said it */
 .v6.v6-edit .v6e-ch-missing { margin: 0; padding: 6px 10px; border-radius: 9px; font-size: 13px;
   border: 1px solid color-mix(in srgb, var(--warn, #d9a441) 60%, transparent);
@@ -468,3 +480,35 @@
 /* TOUCH2 (D48): a Fixed layer's own value under Touch (views/edit/layer-input.js layerFixed) */
 .v6.v6-edit .layer-fixed { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; min-width: 0; }
 .v6.v6-edit .layer-fixed-note { color: var(--muted); font-size: 13px; }
+/* UI-26 (DESIGN-E): a small choice is segmented buttons (v6/edit/choice.js) with a caption like a dropdown's. In a
+   narrow pane (iPad portrait, a slim window) the buttons wrap onto another row; the 1 px gap over the line colour
+   draws the dividers in both directions, so a wrapped control still reads as one. */
+.v6.v6-edit .v6e-choice.is-seg { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.v6.v6-edit .v6e-choice-cap { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--muted); }
+.v6.v6-edit .v6e-seg.segmented { display: flex; flex-wrap: wrap; gap: 1px; max-width: 100%; align-self: flex-start;
+  background: var(--line-2); }
+.v6.v6-edit .v6e-seg.segmented .seg { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 12px;
+  border-right: 0; background: var(--panel-2); white-space: nowrap; }
+.v6.v6-edit .v6e-seg.segmented .seg.on { background: var(--accent); color: var(--accent-ink); }
+.v6.v6-edit .v6e-seg.segmented .seg:disabled { opacity: .5; }
+/* UI-8 (DESIGN-E): Wheels & pedal under the Song panel's columns. The columns keep their own height and the body
+   scrolls, its foot fading while there is more below (scrollCue, as UI-18); room under the last line so it is never
+   cut when scrolled to the end */
+.v6.v6-edit .v6e-song .ev2-song-cols { flex: none; }
+.v6.v6-edit .v6e-song .ev2-song-notes { min-height: 160px; }
+.v6.v6-edit .v6e-song .ev2-body[data-more] { -webkit-mask-image: linear-gradient(#000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
+.v6.v6-edit .v6e-wheelsbox { flex: none; border-top: 1px solid var(--line); padding: 14px 0 18px; }
+.v6.v6-edit .v6e-wheels { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.v6.v6-edit .v6e-wheels > .ev2-ws { flex: none; } /* base.css's 200 px basis is a height in this column */
+.v6.v6-edit .v6e-wheels > .ev2-cap { margin: 0; }
+.v6.v6-edit .v6e-wheels .ev2-cap .ev2-cdi { vertical-align: 2px; }
+.v6.v6-edit .v6e-wheels .ev2-col-sub { margin: -4px 0 2px; }
+.v6.v6-edit .v6e-wheels-foot { margin: 0; }
+/* UI-9 (DESIGN-E): Touch's "Your keyboard: Normal · change in Settings" line and Custom curve… */
+.v6.v6-edit .v6e-touchkb { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0;
+  color: var(--muted); font-size: 13px; }
+.v6.v6-edit .v6e-touchkb b { color: var(--text); }
+.v6.v6-edit .v6e-touch .v6e-link { min-height: 44px; }
+.v6.v6-edit .v6e-mroute[data-route="bend"] { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }

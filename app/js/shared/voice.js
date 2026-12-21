@@ -46,29 +46,31 @@ const CLASSIC = Object.freeze({
   clickOn: 'Click on',
   clickCounting: 'Count-in',
   clickTitle: 'Start or stop the click at this song’s tempo (count-in and level: Edit › Song)',
-  // v11-scenes: saved levels per song (Perform's scene numbers, Quick › This song, Edit › Song)
-  sceneOwn: 'Scenes: playing the song’s own levels',
-  sceneLabel: ({ n }) => `Scene ${n}`,
-  sceneBack: 'Playing. Tap to go back to the song’s own levels',
-  sceneSaveCap: 'Save as scene',
+  // v11-scenes: saved levels per song (Perform's snapshot chips, Quick › This song, Edit › Song). UI-3: one name
+  // for them everywhere, "snapshot", as Perform shows it (they were "scenes" off Perform; stored keys stay `scenes`)
+  sceneOwn: 'Snapshots: playing the song as saved',
+  sceneLabel: ({ n }) => `Snapshot ${n}`,
+  sceneBack: 'Playing. Tap to go back to the song as saved',
+  sceneSaveCap: 'Save as snapshot',
   // D26.1: a scene also keeps Space / Echo and the drone (shared/scenes.js)
-  sceneSaveTitle: ({ n }) => `Save what you hear now as scene ${n}: levels, ON switches, Space and Echo, the drone `
+  sceneSaveTitle: ({ n }) => `Save what you hear now as snapshot ${n}: levels, ON switches, Room and Echo, the drone `
     + 'and the wheel',
-  sceneSaved: ({ n }) => `Saved as scene ${n}. A footswitch or the scene numbers step through them.`,
-  sceneEditHint: 'Up to 3 saved sounds for this song: each instrument’s level, ON switch and Space / Echo amount, '
-    + 'the song’s Space and Echo, the drone (on or off, key, sound and level) and the wheel. The song always starts '
-    + 'on its own settings; step through the scenes with a footswitch (Settings › MIDI › Next scene), the numbers '
-    + 'in Perform, or a hotkey. A change glides, held notes keep sounding.',
+  sceneSaved: ({ n }) => `Saved as snapshot ${n}. A footswitch or the snapshot buttons step through them.`,
+  sceneEditHint: 'Up to 3 saved sounds for this song: each instrument’s level, ON switch and Room / Echo amount, '
+    + 'the song’s Room and Echo, the drone (on or off, key, sound and level) and the wheel. The song always starts '
+    + 'on its own settings; step through the snapshots with a footswitch (Settings › MIDI › Next snapshot), the '
+    + 'snapshot buttons in Perform, or a hotkey. A change glides, held notes keep sounding.',
   sceneEditSub: 'Saved sounds to step through while you play. The song always starts on its own settings.',
   scenePlaying: 'playing',
-  sceneNone: 'No scenes yet.',
+  sceneNone: 'No snapshots yet.',
   // UI6-snap O1: Edit's header while a snapshot plays (Edit's Space / Echo / drone changes go to it, for now).
   // `noun` = 'snapshot' (v6 Edit) | 'scene' (today's Edit); `name` = its name. The two [..] are the buttons, in this
-  // order: Update (saves over it), then Own levels (back to the song's own; Edit then changes the song).
-  sceneEditLine: ({ noun, name }) => `Changing ${noun} “${name}” for now: [Update] keeps it, [Own levels] edits the `
+  // order: Update (saves over it), then As saved (back to the song as saved; Edit then changes the song). UI-28: the
+  // second button is the snapshot row's first chip, "As saved" (was "Own levels").
+  sceneEditLine: ({ noun, name }) => `Changing ${noun} “${name}” for now: [Update] keeps it, [As saved] edits the `
     + 'song',
   sceneEditUpdateTitle: ({ noun }) => `Save what you hear now over this ${noun}`,
-  sceneEditOwnTitle: 'Back to the song’s own levels: then Edit changes the song itself',
+  sceneEditOwnTitle: 'Back to the song as saved: then Edit changes the song itself',
   // v11-decisions (Ryan, checklist Q3): Settings › Menu bar › Global shortcuts: next / previous step the setlist's
   // songs (they were "Next mode" / "Previous mode")
   hotkeyNextSong: 'Next song',
@@ -136,7 +138,7 @@ const EMBER = Object.freeze({
 const STUDIO = Object.freeze({
   overlayTitle: 'Start the session',
   loading: ({ done, total }) => (total ? `Warming up · ${done} of ${total}` : 'Warming up…'),
-  ready: 'All sounds ready',
+  ready: 'All ready', // UI-18: "All sounds ready" ellipsized to "All sounds …" in the 1440 px top bar
   midiBlocked: 'Not allowed yet',
   midiDenied: 'Your keyboard is blocked. Allow MIDI in Chrome’s site settings, then come back.',
   midiPrompt: 'Chrome’s about to ask about your keyboard. Say Allow.',

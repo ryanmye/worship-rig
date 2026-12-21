@@ -5,7 +5,8 @@
 // Module boundaries (CLAUDE.md): writes go through store.set / store helpers and controller.*, never the engine; the
 // engine is only read (instrument names, wheel values, pedal / fade state), as perform.js reads it.
 // The returned object keeps perform.js's interface for main.js: savedSnapshot (Edit's changed dots, getBaseline),
-// toggleQuick / openQuick / closeQuick (the top-bar Quick button), chartMounts (the hidden chart view), destroy.
+// toggleQuick / openQuick / closeQuick (the Quick sheet; UI-15: the left column's Quick is the one on screen),
+// chartMounts (the hidden chart view), destroy.
 import { h, disposer, rafCoalesce } from '../components/util.js';
 import { quickSheet } from '../components/quickSheet.js';
 import { say, onVoiceChange } from '../components/voice.js';
@@ -14,11 +15,11 @@ import { SPACE_PRESETS } from '../../shared/fx-presets.js';
 import { isValidPath, SLOT_COUNT } from '../../shared/params.js';
 import { midiListen } from '../../midi.js';
 import { isIpadShell } from '../components/startCard.js';
-import { slotMuteState, slotWheelFactor, changeCount } from './perform-lib.js';
+import { slotMuteState, slotWheelFactor, changeCount, songFxValue, SPACE_PATHS } from './perform-lib.js';
 import { instrumentNames } from './lib.js';
 import { songBar } from './songbar.js';
 import { snapshotsRow } from './snapshots.js';
-import { stripsRow } from './strips-row.js';
+import { stripsRow, addPlace } from './strips-row.js';
 import { bottomRow } from './bottom.js';
 import { rangeGuard } from './range-guard.js';
 import { rightSidebar } from './sidebar/sidebar.js';
@@ -30,6 +31,7 @@ import { PORTRAIT_MQ } from './portrait.js';
 import { learnMode } from './learn-mode.js';
 import { arrangeMode } from './arrange.js';
 import { startBand, emptyLibrary } from './start.js';
+import { openSlotChooser } from './slot-chooser.js';
 
 /** The v6 stylesheet; linked only while the v6 Perform is mounted (removed again by destroy()). */
 export const V6_CSS_HREF = './styles-v6.css';
@@ -80,6 +82,7 @@ export function mountPerformV6(root, ctx) {
   const names = instrumentNames(engine);
   let shownId = null;
   let rangePicked = null; // the instrument whose range bar is picked (onRangePick)
+  let chooser = null; // UI-1: the instrument chooser open over Perform (slot-chooser.js)
   let kbPicked = null; // …when that pick came from the keyboard (Enter / Space on its name: focusPicked)
   // the range bars' write rule and cancel guards (range-guard.js, shared with the v6 Edit's bottom row, D26.2); its
   // song is shownId (both follow the same render)
@@ -141,7 +144,7 @@ export function mountPerformV6(root, ctx) {
     },
     sceneLevel,
     liveOf,
-    /** U3: the song bar's Setlist / Notes buttons open the sidebar on that module. */
+    /** Open the sidebar on a module (UI-27: the song bar's BPM opens Click; the Notes module's Chart). */
     openSidebar: (id) => side?.open(id),
     /** U7a: the Song bank browser over the stage (the Setlist module's + Add song › From the Song bank). */
     openBank: (o) => openBank(o),
@@ -161,21 +164,63 @@ export function mountPerformV6(root, ctx) {
     /** Space room (fx-presets.js) → this song's reverb params, as perform.js applyPreset. */
     applySpace(id) {
       const p = SPACE_PRESETS.find((x) => x.id === id);
-      if (!p || !shownId) return;
-      for (const [path, val] of Object.entries(p.params)) {
+      if (p) v.applySpaceParams(p.params);
+    },
+    /**
+     * UI-6: the song bar's "Song's own" row: the room as the song was saved (the Revert snapshot's values of every
+     * path a Space preset sets). Before, a tap on Hall had no way back but Revert (everything) or Edit › Effects.
+     * @returns {boolean} written
+     */
+    restoreSpace() {
+      const base = snap && shownId && snap.id === shownId ? snap.song : null;
+      if (!base) return false;
+      const params = {};
+      for (const path of SPACE_PATHS) {
+        const val = songFxValue(base, path);
+        if (val !== undefined) params[path] = val;
+      }
+      v.applySpaceParams(params);
+      return true;
+    },
+    /** @param {Object<string, *>} params  fx-presets.js-style paths ('fx.reverb.size', 'master.x') → values */
+    applySpaceParams(params) {
+      if (!shownId) return;
+      for (const [path, val] of Object.entries(params)) {
         if (!isValidPath(path)) continue;
         const target = path.startsWith('master.') ? `songs.${shownId}.patch.fx.master.${path.slice(7)}`
           : `songs.${shownId}.patch.${path}`;
         if (!controller.scenes?.take?.(target, val)) store.set(target, val); // D26.1: a snapshot's room first
       }
     },
-    /** "+ Add instrument": an empty slot at the end, then Edit's instrument picker on it (as Edit's "Slots" menu). */
+    /**
+     * "+ Add instrument": an empty place (UI-2: a hidden one after the last instrument, else a new one at the end),
+     * then the instrument chooser on it over Perform (UI-1: it went to Edit's picker and left you in Edit).
+     */
     addSlot() {
       if (!shownId || isLocked()) return;
-      const i = store.addSlot(shownId);
+      // UI-2: empty places are hidden; the first one after the last instrument is reused (a Cancel left it empty),
+      // else a new place goes at the end (strips-row.js addPlace)
+      const at = addPlace(store.getSong(shownId));
+      if (at === -1) return;
+      const i = at.append ? store.addSlot(shownId) : at.index;
       if (i < 0) return;
-      // after the store's change event (a microtask), so Edit's tab for the new slot exists when it is selected
-      queueMicrotask(() => ctx.setView?.('edit', { block: `slot:${i}`, focus: 'instrument' }));
+      // after the store's change event (a microtask), so the strip for the new slot is drawn under the chooser
+      queueMicrotask(() => v.chooseInstrument(i));
+    },
+    /**
+     * UI-1: a strip's Change / Choose: Edit's instrument chooser as a sheet over Perform (slot-chooser.js); Use,
+     * Cancel and Esc leave you in Perform. A device that may not edit (the full remote's control tier, ctx.canEdit
+     * false) goes the old way, so it hears why (views.js need('edit')).
+     * @param {number} i
+     */
+    chooseInstrument(i) {
+      if (!shownId || isLocked()) return;
+      if (ctx.canEdit === false) {
+        ctx.setView?.('edit', { block: `slot:${i}`, focus: 'instrument' });
+        return;
+      }
+      chooser?.close('api');
+      chooser = openSlotChooser(v, el, shownId, i);
     },
     /**
      * ⋯ Duplicate (D23.2): a deep copy right after the original (store.insertSlot), with the original's scene entries
@@ -292,11 +337,11 @@ export function mountPerformV6(root, ctx) {
   const bar = songBar(v, el, snaps.chip);
   const row = stripsRow(v);
   // U4: the left panel (views/v6/left.js): a Quick button (the same sheet as the top bar's) + today's wheel column
-  const lp = leftPanel(v, { onQuick: (btn) => toggleQuick(btn) });
+  const lp = leftPanel(v, { onQuick: (btn) => toggleQuick(btn), host: el }); // UI-8: the wheel picker's host
   d.add(() => lp.destroy());
   const left = lp.el;
   // U3: the right sidebar (views/v6/sidebar/): Drone · Setlist · Notes as tabs, a rail when folded, resizable
-  const side = rightSidebar(v, { onChange: (s) => bar.setSide(s) });
+  const side = rightSidebar(v);
   const right = side.el;
   // U8a: an empty library says so where the strips go (start.js emptyLibrary)
   const empty = emptyLibrary(v);
@@ -327,7 +372,10 @@ export function mountPerformV6(root, ctx) {
       const from = quickFrom;
       quickFrom = null;
       lp.setQuickOpen(false);
-      if (reason === 'escape' && from === lp.quickBtn && document.activeElement === ctx.quickButton) from.focus();
+      // UI-15: the top bar's Quick is display:none, so quickSheet's anchor.focus() leaves focus in the closed sheet
+      const act = document.activeElement;
+      const lost = act === ctx.quickButton || quick.el.contains(act) || act === document.body;
+      if (reason === 'escape' && from === lp.quickBtn && lost) from.focus();
     },
   });
   let quickFrom = null; // the button that opened the sheet (U4)
@@ -392,6 +440,7 @@ export function mountPerformV6(root, ctx) {
     if (newId !== shownId) {
       // round2-ui #2 (as perform.js): a hand on a fader must not carry its drag into the next song
       row.cancelDrags();
+      chooser?.close('api'); // UI-1: the chooser is for that song's place (as Edit's closes on a song switch)
       row.closePanels();
       bar.closePops();
     }
@@ -412,6 +461,11 @@ export function mountPerformV6(root, ctx) {
     } else if (!snap || (st.view === 'perform' && lastView === 'edit')) takeSnapshot(song);
     lastView = st.view;
     if (st.view !== 'perform') quick.close();
+    // UI-1: Lock, leaving Perform, or the place gone (a Remove) close the chooser (Cancel: a preview goes back)
+    if (chooser?.open && (locked || st.view !== 'perform' || chooser.slot >= (song?.patch.slots.length || 0))) {
+      chooser.close('api');
+    }
+    if (chooser && !chooser.open) chooser = null;
     const base = song && snap && snap.id === song.id ? snap.song : null;
     const changed = base ? changedPaths(song, base, V6_DIFF_WATCH) : new Set();
     const live = liveOf(song);
@@ -459,13 +513,24 @@ export function mountPerformV6(root, ctx) {
     });
   }
   /**
+   * UI-15: the opener when none is named (main.js / a test / Quick's own paths): the top bar's Quick only where it
+   * shows (iPad portrait with the chart on the stage), else the left column's, the one Quick there is.
+   * @returns {HTMLElement|null}
+   */
+  const quickOpener = () => {
+    const top = ctx.quickButton || null;
+    const shown = (b) => !!b && b.isConnected && b.getClientRects().length > 0;
+    if (shown(top)) return top;
+    return shown(lp.quickBtn) ? lp.quickBtn : top;
+  };
+  /**
    * Open the sheet by the button that asked (U4, mockup "Left · Quick open"): from the left panel's Quick it is a
    * panel beside that button, over the strips (.from-left; its arrow points left at the button); from the top bar's
    * it drops under that button (its arrow points up, as today). Either way it floats: nothing reflows while playing.
    * @param {object} [opts]  quickSheet open() options ({focus})
-   * @param {HTMLElement} [from]  the opener (default: the top bar's Quick)
+   * @param {HTMLElement} [from]  the opener (default: quickOpener(), UI-15)
    */
-  const openQuick = (opts, from = ctx.quickButton || null) => {
+  const openQuick = (opts, from = quickOpener()) => {
     if (quick.isOpen) return;
     renderQuick();
     quickFrom = from;
@@ -604,7 +669,6 @@ export function mountPerformV6(root, ctx) {
     status = s;
     start.setMidi(s.midi || null); // MIDIFB: keyboard / all-ports fallback / none
     renderLetters();
-    bar.renderSetlist();
     if (quick.isOpen) renderQuick();
   }));
   d.listen(controller, 'kb-octave', renderLetters);
@@ -701,8 +765,8 @@ export function mountPerformV6(root, ctx) {
       const song = store.currentSong();
       return song && snap && snap.id === song.id ? [...changedPaths(song, snap.song, V6_DIFF_WATCH)] : [];
     },
-    toggleQuick: () => toggleQuick(ctx.quickButton || null),
-    /** main.js / tests: open the sheet (by the top bar's Quick unless `from` says otherwise). */
+    toggleQuick: () => toggleQuick(quickOpener()),
+    /** main.js / tests: open the sheet (by the Quick on screen, UI-15, unless `from` says otherwise). */
     openQuick: (opts, from) => openQuick(opts, from),
     closeQuick: () => quick.close(),
     get quickOpen() {
@@ -714,7 +778,7 @@ export function mountPerformV6(root, ctx) {
      * the instrument names; C-SHIP: `placeholder`, the Chart module main.js registers until the chart is used.
      */
     chartMounts: {
-      after: bar.notesBtn, stage: board, v6: { v, side, board, strips: row.el, names, placeholder: chartPlaceholder },
+      stage: board, v6: { v, side, board, strips: row.el, names, placeholder: chartPlaceholder },
     },
     /** Test hooks. */
     get strips() {
@@ -745,7 +809,13 @@ export function mountPerformV6(root, ctx) {
     get songMenu() {
       return bar.menu;
     },
+    /** UI-1: open the instrument chooser on place `i` over Perform; the open one (tests). */
+    chooseInstrument: (i) => v.chooseInstrument(i),
+    get chooser() {
+      return chooser?.open ? chooser : null;
+    },
     destroy() {
+      chooser?.close('api');
       // U7a: a trial is a v6 Perform thing; leaving the v6 Perform (the flag going off) goes back from it
       if (typeof controller.trial === 'function' && controller.trial()) controller.backFromTrial();
       bank?.destroy();

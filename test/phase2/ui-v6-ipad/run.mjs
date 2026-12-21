@@ -32,6 +32,8 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { THEMES } from '../../../app/js/shared/themes.js';
+import { uifixIpadTests } from './uifix.tests.mjs';
+import { designpIpadTests } from './designp.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -545,12 +547,12 @@ try {
         })(),
         kbWide: kb.width > 760,
         under: panic.top >= kb.bottom,
-        setlist: r('[data-testid="v6-setlist"]').right <= document.documentElement.clientWidth,
+        tempo: r('[data-testid="v6-tempo"]').right <= document.documentElement.clientWidth,
       };
     });
     assert.ok(p.master >= 40, `master slider ${p.master} px`);
     assert.deepEqual({ ...p, master: true }, {
-      lamps: true, master: true, songRows: true, songFull: true, kbWide: true, under: true, setlist: true,
+      lamps: true, master: true, songRows: true, songFull: true, kbWide: true, under: true, tempo: true,
     });
     const f = await fit(page);
     assert.equal(f.rowScroll, 0, 'portrait: 4 instruments without the strips scrolling');
@@ -636,6 +638,10 @@ try {
       await until(() => !!document.querySelector('.v6-snapdlg, [data-testid="v6-savesnap"]'));
       await checkLayout(page, `save snapshot ${vp.width}`);
       await shot(page, `u8a-savesnap-${vp.width}.png`);
+      // DESIGN-E UI-14: "What it keeps" unfolds inside the dialog, which still fits
+      await page.click(tid('v6-savesnap-more'));
+      await until(() => document.querySelector('[data-testid="v6-savesnap-fold"]').open);
+      await checkLayout(page, `save snapshot, what it keeps ${vp.width}`);
       await page.keyboard.press('Escape');
       await until(() => !document.querySelector('.v6-snapdlg, [data-testid="v6-savesnap"]'));
     }
@@ -761,6 +767,13 @@ try {
         await until((k) => !!document.querySelector(`[data-testid="v6e-${k}"]`), t);
         await bothWays(page, `edit-${t}`);
       }
+      // DESIGN-E UI-8 / UI-26: Edit › Song with Wheels & pedal (segmented pedal curve / pitch-bend) at both ways,
+      // scrolled to the wheels (the body scrolls: allowed)
+      await rotate(page, PORTRAIT);
+      await ev(() => window.__rig.views.edit.editState.select('song', { focus: 'wheels' }));
+      await until(() => !!document.querySelector('[data-testid="v6e-song-wheels"] [data-testid="v6e-wheels-bend"]'));
+      await bothWays(page, 'edit-song-wheels', { before: () => ev(() => document.querySelector(
+        '[data-testid="v6e-wheels-bend"]').scrollIntoView({ block: 'center' })) });
       await page.click('#view-switch [data-value="perform"]');
       await until(() => document.body.dataset.view === 'perform');
       await rotate(page, PORTRAIT);
@@ -937,6 +950,41 @@ try {
                 }).length;
               });
               if (keys !== 12) bad.push(`${tag}: ${keys} of the Drone's 12 keys in sight`);
+            }
+            if (mod === 'drone') {
+              // DRONEPICK (UI review 2 / 3): the ON tile keeps its key in the narrow landscape column; the drone's
+              // sliders are 44 px touch targets on the iPad
+              const dz = await ev(() => {
+                const sub = document.querySelector('.v6-perform .v6-d-on .ontile .ot-sub');
+                const col = document.querySelector('.v6-perform .v6-drone').getBoundingClientRect().width;
+                return { col, sub: getComputedStyle(sub).display !== 'none' && sub.getBoundingClientRect().width > 20,
+                  sliders: [...document.querySelectorAll('.v6-perform .v6-d-sl .fader-input')]
+                    .map((i) => Math.round(i.getBoundingClientRect().height)) };
+              });
+              if (dz.col <= 235 && !dz.sub) bad.push(`${tag}: the drone's ON tile lost its key (${dz.col} px column)`);
+              if (dz.sliders.some((x) => x < 44)) bad.push(`${tag}: drone sliders ${dz.sliders.join('/')} px tall`);
+              // DRONEPICK: the Sound button's menu opens over Perform, whole on screen, beside (not over) the button,
+              // its rows 44 px targets (the band sits low in portrait: the menu goes above it)
+              await page.click(`.v6-perform ${tid('v6-drone-sound')}`);
+              await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
+              await page.waitForTimeout(80);
+              await checkLayout(page, `drone menu ${tag}`, { exempt: EXEMPT });
+              const dm = await ev(() => {
+                const r = document.querySelector('[data-testid="v6-drone-menu"]').getBoundingClientRect();
+                const b = document.querySelector('.v6-perform [data-testid="v6-drone-sound"]').getBoundingClientRect();
+                const list = document.querySelector('[data-testid="v6-dm-list"]');
+                const inView = r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 0.5
+                  && r.right <= innerWidth + 0.5;
+                return { inView,
+                  overButton: r.top < b.bottom - 1 && r.bottom > b.top + 1 && r.left < b.right && r.right > b.left,
+                  list: list.clientHeight, view: document.body.dataset.view };
+              });
+              if (!dm.inView) bad.push(`${tag}: the drone menu runs off the screen`);
+              if (dm.overButton) bad.push(`${tag}: the drone menu covers its button`);
+              if (dm.list < 132) bad.push(`${tag}: the drone menu's list is ${dm.list} px tall`);
+              if (dm.view !== 'perform') bad.push(`${tag}: the drone menu left Perform`);
+              await page.keyboard.press('Escape');
+              await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
             }
             if (mod !== 'setlist') continue;
             // skeptic R2-1: the 180 px short-portrait band left the list 0 px (no song to pick) and cut Up next
@@ -1206,8 +1254,8 @@ try {
       assert.deepEqual(await state(p), { open: true, portrait: true }, 'portrait shows the panel');
       await rotate(p, W);
       assert.deepEqual(await state(p), { open: false, portrait: false }, 'landscape folds again');
-      // the song bar's Notes opens it for now, without latching smallOpen
-      await p.click(tid('v6-notes'));
+      // the Notes tab (DESIGN-P UI-11: the song bar's Notes button is gone) opens it for now, without latching
+      await p.evaluate(() => window.__rig.views.v6.sidebar.open('notes'));
       await p.waitForFunction(() => window.__rig.views.v6.sidebar.prefs.open);
       assert.equal('smallOpen' in await prefs(p), false, 'a Notes chip does not latch');
       await close(context);
@@ -1501,7 +1549,7 @@ try {
       });
       assert.equal(s.inV6 && s.below, true);
       assert.match(s.text, /Start here/i);
-      assert.match(s.text, /NEXT in the Setlist = next song\. Space in the song bar changes the room\./);
+      assert.match(s.text, /NEXT in the Setlist = next song\. Room in the song bar picks the reverb\./);
       assert.match(s.text, /No keyboard yet\? Play A S D F G H J K/);
       assert.match(s.text, /Before the service tap Lock/);
       await checkLayout(p, 'first run 1280');
@@ -1549,7 +1597,8 @@ try {
       assert.equal(mf.fb.lamp, 'Listening: Network Session 1');
       // Chrome / the Mac (this page has no iPad shell): the letters stay; the iPad never shows them (native-shell)
       if (mf.kbOn) assert.ok(mf.fb.letters > 0, 'not the iPad: fallback keeps the computer keys\' letters');
-      assert.match(mf.kb.card, /Your keyboard is connected: just play\. Space on the computer is a sustain pedal/);
+      assert.match(mf.kb.card,
+        /Your keyboard is connected: just play\. The spacebar on the computer is a sustain pedal/);
       assert.match(mf.kb.led, /\bok\b/);
       assert.equal(mf.kb.lamp, 'Keystation 49');
       assert.equal(mf.kb.letters, 0);
@@ -1958,6 +2007,11 @@ try {
   });
 
   // D64 (2.0.2): the flag-off check (today's Start here wording, nothing of U8a) went with the classic screens
+
+  // UIFIX (2.1.x): the UI review's clear fixes at iPad sizes (uifix.tests.mjs)
+  await uifixIpadTests({ T, open, boot, close, tid, assert, PORTRAIT, LANDSCAPE });
+  // DESIGN-P (2.1.x): Ryan's UI review picks at iPad sizes (designp.tests.mjs)
+  await designpIpadTests({ T, open, boot, close, tid, assert, PORTRAIT, LANDSCAPE });
 
   await T('zero console.error and no HTTP ≥ 400', async () => {
     assert.deepEqual(errors, []);

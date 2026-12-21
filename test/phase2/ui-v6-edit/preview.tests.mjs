@@ -355,7 +355,7 @@ export async function previewTests(x) {
       assert.equal(await engineId(0), 'salamander-piano');
       assert.equal(await ev(() => window.__rig.controller.status.loading), false);
       assert.deepEqual(await tileState('synth:warm-pad'), { preview: '', mark: '', busy: null });
-      assert.match(await status(), /^Keeps its level, Space and Echo/);
+      assert.match(await status(), /^Keeps its level, Room and Echo/);
       assert.equal(await ev(() => document.querySelector('[data-testid="v6e-ch-keep"]').getAttribute('role')), null);
       // preview-skeptic P5: without a preview, a click outside stays as it was (the chooser stays open)
       await clickOutside();
@@ -435,7 +435,7 @@ export async function previewTests(x) {
         await until(() => document.querySelector('.v6e-ch-tile[data-value="sampler:salamander-piano"] .v6e-ch-now')
           ?.textContent === 'playing now');
         assert.deepEqual(await tileState('sampler:upright-piano'), { preview: '', mark: '', busy: null });
-        assert.match(await status(), /^Keeps its level, Space and Echo/);
+        assert.match(await status(), /^Keeps its level, Room and Echo/);
         assert.equal(await engineId(0), 'salamander-piano');
       } finally {
         await ev(() => window.__rig.store.set('settings.performLock', false));

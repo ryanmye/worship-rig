@@ -28,7 +28,7 @@
 .v6 .v6-mini-nm { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.1; max-height: 2.3em;
   overflow: hidden; overflow-wrap: anywhere; }
 .v6 .v6-mini.empty { opacity: .45; }
-.v6 .v6-mini.muted .v6-mini-nm { text-decoration: line-through; }
+.v6 .v6-mini.muted .v6-mini-nm { color: var(--faint, var(--muted)); } /* UI-26: dimmed; its ON tile says OFF */
 .v6 .v6-minis-back { flex: none; min-height: 44px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--panel-2); font-weight: 700; white-space: nowrap; padding: 0 12px; }
 
@@ -150,6 +150,8 @@
   (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   .v6.v6-perform .v6-board.v6-chart-on { display: flex; flex-direction: column; }
   .v6 .v6-board.v6-chart-on > :is(.v6-left, .v6-side) { display: none; }
+  /* UI-15: the wheel column (and its Quick) gives way to the stand here, so the top bar's Quick comes back */
+  body[data-view="perform"]:has(.v6-board.v6-chart-on) #btn-quick { display: inline-flex; }
   .v6 .v6-chstage { flex-direction: column; }
   .v6 .v6-chart-stage .v6-ch-title { font-size: 20px; }
 }

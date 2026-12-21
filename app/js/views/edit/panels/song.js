@@ -16,19 +16,18 @@ export const KEY_RELS = Object.freeze(['hearIn', 'playIn', 'transposeOctave', 'm
 /** Notes debounce (edit.js: 500 ms). */
 export const NOTES_DEBOUNCE_MS = 500;
 const FOCUS_SEC = Object.freeze({ key: 'song-key', tempo: 'song-tempo', click: 'song-click', notes: 'song-notes' });
-const TITLE_SUB = 'Easy Transpose, tempo and notes for this song · click an underlined word to jump to it';
+const TITLE_SUB = 'Key, tempo and notes for this song · click an underlined word to jump to it';
 const FOCUSABLE = 'select:not([disabled]), input:not([disabled]), textarea:not([disabled]), button:not([disabled])';
 
 /**
- * The Easy Transpose readout (edit.js trSentence).
+ * The key readout (edit.js trSentence). UI-5: in the words Perform's Key button uses, "Band hears / you play".
  * @param {object} s song
- * @returns {string} "No transpose — you hear what you play (D)." / "Play in C, sounds in D (+2 semitones)."
+ * @returns {string} "Band hears D · you play D: no transpose." / "Band hears D · you play C (+2 semitones)."
  */
 export function transposeText(s) {
   const semis = transposeSemisOf(s);
-  return semis === 0
-    ? `No transpose — you hear what you play (${keyName(s.hearIn, s.minor)}).`
-    : `Play in ${keyName(s.playIn, s.minor)}, sounds in ${keyName(s.hearIn, s.minor)} (${semitones(semis)}).`;
+  const words = `Band hears ${keyName(s.hearIn, s.minor)} · you play ${keyName(s.playIn, s.minor)}`;
+  return semis === 0 ? `${words}: no transpose.` : `${words} (${semitones(semis)}).`;
 }
 
 /** "+1 oct" / "−1 oct" / '' for the header chip. @param {object} s */
@@ -108,9 +107,10 @@ export default {
     const readout = h('p.ev2-song-readout', { 'aria-live': 'polite' });
     binder.fn(KEY_RELS, (s) => setText(readout, transposeText(s)));
     const keyCol = h('div.ev2-col.ev2-song-col', { dataset: { sec: 'song-key' } },
-      h('h3.ev2-cap', { text: 'Easy Transpose' }),
-      h('p.ev2-col-sub', { text: 'Play in a key that’s easy for your hands; the rig moves it to the song’s key.' }),
-      h('div.ev2-song-row', {}, keySelect('song.playIn', 'Play In'), keySelect('song.hearIn', 'Hear In')),
+      // UI-5: one set of words everywhere (Perform's Key button, Edit's header): "Band hears / You play"
+      h('h3.ev2-cap', { text: 'Key' }),
+      h('p.ev2-col-sub', { text: 'The band hears the song’s key; you play in a key that’s easy for your hands.' }),
+      h('div.ev2-song-row', {}, keySelect('song.hearIn', 'Band hears'), keySelect('song.playIn', 'You play')),
       h('div.ev2-song-row', {}, field('Octave', octave.el), field('Key', minor.el)),
       readout,
     );
@@ -223,8 +223,9 @@ export default {
     // so the panel keeps its 3 columns; one compact row per scene.
     const scenesList = h('div.ev2-song-scenes', { 'data-testid': 'edit-scenes' });
     const scenesHint = h('p.ev2-col-sub.ev2-song-sceneshint');
+    // UI-3: "Snapshots", Perform's name for them (this section said "Scenes")
     const scenesSec = h('div.ev2-song-scenesec', { dataset: { sec: 'song-scenes' } },
-      h('h3.ev2-cap', { text: 'Scenes' }), scenesHint, scenesList);
+      h('h3.ev2-cap', { text: 'Snapshots' }), scenesHint, scenesList);
     const sc = ctx.controller && ctx.controller.scenes;
     const renderScenes = () => {
       const s = ctx.song();
@@ -245,10 +246,10 @@ export default {
         return h('div.ev2-song-scene', { class: on ? 'on' : '', dataset: { n: String(n) },
           title: on ? `${say('sceneLabel', { n: n + 1 })} · ${say('scenePlaying')}` : '' },
           h('b', { text: say('sceneLabel', { n: n + 1 }) }),
-          btn('ev2-song-sceneplay', on ? 'Stop' : 'Play', on ? say('sceneBack') : 'Play this scene now (it glides)',
+          btn('ev2-song-sceneplay', on ? 'Stop' : 'Play', on ? say('sceneBack') : 'Play this snapshot now (it glides)',
             () => sc.go(on ? null : n)),
           btn('ev2-song-scenesave', 'Save', say('sceneSaveTitle', { n: n + 1 }), () => sc.save(n)),
-          btn('ev2-song-scenedel', '×', `Delete scene ${n + 1}`, () => sc.remove(n)));
+          btn('ev2-song-scenedel', '×', `Delete snapshot ${n + 1}`, () => sc.remove(n)));
       });
       const max = sc ? sc.max : 3;
       if (list.length < max) {
@@ -316,7 +317,7 @@ export default {
     });
     const notesCol = h('div.ev2-col.ev2-song-col.ev2-song-notescol', { dataset: { sec: 'song-notes' } },
       h('h3.ev2-cap', { text: 'Notes' }),
-      h('p.ev2-col-sub', { text: 'Shown in Perform under the song name.' }),
+      h('p.ev2-col-sub', { text: 'Shown in Perform’s Notes, where Edit changes them too.' }),
       notesArea,
     );
 
@@ -335,19 +336,19 @@ export default {
       foot,
     );
 
-    // ---- sentence title: "This song is in D, you play in C, at 72 BPM"
+    // ---- sentence title: "The band hears D, you play C, at 72 BPM" (UI-5: was "This song is in D, you play in C")
     const renderTitle = () => {
       const s = ctx.song();
       if (!s) return;
       const es = ctx.editState;
       const oct = Math.round(Number(s.transposeOctave) || 0);
       ctx.setTitle([
-        'This song is in ',
+        'The band hears ',
         {
           text: keyName(s.hearIn, s.minor), control: '[data-bind="song.hearIn"]',
           changed: es.isChanged(['hearIn', 'minor']),
         },
-        ', you play in ',
+        ', you play ',
         { text: keyName(s.playIn, s.minor), control: '[data-bind="song.playIn"]', changed: es.isChanged('playIn') },
         oct ? ', ' : '',
         oct ? {

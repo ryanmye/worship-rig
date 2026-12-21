@@ -292,10 +292,10 @@ async function installEventDelay() {
   console.log(`# E3 event delay knobs (${EVENT_DELAY_MS} / ${NOTE_ON_DELAY_MS} ms): ${how}`);
 }
 
-/** The v6 sidebar on its Setlist module (the songbar's Setlist button shows it). */
+/** The v6 sidebar on its Setlist module (DESIGN-P UI-11: its tab; the song bar's Setlist button is gone). */
 async function showSetlist() {
   if (await page.isVisible('[data-testid="v6-setlist-mod"]')) return;
-  await page.click('[data-testid="v6-setlist"]');
+  await page.evaluate(() => window.__rig.views.v6.sidebar.open('setlist'));
   await page.waitForSelector('[data-testid="v6-setlist-mod"]', { state: 'visible', timeout: 10000 });
 }
 
@@ -562,6 +562,9 @@ test('drone key grid → song key (store) → engine.drone.key; Minor; the songb
 test('transpose −/+ updates the shown value, the key, the song and engine.transpose', async () => {
   const s0 = await currentSong();
   assert.equal(s0.hearIn, s0.playIn);
+  // DESIGN-P UI-5: −/+ live in the Key button's popover
+  await page.click('[data-testid="v6-key"]');
+  await page.waitForSelector('[data-testid="v6-sing"]', { state: 'visible' });
   await page.click('[data-testid="v6-transpose-up"]');
   await page.waitForFunction(() => window.__t.transposeNow() === 1);
   assert.equal((await page.textContent('[data-testid="v6-transpose-val"]')).trim(), '+1');
@@ -575,6 +578,8 @@ test('transpose −/+ updates the shown value, the key, the song and engine.tran
   await page.click('[data-testid="v6-transpose-up"]');
   await page.waitForFunction(() => window.__t.transposeNow() === 0);
   assert.equal(await page.isVisible('[data-testid="v6-playin"]'), false);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('[data-testid="v6-sing"]', { state: 'hidden' });
 });
 
 test('PANIC cuts held + pedalled voices', async () => {

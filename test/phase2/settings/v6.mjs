@@ -252,7 +252,7 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       assert.equal(await ev(() => window.__rig.views.settings.category), 'midilearn');
       assert.match(await page.textContent('[data-testid="settings-learn-rule"]'), /Revert puts the song back/);
       const row = await page.textContent('[data-testid="settings-learned"] .v6-st-lrn');
-      assert.match(row, /CC 20 · ch 1→Keys level/);
+      assert.match(row, /CC 20 · ch 1→Instrument 1 level/);
       assert.ok(await page.$('[data-testid="settings-panel-midilearn"] .st-learn-table tr[data-control="swell"]'));
       await page.click('[data-testid="settings-learned"] .v6-st-forget');
       await until(() => !window.__rig.store.get().settings.midiLearn['slots.0.gain']);
@@ -346,6 +346,72 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       await until(() => window.__rig.store.get().settings.songTapAction === 'switch');
       await page.click('[data-testid="setting-song-tap"] button[data-value="cue"]');
       await until(() => !('songTapAction' in window.__rig.store.get().settings));
+      await close();
+    });
+
+    await T('UIFIX UI-23: Chips per sound is in Perform layout (Look keeps no empty Perform view); the Song bank '
+      + 'entry ends Sounds & Samples and hides until there is a bank', async () => {
+      await open('layout');
+      const r = await ev(() => {
+        const e = document.querySelector('[data-testid="setting-row-perform-chips"]');
+        const perf = document.querySelector('#view-settings [data-section="perform"]');
+        const samples = document.querySelector('#view-settings [role=tabpanel][data-cat="samples"]');
+        const bank = document.querySelector('[data-testid="settings-bank-section"]');
+        return { cat: e.closest('.st-panel').dataset.cat, sec: e.closest('.st-section').dataset.section,
+          lookPerf: !!perf && !perf.hidden, last: samples.lastElementChild === bank, bankHidden: bank.hidden,
+          packs: window.__rig.controller.patchPacks?.()?.bankSongs || 0 };
+      });
+      assert.deepEqual(r, { cat: 'layout', sec: 'perform-layout', lookPerf: false, last: true,
+        bankHidden: r.packs === 0, packs: r.packs });
+      for (const q of ['chips', 'chips per sound']) {
+        await page.fill('[data-testid="settings-search"]', q);
+        await until(() => window.__rig.views.settings.v6.query !== '');
+        const hits = await ev(() => window.__rig.views.settings.v6.hits.map((x) => [x.cat, x.el.dataset.testid || '']));
+        assert.ok(hits.some(([c, t]) => c === 'layout' && t === 'setting-row-perform-chips'), `“${q}”: ${hits}`);
+        assert.ok(!hits.some(([c]) => c === 'look'), `“${q}”: nothing in Look (${hits})`);
+      }
+      await page.fill('[data-testid="settings-search"]', 'song bank');
+      await until(() => window.__rig.views.settings.v6.query !== '');
+      if (!r.packs) {
+        assert.ok(!(await ev(() => window.__rig.views.settings.v6.hits.some((x) => x.cat === 'samples'
+          && x.el.closest('[data-section="songbank"]')))), 'a hidden Song bank entry is not a search hit');
+      }
+      await page.fill('[data-testid="settings-search"]', '');
+      await until(() => window.__rig.views.settings.v6.query === '');
+      await close();
+    });
+
+    await T('DESIGN-P UI-4: the reverb is "Room" in Settings (Chips per sound, the Learn table); the computer '
+      + 'keyboard\'s sustain key stays the spacebar', async () => {
+      await open('layout');
+      assert.match(await page.textContent('[data-testid="setting-row-perform-chips"]'), /2 = Room and Echo only/);
+      await close();
+      await open('keyboards');
+      const hint = await ev(() => [...document.querySelectorAll('#view-settings [data-section="keyboard"] .st-hint')]
+        .map((e) => e.textContent).join(' '));
+      assert.match(hint, /spacebar = sustain/);
+      assert.doesNotMatch(hint, /Space = sustain/);
+      const words = await ev(() => document.getElementById('view-settings').innerText);
+      assert.doesNotMatch(words, /\bSpace (level|and Echo)\b/, 'no "Space" for the reverb');
+      await close();
+    });
+
+    await T('UIFIX UI-24: no developer words: no Pianoteq default under Dynamics, no “as in 1.x”, a one-line Esc '
+      + 'always panics', async () => {
+      await open('keyboards');
+      const r = await ev(() => {
+        const t = (sel) => document.querySelector(sel)?.closest('.st-row, .st-section')?.textContent || '';
+        const esc = document.querySelector('[data-testid="setting-row-esc-panics"]');
+        const hint = esc.querySelector('.st-hint');
+        const lh = parseFloat(getComputedStyle(hint).lineHeight) || 18;
+        return { dyn: document.querySelector('[data-testid="dynamic-range-span"]').textContent,
+          tap: t('[data-testid="setting-row-song-tap"]'), esc: hint.textContent,
+          escLines: Math.round(hint.getBoundingClientRect().height / lh) };
+      });
+      assert.doesNotMatch(r.dyn, /Pianoteq/);
+      assert.doesNotMatch(r.tap, /1\.x/);
+      // it took five lines of the label column at 1280 px; now a short line (two in that narrow column)
+      assert.ok(r.esc.length <= 70 && r.escLines <= 2, `Esc hint: ${r.escLines} lines (${r.esc})`);
       await close();
     });
 

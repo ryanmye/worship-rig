@@ -13,8 +13,8 @@ export const HOTKEY_ACTIONS = Object.freeze([
   Object.freeze({ id: 'panic', label: 'Panic (all notes off)' }),
   Object.freeze({ id: 'masterUp', label: 'Master louder' }),
   Object.freeze({ id: 'masterDown', label: 'Master softer' }),
-  Object.freeze({ id: 'nextScene', label: 'Next scene' }), // v11-scenes
-  Object.freeze({ id: 'prevScene', label: 'Previous scene' }),
+  Object.freeze({ id: 'nextScene', label: 'Next snapshot' }), // v11-scenes; UI-3: Perform's word
+  Object.freeze({ id: 'prevScene', label: 'Previous snapshot' }),
 ]);
 export const HOTKEY_IDS = Object.freeze(HOTKEY_ACTIONS.map((a) => a.id));
 /**

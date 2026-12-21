@@ -70,6 +70,7 @@ function toast(msg, kind = 'info', opts = {}) {
   }
   const entry = { el, countEl, count: 1, kind: k, timer: arm(() => dismiss(text)) };
   liveToasts.set(text, entry);
+  placeToasts();
   toastsEl.append(el);
   // keep the stack short on stage: drop the oldest of the lowest severity (Map order = oldest first). U7CFIX Q7:
   // never the toast just added (two 7 s warnings up, an ok "Deleted …" with its backup hint went the moment it came)
@@ -85,6 +86,30 @@ function toast(msg, kind = 'info', opts = {}) {
   }
   return handle(entry);
 }
+/**
+ * UI-13: the toasts sit over the keyboard of the view that shows (the v6 bottom row's keys, Perform's or Edit's), so
+ * they never cover the sidebar's Setlist (Up next / GO), PANIC or Lock; bottom right they covered the Setlist's GO and,
+ * in iPad portrait, the sidebar tabs. They stay click-through (only an action button takes a tap), so the on-screen
+ * keys still play under them. Without a visible keyboard the stylesheet's place (bottom left) holds.
+ */
+function placeToasts() {
+  if (!toastsEl) return;
+  const keys = [...document.querySelectorAll('#view-perform .v6-bottom .v6-keys, #view-edit .v6-bottom .v6-keys')]
+    .find((k) => !k.closest('[hidden]') && k.getClientRects().length > 0);
+  const st = toastsEl.style;
+  if (!keys) {
+    for (const p of ['left', 'bottom', 'width', 'min-width']) st.removeProperty(p);
+    return;
+  }
+  const r = keys.getBoundingClientRect();
+  st.left = `${Math.round(r.left + 10)}px`;
+  st.bottom = `${Math.max(8, Math.round(window.innerHeight - r.bottom + 10))}px`;
+  st.width = `${Math.round(Math.max(240, Math.min(400, r.width - 20)))}px`;
+  st.minWidth = '0';
+}
+window.addEventListener('resize', () => {
+  if (liveToasts.size) placeToasts();
+});
 function dismiss(text) {
   const e = liveToasts.get(text);
   if (!e) return;
@@ -314,6 +339,7 @@ function applyView(name) {
   document.body.dataset.view = v;
   viewSwitch.set(v);
   if (performShowing()) hideModelOffers(); // TOUCH3B (D60)
+  if (liveToasts.size) placeToasts(); // UI-13: over the keyboard of the view that shows now
 }
 
 function openSettings(opts = {}) {
@@ -463,6 +489,63 @@ const master = fader({
 });
 master.el.dataset.testid = 'master-fader';
 $('master-mount').append(master.el);
+
+// UI-20: on a touch screen the top bar leaves the master a 37–67 px track (iPad, both ways), which a finger can't set
+// (relative drag: the whole range in ~40 px). A tap on it (no drag) opens a large master slider under it; the small
+// one stays live and both write master.volume. Mouse and wide tracks keep the small fader only.
+const coarseMq = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
+let masterPop = null; // {el, fader, close}
+function closeMasterPop() {
+  masterPop?.close();
+}
+function openMasterPop() {
+  if (masterPop || master.input.disabled) return;
+  const big = fader({
+    path: 'master.volume',
+    label: 'Master',
+    relative: true,
+    resetOnDoubleClick: false,
+    color: 'var(--text)',
+    onChange: (v) => store.set('master.volume', v),
+  });
+  big.el.dataset.testid = 'master-pop-fader';
+  big.set(master.get());
+  const done = h('button.btn.master-pop-x', { type: 'button', text: 'Done', 'data-testid': 'master-pop-done' });
+  const el = h('div.master-pop', { role: 'dialog', 'aria-label': 'Master volume', 'data-testid': 'master-pop' },
+    big.el, done);
+  document.body.append(el);
+  const r = master.el.getBoundingClientRect();
+  el.style.top = `${Math.round(r.bottom + 8)}px`;
+  el.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+  master.el.classList.add('popped');
+  const closeOv = openOverlay({
+    el,
+    anchors: [master.el],
+    onClose: () => {
+      big.destroy();
+      el.remove();
+      master.el.classList.remove('popped');
+      masterPop = null;
+    },
+  });
+  masterPop = { el, fader: big, close: closeOv };
+  done.addEventListener('click', () => closeOv());
+  big.input.focus({ preventScroll: true });
+}
+{
+  let down = null;
+  master.el.addEventListener('pointerdown', (e) => {
+    down = e.target === master.input ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+  });
+  master.el.addEventListener('pointerup', (e) => {
+    const d = down;
+    down = null;
+    if (!d || !coarseMq?.matches || master.input.getBoundingClientRect().width >= 120) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || performance.now() - d.t > 600) return;
+    if (masterPop) closeMasterPop();
+    else openMasterPop();
+  });
+}
 $('meter-mount').append(meter({ engine, compact: true, label: 'Output level' }).el);
 
 // ------------------------------------------------------------------------------------------ banners
@@ -885,9 +968,14 @@ function onSettings(state) {
   if (st.currentSongId !== lastSongId) {
     lastSongId = st.currentSongId;
     master.cancelDrag?.(); // round2-ui #2: 'master.volume' is a current-song alias; don't drag into the next song
+    masterPop?.fader.cancelDrag?.();
   }
   master.set(song ? song.patch.fx.master.volume : master.get());
   master.setDisabled(!song);
+  if (masterPop) {
+    if (song) masterPop.fader.set(song.patch.fx.master.volume);
+    else closeMasterPop();
+  }
 }
 store.subscribe(onSettings);
 onSettings(store.get());

@@ -20,12 +20,14 @@ import { changedPaths, hasChange } from '../../../shared/song-diff.js';
 import { TIME_SIGS, DEFAULT_TIME_SIG } from '../../../shared/click-math.js';
 import { slotMuteState } from '../perform-lib.js';
 import { V6_DIFF_WATCH, loadV6Css } from '../perform.js';
-import { slotColor, instrumentNames } from '../lib.js';
+import { addPlace } from '../strips-row.js';
+import { slotColor, instrumentNames, scrollCue } from '../lib.js';
 import { PORTRAIT_MQ } from '../portrait.js'; // iPad portrait
 import { mountInstrument, CATEGORY_IDS, instCatChanges } from './instrument.js';
 import { mountDrone, droneChanges, DRONE_CATS } from './drone.js';
 import { mountEffects, effectsChanges, EFFECTS_CATS } from './effects.js';
 import { mountMaster, masterChanges, masterCats } from './master.js';
+import { mountWheels } from './wheels.js';
 import { editBottom } from './bottom.js';
 
 /** The v6 Edit stylesheet; linked only while the v6 Edit is mounted (removed again by destroy()). */
@@ -383,7 +385,10 @@ export function mountEditV6(el, ctx) {
   addBtn.addEventListener('click', () => {
     const id = core.songId;
     if (!id) return;
-    const k = store.addSlot(id);
+    // UI-2: as Perform's + (strips-row.js addPlace): a hidden empty place after the last instrument, else a new one
+    const at = addPlace(store.getSong(id));
+    if (at === -1) return;
+    const k = at.append ? store.addSlot(id) : at.index;
     if (k < 0) return;
     // after the store's change event (a microtask), so the new tab exists when it is selected
     queueMicrotask(() => editState.select(`slot:${k}`, { focus: 'instrument' }));
@@ -408,9 +413,22 @@ export function mountEditV6(el, ctx) {
     const m = /^slot:(\d+)$/.exec(editState.selected);
     if (m && n && Number(m[1]) >= n) editState.select(`slot:${n - 1}`);
   }
+  let tabsSong = null; // UI-2: the song the tabs last showed (a switch moves off an empty place)
   function renderTabs() {
     syncTabs();
     const song = core.song;
+    // UI-2: empty places have no tab, except the selected one (+ Add, or Perform's ⋯ › Open in Edit on it). Arriving
+    // on a song with its selected place empty (Edit keeps slot:0 across songs; some songs start with an empty first
+    // place), Edit shows that song's first instrument instead
+    if (song && song.id !== tabsSong) {
+      tabsSong = song.id;
+      const m0 = /^slot:(\d+)$/.exec(editState.selected || '');
+      if (m0 && !song.patch.slots[Number(m0[1])]) {
+        const first = song.patch.slots.findIndex(Boolean);
+        editState.select(first >= 0 ? `slot:${first}` : 'drone'); // its 'select' event runs renderTabs again
+        return;
+      }
+    }
     const ch = v6Changes();
     const dots = tabDots();
     const live = liveOf(song);
@@ -432,7 +450,7 @@ export function mountEditV6(el, ctx) {
           nm = names.name(slot.instrument);
           const { muted, level } = slotMuteState(slot);
           off = muted;
-          sub = muted ? 'off' : formatValue(`slots.${i}.gain`, level);
+          sub = formatValue(`slots.${i}.gain`, level); // UI-26: off is the OFF tag beside it (below)
         }
         changed = hasChange(ch, `patch.slots.${i}`) || dots.has(id);
       } else if (song) {
@@ -443,19 +461,25 @@ export function mountEditV6(el, ctx) {
         off = !!t.off;
         changed = dots.has(id) || editState.isChanged(b.prefixes);
       }
+      // UI-26 (DESIGN-E): an off tab shows dimmed words and a small OFF tag, no longer a struck-through name
+      if (off) sub = sub.replace(/\s*·\s*off$/i, '');
       setText(r.name, nm);
-      setText(r.sub, sub);
-      r.el.title = `${nm}${sub ? ` · ${sub}` : ''}`;
+      if (r.sub.dataset.k !== `${off}|${sub}`) {
+        r.sub.dataset.k = `${off}|${sub}`;
+        r.sub.replaceChildren(...(off ? [h('span.v6e-rt-off', { text: 'OFF' })] : []), sub);
+      }
+      r.el.title = `${nm}${off ? ' · off' : ''}${sub ? ` · ${sub}` : ''}`;
       r.el.classList.toggle('off', off);
       r.el.classList.toggle('empty', empty);
       r.cd.hidden = !changed;
       const sel = editState.selected === id;
+      r.el.hidden = empty && !sel;
       r.el.classList.toggle('on', sel);
       r.el.setAttribute('aria-selected', String(sel));
     }
     const curTab = tabRecs.get(editState.selected) || tabRecs.get('slot:0');
     for (const r of tabRecs.values()) r.el.tabIndex = r === curTab ? 0 : -1;
-    addBtn.disabled = !song || song.patch.slots.length >= MAX_SLOTS;
+    addBtn.disabled = !song || addPlace(song) === -1;
     renderChartBtn();
     renderMore();
   }
@@ -481,7 +505,7 @@ export function mountEditV6(el, ctx) {
     core.cleanups.push(() => ro.disconnect());
   }
   tabs.addEventListener('keydown', (e) => {
-    const ids = [...tabs.querySelectorAll('.v6e-rt[data-block]')].map((x) => x.dataset.block);
+    const ids = [...tabs.querySelectorAll('.v6e-rt[data-block]:not([hidden])')].map((x) => x.dataset.block);
     const k = ids.indexOf(e.target?.dataset?.block);
     if (k < 0) return;
     let n = -1;
@@ -596,10 +620,36 @@ export function mountEditV6(el, ctx) {
     frame.panel.removeAttribute('id'); // #ev2-panel belongs to today's Edit
     panelHost.replaceChildren(wrap);
     const m = core.mountModule(block.panel, frame.body, opts, frame.setTitle);
+    // UI-8 (DESIGN-E): the song's Wheels & pedal (was Edit › Master) under the Song panel's columns, above its foot.
+    // The body scrolls; scrollCue fades its foot while there is more below (UI-18's cue).
+    let wheels = null;
+    if (block.panel === 'song' && m.pctx) {
+      const box = h('div.v6e-wheelsbox');
+      frame.body.insertBefore(box, frame.body.querySelector(':scope > .ev2-foot'));
+      wrap.classList.add('v6e-song');
+      try {
+        wheels = mountWheels(box, m.pctx, { names });
+      } catch (err) {
+        console.warn('[v6 edit] wheels failed to mount', err);
+      }
+      const cue = scrollCue(frame.body, m.pctx.listen);
+      cue();
+      if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(cue);
+        ro.observe(frame.body);
+        m.pctx.cleanup?.(() => ro.disconnect());
+      }
+      if (opts.focus === 'wheels') queueMicrotask(() => wheels?.focus());
+    }
     return {
       kind: 'panel', id: block.panel, inst: m.inst, pctx: m.pctx,
-      update: (o) => m.update(o),
+      update(o) {
+        const ok = m.update(o);
+        if (o?.focus === 'wheels') wheels?.focus();
+        return ok;
+      },
       destroy() {
+        wheels?.destroy();
         m.destroy();
         frame.dispose();
         wrap.remove();
@@ -609,6 +659,11 @@ export function mountEditV6(el, ctx) {
   function showSelected() {
     const block = blockOf(editState.selected) || blockOf('slot:0');
     const opts = { ...block.opts, ...editState.opts };
+    // UI-8 (DESIGN-E): Wheels & pedal lives in Edit › Song now; an old {block:'master', focus:'wheels'} lands there
+    if (block.id === 'master' && opts.focus === 'wheels') {
+      editState.select('song', { focus: 'wheels' });
+      return;
+    }
     root.dataset.selected = block.id;
     const t = tabRecs.get(block.id);
     if (t) {

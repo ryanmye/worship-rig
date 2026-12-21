@@ -64,8 +64,9 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
 }
 
 /* ---- song bar at iPad portrait widths (UI6-U7c O1): two rows instead of a name cut to "Sun…" and a Setlist button
-   cut at the edge. Row 1: the song (its full width) · ⋯ · Notes · Setlist; row 2: Key · Transpose · Space · the
-   folded snapshot chip · the chord. The ::before is the line break (a flex item 100 % wide, ordered between them).
+   cut at the edge. Row 1: the song (its full width) · ⋯ · BPM + Tap (UI-27; Notes / Setlist were here until UI-11);
+   row 2: Key · Room · the folded snapshot chip · the chord (UI-5: no Transpose stepper). The ::before is the line
+   break (a flex item 100 % wide, ordered between them).
    PORTRAIT: every portrait iPad too (PORTRAIT_MQ), not only ≤ 900 px: at 1024 / 1032 px the one row still cut the
    name to "Sunday Pad + Pi…", and a portrait screen has the height for the second row. */
 @media (max-width: 900px), (orientation: portrait) and (max-width: 1024px),
@@ -74,7 +75,7 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
   .v6.v6-perform .v6-songbar::before { content: ''; order: 3; flex: 1 0 100%; height: 0; }
   .v6.v6-perform .v6-songbar > * { order: 4; }
   .v6.v6-perform .v6-songbar > .v6-song { order: 0; flex: 1 1 0; max-width: none; font-size: 24px; }
-  .v6.v6-perform .v6-songbar > :is([data-testid="v6-songmenu-btn"], .v6-notes-btn, .v6-setbtn) { order: 1; }
+  .v6.v6-perform .v6-songbar > :is([data-testid="v6-songmenu-btn"], .v6-tempo) { order: 1; }
   .v6.v6-perform .v6-songbar > .v6-gap { order: 4; }
   .v6.v6-perform .v6-songbar .v6-chord .chord-caption { display: none; }
 }
@@ -102,6 +103,21 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
      the same slot as the Learn / Arrange bars, and left the faders a 66 / 77 px track (under their 80 px input) at
      820 × 1180 */
   .v6.v6-perform:has(> :is(.v6-start, .v6-trybar):not([hidden])) .v6-side { max-height: 240px; }
+  /* UI-19: the Setlist module showed one row of songs and a sliver of the next (54 px of list under the Start here
+     card at 820 × 1180; 114 px, two rows and a 22 px sliver, without it). Its title, Prev / Up next and + Add song
+     share one row above the list, and the list is sized to whole rows (44 px + 4 px gap): three in the 300 px band,
+     two in the 240 px one; it scrolls by whole rows (snap). Short portrait below has its own row layout. */
+  .v6.v6-perform .v6-side .v6-setlist { display: grid; gap: 8px; align-content: start;
+    grid-template-columns: auto minmax(0, 1fr) auto; }
+  .v6.v6-perform .v6-side .v6-sl-head { display: contents; }
+  .v6.v6-perform .v6-side .v6-sl-title { grid-column: 1; grid-row: 1; align-self: center; max-width: 160px; }
+  .v6.v6-perform .v6-side .v6-setlist .v6-prow { grid-column: 2; grid-row: 1; }
+  .v6.v6-perform .v6-side .v6-setlist .v6-sl-add { grid-column: 3; grid-row: 1; min-height: 44px; }
+  .v6.v6-perform .v6-side .v6-setlist .v6-slist { grid-column: 1 / -1; grid-row: 2; max-height: 140px;
+    scroll-snap-type: y mandatory; }
+  .v6.v6-perform .v6-side .v6-setlist .v6-slist > * { scroll-snap-align: start; }
+  .v6.v6-perform:is(.learning, .arranging, :has(> :is(.v6-start, .v6-trybar):not([hidden]))) .v6-side
+    .v6-setlist .v6-slist { max-height: 92px; }
 }
 /* ---- short portrait (lane PORTRAIT, skeptic F1; views/v6/portrait.js SHORT_PORTRAIT_MAX_H): upright, the fixed
    rows (top bar, the two-row song bar, snapshots, the band, the keyboard and button rows) take about 1020 px, so on
@@ -126,6 +142,10 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
     .v6.v6-perform .v6-side .v6-sl-head { display: contents; }
     .v6.v6-perform .v6-side .v6-sl-title { display: none; }
     .v6.v6-perform .v6-side .v6-setlist .v6-slist { grid-column: 1; grid-row: 1; align-self: stretch; }
+    /* UI-19: two whole rows at most (the 101 px body showed two and a 9 px sliver) */
+    .v6.v6-perform .v6-side .v6-setlist .v6-slist.v6-slist { max-height: 92px; }
+    .v6.v6-perform:is(.learning, .arranging, :has(> :is(.v6-start, .v6-trybar):not([hidden]))) .v6-side
+      .v6-setlist .v6-slist.v6-slist { max-height: 44px; }
     .v6.v6-perform .v6-side .v6-setlist .v6-prow { grid-column: 2; grid-row: 1; }
     .v6.v6-perform .v6-side .v6-setlist .v6-sl-add { grid-column: 3; grid-row: 1; min-height: 44px; }
     .v6.v6-perform .v6-side .v6-setlist .v6-go { min-height: 44px; padding-block: 2px; }
@@ -195,6 +215,8 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
   .v6-st :is(button, select, input:not([type="range"]):not([type="checkbox"]):not([type="radio"])) {
     min-height: 44px; }
   .v6.v6-edit button:not(.ev2-tok), .v6-st button { min-width: 44px; }
+  /* UI-18: the BPM pill holds its 44 px Tap (Tap spilled 6 px above and below the 32 px pill at iPad portrait) */
+  .v6.v6-edit .ev2-song-bpmchip { min-height: 44px; }
   /* IPADFIX: About's Privacy policy link (an inline run of words, 84 × 15 at 820 × 1180) gets a 44 px tap area from
      its padding, which an inline box adds without growing the line (skeptic F1: a 44 px inline-flex box set the
      "Privacy" label 13 px above its value) */
@@ -215,9 +237,16 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
 
 /* ---- the sidebar's tabs at its default 220 px (≤ 1240 px wide windows: iPad landscape, small Mac windows) with the
    chart view on: five 44 px tabs need ~234 px, so Chart ran out of the sidebar, off the screen (U7b). They wrap onto
-   a second row there instead (every tab stays a 44 px target, none scrolls out of sight). */
+   a second row there instead (every tab stays a 44 px target, none scrolls out of sight).
+   UI-19: Chart alone on a second row took 50 px from the module; with five tabs the sidebar now starts 260 px wide
+   there (sidebar.js sidebarDefaultWidth, a 238 px row), and the tabs' side padding and dot gap shrink to 1 / 2 px so
+   "Drone" + its live dot fits 47 px and the rest 44: five wrap only when dragged narrower than that. */
 @container v6side (max-width: 259px) {
-  .v6 .v6-sb-h:is([data-tabs="5"], [data-tabs="6"], [data-tabs="7"]) .v6-sb-tabs { flex-wrap: wrap; }
+  .v6 .v6-sb-h:is([data-tabs="6"], [data-tabs="7"]) .v6-sb-tabs { flex-wrap: wrap; }
+  .v6 .v6-sb-h[data-tabs="5"] .v6-sb-tab { padding: 0 1px; gap: 2px; }
+}
+@container v6side (max-width: 236px) {
+  .v6 .v6-sb-h[data-tabs="5"] .v6-sb-tabs { flex-wrap: wrap; }
 }
 
 /* ---- the chart on the stage at iPad portrait (music stand): the mini faders' row put the name beside a 60 px track

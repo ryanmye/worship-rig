@@ -551,7 +551,9 @@
   }
   & .ev2 .ev2-ws-input::-webkit-slider-thumb {
     background: linear-gradient(light-dark(#fffefb, #f7f1e6), light-dark(#eee7db, #d8cfc0));
-    border: 1px solid light-dark(#b3a898, #0d0b09); border-radius: 50%; box-shadow: inset 0 1px 0 #fff, 0 2px 5px var(--dl-shadow-2);
+    /* UI-17: the day rim a step darker (#b3a898 was 1.9:1 on the track; #857a6d is 3.3:1) */
+    border: 1.5px solid light-dark(#857a6d, #0d0b09); border-radius: 50%;
+    box-shadow: inset 0 1px 0 #fff, 0 2px 5px var(--dl-shadow-2);
   }
 
   /* song header */

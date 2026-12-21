@@ -236,14 +236,14 @@ if (host) {
     ]);
     host.state({ droneOn: true, scene: { n: 1, count: 3 } });
     await waitText(page, 'drone', 'Drone: on');
-    assert.equal(await textOf(page, 'snap'), 'Scene 2', 'an unnamed snapshot');
+    assert.equal(await textOf(page, 'snap'), 'Snapshot 2', 'an unnamed snapshot');
     await page.click('#drone'); // a mouse click works too (no double send from touch + click)
     assert.deepEqual(await host.takeCmds(1), [{ v: 1, type: 'droneToggle', on: false, via: 'remote' }]);
     await page.tap('#drone');
     await sleep(300);
     assert.equal(host.cmds.splice(0).length, 1, 'one tap, one command');
     host.state({ scene: { n: null, count: 3 } });
-    await waitText(page, 'snap', 'Song levels');
+    await waitText(page, 'snap', 'As saved'); // UI-28: the song as saved (was "Song levels")
     await page.screenshot({ path: path.join(SHOTS, 'remote-drone-on.png') });
     await ctx.close();
   });

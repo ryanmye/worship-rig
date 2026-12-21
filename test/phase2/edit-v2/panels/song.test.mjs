@@ -21,22 +21,25 @@ const titleText = (t) => t.page.textContent('#view-edit .ev2-title .ev2-sent');
 
 test('song: harness smoke (mount, ctx fields, store → engine, no console errors)', async () => {
   await smoke(t);
-  assert.match(await titleText(t), /^This song is in \S+, you play in \S+/);
+  assert.match(await titleText(t), /^The band hears \S+, you play \S+/); // UI-5
   for (const sec of ['song-key', 'song-tempo', 'song-notes']) {
     assert.ok(await t.page.$(`${t.host} [data-sec="${sec}"]`), `section ${sec}`);
   }
   await t.screenshot('song-1440');
 });
 
-test('song: Easy Transpose — Play In / Hear In / octave / minor → engine transpose, key names, readout, title',
+test('song: Key — Band hears / You play / octave / minor → engine transpose, key names, readout, title (UI-5)',
   async () => {
     const H = t.host;
     const sel = (a) => `${H} select[data-bind="${a}"]`;
     await t.page.selectOption(sel('song.playIn'), '0');
     await t.page.selectOption(sel('song.hearIn'), '2');
     await t.until(() => window.__rig.engine.transpose === 2);
-    assert.match(await t.page.textContent(`${H} .ev2-song-readout`), /Play in C, sounds in D \(\+2 semitones\)/);
-    assert.match(await titleText(t), /This song is in D, you play in C/);
+    assert.match(await t.page.textContent(`${H} .ev2-song-readout`), /Band hears D · you play C \(\+2 semitones\)/);
+    assert.match(await titleText(t), /The band hears D, you play C/);
+    // UI-5: the fields say what Perform's Key button says, Band hears first
+    assert.deepEqual(await t.ev((h) => [...document.querySelectorAll(`${h} [data-sec="song-key"] select`)]
+      .map((s) => s.getAttribute('aria-label')), H), ['Band hears', 'You play']);
     // the key changed since load → the title's key word carries the white dot
     await t.until(() => !!document.querySelector('#view-edit .ev2-title .ev2-cdi'));
     await t.click(`${H} [data-bind="song.transposeOctave"] button[data-value="1"]`);
@@ -51,15 +54,15 @@ test('song: Easy Transpose — Play In / Hear In / octave / minor → engine tra
     await t.until((s) => document.querySelector(`${s} option[value="1"]`).textContent === 'C#m', sel('song.hearIn'));
     assert.equal(await t.page.textContent(`${sel('song.playIn')} option[value="1"]`), 'C#m');
     assert.match(await t.page.textContent(`${H} .ev2-song-readout`), /Bbm/);
-    assert.match(await titleText(t), /in Bbm/);
+    assert.match(await titleText(t), /band hears Bbm/);
     await t.click(`${H} [data-bind="song.minor"]`);
     await t.page.selectOption(sel('song.hearIn'), '0');
     await t.until(() => window.__rig.engine.transpose === 0);
-    assert.match(await t.page.textContent(`${H} .ev2-song-readout`), /No transpose — you hear what you play \(C\)\./);
+    assert.match(await t.page.textContent(`${H} .ev2-song-readout`), /Band hears C · you play C: no transpose\./);
     // store → view in place: an outside write moves the select and the readout
     await t.setParam('song.hearIn', 7);
     await t.until((s) => document.querySelector(s).value === '7', sel('song.hearIn'));
-    assert.match(await t.page.textContent(`${H} .ev2-song-readout`), /sounds in G/);
+    assert.match(await t.page.textContent(`${H} .ev2-song-readout`), /Band hears G/);
     t.assertNoConsoleErrors();
   });
 
@@ -194,14 +197,15 @@ test('song: opts.focus key / notes in update() (same instance); title tokens jum
   await t.select('song', { focus: 'notes' });
   await t.until(() => document.activeElement?.matches('textarea.ev2-song-notes'));
   await t.select('song', { focus: 'key' });
-  await t.until(() => document.activeElement?.dataset.bind === 'song.playIn');
+  // DESIGN-P UI-5: Band hears comes first now (as Perform's Key popover), so the key section focuses it
+  await t.until(() => document.activeElement?.dataset.bind === 'song.hearIn');
   const k = await t.ev((h) => {
     const sec = document.querySelector(`${h} [data-sec="song-key"]`);
     return { flash: sec.classList.contains('ev2-flash'), mark: sec.__mark };
   }, H);
   assert.equal(k.flash, true, 'the section flashes');
   assert.equal(k.mark, 1, 'update(), not a remount');
-  // title token "in D" → the Hear In select
+  // title token "hears D" → the Band hears select
   await t.ev(() => document.activeElement?.blur());
   await t.click('#view-edit .ev2-title .ev2-tok');
   await t.until(() => document.activeElement?.dataset.bind === 'song.hearIn');
@@ -537,7 +541,7 @@ test('song: v11-scenes — the Scenes list (Save as / Play · Stop / Save / ×) 
     const u = t; // still 1024×700 from the test above
     const H = u.host;
     const rows = () => u.page.locator(`${H} [data-testid=edit-scenes] .ev2-song-scene`).count();
-    assert.match(await u.page.textContent(`${H} [data-sec="song-scenes"]`), /No scenes yet\./);
+    assert.match(await u.page.textContent(`${H} [data-sec="song-scenes"]`), /No snapshots yet\./);
     for (let n = 1; n <= 3; n++) {
       await u.click(`${H} .ev2-song-sceneadd`);
       await u.until((k) => (window.__rig.store.currentSong().scenes || []).length === k, n);

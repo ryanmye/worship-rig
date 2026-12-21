@@ -10,13 +10,13 @@ import os from 'node:os';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
-import { permissionLines } from '../../../app/js/shared/plugin-sheet.js';
+import { permissionLines, FOLDER_LINE } from '../../../app/js/shared/plugin-sheet.js';
 
 /** What the fake list starts with: one plugin in each state the row shows, and one folder that failed to load. */
 const base = (id, extra = {}) => ({ id, name: id.split('.').pop(), version: '1.0.0', kind: 'integration',
   author: 'Test', description: '', license: 'MIT', signed: false, reserved: false, enabled: true, state: 'stopped',
   reason: null, permissions: { notify: true }, settings: [], approved: { notify: true }, canReload: true,
-  crashStopped: false, missing: [], status: null, logs: 0, ...extra });
+  crashStopped: false, missing: [], status: null, logs: 0, fromFolder: true, origin: 'folder', ...extra });
 export const FAKE_PLUGINS = [
   base('org.example.running', { name: 'Running One', state: 'running', status: { state: 'ok', text: 'Connected' } }),
   base('org.example.stopped', { name: 'Stopped One' }),
@@ -77,7 +77,9 @@ function installFakeNative(o) {
       if (n.error) return { ok: false, error: n.error, code: 'invalid' };
       // RigPlugins: a running copy is stopped, the new one lands disabled (S1); `approved` is kept
       const old = find(n.id);
-      const entry = { ...n, enabled: false, state: 'stopped', approved: old ? old.approved : null };
+      // PLUGFOLDER: added from a folder (RigPlugins.list `fromFolder`, Update from folder knows the folder)
+      const entry = { fromFolder: true, origin: 'folder', canReload: true, ...n, enabled: false, state: 'stopped',
+        approved: old ? old.approved : null };
       F.list = F.list.filter((p) => p.id !== n.id).concat([entry]);
       return later({ ok: true, id: n.id, version: n.version }, 80);
     },
@@ -217,12 +219,12 @@ function installFakeNative(o) {
   };
 }
 
-/** PLUGINS21: what a user without the developer switch has: a signed plugin with an update, an unsigned one. */
+/** PLUGINS21: what a user without the developer switch has: a signed catalogue plugin with an update, and
+ *  (PLUGFOLDER, D66) an unsigned one added from a folder, which is not blocked: it runs once allowed. */
 const EVERYONE = [
-  base('org.example.signedone', { name: 'Signed One', signed: true, keyId: 'rig-2026-a', canReload: true,
-    update: { version: '1.1.0', pending: false, needsApproval: false } }),
-  base('org.example.devone', { name: 'Dev One', enabled: false, canReload: true,
-    blocked: 'unsigned: it runs only with the developer switch on' }),
+  base('org.example.signedone', { name: 'Signed One', signed: true, keyId: 'rig-2026-a', canReload: false,
+    fromFolder: false, origin: 'catalogue', update: { version: '1.1.0', pending: false, needsApproval: false } }),
+  base('org.example.devone', { name: 'Dev One', enabled: false, canReload: true, blocked: null }),
 ];
 const offer = (id, extra) => ({ id, name: id.split('.').pop(), version: '1.0.0', minRig: '2.0.0',
   kind: 'integration', description: 'Does a thing', size: 1000, permissionsSummary: ['Show short messages'],
@@ -232,6 +234,8 @@ const CATALOG = {
     offer('org.example.avail', { name: 'Avail' }),
     offer('com.ryanmye.setflow', { name: 'SetFlow', minRig: '2.1.0', state: 'needs-rig' }),
     offer('org.example.signedone', { name: 'Signed One', version: '1.1.0', state: 'update', installed: '1.0.0' }),
+    // PLUGFOLDER: the catalogue lists an id the user added from a folder: never Install / Update over it
+    offer('org.example.devone', { name: 'Dev One', version: '2.0.0', state: 'folder', installed: '1.0.0' }),
   ],
   permissions: { 'org.example.avail': { notify: true, read: ['song'] } },
 };
@@ -322,7 +326,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       }
     });
 
-    await T('Plugins for everyone (2.1, switch off): Installed and Available; developer tools hidden; signed install',
+    await T('Plugins for everyone (2.1, switch off): Installed, Add from a folder, Available; signed install',
       async () => {
         const off = await open({ plugins: EVERYONE, developer: false, catalog: CATALOG });
         const q = (sel) => off.page.$(sel);
@@ -337,20 +341,30 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           assert.equal(await off.page.isVisible('[data-testid="pl-installed-h"]'), true);
           assert.equal(await off.page.isVisible('[data-testid="pl-avail-section"]'), true);
           assert.deepEqual(await off.calls('catalog'), [[true]], 'the catalogue is read (refresh) when it opens');
-          // the developer tools are not
-          assert.equal(await off.page.isHidden('[data-testid="pl-install"]'), true, 'Install from folder hidden');
-          assert.equal(await q('[data-testid="pl-reload-org.example.signedone"]'), null, 'no Reload');
-          assert.equal(await q('[data-testid="pl-reload-org.example.devone"]'), null, 'no Reload');
+          // PLUGFOLDER (D66): Add a plugin from a folder for everyone, with its warning; Update from folder only on
+          // the plugin that came from a folder; the developer line is not there
+          assert.equal(await off.page.isVisible('[data-testid="pl-folder-section"]'), true, 'the folder section');
+          assert.equal(await off.page.isVisible('[data-testid="pl-install"]'), true, 'Choose folder… for everyone');
+          assert.equal(await off.page.textContent('[data-testid="pl-install"]'), 'Choose folder…');
+          assert.match(await off.page.textContent('[data-testid="pl-folder-section"]'),
+            /^Add a plugin from a folder.*manifest\.json inside/);
+          assert.equal(await off.page.textContent('[data-testid="pl-folder-warning"]'),
+            'Plugins from a folder aren’t checked by Worship Rig. Only add plugins you trust.');
+          assert.equal(await q('[data-testid="pl-reload-org.example.signedone"]'), null, 'a catalogue plugin: no '
+            + 'Update from folder');
+          assert.equal(await off.page.textContent('[data-testid="pl-reload-org.example.devone"]'), 'Update from folder');
           assert.equal(await off.page.isHidden('[data-testid="pl-developer"]'), true);
           assert.match(await off.page.textContent('[data-testid="pl-intro"]'), /own sandbox/);
           assert.doesNotMatch(await off.page.innerText('[data-testid="settings-plugins"]'), /developer switch is on/);
-          // badges: Signed / Unsigned; the unsigned one says why it can't run and has no Enable or Run
+          // badges: Signed / Unsigned; the unsigned folder plugin says where it came from, plainly, and can be
+          // enabled (PLUGFOLDER: no "developer switch" block)
           assert.equal(await off.page.textContent('[data-testid="pl-signed-org.example.signedone"]'), 'Signed');
           assert.equal(await off.page.textContent('[data-testid="pl-unsigned-org.example.devone"]'), 'Unsigned');
-          assert.match(await off.page.textContent('[data-testid="pl-blocked-org.example.devone"]'),
-            /developer switch/);
-          assert.equal(await q('[data-testid="pl-enable-org.example.devone"]'), null);
-          assert.equal(await q('[data-testid="pl-run-org.example.devone"]'), null);
+          assert.equal(await off.page.textContent('[data-testid="pl-folder-org.example.devone"]'), FOLDER_LINE);
+          assert.equal(await q('[data-testid="pl-folder-org.example.signedone"]'), null, 'not on a catalogue plugin');
+          assert.equal(await q('[data-testid="pl-blocked-org.example.devone"]'), null, 'not blocked');
+          assert.ok(await q('[data-testid="pl-enable-org.example.devone"]'), 'Enable');
+          assert.ok(await q('[data-testid="pl-run-org.example.devone"]'), 'Run (greyed until enabled)');
           assert.ok(await q('[data-testid="pl-remove-org.example.devone"]'), 'Remove stays');
           // Update on the installed signed plugin; Pause all stays
           assert.equal(await off.page.textContent('[data-testid="pl-update-org.example.signedone"]'), 'Update');
@@ -366,6 +380,11 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
             'true');
           assert.equal(await off.page.textContent('[data-testid="pl-avail-btn-org.example.signedone"]'), 'Update');
           assert.match(await off.page.textContent('[data-testid="pl-avail-org.example.avail"]'), /Show short messages/);
+          // PLUGFOLDER: an id added from a folder is never installed over from the catalogue
+          assert.equal(await st('org.example.devone'), 'folder');
+          assert.equal(await off.page.textContent('[data-testid="pl-avail-btn-org.example.devone"]'),
+            'Added from a folder');
+          assert.equal(await off.page.isDisabled('[data-testid="pl-avail-btn-org.example.devone"]'), true);
           await off.page.locator('[data-testid="settings-panel-plugins"]').screenshot({
             path: path.join(SHOTS, 'mac-plugins-everyone.png') });
           // Install: Swift downloads and checks it; it lands disabled and the sheet opens, signed (no unsigned line)
@@ -383,6 +402,29 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           assert.deepEqual(await off.calls('approve'), [['org.example.avail', '1.0.0']]);
           await off.until(() => document.querySelector('[data-testid="pl-avail-org.example.avail"]')?.dataset.state
             === 'installed');
+          // PLUGFOLDER: Choose folder… without the switch: it lands off, and the sheet says it isn't checked
+          await off.ev(() => {
+            window.__pl.next = { ...window.__pl.list[1], id: 'org.example.fromfolder', name: 'From Folder',
+              version: '1.0.0', permissions: { notify: true }, approved: null, signed: false };
+          });
+          await off.page.click('[data-testid="pl-install"]');
+          await off.until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
+          assert.deepEqual(await off.calls('install'), [[]], 'the native folder panel was asked for');
+          assert.equal(await off.page.textContent('[data-testid="pl-sheet-unsigned"]'), FOLDER_LINE);
+          assert.equal(await q('[data-testid="pl-sheet-signed"]'), null);
+          assert.equal(await off.page.getAttribute('[data-testid="pl-row-org.example.fromfolder"]', 'data-state'),
+            'disabled', 'it lands off');
+          assert.match(await off.page.textContent('[data-testid="pl-status"]'),
+            /^Added From Folder 1\.0\.0\. It stays off until you allow it\.$/);
+          await off.page.click('[data-testid="pl-sheet-enable"]');
+          await off.until(() => document.querySelector('[data-testid="pl-row-org.example.fromfolder"]')?.dataset.state
+            === 'stopped');
+          assert.deepEqual((await off.calls('approve')).at(-1), ['org.example.fromfolder', '1.0.0']);
+          // Update from folder, for everyone
+          await off.page.click('[data-testid="pl-reload-org.example.fromfolder"]');
+          await off.until(() => /Updated From Folder/.test(document.querySelector('[data-testid="pl-status"]')
+            ?.textContent || ''));
+          assert.deepEqual(await off.calls('reload'), [['org.example.fromfolder']]);
           // update checks off: no catalogue request answer, and the section says how to turn it on
           await off.ev(() => { window.__pl.catalogOff = true; });
           await off.page.click('[data-testid="settings-tab-about"]');
@@ -392,6 +434,23 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           assert.equal(await off.page.isDisabled('[data-testid="pl-avail-check"]'), true);
         } finally {
           await off.context.close();
+        }
+      });
+
+    await T('Plugins, nothing installed (switch off): the empty line points at Available and Add from a folder',
+      async () => {
+        for (const [catalog, want] of [[CATALOG, 'No plugins yet. Install one from Available, or add one from a '
+          + 'folder.'], [null, 'No plugins yet. Add one from a folder.']]) {
+          const o = await open({ plugins: [], developer: false, catalog });
+          try {
+            await o.show();
+            await o.until(() => !!document.querySelector('[data-testid="pl-empty"]'));
+            assert.equal(await o.page.textContent('[data-testid="pl-empty"]'), want);
+            assert.doesNotMatch(await o.page.innerText('[data-testid="settings-plugins"]'), /developer switch/);
+            assert.equal(await o.page.isVisible('[data-testid="pl-install"]'), true);
+          } finally {
+            await o.context.close();
+          }
         }
       });
 
@@ -517,8 +576,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         assert.deepEqual(lines, permissionLines(NEW_PERMS, 'importer').map((l) => l.text), 'every grant, in words');
         assert.ok(lines.includes('Add instruments to My Samples (up to 40 GB)'));
         assert.equal(lines.length, 4);
-        assert.equal(await page.textContent('[data-testid="pl-sheet-unsigned"]'),
-          'Not signed: nobody has reviewed this plugin.');
+        assert.equal(await page.textContent('[data-testid="pl-sheet-unsigned"]'), FOLDER_LINE);
         assert.equal(await page.textContent('[data-testid="pl-sheet-ask"]'), 'If you allow it, it can:');
         // installed and listed, but off: no approve, no enable, no start while the sheet is up
         assert.equal(await rowState('org.example.new'), 'disabled');
@@ -598,7 +656,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         }, more);
         await page.click('[data-testid="pl-install"]');
         await until(() => /1\.1\.2/.test(document.querySelector('[data-testid="pl-status"]').textContent));
-        assert.equal(await status(), 'Installed New Importer 1.1.2. It asks for nothing new. It stays off, as it was.');
+        assert.equal(await status(), 'Updated New Importer 1.1.2. It asks for nothing new. It stays off, as it was.');
         assert.equal((await calls('setEnabled')).length, enables, 'a disabled plugin is not enabled by an upgrade');
         assert.equal(await rowState('org.example.new'), 'disabled');
         await ev(() => {
@@ -611,7 +669,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           === 'stopped');
         await page.click('[data-testid="pl-install"]');
         await until(() => /1\.1\.3/.test(document.querySelector('[data-testid="pl-status"]').textContent));
-        assert.equal(await status(), 'Installed New Importer 1.1.3. It asks for nothing new. It stays off: '
+        assert.equal(await status(), 'Updated New Importer 1.1.3. It asks for nothing new. It stays off: '
           + 'needs approval.');
         await ev(() => { window.__pl.refuseEnable = false; });
         // a refused folder says why; a cancelled panel says nothing

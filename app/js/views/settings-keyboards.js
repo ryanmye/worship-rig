@@ -85,7 +85,7 @@ export function mountKeyboards({ store, controller, midi, listen, toast = () => 
     rangeSpan.textContent = `From the softest note to the loudest on pianos (sounds with several sample layers)`
       + `${top > 0.05 ? `; the hardest notes play up to +${top.toFixed(1)} dB over the standard` : ''}. `
       + `Other sampled sounds: ${fmtDb(single)}${capped ? ' (their most)' : ''}. Synths and organ keep their own `
-      + `response. ${fmtDb(DYN_SPAN_MULTI_DB)} is the standard; Pianoteq's default is 60 dB.`;
+      + `response. ${fmtDb(DYN_SPAN_MULTI_DB)} is the standard.`; // UI-24: no other product's default here
   }
   /** @type {Map<string, ReturnType<typeof makeRow>>} */
   const rows = new Map();

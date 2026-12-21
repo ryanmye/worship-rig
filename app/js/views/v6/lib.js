@@ -89,6 +89,22 @@ export function instrumentNames(engine) {
   return api;
 }
 
+/**
+ * UI-18: mark a scroller whose content goes on below it (`data-more`), so its stylesheet can fade the foot: the cue
+ * there is more (the Mac hides scrollbars until you scroll; Edit › Master › Wheels & pedal ended mid-line).
+ * @param {HTMLElement} el  the scroller
+ * @param {(target:EventTarget, type:string, fn:Function, opts?:object) => void} listen  a listener that is released
+ *   with the view (a panel ctx's listen)
+ * @returns {() => void} call after the content changed (measured on the next frame)
+ */
+export function scrollCue(el, listen) {
+  const update = () => el.toggleAttribute('data-more', el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+  const later = () => requestAnimationFrame(update);
+  listen(el, 'scroll', update, { passive: true });
+  listen(window, 'resize', later);
+  return later;
+}
+
 /** A plain button that lets go of focus after a pointer click (Space stays the sustain pedal; SPEC §10). */
 export function button(d, cls, content, attrs = {}) {
   const b = h(`button.btn${cls}`, { type: 'button', ...attrs }, content);
@@ -108,7 +124,7 @@ export function button(d, cls, content, attrs = {}) {
  * @param {HTMLElement} [o.beside]  open beside this element instead (a strip's ⋯ menu)
  * @param {(body:HTMLElement, pd:ReturnType<typeof disposer>, close:() => void) => (() => void)|void} o.build
  *   fills the body; may return a render() the caller can run while it is open
- * @param {() => void} [o.onClose]
+ * @param {(reason:string) => void} [o.onClose]  reason: overlay.js's ('escape', 'outside', 'api', …)
  * @returns {{el:HTMLElement, close():void, render():void}}
  */
 export function popover(o) {
@@ -149,13 +165,13 @@ export function popover(o) {
     // polish batch 2 (UI6-polish1 O1, U7c F3): Settings can open over it (⌘,): the Esc that closes Settings is
     // Settings' alone
     underModal: true,
-    onClose: () => {
+    onClose: (reason) => {
       pd.dispose();
       el.remove();
       o.anchor.setAttribute('aria-expanded', 'false');
       o.anchor.classList.remove('open');
       closeFn = null;
-      o.onClose?.();
+      o.onClose?.(reason); // DRONEPICK: the Drone sound menu gives the focus back after a keyboard close
     },
   });
   return { el, close, render };

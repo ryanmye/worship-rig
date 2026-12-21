@@ -2,6 +2,7 @@
 // classic Perform; these moved here unchanged (mute state, wheel factor and labels, Revert's change count, Sing it
 // in…, FX preset values, the drone's slider words, the step panel's room, the press-and-hold gate).
 import { mod12 } from '../../shared/music.js';
+import { SPACE_PRESETS } from '../../shared/fx-presets.js';
 import { slotName } from '../../shared/params.js';
 import { HOLD_MS } from './lib.js';
 
@@ -27,7 +28,8 @@ export function wheelTargetLabel(target) {
   return (
     {
       'drone.gain': 'Drone',
-      'fx.reverb.returnGain': 'Space level', // round4-perform P12: polish-2B's one name (Edit, Settings learn table)
+      // UI-4 (was 'Space level'); round4-perform P12: polish-2B's one name (Edit, Settings learn table)
+      'fx.reverb.returnGain': 'Room level',
       'master.volume': 'Master',
       'macro.intensity': 'Intensity',
       'macro.wash': 'Wash',
@@ -83,6 +85,13 @@ export function slotMuteState(slot) {
 const KEY_PATHS = new Set(['hearIn', 'playIn', 'transposeOctave']);
 /** "↺ Revert · ● n changed": changed paths (shared/song-diff.js), the key counted once. */
 export const changeCount = (paths) => new Set([...paths].map((p) => (KEY_PATHS.has(p) ? 'key' : p))).size;
+
+/** UI-6: every path a Space preset (fx-presets.js) sets: what "Song's own" puts back and compares. */
+export const SPACE_PATHS = Object.freeze([...new Set(SPACE_PRESETS.flatMap((p) => Object.keys(p.params)))]);
+
+/** UI-6: a reverb size (0..1) in words, as Edit › Effects says it (effects.js sizeWord). */
+export const roomSizeWord = (x) => (!Number.isFinite(x) ? '' : x < 0.25 ? 'Small' : x < 0.5 ? 'Medium'
+  : x < 0.75 ? 'Large' : 'Huge');
 
 /** Current value of an FX preset path ('fx.<unit>.<key>' / 'master.<key>') in a song. */
 export function songFxValue(song, path) {

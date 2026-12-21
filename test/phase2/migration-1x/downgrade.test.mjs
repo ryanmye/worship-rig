@@ -44,6 +44,8 @@ function library20() {
   const s = S2.createStore(opts(S2));
   assert.equal(s.importJSON(fixture(REF, 'rich.backup.json'), { replace: true }).ok, true);
   const six = s.addSong(null, { name: 'Six-slot song (2.0)' });
+  // DESIGN-P UI-2: a new song has its two instruments only; the 4 places a 1.x song has (2 empty), then 2 more
+  while (s.getSong(six).patch.slots.length < 4) s.addSlot(six);
   s.addSlot(six, { instrument: { type: 'synth', id: 'warm-pad' } });
   s.addSlot(six, { instrument: { type: 'synth', id: 'glass-pad' } });
   assert.equal(s.getSong(six).patch.slots.length, 6);

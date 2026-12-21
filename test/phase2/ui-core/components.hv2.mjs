@@ -144,7 +144,7 @@ test('exports: the new building blocks and every existing export', async () => {
   for (const [k, v] of Object.entries(shape)) assert.deepEqual(v, { el: true, destroy: true, removed: true }, k);
 });
 
-test('onTile: ON = solid slot colour, OFF = grey #272b32 + struck-through name; tap/keyboard toggle; aria-pressed', async () => {
+test('onTile: ON = solid slot colour, OFF = grey #272b32 + dimmed name (UI-26); tap/keyboard toggle; aria-pressed', async () => {
   await fresh();
   const r = await page.evaluate(() => {
     const C = window.C;
@@ -178,7 +178,7 @@ test('onTile: ON = solid slot colour, OFF = grey #272b32 + struck-through name; 
     };
   });
   assert.equal(off.bg, 'rgb(39, 43, 50)', 'OFF tile is #272b32');
-  assert.equal(off.deco, 'line-through');
+  assert.equal(off.deco, 'none', 'UI-26 (DESIGN-E): off is dimmed + the OFF tag, never struck through');
   assert.equal(off.pressed, 'false');
   assert.equal(off.state, 'OFF');
   assert.deepEqual(off.log, [['toggle', false]]);

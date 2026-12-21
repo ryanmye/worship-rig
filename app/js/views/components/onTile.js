@@ -1,6 +1,7 @@
 // onTile(): the big ON/OFF tile at the top of a Perform strip (and the drone card). The tile IS the mute
 // (H-v2 concept §1.2): ON = solid fill in the slot colour, dark text, white LED, soft glow; OFF = grey tile,
-// name struck through, hollow LED, "OFF" outlined in grey. Never amber (amber means only "lock").
+// name dimmed (UI-26: no longer struck through), hollow LED, "OFF" outlined in grey. Never amber (amber means only
+// "lock").
 import { h, setText, disposer, blurAfterPointer } from './util.js';
 
 /**
