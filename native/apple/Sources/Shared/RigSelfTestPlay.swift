@@ -308,8 +308,10 @@ final class RigSelfTestPlay {
 
     private func writePlugin() -> Bool {
         let exports = ["start", "placed", "unplaced", "long"].map { ["name": $0, "label": "Play test: \($0)"] }
+        // minRig: this app's own version (like plugins-setflow), as the lane builds before MARKETING_VERSION is 2.2.0;
+        // api 1.1 is what gates `play`
         let m: [String: Any] = ["api": "1.1", "id": Self.id, "name": "Selftest Play", "version": "1.0.0",
-                                "kind": "integration", "minRig": "2.2.0", "entry": "main.js",
+                                "kind": "integration", "minRig": plugins.rigVersion, "entry": "main.js",
                                 "author": "Worship Rig self-test", "license": "MIT",
                                 "permissions": ["read": ["song"], "play": true, "exports": exports],
                                 "integration": [String: Any]()]
