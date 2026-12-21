@@ -17475,3 +17475,9 @@ lives in Edit) are left for Ryan.
   frozen under Perform lock like Quick › This Mac. The Edit button is now "More click settings…" (after the
   count-in, time signature). With no tempo the tile's line reads "Off · set a tempo first" with no strikethrough
   (`.ontile.no-tempo`); it read "no tempo", struck through.
+- **UI-13. Toasts sit over the keyboard.** They were fixed bottom right, over the sidebar's Setlist (Up next / GO)
+  for 4.5–10 s and, in iPad portrait, over the sidebar tabs. main.js `placeToasts()` lines the stack up with the
+  visible view's keyboard (`.v6-bottom .v6-keys`, Perform's or Edit's): left edge + 10 px, bottom edge + 10 px,
+  240–400 px wide; run on each new toast, a view switch and a resize while toasts show. styles.css `.toasts` defaults
+  to bottom left. Still click-through except an action button, so the on-screen keys play under them. Measured: no
+  overlap with GO, PANIC, Lock or the sidebar tabs at 1440×900, 1180×820 and 820×1180 with two toasts up.

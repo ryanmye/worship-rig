@@ -70,6 +70,7 @@ function toast(msg, kind = 'info', opts = {}) {
   }
   const entry = { el, countEl, count: 1, kind: k, timer: arm(() => dismiss(text)) };
   liveToasts.set(text, entry);
+  placeToasts();
   toastsEl.append(el);
   // keep the stack short on stage: drop the oldest of the lowest severity (Map order = oldest first). U7CFIX Q7:
   // never the toast just added (two 7 s warnings up, an ok "Deleted …" with its backup hint went the moment it came)
@@ -85,6 +86,30 @@ function toast(msg, kind = 'info', opts = {}) {
   }
   return handle(entry);
 }
+/**
+ * UI-13: the toasts sit over the keyboard of the view that shows (the v6 bottom row's keys, Perform's or Edit's), so
+ * they never cover the sidebar's Setlist (Up next / GO), PANIC or Lock; bottom right they covered the Setlist's GO and,
+ * in iPad portrait, the sidebar tabs. They stay click-through (only an action button takes a tap), so the on-screen
+ * keys still play under them. Without a visible keyboard the stylesheet's place (bottom left) holds.
+ */
+function placeToasts() {
+  if (!toastsEl) return;
+  const keys = [...document.querySelectorAll('#view-perform .v6-bottom .v6-keys, #view-edit .v6-bottom .v6-keys')]
+    .find((k) => !k.closest('[hidden]') && k.getClientRects().length > 0);
+  const st = toastsEl.style;
+  if (!keys) {
+    for (const p of ['left', 'bottom', 'width', 'min-width']) st.removeProperty(p);
+    return;
+  }
+  const r = keys.getBoundingClientRect();
+  st.left = `${Math.round(r.left + 10)}px`;
+  st.bottom = `${Math.max(8, Math.round(window.innerHeight - r.bottom + 10))}px`;
+  st.width = `${Math.round(Math.max(240, Math.min(400, r.width - 20)))}px`;
+  st.minWidth = '0';
+}
+window.addEventListener('resize', () => {
+  if (liveToasts.size) placeToasts();
+});
 function dismiss(text) {
   const e = liveToasts.get(text);
   if (!e) return;
@@ -314,6 +339,7 @@ function applyView(name) {
   document.body.dataset.view = v;
   viewSwitch.set(v);
   if (performShowing()) hideModelOffers(); // TOUCH3B (D60)
+  if (liveToasts.size) placeToasts(); // UI-13: over the keyboard of the view that shows now
 }
 
 function openSettings(opts = {}) {

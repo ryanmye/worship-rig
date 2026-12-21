@@ -209,4 +209,45 @@ export async function uifixTests(x) {
       store.set('settings.click', c0 || {});
     }, { sid: id, t0: tempo0, c0: click0 });
   });
+
+  await T('UIFIX UI-13: toasts sit over the keyboard, never over the Setlist’s GO / Up next, the sidebar tabs, PANIC '
+    + 'or Lock (Mac, iPad landscape and portrait sizes)', async () => {
+    await toPerform();
+    const vp = page.viewportSize();
+    try {
+      for (const [w, hgt] of [[1440, 900], [1180, 820], [820, 1180]]) {
+        await page.setViewportSize({ width: w, height: hgt });
+        await ev(() => window.__rig.views.v6.sidebar.open('setlist'));
+        await until(() => !!document.querySelector('[data-testid="v6-go"]'));
+        await ev(() => {
+          const t = window.__rig.ui.toast;
+          t('UIFIX toast one, a message long enough to wrap onto a second line here', 'warn', { ms: 20000 });
+          t('UIFIX toast two', 'info', { ms: 20000 });
+        });
+        await page.waitForTimeout(250);
+        const r = await ev(() => {
+          const box = (el) => {
+            const b = el.getBoundingClientRect();
+            return { l: b.left, t: b.top, r: b.right, b: b.bottom };
+          };
+          const hit = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+          const toasts = [...document.querySelectorAll('#toasts .toast:not(.leaving)')].map(box);
+          const keep = ['[data-testid="v6-go"]', '[data-testid="v6-panic"]', '.v6-bottom .hold-btn',
+            '[data-testid="v6-sb-tab-setlist"]', '[data-testid="v6-sb-tab-drone"]']
+            .flatMap((s) => [...document.querySelectorAll(`#view-perform ${s}`)])
+            .filter((e) => e.getClientRects().length).map((e) => [e.dataset.testid || e.className, box(e)]);
+          const keys = box(document.querySelector('#view-perform .v6-bottom .v6-keys'));
+          return {
+            n: toasts.length,
+            covers: keep.filter(([, b]) => toasts.some((t) => hit(t, b))).map(([n]) => n),
+            overKeys: toasts.every((t) => t.l >= keys.l && t.r <= keys.r) && toasts.at(-1).b <= keys.b,
+          };
+        });
+        assert.deepEqual(r, { n: 2, covers: [], overKeys: true }, `${w}×${hgt}`);
+        await ev(x.clearToasts);
+      }
+    } finally {
+      await page.setViewportSize(vp);
+    }
+  });
 }

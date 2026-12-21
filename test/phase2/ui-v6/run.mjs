@@ -1419,7 +1419,8 @@ try {
   await cvdTests({ T, page, browser, origin, ev, until, tid, settled, setSlots, assert });
   await cvd2Tests({ T, page, browser, origin, ev, until, settled, setSlots, assert, errors });
   // UIFIX (2.1.x): the UI review's clear fixes (uifix.tests.mjs)
-  await uifixTests({ T, page, browser, origin, ev, until, tid, song, settled, hold, setSlots, assert, armPanics });
+  await uifixTests({ T, page, browser, origin, ev, until, tid, song, settled, hold, setSlots, assert, armPanics,
+    clearToasts: clearToastsInPage });
 
   await T('screenshots: 1280×800 Sanctuary, 2 / 5 / 7 instruments', async () => {
     await ev(() => window.__rig.ctx.setView('perform'));
