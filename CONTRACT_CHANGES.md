@@ -17492,3 +17492,8 @@ listed `blocked` ("unsigned: it runs only with the developer switch on") and nev
     are for everyone, with the warning, and no developer switch (fails on the old page).
   - Self-test `plugins-off`: with the switch off an allowed unsigned folder plugin starts; `pluginInstallFromFolder`
     (through `pickFolder`) installs it disabled; `pluginReload` answers ok; a cancelled pick answers `cancelled`.
+- **Results.** swift-unit ok 1940 (13 fail with the fixes reverted), net escapes 56 of 56 refused as expected; node
+  test/unit/plugins 150/150; settings suite 162/162; native-shell 51/51; site (privacy) 36 checks (4 fail on the old
+  page at 1440); tools/mac/check.sh apple-mac + selftest PASS (85 checks, every required one; not required, did not
+  pass: window-visible, window-timers), plugins-off ok with the new checks. Not checked: the real NSOpenPanel in a
+  Release app (the self-test goes through `pickFolder`).
