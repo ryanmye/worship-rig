@@ -17453,3 +17453,9 @@ lives in Edit) are left for Ryan.
   unnamed fallback. Stored keys, control ids (`nextScene`, `prevScene`), events and voice.js keys are unchanged. Not
   changed: the plugin permission sheet's "Go to the next scene" (`shared/plugin-sheet.js`, mirrored in the native
   sheet; the plugins lane's) and README / release notes.
+- **UI-10. MIDI Learn names levels by place.** The Learn table, the learned list and the learn toasts said "Keys /
+  Pad / Extra / Bass level" (the classic fixed roles). `settings.js` `learnName(id, nowOf?)` now says "Instrument n
+  level", and with `nowOf` (the Settings view passes the current song's instruments) "Instrument 2 level (now Warm
+  Pad)"; the row and its Learn / Clear aria-labels follow the song. `LEARN_NAMES` no longer has the four slot rows.
+  `edit/lib.js` `TARGET_LABELS` falls back to "Instrument n level" too (master.js already named a filled place by its
+  instrument).

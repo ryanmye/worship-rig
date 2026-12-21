@@ -45,4 +45,29 @@ export async function uifixTests(x) {
       ['Next snapshot', 'Previous snapshot']);
     await toPerform();
   });
+
+  await T('UIFIX UI-10: MIDI Learn names the levels by place and the song’s instrument, never Keys / Pad / Extra / '
+    + 'Bass', async () => {
+    await toPerform();
+    await setSlots(3);
+    const names = await ev(() => [0, 1, 2].map((i) => document.querySelector(`[data-testid="v6-name-${i}"]`)
+      .textContent));
+    await openLearn();
+    const rows = await ev(() => [...document.querySelectorAll(
+      '#view-settings .st-learn-table tr[data-control^="slots."]')].map((tr) => tr.querySelector('th').textContent));
+    assert.equal(rows[0], `Instrument 1 level (now ${names[0]})`);
+    assert.equal(rows[1], `Instrument 2 level (now ${names[1]})`);
+    assert.ok(rows.every((r) => !/^(Keys|Pad|Extra|Bass) level/.test(r)), rows.join());
+    assert.equal(await ev(() => document.querySelector('#view-settings tr[data-control="slots.1.gain"] .st-learn')
+      .getAttribute('aria-label')), `Learn Instrument 2 level (now ${names[1]})`);
+    // the row follows a change of instrument at that place
+    await ev(() => {
+      const { store } = window.__rig;
+      store.set(`songs.${store.currentSong().id}.patch.slots.1.instrument`, { type: 'organ', id: 'church' });
+    });
+    await until(() => /^Instrument 2 level \(now (?!.*Pad)/.test(document.querySelector(
+      '#view-settings tr[data-control="slots.1.gain"] th').textContent));
+    await toPerform();
+    await setSlots(3);
+  });
 }

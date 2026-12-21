@@ -170,7 +170,7 @@ async function runMode(mode, browser) {
     await T('settings: open, outputs listed, screenshot, close button', async () => {
       await openSettings();
       assert.ok((await page.locator('select.st-output option').count()) >= 1);
-      assert.equal(await page.textContent('.st-learn-table tbody tr:first-child th'), 'Keys level');
+      assert.match(await page.textContent('.st-learn-table tbody tr:first-child th'), /^Instrument 1 level/); // UI-10
       assert.ok(await page.$('tr[data-control="swell"]'), 'swell row present');
       // polish-2B naming (ux-round2 #5): the reverb return is "Space level", as in Edit's Wheels & pedal
       assert.equal(await page.textContent('tr[data-control="fx.reverb.returnGain"] th'), 'Space level');

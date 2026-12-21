@@ -6,7 +6,7 @@
 // mono → setMono, MIDI input → midi.select, 2.0 voices / buffer / voice limit → the bridge engine); transient
 // actions (restart audio, MIDI learn, pads) go through ctx.controller.
 import { loadComponents, markDialog } from './_fallback-components.js';
-import { LEARNABLE, ROLE_DEFAULTS, SLOT_COUNT, MAX_SLOTS, slotGainIndex, slotName, formatValue, describe }
+import { LEARNABLE, SLOT_COUNT, MAX_SLOTS, slotGainIndex, formatValue, describe }
   from '../shared/params.js';
 import { isCustomLearn, isLearnablePath, learnLabel, pluginControl, isPluginControl } from '../shared/learn.js';
 import { noteName } from '../shared/music.js';
@@ -25,15 +25,15 @@ import {
 } from '../store.js';
 import { searchBank } from '../shared/patch-packs.js';
 import { userLibraries, USER_LIBRARY } from './components/instrument-catalog.js'; // MENU900
+import { instrumentNames } from './v6/lib.js'; // UI-10: the Learn rows name the song's instruments
 
 const C = await loadComponents();
 
 // ---------------------------------------------------------------------------------------------------------------
+// UI-10: the instrument levels are not here: learnName names them by place ("Instrument 1 level", with "(now Grand
+// Piano)" in the table), as the strips are named by their instrument since D15. They were the classic fixed roles
+// "Keys / Pad / Extra / Bass level".
 export const LEARN_NAMES = Object.freeze({
-  'slots.0.gain': `${ROLE_DEFAULTS[0].name} level`,
-  'slots.1.gain': `${ROLE_DEFAULTS[1].name} level`,
-  'slots.2.gain': `${ROLE_DEFAULTS[2].name} level`,
-  'slots.3.gain': `${ROLE_DEFAULTS[3].name} level`,
   'drone.gain': 'Drone level',
   'fx.reverb.returnGain': 'Space level', // polish-2B: the name Edit's Wheels & pedal uses (lib.TARGET_LABELS)
   'master.volume': 'Master volume',
@@ -72,14 +72,19 @@ export function learnRowsFor(slotCount = SLOT_COUNT, mapped = {}) {
 }
 
 /**
- * UIC: the Learn table's name for a control ('Keys level' … 'Sound 12 level', 'Next song').
+ * UIC: the Learn table's name for a control ('Instrument 1 level' … 'Instrument 16 level', 'Next song').
  * @param {string} id controlId
+ * @param {(i:number) => string} [nowOf]  UI-10: the current song's instrument at place i ('' = none); given, a level
+ *   row reads "Instrument 1 level (now Grand Piano)"
  * @returns {string}
  */
-export function learnName(id) {
+export function learnName(id, nowOf) {
   if (LEARN_NAMES[id]) return LEARN_NAMES[id];
   const i = slotGainIndex(id);
-  if (i !== null) return `${slotName(i)} level`;
+  if (i !== null) {
+    const now = typeof nowOf === 'function' ? nowOf(i) : '';
+    return `Instrument ${i + 1} level${now ? ` (now ${now})` : ''}`;
+  }
   // PL7 skeptic S1: a plugin export by its raw parts (the plugin may be gone, so no manifest label)
   const pc = pluginControl(id);
   if (pc) return `Plugin ${pc.plugin}: ${pc.name}`;
@@ -319,6 +324,15 @@ async function listDirectory(handle, prefix = '', depth = 0, out = []) {
  */
 export function mountSettings(el, ctx) {
   const { store, controller, engine, midi } = ctx;
+  // UI-10: the current song's instrument at a place, for the Learn rows' "(now Grand Piano)"
+  const instNames = instrumentNames(engine);
+  const nowOf = (i) => {
+    const slot = store.currentSong?.()?.patch?.slots?.[i];
+    if (!slot) return '';
+    instNames.refresh();
+    return instNames.name(slot.instrument);
+  };
+  const learnNameNow = (id) => learnName(id, nowOf);
   const rig = globalThis.rig || null;
   const isElectron = !!(rig && rig.isElectron);
   // lane N0: the native 2.0 app (WKWebView, app/js/native-shell). isElectron keeps meaning the Electron process; the
@@ -953,7 +967,7 @@ export function mountSettings(el, ctx) {
     const rowsOf = (list, isCustom) => list.map((id) => {
       let c = learnCells.get(id);
       if (!c) {
-        const name = learnName(id);
+        const name = learnNameNow(id);
         const map = h('td.st-map', { text: '—' });
         const learnBtn = btn('Learn', () => toggleLearn(id), { class: 'st-learn', 'aria-label': `Learn ${name}`, disabled: !midi });
         const clearBtn = btn(isCustom ? 'Remove' : 'Clear', () => {
@@ -964,9 +978,10 @@ export function mountSettings(el, ctx) {
         // pl7-skeptic R2-4: without rig.plugins (the switch off, or not the Mac app) a plugin mapping can't fire, so
         // its row offers Remove only: a Learn there would store a mapping that never fires in this build
         const canLearn = !isPluginControl(id) || !!(rig && rig.plugins);
-        const tr = h('tr', { dataset: { control: id } }, h('th', { scope: 'row', text: name }), map,
+        const th = h('th', { scope: 'row', text: name });
+        const tr = h('tr', { dataset: { control: id } }, th, map,
           h('td.st-learn-btns', {}, ...(canLearn ? [learnBtn] : []), clearBtn));
-        c = { tr, map, learnBtn, clearBtn, custom: isCustom };
+        c = { tr, th, map, learnBtn, clearBtn, custom: isCustom };
         learnCells.set(id, c);
       }
       return c.tr;
@@ -982,9 +997,22 @@ export function mountSettings(el, ctx) {
     learnCustomBody.replaceChildren(...(custom.length ? [learnCustomHead] : []), ...rowsOf(custom, true));
     return true;
   }
+  /** UI-10: a level row follows the song's instrument at its place ("Instrument 2 level (now Warm Pad)"). */
+  function nameLearnRows() {
+    for (const [id, c] of learnCells) {
+      if (slotGainIndex(id) === null) continue;
+      const name = learnNameNow(id);
+      if (c.th.textContent === name) continue;
+      setText(c.th, name);
+      c.learnBtn.setAttribute('aria-label', `Learn ${name}`);
+      c.clearBtn.setAttribute('aria-label', `${c.custom ? 'Remove' : 'Clear'} ${name}`);
+    }
+  }
   syncLearnRows();
+  nameLearnRows();
   cleanups.push(store.subscribe((state) => {
     if (syncLearnRows(state)) renderLearn(state.settings);
+    nameLearnRows();
   }));
   function renderLearn(s = S()) {
     const ml = s.midiLearn || {};
@@ -1043,8 +1071,8 @@ export function mountSettings(el, ctx) {
       } else if (r) {
         // skeptic midi-learn-any C1: the learn took the control from a mapping that would have sat dead beside it
         const took = Array.isArray(r.replaced) && r.replaced.length
-          ? ` (it was ${r.replaced.map(learnName).join(', ')})` : '';
-        toast(`${learnName(id)} → ${mappingText(r)}${took}`);
+          ? ` (it was ${r.replaced.map(learnNameNow).join(', ')})` : '';
+        toast(`${learnNameNow(id)} → ${mappingText(r)}${took}`);
       }
       else toast('Nothing was received — press Learn and try again', 'warn');
     }
@@ -2409,7 +2437,7 @@ export function mountSettings(el, ctx) {
       learnSection, perfSection, chartRow, songTapRow, appearance, themeCards, themeGrid, lightRow, bankBox,
       outputSelect,
     },
-    renderPacks, learnName, mappingText, velLabel: (v) => (VEL_OPTS.find((o) => o.value === v) || VEL_OPTS[1]).label,
+    renderPacks, learnName: learnNameNow, mappingText, velLabel: (v) => (VEL_OPTS.find((o) => o.value === v) || VEL_OPTS[1]).label,
     latencyLabel: (v) => (LATENCY_OPTS.find((o) => o.value === v) || {}).label || '',
     about: () => aboutInfo, manualBackupAt: () => manualBackupAt,
   };

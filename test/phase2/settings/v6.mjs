@@ -252,7 +252,7 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       assert.equal(await ev(() => window.__rig.views.settings.category), 'midilearn');
       assert.match(await page.textContent('[data-testid="settings-learn-rule"]'), /Revert puts the song back/);
       const row = await page.textContent('[data-testid="settings-learned"] .v6-st-lrn');
-      assert.match(row, /CC 20 · ch 1→Keys level/);
+      assert.match(row, /CC 20 · ch 1→Instrument 1 level/);
       assert.ok(await page.$('[data-testid="settings-panel-midilearn"] .st-learn-table tr[data-control="swell"]'));
       await page.click('[data-testid="settings-learned"] .v6-st-forget');
       await until(() => !window.__rig.store.get().settings.midiLearn['slots.0.gain']);
