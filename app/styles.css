@@ -244,6 +244,16 @@ body.recording::before { content: ''; position: fixed; top: 0; left: 0; right: 0
 .tb-meter { width: 120px; }
 .tb-master { width: 220px; flex: none; }
 .tb-master .fader-label { min-width: 0; }
+/* UI-20: the large master slider a tap on the top bar's narrow master opens on a touch screen (main.js) */
+.master-pop { position: fixed; z-index: 80; width: min(480px, calc(100vw - 16px)); display: flex; align-items: center;
+  gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--v6-sheet, var(--panel)); color: var(--text);
+  border: 1px solid var(--line-2, var(--line)); box-shadow: 0 12px 32px rgb(0 0 0 / .35); }
+.master-pop .fader { flex: 1 1 auto; }
+.master-pop .fader-label { font-weight: 700; }
+.master-pop .fader.horizontal .fader-input { height: 44px; }
+.master-pop .master-pop-x { flex: none; min-height: 44px; padding: 0 14px; }
+.tb-master .fader.popped .fader-input { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px;
+  border-radius: 8px; }
 
 /* meter */
 .meter { display: flex; flex-direction: column; gap: 3px; width: 100%; }

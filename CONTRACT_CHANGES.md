@@ -17510,3 +17510,9 @@ lives in Edit) are left for Ryan.
   here / Learn / Arrange; short portrait caps it at 92 / 44 px. The list scroll-snaps to rows. Measured at
   820 × 1180: 3 songs + a 10 px sliver → 6 whole songs under Start here; 6 + a 22 px sliver → 9 without it; the band
   is 14 px shorter (the faders get it).
+- **UI-20. A large master slider on touch screens.** The top bar's master is a 37 px (1180 × 820, 1024 px) to 67 px
+  (820 × 1180) track on the iPad, and relative drag spreads the whole range over ~40 px. With `(pointer: coarse)` and
+  a track under 120 px, a tap on it (≤ 8 px, ≤ 600 ms, no drag) opens `.master-pop` (role dialog "Master volume",
+  `data-testid="master-pop"`) under it: a 236 px relative fader on the same `master.volume`, kept in step with the
+  small one both ways, and Done; Esc, a tap outside or on the small fader again closes it. A song switch cancels its
+  drag like the small one's. Mouse and wider tracks are unchanged (the REC clock stays; hiding it gave 40 px at most).
