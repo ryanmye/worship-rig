@@ -70,4 +70,51 @@ export async function uifixTests(x) {
     await toPerform();
     await setSlots(3);
   });
+
+  await T('UIFIX UI-6: the Space picker’s first row is “Song’s own · as saved”, lit while it plays, and puts the '
+    + 'saved room back', async () => {
+    await toPerform();
+    const room = () => ev(() => {
+      const fx = window.__rig.store.currentSong().patch.fx.reverb;
+      return { size: fx.size, damp: fx.damp, predelay: fx.predelay, returnGain: fx.returnGain };
+    });
+    const saved = await ev(() => {
+      const b = window.__rig.ctx.getBaseline().patch.fx.reverb;
+      return { size: b.size, damp: b.damp, predelay: b.predelay, returnGain: b.returnGain };
+    });
+    const openPop = async () => {
+      await page.click('.v6-spc');
+      await until(() => !!document.querySelector('[data-testid="v6-space-pop"] [data-testid="v6-room-own"]'));
+    };
+    await openPop();
+    const first = await ev(() => document.querySelector('[data-testid="v6-space-pop"] .v6-rooms').firstElementChild
+      .dataset.testid);
+    assert.equal(first, 'v6-room-own', 'the first row');
+    const own0 = await ev(() => {
+      const b = document.querySelector('[data-testid="v6-room-own"]');
+      return { on: b.getAttribute('aria-pressed'), text: b.textContent };
+    });
+    assert.equal(own0.on, 'true', 'lit: the song plays its own room');
+    assert.match(own0.text,
+      /^Song’s ownas saved \((Small|Medium|Large|Huge|Dry|Room|Stage|Hall|Cathedral|Ambient Wash)\)$/);
+    // Hall: Song's own goes dark, Hall lights
+    const target = saved.size > 0.6 && saved.size < 0.7 ? 'room' : 'hall';
+    await page.click(`[data-testid="v6-room-${target}"]`);
+    await until(() => !document.querySelector('[data-testid="v6-space-pop"]'));
+    assert.notDeepEqual(await room(), saved);
+    await openPop();
+    assert.deepEqual(await ev((t) => [
+      document.querySelector('[data-testid="v6-room-own"]').getAttribute('aria-pressed'),
+      document.querySelector(`[data-testid="v6-room-${t}"]`).getAttribute('aria-pressed'),
+    ], target), ['false', 'true']);
+    // Song's own: the saved room is back, lit again
+    await page.click('[data-testid="v6-room-own"]');
+    await until(() => !document.querySelector('[data-testid="v6-space-pop"]'));
+    assert.deepEqual(await room(), saved);
+    await openPop();
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-room-own"]').getAttribute('aria-pressed')),
+      'true');
+    await page.keyboard.press('Escape');
+    await until(() => !document.querySelector('[data-testid="v6-space-pop"]'));
+  });
 }

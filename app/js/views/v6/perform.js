@@ -14,7 +14,7 @@ import { SPACE_PRESETS } from '../../shared/fx-presets.js';
 import { isValidPath, SLOT_COUNT } from '../../shared/params.js';
 import { midiListen } from '../../midi.js';
 import { isIpadShell } from '../components/startCard.js';
-import { slotMuteState, slotWheelFactor, changeCount } from './perform-lib.js';
+import { slotMuteState, slotWheelFactor, changeCount, songFxValue, SPACE_PATHS } from './perform-lib.js';
 import { instrumentNames } from './lib.js';
 import { songBar } from './songbar.js';
 import { snapshotsRow } from './snapshots.js';
@@ -163,8 +163,28 @@ export function mountPerformV6(root, ctx) {
     /** Space room (fx-presets.js) → this song's reverb params, as perform.js applyPreset. */
     applySpace(id) {
       const p = SPACE_PRESETS.find((x) => x.id === id);
-      if (!p || !shownId) return;
-      for (const [path, val] of Object.entries(p.params)) {
+      if (p) v.applySpaceParams(p.params);
+    },
+    /**
+     * UI-6: the song bar's "Song's own" row: the room as the song was saved (the Revert snapshot's values of every
+     * path a Space preset sets). Before, a tap on Hall had no way back but Revert (everything) or Edit › Effects.
+     * @returns {boolean} written
+     */
+    restoreSpace() {
+      const base = snap && shownId && snap.id === shownId ? snap.song : null;
+      if (!base) return false;
+      const params = {};
+      for (const path of SPACE_PATHS) {
+        const val = songFxValue(base, path);
+        if (val !== undefined) params[path] = val;
+      }
+      v.applySpaceParams(params);
+      return true;
+    },
+    /** @param {Object<string, *>} params  fx-presets.js-style paths ('fx.reverb.size', 'master.x') → values */
+    applySpaceParams(params) {
+      if (!shownId) return;
+      for (const [path, val] of Object.entries(params)) {
         if (!isValidPath(path)) continue;
         const target = path.startsWith('master.') ? `songs.${shownId}.patch.fx.master.${path.slice(7)}`
           : `songs.${shownId}.patch.${path}`;

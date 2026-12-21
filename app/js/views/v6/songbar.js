@@ -9,7 +9,7 @@ import { chordReadout } from '../components/readouts.js';
 import { keyName } from '../../shared/music.js';
 import { transposeSemisOf } from '../../store.js';
 import { SPACE_PRESETS, matchPreset } from '../../shared/fx-presets.js';
-import { singItInShift, songFxValue } from './perform-lib.js';
+import { singItInShift, songFxValue, SPACE_PATHS, roomSizeWord } from './perform-lib.js';
 import { button, popover, icon, signed, HOLD_MS, MINUS } from './lib.js';
 import { songMenu } from './song-menu.js';
 
@@ -129,6 +129,14 @@ export function songBar(v, host, snapChip) {
     spacePop = popover({
       host, anchor: spaceBtn, label: 'Space', className: 'v6-spacepop', testid: 'v6-space-pop',
       build: (body, pd, close) => {
+        // UI-6: first, the room as the song was saved, so a tap on Hall can be undone without Revert
+        const ownSub = h('small');
+        const own = button(pd, '.v6-room.v6-room-own', [h('b', { text: 'Song’s own' }), ownSub], {
+          'data-testid': 'v6-room-own', 'aria-pressed': 'false',
+        });
+        pd.listen(own, 'click', () => {
+          if (v.restoreSpace?.()) close();
+        });
         const rows = SPACE_PRESETS.map((p) => {
           const b = button(pd, '.v6-room', [h('b', { text: p.name }), h('small', { text: p.blurb })], {
             'data-id': p.id, 'data-testid': `v6-room-${p.id}`, 'aria-pressed': 'false',
@@ -139,9 +147,14 @@ export function songBar(v, host, snapChip) {
           });
           return b;
         });
-        body.append(h('div.v6-pop-h', { text: 'Space' }), h('div.v6-rooms', {}, ...rows));
+        body.append(h('div.v6-pop-h', { text: 'Space' }), h('div.v6-rooms', {}, own, ...rows));
         return () => {
           const cur = currentRoom(store.currentSong());
+          const o = ownRoom(store.currentSong());
+          setText(ownSub, o.saved ? `as saved (${o.word})` : 'as saved');
+          own.disabled = !o.saved;
+          own.classList.toggle('on', o.on);
+          own.setAttribute('aria-pressed', String(o.on));
           for (const b of rows) {
             b.classList.toggle('on', b.dataset.id === cur?.id);
             b.setAttribute('aria-pressed', String(b.dataset.id === cur?.id));
@@ -154,6 +167,20 @@ export function songBar(v, host, snapChip) {
     });
     spacePop.render();
   });
+  /**
+   * UI-6: the song's own room, as saved (the Revert snapshot): {saved, word: its preset name or size word, on: the
+   * room playing now is that one}.
+   */
+  const ownRoom = (song) => {
+    const sn = v.snap?.();
+    const base = song && sn && sn.id === song.id ? sn.song : null;
+    if (!base) return { saved: false, word: '', on: false };
+    const heard = v.liveOf ? v.liveOf(song) : song;
+    const near = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-6 : a === b);
+    const on = SPACE_PATHS.every((p) => near(songFxValue(heard, p), songFxValue(base, p)));
+    const preset = matchPreset(SPACE_PRESETS, (p) => songFxValue(base, p));
+    return { saved: true, on, word: preset ? preset.name : roomSizeWord(songFxValue(base, 'fx.reverb.size')) };
+  };
   // D26.1: the room as it plays (a snapshot may hold it; v.liveOf = controller.scenes.view)
   const currentRoom = (song) => {
     const heard = song && v.liveOf ? v.liveOf(song) : song;

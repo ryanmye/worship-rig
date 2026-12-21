@@ -17459,3 +17459,8 @@ lives in Edit) are left for Ryan.
   Pad)"; the row and its Learn / Clear aria-labels follow the song. `LEARN_NAMES` no longer has the four slot rows.
   `edit/lib.js` `TARGET_LABELS` falls back to "Instrument n level" too (master.js already named a filled place by its
   instrument).
+- **UI-6. The song bar's Space picker gets back to the song's own room.** A first row, "Song's own · as saved
+  (Large)" (the saved room's preset name, else its size word as Edit › Effects says it), lit while the room playing
+  is the saved one; a tap writes the Revert snapshot's values of every path a Space preset sets (`SPACE_PATHS`,
+  perform-lib.js) by `applySpace`'s rule (a playing snapshot takes them first, D26.1). New on the Perform view
+  context: `restoreSpace()`, `applySpaceParams(params)`; perform-lib.js `SPACE_PATHS`, `roomSizeWord`.
