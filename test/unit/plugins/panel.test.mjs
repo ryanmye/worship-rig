@@ -62,6 +62,10 @@ test('input vectors: what each item takes, and the value drawn at once', () => {
   }
   const off = checkPanelItems([{ type: 'button', id: 'b', label: 'B', disabled: true }]).items;
   assert.equal(acceptPanelInput(off, 'b'), null, 'a disabled item takes nothing');
+  // REAL22: a slider gives the step it stands on, not the arithmetic behind it
+  const s = checkPanelItems([{ type: 'slider', id: 's', label: 'S', min: 0.25, max: 2, step: 0.05, value: 1 }]).items;
+  const r = acceptPanelInput(s, 's', 0.25 + 24 * 0.05); // 1.4500000000000002
+  assert.deepEqual([r.data.value, r.items[0].value], [1.45, 1.45]);
 });
 
 test('tab entries from the Mac are cleaned; module ids map both ways', () => {

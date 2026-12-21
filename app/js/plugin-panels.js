@@ -70,7 +70,7 @@ export function installPluginPanels(o) {
         if (!r) return;
         e.items = r.items; // drawn at once (PANEL.md); the plugin confirms or corrects it with panel.update
         const body = { id: e.id, item };
-        if (value !== undefined) body.value = value;
+        if ('value' in r.data) body.value = r.data.value; // as accepted: clamped, 1.45 and not 1.4500000000000002
         call('pluginPanelInput', body);
       },
       start: () => call('pluginPanelStart', { id: e.id }),

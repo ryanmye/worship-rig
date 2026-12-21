@@ -244,6 +244,7 @@ export async function panelsTests(x) {
       const shown = await ev(() => window.__pp.api.entries()[0].items.find((i) => i.id === 'level').value);
       assert.ok(shown < 0.5);
       assert.equal(sent.at(-1).value, shown, 'the last value went');
+      assert.deepEqual(sent.map((b) => b.value).filter((v) => v !== Number(v.toFixed(2))), [], 'whole steps (REAL22)');
       assert.equal(await ev(() => !!document.activeElement?.closest('.v6-plp')), false);
     });
 

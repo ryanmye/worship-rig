@@ -258,7 +258,8 @@ export function acceptPanelInput(items, id, value) {
       case 'slider': {
         const v = num(value);
         if (v === null) return null;
-        const x = Math.min(it.max, Math.max(it.min, v));
+        // REAL22: a step's arithmetic leaves 1.4500000000000002 (then stored, and shown in Settings): 12 digits
+        const x = Number(Math.min(it.max, Math.max(it.min, v)).toPrecision(12));
         return [{ id, value: x }, { ...it, value: x }];
       }
       default: return null;
