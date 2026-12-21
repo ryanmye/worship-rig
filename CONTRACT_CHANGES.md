@@ -17794,3 +17794,81 @@ are unchanged throughout (FACTORY_VERSION stays).
 - Tests: `test/unit/v6/design-p.test.mjs`, `test/phase2/ui-v6/designp.tests.mjs`, `ui-v6-edit/designp.tests.mjs`,
   `ui-v6-ipad/designp.tests.mjs`, settings `v6.mjs` "DESIGN-P UI-4"; suites asserting the old words / controls
   updated (ui-v6, ui-v6-ipad, chart, settings, ui-core, migration-1x, themes, edit-v2 song, shell bank / packs).
+
+## PANELS (2.2): a plugin's own tab in Perform's sidebar (plugin API 1.1, D68)
+
+The project owner, about Perform's sidebar tabs: "allow plugins to have their own panel here too". The contract is PANEL.md (the
+PANELS lane owns it; the SDK branch `api-1.1-panel` carries the same rules as spec §9.6, schemas, rigp rules and the
+`rig.panel` / `rig.setSettings` helpers). Mac app only. A plugin never draws: it sends a list of items and Rig draws
+them with its own sidebar parts.
+
+- **Plugin API 1.1.** `RigPluginAPI.minor = 1` (the same hunk as PLAYNOTES: "1.0" and "1.1" accepted, "1.2" refused;
+  the "api 1.1 is refused" manifest vector became "api 1.2 …", rig.info's test reads `RigPluginAPI.version`).
+- **Manifest** (RigPluginManifest.swift). Top-level `panel: {title}` (title text 1–12, only `title`) and
+  `permissions.panel` (literal `true`) for a kind that runs code (importer, integration: `codeKindPermissions`, so
+  the `.integration` line is untouched). Refusals: `permissions.panel` "panel must be true (leave it out for no
+  sidebar tab)", "panel needs plugin API 1.1 (set api to "1.1")", "permissions.panel needs a panel block"; `panel`
+  "panel needs permissions.panel"; the title as any text field. `RigPluginManifest.panelTitle`. Vectors: 11 cases at
+  the end of manifest-vectors.json (the pairing and API-version rules are `host: true`: the JSON Schema can't say
+  them). The schema copies in native/docs/plugin-api are the SDK branch's (manifest-schema.test.mjs pins new hashes).
+- **Sheet line** (shared/plugin-sheet.js `PANEL_LINE`): "Add a tab to Perform’s sidebar", after the notify line.
+- **Methods** (RigPluginPolicy.swift, `Method(kind: nil, permission: "panel")`, handed to `extraMethods`):
+  - `panel.set {items}` (2/s burst 4), `panel.update {id, props}` (20/s burst 40), `settings.set {values}` (4/s
+    burst 8), each its own §12 bucket; `rate-limited` counts toward the 100-a-minute suspension. `panelGate` checks
+    the bucket, then the items (RigPluginPanel.swift, pure), and refuses with the exact code before the call reaches
+    the WebKit side: `invalid`, `too-large` (over 48 items, rows counted), `no-permission`, `stopped`.
+  - Items (`RigPluginPanelModel`, mirrored by app/js/shared/plugin-panel.js): heading, text (tone plain / muted /
+    warn), status, button (style, pressed, disabled), toggle, choice (2–24 options, value string 1–64 or number, or
+    null), slider (min < max, step, value clamped, valueText), row (≤ 4 buttons / toggles). Text cleaned and cut
+    with "…" (title 12, label 40, text 200, option label 24, valueText 40); a required text empty after cleaning, an
+    unknown field, a bad id (`[a-z0-9_-]{1,32}`, unique across rows) → `invalid`. `panel.update` can't change
+    type / id / items and is `invalid` before a set; a refused set or update leaves the panel as it was.
+  - Input (`panelInput`): the page's tap → `{v:1,t:'event',name:'panel.input',data:{id,value}}` (button: no value;
+    toggle bool; choice an option's value; slider clamped), 30/s, nothing for a disabled item or while stopping.
+    `panel.shown {shown}` when the tab opens / closes and once at each run's start.
+  - `settings.set` (`checkSettings`): only declared keys, 1–32, each checked like the Settings form (type, choices,
+    min / max, `null` clears a field that isn't required; a number with `off` stores null); all-or-nothing. Refused
+    with `invalid` and the reason: a `secret` field ("is a secret, typed by the user in Settings"), a `lan-host`
+    field or one a `net` entry names as `$setting:<key>` ("would move the plugin's network grant"). Stored through
+    `RigPlugins.saveSettings` (which sends `settings.changed` and tells Settings › Plugins).
+- **Glue** (RigPluginPanels.swift, a RigShellFeature registered in RigHost.attachPlugins): methods `pluginPanels`
+  (the tabs and the running panels' items), `pluginPanelInput {id, item, value}`, `pluginPanelShown {id, shown}`,
+  `pluginPanelStart {id}` (only for a listed tab: the same start as Settings › Plugins'); pushes
+  `__rigShell.pluginPanels(list)` (coalesced 0.1 s, only when it changed; `RigPlugins.onChanged` is new) and
+  `__rigShell.pluginPanel(id, {op:'set', items} | {op:'update', item})`. The tab entry is `{id, title, name, state
+  (running / starting / stopped), canStart, why}` (`RigPluginPanelTab.info`: "Stopping…", "Suspended until Worship
+  Rig restarts: it sent too many messages", the blocked reason, "Needs approval in Settings › Plugins", "Pause all
+  plugins is on (Settings › Plugins)", "Fill in its settings first (Settings › Plugins)").
+- **Page** (app/js/plugin-panels.js, loaded by main.js only in the Mac app and only once `pluginPanels` lists a
+  panel, so a Mac without one requests no plugin code; app/js/views/v6/sidebar/plugin-panel.js draws). Each tab is
+  a late sidebar module `plugin:<id>` (sidebar.js `PLUGIN_MODULE_RE`): added at the end, shown, the first time;
+  removed when the plugin is disabled or removed, its place and shown / hidden choice kept. The header says
+  "<Name> · plugin". Choice: segmented for ≤ 5 options, the components' select for more (UI-26 `SEG_MAX`). Slider:
+  the relative fader, ≤ 20 inputs a second while it moves, the last value always sent. Input is drawn at once;
+  the plugin confirms or corrects it with panel.update. Perform Lock: buttons, toggles, segments and Start need the
+  600 ms hold (holdGate, the drone key grid's), the slider and the long list are frozen. A pointer never leaves a
+  control focused; nothing listens for Space or Esc. Not running: "<Name> isn’t running", why, Start.
+  `__rig.pluginPanels` (a promise or null) for tests.
+- **Tab row.** From 6 tabs the header gets `data-many` (sidebar.js `TABS_WRAP`): the tabs take their own row and
+  wrap, 44 px each. The UI-19 `data-tabs` rules stop at 7; 8 or more ran out of the 280 px sidebar before.
+- **Hidden** on the iPad app (plugin-panels.js and main.js need platform `macos`) and on the remote
+  (`MAC_ONLY_HIDDEN` adds the tab, the rail button and the panel).
+- **Settings › Plugins** (views/settings-plugins.js): an open settings form takes the stored values again when the
+  list changes (a panel's settings.set), except a box the user changed since it was drawn; secrets are never filled.
+- **Tests.**
+  - swift-unit (tests/plugins/panel.swift, panel-vectors.json shared with node): the vectors, the manifest rules,
+    the session (permission, set / update / refusals keep the old panel, input and shown events, the three buckets
+    and the input rate, a 1.0 manifest with panel refused), settings.set (each field type, all-or-nothing, the
+    refused kinds, burst 8), the tab states. New code: they don't build without it.
+  - node test/unit/plugins/panel.test.mjs: the same vectors through shared/plugin-panel.js, the tab entries, the
+    sheet line (fails on the old plugin-sheet.js).
+  - ui-v6 panels.tests.mjs (fake `__rigShell` through plugin-panels.js): the tab at the end and shown, the header,
+    panel.shown; every type as plain text, 44 px, inside the sidebar; input from each control, Space sends nothing,
+    no focus left; the slider's rate and last value; update in place, refused sets; Lock taps vs holds, frozen
+    slider and list; not running / Start / why / a new run empty; removal keeps place and hidden choice; 9 tabs
+    (fails without the `data-many` rules); remount; screenshots panels-*.png (PANELS_SHOTS).
+  - native-shell: main.js loads plugin-panels.js only when a panel is listed (none requested without one), the
+    tab, a push, input / Start back to the fake rigShell; the iPad app never loads it.
+  - ui-v6-ipad: plugin-panels.js refuses platform `ipados`. remote-full: a plugin module on the remote's sidebar is
+    hidden (the three selectors exist and show nothing; fails without the layout.js lines). Settings: the sheet line
+    (NEW_PERMS has `panel`), the open form following settings.set (fails on the old view).

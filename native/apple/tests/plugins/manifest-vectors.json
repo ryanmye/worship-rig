@@ -198,10 +198,10 @@
    }
   },
   {
-   "name": "api 1.1 is refused (newer minor)",
+   "name": "api 1.2 is refused (newer minor)",
    "base": "importer",
    "set": {
-    "api": "1.1"
+    "api": "1.2"
    },
    "expect": {
     "code": "api-version",
@@ -2669,6 +2669,167 @@
     "permissions.net.0.scope": "internet"
    },
    "expect": "ok"
+  },
+  {
+   "name": "PANELS: an API 1.1 integration with a panel",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": "Ambient"
+    },
+    "permissions.panel": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PANELS: an API 1.1 importer with a panel",
+   "base": "importer",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": "Ambient"
+    },
+    "permissions.panel": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PANELS: panel needs API 1.1",
+   "base": "integration",
+   "set": {
+    "panel": {
+     "title": "Ambient"
+    },
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.panel"
+   },
+   "host": true
+  },
+  {
+   "name": "PANELS: permissions.panel needs a panel block",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.panel"
+   },
+   "host": true
+  },
+  {
+   "name": "PANELS: a panel block needs permissions.panel",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "panel": {
+     "title": "Ambient"
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "panel"
+   },
+   "host": true
+  },
+  {
+   "name": "PANELS: panel false is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "panel": {
+     "title": "Ambient"
+    },
+    "permissions.panel": false
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.panel"
+   }
+  },
+  {
+   "name": "PANELS: a title over 12 characters is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": "Thirteen char"
+    },
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "panel"
+   }
+  },
+  {
+   "name": "PANELS: an empty title is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": ""
+    },
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "panel"
+   }
+  },
+  {
+   "name": "PANELS: a title with a control character is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": "Am\nbient"
+    },
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "panel"
+   }
+  },
+  {
+   "name": "PANELS: an unknown field in the panel block is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": "Ambient",
+     "icon": "x"
+    },
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "panel.icon"
+   }
+  },
+  {
+   "name": "PANELS: a content pack can't ask for panel",
+   "base": "content",
+   "set": {
+    "api": "1.1",
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.panel"
+   }
   }
  ],
  "raw": [

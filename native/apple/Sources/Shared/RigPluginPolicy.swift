@@ -55,6 +55,16 @@ struct RigPluginLimits {
     /// cheap now (RigPluginStore keeps the parsed store in memory), the bucket keeps it so.
     var storageRate = 10.0
     var storageBurst = 20.0
+    /// PANELS (API 1.1, PANEL.md): panel.set 2 a second, burst 4; panel.update 20, burst 40; settings.set 4, burst 8.
+    /// The page's input to a plugin (panel.input) is the user's, dropped past 30 a second (a slider sends 20 at most).
+    var panelSetRate = 2.0
+    var panelSetBurst = 4.0
+    var panelUpdateRate = 20.0
+    var panelUpdateBurst = 40.0
+    var settingsSetRate = 4.0
+    var settingsSetBurst = 8.0
+    var panelInputRate = 30.0
+    var panelInputBurst = 30.0
     /// PL2 review S3: requests to the plugin's own rig-plugin:// origin (its files), counted per view; past the
     /// bucket a request is answered 503 and counts toward the rate-limited suspension.
     var schemeRate = 20.0
@@ -658,6 +668,10 @@ final class RigPluginSession {
         "storage.set": Method(kind: nil, permission: nil),
         "status.set": Method(kind: nil, permission: nil),
         "ui.notify": Method(kind: nil, permission: "notify"),
+        // PANELS (API 1.1): a sidebar tab (RigPluginPanel checks the items here; RigPluginPanels draws them)
+        "panel.set": Method(kind: nil, permission: "panel"),
+        "panel.update": Method(kind: nil, permission: "panel"),
+        "settings.set": Method(kind: nil, permission: "panel"),
         "fs.list": Method(kind: .importer, permission: "read"),
         "fs.stat": Method(kind: .importer, permission: "read"),
         "fs.open": Method(kind: .importer, permission: "read"),
@@ -718,6 +732,13 @@ final class RigPluginSession {
     private var progressBucket: RigTokenBucket
     private var logBucket: RigTokenBucket
     private var storageBucket: RigTokenBucket
+    /// PANELS: panel.set, panel.update, settings.set, and the page's panel.input.
+    private var panelSetBucket: RigTokenBucket
+    private var panelUpdateBucket: RigTokenBucket
+    private var settingsSetBucket: RigTokenBucket
+    private var panelInputBucket: RigTokenBucket
+    /// PANELS: this run's panel (none until its first panel.set: a restarted plugin sends it again).
+    private(set) var panel = RigPluginPanelModel()
     /// PL3: bytes of messages over 64 KiB (an importer's out.write chunks).
     private var bigBucket: RigTokenBucket
     /// Lane PL7: rig.get, rig.subscribe, net.ws.*, net.http (api.md §12).
@@ -783,6 +804,10 @@ final class RigPluginSession {
         progressBucket = RigTokenBucket(rate: limits.progressRate, burst: limits.progressRate)
         logBucket = RigTokenBucket(rate: limits.logRate, burst: limits.logRate)
         storageBucket = RigTokenBucket(rate: limits.storageRate, burst: limits.storageBurst)
+        panelSetBucket = RigTokenBucket(rate: limits.panelSetRate, burst: limits.panelSetBurst)
+        panelUpdateBucket = RigTokenBucket(rate: limits.panelUpdateRate, burst: limits.panelUpdateBurst)
+        settingsSetBucket = RigTokenBucket(rate: limits.settingsSetRate, burst: limits.settingsSetBurst)
+        panelInputBucket = RigTokenBucket(rate: limits.panelInputRate, burst: limits.panelInputBurst)
         bigBucket = RigTokenBucket(rate: limits.bigBytesRate,
                                    burst: max(limits.bigBytesBurst, Double(limits.bigMessageBytes)))
         getBucket = RigTokenBucket(rate: limits.getRate, burst: limits.getBurst)
@@ -1050,6 +1075,7 @@ final class RigPluginSession {
         if !Self.builtIn.contains(method) {
             // lane PL7: an integration's topics and rates are checked here, before the main page or the broker sees
             // the call (so a refusal counts toward probing or the suspension like any other)
+            if let out = panelGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = integrationGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if extraMethods.contains(method) {
                 if pluginCalls.count >= Self.maxPendingCalls {
@@ -1175,6 +1201,50 @@ final class RigPluginSession {
         }
         if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
         return nil
+    }
+
+    /// PANELS (PANEL.md): panel.set / panel.update / settings.set take their §12 bucket (else `rate-limited`, counted
+    /// toward the suspension), then their items or values are checked here (RigPluginPanel), so a refused call
+    /// changes nothing and never reaches the main page. nil: go on to the method's handler (RigPluginPanels).
+    private func panelGate(_ id: Any, _ method: String, _ a: [String: Any], _ now: TimeInterval) -> [Output]? {
+        let ok: Bool
+        switch method {
+        case "panel.set": ok = panelSetBucket.take(now)
+        case "panel.update": ok = panelUpdateBucket.take(now)
+        case "settings.set": ok = settingsSetBucket.take(now)
+        default: return nil
+        }
+        if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
+        let why: RigPanelError?
+        switch method {
+        case "panel.set":
+            if case .failure(let e) = panel.set(a) { why = e } else { why = nil }
+        case "panel.update":
+            if case .failure(let e) = panel.update(a) { why = e } else { why = nil }
+        default:
+            if case .failure(let e) = RigPluginPanelModel.checkSettings(a, manifest) { why = e } else { why = nil }
+        }
+        if let why {
+            bump("panelRefused")
+            return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
+        }
+        bump(method == "settings.set" ? "settingsSet" : "panelCalls")
+        return nil
+    }
+
+    /// PANELS: the user's input on panel item `itemId` (from the main page): the `panel.input` event to send, or nil
+    /// (no panel, an item that doesn't take this input, over 30 a second, or the run isn't up / is stopping).
+    func panelInput(_ itemId: String, _ value: Any?, now: TimeInterval) -> [String: Any]? {
+        guard welcomed, !stopping, !ended, panel.items != nil else { return nil }
+        guard panelInputBucket.take(now) else { bump("panelInputDropped"); return nil }
+        guard let data = panel.input(itemId, value) else { bump("panelInputRefused"); return nil }
+        return ["v": 1, "t": "event", "name": "panel.input", "data": data]
+    }
+
+    /// PANELS: the panel shows or hides (or the run has just started): the `panel.shown` event, or nil.
+    func panelShown(_ shown: Bool) -> [String: Any]? {
+        guard welcomed, !stopping, !ended, has("panel") else { return nil }
+        return ["v": 1, "t": "event", "name": "panel.shown", "data": ["shown": shown]]
     }
 
     /// Lane PL7: a later lane's handler refused a call with `no-permission` (a URL outside the `net` entries) or

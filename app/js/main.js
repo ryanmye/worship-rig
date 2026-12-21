@@ -1388,10 +1388,13 @@ function mountPerformView() {
     }
     ctx.onBaselineChange(); // R5: the v6 Perform holds the Revert snapshot now (Edit's changed dots)
     applyChartView();
+    pluginPanels?.then((p) => p?.attach()); // PANELS: the plugin tabs onto the new sidebar
     return true;
   });
 }
 let carriedSnapshot = null; // the Revert snapshot between __rig.unmountViews and __rig.mountViews
+/** PANELS: plugin-panels.js's API once loaded (the Mac app with a plugin panel only), as a promise; else null. */
+let pluginPanels = null;
 mountPerformView();
 
 function placeholder(el, text) {
@@ -1791,6 +1794,31 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
     import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${m.cleanPluginText(text, 80)}`))
       .catch(() => {});
   };
+  // PANELS (2.2, PANEL.md): plugin tabs in Perform's sidebar (plugin-panels.js, RigPluginPanels.swift). The Mac app
+  // only (plugins run there; never the iPad app or the remote). plugin-panels.js is loaded only once a plugin has a
+  // panel: these two stand in for its hooks until then, and the first answer to `pluginPanels` says whether one has.
+  if (rig.platform === 'macos') {
+    const shell = globalThis.__rigShell;
+    const loadPanels = () => {
+      pluginPanels ||= import('./plugin-panels.js').then((m) => m.installPluginPanels({
+        rig, shell, sidebar: () => performView?.sidebar || null,
+      })).catch((err) => {
+        console.warn('[plugins] plugin-panels.js could not load', err);
+        pluginPanels = null;
+        return null;
+      });
+      return pluginPanels;
+    };
+    shell.pluginPanels = (list) => {
+      if (Array.isArray(list) && list.length) loadPanels();
+    };
+    shell.pluginPanel = () => loadPanels(); // it asks for every panel itself once loaded
+    try {
+      Promise.resolve(shell.call('pluginPanels')).then((r) => {
+        if (r && Array.isArray(r.panels) && r.panels.length) loadPanels();
+      }, () => {});
+    } catch { /* an older host: no panels */ }
+  }
 }
 
 // test / debugging handle (not an API)
@@ -1806,5 +1834,7 @@ globalThis.__rig.unmountViews = unmountViews;
 globalThis.__rig.mountViews = mountViews;
 globalThis.__rig.meters = { stats: meterClockStats, wake: wakeMeters }; // idle-cpu-ui test hook
 globalThis.__rig.theme = { apply: applyTheme, get current() { return themeApplied; }, get pending() { return themePending; } };
+// PANELS: plugin-panels.js's API (a promise; null until a plugin has a panel, and outside the native Mac app)
+Object.defineProperty(globalThis.__rig, 'pluginPanels', { get: () => pluginPanels, enumerable: true });
 // full remote (step 8): the Mac side (null outside the native Mac app, or until remote-mac.js loaded)
 Object.defineProperty(globalThis.__rig, 'remoteMac', { get: () => remoteMac, enumerable: true });

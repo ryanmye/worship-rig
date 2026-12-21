@@ -23,6 +23,8 @@
 //   U7c (dialogs.tests.mjs): MIDI Learn on Perform (knob first or tap first, outlines / badges, Esc, Lock, song
 //   switch, flag off), Arrange (strip handles + the sidebar's list), Save snapshot (names, Update / Save as new) and the
 //   song menu; screenshots u7c-*.png (U7C_SHOTS=<dir>).
+//   PANELS (2.2, panels.tests.mjs): plugin tabs in the sidebar (fake __rigShell); screenshots panels-*.png
+//   (PANELS_SHOTS=<dir>).
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -44,6 +46,7 @@ import { cvd2Tests } from './cvd2.tests.mjs';
 import { uifixTests } from './uifix.tests.mjs';
 import { designETests } from './design-e.tests.mjs';
 import { designpTests } from './designp.tests.mjs';
+import { panelsTests } from './panels.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1442,6 +1445,8 @@ try {
   await designETests({ T, page, ev, until, tid, setSlots, assert });
   // DESIGN-P (2.1.x): Ryan's picks from the UI review (designp.tests.mjs)
   await designpTests({ T, page, ev, until, tid, song, settled, hold, setSlots, assert, armPanics });
+  // PANELS (2.2): a plugin's own tab in the sidebar, through plugin-panels.js with a fake __rigShell (panels.tests.mjs)
+  await panelsTests({ T, page, ev, until, tid, hold, assert, SHOTS });
 
   await T('screenshots: 1280×800 Sanctuary, 2 / 5 / 7 instruments', async () => {
     await ev(() => window.__rig.ctx.setView('perform'));

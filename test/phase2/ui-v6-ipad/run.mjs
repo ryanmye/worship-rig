@@ -22,6 +22,7 @@
 //     window, a full storage refusing a save (D10), an empty library;
 //   LAMPS: the three top-bar lamps drawn whole, halo included, at 2560 × 1440, 1440 × 900, 1200 × 800 and 1024 × 768
 //     in every theme (Chromium, and Playwright's WebKit when installed);
+//   PANELS (2.2): no plugin tab on the iPad;
 //   zero console.error and no HTTP ≥ 400 (D64 2.0.2: the flag-off check went with the classic screens).
 //   node test/phase2/ui-v6-ipad/run.mjs   (screenshots → ./screenshots or U8A_SHOTS=<dir>; U8A_ONLY=<regex>)
 import { createRequire } from 'node:module';
@@ -2012,6 +2013,26 @@ try {
   await uifixIpadTests({ T, open, boot, close, tid, assert, PORTRAIT, LANDSCAPE });
   // DESIGN-P (2.1.x): Ryan's UI review picks at iPad sizes (designp.tests.mjs)
   await designpIpadTests({ T, open, boot, close, tid, assert, PORTRAIT, LANDSCAPE });
+  // PANELS (2.2, PANEL.md): plugin tabs are the Mac app's only. The iPad app's shell says platform 'ipados':
+  // plugin-panels.js installs nothing there (main.js doesn't even load it: native-shell's PANELS test), and the
+  // iPad's sidebar has no plugin tab.
+  await T('PANELS: no plugin tab on the iPad (plugin-panels.js refuses platform ipados)', async () => {
+    const { context, page } = await open({ viewport: LANDSCAPE });
+    await boot(page);
+    const r = await page.evaluate(async () => {
+      const calls = [];
+      const shell = { call: (m) => (calls.push(m), Promise.resolve({ panels: [{ id: 'com.example.hello', title: 'Hello',
+        name: 'Hello', state: 'running' }], items: {} })) };
+      const m = await import('/js/plugin-panels.js');
+      const api = m.installPluginPanels({ rig: { shell: 'native', platform: 'ipados' }, shell,
+        sidebar: () => window.__rig.views.v6?.sidebar || null });
+      await new Promise((res) => setTimeout(res, 100));
+      return { api, calls, hooks: typeof shell.pluginPanels, tabs: document.querySelectorAll(
+        '[data-testid^="v6-sb-tab-plugin:"], [data-testid^="v6-rb-plugin:"], [data-testid="v6-plp-panel"]').length };
+    });
+    assert.deepEqual(r, { api: null, calls: [], hooks: 'undefined', tabs: 0 });
+    await close(context);
+  });
 
   await T('zero console.error and no HTTP ≥ 400', async () => {
     assert.deepEqual(errors, []);

@@ -362,6 +362,23 @@ try {
     await sleep(200);
     await probe(MAC_ONLY_HIDDEN);
     await page.evaluate(() => window.__remote.views.perform.closeQuick());
+    // PANELS (2.2): plugin-panels.js never runs on the remote, so no plugin tab reaches it; one put on the remote's
+    // sidebar by hand (the module plugin-panels.js would add, its panel's root) stands in, so the three selectors are
+    // checked against the real sidebar and shown hidden
+    const PLUGIN_MOD = 'plugin:com.example.hello';
+    await page.evaluate((id) => {
+      const sb = window.__remote.views.perform.sidebar;
+      sb.addModule({ id, label: 'Hello', blurb: 'Hello: a plugin’s panel', icon: '<path d="M4 4h16v16H4z"/>',
+        badge: () => null, mount: (el) => {
+          const d = Object.assign(document.createElement('div'), { textContent: 'Hello' });
+          d.dataset.testid = 'v6-plp-panel';
+          el.append(d);
+          return { destroy: () => d.remove() };
+        } });
+      sb.open(id, true);
+    }, PLUGIN_MOD);
+    await sleep(200);
+    await probe(MAC_ONLY_HIDDEN);
     const missing = [...FRIENDLY_HIDDEN, ...MAC_ONLY_HIDDEN, ...PHONE_HIDDEN].filter((s) => !found.has(s));
     assert.deepEqual(missing, []);
     // and each is hidden where it is listed
@@ -369,6 +386,13 @@ try {
       const shown = await page.locator(sel).evaluateAll((els) => els.filter((e) => e.getClientRects().length).length);
       assert.equal(shown, 0, `${sel} hidden`);
     }
+    // named here too, so a list that lost them fails: the plugin's tab, rail icon and panel are all out of sight
+    const pluginShown = await page.evaluate((id) => [`[data-testid="v6-sb-tab-${id}"]`, `[data-testid="v6-rb-${id}"]`,
+      '[data-testid="v6-plp-panel"]'].map((q) => [q, document.querySelectorAll(q).length,
+      [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length).length]), PLUGIN_MOD);
+    assert.deepEqual(pluginShown.map(([q, n, shown]) => [q, n > 0, shown]), pluginShown.map(([q]) => [q, true, 0]));
+    await page.evaluate((id) => window.__remote.views.perform.sidebar.removeModule(id), PLUGIN_MOD);
+    await select(page, 'play');
   });
 
   await T('phone Chart: a chart file picked on the phone is imported through the chart’s own path (store.setChart)',

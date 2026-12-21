@@ -26,6 +26,15 @@ export const SIDEBAR_KEY = 'worship-rig.v6.sidebar';
  * until they are registered.
  */
 export const LATE_MODULE_IDS = Object.freeze(['chart']);
+/**
+ * PANELS (2.2, PANEL.md): a plugin's own tab (`plugin:<id>`, app/js/plugin-panels.js) is a late module too, whatever
+ * the plugin: its place and shown / hidden state stay in the layout while the plugin is stopped, disabled or removed
+ * (kept for a reinstall), and a new one is added at the end, shown. The same pattern as shared/plugin-panel.js
+ * PANEL_MODULE_RE (not imported: the sidebar loads nothing of the plugins' code on a Mac without panels).
+ */
+export const PLUGIN_MODULE_RE = /^plugin:[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+/** From this many tabs the tab row wraps onto a second row (PANELS: plugin tabs make 6 or more). */
+export const TABS_WRAP = 6;
 /** Narrowest open sidebar (D16); a drag below it folds the sidebar to the rail. */
 export const SIDEBAR_MIN = 200;
 /** Widest sidebar, as a share of the board (D16: "62 % of the stage"). */
@@ -78,7 +87,8 @@ export function defaultPrefs(ids) {
 export function normalizePrefs(raw, ids, late = []) {
   const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const known = new Set([...ids, ...late]);
-  const uniq = (a) => (Array.isArray(a) ? a.filter((x, i) => known.has(x) && a.indexOf(x) === i) : []);
+  const isKnown = (x) => known.has(x) || (typeof x === 'string' && PLUGIN_MODULE_RE.test(x)); // PANELS: late too
+  const uniq = (a) => (Array.isArray(a) ? a.filter((x, i) => isKnown(x) && a.indexOf(x) === i) : []);
   const order = uniq(o.order);
   for (const id of ids) if (!order.includes(id)) order.push(id); // a module added in a later version goes last
   let hidden = uniq(o.hidden);
@@ -97,7 +107,7 @@ export function normalizePrefs(raw, ids, late = []) {
   // U7b: a module's own width (a module with `width`, e.g. Chart), kept only once the player has dragged it
   if (o.widths && typeof o.widths === 'object' && !Array.isArray(o.widths)) {
     const w = Object.fromEntries(Object.entries(o.widths)
-      .filter(([k, x]) => known.has(k) && Number.isFinite(x) && x >= SIDEBAR_MIN).map(([k, x]) => [k, Math.round(x)]));
+      .filter(([k, x]) => isKnown(k) && Number.isFinite(x) && x >= SIDEBAR_MIN).map(([k, x]) => [k, Math.round(x)]));
     if (Object.keys(w).length) out.widths = w;
   }
   return out;
@@ -494,6 +504,8 @@ export function rightSidebar(v, o = {}) {
     if (sig === builtFor) return;
     builtFor = sig;
     head.dataset.tabs = String(list.length); // styles-v6-sidebar.css gives 4+ tabs their own row when narrow
+    // PANELS: 6+ tabs (plugin tabs) wrap onto two rows instead of running out of the sidebar (UI-19 widths)
+    head.toggleAttribute('data-many', list.length >= TABS_WRAP);
     tabBtns = new Map();
     railBtns = new Map();
     tabs.replaceChildren(...list.map((id) => {

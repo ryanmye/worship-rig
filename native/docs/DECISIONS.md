@@ -1205,3 +1205,24 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   withdrew stays refused (now also at a folder install); the network rules are unchanged. A folder plugin and a
   catalogue plugin never replace each other: the installed one has to be removed first.
 - The developer switch now turns on only the Web Inspector for plugin pages.
+
+## D68: Plugins can have their own tab in Perform's sidebar (plugin API 1.1 `panel`, Rig 2.2; owner's ask, 2026-12-21)
+
+- The owner, about Perform's sidebar tabs (Drone · Setlist · Notes · Click · Chart): "allow plugins to have their own
+  panel here too". The contract is PANEL.md (coordinator rulings for 2.2, kept by the PANELS lane); details are in
+  CONTRACT_CHANGES "## PANELS (2.2)". (D67 is PLAYNOTES' `play`; the two share the API 1.1 bump.)
+- **Declarative, drawn by Rig.** A plugin sends a list of items (heading, text, status, button, toggle, choice,
+  slider, row) and Rig draws them with its own sidebar parts. A plugin never puts its own page on screen, so a panel
+  follows every theme, keeps 44 px targets and the Perform Lock rules, can't look like Rig's own controls (the
+  header names the plugin) and can't cover PANIC.
+- **Who may ask.** Importers and integrations (a content pack runs no code), with `"api": "1.1"`, a `panel: {title}`
+  block and `permissions.panel: true`. The permission sheet says "Add a tab to Perform’s sidebar".
+- **Where.** The Mac app, where plugins run. Not on the iPad app or the remote in 2.2. A new tab is added at the end,
+  shown; the customize list hides or orders it like Rig's own. Disabled or removed: the tab goes, and its place and
+  hidden choice are kept for a reinstall. Not running: the tab stays and says so, with Start when Settings › Plugins
+  could start it.
+- **Lock.** Under Perform Lock a panel's buttons, toggles, segments and Start need the same 600 ms hold as the
+  drone's key grid; its sliders and long lists are frozen.
+- **`settings.set`** (coordinator, 12-21): a panel's toggles and choices write the plugin's own declared settings,
+  checked like the Settings form, so the panel and Settings › Plugins stay one source of truth. A plugin can never
+  write a secret, a `lan-host` field or a field a `net` entry names: that would let it move its own network grant.
