@@ -891,8 +891,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         });
         await show();
         await plPage('org.example.running');
-        await until(() => !!document.querySelector('[data-testid="pl-perms"]'));
-        const lines = await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent));
+        await until(() => !!document.querySelector('[data-testid="pl-page-perms"]'));
+        const lines = await page.$$eval('[data-testid="pl-page-perms"] li', (l) => l.map((x) => x.textContent));
         assert.ok(lines.includes('Build setlists from your library and set those songs\' keys (never deletes songs '
           + 'or changes their sounds)'), lines.join(' | '));
         await back();
