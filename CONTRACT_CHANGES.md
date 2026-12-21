@@ -17871,4 +17871,6 @@ permissions.md `play`); `native/docs/plugin-api/*.schema.json` are its copies. `
     `caps.places: true`; a note aimed at the song's first filled place raises that slot's meter in the core's render
     and no other; an unaimed note raises at least one; a long note shows in the core's held count, then the player's
     note (through `__rig.midi`) ends the session with play.stopped {player} and the core holds nothing; the same for
-    PANIC (play.stopped {panic}) and for the plugin's stop.
+    PANIC (play.stopped {panic}) and for the plugin's stop. On the M4 (check.sh apple-mac,selftest at a957f212): the row passed in
+    9.4 s; the self-test 86 checks, every required one passed, in 132 s. The row needs 16 s of the plugin rows'
+    budget, so on a slow CI VM it may be reported "not run".

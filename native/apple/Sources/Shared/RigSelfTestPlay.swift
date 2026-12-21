@@ -31,8 +31,8 @@ final class RigSelfTestPlay {
     static let row = "plugins-play"
     /// A slot's meter peak above this counts as sounding (linear; about -80 dBFS).
     static let floor = 1e-4
-    /// The row's budget: about 12 s of steps (2 x 2.4 s of meter windows, the 2.3 s quiet rule, three stops). It
-    /// was 25, and on the M4 the row was "not run" with 21 s left after the other plugin rows (about 49 s of them).
+    /// The row's budget: about 12 s of steps (2 x 2.4 s of meter windows, the 2.3 s quiet rule, three stops); 9.4 s
+    /// measured on the M4. It was 25, and there the row was "not run" with 21 s left after the other plugin rows.
     static let need: TimeInterval = 16
 
     init(host: RigHost, report: RigSelfTestReport, plugins: RigPlugins, tempRoot: URL, deadline: Date,
