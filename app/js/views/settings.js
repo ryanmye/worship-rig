@@ -2437,7 +2437,8 @@ export function mountSettings(el, ctx) {
       learnSection, perfSection, chartRow, songTapRow, appearance, themeCards, themeGrid, lightRow, bankBox,
       outputSelect,
     },
-    renderPacks, learnName: learnNameNow, mappingText, velLabel: (v) => (VEL_OPTS.find((o) => o.value === v) || VEL_OPTS[1]).label,
+    renderPacks, learnName: learnNameNow, mappingText,
+    velLabel: (v) => (VEL_OPTS.find((o) => o.value === v) || VEL_OPTS[1]).label,
     latencyLabel: (v) => (LATENCY_OPTS.find((o) => o.value === v) || {}).label || '',
     about: () => aboutInfo, manualBackupAt: () => manualBackupAt,
   };
