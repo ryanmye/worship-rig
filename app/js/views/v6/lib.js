@@ -108,7 +108,7 @@ export function button(d, cls, content, attrs = {}) {
  * @param {HTMLElement} [o.beside]  open beside this element instead (a strip's ⋯ menu)
  * @param {(body:HTMLElement, pd:ReturnType<typeof disposer>, close:() => void) => (() => void)|void} o.build
  *   fills the body; may return a render() the caller can run while it is open
- * @param {() => void} [o.onClose]
+ * @param {(reason:string) => void} [o.onClose]  reason: overlay.js's ('escape', 'outside', 'api', …)
  * @returns {{el:HTMLElement, close():void, render():void}}
  */
 export function popover(o) {
@@ -149,13 +149,13 @@ export function popover(o) {
     // polish batch 2 (UI6-polish1 O1, U7c F3): Settings can open over it (⌘,): the Esc that closes Settings is
     // Settings' alone
     underModal: true,
-    onClose: () => {
+    onClose: (reason) => {
       pd.dispose();
       el.remove();
       o.anchor.setAttribute('aria-expanded', 'false');
       o.anchor.classList.remove('open');
       closeFn = null;
-      o.onClose?.();
+      o.onClose?.(reason); // DRONEPICK: the Drone sound menu gives the focus back after a keyboard close
     },
   });
   return { el, close, render };

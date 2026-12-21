@@ -17429,3 +17429,64 @@ address of this Mac (loopback, and the Mac's own interface addresses) with "the 
 - **Results.** swift-unit ok 1917, net escapes 56 of 56 refused as expected; node test/unit/plugins 150/150; settings
   suite 161/161; site (privacy) 12 checks; tools/mac/check.sh apple-mac + selftest PASS (85 checks, every required
   one; not required, did not pass: window-visible, window-timers), plugins-integration and plugins-setflow ok.
+
+## DRONEPICK (2.1.x): one Drone sound button and menu on Perform
+
+Ryan (2.1.0 feedback): "drone pad is still bad. i shouldn't have to go all the way into edit view to change it. there
+should be a menu opener right here, and it should show which pad it's using. the three should really be 1 button,
+and they should open into the same menu with everything in it (with perform view in the background). keep the edit
+view open but not the default for switching."
+
+- **`views/v6/sidebar/drone.js`.** The Sound row's Synth | Pad | My Pads (DRONEPAD-SB, 2.0.1) is one button
+  (`v6-drone-sound`, `.v6-dsb`, `aria-haspopup="dialog"`, `data-sound` = `synth` | `pad` | `files`). It names the
+  sound: "Synth", "Pad · <pad name>", "My Pads · <n keys | no folder yet | not connected>". A long name ellipsizes;
+  the whole name is in its title and `aria-label` ("Drone sound: Pad, <name>"). While the drone is off it names the
+  sound the ON tile brings back (the per-song remembered source, skeptic UI6-U3 F2, unchanged). Perform lock
+  disables it, as it did the three buttons, and closes an open menu.
+- **The Drone sound menu** (`v6-drone-menu`, a `lib.js` popover in the view's host, so Perform stays on screen and
+  playable behind it; Esc, a tap outside, the button again or Done close it). A `role="menu"` of `menuitemradio`
+  rows: Synth, My Pads (its folder state under it), then every pad Edit's pad chooser lists (`isDronePad` over
+  `engine.listInstruments()`, in `chooserKinds` groups: "Pads", "My Samples", …), the chosen row checked. A pad the
+  engine no longer lists shows as "<id> (not available)", checked. While a pad is the sound: its Speed (a Perform
+  fader stepping 0.05 a key press, as Edit's) and 1×, and in a browser Edit's "the pad plays in the app" note. While
+  My Pads is the sound: the folder line and Rescan / Choose folder… (the module's own button logic, now
+  `folderAction`). "More drone settings…" goes to Edit › Drone › My Pads (hidden when the menu is opened inside Edit).
+  A tap applies at once and the menu stays open (Speed or another pad can follow): Synth / My Pads always applied at
+  once, and Edit has no audition for the drone (its chooser writes on Use). The writes are the existing ones
+  (`songs.<id>.drone.mode` / `.instrument` / `.padSpeed`, through `controller.scenes.take` first); no store or
+  engine change. Keyboard: Enter / Space on the button opens it with the focus on the chosen row; ↑ / ↓ / Home / End
+  move between rows (they never reach the controller's wheel nudge or song keys); after keyboard use Esc / Done give
+  the focus back to the button. After pointer use nothing keeps the focus (Space stays the sustain pedal).
+  Placement: under the button, else above it (the iPad portrait band sits low), else on the side with more room
+  with the list scrolling (at least 140 px of list).
+- **`views/v6/drone-sound.js`** (new): `browserEngine`, `isDronePad`, `droneSound`, `padSpeedOf`, `speedWord`,
+  `speedText`, `speedKeys` moved here from `views/v6/edit/drone.js`, which re-exports the first three. `speedKeys`
+  takes `{capture: true}` for the Perform fader (its own keydown steps 2 % of the track, which sticks at 0.5× once
+  quantized to 0.05).
+- **`views/v6/lib.js` `popover`**: `onClose` now gets overlay.js's reason (`escape`, `outside`, `api`, …).
+- **Edit › Drone** keeps its controls. Its Key & sound pane mounts this module, so the same button and menu show
+  there too; My Pads' Synth / My Pads / Pad instrument, the chooser, Speed and the folder line are unchanged.
+  `focus: 'pad-back'` (the 2.0.1 sidebar's trip into Edit's chooser) has no caller now and is kept.
+- **UI review of 2.1.0 (drone module), folded in:** (1) a column too short for the module (1440 × 900 with the Start
+  here card, iPad landscape) shows a sticky "More ▾" fade at its fold while there is more below (`v6-drone-more`,
+  0 px tall in the flow; a tap scrolls); (2) a column ≤ 235 px (iPad landscape) shows the key on the ON tile again
+  (the tile has the row to itself there); (3) on a touch screen (`pointer: coarse`) Level / Bright / Move and the
+  menu's Speed are 44 px tall (were 30); (4) while a snapshot holds the drone in its own key (D26.1a) the song's key
+  gets a dashed ring in the grid and the grid's title says which is which (`data-held`).
+- **CSS** (`styles-v6-sidebar.css`, drone rules only): `.v6-dsb*`, `.v6-dmenu` / `.v6-dm-*`, `.v6-d-more*`,
+  `.v6-songkey`, the coarse slider height; the dead `.v6-d-sound .segmented` rules and `styles-v6-states.css`'s
+  locked-segment rule are gone (the button is a plain disabled button, .45).
+- **Tests.** ui-v6 `DRONEPICK` ×3 (the button's words / roles, the menu over Perform with Edit's pad list, a pad
+  applied at once with Speed (0.05 a key, from 0.5× too) and 1×, My Pads' folder line, Synth drops the pad, Done /
+  Esc / outside / the button close it, a long name ellipsized with the whole name in title and label, "(not
+  available)"; the More fade; keyboard: focus on the chosen row, ↑ / ↓ / End wrap and never reach the controller, Esc
+  gives the focus back; Lock disables the button and closes the menu; More drone settings… opens Edit › Drone), the U3
+  Drone / Lock / F2 tests on the button and menu, D26.1 v6 Drone module (the dashed song key under a snapshot);
+  ui-v6-edit `DRONEPICK` (replaces DRONEPAD-SB: no trip to Edit, the menu's pads are the chooser's, Edit's My Pads
+  shows the choice) and U5b (writes through the menu); ui-v6-ipad PORTRAIT sidebar modules (the menu whole on screen
+  and not over its button, a list ≥ 132 px, still Perform; the ON tile's key in a ≤ 235 px column; the drone sliders
+  ≥ 44 px) at every iPad size both ways. On be7e39d7 the new tests fail (ui-v6 2/6 with the filter, ui-v6-edit
+  DRONEPICK, ui-v6-ipad PORTRAIT sidebar modules).
+- **Results.** ui-v6 98/98 (95 before), ui-v6-edit 62/62, ui-v6-ipad 41/41 (1 skipped: WebKit lamps), v6-only 16/16,
+  settings 161/161, remote-full 51/51 (one timing flake in "steps 6–7", green on the rerun), shell phase 1 all
+  passed, node unit pads / dronepad / dronespeed 20/20. Not run: themes (known red), ui-v6-themes.

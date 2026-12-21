@@ -93,6 +93,15 @@ export async function snapTests(x) {
     assert.equal(await ev((pc) => document.querySelector(
       `[data-testid="v6-drone-keys"] .key-btn[data-pc="${pc}"]`)?.getAttribute('aria-checked'), up2), 'true',
     'the key grid shows the snapshot’s key');
+    // DRONEPICK (UI review item 4): the song's own key is marked (dashed) and the grid says which is which
+    const mark = () => ev(() => {
+      const g = document.querySelector('[data-testid="v6-drone-keys"]');
+      return { held: g.dataset.held, title: g.title,
+        song: [...g.querySelectorAll('.key-btn.v6-songkey')].map((b) => Number(b.dataset.pc)) };
+    });
+    let mk = await mark();
+    assert.deepEqual([mk.held, mk.song], ['true', [own]]);
+    assert.match(mk.title, /snapshot holds the drone/);
     const before = h.json;
     const up4 = (own + 4) % 12;
     await page.click(`[data-testid="v6-drone-keys"] .key-btn[data-pc="${up4}"]`);
@@ -113,6 +122,12 @@ export async function snapTests(x) {
     await page.click(tid('v6-drone-on'));
     await until(() => window.__rig.engine.drone?.cfg?.mode === 'synth');
     assert.equal((await ev(HEARD)).json, before);
+    // no snapshot: the grid is the song's key, nothing dashed
+    await ev(() => window.__rig.controller.scenes.go(null));
+    await until(() => document.querySelector('[data-testid="v6-drone-keys"]').dataset.held === 'false');
+    mk = await mark();
+    assert.deepEqual(mk.song, []);
+    assert.match(mk.title, /the drone follows it/);
     // the next change: the snapshot's key again
     await ev(() => {
       window.__rig.controller.scenes.go(null);

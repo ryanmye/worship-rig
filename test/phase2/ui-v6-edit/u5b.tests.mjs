@@ -102,8 +102,12 @@ export async function u5bTests(x) {
           set('[data-testid="v6e-drone-move"] input', 200);
         });
         await page.waitForTimeout(100);
-        await page.click('[data-testid="v6e-drone-mode"] .seg[data-value="files"]');
-        await page.click('[data-testid="v6e-drone-mode"] .seg[data-value="synth"]');
+        // DRONEPICK: the sound is one button and its menu (opened over Edit: the menu's rows keep their v6- ids)
+        for (const v of ['files', 'synth']) {
+          await page.click('[data-testid="v6e-drone-sound"]');
+          await page.click(`[data-testid="v6-drone-menu"] .v6-dm-it[data-value="${v}"]`);
+          await page.click('[data-testid="v6-dm-done"]');
+        }
         await page.click('[data-testid="v6e-drone-keys"] .key-btn[data-pc="2"]');
         await page.click('[data-testid="v6e-drone-quality"] .seg[data-value="true"]');
         await page.click('[data-testid="v6e-drone-quality"] .seg[data-value="false"]');
