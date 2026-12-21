@@ -21,6 +21,7 @@ enum RigSelfTestCI {
     static let ciReportedRows: Set<String> = [
         "page-hidden-tasks", "page-hidden-governor", "page-hidden-flood", "page-hidden-reload", "plugins-setflow-gate",
         "plugins-play", // PLAYNOTES (D67): new in 2.2, reported on CI until it has passed on macos-15
+        "plugins-panel", // PANELS (D68): the same
     ]
 
     /// The rows also relaxed on CI when reported "not run" (the page step skipped for time): the list and the hold.
