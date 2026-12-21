@@ -508,7 +508,7 @@ try {
       const mark = errors.length;
       await storeTheme('nave');
       await ev(() => window.__rig.store.set('settings.view', 'perform'));
-      await page.click('#btn-quick');
+      await page.click('[data-testid="v6-quick"]');
       await page.waitForSelector('[data-testid="quick-theme"]', { state: 'visible' });
       assert.match(await page.textContent('[data-testid="quick-theme"]'), /^Theme: Nave ▸$/);
       await page.click('[data-testid="quick-theme"]');
@@ -518,10 +518,10 @@ try {
       await ev(() => window.__rig.ctx.closeSettings());
       // under Perform lock the row is frozen with the rest of This Mac
       await ev(() => window.__rig.store.set('settings.performLock', true));
-      await page.click('#btn-quick');
+      await page.click('[data-testid="v6-quick"]');
       await page.waitForSelector('[data-testid="quick-theme"]', { state: 'visible' });
       assert.equal(await page.isDisabled('[data-testid="quick-theme"]'), true);
-      await page.click('#btn-quick');
+      await page.click('[data-testid="v6-quick"]');
       await ev(() => window.__rig.store.set('settings.performLock', false));
       assert.deepEqual(errorsSince(mark), []);
     });
@@ -886,10 +886,10 @@ async function walkStates(collect, id) {
     await release();
   });
   await hold();
-  await page.click('#btn-quick');
+  await page.click('[data-testid="v6-quick"]');
   await page.waitForSelector('[data-testid="quick-sheet"]', { state: 'visible' });
   await collect(`${id}:quick`);
-  await page.click('#btn-quick');
+  await page.click('[data-testid="v6-quick"]');
   await release();
   await ev(() => window.__rig.store.set('settings.performLock', true));
   await sleep(200);

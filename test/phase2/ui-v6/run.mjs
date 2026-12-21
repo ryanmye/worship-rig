@@ -42,6 +42,7 @@ import { polish2Tests } from './polish2.tests.mjs';
 import { cvdTests } from './cvd.tests.mjs';
 import { cvd2Tests } from './cvd2.tests.mjs';
 import { uifixTests } from './uifix.tests.mjs';
+import { designpTests } from './designp.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -161,7 +162,7 @@ try {
       rows: ['v6-songbar', 'v6-snaps', 'v6-board', 'v6-bottom', 'v6-left', 'v6-right', 'v6-piano']
         .filter((t) => !document.querySelector(`[data-testid="${t}"]`)),
       strips: document.querySelectorAll('.v6-strip:not([hidden])').length,
-      slots: window.__rig.store.currentSong().patch.slots.length,
+      slots: window.__rig.store.currentSong().patch.slots.filter(Boolean).length, // UI-2: empty places hidden
       baseline: window.__rig.ctx.getBaseline()?.id === window.__rig.store.currentSong().id,
     }));
     assert.deepEqual({ ...r, strips: r.strips === r.slots }, {
@@ -361,12 +362,13 @@ try {
     + 'chooser over Perform',
     async () => {
     const n0 = (await song()).patch.slots.length;
+    const v0 = await ev(() => document.querySelectorAll('.v6-strip:not([hidden])').length); // UI-2: on show
     await page.click(tid('v6-more-0'));
     await page.click(tid('v6-dup-0'));
     await until((n) => window.__rig.store.currentSong().patch.slots.length === n + 1, n0);
     const s = await song();
     assert.deepEqual(s.patch.slots[1].instrument, s.patch.slots[0].instrument, 'the copy sits next to it (D23.2)');
-    await until((n) => document.querySelectorAll('.v6-strip:not([hidden])').length === n + 1, n0);
+    await until((n) => document.querySelectorAll('.v6-strip:not([hidden])').length === n + 1, v0);
     // Remove (the copy): a short press does nothing, a hold removes
     await page.click(tid('v6-more-1'));
     await page.click(tid('v6-remove-1'));
@@ -381,17 +383,23 @@ try {
     await until(() => document.body.dataset.view === 'edit');
     await ev(() => window.__rig.ctx.setView('perform'));
     await until(() => document.body.dataset.view === 'perform');
-    // + Add instrument: an empty slot at the end, then the chooser on it over Perform (UI-1)
+    // + Add instrument: an empty place (UI-2: a hidden one after the last instrument, else a new one at the end), then
+    // the chooser on it over Perform (UI-1)
+    const want = await ev(() => {
+      const sl = window.__rig.store.currentSong().patch.slots;
+      const last = sl.reduce((k, x, i) => (x ? i : k), -1);
+      for (let i = last + 1; i < sl.length; i++) if (!sl[i]) return i;
+      return sl.length;
+    });
     await page.click(tid('v6-add'));
-    await until((n) => window.__rig.store.currentSong().patch.slots.length === n + 1, n0);
-    await until((n) => window.__rig.views.v6.chooser?.slot === n, n0);
+    await until((n) => window.__rig.views.v6.chooser?.slot === n, want);
     assert.equal(await ev(() => document.body.dataset.view), 'perform', 'UI-1: Add stays in Perform');
     assert.match(await page.textContent('#view-perform .v6e-ch-title'), /Choose a sound/);
-    assert.equal((await song()).patch.slots[n0], null, 'an empty slot');
+    assert.equal((await song()).patch.slots[want], null, 'an empty place');
     await page.click(tid('v6e-ch-cancel'));
     await until(() => !window.__rig.views.v6.chooser);
-    await until((n) => document.querySelector(`[data-testid="v6-name-${n}"]`)?.textContent === 'Empty', n0);
-    assert.equal(await page.textContent(tid(`v6-change-${n0}`)), 'Choose');
+    // UI-2: the empty place is not shown (no "Empty" strip with "Choose")
+    await until((n) => !document.querySelector(`[data-testid="v6-strip-${n}"]`)?.getClientRects().length, want);
   });
 
   await T('> 5 instruments: five-across width, the row scrolls, name pills light and jump', async () => {
@@ -505,8 +513,11 @@ try {
     assert.equal(await page.isVisible(tid('v6-snap-chip')), false);
   });
 
-  await T('song bar: Transpose + / "you play", Sing it in, Space room, Notes, Setlist cue + GO', async () => {
+  await T('song bar: Key › + / "you play", Esc, Room, the Setlist module cue + GO', async () => {
     const s0 = await song();
+    // UI-5: − / + live in the Key popover
+    await page.click(tid('v6-key'));
+    await until(() => !!document.querySelector('[data-testid="v6-sing"]'));
     await page.click(tid('v6-transpose-up'));
     await until((h0) => window.__rig.store.currentSong().hearIn === (h0 + 1) % 12, s0.hearIn);
     assert.equal(await page.isVisible(tid('v6-playin')), true);
@@ -514,24 +525,19 @@ try {
     await page.click(tid('v6-transpose-down'));
     await until((h0) => window.__rig.store.currentSong().hearIn === h0, s0.hearIn);
     assert.equal(await page.isVisible(tid('v6-playin')), false);
-    // Sing it in: opens, Esc closes it (no panic)
+    // the popover: Esc closes it (no panic)
     await armPanics();
-    await page.click(tid('v6-key'));
-    await until(() => !!document.querySelector('[data-testid="v6-sing"]'));
     await page.keyboard.press('Escape');
     await until(() => !document.querySelector('[data-testid="v6-sing"]'));
     assert.equal(await ev(() => window.__panics), 0);
-    // Space room: Hall
+    // Room (UI-4: was Space): Hall
     await page.click(tid('v6-space'));
     await page.click(tid('v6-room-hall'));
     await until(() => document.querySelector('[data-testid="v6-space"] .v6-space-t').textContent === 'Hall');
-    // Notes (U3: the button opens the sidebar on its Notes module)
-    await page.click(tid('v6-notes'));
-    await until(() => !!document.querySelector('[data-testid="v6-notes-mod"]'));
-    assert.equal(await page.getAttribute(tid('v6-notes'), 'aria-pressed'), 'true');
-    // Setlist (U3: in the sidebar): tap the next entry = cue; GO plays it
+    // Setlist (U3: in the sidebar; UI-11: the song bar's button that only opened it is gone): the next entry = cue;
+    // GO plays it
     const first = s0.id;
-    await page.click(tid('v6-setlist'));
+    await ev(() => window.__rig.views.v6.sidebar.open('setlist'));
     await until(() => !!document.querySelector('[data-testid="v6-setlist-mod"]'));
     const cur = await ev(() => window.__rig.store.currentIndex());
     await page.click(tid(`v6-sl-${cur + 1}`));
@@ -554,7 +560,7 @@ try {
     async () => {
     // Revert: transpose, then hold
     const h0 = (await song()).hearIn;
-    await page.click(tid('v6-transpose-up'));
+    await ev(() => window.__rig.controller.transposeUp());
     await until((x) => window.__rig.store.currentSong().hearIn !== x, h0);
     await until(() => !document.querySelector('[data-testid="v6-revert"]').disabled);
     await page.click(tid('v6-revert'));
@@ -580,14 +586,13 @@ try {
     assert.equal(await page.isDisabled(tid('v6-remove-0')), true);
     assert.equal(await page.isDisabled(tid('v6-dup-0')), true);
     await page.keyboard.press('Escape');
-    // transpose needs a hold while locked
-    const h1 = (await song()).hearIn;
-    await page.click(tid('v6-transpose-up'));
+    // the key needs a hold while locked (UI-5: the Key button opens − / +; designp.tests.mjs has the rest)
+    await page.click(tid('v6-key'));
     await page.waitForTimeout(150);
-    assert.equal((await song()).hearIn, h1);
-    await hold(tid('v6-transpose-up'));
-    await until((x) => window.__rig.store.currentSong().hearIn !== x, h1);
-    await hold(tid('v6-transpose-down'));
+    assert.equal(await ev(() => !!document.querySelector('[data-testid="v6-sing"]')), false);
+    await hold(tid('v6-key'));
+    await until(() => !!document.querySelector('[data-testid="v6-sing"]'));
+    await page.keyboard.press('Escape');
     await hold(tid('v6-lock'));
     await until(() => !window.__rig.store.get().settings.performLock);
   });
@@ -1209,13 +1214,13 @@ try {
       await page.keyboard.press('Escape');
       await until(() => window.__panics === 1 && !document.querySelector('[data-testid="v6-sing"]'));
       assert.equal(await held(), 0, 'the held note is let go');
-      // the Quick sheet open (non-modal; Esc closes it today without a panic)
-      await page.click('#btn-quick');
+      // the Quick sheet open (non-modal; Esc closes it today without a panic). UI-15: the left column's Quick
+      await page.click(tid('v6-quick'));
       await until(() => window.__rig.views.perform.quickOpen === true);
       await page.keyboard.press('Escape');
       await until(() => window.__panics === 2 && window.__rig.views.perform.quickOpen === false);
       // a focused control: today the first Esc only lets go of it
-      await page.focus(tid('v6-transpose-up'));
+      await page.focus(tid('v6-space')); // UI-5: the Transpose stepper is gone; the Room button is a control
       await page.keyboard.press('Escape');
       await until(() => window.__panics === 3);
       // a held-down Esc (auto-repeat) is one panic
@@ -1344,15 +1349,16 @@ try {
       await until(() => !!document.querySelector('[data-testid="v6-perform"]')
         && !!document.querySelector('[data-testid="v6-edit"]'));
     }
-    // the top-bar Quick button opens the sheet in v6 too
-    await page.click('#btn-quick');
+    // the Quick button opens the sheet after the cycles too (UI-15: the left column's; the top bar's is not shown)
+    await page.click(tid('v6-quick'));
     await until(() => window.__rig.views.perform.quickOpen === true);
-    await page.click('#btn-quick');
+    await page.click(tid('v6-quick'));
     await until(() => window.__rig.views.perform.quickOpen === false);
   });
 
   // skeptic UI6-U1 F1 / F2 (native/docs/reviews/UI6-U1.md)
-  await T('a Remove that shifts the slots: empty strips show no stale level / sends; open ⋯ menus close', async () => {
+  await T('a Remove that shifts the slots: an emptied place is hidden (UI-2), no stale level; ⋯ menus close',
+    async () => {
     await ev(() => window.__rig.ctx.setView('perform'));
     await ev(() => window.__rig.controller.scenes.go(null));
     assert.equal(await setSlots(4), 4);
@@ -1365,7 +1371,8 @@ try {
       store.set(`songs.${id}.patch.slots.1.octave`, 1);
       store.set(`songs.${id}.patch.slots.2`, null);
     });
-    await until(() => document.querySelector('[data-testid="v6-name-2"]')?.textContent === 'Empty');
+    // UI-2: the empty place has no strip
+    await until(() => !document.querySelector('[data-testid="v6-strip-2"]').getClientRects().length);
     // F2: slot 3's ⋯ menu is open when slot 0 goes (Edit, a learned control, another window…)
     await page.click(tid('v6-more-3'));
     await until(() => !!document.querySelector('[data-testid="v6-menu-3"]'));
@@ -1373,8 +1380,16 @@ try {
       const { store } = window.__rig;
       store.removeSlot(store.currentSong().id, 0);
     });
-    // F1: the old slot 1 is now 0 and the empty slot is now 1; strip 1 must not keep 0.9 / 80 % / +1
-    await until(() => document.querySelector('[data-testid="v6-name-1"]')?.textContent === 'Empty');
+    // F1: the old slot 1 is now 0 and the empty slot is now 1 (hidden, UI-2); once strip 1 holds an instrument again
+    // it must not keep 0.9 / 80 % / +1
+    await until(() => !document.querySelector('[data-testid="v6-strip-1"]').getClientRects().length);
+    assert.equal(await ev(() => document.querySelectorAll('.v6-pop').length), 0, 'F2: the ⋯ menu closed');
+    await ev(() => {
+      const { store } = window.__rig;
+      store.set(`songs.${store.currentSong().id}.patch.slots.1`, { instrument: { type: 'synth', id: 'strings' },
+        octave: 0, sends: { reverb: 0, delay: 0, chorus: 0 } });
+    });
+    await until(() => document.querySelector('[data-testid="v6-strip-1"]').getClientRects().length > 0);
     const r = await ev(() => {
       const s1 = document.querySelector('[data-testid="v6-strip-1"]');
       const val = s1.querySelector('.fader-value');
@@ -1387,9 +1402,9 @@ try {
         dots: s1.querySelectorAll('.cdi:not([hidden])').length,
       };
     });
-    assert.deepEqual(r, { menus: 0, fader: r.fader, valueShown: false, chips: [false, false, false], dots: 0 });
-    assert.ok(r.fader <= Number(await page.getAttribute('[data-testid="v6-fader-1"] input', 'min')) + 1e-9,
-      `empty strip fader at ${r.fader}`);
+    // the new instrument's own sends and octave (none), not the old slot 1's 80 % / +1
+    assert.deepEqual({ menus: r.menus, valueShown: r.valueShown, chips: r.chips },
+      { menus: 0, valueShown: true, chips: [false, false, false] });
   });
 
   // skeptic UI6-U1 F3: the Mac app's minimum window (main.js minWidth / minHeight 1024 × 700)
@@ -1422,6 +1437,8 @@ try {
   // UIFIX (2.1.x): the UI review's clear fixes (uifix.tests.mjs)
   await uifixTests({ T, page, browser, origin, ev, until, tid, song, settled, hold, setSlots, assert, armPanics,
     clearToasts: clearToastsInPage });
+  // DESIGN-P (2.1.x): Ryan's picks from the UI review (designp.tests.mjs)
+  await designpTests({ T, page, ev, until, tid, song, settled, hold, setSlots, assert, armPanics });
 
   await T('screenshots: 1280×800 Sanctuary, 2 / 5 / 7 instruments', async () => {
     await ev(() => window.__rig.ctx.setView('perform'));

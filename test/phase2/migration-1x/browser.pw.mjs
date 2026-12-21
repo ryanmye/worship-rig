@@ -101,7 +101,10 @@ async function assertShows1x(page, label) {
   // D64 (2.0.2): the v6 Perform (the song bar's name, the sidebar's Setlist module)
   await until(page, (name) => document.querySelector('[data-testid="v6-song-name"]')?.textContent.trim() === name,
     CURRENT);
-  if (!(await page.isVisible('[data-testid="v6-setlist-mod"]'))) await page.click('[data-testid="v6-setlist"]');
+  // DESIGN-P UI-11: the song bar's Setlist button is gone; the sidebar's Setlist tab is the way
+  if (!(await page.isVisible('[data-testid="v6-setlist-mod"]'))) {
+    await page.evaluate(() => window.__rig.views.v6.sidebar.open('setlist'));
+  }
   await page.waitForSelector('[data-testid="v6-slist"]', { state: 'visible', timeout: 15000 });
   const strip = await page.locator('[data-testid="v6-slist"]').first().textContent();
   for (const id of SUNDAY.songIds) assert.ok(strip.includes(V1.songs[id].name), `${label}: setlist shows ${V1.songs[id].name}`);

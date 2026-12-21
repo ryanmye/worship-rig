@@ -147,7 +147,8 @@ test('pack songs survive a reload and are not added again (two boots)', () => {
 test('schema: none = a 1.x song (4 slots); a schema-2 entry keeps its slot count; a newer one is skipped', () => {
   const { s, warns } = storeWithWarns();
   const six = song('Six Lanes');
-  six.patch = { ...six.patch, slots: [...six.patch.slots, null, null] };
+  // UI-2: a new song has its 2 instruments only (it had 2 empty places too), so pad to 6 places here
+  six.patch = { ...six.patch, slots: [...six.patch.slots, ...Array(6 - six.patch.slots.length).fill(null)] };
   const r = s.topUpPacks([
     entry('P:legacy.json', song('Old Lanes'), { schema: undefined }),
     entry('P:six.json', six),

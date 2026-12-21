@@ -172,8 +172,9 @@ async function runMode(mode, browser) {
       assert.ok((await page.locator('select.st-output option').count()) >= 1);
       assert.match(await page.textContent('.st-learn-table tbody tr:first-child th'), /^Instrument 1 level/); // UI-10
       assert.ok(await page.$('tr[data-control="swell"]'), 'swell row present');
-      // polish-2B naming (ux-round2 #5): the reverb return is "Space level", as in Edit's Wheels & pedal
-      assert.equal(await page.textContent('tr[data-control="fx.reverb.returnGain"] th'), 'Space level');
+      // polish-2B naming (ux-round2 #5): the reverb return is "Room level" (DESIGN-P UI-4; was "Space level"), as in
+      // Edit's Wheels & pedal
+      assert.equal(await page.textContent('tr[data-control="fx.reverb.returnGain"] th'), 'Room level');
       assert.equal(await ev(() => /Reverb level/.test(document.querySelector('.st-learn-table').textContent)), false);
       assert.equal(await ev(() => document.body.dataset.dialogOpen), '1', 'dialog flag while Settings is open');
       for (const [w, hgt] of SIZES) {
@@ -1428,7 +1429,7 @@ async function runMode(mode, browser) {
         await sleep(100);
         assert.ok(await ev(() => window.__rig.controller._debug().held.some(([n]) => n === 63)), 'no panic (Perform)');
         await ev(() => window.__rig.controller.perform.noteOff(63));
-        await page.click('#btn-quick');
+        await page.click('[data-testid="v6-quick"]'); // DESIGN-P UI-15: the left column's Quick is the one button
         await until(() => window.__rig.views.perform.quickOpen === true);
         await ev(() => window.__rig.controller.perform.noteOn(64, 100));
         await page.keyboard.press('Escape');
@@ -1440,7 +1441,7 @@ async function runMode(mode, browser) {
         await page.click(tog);
         await until(() => !('escPanics' in window.__rig.store.get().settings));
         await closeSettings();
-        await page.click('#btn-quick');
+        await page.click('[data-testid="v6-quick"]');
         await until(() => window.__rig.views.perform.quickOpen === true);
         await ev(() => window.__rig.controller.perform.noteOn(65, 100));
         await page.keyboard.press('Escape');

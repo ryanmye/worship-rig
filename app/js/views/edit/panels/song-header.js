@@ -108,7 +108,7 @@ export default {
     const keyVal = h('b.ev2-song-keyval');
     const keyPlay = h('span.ev2-song-muted');
     const keyChip = h('button.ev2-song-chip.ev2-song-keychip', {
-      type: 'button', dataset: { chip: 'key' }, title: 'Easy Transpose: play in one key, hear another',
+      type: 'button', dataset: { chip: 'key' }, title: 'Key: the band hears one key, your hands play another',
     }, h('span.ev2-song-chipcap', { text: 'Key' }), keyDot, keyVal, keyPlay, icon('down', 14));
     keyChip.addEventListener('click', () => ctx.select('song', { focus: 'key' }));
     binder.fn(KEY_RELS, (s) => {
@@ -122,7 +122,8 @@ export default {
         keyPlay.replaceChildren(h('span.ev2-song-playw', { text: '· you play ' }),
           h('span.ev2-song-playk', { text: `${play}${oct}` }));
       } else setText(keyPlay, `· you play ${play}${oct}`);
-      keyChip.setAttribute('aria-label', `Key ${hear}, you play ${play}${oct}. Open Easy Transpose`);
+      // UI-5: Perform's Key button's words ("Band hears / you play")
+      keyChip.setAttribute('aria-label', `Key: band hears ${hear}, you play ${play}${oct}. Open the key settings`);
     });
 
     // ---- BPM chip: the number opens the tempo field; Tap sets it

@@ -62,8 +62,9 @@ export const PHONE_HIDDEN = Object.freeze(['[data-testid="v6-chart-place"]']);
 /**
  * Views review S2: below full access (Control, and D52's Charts & notes), the trusted-only controls the views leave
  * enabled (they opened dialogs or looked live and were refused only at the end) are hidden: Save / Update snapshot,
- * Arrange, the Space room, the key and transpose, Revert, Fade out, the Quick sheet, Click's Tap and tempo, Setlist's
- * + Add. Add a chart is hidden for Control only (D52: the Charts & notes level edits and imports charts).
+ * Arrange, the Room (reverb), the key and transpose (Key popover), Revert, Fade out, the Quick sheet, Click's Tap
+ * and tempo, Setlist's + Add. Add a chart is hidden for Control only (D52: the Charts & notes level edits and imports
+ * charts).
  */
 export const CONTROL_HIDDEN = Object.freeze([
   '[data-testid="v6-snap-save"]', '[data-testid="v6-snap-update"]', '[data-testid="v6-arrange"]',
@@ -71,13 +72,16 @@ export const CONTROL_HIDDEN = Object.freeze([
   '[data-testid="v6-transpose-up"]', '[data-testid="v6-revert"]', '[data-testid="v6-fade"]', '[data-testid="v6-quick"]',
   '[data-testid="v6-click-tap"]', '[data-testid="v6-sl-add"]', '[data-testid="v6-snap-new"]',
   '[data-testid="v6-click-down"]', '[data-testid="v6-click-up"]',
+  // UI-27: the song bar's Tap (Click's Tap is hidden for the same reason: a tempo write)
+  '[data-testid="v6-bpm-tap"]',
 ]);
 /** Control only: Add a chart (the Charts & notes level keeps it). */
 // switch-on review S4: and the chart header's "Add a chart…" / "Edit chart…" (Control can't write a chart, and the
 // views' Lock look showed it live-looking and dead, its title saying "Perform lock is on")
 // D55: and the chart's History (its Undo / Redo / Restore are chart writes)
+// UI-11: and the Notes module's Edit (the Charts & notes level writes songs.<id>.notes, D52)
 export const CONTROL_ONLY_HIDDEN = Object.freeze(['[data-testid="v6-chart-add"]', '[data-testid="v6-chart-edit"]',
-  '[data-testid="v6-chart-history"]']);
+  '[data-testid="v6-chart-history"]', '[data-testid="v6-notes-edit"]']);
 /**
  * Views review S2, D52: below full access, shown but not touchable (they read the Mac's state): every control on a
  * strip (ON, fader, steps, Change, ⋯; the strips row still scrolls), the snapshot chips (going to one is trusted,
