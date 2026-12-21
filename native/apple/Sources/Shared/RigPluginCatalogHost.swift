@@ -100,6 +100,8 @@ final class RigPluginCatalogHost {
         testOrigin = RigDownloadHosts.testOrigin(base: base, defaultBase: RigUpdateRelease.defaultDownloadBase)
         networkAllowed = test || (!RigSelfTest.requested && env["RIG_UPDATE_CHECK"] != "0")
         loadStored()
+        // PLUGFOLDER (D66): a withdrawn version is refused from a folder too, at install, not only at the next check
+        plugins.store.revokedCheck = { [weak self] id, version in self?.current?.isRevoked(id, version) == true }
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                               object: nil, queue: .main) { [weak self] _ in
             self?.discardPending()
@@ -209,11 +211,18 @@ final class RigPluginCatalogHost {
         return out
     }
 
+    /// PLUGFOLDER (D66): the installed ids that came from a folder (never offered, updated or replaced from here).
+    private func folderIds() -> Set<String> {
+        guard let store else { return [] }
+        return Set(store.list(rigVersion: rigVersion).map(\.id).filter { !store.fromCatalogue($0) })
+    }
+
     /// `pluginCatalog`: Available and the state of the catalogue.
     func view() -> [String: Any] {
         var v: [String: Any] = ["ok": true, "off": !updatesEnabled(), "fetching": client != nil,
                                 "installing": installing.keys.sorted(), "rigVersion": rigVersion,
-                                "available": current?.offers(installed: installedVersions(), rigVersion: rigVersion)
+                                "available": current?.offers(installed: installedVersions(), fromFolder: folderIds(),
+                                                             rigVersion: rigVersion)
                                     ?? []]
         if let c = current {
             v["seq"] = c.seq
@@ -226,7 +235,9 @@ final class RigPluginCatalogHost {
 
     /// Installed's Update: a newer catalogue version of `p`, or nil.
     func updateInfo(_ p: RigInstalledPlugin) -> [String: Any]? {
-        guard let c = current, let e = c.entry(p.id), !c.isRevoked(e.id, e.version),
+        // PLUGFOLDER (D66): a plugin from a folder is updated from its folder only
+        guard let c = current, store?.fromCatalogue(p.id) == true, let e = c.entry(p.id),
+              !c.isRevoked(e.id, e.version),
               RigPluginCatalog.state(e, installed: p.manifest.version, rigVersion: rigVersion) == "update" else {
             return nil
         }
@@ -268,7 +279,9 @@ final class RigPluginCatalogHost {
         guard let c = current, let store, let plugins else {
             return done(.failure(RigPluginFilesError(code: "not-found", message: "the catalogue isn't loaded yet")))
         }
-        if let e = c.installCheck(id, installed: installedVersions()[id], rigVersion: rigVersion) {
+        let have = installedVersions()[id]
+        if let e = c.installCheck(id, installed: have, fromFolder: have != nil && !store.fromCatalogue(id),
+                                  rigVersion: rigVersion) {
             return done(.failure(RigPluginFilesError(code: e.code, message: e.message)))
         }
         if let s = pending.removeValue(forKey: id) { store.discard(s) } // the user's install replaces it
@@ -310,7 +323,8 @@ final class RigPluginCatalogHost {
     private func planUpdates() {
         guard let c = current, let store else { return }
         let todo = store.list(rigVersion: rigVersion).filter { p in
-            guard p.signed, installing[p.id] == nil, pending[p.id] == nil, let e = c.entry(p.id),
+            guard p.signed, store.fromCatalogue(p.id), // PLUGFOLDER: a folder plugin updates from its folder
+                  installing[p.id] == nil, pending[p.id] == nil, let e = c.entry(p.id),
                   !c.isRevoked(e.id, e.version), needsOK[p.id] != e.version else { return false }
             return RigPluginCatalog.state(e, installed: p.manifest.version, rigVersion: rigVersion) == "update"
         }

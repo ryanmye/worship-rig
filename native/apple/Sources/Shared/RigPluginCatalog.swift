@@ -171,7 +171,9 @@ struct RigPluginCatalog {
     }
 
     /// Available: one row per entry not revoked, with its state against `installed` (id → version) and this Rig.
-    func offers(installed: [String: String], rigVersion: String) -> [[String: Any]] {
+    /// PLUGFOLDER (D66): an id in `fromFolder` (installed from a folder) is state `folder`: the catalogue never
+    /// replaces it (RigPluginStore.originClash).
+    func offers(installed: [String: String], fromFolder: Set<String> = [], rigVersion: String) -> [[String: Any]] {
         plugins.filter { !isRevoked($0.id, $0.version) }.map { e in
             var o: [String: Any] = ["id": e.id, "name": RigPluginText.display(e.name, max: RigPluginText.nameMax),
                                     "version": e.version, "minRig": e.minRig, "kind": e.kind, "size": e.size,
@@ -180,13 +182,14 @@ struct RigPluginCatalog {
                                     "permissionsSummary": e.permissionsSummary.map {
                                         RigPluginText.display($0, max: RigPluginText.labelMax)
                                     }]
-            o["state"] = Self.state(e, installed: installed[e.id], rigVersion: rigVersion)
+            o["state"] = installed[e.id] != nil && fromFolder.contains(e.id) ? "folder"
+                : Self.state(e, installed: installed[e.id], rigVersion: rigVersion)
             if let v = installed[e.id] { o["installed"] = v }
             return o
         }
     }
 
-    /// install | installed | update | older | needs-rig
+    /// install | installed | update | older | needs-rig (and `folder` from `offers`, PLUGFOLDER)
     static func state(_ e: RigPluginCatalogEntry, installed: String?, rigVersion: String) -> String {
         if (RigPluginManifest.compareVersions(e.minRig, rigVersion) ?? 1) > 0 { return "needs-rig" }
         guard let v = installed else { return "install" }
@@ -198,9 +201,15 @@ struct RigPluginCatalog {
     }
 
     /// nil when `id` may be installed from this catalogue now; else why not.
-    func installCheck(_ id: String, installed: String?, rigVersion: String) -> RigPluginCatalogError? {
+    /// PLUGFOLDER (D66): `fromFolder` = the installed copy came from a folder, which the catalogue never replaces.
+    func installCheck(_ id: String, installed: String?, fromFolder: Bool = false,
+                      rigVersion: String) -> RigPluginCatalogError? {
         guard let e = entry(id) else { return .init(code: "not-found", message: "\(id) is not in the catalogue") }
         if isRevoked(e.id, e.version) { return .init(code: "revoked", message: "\(e.version) was withdrawn") }
+        if installed != nil && fromFolder {
+            return .init(code: "origin", message: "\(id) was added from a folder. Remove it first to install it from "
+                + "Worship Rig’s catalogue")
+        }
         switch Self.state(e, installed: installed, rigVersion: rigVersion) {
         case "needs-rig": return .init(code: "needs-rig", message: "needs Worship Rig \(e.minRig) (this is \(rigVersion))")
         case "installed": return .init(code: "installed", message: "\(e.version) is already installed")

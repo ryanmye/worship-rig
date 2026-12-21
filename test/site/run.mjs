@@ -7,7 +7,8 @@
 //   - the Download buttons point at releases/latest/download/Worship-Rig-arm64.dmg, the 1.1.2 link is there;
 //   - the drone demo creates no AudioContext until a key is pressed, then exactly one;
 //   - the widgets work by keyboard (tabs, scenes, sounds, transpose, FAQ, which file, the demo) with a focus ring;
-//   - reduced motion: everything visible at once, no running animations.
+//   - reduced motion: everything visible at once, no running animations;
+//   - privacy.html's Plugins list says plugins can be added from a folder, with the warning (PLUGFOLDER).
 //   node test/site/run.mjs [--shots <dir>] [--only index|privacy]
 // Screenshots (full page, one per page × width × scheme, plus reduced motion at 1440) go to --shots, if given.
 import http from 'node:http';
@@ -145,6 +146,13 @@ async function run() {
                   .filter((a) => a.playState === 'running').length);
                 check(anims === 0, `${tag}: ${anims} running animations under reduced motion`);
               }
+            }
+            if (name === 'privacy') {
+              // PLUGFOLDER (D66): folder plugins are for everyone, with a warning; no developer switch any more
+              const pl = await page.$eval('#plugins + p + ul', (u) => u.textContent.replace(/\s+/g, ' '));
+              check(/Plugins from a folder\./.test(pl) && /only add plugins you trust/.test(pl),
+                `${tag}: privacy says plugins can be added from a folder, with the warning`);
+              check(!/developer switch/.test(pl), `${tag}: privacy still says folder plugins need the developer switch`);
             }
             if (SHOTS && (motion === 'no-preference' || w === 1440)) {
               await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));

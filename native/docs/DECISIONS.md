@@ -1190,3 +1190,18 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Repos (D58 addendum, 2026-12-06):** public, one per plugin. The SDK and spec go in their own repo under MIT, and
   SetFlow moves out of `plugins/setflow` into its own repo under PolyForm Noncommercial.
 - **Gate before release:** one session with a real SetFlow on Ryan's network.
+
+## D66: Add a plugin from a folder, for everyone (Ryan, 2026-12-20, in chat)
+
+- Ryan: "make easy install section in plugin folder where user can click and select a plugin folder to use". This
+  changes D65's "Install from folder (unsigned) stays behind the developer switch".
+- **Settings › Plugins › Add a plugin from a folder** (Choose folder…) is for everyone: the native folder panel, the
+  same install pipeline (checks, copy and hashes off the main thread), the plugin lands off and the permission sheet
+  opens. A plugin added this way has **Update from folder** (was the developer's Reload).
+- **Unsigned is allowed, with a warning.** An unsigned folder plugin runs once the user allows it on the permission
+  sheet, without the developer switch. Its sheet and row say "Added from a folder: not checked by Worship Rig. Only
+  add plugins you trust."
+- **What stays.** A `com.ryanmye.*` id still installs only when Worship Rig's key signed it; a version the catalogue
+  withdrew stays refused (now also at a folder install); the network rules are unchanged. A folder plugin and a
+  catalogue plugin never replace each other: the installed one has to be removed first.
+- The developer switch now turns on only the Web Inspector for plugin pages.

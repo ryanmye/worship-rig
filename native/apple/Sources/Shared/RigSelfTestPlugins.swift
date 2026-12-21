@@ -5,8 +5,9 @@
 // (enableSelfTestPlugins: no UserDefaults, no Web Inspector, the shorter `limits` below).
 //
 //   plugins-off       PLUGINS21 (2.1): the developer switch off makes a host for everyone (no folder until an
-//                     install, no Web Inspector) where an unsigned plugin is listed `blocked` and never starts, and
-//                     Install from folder / Reload answer "developer only"; the self-test's own host made none at
+//                     install, no Web Inspector); PLUGFOLDER (D66): there an allowed unsigned folder plugin starts,
+//                     and Add from a folder (the panel through `pickFolder`), Update from folder and a cancelled
+//                     pick answer without the switch; the self-test's own host made none at
 //                     launch (its page has no pluginList, no rig.plugins, and never requested plugin-actions.js);
 //                     safe start (⌥ or RigPluginsOff) lists but starts nothing, and the same store with auto-start
 //                     starts its plugin (negative control)
@@ -554,33 +555,61 @@ final class RigSelfTestPlugins {
         }
         let offRoot = tmp.appendingPathComponent("PluginsOff", isDirectory: true)
         let fm = FileManager.default
-        if let everyone = RigPlugins.make(decision: RigPluginSwitch.decide(developer: false, pluginsOff: false,
-                                                                           optionHeld: false),
-                                          root: offRoot, persist: false) {
-            if everyone.developer || everyone.inspectable { bad.append("switch off: developer tools on") }
-            if fm.fileExists(atPath: offRoot.path) { bad.append("a plugins folder was made before any install") }
-            let unsignedSrc = tmp.appendingPathComponent("plugin-src-off/unsigned", isDirectory: true)
-            write(unsignedSrc, ["manifest.json": manifest(Self.crashId, name: "Selftest Unsigned"),
-                                "main.js": js("hello();\n", Self.crashId)])
-            _ = try? everyone.store.install(from: unsignedSrc, rigVersion: everyone.rigVersion)
-            allow(everyone, Self.crashId)
-            everyone.launch()
-            let row = (everyone.list()["plugins"] as? [[String: Any]])?.first
-            if row?["blocked"] as? String == nil || row?["signed"] as? Bool != false {
-                bad.append("switch off: the unsigned plugin is not listed blocked: \(row.map { "\($0)" } ?? "none")")
+        guard let everyone = RigPlugins.make(decision: RigPluginSwitch.decide(developer: false, pluginsOff: false,
+                                                                              optionHeld: false),
+                                             root: offRoot, persist: false) else {
+            bad.append("RigPlugins.make made no host with the switch off (2.1: plugins for everyone)")
+            return rowOffRest(t, bad, next)
+        }
+        if everyone.developer || everyone.inspectable { bad.append("switch off: developer tools on") }
+        if fm.fileExists(atPath: offRoot.path) { bad.append("a plugins folder was made before any install") }
+        // PLUGFOLDER (D66): an unsigned plugin from a folder, allowed on the sheet, runs without the switch
+        let unsignedSrc = tmp.appendingPathComponent("plugin-src-off/unsigned", isDirectory: true)
+        write(unsignedSrc, ["manifest.json": manifest(Self.crashId, name: "Selftest Unsigned"),
+                            "main.js": js("hello();\n", Self.crashId)])
+        _ = try? everyone.store.install(from: unsignedSrc, rigVersion: everyone.rigVersion)
+        allow(everyone, Self.crashId)
+        everyone.launch()
+        let row = (everyone.list()["plugins"] as? [[String: Any]])?.first
+        if !(row?["blocked"] is NSNull) || row?["signed"] as? Bool != false || row?["fromFolder"] as? Bool != true {
+            bad.append("switch off: the unsigned folder plugin is not listed runnable, unsigned, from a folder: "
+                       + "\(row.map { "\($0)" } ?? "none")")
+        }
+        if everyone.runner(Self.crashId) == nil {
+            bad.append("switch off: an allowed unsigned folder plugin did not start")
+        }
+        everyone.stopAll(now: true)
+        // "Add a plugin from a folder" and "Update from folder" answer without the switch (the panel is the seam)
+        let folderSrc = tmp.appendingPathComponent("plugin-src-off/folder", isDirectory: true)
+        write(folderSrc, ["manifest.json": manifest(Self.otherId, name: "Selftest Folder"),
+                          "main.js": js("hello();\n", Self.otherId)])
+        everyone.pickFolder = { give in give(folderSrc) }
+        everyone.handle("pluginInstallFromFolder", [:]) { [self] r, _ in
+            let a = r as? [String: Any]
+            if a?["ok"] as? Bool != true || a?["id"] as? String != Self.otherId {
+                bad.append("switch off: Add from a folder answered \(a.map { "\($0)" } ?? "nil")")
             }
-            if everyone.start(Self.crashId, user: true) == nil || !everyone.runners.isEmpty {
-                bad.append("switch off: an unsigned plugin started")
-            }
-            everyone.handle("pluginInstallFromFolder", [:]) { r, _ in
-                if (r as? [String: Any])?["code"] as? String != "developer" {
-                    bad.append("switch off: Install from folder answered \(r.map { "\($0)" } ?? "nil")")
+            if everyone.store.isEnabled(Self.otherId) { bad.append("added from a folder: enabled before the sheet") }
+            everyone.handle("pluginReload", ["id": Self.otherId]) { [self] r2, _ in
+                if (r2 as? [String: Any])?["ok"] as? Bool != true {
+                    bad.append("switch off: Update from folder answered \(r2.map { "\($0)" } ?? "nil")")
+                }
+                everyone.pickFolder = { give in give(nil) }
+                everyone.handle("pluginInstallFromFolder", [:]) { [self] r3, _ in
+                    if (r3 as? [String: Any])?["cancelled"] as? Bool != true {
+                        bad.append("a cancelled folder pick answered \(r3.map { "\($0)" } ?? "nil")")
+                    }
+                    everyone.stopAll(now: true)
+                    rowOffRest(t, bad, next)
                 }
             }
-            everyone.stopAll(now: true)
-        } else {
-            bad.append("RigPlugins.make made no host with the switch off (2.1: plugins for everyone)")
         }
+    }
+
+    /// plugins-off, after the host for everyone's folder installs (PLUGFOLDER: those answer asynchronously).
+    private func rowOffRest(_ t: Date, _ found: [String], _ next: @escaping () -> Void) {
+        var bad = found
+        let fm = FileManager.default
         if fm.fileExists(atPath: RigPaths.pluginsDir.path) { bad.append("\(RigPaths.pluginsDir.path) exists") }
         // safe start: listed, nothing starts by itself; and auto-start does start (negative control)
         let safe = RigPluginSwitch.decide(developer: true, pluginsOff: false, optionHeld: true)
@@ -637,7 +666,8 @@ final class RigSelfTestPlugins {
             }
             section["offMs"] = ms(since: t)
             check("plugins-off", bad.isEmpty, ms: ms(since: t), bad.isEmpty
-                ? "switch off: unsigned listed blocked, never started, no developer tools, no folder before an "
+                ? "switch off: an allowed unsigned folder plugin runs, Add from a folder and Update from folder "
+                    + "answer, no developer tools, no folder before an "
                     + "install; no pluginList, plugin script or rig.plugins before the self-test's host; ⌥ / "
                     + "RigPluginsOff start 0 of 1 enabled (auto-start: 1)"
                 : bad.joined(separator: "; "))

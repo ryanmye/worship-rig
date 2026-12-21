@@ -490,10 +490,116 @@ func testPackage(_ scratch: String) {
     expect(!fm.fileExists(atPath: dir.appendingPathComponent("escaped.js").path), "nothing escaped")
 }
 
+/// PLUGFOLDER (2.1.x, D66): "Add a plugin from a folder" for everyone. An unsigned folder plugin isn't blocked (it runs
+/// once allowed, with or without the developer switch); a withdrawn version is; a com.ryanmye.* id still needs the
+/// signature, said plainly; a folder plugin and a catalogue plugin of the same id never replace each other; a withdrawn
+/// version is refused from a folder at install; Available marks an id installed from a folder.
+func testFolderInstalls(_ scratch: String) {
+    addUnitKey()
+    let fm = FileManager.default
+    let root = URL(fileURLWithPath: scratch).appendingPathComponent("folder-\(getpid())")
+    try? fm.removeItem(at: root)
+    defer { try? fm.removeItem(at: root) }
+    let plugins = root.appendingPathComponent("Plugins")
+    let store = RigPluginStore(root: plugins, persist: false)
+    let src = root.appendingPathComponent("src")
+    func commitError(_ origin: String, signed: Bool, id: String, version: String = "1.0.0") -> RigPluginFilesError? {
+        makePluginFolder(src, id: id, version: version)
+        if signed { signFolder(src, id: id, version: version) }
+        do {
+            _ = try store.commit(try store.stage(from: src, rigVersion: "2.1.0"), origin: origin)
+            return nil
+        } catch let e as RigPluginFilesError { return e } catch {
+            return RigPluginFilesError(code: "failed", message: "\(error)")
+        }
+    }
+    func staging(_ id: String) -> [String] {
+        ((try? fm.contentsOfDirectory(atPath: plugins.appendingPathComponent(id).path)) ?? [])
+            .filter { $0.hasPrefix(".staging-") }
+    }
+
+    // an unsigned plugin from a folder: not blocked (before D66: "unsigned: it runs only with the developer switch")
+    let free = "org.example.folder"
+    expect(commitError("folder", signed: false, id: free) == nil, "an unsigned folder plugin installs")
+    if case .success(let p) = store.load(free, rigVersion: "2.1.0") {
+        expect(!p.signed && store.blockReason(p) == nil,
+               "unsigned from a folder: not blocked (\(store.blockReason(p) ?? ""))")
+        expect(!store.fromCatalogue(free) && store.installedOrigin(free) == "folder", "it came from a folder")
+        expect(store.source(free) != nil, "Update from folder knows where it came from")
+        store.setRevoked(free, "1.0.0")
+        expect(store.blockReason(p)?.contains("withdrawn") == true, "a withdrawn version is still blocked")
+        store.setRevoked(free, nil)
+    } else { failures.append("the unsigned folder plugin did not load") }
+
+    // com.ryanmye.* from a folder, unsigned: refused, in words a person can act on
+    makePluginFolder(src, id: "com.ryanmye.folder")
+    let reserved = stageError(store, src) ?? "accepted"
+    expect(reserved.contains("reserved") && reserved.contains("must be signed by Worship Rig")
+           && reserved.contains("Available"), "com.ryanmye.* unsigned: \(reserved)")
+
+    // folder, then the catalogue (same id): refused, the folder copy stays as it was; the same from a folder again
+    // (Update from folder) is fine
+    let e1 = commitError("catalogue", signed: true, id: free, version: "1.1.0")
+    expect(e1?.code == "origin" && e1?.message.contains("added from a folder") == true,
+           "the catalogue never replaces a folder plugin: \(e1?.message ?? "accepted")")
+    expect((try? store.load(free, rigVersion: "2.1.0").get())?.manifest.version == "1.0.0"
+           && store.origin(free) == "folder", "the folder copy is untouched")
+    expect(staging(free).isEmpty, "the refused copy is cleaned up: \(staging(free))")
+    expect(commitError("folder", signed: false, id: free, version: "1.2.0") == nil, "Update from folder installs")
+
+    // the catalogue, then a folder (same id): refused, the catalogue copy stays; a catalogue update is fine
+    let cat = "org.example.catalogued"
+    expect(commitError("catalogue", signed: true, id: cat) == nil, "a catalogue install")
+    let e2 = commitError("folder", signed: false, id: cat, version: "1.0.1")
+    expect(e2?.code == "origin" && e2?.message.contains("catalogue") == true,
+           "a folder never replaces a catalogue plugin: \(e2?.message ?? "accepted")")
+    let e2s = commitError("folder", signed: true, id: cat, version: "1.0.1")
+    expect(e2s?.code == "origin", "not even a signed folder: \(e2s?.message ?? "accepted")")
+    expect((try? store.load(cat, rigVersion: "2.1.0").get())?.manifest.version == "1.0.0"
+           && store.fromCatalogue(cat), "the catalogue copy is untouched")
+    expect(commitError("catalogue", signed: true, id: cat, version: "1.1.0") == nil, "a catalogue update installs")
+
+    // a 2.0 install (no recorded origin) counts as a folder install
+    let old = RigPluginStore(root: plugins, persist: false)
+    expect(old.origin(free) == nil && old.installedOrigin(free) == "folder" && old.installedOrigin("org.none.x") == nil,
+           "no origin recorded: from a folder; nothing installed: nil")
+    makePluginFolder(src, id: free, version: "2.0.0")
+    signFolder(src, id: free, version: "2.0.0")
+    do {
+        _ = try old.commit(try old.stage(from: src, rigVersion: "2.1.0"), origin: "catalogue")
+        failures.append("the catalogue replaced a 2.0 folder install")
+    } catch let e as RigPluginFilesError { expect(e.code == "origin", "a 2.0 install: \(e.message)") } catch {
+        failures.append("\(error)")
+    }
+
+    // a withdrawn version is refused from a folder at install (not only at the next catalogue check)
+    store.revokedCheck = { id, v in id == "org.example.gone" && v == "1.0.0" }
+    let e3 = commitError("folder", signed: false, id: "org.example.gone")
+    expect(e3?.code == "revoked", "a withdrawn version from a folder: \(e3?.message ?? "accepted")")
+    expect(store.installedOrigin("org.example.gone") == nil, "nothing installed")
+    expect(commitError("folder", signed: false, id: "org.example.gone", version: "1.0.1") == nil,
+           "another version is fine")
+    store.revokedCheck = nil
+
+    // Available: an id installed from a folder is `folder`, never Install / Update; installCheck says why
+    let doc = signCatalog(catalogDoc(plugins: [catalogEntry(free, "9.0.0"), catalogEntry(cat, "9.0.0")]))
+    if case .success(let c) = RigPluginCatalog.parse(doc) {
+        let st = Dictionary(uniqueKeysWithValues: c.offers(installed: [free: "1.2.0", cat: "1.1.0"], fromFolder: [free],
+                                                           rigVersion: "2.1.0").map {
+            ($0["id"] as! String, $0["state"] as! String)
+        })
+        expect(st == [free: "folder", cat: "update"], "offers: \(st)")
+        expect(c.installCheck(free, installed: "1.2.0", fromFolder: true, rigVersion: "2.1.0")?.code == "origin",
+               "installCheck refuses over a folder plugin")
+        expect(c.installCheck(cat, installed: "1.1.0", fromFolder: false, rigVersion: "2.1.0") == nil, "an update")
+    } else { failures.append("the folder test catalogue was refused") }
+}
+
 func testSigningAll(_ scratch: String) {
     testCanonical()
     testKeys()
     testSignedInstall(scratch)
+    testFolderInstalls(scratch)
     testZip(scratch)
     testCatalog()
     testDownloadHosts()
