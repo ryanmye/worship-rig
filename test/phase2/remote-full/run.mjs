@@ -587,6 +587,35 @@ try {
     await until(() => mac.actions.filter((a) => a === 'panic').length > n, 3000, '⌘. = PANIC on the Mac');
   });
 
+  // PANELS (2.2): on the laptop the v6 sidebar's tabs and rail show, so a plugin's tab would too without
+  // MAC_ONLY_HIDDEN: one put on the sidebar by hand (as plugin-panels.js would on the Mac) shows nothing here
+  await T('laptop: a plugin’s sidebar tab, rail button and panel stay hidden (PANELS, MAC_ONLY_HIDDEN)', async () => {
+    const id = 'plugin:com.example.hello';
+    await laptop.click(tid('rf-rail-play'));
+    await laptop.evaluate((m) => {
+      const sb = window.__remote.views.perform.sidebar;
+      sb.addModule({ id: m, label: 'Hello', blurb: 'Hello: a plugin’s panel', icon: '<path d="M4 4h16v16H4z"/>',
+        badge: () => null, mount: (el) => {
+          const d = Object.assign(document.createElement('div'), { textContent: 'Hello' });
+          d.dataset.testid = 'v6-plp-panel';
+          el.append(d);
+          return { destroy: () => d.remove() };
+        } });
+      sb.open(m, true);
+    }, id);
+    try {
+      await sleep(200);
+      const seen = await laptop.evaluate((m) => [`[data-testid="v6-sb-tab-${m}"]`, `[data-testid="v6-rb-${m}"]`,
+        '[data-testid="v6-plp-panel"]'].map((q) => [q, document.querySelectorAll(q).length > 0,
+        [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length).length]), id);
+      assert.deepEqual(seen, seen.map(([q]) => [q, true, 0]), 'there, and out of sight');
+      // Rig's own tabs still show beside it
+      assert.equal(await visible(laptop, tid('v6-sb-tab-setlist')), true);
+    } finally {
+      await laptop.evaluate((m) => window.__remote.views.perform.sidebar.removeModule(m), id);
+    }
+  });
+
   await T('laptop Settings: Chord charts off takes the chart away and on brings it back (this device’s); a panel’s ✕ '
     + 'goes back to the stage', async () => {
     await laptop.click(tid('rf-rail-settings'));

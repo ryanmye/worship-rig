@@ -17869,6 +17869,11 @@ them with its own sidebar parts.
     (fails without the `data-many` rules); remount; screenshots panels-*.png (PANELS_SHOTS).
   - native-shell: main.js loads plugin-panels.js only when a panel is listed (none requested without one), the
     tab, a push, input / Start back to the fake rigShell; the iPad app never loads it.
-  - ui-v6-ipad: plugin-panels.js refuses platform `ipados`. remote-full: a plugin module on the remote's sidebar is
-    hidden (the three selectors exist and show nothing; fails without the layout.js lines). Settings: the sheet line
-    (NEW_PERMS has `panel`), the open form following settings.set (fails on the old view).
+  - ui-v6-ipad: plugin-panels.js refuses platform `ipados`. remote-full: a plugin module put on the laptop's
+    sidebar shows no tab, rail button or panel (fails without the layout.js lines; on the phone the sidebar's tabs
+    never show, so the phone's selector probe only proves the selectors exist). Settings: the sheet line (NEW_PERMS
+    has `panel`), the open form following settings.set (fails on the old view).
+- **Results.** swift-unit ok 2054 (net escapes 56 of 56); node test/unit/plugins 155/155; ui-v6 128/128; ui-v6-ipad
+  48/48 (1 skipped: WebKit not installed); native-shell 56/56; remote-full 52/52; remote 30/30; settings 166/166;
+  SDK branch npm test 235/235. Not checked: a real plugin's panel in the real Mac app (RigPluginPanels.swift is
+  built by check.sh's apple-mac stage and runs only under the self-test's plugin steps, which have no panel plugin).
