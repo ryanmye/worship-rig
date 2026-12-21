@@ -14,6 +14,7 @@ import { openOverlay } from './overlay.js';
 import { byId, resolveThemeId } from '../../shared/themes.js';
 import { latencyHint } from './latencyHint.js';
 import { say, onVoiceChange } from './voice.js';
+import { isIpadShell } from './startCard.js';
 
 /** Touch options = settings.velocitySens (same words as Settings). */
 export const TOUCH_OPTIONS = Object.freeze(
@@ -63,6 +64,7 @@ const SOUND_TEXT = {
  * @param {(reason:string) => void} [o.onClose]
  * @param {boolean} [o.underModal]  stays open under Settings (overlay.js `underModal`): the v6 Perform's sheet
  *   (polish batch 2, UI6-polish1 O1); today's Perform leaves it off
+ * @param {string} [o.device]  the device section's name (UI-21; default "This iPad" in the iPad app, else "This Mac")
  * @param {object} [o.state]                    initial state, see set() (latencyMs + outputDeviceId drive the
  *                                              latency hint)
  * @returns {{el:HTMLElement, set(state:object):void, open(opts?:{focus?:boolean}):void, close():void,
@@ -89,6 +91,10 @@ export function quickSheet(o = {}) {
     scenes: null, // v11-scenes: {count, n, max} of the playing song (null = no song)
   };
 
+  // UI-21: the iPad app's sheet said "This Mac" (Settings already names the app by platform: settings.js appName)
+  const ipad = isIpadShell(typeof window !== 'undefined' ? window.rig : null);
+  const device = o.device || (ipad ? 'This iPad' : 'This Mac');
+
   // ---- header
   const lockNote = h(
     'span.qs-lock',
@@ -97,7 +103,7 @@ export function quickSheet(o = {}) {
     'Under Lock: ',
     h('b', { text: 'This song' }),
     ' still works, ',
-    h('b', { text: 'This Mac' }),
+    h('b', { text: device }),
     ' can’t be changed',
   );
   // hardware-fixes: > 60 ms output latency (Bluetooth). It takes the subtitle's place in the header: every section
@@ -188,11 +194,11 @@ export function quickSheet(o = {}) {
   const macScope = h('span.qs-scope', { text: 'every song · soundcheck settings' });
   const secMac = h(
     'section.qs-sec',
-    { 'aria-label': 'This Mac' },
+    { 'aria-label': device },
     h(
       'div.qs-st',
       {},
-      h('span.cap', { text: 'This Mac' }),
+      h('span.cap', { text: device }),
       macScope,
       themeBtn,
     ),

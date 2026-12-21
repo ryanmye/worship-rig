@@ -989,6 +989,29 @@ test('native iPad app: About says iPad app; no Mac category; Start here offers n
   }
 });
 
+// UIFIX UI-21: the Quick sheet's device section named the Mac in the iPad app too (a hard-coded "This Mac")
+test('UIFIX UI-21: Quick names the device: "This iPad" in the iPad app, "This Mac" in the Mac app',
+  { timeout: 120000 }, async () => {
+  for (const [platform, want] of [['ipados', 'This iPad'], ['macos', 'This Mac']]) {
+    const a = await openApp({ platform });
+    try {
+      await a.page.click('[data-testid="v6-quick"]');
+      await a.until(() => !!document.querySelector('.qs.open, .qs:not([hidden])'));
+      const r = await a.ev(() => ({
+        sections: [...document.querySelectorAll('.qs .qs-sec')].map((x) => x.getAttribute('aria-label')),
+        cap: [...document.querySelectorAll('.qs .qs-sec .cap')].map((x) => x.textContent),
+        lock: document.querySelector('.qs .qs-lock')?.textContent || '',
+      }));
+      assert.deepEqual(r.sections, ['This song', want, 'If something’s wrong'], platform);
+      assert.ok(r.cap.includes(want), `${platform}: ${r.cap}`);
+      assert.match(r.lock, new RegExp(`${want} can’t be changed`), platform);
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  }
+});
+
 test('Chrome (no window.rig) keeps its copy: Mode Chrome, the mini panel, the Open-at-login hint', { timeout: 120000 },
   async () => {
     const a = await openApp({ platform: null });

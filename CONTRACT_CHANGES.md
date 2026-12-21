@@ -17516,3 +17516,7 @@ lives in Edit) are left for Ryan.
   `data-testid="master-pop"`) under it: a 236 px relative fader on the same `master.volume`, kept in step with the
   small one both ways, and Done; Esc, a tap outside or on the small fader again closes it. A song switch cancels its
   drag like the small one's. Mouse and wider tracks are unchanged (the REC clock stays; hiding it gave 40 px at most).
+- **UI-21. Quick says "This iPad" in the iPad app.** quickSheet.js names its device section (caption, the section's
+  aria-label, the Lock note) by platform: `o.device`, else "This iPad" when `isIpadShell(window.rig)` (startCard.js),
+  else "This Mac" (Chrome keeps "This Mac", as before). Checked with the native-shell suite's iPad shell stub, not on
+  a device.
