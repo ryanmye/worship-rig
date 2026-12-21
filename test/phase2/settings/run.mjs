@@ -300,9 +300,10 @@ async function runMode(mode, browser) {
         assert.equal(grown.length, 19);
         assert.deepEqual(grown.slice(0, 7), ['slots.0.gain', 'slots.1.gain', 'slots.2.gain', 'slots.3.gain',
           'slots.4.gain', 'slots.5.gain', 'drone.gain'], 'the levels stay together');
-        assert.equal(await page.textContent('tr[data-control="slots.5.gain"] th'), 'Sound 6 level');
+        // UI-10: named by place and the song's instrument there
+        assert.match(await page.textContent('tr[data-control="slots.5.gain"] th'), /^Instrument 6 level \(now .+\)$/);
         const label = await page.getAttribute('tr[data-control="slots.5.gain"] .st-learn', 'aria-label');
-        assert.equal(label, 'Learn Sound 6 level');
+        assert.match(label, /^Learn Instrument 6 level/);
         // learn Sound 6 from the table and move it with the hardware fader (pickup: sweep up past the stored level)
         await page.click('tr[data-control="slots.5.gain"] .st-learn');
         await until(() => window.__rig.midi.learning === 'slots.5.gain');
