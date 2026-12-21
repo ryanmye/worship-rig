@@ -46,22 +46,23 @@ const CLASSIC = Object.freeze({
   clickOn: 'Click on',
   clickCounting: 'Count-in',
   clickTitle: 'Start or stop the click at this song’s tempo (count-in and level: Edit › Song)',
-  // v11-scenes: saved levels per song (Perform's scene numbers, Quick › This song, Edit › Song)
-  sceneOwn: 'Scenes: playing the song’s own levels',
-  sceneLabel: ({ n }) => `Scene ${n}`,
+  // v11-scenes: saved levels per song (Perform's snapshot chips, Quick › This song, Edit › Song). UI-3: one name
+  // for them everywhere, "snapshot", as Perform shows it (they were "scenes" off Perform; stored keys stay `scenes`)
+  sceneOwn: 'Snapshots: playing the song’s own levels',
+  sceneLabel: ({ n }) => `Snapshot ${n}`,
   sceneBack: 'Playing. Tap to go back to the song’s own levels',
-  sceneSaveCap: 'Save as scene',
+  sceneSaveCap: 'Save as snapshot',
   // D26.1: a scene also keeps Space / Echo and the drone (shared/scenes.js)
-  sceneSaveTitle: ({ n }) => `Save what you hear now as scene ${n}: levels, ON switches, Space and Echo, the drone `
+  sceneSaveTitle: ({ n }) => `Save what you hear now as snapshot ${n}: levels, ON switches, Space and Echo, the drone `
     + 'and the wheel',
-  sceneSaved: ({ n }) => `Saved as scene ${n}. A footswitch or the scene numbers step through them.`,
+  sceneSaved: ({ n }) => `Saved as snapshot ${n}. A footswitch or the snapshot buttons step through them.`,
   sceneEditHint: 'Up to 3 saved sounds for this song: each instrument’s level, ON switch and Space / Echo amount, '
     + 'the song’s Space and Echo, the drone (on or off, key, sound and level) and the wheel. The song always starts '
-    + 'on its own settings; step through the scenes with a footswitch (Settings › MIDI › Next scene), the numbers '
-    + 'in Perform, or a hotkey. A change glides, held notes keep sounding.',
+    + 'on its own settings; step through the snapshots with a footswitch (Settings › MIDI › Next snapshot), the '
+    + 'snapshot buttons in Perform, or a hotkey. A change glides, held notes keep sounding.',
   sceneEditSub: 'Saved sounds to step through while you play. The song always starts on its own settings.',
   scenePlaying: 'playing',
-  sceneNone: 'No scenes yet.',
+  sceneNone: 'No snapshots yet.',
   // UI6-snap O1: Edit's header while a snapshot plays (Edit's Space / Echo / drone changes go to it, for now).
   // `noun` = 'snapshot' (v6 Edit) | 'scene' (today's Edit); `name` = its name. The two [..] are the buttons, in this
   // order: Update (saves over it), then Own levels (back to the song's own; Edit then changes the song).

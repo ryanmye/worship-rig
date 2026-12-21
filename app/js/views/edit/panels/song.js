@@ -223,8 +223,9 @@ export default {
     // so the panel keeps its 3 columns; one compact row per scene.
     const scenesList = h('div.ev2-song-scenes', { 'data-testid': 'edit-scenes' });
     const scenesHint = h('p.ev2-col-sub.ev2-song-sceneshint');
+    // UI-3: "Snapshots", Perform's name for them (this section said "Scenes")
     const scenesSec = h('div.ev2-song-scenesec', { dataset: { sec: 'song-scenes' } },
-      h('h3.ev2-cap', { text: 'Scenes' }), scenesHint, scenesList);
+      h('h3.ev2-cap', { text: 'Snapshots' }), scenesHint, scenesList);
     const sc = ctx.controller && ctx.controller.scenes;
     const renderScenes = () => {
       const s = ctx.song();
@@ -245,10 +246,10 @@ export default {
         return h('div.ev2-song-scene', { class: on ? 'on' : '', dataset: { n: String(n) },
           title: on ? `${say('sceneLabel', { n: n + 1 })} · ${say('scenePlaying')}` : '' },
           h('b', { text: say('sceneLabel', { n: n + 1 }) }),
-          btn('ev2-song-sceneplay', on ? 'Stop' : 'Play', on ? say('sceneBack') : 'Play this scene now (it glides)',
+          btn('ev2-song-sceneplay', on ? 'Stop' : 'Play', on ? say('sceneBack') : 'Play this snapshot now (it glides)',
             () => sc.go(on ? null : n)),
           btn('ev2-song-scenesave', 'Save', say('sceneSaveTitle', { n: n + 1 }), () => sc.save(n)),
-          btn('ev2-song-scenedel', '×', `Delete scene ${n + 1}`, () => sc.remove(n)));
+          btn('ev2-song-scenedel', '×', `Delete snapshot ${n + 1}`, () => sc.remove(n)));
       });
       const max = sc ? sc.max : 3;
       if (list.length < max) {

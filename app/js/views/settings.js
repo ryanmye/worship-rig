@@ -42,8 +42,8 @@ export const LEARN_NAMES = Object.freeze({
   panic: 'Panic (all notes off)',
   fadeOutAll: 'Fade out all',
   swell: 'Swell',
-  nextScene: 'Next scene', // v11-scenes
-  prevScene: 'Previous scene',
+  nextScene: 'Next snapshot', // v11-scenes; UI-3: Perform's word (the control ids stay)
+  prevScene: 'Previous snapshot',
   go: 'Go (play the cued song)', // Lane S (D6)
   cueNext: 'Cue next song',
   cuePrev: 'Cue previous song',

@@ -429,15 +429,15 @@ export async function dialogTests(x) {
     await page.fill(tid('v6-savesnap-name'), 'Verse');
     await page.click(tid('v6-savesnap-update'));
     await until(() => window.__rig.store.currentSong().scenes[0].name === 'Verse');
-    // Save as new with an empty field: no name, "Scene 2"
+    // Save as new with an empty field: no name, "Snapshot 2" (UI-3)
     await page.click(tid('v6-snap-save'));
     await until(() => !!document.querySelector('[data-testid="v6-savesnap"]'));
     await page.fill(tid('v6-savesnap-name'), '');
-    assert.match(await ev(() => document.querySelector('.v6-dlg-namebox small').textContent), /Scene n/);
+    assert.match(await ev(() => document.querySelector('.v6-dlg-namebox small').textContent), /Snapshot n/);
     await page.click(tid('v6-savesnap-new'));
     await until(() => (window.__rig.store.currentSong().scenes || []).length === 2);
     assert.equal('name' in (await song()).scenes[1], false);
-    assert.equal(await page.textContent(tid('v6-snap-2')), 'Scene 2');
+    assert.equal(await page.textContent(tid('v6-snap-2')), 'Snapshot 2');
     // the fold chip shows the playing one's name
     await page.click(tid('v6-snap-1'));
     await until(() => window.__rig.controller.scenes.state().n === 0);

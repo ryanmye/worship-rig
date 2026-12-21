@@ -41,6 +41,7 @@ import { baselineTests } from './baseline.tests.mjs';
 import { polish2Tests } from './polish2.tests.mjs';
 import { cvdTests } from './cvd.tests.mjs';
 import { cvd2Tests } from './cvd2.tests.mjs';
+import { uifixTests } from './uifix.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -446,14 +447,14 @@ try {
     // a clean song state: no scenes yet
     await ev(() => window.__rig.store.set(`songs.${window.__rig.store.currentSong().id}.scenes`, []));
     await until(() => document.querySelectorAll('[data-testid^="v6-snap-"][data-n]').length === 0);
-    // U7c: + Save opens the Save snapshot dialog; an empty name = "Scene 1" (D25)
+    // U7c: + Save opens the Save snapshot dialog; an empty name = "Snapshot 1" (UI-3; was "Scene 1") (D25)
     await page.click(tid('v6-snap-save'));
     await until(() => !!document.querySelector('[data-testid="v6-savesnap"]'));
     await page.fill(tid('v6-savesnap-name'), '');
     await page.click(tid('v6-savesnap-new'));
     await until(() => (window.__rig.store.currentSong().scenes || []).length === 1);
     await until(() => document.querySelector('[data-testid="v6-snap-1"]')?.classList.contains('plate'));
-    assert.equal(await page.textContent(tid('v6-snap-1')), 'Scene 1');
+    assert.equal(await page.textContent(tid('v6-snap-1')), 'Snapshot 1');
     assert.equal(await ev(() => document.querySelector('[data-testid="v6-snap-dirty"]').hidden), true);
     // a level move while the scene plays → "edited"
     await page.click(tid('v6-on-0'));
@@ -1417,6 +1418,8 @@ try {
   // ---------------------------------------------------------------- U-CVD, D32 (cvd.tests.mjs; reloads the page last)
   await cvdTests({ T, page, browser, origin, ev, until, tid, settled, setSlots, assert });
   await cvd2Tests({ T, page, browser, origin, ev, until, settled, setSlots, assert, errors });
+  // UIFIX (2.1.x): the UI review's clear fixes (uifix.tests.mjs)
+  await uifixTests({ T, page, browser, origin, ev, until, tid, song, settled, hold, setSlots, assert, armPanics });
 
   await T('screenshots: 1280×800 Sanctuary, 2 / 5 / 7 instruments', async () => {
     await ev(() => window.__rig.ctx.setView('perform'));

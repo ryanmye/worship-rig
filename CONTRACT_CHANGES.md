@@ -17445,3 +17445,11 @@ lives in Edit) are left for Ryan.
   which keeps the old route to Edit and its "Full access is needed" toast). ⋯ › Open in Edit and Edit's own Change
   still open Edit. CSS: `.v6.v6-edit.v6-pchoose` (styles-v6-edit.css), the host over `#view-perform` (not the top
   bar, so PANIC stays live).
+- **UI-3. "Snapshot" everywhere.** The saved sounds were "snapshots" on Perform and "scenes" elsewhere. Now one word,
+  in voice.js (`sceneOwn`, `sceneLabel` "Snapshot n", `sceneSaveCap` "Save as snapshot", `sceneSaveTitle`,
+  `sceneSaved`, `sceneEditHint`, `sceneNone` "No snapshots yet."), Edit › Song (section "Snapshots", Play / Delete
+  titles), the Save snapshot dialog's empty-name caption, the MIDI Learn rows and the hotkey labels ("Next snapshot" /
+  "Previous snapshot"; `shared/hotkeys.js`, `settings.js` LEARN_NAMES, `edit/learn-menu.js`) and the phone remote's
+  unnamed fallback. Stored keys, control ids (`nextScene`, `prevScene`), events and voice.js keys are unchanged. Not
+  changed: the plugin permission sheet's "Go to the next scene" (`shared/plugin-sheet.js`, mirrored in the native
+  sheet; the plugins lane's) and README / release notes.

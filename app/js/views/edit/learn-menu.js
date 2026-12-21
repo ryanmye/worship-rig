@@ -10,7 +10,7 @@ import { h, setText } from './lib.js';
 
 /** A replaced mapping's name: the fixed rows' own words ('nextSong' → 'Next song'), else the param label. */
 const BUTTON_WORDS = Object.freeze({ nextSong: 'Next song', prevSong: 'Previous song', panic: 'Panic',
-  fadeOutAll: 'Fade out all', swell: 'Swell', nextScene: 'Next scene', prevScene: 'Previous scene', go: 'Go',
+  fadeOutAll: 'Fade out all', swell: 'Swell', nextScene: 'Next snapshot', prevScene: 'Previous snapshot', go: 'Go',
   cueNext: 'Cue next', cuePrev: 'Cue previous' });
 const targetName = (id) => BUTTON_WORDS[id] || (isLearnablePath(id) ? learnLabel(id) : id);
 
