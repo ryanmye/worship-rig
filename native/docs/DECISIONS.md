@@ -1247,3 +1247,22 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **`settings.set`** (coordinator, 12-21): a panel's toggles and choices write the plugin's own declared settings,
   checked like the Settings form, so the panel and Settings › Plugins stay one source of truth. A plugin can never
   write a secret, a `lan-host` field or a field a `net` entry names: that would let it move its own network grant.
+
+## D69: The catalogue keeps the release an older Rig can run (Rig 2.2; coordinator's brief, 2026-12-21)
+
+- **Problem.** The signed catalogue has one entry per plugin. SetFlow 1.1.0 needs Rig 2.2.0; in the place of 1.0.1 it
+  would leave Rig 2.1 with "Needs Worship Rig 2.2.0" and no SetFlow to install at all.
+- **An entry's own fields stay what Rig 2.1 reads** (SetFlow 1.0.1, minRig 2.1.0). Later releases that need a later
+  Rig go in a new optional `newer` list in the entry (at most 8, each version above the entry's).
+- **Rig 2.2 picks, per plugin**, the highest version not withdrawn whose minRig it meets, among the entry's release and
+  `newer`. Available, updates, installs and the download checks use that one. When none fits, "needs Worship Rig"
+  names the lowest minRig listed.
+- **One catalogue file, not two.** Rig 2.1.0, 2.1.1 and 2.1.2 ignore fields they don't know and check the signature
+  over all of them, so they accept this catalogue as it is (checked against the shipped code: CONTRACT_CHANGES
+  "## CATALOG (2.2)"). A second index only 2.2 reads would have meant two `seq` floors and two revocation lists.
+- **A bad `newer` refuses the whole catalogue**, as any bad entry does (D65): it is signed, so it is a publishing bug.
+- **Unchanged**: `seq` and the digest, revoked versions, and D66's rule that folder and catalogue installs never
+  replace each other.
+- **Publishing**: `release-plugin.sh` needs no new option. A release with a higher minRig goes beside the listed one;
+  one with the same or a lower minRig takes the place of the older releases it covers. Revoking the entry's own
+  release makes the next one the entry.

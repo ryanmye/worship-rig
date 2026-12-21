@@ -13,6 +13,8 @@
 //                to github.com / *.githubusercontent.com only), its size and SHA-256 against the entry, RigPluginZip's
 //                check, ditto, then RigPluginStore.stage(requireSigned): SIGNATURE.json, every file, a pinned key.
 //                Installed disabled, as every install (S1); the page then shows the permission sheet.
+//   which release  Rig 2.2 (D69): an entry may list later releases for later Rigs (`newer`); everything here takes the
+//                one this Rig works with (RigPluginCatalog.pick / update), never the entry's own fields.
 //   updates      a signed installed plugin with a newer catalogue version is fetched and staged in the background.
 //                Asking for no more than was approved, it is installed at a quiet moment (main.js
 //                __rigShell.pluginQuiet: no input for 2 minutes, no drone, not recording; never mid-song), then
@@ -236,11 +238,8 @@ final class RigPluginCatalogHost {
     /// Installed's Update: a newer catalogue version of `p`, or nil.
     func updateInfo(_ p: RigInstalledPlugin) -> [String: Any]? {
         // PLUGFOLDER (D66): a plugin from a folder is updated from its folder only
-        guard let c = current, store?.fromCatalogue(p.id) == true, let e = c.entry(p.id),
-              !c.isRevoked(e.id, e.version),
-              RigPluginCatalog.state(e, installed: p.manifest.version, rigVersion: rigVersion) == "update" else {
-            return nil
-        }
+        guard let c = current, store?.fromCatalogue(p.id) == true,
+              let e = c.update(p.id, installed: p.manifest.version, rigVersion: rigVersion) else { return nil }
         return ["version": e.version, "pending": pending[p.id] != nil, "needsApproval": needsOK[p.id] == e.version]
     }
 
@@ -285,7 +284,7 @@ final class RigPluginCatalogHost {
             return done(.failure(RigPluginFilesError(code: e.code, message: e.message)))
         }
         if let s = pending.removeValue(forKey: id) { store.discard(s) } // the user's install replaces it
-        guard installing[id] == nil, let entry = c.entry(id) else {
+        guard installing[id] == nil, let entry = c.pick(id, rigVersion: rigVersion) else {
             return done(.failure(RigPluginFilesError(code: "busy", message: "it is being installed already")))
         }
         fetch(entry) { [weak self] r in
@@ -324,15 +323,20 @@ final class RigPluginCatalogHost {
         guard let c = current, let store else { return }
         let todo = store.list(rigVersion: rigVersion).filter { p in
             guard p.signed, store.fromCatalogue(p.id), // PLUGFOLDER: a folder plugin updates from its folder
-                  installing[p.id] == nil, pending[p.id] == nil, let e = c.entry(p.id),
-                  !c.isRevoked(e.id, e.version), needsOK[p.id] != e.version else { return false }
-            return RigPluginCatalog.state(e, installed: p.manifest.version, rigVersion: rigVersion) == "update"
+                  installing[p.id] == nil, pending[p.id] == nil,
+                  let e = c.update(p.id, installed: p.manifest.version, rigVersion: rigVersion) else { return false }
+            return needsOK[p.id] != e.version
         }
         next(todo[...])
     }
 
     private func next(_ todo: ArraySlice<RigInstalledPlugin>) {
-        guard let p = todo.first, let e = current?.entry(p.id), let store else { return }
+        guard let p = todo.first, let store else { return }
+        // asked again: the catalogue may have changed since planUpdates (CATALOG, D69: a withdrawn newer release leaves
+        // an older one picked, which must never be staged as an update)
+        guard let e = current?.update(p.id, installed: p.manifest.version, rigVersion: rigVersion) else {
+            return next(todo.dropFirst())
+        }
         fetch(e) { [weak self] r in
             guard let self else { return }
             if case .success(let staged) = r {

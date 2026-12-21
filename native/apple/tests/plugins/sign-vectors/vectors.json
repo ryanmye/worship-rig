@@ -70,6 +70,44 @@
     "payload": "{\"generated\":\"2026-12-19T12:00:00.000Z\",\"keyId\":\"test-vector\",\"plugins\":[{\"description\":\"A test plugin for signature vectors — café ✓ \\\"quoted\\\" / slash\",\"id\":\"com.example.vector\",\"kind\":\"importer\",\"minRig\":\"2.1.0\",\"name\":\"Vector\",\"permissionsSummary\":[\"Adds pads to your library\"],\"version\":\"1.0.0\",\"zip\":{\"sha256\":\"ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b\",\"size\":1320,\"url\":\"https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip\"}}],\"revoked\":[{\"id\":\"com.example.withdrawn\",\"versions\":[\"0.9.0\",\"0.9.1\"]}],\"seq\":2}",
     "sig": "2TxltcsdB2I+3vfxar1n7ND1rHPrXmJQe1u5/C3X1eaqra80YzREwDGDE+04tVg3uxZyHcDVk+q/sYPMvj4JAQ=="
   },
+  "catalogueNewer": {
+    "about": "an entry with later releases for later Rigs (newer); picks: the release each Rig works with, and whether it can run it (fits: false is \"needs a later Rig\", naming that release's minRig)",
+    "file": "index-newer.json",
+    "payload": "{\"generated\":\"2026-12-19T12:00:00.000Z\",\"keyId\":\"test-vector\",\"plugins\":[{\"description\":\"A test plugin for signature vectors — café ✓ \\\"quoted\\\" / slash\",\"id\":\"com.example.vector\",\"kind\":\"importer\",\"minRig\":\"2.1.0\",\"name\":\"Vector\",\"newer\":[{\"description\":\"A test plugin for signature vectors — café ✓ \\\"quoted\\\" / slash\",\"minRig\":\"2.2.0\",\"permissionsSummary\":[\"Adds pads to your library\"],\"version\":\"1.1.0\",\"zip\":{\"sha256\":\"45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504\",\"size\":1320,\"url\":\"https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip\"}},{\"description\":\"A test plugin for signature vectors — café ✓ \\\"quoted\\\" / slash\",\"minRig\":\"2.4.0\",\"permissionsSummary\":[\"Adds pads to your library\"],\"version\":\"1.10.0\",\"zip\":{\"sha256\":\"c6316ba414102790759be8cf8cf2c7e4a6efcc64615ca2b656ea7f8e672eb6b6\",\"size\":1321,\"url\":\"https://github.com/example/rig-vector-plugin/releases/download/v1.10.0/com.example.vector-1.10.0.zip\"}}],\"permissionsSummary\":[\"Adds pads to your library\"],\"version\":\"1.0.0\",\"zip\":{\"sha256\":\"ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b\",\"size\":1320,\"url\":\"https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip\"}}],\"revoked\":[{\"id\":\"com.example.withdrawn\",\"versions\":[\"0.9.0\",\"0.9.1\"]}],\"seq\":4}",
+    "sig": "jG9743ZhQkUCU88CIjToKTwIFTnA8gcwyhgVvJX+8bY4l0auYiU179eE5SGmLEabuvIY+xY7dotYkQzMSM0rCg==",
+    "picks": [
+      {
+        "rig": "2.0.2",
+        "version": "1.0.0",
+        "minRig": "2.1.0",
+        "fits": false
+      },
+      {
+        "rig": "2.1.2",
+        "version": "1.0.0",
+        "minRig": "2.1.0",
+        "fits": true
+      },
+      {
+        "rig": "2.2.0",
+        "version": "1.1.0",
+        "minRig": "2.2.0",
+        "fits": true
+      },
+      {
+        "rig": "2.3.9",
+        "version": "1.1.0",
+        "minRig": "2.2.0",
+        "fits": true
+      },
+      {
+        "rig": "2.4.0",
+        "version": "1.10.0",
+        "minRig": "2.4.0",
+        "fits": true
+      }
+    ]
+  },
   "mustFail": {
     "signatures": [
       {
@@ -260,6 +298,340 @@
             }
           ],
           "sig": "2TxltcsdB2I+3vfxar1n7ND1rHPrXmJQe1u5/C3X1eaqra80YzREwDGDE+04tVg3uxZyHcDVk+q/sYPMvj4JAQ=="
+        }
+      },
+      {
+        "about": "a newer release taken out after signing",
+        "index": {
+          "seq": 4,
+          "generated": "2026-12-19T12:00:00.000Z",
+          "keyId": "test-vector",
+          "plugins": [
+            {
+              "id": "com.example.vector",
+              "name": "Vector",
+              "version": "1.0.0",
+              "minRig": "2.1.0",
+              "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+              "kind": "importer",
+              "zip": {
+                "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip",
+                "sha256": "ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b",
+                "size": 1320
+              },
+              "permissionsSummary": [
+                "Adds pads to your library"
+              ],
+              "newer": [
+                {
+                  "version": "1.10.0",
+                  "minRig": "2.4.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.10.0/com.example.vector-1.10.0.zip",
+                    "sha256": "c6316ba414102790759be8cf8cf2c7e4a6efcc64615ca2b656ea7f8e672eb6b6",
+                    "size": 1321
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                }
+              ]
+            }
+          ],
+          "revoked": [
+            {
+              "id": "com.example.withdrawn",
+              "versions": [
+                "0.9.0",
+                "0.9.1"
+              ]
+            }
+          ],
+          "sig": "jG9743ZhQkUCU88CIjToKTwIFTnA8gcwyhgVvJX+8bY4l0auYiU179eE5SGmLEabuvIY+xY7dotYkQzMSM0rCg=="
+        }
+      },
+      {
+        "about": "signed, but newer holds a version below the entry's",
+        "index": {
+          "seq": 4,
+          "generated": "2026-12-19T12:00:00.000Z",
+          "keyId": "test-vector",
+          "plugins": [
+            {
+              "id": "com.example.vector",
+              "name": "Vector",
+              "version": "1.0.0",
+              "minRig": "2.1.0",
+              "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+              "kind": "importer",
+              "zip": {
+                "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip",
+                "sha256": "ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b",
+                "size": 1320
+              },
+              "permissionsSummary": [
+                "Adds pads to your library"
+              ],
+              "newer": [
+                {
+                  "version": "0.9.0",
+                  "minRig": "2.2.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                },
+                {
+                  "version": "1.10.0",
+                  "minRig": "2.4.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.10.0/com.example.vector-1.10.0.zip",
+                    "sha256": "c6316ba414102790759be8cf8cf2c7e4a6efcc64615ca2b656ea7f8e672eb6b6",
+                    "size": 1321
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                }
+              ]
+            }
+          ],
+          "revoked": [
+            {
+              "id": "com.example.withdrawn",
+              "versions": [
+                "0.9.0",
+                "0.9.1"
+              ]
+            }
+          ],
+          "sig": "9O19GL92TXFCkKvhy1Z9KO/CHL6EzRICo1bK0YhbT3oLSts74O/CE6of263GEsuTLQYEyCohRJtlNhAZu9aADQ=="
+        }
+      },
+      {
+        "about": "signed, but newer lists a version twice",
+        "index": {
+          "seq": 4,
+          "generated": "2026-12-19T12:00:00.000Z",
+          "keyId": "test-vector",
+          "plugins": [
+            {
+              "id": "com.example.vector",
+              "name": "Vector",
+              "version": "1.0.0",
+              "minRig": "2.1.0",
+              "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+              "kind": "importer",
+              "zip": {
+                "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip",
+                "sha256": "ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b",
+                "size": 1320
+              },
+              "permissionsSummary": [
+                "Adds pads to your library"
+              ],
+              "newer": [
+                {
+                  "version": "1.1.0",
+                  "minRig": "2.2.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                },
+                {
+                  "version": "1.1.0",
+                  "minRig": "2.4.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.10.0/com.example.vector-1.10.0.zip",
+                    "sha256": "c6316ba414102790759be8cf8cf2c7e4a6efcc64615ca2b656ea7f8e672eb6b6",
+                    "size": 1321
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                }
+              ]
+            }
+          ],
+          "revoked": [
+            {
+              "id": "com.example.withdrawn",
+              "versions": [
+                "0.9.0",
+                "0.9.1"
+              ]
+            }
+          ],
+          "sig": "vh+mmhYo+nD+KPaNotf1NHEnG/2OzPC+9OI8hTz9toOWBVFwl0MoNoxqof6txrLNrMgx03UeeScoREermN5qCg=="
+        }
+      },
+      {
+        "about": "signed, but newer holds nine releases",
+        "index": {
+          "seq": 4,
+          "generated": "2026-12-19T12:00:00.000Z",
+          "keyId": "test-vector",
+          "plugins": [
+            {
+              "id": "com.example.vector",
+              "name": "Vector",
+              "version": "1.0.0",
+              "minRig": "2.1.0",
+              "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+              "kind": "importer",
+              "zip": {
+                "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.0.0/com.example.vector-1.0.0.zip",
+                "sha256": "ae7179cc2bde51f01e6a8470aa1a2691da3e9f5d5e1ddf92c4190d6a8c24c97b",
+                "size": 1320
+              },
+              "permissionsSummary": [
+                "Adds pads to your library"
+              ],
+              "newer": [
+                {
+                  "version": "1.1.0",
+                  "minRig": "2.2.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                },
+                {
+                  "version": "1.2.0",
+                  "minRig": "2.3.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                },
+                {
+                  "version": "1.3.0",
+                  "minRig": "2.4.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                },
+                {
+                  "version": "1.4.0",
+                  "minRig": "2.5.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                },
+                {
+                  "version": "1.5.0",
+                  "minRig": "2.6.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                },
+                {
+                  "version": "1.6.0",
+                  "minRig": "2.7.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                },
+                {
+                  "version": "1.7.0",
+                  "minRig": "2.8.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                },
+                {
+                  "version": "1.8.0",
+                  "minRig": "2.9.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                },
+                {
+                  "version": "1.9.0",
+                  "minRig": "2.10.0",
+                  "description": "A test plugin for signature vectors — café ✓ \"quoted\" / slash",
+                  "zip": {
+                    "url": "https://github.com/example/rig-vector-plugin/releases/download/v1.1.0/com.example.vector-1.1.0.zip",
+                    "sha256": "45ffb141127f8cb8bfcdba2d399e6ea77358309c291fa65e613daead1c4d8504",
+                    "size": 1320
+                  },
+                  "permissionsSummary": [
+                    "Adds pads to your library"
+                  ]
+                }
+              ]
+            }
+          ],
+          "revoked": [
+            {
+              "id": "com.example.withdrawn",
+              "versions": [
+                "0.9.0",
+                "0.9.1"
+              ]
+            }
+          ],
+          "sig": "XWqNggnwQnBz8XV8lrt2/FBoOBC7CslxrNWbwV4YHNu7agc2gUlTOX4INp62W5GOpCEVDMZ7qG+ypzLfmljODg=="
         }
       }
     ]
