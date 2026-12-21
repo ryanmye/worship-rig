@@ -321,4 +321,33 @@ export async function uifixTests(x) {
       await toPerform();
     }
   });
+
+  await T('UIFIX UI-25: Quick › Sustain pedal: the pedal is a lamp and a word (no button box), Reversed is a switch '
+    + 'as in Settings', async () => {
+    await toPerform();
+    const inject = (bytes) => ev((b) => window.__rig.midi._inject(b), bytes);
+    await page.click(tid('v6-quick'));
+    await until(() => !!document.querySelector('.qs .qs-pedalrow .qs-pedal'));
+    try {
+      const look = () => ev(() => {
+        const p = document.querySelector('.qs .qs-pedal');
+        const cs = getComputedStyle(p);
+        const led = document.querySelector('.qs .qs-pedalrow .toggle .toggle-led').getBoundingClientRect();
+        return { text: p.textContent, on: p.classList.contains('on'), border: cs.borderTopWidth,
+          bg: cs.backgroundColor, switchLed: [Math.round(led.width), Math.round(led.height)],
+          sw: document.querySelector('.qs .qs-pedalrow .toggle').classList.contains('qs-switch') };
+      });
+      const up = await look();
+      assert.deepEqual({ ...up, bg: /rgba\(0, 0, 0, 0\)|transparent/.test(up.bg) }, { text: 'Pedal up', on: false,
+        border: '0px', bg: true, switchLed: [40, 24], sw: true });
+      await inject([0xb0, 64, 127]);
+      await until(() => document.querySelector('.qs .qs-pedal').classList.contains('on'), null, 3000);
+      assert.equal((await look()).text, 'Pedal down');
+      await inject([0xb0, 64, 0]);
+      await until(() => !document.querySelector('.qs .qs-pedal').classList.contains('on'), null, 3000);
+    } finally {
+      await page.keyboard.press('Escape');
+    }
+  });
 }
+

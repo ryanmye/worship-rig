@@ -17546,3 +17546,8 @@ lives in Edit) are left for Ryan.
   (Ctrl+.) always panics."). Not done: "Voices, buffer size and the voice limit apply with the 2.0 engine" and the
   drone Freeze "With the 2.0 engine" (Chrome only: hidden in the Mac and iPad apps); the 1.x mentions that point a
   1.x user to their old library (Import, Restore previous library) stay.
+- **UI-25. Quick › Sustain pedal: a lamp and a switch.** The pedal's live state (`.qs-pedal`, role status) is a lamp
+  and a word, "Pedal up" / "Pedal down" (it was a bordered "○ PEDAL DOWN" box styled like the toggle beside it); the
+  themes' box backgrounds are overridden, their lit-lamp colours kept. Reversed (`toggle` with `className:
+  'qs-switch'`) is drawn as Settings' switch (40 × 24 track, the thumb in the accent's ink when on, the darker OFF
+  track on light themes). Same writes (settings.pedalInvert), same lock freeze.
