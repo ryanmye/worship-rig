@@ -163,6 +163,36 @@ export async function panelsTests(x) {
       assert.deepEqual(out, []);
     });
 
+    await T('PANELS: five segments show their whole words; a long panel scrolls and squeezes nothing (REAL22)',
+      async () => {
+      await ready();
+      // a real plugin's shape: a segment longer than the rest, more items than the sidebar has room for
+      const moods = ['Low', 'Evening', 'Warm', 'Quiet', 'Slow'].map((label, i) => ({ value: `m${i}`, label }));
+      await pushPanel(ID, { op: 'set', items: [
+        { type: 'status', id: 'st', text: 'Playing: Low, C major, 72 bpm' },
+        { type: 'choice', id: 'mood', label: 'Mood', value: 'm0', options: moods },
+        ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ type: 'toggle', id: `t${n}`, label: `Switch ${n}`, value: false })),
+      ] });
+      await until((s) => document.querySelector(s), tid('v6-plp-i-t8'));
+      const r = await ev(() => {
+        const list = document.querySelector('[data-testid="v6-plp-items"]');
+        const segs = [...list.querySelectorAll('button.seg')];
+        return { segs: segs.length, rows: new Set(segs.map((b) => Math.round(b.getBoundingClientRect().top))).size,
+          // the words against the button's inside (its padding kept)
+          cut: segs.filter((b) => {
+            const range = document.createRange();
+            range.selectNodeContents(b);
+            const t = range.getBoundingClientRect();
+            const box = b.getBoundingClientRect();
+            return t.left < box.left + 2 || t.right > box.right - 2;
+          }).map((b) => b.textContent),
+          scrolls: list.scrollHeight > list.clientHeight || list.parentElement.scrollHeight > list.clientHeight,
+          squeezed: [...list.children].filter((e) => e.scrollHeight > e.clientHeight + 1)
+            .map((e) => `${e.dataset.testid || e.className} ${e.scrollHeight} in ${e.clientHeight}`) };
+      });
+      assert.deepEqual(r, { segs: 5, rows: 1, cut: [], scrolls: true, squeezed: [] });
+    });
+
     await T('PANELS: input from a button, a toggle, segmented, a list, a row; drawn at once; focus and Space stay',
       async () => {
       await ready();
@@ -195,6 +225,7 @@ export async function panelsTests(x) {
 
     await T('PANELS: a slider sends ≤ 20 inputs a second while it moves, and the value it ends on', async () => {
       await ready();
+      await page.locator(tid('v6-plp-i-level')).scrollIntoViewIfNeeded(); // the panel is taller than the sidebar
       const box = await page.locator(`${tid('v6-plp-i-level')} input`).boundingBox();
       const y = box.y + box.height / 2;
       await page.mouse.move(box.x + box.width / 2, y);
@@ -352,7 +383,7 @@ export async function panelsTests(x) {
       await until(() => window.__rig.views.v6?.sidebar);
       const base = (await tabIds()).length;
       const extra = ['a', 'b', 'c', 'd'].map((k, i) => ({ ...TAB, id: `com.example.p${k}`,
-        title: ['Ambient', 'SetFlow', 'Lyrics', 'Lights'][i], name: `Plugin ${k}` }));
+        title: ['Ambient', 'SetFlow', 'Planning', 'ProPresenter'][i], name: `Plugin ${k}` }));
       assert.equal(await install({ panels: extra, items: {} }), true);
       await until((n) => document.querySelectorAll('[data-testid^="v6-sb-tab-"]').length === n, base + extra.length);
       for (const w of [1280, 1440]) {
@@ -367,11 +398,15 @@ export async function panelsTests(x) {
               b.getBoundingClientRect()]).filter(([, t]) => t.left < side.left - 0.5 || t.right > side.right + 0.5
               || t.width < 43.5 || t.height < 43.5)
               .map(([id, t]) => `${id} ${t.left}-${t.right} ${t.width}x${t.height}`),
+            // REAL22: every title whole (the longest a plugin may have is 12 letters)
+            cut: [...document.querySelectorAll('[data-testid^="v6-sb-tab-"] span')]
+              .filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent),
           };
         });
         assert.equal(r.width, 280, `the default width at ${w}`);
         assert.equal(r.many, true);
         assert.deepEqual(r.bad, [], `at ${w}`);
+        assert.deepEqual(r.cut, [], `at ${w}`);
       }
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.click(tid('v6-sb-collapse'));

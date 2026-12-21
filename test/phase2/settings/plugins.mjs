@@ -572,6 +572,9 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await page.click('[data-testid="pl-run-org.example.stopped"]');
       await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
         === 'running');
+      // REAL22: it is up: "Starting …" doesn't stay beside Running
+      await until(() => document.querySelector('[data-testid="pl-page-state-org.example.stopped"]')?.textContent
+        === 'Running' && document.querySelector('[data-testid="pl-page-status"]').textContent === '');
       await page.click('[data-testid="pl-stop-org.example.stopped"]');
       await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
         === 'stopped');

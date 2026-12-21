@@ -244,7 +244,11 @@ export function lastErrorOf(p) {
 export function fieldInput(f, v) {
   if (v === undefined || v === null) return '';
   if (f.type === 'map') {
-    return isObj(v) ? Object.entries(v).map(([k, x]) => `${k} = ${x}`).join('\n') : '';
+    // REAL22: the Mac's own order changes from launch to launch (a Swift dictionary): numbers in order (verse = 1,
+    // chorus = 2, bridge = 3), then the words by name
+    const num = (x) => (typeof x === 'number' ? x : Infinity);
+    return isObj(v) ? Object.entries(v).sort(([a, x], [b, y]) => (num(x) === num(y) ? (a < b ? -1 : 1) : num(x) - num(y)))
+      .map(([k, x]) => `${k} = ${x}`).join('\n') : '';
   }
   return String(v);
 }
