@@ -41,10 +41,5 @@ export function groupInstruments(list) {
   return [...INSTRUMENT_GROUPS, ...extra, 'Other'].filter((g) => map.has(g)).map((group) => ({ group, items: map.get(group) }));
 }
 
-/** Stage name for an instrument: library credits in parentheses are dropped ("Grand Piano (Salamander)" → "Grand Piano"). */
-export function stageName(name, ref) {
-  let s = String(name || '').trim();
-  if (!(ref && String(ref.id || '').startsWith('user:'))) s = s.replace(/\s*\((?:Salamander|MusyngKite|FluidR3(?:_GM)?|VSCO[^)]*|Sonatina[^)]*|Versilian[^)]*|Freesound[^)]*|CC0[^)]*|FatBoy[^)]*|[A-Z][A-Za-z]+Kite)\)\s*$/, '');
-  if (s === 'Drone Oscillator') s = 'Sub Drone';
-  return s;
-}
+// Stage names moved to shared/instrument-names.js (PLAYNOTES: the plugin song topic uses them too)
+export { stageName } from '../../shared/instrument-names.js';

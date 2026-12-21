@@ -1743,7 +1743,8 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
 
 // Plugins (lane PL2, native/apple/Sources/Shared/RigPlugins.swift): a plugin's granted `rig.act` arrives here from
 // Swift as __rigShell.pluginAct(from, msg), its `ui.notify` as __rigShell.pluginNotify(name, text), and (lane PL7)
-// an integration's rig.get / rig.subscribe as __rigShell.pluginState(from, req). Native Mac only; Swift calls them
+// an integration's rig.get / rig.subscribe as __rigShell.pluginState(from, req), and (PLAYNOTES, 2.2) a plugin's
+// play.* as __rigShell.pluginPlay(from, req). Native Mac only; Swift calls them
 // only while a plugin runs, so plugin-actions.js (and its remote-host instance) is never requested otherwise. `from`
 // is Swift's stamp of the installed plugin, never the plugin's own words. PLUGINS21 (2.1): __rigShell.pluginQuiet()
 // answers RigPluginCatalogHost's "is now a quiet moment?" before it installs a staged plugin update.
@@ -1757,6 +1758,11 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
       emit: (topic, value) => {
         Promise.resolve(globalThis.__rigShell?.call?.('pluginStateEvent', { topic, value })).catch(() => {});
       },
+      // PLAYNOTES (2.2): an event for a playing plugin (play.stopped / .released / .player), to Swift (RigPluginPlay)
+      emitPlay: (id, session, name, data) => {
+        Promise.resolve(globalThis.__rigShell?.call?.('pluginPlayEvent', { id, session, name, data }))
+          .catch(() => {});
+      },
     }));
     return pluginActions;
   };
@@ -1767,6 +1773,14 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
   });
   // lane PL7: an integration's rig.get / rig.subscribe (Swift checked the permission and the rates first)
   globalThis.__rigShell.pluginState = (from, req) => loadPluginActions().then((pa) => pa.state(from, req),
+    (err) => {
+      console.warn('[plugins] plugin-actions.js could not load', err);
+      pluginActions = null;
+      return { ok: false, error: 'failed' };
+    });
+  // PLAYNOTES (2.2): a plugin's play.start / .notes / .stop, and Swift's end / config (RigPluginPlay checked the
+  // `play` permission, the rates and the events first; plugin-actions.js createPlayHost applies Rig's caps again)
+  globalThis.__rigShell.pluginPlay = (from, req) => loadPluginActions().then((pa) => pa.play(from, req),
     (err) => {
       console.warn('[plugins] plugin-actions.js could not load', err);
       pluginActions = null;

@@ -451,7 +451,7 @@ func value(_ out: [RigPluginSession.Output]) -> Any? {
 func testSessionPL1() {
     let s = session("integration", #"{"notify":true,"actions":["go"]}"#)
     let info = value(s.receive(call(1, "rig.info", "{}"), now: 1)) as? [String: Any]
-    expect(info?["rig"] as? String == "2.0.0" && info?["api"] as? String == "1.0", "rig.info {rig, api}")
+    expect(info?["rig"] as? String == "2.0.0" && info?["api"] as? String == RigPluginAPI.version, "rig.info {rig, api}")
     expect((info?["methods"] as? [String])?.contains("rig.act") == true, "rig.info methods")
     expect(value(s.receive(call(2, "status.set", #"{"state":"warning","text":"x"}"#), now: 1)) is NSNull,
            "status.set → null; warning is a state")
@@ -1639,6 +1639,7 @@ testSelftestCI() // lane PL8 (selftest-ci.swift): skeptic S1
 testSelftestClock() // lane REDPL8 (selftest-clock.swift): page-hidden-flood's input stamp
 testPluginPageHold() // lane PL8 (page-hold.swift): skeptic S6
 testPluginStateWatch() // lane SETFLOWTEST (state-watch.swift): the launch race
+testPlay(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PLAYNOTES (play.swift): API 1.1 `play`
 testSigningAll(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PLUGINS21 (signing.swift): 2.1 signing
 testPublishedVectors(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
     .appendingPathComponent("sign-vectors", isDirectory: true), args.count > 2 ? args[2] : NSTemporaryDirectory())

@@ -60,6 +60,11 @@ std::string log() {
   return s;
 }
 
+/** PLAYNOTES (D67): a plugin's note source aimed at one place (`from.slot`); slot -1 = not aimed. */
+std::string plug(int slot) {
+  return R"(,"from":{"port":"@plugin:local.test")" + (slot >= 0 ? R"(,"slot":)" + std::to_string(slot) : "") + "}";
+}
+
 const std::string FP = from("in-1", "FP-10", 1), KS = from("in-2", "Keystation 49", 1),
                   KS2 = from("in-2", "Keystation 49", 2), PC = from("@kb", "@computer", 0),
                   UI = from("@ui", "@computer", 0), NORD = from("in-3", "Nord", 1);
@@ -946,5 +951,104 @@ TEST_SUITE("kbd") {
     CHECK(log() == "N50@0 N50@1 N55@1 L50>55@0 F55@0 F55@1 F50@1 ");
     CHECK(k.perf().pedaledCount() == 0);
     CHECK(k.perf().soundingCount() == 0);
+  }
+
+  TEST_CASE("PLAYNOTES: hello minor 8 and noteSlot; an aimed note plays its one place, whatever range or filter") {
+    // places: 0 a split (C4 and up), 1 a split (below C4), 2 filtered to the FP-10, 3 empty
+    K k({probe(R"("lowNote":60,"highNote":127)"), probe(R"("lowNote":0,"highNote":59)"),
+         probe(R"("lowNote":0,"highNote":127)"), "null"});
+    const std::string h = k.e.call(R"({"v":1,"op":"hello","protocol":1,"id":12})");
+    const std::size_t mi = h.find("\"minor\":");
+    REQUIRE(mi != std::string::npos);
+    CHECK(std::strtol(h.c_str() + mi + 8, nullptr, 10) >= 8);
+    CHECK(rigtest::contains(h, "\"noteSlot\""));
+    k.on(48, 0.10, plug(0));  // below place 0's range: plays there anyway (the plugin chose it), nowhere else
+    k.on(72, 0.12, plug(1));  // above place 1's range
+    k.e.until(0.2);
+    CHECK(log() == "N48@0 N72@1 ");
+    t14::clear();
+    k.on(50, 0.20, plug(3));   // an empty place: skipped
+    k.on(52, 0.21, plug(9));   // a place the song doesn't have: skipped
+    k.on(54, 0.22, plug(-1));  // not aimed: every place whose range covers it (1 and 2)
+    k.e.until(0.3);
+    CHECK(log() == "N54@1 N54@2 ");
+    t14::clear();
+    k.inputs(R"([null,null,{"keyboard":"FP-10"},null])");
+    k.on(55, 0.30, plug(2));   // aimed at the filtered place: plays (the filter is for the player's keyboards)
+    k.on(57, 0.31, plug(-1));  // not aimed: the filtered place doesn't take plugin notes
+    k.e.until(0.4);
+    CHECK(log() == "N55@2 N57@1 ");
+    t14::clear();
+    for (int n : {48, 72, 50, 52, 54, 55, 57}) k.off(n, 0.40, plug(n == 48 ? 0 : n == 72 ? 1 : n == 50 ? 3 : n == 52 ? 9
+                                                                  : n == 55 ? 2 : -1));
+    k.e.until(0.5);
+    CHECK(log() == "F48@0 F72@1 F54@1 F54@2 F55@2 F57@1 ");
+    CHECK(k.perf().held().empty());
+    CHECK(k.perf().soundingCount() == 0);
+  }
+
+  TEST_CASE("PLAYNOTES: aimed and unaimed sources of one note, no filters: each holds only its own voices") {
+    K k({probe(R"("lowNote":0,"highNote":127)"), probe(R"("lowNote":0,"highNote":127)"),
+         probe(R"("lowNote":0,"highNote":127)")});
+    // the plugin's note on place 1, then the player's same note: the player gets every place, sharing place 1
+    k.on(60, 0.10, plug(1));
+    k.on(60, 0.12, FP);
+    k.e.until(0.2);
+    CHECK(log() == "N60@1 N60@0 N60@2 ");
+    t14::clear();
+    k.off(60, 0.20, plug(1));  // the player still holds place 1's voice
+    k.e.until(0.25);
+    CHECK(log() == "");
+    k.off(60, 0.30, FP);
+    k.e.until(0.35);
+    CHECK(log() == "F60@1 F60@0 F60@2 ");
+    CHECK(k.perf().soundingCount() == 0);
+    t14::clear();
+    // the player first (netted, today's path), then the plugin on place 0, then on place 2 (another source)
+    k.on(62, 0.40, FP);
+    k.on(62, 0.42, plug(0));
+    k.on(62, 0.43, plug(2));
+    k.e.until(0.5);
+    CHECK(log() == "N62@0 N62@1 N62@2 ");  // joins the player's voices: no second strike
+    CHECK(k.perf().sourcesHolding(62) == 3);
+    t14::clear();
+    k.off(62, 0.50, FP);  // the player lets go: places 0 and 2 stay with the plugin, place 1 goes
+    k.e.until(0.55);
+    CHECK(log() == "F62@1 ");
+    t14::clear();
+    k.off(62, 0.60, plug(2));
+    k.off(62, 0.61, plug(0));
+    k.e.until(0.7);
+    CHECK(log() == "F62@2 F62@0 ");
+    t14::clear();
+    // an aimed note on an empty place holds the note silently: the player's note still sounds everywhere after it
+    K e({probe(R"("lowNote":0,"highNote":127)"), "null"});
+    e.on(64, 0.10, plug(1));
+    e.on(64, 0.12, FP);
+    e.e.until(0.2);
+    CHECK(log() == "N64@0 ");
+    t14::clear();
+    e.off(64, 0.20, FP);
+    e.off(64, 0.21, plug(1));
+    e.e.until(0.3);
+    CHECK(log() == "F64@0 ");
+    CHECK(e.perf().held().empty());
+    CHECK(e.perf().soundingCount() == 0);
+  }
+
+  TEST_CASE("PLAYNOTES: a panic forgets aimed notes; a later aimed note plays again") {
+    K k({probe(R"("lowNote":0,"highNote":127)"), probe(R"("lowNote":0,"highNote":127)")});
+    k.on(60, 0.10, plug(1));
+    k.e.until(0.15);
+    k.e.call(R"({"v":1,"op":"play","e":"panic"})");
+    k.e.until(0.2);
+    CHECK(k.perf().soundingCount() == 0);
+    t14::clear();
+    k.on(60, 0.30, plug(1));
+    k.e.until(0.35);
+    CHECK(log() == "N60@1 ");
+    k.off(60, 0.40, plug(1));
+    k.e.until(0.45);
+    CHECK(k.perf().held().empty());
   }
 }

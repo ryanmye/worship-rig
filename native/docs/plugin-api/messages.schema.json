@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:worship-rig:plugin-api:1.0:messages",
-  "title": "Worship Rig plugin messages, API 1.0",
+  "title": "Worship Rig plugin messages, API 1.0 and 1.1",
   "$comment": "MIT, Copyright (c) 2026 Ryan Ye. Every message in either direction (PLUGINS-PROPOSAL §3.2, with the §3.3/§3.4 limits a schema can hold, and review round 1). The root accepts a well-formed message going either way; #/$defs/fromPlugin and #/$defs/fromHost add the direction rules, and #/$defs/value.* check the results a plugin returns to the host's calls. Readers ignore fields they don't know, so no message object sets additionalProperties. The host checks a call's method name before this schema (an unknown or wrong-direction method answers unknown-method), and readers must not enforce the event-name and error-code enums: they are 1.0's sets. Size limits (64 KiB per message) are checked on the JSON text, outside the schema; see spec/api.md §8.1. A pattern must match the whole value; no identifier may contain a line terminator.",
   "type": "object",
   "required": [
@@ -244,7 +244,10 @@
                   "net.ws.open",
                   "net.ws.send",
                   "net.ws.close",
-                  "net.http"
+                  "net.http",
+                  "play.start",
+                  "play.notes",
+                  "play.stop"
                 ]
               }
             }
@@ -564,6 +567,9 @@
             "net.ws.send",
             "net.ws.close",
             "net.http",
+            "play.start",
+            "play.notes",
+            "play.stop",
             "action.invoke"
           ]
         },
@@ -1080,6 +1086,28 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "play.notes"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.play.notes"
+              }
+            }
+          }
         }
       ]
     },
@@ -1165,7 +1193,10 @@
                 "system.wake",
                 "stop.warning",
                 "net.ws.message",
-                "net.ws.closed"
+                "net.ws.closed",
+                "play.stopped",
+                "play.released",
+                "play.player"
               ]
             },
             {
@@ -1173,7 +1204,7 @@
               "pattern": "^state\\.(song|setlist|snapshot|transport|lock|library\\.index|library\\.charts)$"
             }
           ],
-          "$comment": "1.0's set: a reader must ignore an event name it doesn't know."
+          "$comment": "1.0's set, and 1.1's play.* events: a reader must ignore an event name it doesn't know."
         }
       },
       "allOf": [
@@ -1261,6 +1292,72 @@
             "properties": {
               "data": {
                 "$ref": "#/$defs/data.net.ws.closed"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "play.stopped"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.play.stopped"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "play.released"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.play.stopped"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "play.player"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.play.player"
               }
             }
           }
@@ -1958,6 +2055,84 @@
         "values": {
           "type": "object",
           "maxProperties": 32
+        }
+      }
+    },
+    "args.play.notes": {
+      "type": "object",
+      "required": [
+        "events"
+      ],
+      "properties": {
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/playEvent"
+          }
+        }
+      }
+    },
+    "playEvent": {
+      "description": "API 1.1: one note. at = session seconds (0 = when play.start was answered), note = a physical note (Easy Transpose applies), vel = velocity, dur = seconds, place = one place of the song (optional). Rig's other caps (density, notes at once, how far ahead) are in api.md §9.5.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "note",
+        "vel",
+        "dur"
+      ],
+      "properties": {
+        "at": {
+          "type": "number",
+          "minimum": 0
+        },
+        "note": {
+          "type": "integer",
+          "minimum": 21,
+          "maximum": 108
+        },
+        "vel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 96
+        },
+        "dur": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 60
+        },
+        "place": {
+          "description": "Optional: one of the current song's places (0-based, the song topic's places[].place); the note sounds there only. Absent: every place whose key range covers the note.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      }
+    },
+    "data.play.stopped": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "player, panic, audio, page (play.stopped); song (play.released). A reader treats an unknown reason the same way."
+        }
+      }
+    },
+    "data.play.player": {
+      "type": "object",
+      "required": [
+        "playing"
+      ],
+      "properties": {
+        "playing": {
+          "type": "boolean"
         }
       }
     }

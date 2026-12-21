@@ -28,10 +28,12 @@
 #if os(macOS)
 import Foundation
 
-/// The plugin API this host speaks (§3.2 Versioning: one major, every minor up to its own).
+/// The plugin API this host speaks (§3.2 Versioning: one major, every minor up to its own). PLAYNOTES (Rig 2.2):
+/// 1.1 adds the `play` permission and play.start / play.notes / play.stop (api.md §9.6); a 1.0 manifest runs as
+/// before.
 enum RigPluginAPI {
     static let major = 1
-    static let minor = 0
+    static let minor = 1
     static var version: String { "\(major).\(minor)" }
 }
 
@@ -146,7 +148,7 @@ struct RigPluginManifest {
     /// Which permission each kind may declare (§3.3). Content packs run no code, so they declare none.
     static let permissionsByKind: [Kind: Set<String>] = [
         .importer: ["read", "write", "convert", "quotaGB", "notify"],
-        .integration: ["read", "actions", "net", "exports", "notify"],
+        .integration: ["read", "actions", "net", "exports", "notify", "play"],
         .content: [],
     ]
     static let maxQuotaGB = 60.0
@@ -419,6 +421,10 @@ private struct RigPluginManifestChecker {
             settingsVersion = Int(d)
         }
         let settings = try checkSettings()
+        // PLAYNOTES (host rule): `play` is API 1.1's; a manifest written for 1.0 can't ask for it
+        if perms["play"] != nil, minor < 1 {
+            throw bad("permissions.play", "play needs plugin API 1.1 (set api to \"1.1\")")
+        }
         let (actions, notify) = try checkPermissions(perms, kind: kind, settings: settings)
         try checkBlock(kind, perms)
 
@@ -537,6 +543,12 @@ private struct RigPluginManifestChecker {
                 throw bad("permissions.notify", "notify must be true (leave it out for no toasts)")
             }
             notify = true
+        }
+        if let pl = p["play"] {
+            // PLAYNOTES (API 1.1): play notes on the user's instruments, within Rig's caps (RigPluginPlayPolicy)
+            guard Self.isBool(pl), (pl as? NSNumber)?.boolValue == true else {
+                throw bad("permissions.play", "play must be true (leave it out for no notes)")
+            }
         }
         if let c = p["convert"] {
             guard Self.isBool(c), (c as? NSNumber)?.boolValue == true else {

@@ -89,6 +89,9 @@ struct Touch {
 struct NoteFrom {
   std::string port, keyboard;
   int channel = 0;
+  // INTERFACE-CHANGE(PLAYNOTES, D67): a plugin note aimed at one place (slot 0..kMaxSlots-1; -1 = every place whose
+  // key range covers it, as a keyboard plays). Capability "noteSlot", minor 8.
+  int slot = -1;
 };
 
 /** KBD (D42): a layer's input filter (`song {inputs}`), as the controller sends it: an empty keyboard = any keyboard
@@ -218,6 +221,7 @@ class Perform {
     std::string keyboard;
     int channel;
     bool every = false;  // KBD2 (D50): '@kb' / '@ui', the computer and on-screen keys: every layer accepts it
+    int slot = -1;       // PLAYNOTES (D67): aimed at this one place only (its range and filter don't apply)
   };
   struct MonoNote {
     int phys, sn;
@@ -273,7 +277,9 @@ class Perform {
   bool portDown(std::uint16_t port) const;
   bool groupDown(std::uint16_t group) const;
   bool anyPortDown() const;
-  bool accepts(const LayerInput &in, const Src &s) const;
+  bool accepts(int slot, const LayerInput &in, const Src &s) const;
+  /** PLAYNOTES (D67): `note` has voices started the filtered way (held per source). */
+  bool ownVoices(int note) const;
   bool pressFiltered(std::uint16_t src, int note, int vel, double when, const Touch *kbd);
   bool releaseSrc(std::uint16_t src, int note, double when);
   bool sustainPort(std::uint16_t port, bool down, double when);
