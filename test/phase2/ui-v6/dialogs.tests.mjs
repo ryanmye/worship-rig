@@ -73,11 +73,11 @@ export async function dialogTests(x) {
     // back to step 1 for the next one; the learned knob drives the level (a song edit, D20)
     await until(() => window.__rig.views.v6.learn.state?.heard === null && window.__rig.midi.learning === '(capture)');
     await shot('u7c-learn-done-1280.png');
-    // tap first, then the knob: Grand Piano's Space chip; no step panel opens
+    // tap first, then the knob: Grand Piano's Room chip (DESIGN-P UI-4); no step panel opens
     const r0 = (await song()).patch.slots[0].sends.reverb;
     await page.click(tid('v6-space-0'));
     await until(() => window.__rig.views.v6.learn.state?.picked === 'slots.0.sends.reverb');
-    assert.match(await page.textContent(tid('v6-learn-step2')), /Space ✓$/);
+    assert.match(await page.textContent(tid('v6-learn-step2')), /Room ✓$/);
     assert.equal(await ev(() => document.querySelectorAll('.step-panel').length), 0, 'no step panel opened');
     await inject([0xb0, 22, 10]);
     await until(() => !!window.__rig.store.get().settings.midiLearn?.['slots.0.sends.reverb']);
@@ -376,8 +376,8 @@ export async function dialogTests(x) {
     assert.equal(d0.update, false, 'no snapshot plays: nothing to update');
     assert.match(d0.keeps, /level and ON \/ OFF/);
     // D26.1: the sends, Space / Echo (named as the song bar names them) and the drone's ON / key / sound are kept now
-    assert.match(d0.keeps, /Each instrument’s Space and Echo/);
-    assert.match(d0.keeps, /Space: (\w[\w ]*|Custom) · Echo: (\w[\w ]*|Custom), with their levels/);
+    assert.match(d0.keeps, /Each instrument’s Room and Echo/);
+    assert.match(d0.keeps, /Room: (\w[\w ]*|Custom) · Echo: (\w[\w ]*|Custom), with their levels/);
     // UI6-snap O5: the title says what is always kept; the key is the choice under it, by default the song's
     assert.match(d0.keeps, /The drone: ON \/ OFF, sound and level\n/);
     assert.doesNotMatch(d0.keeps, /and its key/, 'the title no longer reads as if the key were pinned');

@@ -385,7 +385,7 @@ export async function u5bTests(x) {
     assert.equal(r.now, 'playing now');
     assert.equal(r.focus, 'sampler:salamander-piano');
     assert.equal(r.use, true, 'Use is off until another sound is chosen');
-    assert.match(r.keep, /Keeps its level, Space and Echo, range and Sustain/);
+    assert.match(r.keep, /Keeps its level, Room and Echo, range and Sustain/);
     assert.equal(r.play, 0, 'no ▶ button: PREVIEW made the tile click itself the preview (preview.tests.mjs)');
     // search
     await page.fill(tid('v6e-ch-search'), 'pad');

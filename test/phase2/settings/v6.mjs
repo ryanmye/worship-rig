@@ -381,6 +381,21 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       await close();
     });
 
+    await T('DESIGN-P UI-4: the reverb is "Room" in Settings (Chips per sound, the Learn table); the computer '
+      + 'keyboard\'s sustain key stays the spacebar', async () => {
+      await open('layout');
+      assert.match(await page.textContent('[data-testid="setting-row-perform-chips"]'), /2 = Room and Echo only/);
+      await close();
+      await open('keyboards');
+      const hint = await ev(() => [...document.querySelectorAll('#view-settings [data-section="keyboard"] .st-hint')]
+        .map((e) => e.textContent).join(' '));
+      assert.match(hint, /spacebar = sustain/);
+      assert.doesNotMatch(hint, /Space = sustain/);
+      const words = await ev(() => document.getElementById('view-settings').innerText);
+      assert.doesNotMatch(words, /\bSpace (level|and Echo)\b/, 'no "Space" for the reverb');
+      await close();
+    });
+
     await T('UIFIX UI-24: no developer words: no Pianoteq default under Dynamics, no “as in 1.x”, a one-line Esc '
       + 'always panics', async () => {
       await open('keyboards');

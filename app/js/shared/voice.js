@@ -53,11 +53,11 @@ const CLASSIC = Object.freeze({
   sceneBack: 'Playing. Tap to go back to the song as saved',
   sceneSaveCap: 'Save as snapshot',
   // D26.1: a scene also keeps Space / Echo and the drone (shared/scenes.js)
-  sceneSaveTitle: ({ n }) => `Save what you hear now as snapshot ${n}: levels, ON switches, Space and Echo, the drone `
+  sceneSaveTitle: ({ n }) => `Save what you hear now as snapshot ${n}: levels, ON switches, Room and Echo, the drone `
     + 'and the wheel',
   sceneSaved: ({ n }) => `Saved as snapshot ${n}. A footswitch or the snapshot buttons step through them.`,
-  sceneEditHint: 'Up to 3 saved sounds for this song: each instrument’s level, ON switch and Space / Echo amount, '
-    + 'the song’s Space and Echo, the drone (on or off, key, sound and level) and the wheel. The song always starts '
+  sceneEditHint: 'Up to 3 saved sounds for this song: each instrument’s level, ON switch and Room / Echo amount, '
+    + 'the song’s Room and Echo, the drone (on or off, key, sound and level) and the wheel. The song always starts '
     + 'on its own settings; step through the snapshots with a footswitch (Settings › MIDI › Next snapshot), the '
     + 'snapshot buttons in Perform, or a hotkey. A change glides, held notes keep sounding.',
   sceneEditSub: 'Saved sounds to step through while you play. The song always starts on its own settings.',

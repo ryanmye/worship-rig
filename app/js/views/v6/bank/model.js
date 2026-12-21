@@ -60,7 +60,7 @@ export function alsoIn(song) {
   }
   if (Number(fx(song, 'fx.reverb.returnGain')) > 0) {
     const p = matchPreset(SPACE_PRESETS, (x) => fx(song, x));
-    out.push(`Space: ${p ? p.name : 'Custom'}`);
+    out.push(`Room: ${p ? p.name : 'Custom'}`); // UI-4: was "Space"
   }
   if (Number(fx(song, 'fx.delay.returnGain')) > 0) {
     const p = matchPreset(ECHO_PRESETS, (x) => fx(song, x));

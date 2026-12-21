@@ -35,7 +35,8 @@ const C = await loadComponents();
 // "Keys / Pad / Extra / Bass level".
 export const LEARN_NAMES = Object.freeze({
   'drone.gain': 'Drone level',
-  'fx.reverb.returnGain': 'Space level', // polish-2B: the name Edit's Wheels & pedal uses (lib.TARGET_LABELS)
+  // UI-4 (was 'Space level'); polish-2B: the name Edit's Wheels & pedal uses (lib.TARGET_LABELS)
+  'fx.reverb.returnGain': 'Room level',
   'master.volume': 'Master volume',
   nextSong: 'Next song',
   prevSong: 'Previous song',
@@ -1811,7 +1812,7 @@ export function mountSettings(el, ctx) {
     + 'button, Enter or a footswitch). Play it at once: the tapped song switches in. Next, Prev, footswitches and '
     + 'the keyboard’s program buttons keep their own rules.');
   songTapRow.dataset.testid = 'setting-row-song-tap';
-  const chipsRow = row('Chips per sound', performChips.el, 'Under each fader. 2 = Space and Echo only, for a longer '
+  const chipsRow = row('Chips per sound', performChips.el, 'Under each fader. 2 = Room and Echo only, for a longer '
     + 'fader.');
   chipsRow.dataset.testid = 'setting-row-perform-chips';
   const perfSection = h('section.st-section', { 'aria-label': 'Perform view', 'data-section': 'perform' },
@@ -1835,7 +1836,7 @@ export function mountSettings(el, ctx) {
       // onboarding O5: the whole map (controller KEY_MAP runs to K O L P ;), and where the notes start
       row('Play notes', tog('computerKeyboard', 'Enabled').el, null),
       h('p.st-hint', { text: 'A W S E D F T G Y H U J K O L P ; = notes from middle C (A = C), Z/X = octave, '
-        + 'Space = sustain, ↑/↓ = mod wheel, ←/→ = previous / next song.' }),
+        + 'spacebar = sustain, ↑/↓ = mod wheel, ←/→ = previous / next song.' }),
       escRow,
     ),
     learnSection,

@@ -8,11 +8,14 @@
  * paths it lists, so a space preset never resets your delay and vice versa.
  */
 
-/** Room/space presets — reverb only. */
+/**
+ * Room presets: reverb only. UI-4: the effect is called "Room" on screen (it was "Space", which read as the
+ * spacebar's sustain), so the small one is "Small room" (was "Room"); the ids and stored values are unchanged.
+ */
 export const SPACE_PRESETS = [
   { id: 'dry', name: 'Dry', blurb: 'No reverb. For a wet PA or when the sound guy adds his own.',
     params: { 'fx.reverb.returnGain': 0 } },
-  { id: 'room', name: 'Room', blurb: 'Small, quick. Keys sit close; good for rehearsal rooms and monitors.',
+  { id: 'room', name: 'Small room', blurb: 'Small, quick. Keys sit close; good for rehearsal rooms and monitors.',
     params: { 'fx.reverb.size': 0.18, 'fx.reverb.damp': 0.6, 'fx.reverb.predelay': 0.01, 'fx.reverb.returnGain': 0.7 } },
   { id: 'stage', name: 'Stage', blurb: 'Medium hall with a little pre-delay so piano attacks stay clear. The Sunday default.',
     params: { 'fx.reverb.size': 0.42, 'fx.reverb.damp': 0.5, 'fx.reverb.predelay': 0.025, 'fx.reverb.returnGain': 1.0 } },

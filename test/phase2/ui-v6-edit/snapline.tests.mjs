@@ -65,11 +65,11 @@ export async function snaplineEditTests(x) {
     const filled = await ev(() => window.__rig.store.currentSong().patch.slots.filter(Boolean).length);
     await ev(() => window.__rig.views.edit.editState.select('effects'));
     await until(() => !!document.querySelector('[data-testid="v6e-effects-cat-sends"]'));
-    assert.match(await sum(tid('v6e-effects-cat-sends')), new RegExp(`1 of ${filled} in the Space`));
+    assert.match(await sum(tid('v6e-effects-cat-sends')), new RegExp(`1 of ${filled} in the Room`));
     // O2: the instrument's Space & Echo row (90 %, as its slider)
     await ev(() => window.__rig.views.edit.editState.select('slot:0'));
     await until(() => !!document.querySelector('[data-testid="v6e-cat-sends"]'));
-    assert.match(await sum(tid('v6e-cat-sends')), /^Space & Echo.*90%/);
+    assert.match(await sum(tid('v6e-cat-sends')), /^Room & Echo.*90%/);
 
     // a change in Edit goes on top of the snapshot (heard, the song not written); Update keeps it
     const json0 = await ev(() => JSON.stringify(window.__rig.store.currentSong().patch));
@@ -97,7 +97,7 @@ export async function snaplineEditTests(x) {
     assert.equal((await line()).shown, false, 'UI6-fu O2: the line keeps its room, invisible');
     await until(() => /25%/.test(document.querySelector('[data-testid="v6e-cat-sends"]')?.innerText || ''));
     await ev(() => window.__rig.views.edit.editState.select('effects'));
-    await until((f) => new RegExp(`${f} of ${f} in the Space`).test(document.querySelector(
+    await until((f) => new RegExp(`${f} of ${f} in the Room`).test(document.querySelector(
       '[data-testid="v6e-effects-cat-sends"]')?.innerText || ''), filled);
 
     // the snapshots row's Update and As saved do the same (one path: controller.scenes.save(n) / go(null))
