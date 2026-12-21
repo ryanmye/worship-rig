@@ -185,11 +185,16 @@ test('PLUGINS21 e2e: the real plugins/setflow, signed with a throwaway key, inst
         zip: { url: `http://127.0.0.1:${port}/dl/${path.basename(zip)}`, sha256: sha256(zipBytes),
           size: zipBytes.length },
         permissionsSummary: ['Connect to SetFlow on your local network'] }], revoked: [] }, key);
+    // the Rig version the install runs as: the one the plugin needs (SetFlow 1.1: 2.2.0, API 1.1 with a panel), at
+    // least 2.1.0 (catalogue installs came in 2.1)
+    const newer = (a, b) => (a.split('.').map(Number).reduce((d, x, i) => d || x - b.split('.').map(Number)[i], 0) > 0
+      ? a : b);
+    const rigVersion = newer(manifest.minRig, '2.1.0');
     const run = (name) => new Promise((resolve) => {
       const scratch = path.join(work, name);
       fs.mkdirSync(scratch);
       execFile(path.join(out, 'plugin-unit'), ['--catalog-e2e', `http://127.0.0.1:${port}/plugins/index.json`,
-        `test-e2e:${key.pub}`, `http://127.0.0.1:${port}/dl`, scratch, '2.1.0', manifest.id], { encoding: 'utf8' },
+        `test-e2e:${key.pub}`, `http://127.0.0.1:${port}/dl`, scratch, rigVersion, manifest.id], { encoding: 'utf8' },
       (err, stdout, stderr) => resolve({ err, stdout, stderr }));
     });
     try {
@@ -204,7 +209,7 @@ test('PLUGINS21 e2e: the real plugins/setflow, signed with a throwaway key, inst
       assert.equal(r.enabled, false, 'installed disabled: the permission sheet enables it');
       assert.equal(r.entryServes, true, 'main.js served (its hash checked)');
       assert.deepEqual(r.files, Object.keys(files).sort());
-      assert.deepEqual(r.offers202, ['needs-rig'], 'minRig 2.1.0 is greyed out in 2.0.2');
+      assert.deepEqual(r.offers202, ['needs-rig'], `minRig ${manifest.minRig} is greyed out in 2.0.2`);
       assert.deepEqual(r.offers, ['install']);
       mode = 'wrong';
       const wrong = JSON.parse((await run('wrong')).stdout);

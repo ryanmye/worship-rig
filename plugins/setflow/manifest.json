@@ -1,12 +1,12 @@
 {
-  "api": "1.0",
+  "api": "1.1",
   "id": "com.ryanmye.setflow",
   "name": "SetFlow",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Ryan Ye",
-  "description": "Follows SetFlow on your network (song, key, sections, vamp, end, next song); optional pedal control.",
+  "description": "Follows SetFlow on your network (song, key, sections, vamp, end, next song); a Perform tab; pedals.",
   "kind": "integration",
-  "minRig": "2.1.0",
+  "minRig": "2.2.0",
   "entry": "main.js",
   "license": "PolyForm-Noncommercial-1.0.0",
   "permissions": {
@@ -26,8 +26,10 @@
       { "name": "jump.chorus", "label": "SetFlow: Jump to Chorus" },
       { "name": "jump.bridge", "label": "SetFlow: Jump to Bridge" }
     ],
-    "notify": true
+    "notify": true,
+    "panel": true
   },
+  "panel": { "title": "SetFlow" },
   "integration": { "keepPlayingOnDisconnect": true },
   "settings": [
     { "key": "host", "type": "lan-host", "label": "SetFlow host (its computer's address on this network)",

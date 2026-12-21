@@ -34,6 +34,20 @@ export function grantedPort(grants, proto) {
   return e ? e.port : DEFAULT_PORT;
 }
 
+/**
+ * Why Rig refused the host (a `scope` refusal), in the status line's words: the broker's own message, which says
+ * which rule it was ("the host (public) is not on the local network", …). SetFlow on the Rig Mac itself is allowed
+ * since Rig 2.1 (permissions.md `net`, "This Mac": a lan entry's declared port), so a refusal is never the old
+ * blanket "the host is this Mac", and guessing the reason sent the user the wrong way (lane SETFLOWTEST).
+ * @param {*} message the broker's message
+ * @returns {string}
+ */
+export function scopeWhy(message) {
+  const m = typeof message === 'string' ? message.trim().slice(0, 200) : '';
+  // as it is, no prefix: the status line is cut at 80 characters, and Rig's words already say what was refused
+  return m || 'that address is not on the local network';
+}
+
 /** A host as a URL authority: an IPv6 literal goes in brackets. */
 const authority = (host, port) => `${host.includes(':') ? `[${host}]` : host}:${port}`;
 
@@ -45,7 +59,8 @@ export class SetFlowLink {
    * @param {object} o.grants
    * @param {string} o.clientId
    * @param {(msg: object) => void} o.onMessage a parsed SetFlow message
-   * @param {(state: 'connecting'|'open'|'retrying'|'bad-config', detail: string) => void} o.onState
+   * @param {(state: 'connecting'|'open'|'retrying'|'bad-config', detail: string, why?: string) => void} o.onState
+   *   detail: the status line's words; why: a retry's reason alone (the panel's "Not reachable" line)
    * @param {(level: string, text: string) => void} o.log
    * @param {number[]} [o.backoff]
    * @param {(fn: Function, ms: number) => *} [o.setTimer]
@@ -105,8 +120,7 @@ export class SetFlowLink {
       if (gen !== this.gen) return;
       // invalid / no-permission / scope: the host setting can't be reached as asked; still retried (the user may fix
       // the network), but the status says why
-      return this.retry(e && e.code === 'scope' ? 'that address is not on the local network'
-        : (e && e.message) || 'failed');
+      return this.retry(e && e.code === 'scope' ? scopeWhy(e.message) : (e && e.message) || 'failed');
     }
     if (gen !== this.gen || this.stopped) {
       this.o.call('net.ws.close', { sock }).catch(() => {});
@@ -152,7 +166,7 @@ export class SetFlowLink {
     const ms = this.backoff[Math.min(this.attempt, this.backoff.length - 1)];
     this.attempt++;
     this.state = 'retrying';
-    this.o.onState('retrying', `SetFlow lost (${why}); still playing. Retrying in ${Math.round(ms / 1000)} s`);
+    this.o.onState('retrying', `SetFlow lost (${why}); still playing. Retrying in ${Math.round(ms / 1000)} s`, why);
     this.clearTimer(this.retryTimer);
     const gen = this.gen;
     this.retryTimer = this.setTimer(() => {
