@@ -938,6 +938,41 @@ try {
               });
               if (keys !== 12) bad.push(`${tag}: ${keys} of the Drone's 12 keys in sight`);
             }
+            if (mod === 'drone') {
+              // DRONEPICK (UI review 2 / 3): the ON tile keeps its key in the narrow landscape column; the drone's
+              // sliders are 44 px touch targets on the iPad
+              const dz = await ev(() => {
+                const sub = document.querySelector('.v6-perform .v6-d-on .ontile .ot-sub');
+                const col = document.querySelector('.v6-perform .v6-drone').getBoundingClientRect().width;
+                return { col, sub: getComputedStyle(sub).display !== 'none' && sub.getBoundingClientRect().width > 20,
+                  sliders: [...document.querySelectorAll('.v6-perform .v6-d-sl .fader-input')]
+                    .map((i) => Math.round(i.getBoundingClientRect().height)) };
+              });
+              if (dz.col <= 235 && !dz.sub) bad.push(`${tag}: the drone's ON tile lost its key (${dz.col} px column)`);
+              if (dz.sliders.some((x) => x < 44)) bad.push(`${tag}: drone sliders ${dz.sliders.join('/')} px tall`);
+              // DRONEPICK: the Sound button's menu opens over Perform, whole on screen, beside (not over) the button,
+              // its rows 44 px targets (the band sits low in portrait: the menu goes above it)
+              await page.click(`.v6-perform ${tid('v6-drone-sound')}`);
+              await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
+              await page.waitForTimeout(80);
+              await checkLayout(page, `drone menu ${tag}`, { exempt: EXEMPT });
+              const dm = await ev(() => {
+                const r = document.querySelector('[data-testid="v6-drone-menu"]').getBoundingClientRect();
+                const b = document.querySelector('.v6-perform [data-testid="v6-drone-sound"]').getBoundingClientRect();
+                const list = document.querySelector('[data-testid="v6-dm-list"]');
+                const inView = r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 0.5
+                  && r.right <= innerWidth + 0.5;
+                return { inView,
+                  overButton: r.top < b.bottom - 1 && r.bottom > b.top + 1 && r.left < b.right && r.right > b.left,
+                  list: list.clientHeight, view: document.body.dataset.view };
+              });
+              if (!dm.inView) bad.push(`${tag}: the drone menu runs off the screen`);
+              if (dm.overButton) bad.push(`${tag}: the drone menu covers its button`);
+              if (dm.list < 132) bad.push(`${tag}: the drone menu's list is ${dm.list} px tall`);
+              if (dm.view !== 'perform') bad.push(`${tag}: the drone menu left Perform`);
+              await page.keyboard.press('Escape');
+              await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+            }
             if (mod !== 'setlist') continue;
             // skeptic R2-1: the 180 px short-portrait band left the list 0 px (no song to pick) and cut Up next
             const sl = await ev(() => {

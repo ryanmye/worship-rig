@@ -40,5 +40,5 @@
    buttons, the strip name's live pointer while its pick was refused) follow it. The frame (styles-v6.css .v6.locked)
    and Lock's "Locked · hold to unlock" are the rest of the look. */
 .v6.v6-perform.locked .v6-arrange:disabled { opacity: .45; }
-.v6.v6-perform.locked .v6-drone.locked .v6-d-sound .segmented .seg:disabled { opacity: 1; }
+/* DRONEPICK (2.1.x): the drone's sound is one plain button now (.v6-dsb), so button:disabled's .45 is its look */
 .v6 .v6-strip .v6-who[aria-disabled="true"] { cursor: default; }
