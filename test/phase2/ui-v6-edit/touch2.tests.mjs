@@ -23,7 +23,7 @@ export async function touch2EditTests(x) {
       const was = await ev((i) => window.__rig.store.currentSong().patch.slots[i].velocityCurve || 'normal', k);
       const sel = `[data-testid="fixed-velocity-${k}"]`;
       if (was === 'fixed') {
-        await page.click('[data-testid="v6e-ccont"] .segmented button >> text=Normal');
+        await page.click('[data-testid="v6e-ccont"] .segmented button[data-value="normal"]'); // UI-9: Follow keyboard
       }
       await until((s) => !document.querySelector(s), sel);
       assert.equal(await ev(() => document.querySelectorAll('.layer-fixed').length), 0, 'none unless Fixed');
@@ -65,7 +65,7 @@ export async function touch2EditTests(x) {
         await until((i) => !('fixedVelocity' in window.__rig.store.currentSong().patch.slots[i]), k);
         await until((i) => window.__t2sent.some(([p, v]) => p === `slots.${i}.velocityCurve` && v === 'fixed'), k);
         // leaving Fixed removes the row
-        await page.click('[data-testid="v6e-ccont"] .segmented button >> text=Normal');
+        await page.click('[data-testid="v6e-ccont"] .segmented button[data-value="normal"]'); // UI-9: Follow keyboard
         await until((s) => !document.querySelector(s), sel);
       } finally {
         await ev(() => {

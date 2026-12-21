@@ -361,13 +361,21 @@ export async function dialogTests(x) {
       'A + B 3', 40]);
     await page.click(tid('v6-snap-save'));
     await until(() => !!document.querySelector('[data-testid="v6-savesnap"]'));
+    // UI-14 (DESIGN-E): a name and Save; what it keeps is folded away under "What it keeps"
+    const folded = await ev(() => ({
+      open: document.querySelector('[data-testid="v6-savesnap-fold"]').open,
+      shown: document.querySelector('[data-testid="v6-savesnap-keeps"]').checkVisibility(),
+      sum: document.querySelector('[data-testid="v6-savesnap-more"]').textContent,
+    }));
+    assert.deepEqual(folded, { open: false, shown: false, sum: 'What it keeps' });
     const d0 = await ev(() => ({
       name: document.querySelector('[data-testid="v6-savesnap-name"]').value,
       focus: document.activeElement?.dataset.testid,
       modal: document.querySelector('[data-testid="v6-savesnap"]').getAttribute('aria-modal'),
-      keeps: document.querySelector('[data-testid="v6-savesnap-keeps"]').innerText,
       update: !!document.querySelector('[data-testid="v6-savesnap-update"]'),
     }));
+    await page.click(tid('v6-savesnap-more'));
+    d0.keeps = await ev(() => document.querySelector('[data-testid="v6-savesnap-keeps"]').innerText);
     const n0 = await page.textContent(tid('v6-name-0'));
     const n1 = await page.textContent(tid('v6-name-1'));
     assert.equal(d0.name, `${n0} + ${n1}`, 'the instruments that are on (the third is OFF)');
@@ -377,7 +385,9 @@ export async function dialogTests(x) {
     assert.match(d0.keeps, /level and ON \/ OFF/);
     // D26.1: the sends, Space / Echo (named as the song bar names them) and the drone's ON / key / sound are kept now
     assert.match(d0.keeps, /Each instrument’s Space and Echo/);
-    assert.match(d0.keeps, /Space: (\w[\w ]*|Custom) · Echo: (\w[\w ]*|Custom), with their levels/);
+    // UI-14: a room that is no preset is "Song’s own" (as the song bar says), never "Custom"
+    assert.match(d0.keeps, /Space: (\w[\w ]*|Song’s own) · Echo: (\w[\w ]*|Song’s own), with their levels/);
+    assert.doesNotMatch(d0.keeps, /Custom/);
     // UI6-snap O5: the title says what is always kept; the key is the choice under it, by default the song's
     assert.match(d0.keeps, /The drone: ON \/ OFF, sound and level\n/);
     assert.doesNotMatch(d0.keeps, /and its key/, 'the title no longer reads as if the key were pinned');
@@ -385,7 +395,8 @@ export async function dialogTests(x) {
     assert.match(d0.keeps, /Its key/);
     assert.equal(await ev(() => document.querySelector('[data-testid="v6-savesnap-key"]').value), 'follow');
     assert.match(d0.keeps, /Follows the song’s key \([A-G][#b]? (major|minor)\)/);
-    assert.match(d0.keeps, /Not kept: .*tone \(EQ\).*brightness and movement/);
+    // UI-14: the Not kept paragraph is one line
+    assert.match(d0.keeps, /Not kept: the sounds and how each is set up, the chorus, tape and master\./);
     assert.doesNotMatch(d0.keeps.split('Not kept')[0], /warmer|brighter|octave|sustain/,
       'never claims tone / octave / sustain');
     await shot('u7c-savesnap-1280.png');

@@ -33,6 +33,7 @@ import { touch2EditTests } from './touch2.tests.mjs';
 import { previewTests } from './preview.tests.mjs';
 import { dronePadEditTests } from './dronepad.tests.mjs';
 import { uifixEditTests } from './uifix.tests.mjs';
+import { designEEditTests } from './design-e.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -336,7 +337,8 @@ try {
         store.set(`songs.${id}.patch.slots.0.lowNote`, 48);
         store.set(`songs.${id}.patch.slots.0.highNote`, 72);
       });
-      await until(() => document.querySelector('[data-testid="v6e-cat-touch"] small').textContent === 'Heavy'
+      // UI-9 (DESIGN-E): 'hard' reads "Harder" (it was "Heavy", the device's word)
+      await until(() => document.querySelector('[data-testid="v6e-cat-touch"] small').textContent === 'Harder'
         && document.querySelector('[data-testid="v6e-cat-range"] small').textContent.startsWith('C3–C5'));
       // ↓ moves through the list
       await page.focus(tid('v6e-cat-adv'));
@@ -1038,6 +1040,8 @@ try {
   await dronePadEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   // UIFIX (2.1.x): the UI review's clear fixes on Edit (uifix.tests.mjs)
   await uifixEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
+  // DESIGN-E (2.1.x): UI-8 / UI-9 / UI-26 on the v6 Edit (design-e.tests.mjs)
+  await designEEditTests({ T, page, ev, until, tid, toEdit, assert, settled, writesOf });
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
 

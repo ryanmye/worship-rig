@@ -12,6 +12,7 @@ import { SPACE_PRESETS, ECHO_PRESETS, VIBE_PRESETS, matchPreset, applyPreset } f
 import { describe, formatValue, MAX_SLOTS } from '../../../shared/params.js';
 import { slotColor } from '../lib.js';
 import { catPanel, relsDiffer, instrumentRow } from './catpanel.js';
+import { choice } from './choice.js'; // UI-26: ≤ 5 options = segmented buttons
 
 export const EFFECTS_CATS = Object.freeze([
   { id: 'space', label: 'Space', blurb: 'the room everything plays in' },
@@ -209,10 +210,9 @@ export function mountEffects(host, ctx, opts, env) {
         apply: () => applyOwnUnit('delay', DELAY_KEYS) },
     ]);
     const blurb = h('p.v6e-hint');
-    const timing = binder.ctl('fx.delay.sync', (onChange) => C.select({
-      label: 'Timing', options: SYNC_OPTS, onChange,
+    const timing = binder.ctl('fx.delay.sync', (onChange) => choice(C, {
+      label: 'Timing', options: SYNC_OPTS, onChange, testid: 'v6e-fx-sync',
     }));
-    timing.el.dataset.testid = 'v6e-fx-sync';
     const noteText = h('span');
     const tempoLink = h('button.btn.ghost.v6e-link', { type: 'button', text: 'set one' });
     tempoLink.addEventListener('click', () => ctx.select('song', { focus: 'tempo' }));

@@ -75,7 +75,7 @@ export async function u5bTests(x) {
       const today = x.todayShared();
       assert.ok(today.drone?.length && today.effects?.length && today.master?.length, JSON.stringify(today));
       const cats = { drone: ['sound', 'pads', 'behave'], effects: ['space', 'echo', 'chorus', 'sends'],
-        master: ['vol', 'tape', 'meq', 'glue', 'wheels'] };
+        master: ['vol', 'tape', 'meq', 'glue'] };
       const union = {};
       for (const [kind, list] of Object.entries(cats)) {
         await select(kind);
@@ -86,6 +86,11 @@ export async function u5bTests(x) {
         }
         union[kind] = [...u].sort();
       }
+      // UI-8 (DESIGN-E): today's Master tab's wheel addresses are bound by Edit › Song › Wheels & pedal now
+      await ev(() => window.__rig.views.edit.editState.select('song'));
+      await until(() => !!document.querySelector('[data-testid="v6e-song-wheels"]'));
+      union.master = [...new Set([...union.master, ...await ev(() => [...document.querySelectorAll(
+        '[data-testid="v6e-song-wheels"] [data-bind]')].map((e) => e.dataset.bind))])].sort();
       // the Drone module (views/v6/sidebar/drone.js, D15) writes through store.set: real writes
       await select('drone');
       await cat('drone', 'sound');
@@ -149,19 +154,13 @@ export async function u5bTests(x) {
       const s = await song();
       assert.equal(Math.round(s.patch.slots[1].sends.reverb * 100), 40);
       // the strip's Space chip writes the very same path (views/v6/strip.js v.setSlot(i, 'sends.reverb'))
-      await select('master');
-      await cat('master', 'wheels');
-      const w5 = await writesOf(() => page.selectOption(`${tid('v6e-master-bend')} select`, 'none').catch(async () => {
-        await ev(() => {
-          const sel = document.querySelector('[data-testid="v6e-master-bend"] select')
-            || document.querySelector('[data-testid="v6e-master-bend"]');
-          sel.value = 'none';
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
-        });
-      }));
+      // UI-8 / UI-26 (DESIGN-E): Edit › Song › Wheels & pedal; the pitch-bend wheel's 5 modes are buttons
+      await ev(() => window.__rig.views.edit.editState.select('song', { focus: 'wheels' }));
+      await until(() => !!document.querySelector('[data-testid="v6e-wheels-bend"] .seg[data-value="none"]'));
+      const w5 = await writesOf(() => page.click('[data-testid="v6e-wheels-bend"] .seg[data-value="none"]'));
       assert.deepEqual(w5, ['song.patch.bend.mode']);
       // D15: the wheel targets name instruments, never Keys / Pad / Extra / Bass
-      const opts = await ev(() => [...document.querySelectorAll('[data-testid="v6e-master-modWheel-target"] option')]
+      const opts = await ev(() => [...document.querySelectorAll('[data-testid="v6e-wheels-modWheel-target"] option')]
         .map((o) => o.textContent));
       assert.ok(opts.length > 3 && !opts.some((o) => /^(Keys|Pad|Extra|Bass) level/.test(o)), opts.join(' | '));
       console.log(`      binds: drone ${union.drone.length} (+ module ${modPaths.size} written), effects `
@@ -236,15 +235,16 @@ export async function u5bTests(x) {
       .every((d) => !d.hidden));
     assert.equal(await tabDot('effects'), true);
 
-    // Master: Tape / Master EQ / Glue / Wheels; the master volume is a live move (the top bar's fader)
+    // Master: Tape / Master EQ / Glue (UI-8: Wheels & pedal is Edit › Song's now, with its own dot); the master
+    // volume is a live move (the top bar's fader)
     await select('master');
     await setStore([['patch.fx.master.volume', 1.2]]);
     await page.waitForTimeout(150);
-    assert.deepEqual(await dotsOf('master'), { vol: false, tape: false, meq: false, glue: false, wheels: false });
+    assert.deepEqual(await dotsOf('master'), { vol: false, tape: false, meq: false, glue: false });
     await setStore([['patch.fx.lofi.amount', 0.5], ['patch.fx.eq.low', 3], ['patch.fx.comp.amount', 0.6],
       ['patch.swell.seconds', 20]]);
     await until(() => [...document.querySelectorAll('[data-testid="v6e-master-cnav"] .v6e-cd')]
-      .filter((d) => !d.hidden).length === 4);
+      .filter((d) => !d.hidden).length === 3);
     assert.equal(await tabDot('master'), true);
 
     // Revert (the Edit bottom row's, held) puts the song back: every dot goes
@@ -570,7 +570,7 @@ export async function u5bTests(x) {
   await T('U5b fit: no sideways scroll in any Drone / Effects / Master category or the chooser at 1280×800, '
     + '1024×700 and 820×1180; every category row in sight', async () => {
     const all = { drone: ['sound', 'pads', 'behave'], effects: ['space', 'echo', 'chorus', 'sends'],
-      master: ['vol', 'tape', 'meq', 'glue', 'wheels'] };
+      master: ['vol', 'tape', 'meq', 'glue'] };
     for (const [w, hgt] of [[1280, 800], [1024, 700], [820, 1180]]) {
       await page.setViewportSize({ width: w, height: hgt });
       try {
@@ -633,13 +633,13 @@ export async function u5bTests(x) {
     };
     const frames = [
       ['effects', 'space', 'effects-space'], ['effects', 'sends', 'effects-sends'], ['drone', 'sound', 'drone'],
-      ['master', 'wheels', 'master-wheels'], ['master', 'vol', 'master-volume'],
+      ['master', 'vol', 'master-volume'],
     ];
     for (const [w, hgt, sizes] of [[1280, 800, 'all'], [1024, 700, 'all'], [820, 1180, 'some']]) {
       await page.setViewportSize({ width: w, height: hgt });
       try {
         for (const [kind, c, name] of frames) {
-          if (sizes === 'some' && !['effects-sends', 'drone', 'master-wheels'].includes(name)) continue;
+          if (sizes === 'some' && !['effects-sends', 'drone', 'master-volume'].includes(name)) continue;
           await select(kind);
           await cat(kind, c);
           await shot(`u5b-${name}-${w}.png`);

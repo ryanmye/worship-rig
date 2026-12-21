@@ -162,7 +162,7 @@
 .ev2 .ev2-tab.empty .ev2-tab-led { display: none; }
 .ev2 .ev2-tab.empty .ev2-tab-name { font-weight: 600; }
 .ev2 .ev2-tab.fxt .ev2-tab-led { display: none; }
-.ev2 .ev2-tab.off .ev2-tab-name-text { text-decoration: line-through; color: var(--ev2-faint); }
+.ev2 .ev2-tab.off .ev2-tab-name-text { color: var(--ev2-faint); } /* UI-26: dimmed, not struck through */
 .ev2 .ev2-tab.off .ev2-tab-role { color: var(--ev2-faint); }
 .ev2 .ev2-tab.off .ev2-tab-led { background: transparent; box-shadow: inset 0 0 0 1.5px var(--led-off, #6b7380); }
 .ev2 .ev2-tab-cd { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--chg); box-shadow: 0 0 0 2px var(--ev2-rig-bg), 0 0 6px #fffa; }

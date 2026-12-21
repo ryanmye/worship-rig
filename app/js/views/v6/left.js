@@ -16,7 +16,7 @@ import { WHEEL_TARGETS } from '../../presets.js';
 import { wheelTargetLabel } from './perform-lib.js';
 import { popover } from './lib.js';
 
-/** UI-8: Swell time's range (Edit › Master › Wheels & pedal: 1..60 s on a log scale). */
+/** UI-8: Swell time's range (Edit › Song › Wheels & pedal: 1..60 s on a log scale). */
 const SWELL_MIN = 1;
 const SWELL_MAX = 60;
 const swellToX = (sec) => Math.round(1000 * Math.log(Math.min(SWELL_MAX, Math.max(SWELL_MIN, Number(sec) || 8))
@@ -136,7 +136,7 @@ export function leftPanel(v, o = {}) {
         });
         body.append(h('div.v6-pop-h', { text: 'Wheel & pedal' }), ...rows.map((r) => r.el),
           h('label.v6-wrow', {}, h('span.v6-cap', {}, 'Swell time ', swellOut), swell),
-          h('small.v6-whint', { text: 'Saved with this song. More in Edit › Master › Wheels & pedal.' }));
+          h('small.v6-whint', { text: 'Saved with this song. More in Edit › Song › Wheels & pedal.' }));
         let optsKey = '';
         return () => {
           const s = store.getSong(id);

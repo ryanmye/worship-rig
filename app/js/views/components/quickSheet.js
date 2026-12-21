@@ -210,7 +210,10 @@ export function quickSheet(o = {}) {
     h(
       'div.qs-row',
       {},
-      h('div.qs-lbl', {}, h('b', { text: 'Touch' }), h('small', { text: 'how hard to play' })),
+      // UI-9 (DESIGN-E): this device's keyboard; each sound's Touch in Edit follows it unless set otherwise
+      h('div.qs-lbl', { title: 'Every sound whose Touch in Edit is Follow keyboard plays with this' },
+        h('b', { text: 'Touch' }),
+        h('small', { 'data-testid': 'quick-touch-scope', text: 'your keyboard · sounds follow it' })),
       touch.el,
     ),
     h(

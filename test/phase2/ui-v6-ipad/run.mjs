@@ -637,6 +637,10 @@ try {
       await until(() => !!document.querySelector('.v6-snapdlg, [data-testid="v6-savesnap"]'));
       await checkLayout(page, `save snapshot ${vp.width}`);
       await shot(page, `u8a-savesnap-${vp.width}.png`);
+      // DESIGN-E UI-14: "What it keeps" unfolds inside the dialog, which still fits
+      await page.click(tid('v6-savesnap-more'));
+      await until(() => document.querySelector('[data-testid="v6-savesnap-fold"]').open);
+      await checkLayout(page, `save snapshot, what it keeps ${vp.width}`);
       await page.keyboard.press('Escape');
       await until(() => !document.querySelector('.v6-snapdlg, [data-testid="v6-savesnap"]'));
     }
@@ -762,6 +766,13 @@ try {
         await until((k) => !!document.querySelector(`[data-testid="v6e-${k}"]`), t);
         await bothWays(page, `edit-${t}`);
       }
+      // DESIGN-E UI-8 / UI-26: Edit › Song with Wheels & pedal (segmented pedal curve / pitch-bend) at both ways,
+      // scrolled to the wheels (the body scrolls: allowed)
+      await rotate(page, PORTRAIT);
+      await ev(() => window.__rig.views.edit.editState.select('song', { focus: 'wheels' }));
+      await until(() => !!document.querySelector('[data-testid="v6e-song-wheels"] [data-testid="v6e-wheels-bend"]'));
+      await bothWays(page, 'edit-song-wheels', { before: () => ev(() => document.querySelector(
+        '[data-testid="v6e-wheels-bend"]').scrollIntoView({ block: 'center' })) });
       await page.click('#view-switch [data-value="perform"]');
       await until(() => document.body.dataset.view === 'perform');
       await rotate(page, PORTRAIT);

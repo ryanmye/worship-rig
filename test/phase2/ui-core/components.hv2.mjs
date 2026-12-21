@@ -178,7 +178,7 @@ test('onTile: ON = solid slot colour, OFF = grey #272b32 + struck-through name; 
     };
   });
   assert.equal(off.bg, 'rgb(39, 43, 50)', 'OFF tile is #272b32');
-  assert.equal(off.deco, 'line-through');
+  assert.equal(off.deco, 'none', 'UI-26 (DESIGN-E): off is dimmed + the OFF tag, never struck through');
   assert.equal(off.pressed, 'false');
   assert.equal(off.state, 'OFF');
   assert.deepEqual(off.log, [['toggle', false]]);
