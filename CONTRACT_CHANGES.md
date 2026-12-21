@@ -17487,3 +17487,7 @@ lives in Edit) are left for Ryan.
   they squeezed the setlist to 2 rows and clipped the hint. The file section is titled "Backup & files" with no
   summary (it read "Library file" · "Export / import"). Not done: Perform's Add song popover markup is not shared;
   the Edit browsers keep their rows (Factory has descriptions, Perform's popover has none).
+- **UI-17. Light themes: slider thumbs keep a rim.** Sanctuary Day's word-slider thumb (`.ev2-ws-input`) had no
+  border, ivory on a pale track, and vanished at 100%; it gets the faders' ink rim (`--thumb-rim`, 1.5 px) and a
+  firmer shadow, in light mode only. Daylight Day's rim goes from #b3a898 (1.9:1 on the track) to #857a6d (3.3:1).
+  Measured on a pixel row through the Warmth thumb: darkest pixel 0.79 → under 0.75 of the track's luminance.

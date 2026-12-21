@@ -43,4 +43,54 @@ export async function uifixEditTests(x) {
       await page.setViewportSize(vp);
     }
   });
+
+  await T('UIFIX UI-17: the light themes’ word-slider thumbs have a dark rim (Sanctuary Day, Daylight Day)',
+    async () => {
+      await toEdit();
+      await ev(() => window.__rig.views.edit.editState.select('slot:0'));
+      await page.click('[data-testid="v6e-cat-sound"]');
+      await until(() => !!document.querySelector('#view-edit [data-testid="v6e-ccont"] .ev2-ws-input'));
+      const theme0 = await ev(() => window.__rig.store.get().settings.theme);
+      /**
+       * The darkest pixel on a row through the middle of the second word slider's thumb (Warmth), right of its centre,
+       * against the unfilled track's own luminance a little right of the thumb.
+       */
+      const rimContrast = async () => {
+        const g = await ev(() => {
+          const i = document.querySelectorAll('#view-edit [data-testid="v6e-ccont"] .ev2-ws-input')[1];
+          const r = i.getBoundingClientRect();
+          const p = (Number(i.value) - Number(i.min)) / ((Number(i.max) - Number(i.min)) || 1);
+          const cx = r.left + 12 + p * (r.width - 24);
+          return { x: Math.round(cx - 24), y: Math.round(r.top + r.height / 2), w: 48 };
+        });
+        const png = await page.screenshot({ clip: { x: g.x, y: g.y, width: g.w, height: 1 } });
+        return ev(async (b64) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+          await img.decode();
+          const c = document.createElement('canvas');
+          c.width = img.width;
+          c.height = img.height;
+          const cx = c.getContext('2d');
+          cx.drawImage(img, 0, 0);
+          const d = cx.getImageData(0, 0, img.width, 1).data;
+          const lum = [];
+          for (let k = 0; k < d.length; k += 4) lum.push((0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]) / 255);
+          // the right half: thumb → its right edge → the unfilled track (the left of it may be the coloured fill)
+          return { track: lum[lum.length - 1], min: Math.min(...lum.slice(lum.length / 2, -2)) };
+        }, png.toString('base64'));
+      };
+      try {
+        for (const theme of ['sanctuary-day', 'daylight-day']) {
+          await ev((t) => window.__rig.store.set('settings.theme', t), theme);
+          await until((t) => document.documentElement.dataset.theme === t, theme);
+          await page.waitForTimeout(150);
+          const r = await rimContrast();
+          // a rim: some pixel well under the pale track (no rim: the shadow only, about 0.9 of it)
+          assert.ok(r.min < r.track * 0.75, `${theme}: ${JSON.stringify(r)}`);
+        }
+      } finally {
+        await ev((t) => window.__rig.store.set('settings.theme', t), theme0);
+      }
+    });
 }

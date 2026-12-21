@@ -466,6 +466,10 @@
   & .ev2 .ev2-ws-input::-webkit-slider-thumb {
     background: linear-gradient(var(--thumb-top), var(--thumb-bot));
     box-shadow: 0 1px 4px var(--sh); }
+  /* UI-17: Sanctuary Day's ivory thumb had no rim on the pale track and vanished at 100% into the filled end; the ink
+     rim the faders have (--thumb-rim, 3.4:1 on --panel-2) and a firmer shadow */
+  &[data-mode="light"] .ev2 .ev2-ws-input::-webkit-slider-thumb {
+    border: 1.5px solid var(--thumb-rim); box-shadow: 0 1px 3px color-mix(in srgb, #2a1d12 45%, transparent); }
   & .ev2 .ev2-song-name { font-family: var(--font-book); font-size: 27px; font-weight: 700; }
   & .ev2 .ev2-song-live { background: var(--live-bg); color: var(--live-ink); }
   & .ev2 :is(button.ev2-song-chip, .ev2-song-bpmnum):hover { border-color: var(--line-3); }
