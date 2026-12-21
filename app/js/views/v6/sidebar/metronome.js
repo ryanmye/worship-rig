@@ -202,7 +202,7 @@ export default {
       const on = !!click.on;
       tile.set(on);
       // UI-12: with no tempo the tile says why it can't start, in plain words (it read "no tempo", struck through)
-      tile.setSub(click.counting ? say('clickCounting') : bpm ? `${bpm} BPM` : 'Off · set a tempo first');
+      tile.setSub(click.counting ? say('clickCounting') : bpm ? `${bpm} BPM` : 'No tempo yet');
       tile.setDisabled(!s || (!on && !bpm));
       tile.el.classList.toggle('counting', !!click.counting);
       tile.el.classList.toggle('no-tempo', !on && !bpm);

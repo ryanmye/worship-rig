@@ -164,7 +164,7 @@ export async function uifixTests(x) {
     await ev(() => window.__rig.views.v6.revert());
   });
 
-  await T('UIFIX UI-12: the Click module sets Count-in and Level itself; no tempo reads “Off · set a tempo first”, '
+  await T('UIFIX UI-12: the Click module sets Count-in and Level itself; no tempo reads “No tempo yet”, '
     + 'not struck through', async () => {
     await toPerform();
     const id = await ev(() => window.__rig.store.currentSong().id);
@@ -202,7 +202,7 @@ export async function uifixTests(x) {
       return { sub: sub.textContent, deco: [tile.querySelector('.ot-name'), sub]
         .map((e) => getComputedStyle(e).textDecorationLine) };
     });
-    assert.deepEqual(t, { sub: 'Off · set a tempo first', deco: ['none', 'none'] });
+    assert.deepEqual(t, { sub: 'No tempo yet', deco: ['none', 'none'] });
     await ev(({ sid, t0, c0 }) => {
       const { store } = window.__rig;
       store.set(`songs.${sid}.tempo`, t0);

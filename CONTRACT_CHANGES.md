@@ -17602,7 +17602,8 @@ lives in Edit) are left for Ryan.
 - **UI-12. The Click module sets Count-in and Level itself.** Count-in (Off / 1 bar / 2 bars, `v6-click-countin-n`)
   and a Level slider (`v6-click-level`) write `store.setClick` as Edit › Song does; they are this Mac's settings, so
   frozen under Perform lock like Quick › This Mac. The Edit button is now "More click settings…" (after the
-  count-in, time signature). With no tempo the tile's line reads "Off · set a tempo first" with no strikethrough
+  count-in, time signature). With no tempo the tile's line reads "No tempo yet" with no strikethrough (shortened
+  after the merge so it fits the 260 px iPad landscape sidebar; the hint under it says "Tap along 4× to set a tempo")
   (`.ontile.no-tempo`); it read "no tempo", struck through.
 - **UI-13. Toasts sit over the keyboard.** They were fixed bottom right, over the sidebar's Setlist (Up next / GO)
   for 4.5–10 s and, in iPad portrait, over the sidebar tabs. main.js `placeToasts()` lines the stack up with the
