@@ -11,9 +11,12 @@
 // PLUGINS21 (2.1, D65): plugins for everyone. RigHost always makes RigPlugins on the Mac; Settings › Plugins shows
 // Installed and Available (RigPluginCatalogHost: the signed catalogue, signed installs and updates). The developer
 // switch (§4.3, RigPluginSwitch, read once at launch from UserDefaults `RigPluginDeveloper`) now gates only the
-// developer tools (Install from folder, Reload, the Web Inspector) and unsigned plugins: with it off an unsigned
-// plugin is listed, kept on disk with its Enabled setting, and never started (`blocked`). Safe start (⌥ held at
-// launch, or `RigPluginsOff`): listed, nothing starts by itself. Pause all works as before.
+// Web Inspector for plugin pages. PLUGFOLDER (2.1.x, D66): "Add a plugin from a folder" (pluginInstallFromFolder)
+// and "Update from folder" (pluginReload) are for everyone, and an unsigned plugin from a folder runs once the user
+// allowed it on the permission sheet; a com.ryanmye.* id still needs Worship Rig's signature
+// (RigPluginStore.reservedRule), a withdrawn version stays blocked, and a folder plugin and a catalogue plugin never
+// replace each other (RigPluginStore.originClash). Safe start (⌥ held at launch, or `RigPluginsOff`): listed,
+// nothing starts by itself. Pause all works as before.
 //
 // Seams for the next lanes (LANE.md "Seams"):
 //   PL3 importer kind: `extraMethods` (fs.*, out.*, convert answered by PL3's code: the session already checks the
@@ -56,11 +59,13 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// The Web Inspector for plugin pages (the developer switch only; not in the self-test).
     var inspectable = true
     let rigVersion: String
-    /// PLUGINS21: the developer switch at launch (§4.3). Off: no Install from folder / Reload / Inspector, and
-    /// unsigned plugins never start.
+    /// PLUGINS21: the developer switch at launch (§4.3). PLUGFOLDER (D66): it gates only the Web Inspector now.
     let developer: Bool
     /// PLUGINS21: the catalogue (Available, signed installs and updates, revocations); made by RigHost.
     var catalog: RigPluginCatalogHost?
+    /// PLUGFOLDER: picks the folder for "Add a plugin from a folder" (nil URL = cancelled). nil = the native panel;
+    /// the self-test sets it, since it can't click a panel.
+    var pickFolder: ((@escaping (URL?) -> Void) -> Void)?
 
     // seams (see the header)
     var extraMethods: [String: RigPluginMethod] = [:]
@@ -197,13 +202,9 @@ final class RigPlugins: NSObject, RigShellFeature {
         }
     }
 
-    /// PLUGINS21: why `p` may not run at all now, whatever its Enabled setting: unsigned without the developer
-    /// switch (api.md §15), or a version the catalogue withdrew (§4.5). nil = it may.
-    func blocked(_ p: RigInstalledPlugin) -> String? {
-        if !developer && !p.signed { return "unsigned: it runs only with the developer switch on" }
-        if store.revokedVersion(p.id) == p.manifest.version { return "this version was withdrawn: update or remove it" }
-        return nil
-    }
+    /// PLUGINS21: why `p` may not run at all now, whatever its Enabled setting: a version the catalogue withdrew
+    /// (§4.5). nil = it may. PLUGFOLDER (D66): unsigned no longer blocks (RigPluginStore.blockReason).
+    func blocked(_ p: RigInstalledPlugin) -> String? { store.blockReason(p) }
 
     func runner(_ id: String) -> RigPluginRunner? { runners[id] }
 
@@ -355,13 +356,16 @@ final class RigPlugins: NSObject, RigShellFeature {
                     // where it came from, and a newer catalogue version (Update)
                     "keyId": p.keyId ?? NSNull(), "blocked": blocked(p) ?? NSNull(),
                     "revoked": store.revokedVersion(p.id) == m.version, "origin": store.origin(p.id) ?? NSNull(),
+                    // PLUGFOLDER (D66): added from a folder (a 2.0 install has no origin: folders only then)
+                    "fromFolder": !store.fromCatalogue(p.id),
                     "update": catalog?.updateInfo(p) ?? NSNull(),
                     "enabled": p.enabled, "state": (r?.state ?? .stopped).rawValue, "reason": r?.reason ?? NSNull(),
                     "permissions": m.permissions, "settings": m.settings,
                     // lane PL4: the sheet (what the user approved; nil = never), Reload, the crash rule's stop, the
                     // required settings still empty, the plugin's own status light, how many log lines there are
                     "approved": store.approved(p.id) ?? NSNull(),
-                    "canReload": store.source(p.id) != nil, "crashStopped": r?.crashStopped ?? false,
+                    "canReload": store.source(p.id) != nil && !store.fromCatalogue(p.id),
+                    "crashStopped": r?.crashStopped ?? false,
                     "missing": missingSettings(p), "status": statusOf(r), "logs": r?.recentLogs.count ?? 0,
                     // lane PL7 step 5: a running integration's sockets, last address and last refusal
                     "net": r?.state == .running ? (runInfo?(p.id) ?? NSNull()) : NSNull()]
@@ -370,7 +374,7 @@ final class RigPlugins: NSObject, RigShellFeature {
                 "paused": paused, "developer": developer]
     }
 
-    // MARK: rigShell (PL4's Settings › Plugins calls these; registered only while the switch is on)
+    // MARK: rigShell (Settings › Plugins calls these; for everyone since 2.1)
 
     func handle(_ m: String, _ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
         let id = body["id"] as? String ?? ""
@@ -407,8 +411,8 @@ final class RigPlugins: NSObject, RigShellFeature {
             guard let c = catalog else { return reply(["ok": false, "error": "no catalogue"], nil) }
             c.install(id) { r in reply(Self.installAnswer(r), nil) }
         case "pluginReload":
-            guard developer else { return reply(Self.developerOnly, nil) }
-            guard let srcURL = store.source(id) else {
+            // PLUGFOLDER (D66): "Update from folder", for everyone; only a plugin that came from a folder
+            guard !store.fromCatalogue(id), let srcURL = store.source(id) else {
                 return reply(["ok": false, "error": "not installed from a folder this Mac still knows"], nil)
             }
             install(from: srcURL, expect: id) { r in reply(Self.installAnswer(r), nil) }
@@ -435,29 +439,26 @@ final class RigPlugins: NSObject, RigShellFeature {
         case "pluginRemove":
             remove(id) { e in reply(e == nil ? ["ok": true] : ["ok": false, "error": e!], nil) }
         case "pluginInstallFromFolder":
-            guard developer else { return reply(Self.developerOnly, nil) }
+            // PLUGFOLDER (D66): "Add a plugin from a folder", for everyone (no developer switch)
+            let picked: (URL?) -> Void = { [weak self] url in
+                guard let self, let url else { return reply(["ok": false, "cancelled": true], nil) }
+                self.install(from: url) { r in reply(Self.installAnswer(r), nil) }
+            }
+            if let pick = pickFolder { return pick(picked) }
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
             panel.canChooseFiles = false
             panel.allowsMultipleSelection = false
-            panel.prompt = "Install"
-            panel.message = "Choose a plugin folder (it has a manifest.json)"
-            panel.begin { [weak self] resp in
-                guard let self, resp == .OK, let url = panel.url else {
-                    return reply(["ok": false, "cancelled": true], nil)
-                }
-                self.install(from: url) { r in reply(Self.installAnswer(r), nil) }
-            }
+            panel.prompt = "Add Plugin"
+            panel.message = "Choose the plugin’s folder (the one with manifest.json inside). "
+                + "Only add plugins you trust."
+            panel.begin { resp in picked(resp == .OK ? panel.url : nil) }
         default:
             reply(["error": "unknown method \(m)"], nil)
         }
     }
 
     // MARK: Settings › Plugins (lane PL4)
-
-    /// PLUGINS21: Install from folder and Reload without the developer switch.
-    static let developerOnly: [String: Any] = ["ok": false, "code": "developer",
-                                               "error": "only with the developer switch on"]
 
     static func installAnswer(_ r: Result<RigInstalledPlugin, RigPluginFilesError>) -> [String: Any] {
         switch r {

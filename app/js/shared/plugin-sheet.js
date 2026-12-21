@@ -25,6 +25,13 @@ export const UNSIGNED_LINE = 'Not signed: nobody has reviewed this plugin.';
 /** PLUGINS21 (2.1): the badge's tooltip and the sheet's line for a plugin a pinned key signed. */
 export const SIGNED_LINE = 'Signed: from Worship Rig’s plugin catalogue, unchanged since it was signed.';
 /**
+ * PLUGFOLDER (2.1.x, D66): the sheet's and the row's line for an unsigned plugin added from a folder (for everyone
+ * since D66, no developer switch). It says what UNSIGNED_LINE says, in words for anyone, and what to do about it.
+ */
+export const FOLDER_LINE = 'Added from a folder: not checked by Worship Rig. Only add plugins you trust.';
+/** PLUGFOLDER: a plugin added from a folder that Worship Rig's key signed (not from the catalogue). */
+export const FOLDER_SIGNED_LINE = 'Added from a folder, signed by Worship Rig: unchanged since it was signed.';
+/**
  * LOOPBACK (2.1): the ports Worship Rig's own servers use (the browser remote 8450..8459, the Chrome and 1.x page
  * servers 8437 and up), never reachable by a plugin on this Mac. Mirrors RigNetGuard.rigPorts, which is the authority.
  */

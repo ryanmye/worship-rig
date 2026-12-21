@@ -17429,3 +17429,66 @@ address of this Mac (loopback, and the Mac's own interface addresses) with "the 
 - **Results.** swift-unit ok 1917, net escapes 56 of 56 refused as expected; node test/unit/plugins 150/150; settings
   suite 161/161; site (privacy) 12 checks; tools/mac/check.sh apple-mac + selftest PASS (85 checks, every required
   one; not required, did not pass: window-visible, window-timers), plugins-integration and plugins-setflow ok.
+
+## PLUGFOLDER (2.1.x): add a plugin from a folder, for everyone (D66)
+
+Mac app only. Ryan asked for an easy way for anyone to add a plugin from a folder. Before this, Install from folder
+and Reload answered `{ok:false, code:'developer'}` without the hidden developer switch, and an unsigned plugin was
+listed `blocked` ("unsigned: it runs only with the developer switch on") and never started.
+
+- **Settings › Plugins** (views/settings-plugins.js). There is a new section under Installed, shown to everyone:
+  **Add a plugin from a folder**, with "Got a plugin as a folder? Choose that folder (the one with manifest.json
+  inside) and Worship Rig copies it in. It stays off until you allow it.", a warning line "Plugins from a folder
+  aren’t checked by Worship Rig. Only add plugins you trust." and **Choose folder…** (`pl-install`). The Install from
+  folder… button at the top is gone. The flow is unchanged: the native panel (prompt "Add Plugin"), `stageAsync`
+  (checks, copy and hashes on the install queue), then commit; the plugin lands disabled and the sheet opens. The
+  status line says "Added X 1.0.0. It stays off until you allow it.", or "Updated …" for an id already there.
+- **Where it came from, in words** (shared/plugin-sheet.js). `FOLDER_LINE` = "Added from a folder: not checked by
+  Worship Rig. Only add plugins you trust." replaces `UNSIGNED_LINE` on the sheet (`pl-sheet-unsigned`) and the
+  Permissions view of an unsigned folder plugin, and is shown on its row (`pl-folder-<id>`, warning colour). A folder
+  plugin that Worship Rig's key signed says `FOLDER_SIGNED_LINE` = "Added from a folder, signed by Worship Rig:
+  unchanged since it was signed.". `UNSIGNED_LINE` (permissions.md's verbatim line) is still the Unsigned badge's
+  tooltip for a host that doesn't send `fromFolder`; permissions.md in the SDK repo should follow.
+- **Update from folder** (`pluginReload`, `pl-reload-<id>`): for everyone, on a plugin that came from a folder whose
+  folder this Mac still knows (`canReload` is now false for a catalogue plugin). Was the developer's Reload.
+- **Host** (RigPlugins.swift). `pluginInstallFromFolder` and `pluginReload` no longer check the switch
+  (`developerOnly` is gone). `blocked(p)` is `RigPluginStore.blockReason(p)`: only a withdrawn version, so an unsigned
+  plugin runs once approved. `pluginList` items add `fromFolder` (`origin != "catalogue"`; a 2.0 install has no
+  origin and came from a folder). `pickFolder` is a seam for the self-test (nil = the NSOpenPanel). The developer
+  switch now turns on only the Web Inspector (`inspectable`); its line says so.
+- **Safety, unchanged or tighter.**
+  - `com.ryanmye.*` still needs a pinned (or test) key's signature (`reservedRule`); the refusal now reads
+    "com.ryanmye.x is reserved for Worship Rig's own plugins, which must be signed by Worship Rig. Install it from
+    Available instead".
+  - **Id collisions** (`RigPluginStore.originClash`, checked in `commit`, where every install path ends: a folder,
+    Update from folder, Available, a background update). A folder plugin and a catalogue plugin never replace each
+    other, whichever comes second, signed folder or not (code `origin`: "… is already installed from Worship Rig’s
+    catalogue. Remove it first to add it from a folder" / "… was added from a folder. Remove it first to install it
+    from Worship Rig’s catalogue"). The staged copy is discarded and the installed one, its approval and settings
+    stay as they were. Before, a folder install replaced a catalogue one and a catalogue Install / Update / quiet
+    update replaced a folder one of the same id. Available shows such an id as state `folder` ("Added from a folder",
+    disabled; `RigPluginCatalog.offers(fromFolder:)`), `installCheck(fromFolder:)` refuses it, `updateInfo` and
+    `planUpdates` skip plugins that didn't come from the catalogue.
+  - **Withdrawn versions**: `RigPluginStore.revokedCheck` (set by RigPluginCatalogHost from the current catalogue's
+    `revoked`) makes `commit` refuse a withdrawn id + version from any source (code `revoked`). Before, a folder
+    install of a withdrawn version was only marked at the next catalogue check. Installed withdrawn versions stay
+    blocked as before.
+  - Network policy (RigPluginNetPolicy, Rig's own ports), the permission sheet and approvals, Pause all and safe
+    start are unchanged.
+- **Privacy** (docs/site/privacy.html): the "Developers" bullet is now "Plugins from a folder": anyone can add one,
+  Worship Rig hasn't checked it and says so, nothing is sent anywhere, and `com.ryanmye.` ids need Worship Rig's
+  signature.
+- **Tests.**
+  - swift-unit (`tests/plugins/signing.swift` `testFolderInstalls`): an unsigned folder plugin isn't blocked, a
+    withdrawn one is; the com.ryanmye.* wording; folder then catalogue and catalogue then folder (signed folder too)
+    are refused and leave the installed copy and no staging folder; same-origin updates install; a 2.0 install
+    without origin counts as a folder; a withdrawn version from a folder is refused, another version isn't;
+    `offers` gives `folder` and `installCheck` refuses. With the fixes reverted: 13 failures.
+  - Settings suite (test/phase2/settings/plugins.mjs): without the switch, the folder section, Choose folder…, the
+    warning, the folder plugin's row line, Enable and Update from folder (none on a catalogue plugin), no blocked
+    line, Available's `folder` state, Choose folder… → the sheet with FOLDER_LINE → Allow → Update from folder; the
+    empty line with and without a catalogue. With the old view: those tests fail.
+  - node test/unit/plugins (settings-ui): FOLDER_LINE's words. Site: privacy.html's Plugins list says folder plugins
+    are for everyone, with the warning, and no developer switch (fails on the old page).
+  - Self-test `plugins-off`: with the switch off an allowed unsigned folder plugin starts; `pluginInstallFromFolder`
+    (through `pickFolder`) installs it disabled; `pluginReload` answers ok; a cancelled pick answers `cancelled`.

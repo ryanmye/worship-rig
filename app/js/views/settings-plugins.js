@@ -2,20 +2,22 @@
 // D60 / D61). The Mac app only: settings.js imports this module only when window.rig.plugins exists
 // (app/js/plugin-host/rig-plugins.js, which Swift injects). PLUGINS21 (2.1, D65): for everyone, in two parts:
 //   Installed     as below, with a Signed / Unsigned badge, an Update button when the catalogue has a newer version,
-//                 and the reason a plugin can't run at all (unsigned without the developer switch, or withdrawn).
+//                 and the reason a plugin can't run at all (a withdrawn version).
 //   Available     the signed catalogue (rig.plugins.catalog): name, version, what it does and asks for, and Install
 //                 (or Installed / Update / a newer one installed / "Needs Worship Rig x", greyed). Install downloads
 //                 and checks it in Swift, installs it disabled, then the permission sheet opens.
-// The developer tools (Install from folder…, Reload) show only with the developer switch on (`list().developer`).
+// PLUGFOLDER (2.1.x, D66): "Add a plugin from a folder" (Choose folder…) is for everyone, and a plugin added that
+// way says so ("not checked by Worship Rig") on its row and sheet and has Update from folder. The developer switch
+// (`list().developer`) now only turns on the Web Inspector for plugin pages.
 //
 //   Installed     one row per plugin: name, version, id, kind, Unsigned, its state (running / stopped / suspended /
 //                 stopped after crashing / disabled, and the moments between), the last error, its own status light,
-//                 and Enable / Disable, Run / Stop, Reload, Settings, Permissions, Logs, Remove. Folders that failed
-//                 to load are listed with why, and Remove.
-//   Install from folder…   the native panel; the copy and its hashes run off the main thread (PL2 review N7); the
-//                 plugin lands disabled (S1) and the permission sheet opens: every permission in plain words, and
-//                 nothing is enabled until Enable. An upgrade's sheet lists only what is new (§5 flow 3); one that
-//                 asks for nothing new is enabled again quietly if it was enabled.
+//                 and Enable / Disable, Run / Stop, Update from folder, Settings, Permissions, Logs, Remove. Folders
+//                 that failed to load are listed with why, and Remove.
+//   Add a plugin from a folder (Choose folder…)   the native panel; the copy and its hashes run off the main thread
+//                 (PL2 review N7); the plugin lands disabled (S1) and the permission sheet opens: every permission in
+//                 plain words, and nothing is enabled until Enable. An upgrade's sheet lists only what is new (§5
+//                 flow 3); one that asks for nothing new is enabled again quietly if it was enabled.
 //   Settings      a form drawn from the manifest's settings (api.md §5): secrets are write-only (a password box that
 //                 is always empty, "Saved" or "Not set", and Clear); the host keeps them in the Keychain.
 //   Remove        asks first; the plugin's files, data and settings go, what it added to My Samples / My Pads / patch
@@ -33,7 +35,7 @@
 // the v6 Settings read as "a panel over Settings owns Esc", so Esc closes the overlay only.
 import { cleanPluginName, cleanPluginText } from '../shared/plugin-text.js';
 import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, parseField, UNSIGNED_LINE,
-  SIGNED_LINE, countText } from '../shared/plugin-sheet.js';
+  SIGNED_LINE, FOLDER_LINE, FOLDER_SIGNED_LINE, countText } from '../shared/plugin-sheet.js';
 
 const KIND_WORDS = { importer: 'Importer', integration: 'Integration', content: 'Content pack' };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -67,8 +69,16 @@ export function mountPlugins(d) {
   const say = (text) => {
     status.textContent = text;
   };
-  const installBtn = btn('Install from folder…', () => install(), { 'data-testid': 'pl-install',
-    title: 'Copy a plugin folder (it has a manifest.json) into Worship Rig' });
+  // PLUGFOLDER (D66): for everyone, its own section under Installed
+  const installBtn = btn('Choose folder…', () => install(), { 'data-testid': 'pl-install', class: 'st-pl-primary',
+    title: 'Pick a plugin’s folder (the one with manifest.json inside) to copy it into Worship Rig' });
+  const folderEl = h('div.st-pl-folder', { 'data-testid': 'pl-folder-section' },
+    h('h3.st-h3', { text: 'Add a plugin from a folder' }),
+    h('p.st-hint', { text: 'Got a plugin as a folder? Choose that folder (the one with manifest.json inside) and '
+      + 'Worship Rig copies it in. It stays off until you allow it.' }),
+    h('p.st-pl-unsigned', { 'data-testid': 'pl-folder-warning', text: 'Plugins from a folder aren’t checked by '
+      + 'Worship Rig. Only add plugins you trust.' }),
+    h('div.st-inline.st-pl-actions', {}, installBtn));
   // lane PL7: Pause all plugins (PLUGINS-PROPOSAL §4.1, Q3): the integrations stop, and stay stopped until Resume
   const pauseBtn = btn('Pause all plugins', () => pauseAll(), { 'data-testid': 'pl-pause',
     title: 'Stop every running integration; none starts and no pedal fires one until you resume' });
@@ -80,7 +90,7 @@ export function mountPlugins(d) {
   const listEl = h('div.st-pl-list', { role: 'list', 'aria-label': 'Installed plugins', 'data-testid': 'pl-list' });
   const intro = h('p.st-hint', { 'data-testid': 'pl-intro' });
   const devLine = h('p.st-hint', { 'data-testid': 'pl-developer', hidden: true,
-    text: 'The developer switch is on: Install from folder and Reload are available, and unsigned plugins run.' });
+    text: 'The developer switch is on: plugin pages can be opened in the Web Inspector (Safari › Develop).' });
   // PLUGINS21: Available (the signed catalogue)
   const availStatus = h('p.st-hint', { 'data-testid': 'pl-avail-status', role: 'status', 'aria-live': 'polite' });
   const availList = h('div.st-pl-list', { role: 'list', 'aria-label': 'Available plugins',
@@ -99,10 +109,11 @@ export function mountPlugins(d) {
   devLine,
   safe,
   pausedLine,
-  h('div.st-inline.st-pl-actions', {}, installBtn, typeof api.pauseAll === 'function' ? pauseBtn : null),
+  typeof api.pauseAll === 'function' ? h('div.st-inline.st-pl-actions', {}, pauseBtn) : null,
   status,
   h('h3.st-h3', { text: 'Installed', 'data-testid': 'pl-installed-h' }),
   listEl,
+  folderEl,
   availEl);
   intro.textContent = 'Each plugin runs in its own sandbox and can do only what you allowed on its permission sheet. '
     + 'Audio never depends on a plugin.';
@@ -318,15 +329,15 @@ export function mountPlugins(d) {
   }) : () => {};
 
   // ------------------------------------------------------------------------------------------------ install
-  /** Install (or Reload: the same from the folder it came from), then the sheet: everything for a first install,
-   *  only the new for an upgrade; an upgrade asking for nothing new is enabled again if it was (§5 flow 3). */
+  /** Install (or Update from folder: the same from the folder it came from), then the sheet: everything for a first
+   *  install, only the new for an upgrade; an upgrade asking for nothing new is enabled again if it was (§5 flow 3). */
   async function install(reloadId = null, from = null) {
     if (busy) return;
     const before = new Map(data.plugins.map((p) => [p.id, p]));
-    const verb = from ? (from.update ? 'Updated' : 'Installed') : reloadId ? 'Reloaded' : 'Installed';
+    let verb = from ? (from.update ? 'Updated' : 'Installed') : reloadId ? 'Updated' : 'Added';
     say(from ? `Downloading ${cleanPluginName(from.name)} ${cleanPluginText(from.version, 32)} and checking its `
-      + 'signature…' : reloadId ? `Reloading ${nameOf(byId(reloadId))}…`
-      : 'Choose a plugin folder. Copying it can take a moment.');
+      + 'signature…' : reloadId ? `Updating ${nameOf(byId(reloadId))} from its folder…`
+      : 'Choose the plugin’s folder. Copying it can take a moment.');
     busy = true;
     render();
     let r;
@@ -353,6 +364,7 @@ export function mountPlugins(d) {
     const p = byId(r.id);
     if (!p) return;
     const prev = before.get(p.id);
+    if (!from && !reloadId && prev) verb = 'Updated'; // a newer copy of a plugin already added from a folder
     const added = addedPermissions(p.approved, p.permissions);
     if (isObj(p.approved) && !Object.keys(added).length) {
       // as it was before (on, running) again; what the host refuses is said (PL4 review N8)
@@ -377,6 +389,10 @@ export function mountPlugins(d) {
   }
 
   // ------------------------------------------------------------------------------------------------ the sheet
+  // PLUGFOLDER: where a plugin came from, in its words (a host without `fromFolder` keeps the 2.1.0 lines)
+  const fromFolder = (p) => p.fromFolder === true;
+  const unsignedLine = (p) => (fromFolder(p) ? FOLDER_LINE : UNSIGNED_LINE);
+  const signedLine = (p) => (fromFolder(p) ? FOLDER_SIGNED_LINE : SIGNED_LINE);
   function permissionList(p, perms, full) {
     const lines = permissionLines(perms, p.kind, full, p.settings);
     return h('ul.st-pl-perms', { 'data-testid': 'pl-perms' },
@@ -395,8 +411,8 @@ export function mountPlugins(d) {
         ? `Version ${p.version} asks for ${countText(n, true)}:`
         : 'If you allow it, it can:' }),
       permissionList(p, upgrade ? added : p.permissions, p.permissions),
-      p.signed ? h('p.st-hint', { 'data-testid': 'pl-sheet-signed', text: SIGNED_LINE })
-        : h('p.st-pl-unsigned', { 'data-testid': 'pl-sheet-unsigned', text: UNSIGNED_LINE }),
+      p.signed ? h('p.st-hint', { 'data-testid': 'pl-sheet-signed', text: signedLine(p) })
+        : h('p.st-pl-unsigned', { 'data-testid': 'pl-sheet-unsigned', text: unsignedLine(p) }),
       h('p.st-hint', { text: 'It can’t do anything else: no other files, no other network, nothing of your library '
         + 'or settings. Disable or Remove it at any time.' }));
     oFoot.replaceChildren(
@@ -420,7 +436,7 @@ export function mountPlugins(d) {
   function showPermissions(p) {
     openOverlay('permissions', p.id, `${nameOf(p)}: permissions`);
     oBody.replaceChildren(permissionList(p, p.permissions, p.permissions),
-      p.signed ? null : h('p.st-pl-unsigned', { text: UNSIGNED_LINE }),
+      p.signed ? null : h('p.st-pl-unsigned', { text: unsignedLine(p) }),
       // Disable keeps the approval (Enable doesn't ask again): only Remove takes it back (PL4 review N2)
       h('p.st-hint', { 'data-testid': 'pl-perm-hint',
         text: 'Disable stops it from running. To take these permissions back, remove the plugin.' }));
@@ -606,7 +622,7 @@ export function mountPlugins(d) {
       : null;
     const b = (text, on, key, extra = {}) => btn(text, on, { 'data-testid': `pl-${key}-${p.id}`, disabled: busy,
       ...extra });
-    // PLUGINS21: an unsigned plugin without the developer switch, or a withdrawn version, can't run at all
+    // PLUGINS21: a withdrawn version can't run at all (PLUGFOLDER: unsigned no longer blocks)
     const blocked = typeof p.blocked === 'string' && p.blocked ? cleanPluginText(p.blocked, 200) : '';
     const upd = isObj(p.update) && typeof p.update.version === 'string' ? p.update : null;
     const enable = blocked && !p.enabled ? null : p.enabled
@@ -634,13 +650,16 @@ export function mountPlugins(d) {
       h('span.st-pl-name', { text: nameOf(p) }),
       h('span.st-pl-ver', { text: String(p.version || '') }),
       h('span.st-pl-kind', { text: KIND_WORDS[p.kind] || '' }),
-      p.signed ? h('span.st-pl-badge.st-pl-signed', { text: 'Signed', title: SIGNED_LINE,
+      p.signed ? h('span.st-pl-badge.st-pl-signed', { text: 'Signed', title: signedLine(p),
         'data-testid': `pl-signed-${p.id}` })
-        : h('span.st-pl-badge', { text: 'Unsigned', title: UNSIGNED_LINE, 'data-testid': `pl-unsigned-${p.id}` }),
+        : h('span.st-pl-badge', { text: 'Unsigned', title: unsignedLine(p), 'data-testid': `pl-unsigned-${p.id}` }),
       h('span.st-pl-state', { 'data-tone': st.tone, 'data-testid': `pl-state-${p.id}`, text: st.text }),
       light),
     h('div.st-pl-id', { text: p.id }),
     p.description ? h('div.st-pl-desc', { text: cleanPluginText(p.description, 300) }) : null,
+    // PLUGFOLDER (D66): a plugin added from a folder says so, plainly, on its row
+    fromFolder(p) ? h(p.signed ? 'div.st-pl-desc' : 'div.st-pl-unsigned', { 'data-testid': `pl-folder-${p.id}`,
+      text: p.signed ? FOLDER_SIGNED_LINE : FOLDER_LINE }) : null,
     err ? h('div.st-pl-error', { 'data-testid': `pl-error-${p.id}`, text: `Last error: ${err}` }) : null,
     blocked ? h('div.st-pl-error', { 'data-testid': `pl-blocked-${p.id}`, text: `Can’t run: ${blocked}.` }) : null,
     upd ? h('div.st-pl-desc', { 'data-testid': `pl-update-line-${p.id}`, text: upd.pending
@@ -655,8 +674,9 @@ export function mountPlugins(d) {
       enable, run,
       upd && hasCatalog ? b('Update', () => install(null, { id: p.id, name: p.name, version: upd.version,
         update: true }), 'update', { class: 'st-pl-primary', title: `Install version ${upd.version}` }) : null,
-      p.canReload && data.developer ? b('Reload', () => install(p.id), 'reload',
-        { title: 'Copy it again from its folder' }) : null,
+      // PLUGFOLDER (D66): for everyone (was the developer's Reload)
+      p.canReload && fromFolder(p) ? b('Update from folder', () => install(p.id), 'reload',
+        { title: 'Copy it again from the folder it was added from' }) : null,
       hasFields ? b('Settings…', () => showSettings(p), 'settings') : null,
       b('Permissions', () => showPermissions(p), 'perms'),
       b('Log', () => showLogs(p.id), 'logs'),
@@ -666,6 +686,7 @@ export function mountPlugins(d) {
   // ------------------------------------------------------------------------------------------------ Available
   const AVAIL = {
     install: 'Install', installed: 'Installed', update: 'Update', older: 'A newer version is installed',
+    folder: 'Added from a folder',
   };
   async function loadCatalog(refresh) {
     if (!hasCatalog) return;
@@ -690,7 +711,8 @@ export function mountPlugins(d) {
 
   function availRow(a) {
     const id = String(a.id || '');
-    const state = ['install', 'installed', 'update', 'older', 'needs-rig'].includes(a.state) ? a.state : 'install';
+    const state = ['install', 'installed', 'update', 'older', 'needs-rig', 'folder'].includes(a.state) ? a.state
+      : 'install';
     const needs = state === 'needs-rig';
     const working = cat.installing.includes(id);
     const summary = Array.isArray(a.permissionsSummary) ? a.permissionsSummary.map((t) => cleanPluginText(t, 200))
@@ -711,7 +733,9 @@ export function mountPlugins(d) {
       btn(label, () => install(null, { id, name: a.name, version: a.version, update: state === 'update' }),
         { 'data-testid': `pl-avail-btn-${id}`, disabled: busy || !canAct || working,
           class: canAct ? 'st-pl-primary' : null,
-          title: needs ? `This plugin needs Worship Rig ${a.minRig} or later. Update Worship Rig first.` : null })));
+          title: needs ? `This plugin needs Worship Rig ${a.minRig} or later. Update Worship Rig first.`
+            : state === 'folder' ? 'You added a plugin with this id from a folder. Remove it first to install this '
+              + 'one.' : null })));
   }
 
   function renderAvailable() {
@@ -737,8 +761,7 @@ export function mountPlugins(d) {
     if (destroyed) return;
     safe.hidden = !data.safeStart;
     devLine.hidden = !data.developer;
-    installBtn.hidden = !data.developer; // PLUGINS21: a developer tool
-    installBtn.disabled = busy;
+    installBtn.disabled = busy; // PLUGFOLDER (D66): for everyone
     pausedLine.hidden = !data.paused;
     pauseBtn.disabled = busy;
     pauseBtn.textContent = data.paused ? 'Resume plugins' : 'Pause all plugins';
@@ -754,10 +777,9 @@ export function mountPlugins(d) {
         { class: 'danger', disabled: busy, 'data-testid': `pl-remove-${id}` }))));
     }
     if (!rows.length) {
-      rows.push(h('p.st-hint', { 'data-testid': 'pl-empty', text: data.developer
-        ? 'No plugins yet. Install one from Available, or Install from folder… copies a plugin’s folder (the one with '
-          + 'its manifest.json) into Worship Rig.'
-        : 'No plugins yet. Install one from Available below.' }));
+      rows.push(h('p.st-hint', { 'data-testid': 'pl-empty', text: hasCatalog
+        ? 'No plugins yet. Install one from Available, or add one from a folder.'
+        : 'No plugins yet. Add one from a folder.' }));
     }
     listEl.replaceChildren(...rows);
     renderAvailable();

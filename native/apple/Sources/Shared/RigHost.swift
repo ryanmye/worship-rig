@@ -42,7 +42,7 @@ final class RigHost: NSObject, ObservableObject {
     /// The GarageBand / Logic importer: its hidden page, scoped primitives and converter (lane N6b, RigImporter.swift).
     let importer: RigImporter
     /// Plugins (lane PL2, RigPlugins.swift). PLUGINS21 (2.1, D65): made at every Mac launch (not in the self-test,
-    /// which makes its own); the developer switch now gates only the developer tools and unsigned plugins.
+    /// which makes its own); the developer switch now gates only the Web Inspector (PLUGFOLDER, D66).
     private(set) var plugins: RigPlugins?
     /// Lane PL3: the importer kind (grants, fs, streams, staging, commit, convert), made with `plugins` only.
     private(set) var pluginImports: RigPluginImports?

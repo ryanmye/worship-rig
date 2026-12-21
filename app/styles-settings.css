@@ -514,6 +514,11 @@
 /* PLUGINS21: the Signed badge, Available, and an entry that needs a newer Worship Rig (greyed) */
 .st-pl-badge.st-pl-signed { border-color: var(--ok, #39d98a); color: var(--ok, #39d98a); }
 .st-pl-avail { margin-top: 18px; }
+/* PLUGFOLDER (D66): Add a plugin from a folder, for everyone; a folder plugin's row line is the unsigned warning */
+.st-pl-folder { margin-top: 18px; }
+.st-pl-folder .st-hint { margin: 0 0 6px; }
+.st-pl-folder .st-pl-unsigned { margin: 0 0 8px; font-size: 13.5px; }
+.st-pl-row .st-pl-unsigned { font-size: 13px; }
 .st-pl-offer[data-state="needs-rig"] { opacity: .55; }
 .st-pl-summary { margin: 2px 0 0; }
 .st-plugins .st-h3 { margin-top: 12px; }

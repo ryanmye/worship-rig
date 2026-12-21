@@ -75,9 +75,16 @@ final class RigPluginStore {
     static let reservedRule: (_ manifest: RigPluginManifest, _ keyId: String?) -> String? = { m, keyId in
         guard m.reserved else { return nil }
         if let k = keyId, RigPluginKeys.isPinned(k) || k.hasPrefix(RigPluginKeys.testPrefix) { return nil }
-        return "\(m.id) is reserved for Worship Rig's own signed plugins"
+        // PLUGFOLDER (D66): folder installs are for everyone now, so this is said to people, not only developers
+        return "\(m.id) is reserved for Worship Rig's own plugins, which must be signed by Worship Rig. "
+            + "Install it from Available instead"
     }
     var reservedIdPolicy: (_ manifest: RigPluginManifest, _ keyId: String?) -> String? = RigPluginStore.reservedRule
+
+    /// PLUGFOLDER (D66): is this id + version one the catalogue withdrew (RigPluginCatalog.isRevoked)? Set by
+    /// RigPluginCatalogHost; `commit` refuses such a version from any source, a folder included (before, a folder
+    /// install of a withdrawn version was only caught at the next catalogue check).
+    var revokedCheck: ((_ id: String, _ version: String) -> Bool)?
 
     /// PLUGINS21: the catalogue withdrew this version (RigPluginCatalog.revoked): it stays off until another version
     /// is installed. Kept in the id's state.
@@ -93,6 +100,40 @@ final class RigPluginStore {
 
     /// PLUGINS21: where the installed copy came from (`catalogue` or `folder`).
     func origin(_ id: String) -> String? { (state[id] as? [String: Any])?["origin"] as? String }
+
+    /// PLUGFOLDER (D66): installed from Worship Rig's catalogue. Everything else came from a folder: a 2.0 install
+    /// has no recorded origin, and 2.0 installed only from folders.
+    func fromCatalogue(_ id: String) -> Bool { origin(id) == "catalogue" }
+
+    /// PLUGFOLDER (D66): where the installed copy of `id` came from (`catalogue` or `folder`), nil when nothing of
+    /// that id is installed (no installed.json: a folder that failed to load still counts as installed).
+    func installedOrigin(_ id: String) -> String? {
+        guard RigPluginManifest.validId(id),
+              FileManager.default.fileExists(atPath: root.appendingPathComponent(id)
+                .appendingPathComponent("installed.json").path) else { return nil }
+        return fromCatalogue(id) ? "catalogue" : "folder"
+    }
+
+    /// PLUGFOLDER (D66): a plugin from a folder and one from the catalogue never replace each other, whichever comes
+    /// second: a catalogue update must not overwrite someone's own folder plugin that happens to share its id (nor
+    /// its approval and settings), and a folder must not quietly take the place of a signed catalogue install. The
+    /// user removes the installed one first. Same origin (an update, Update from folder): nil.
+    static func originClash(id: String, installed: String?, incoming: String) -> RigPluginFilesError? {
+        guard let installed, installed != incoming else { return nil }
+        if installed == "catalogue" {
+            return RigPluginFilesError(code: "origin", message: "\(id) is already installed from Worship Rig’s "
+                + "catalogue. Remove it first to add it from a folder")
+        }
+        return RigPluginFilesError(code: "origin", message: "\(id) was added from a folder. Remove it first to "
+            + "install it from Worship Rig’s catalogue")
+    }
+
+    /// PLUGINS21 / PLUGFOLDER (D66): why `p` may not run at all now, whatever its Enabled setting, or nil. Only a
+    /// version the catalogue withdrew (§4.5). Since D66 an unsigned plugin (from a folder) runs without the developer
+    /// switch once the user allowed it on the permission sheet, as any other.
+    func blockReason(_ p: RigInstalledPlugin) -> String? {
+        revokedVersion(p.id) == p.manifest.version ? "this version was withdrawn: update or remove it" : nil
+    }
 
     /// Lane PL3: an importer's picks, [{index, pick, bookmark (security-scoped, read-only), name}]; forgotten on
     /// remove with the rest of the id's state.
@@ -364,7 +405,7 @@ final class RigPluginStore {
     /// The slow half of an install (PL4, PL2 review N7): list, validate, copy and hash, into a staging folder. Touches
     /// only files (nothing of `state`, the storage cache or `problems`), so it may run on any thread; the main
     /// thread's `commit` installs it.
-    /// PLUGINS21: a folder with a SIGNATURE.json (a catalogue package, or a signed folder under the developer switch)
+    /// PLUGINS21: a folder with a SIGNATURE.json (a catalogue package, or a signed folder)
     /// is a signed install: every file must be listed with its hash, nothing else may be there (dot files included:
     /// api.md §16), and a pinned key must have signed {id, version, files}. `requireSigned` (the catalogue) refuses a
     /// folder without one.
@@ -497,6 +538,15 @@ final class RigPluginStore {
         let base = root.appendingPathComponent(m.id, isDirectory: true)
         guard fm.fileExists(atPath: s.staging.path) else {
             throw RigPluginFilesError(code: "failed", message: "the copy went away before it was installed")
+        }
+        // PLUGFOLDER (D66): here, where every install path ends (a folder, Update from folder, Available, an update)
+        if let e = Self.originClash(id: m.id, installed: installedOrigin(m.id), incoming: origin) {
+            discard(s)
+            throw e
+        }
+        if revokedCheck?(m.id, m.version) == true {
+            discard(s)
+            throw RigPluginFilesError(code: "revoked", message: "\(m.id) \(m.version) was withdrawn by Worship Rig")
         }
         do {
             let old = (try? fm.contentsOfDirectory(atPath: base.path))?.filter {

@@ -2,17 +2,18 @@
 // calls. Main-page code (not the plugin side's app/js/native-plugin/, PL4 review N10). A classic document-start
 // script for the Mac app's main page, but NOT one of app/js/native-shell/*.js: Swift injects it
 // (RigHost.attachPlugins, after the shell script). PLUGINS21 (2.1, D65): in every Mac launch, so Settings › Plugins
-// shows for everyone (Installed and Available); before 2.1 only with the developer switch on. The developer tools
-// (Install from folder, Reload) answer only with the switch on (`list().developer`).
+// shows for everyone (Installed and Available); before 2.1 only with the developer switch on. PLUGFOLDER (2.1.x,
+// D66): install (Add a plugin from a folder) and reload (Update from folder) answer for everyone too.
 // The phone remote never sees any of it (remote-ops.js has no plugin op; RigShellRouter answers rig:// main frames
 // only).
 //
 //   rig.plugins.list()                 → {plugins:[…], problems:{id: why}, safeStart, api, paused, developer}
 //                                        (RigPlugins.list; PLUGINS21 adds each plugin's keyId, blocked, revoked,
-//                                        origin and update {version, pending, needsApproval})
+//                                        origin and update {version, pending, needsApproval}; PLUGFOLDER adds
+//                                        fromFolder)
 // Lane PLUGINS21 (the catalogue: RigPluginCatalogHost):
 //   rig.plugins.catalog(refresh)       → {ok, available:[{id, name, version, minRig, kind, description, size,
-//                                        permissionsSummary, state: install|installed|update|older|needs-rig,
+//                                        permissionsSummary, state: install|installed|update|older|needs-rig|folder,
 //                                        installed?}], off, fetching, installing, seq?, fetchedAt?, error?}
 //                                        `refresh`: read it again first (only while update checks are on)
 //   rig.plugins.installAvailable(id)   → {ok, id, version} | {ok:false, error, code}   download, check the SHA-256,
