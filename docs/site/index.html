@@ -57,7 +57,7 @@
 
 <section class="hero">
   <div class="wrap">
-    <a class="pill" href="#download"><b>2.0</b>The new Mac app is here</a>
+    <a class="pill" href="#tour"><b>2.1</b>Now with plugins, starting with SetFlow</a>
     <h1>Keys and pads for worship.</h1>
     <p class="lede">Piano, pads and a drone for worship teams. Plug in a keyboard, pick a song and play. Free for
       churches and personal use.</p>
@@ -156,6 +156,8 @@
         tabindex="-1">Phone remote</button>
       <button class="tab" role="tab" type="button" id="t-ipad" aria-controls="p-ipad" aria-selected="false"
         tabindex="-1">iPad</button>
+      <button class="tab" role="tab" type="button" id="t-plugins" aria-controls="p-plugins" aria-selected="false"
+        tabindex="-1">Plugins</button>
     </div>
 
     <div class="panel" role="tabpanel" id="p-cue" aria-labelledby="t-cue" tabindex="0">
@@ -353,6 +355,23 @@
       </div>
     </div>
 
+    <div class="panel" role="tabpanel" id="p-plugins" aria-labelledby="t-plugins" tabindex="0" hidden>
+      <div>
+        <p class="tag">New in 2.1</p>
+        <h3>Plugins, starting with SetFlow.</h3>
+        <p>Add plugins in Settings › Plugins. SetFlow keeps Worship Rig on the song, key and section your SetFlow
+          setlist is on, from the same Mac or another computer. A plugin can't do anything until you approve what it
+          asks for, and Worship Rig's own plugins are signed.</p>
+        <p>Making one? See the <a href="https://github.com/ryanmye/worship-rig-plugin-sdk">plugin SDK</a>.</p>
+      </div>
+      <div class="stage" aria-hidden="true">
+        <div class="mini-set">
+          <div class="ms-row playing"><i>♪</i><b>SetFlow</b><small>on</small></div>
+          <div class="ms-row"><i>↳</i><b>Song 3 · Chorus · key of D</b><small>following</small></div>
+        </div>
+      </div>
+    </div>
+
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <defs>
         <g id="oct">
@@ -389,7 +408,7 @@
           </div>
           <div class="which-out" aria-live="polite">
             <div data-for="arm">
-              <p><b>Worship Rig 2.0</b> · about 85 MB</p>
+              <p><b>Worship Rig 2.1</b> · about 88 MB</p>
               <div class="cta">
                 <a class="btn" id="download-dmg"
                   href="https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.dmg"
@@ -489,8 +508,8 @@
       </div>
       <div class="mini reveal">
         <h3>Updates</h3>
-        <p>Worship Rig tells you when a new version is out. Download it and drag it over the old one; your songs
-          stay.</p>
+        <p>Worship Rig tells you when a new version is out. Click Update and restart and it reopens on the new
+          version; your songs stay. (From 2.0.1 or older, download it once and drag it over the old one.)</p>
       </div>
     </div>
   </div>
@@ -530,7 +549,7 @@
     <div class="acc reveal">
       <details>
         <summary>Which Mac do I need?</summary>
-        <div class="ans"><p>2.0 needs an Apple Silicon Mac (M1 or later) and macOS 14.5 or later. On an Intel Mac, or
+        <div class="ans"><p>Worship Rig 2 needs an Apple Silicon Mac (M1 or later) and macOS 14.5 or later. On an Intel Mac, or
           on macOS 12 to 14.4, keep using
           <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">Worship Rig 1.1.2</a>. If 1.1 on such a
           Mac says 2.0 is available, you can ignore it: 1.1 keeps working as it is.</p></div>

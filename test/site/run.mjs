@@ -208,11 +208,11 @@ async function interact(page, tag, w) {
   check((await page.textContent('#chart-body .ch')).startsWith('D '), `${tag}: chords transposed`);
   await page.focus('#t-chart');
   await page.keyboard.press('End');
-  check(await attr('#t-ipad', 'aria-selected') === 'true', `${tag}: End selects the last tab`);
+  check(await attr('#t-plugins', 'aria-selected') === 'true', `${tag}: End selects the last tab`);
   await page.keyboard.press('Home');
   check(await attr('#t-cue', 'aria-selected') === 'true', `${tag}: Home selects the first tab`);
   await page.keyboard.press('ArrowLeft');
-  check(await attr('#t-ipad', 'aria-selected') === 'true', `${tag}: ArrowLeft wraps`);
+  check(await attr('#t-plugins', 'aria-selected') === 'true', `${tag}: ArrowLeft wraps`);
   await page.keyboard.press('Home');
 
   // touch curve
