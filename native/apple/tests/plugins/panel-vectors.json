@@ -1,0 +1,1318 @@
+{
+ "about": "PANELS (PANEL.md): the item rules, run by native/apple/tests/plugins/panel.swift (RigPluginPanel.swift) and test/unit/plugins/panel.test.mjs (app/js/shared/plugin-panel.js), so Swift and the page clean the same way. `clean`: fields each cleaned item must have (by index; `id` picks the item in update/clean).",
+ "cases": [
+  {
+   "name": "every type",
+   "items": [
+    {
+     "type": "heading",
+     "text": "Mood"
+    },
+    {
+     "type": "text",
+     "text": "Pick one",
+     "tone": "muted"
+    },
+    {
+     "type": "button",
+     "id": "b1",
+     "label": "Go",
+     "style": "primary",
+     "pressed": true
+    },
+    {
+     "type": "toggle",
+     "id": "t1",
+     "label": "Rain",
+     "value": true
+    },
+    {
+     "type": "choice",
+     "id": "c1",
+     "label": "Mood",
+     "options": [
+      {
+       "value": "rain",
+       "label": "Rain"
+      },
+      {
+       "value": "night",
+       "label": "Night"
+      }
+     ],
+     "value": "rain"
+    },
+    {
+     "type": "slider",
+     "id": "s1",
+     "label": "Level",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "value": 0.5,
+     "valueText": "50 %"
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "r1",
+       "label": "A"
+      },
+      {
+       "type": "toggle",
+       "id": "r2",
+       "label": "B",
+       "value": false
+      }
+     ]
+    },
+    {
+     "type": "status",
+     "id": "st",
+     "text": "Playing"
+    }
+   ],
+   "expect": "ok"
+  },
+  {
+   "name": "empty list is fine",
+   "items": [],
+   "expect": "ok"
+  },
+  {
+   "name": "48 items with nesting is fine",
+   "items": [
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a0",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b0",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a1",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b1",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a2",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b2",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a3",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b3",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a4",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b4",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a5",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b5",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a6",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b6",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a7",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b7",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a8",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b8",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a9",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b9",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a10",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b10",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a11",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b11",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a12",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b12",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a13",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b13",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a14",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b14",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a15",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b15",
+       "label": "Go"
+      }
+     ]
+    }
+   ],
+   "expect": "ok"
+  },
+  {
+   "name": "49 items with nesting is too large",
+   "items": [
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a0",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b0",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a1",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b1",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a2",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b2",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a3",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b3",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a4",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b4",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a5",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b5",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a6",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b6",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a7",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b7",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a8",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b8",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a9",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b9",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a10",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b10",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a11",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b11",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a12",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b12",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a13",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b13",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a14",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b14",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a15",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "b15",
+       "label": "Go"
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "text": "x"
+    }
+   ],
+   "expect": {
+    "code": "too-large"
+   }
+  },
+  {
+   "name": "unknown type",
+   "items": [
+    {
+     "type": "image",
+     "src": "x"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "items not a list",
+   "items": {
+    "type": "heading"
+   },
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "unknown field",
+   "items": [
+    {
+     "type": "heading",
+     "text": "x",
+     "html": "<b>"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "button needs id",
+   "items": [
+    {
+     "type": "button",
+     "label": "Go"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "bad id",
+   "items": [
+    {
+     "type": "button",
+     "id": "Bad Id",
+     "label": "Go"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "id too long",
+   "items": [
+    {
+     "type": "button",
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "label": "Go"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "duplicate id across a row",
+   "items": [
+    {
+     "type": "button",
+     "id": "x",
+     "label": "Go"
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "x",
+       "label": "Go"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "label empty after cleaning",
+   "items": [
+    {
+     "type": "button",
+     "id": "b",
+     "label": "\u200b  "
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "label is cut, not refused",
+   "items": [
+    {
+     "type": "button",
+     "id": "b",
+     "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ],
+   "expect": "ok",
+   "clean": [
+    {
+     "id": "b",
+     "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026"
+    }
+   ]
+  },
+  {
+   "name": "label control chars cleaned",
+   "items": [
+    {
+     "type": "button",
+     "id": "b",
+     "label": "A\nB\u202eC"
+    }
+   ],
+   "expect": "ok",
+   "clean": [
+    {
+     "id": "b",
+     "label": "A BC"
+    }
+   ]
+  },
+  {
+   "name": "toggle value must be bool",
+   "items": [
+    {
+     "type": "toggle",
+     "id": "t",
+     "label": "T",
+     "value": 1
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "choice one option",
+   "items": [
+    {
+     "type": "choice",
+     "id": "c",
+     "options": [
+      {
+       "value": "a",
+       "label": "A"
+      }
+     ],
+     "value": "a"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "choice 25 options",
+   "items": [
+    {
+     "type": "choice",
+     "id": "c",
+     "options": [
+      {
+       "value": "v0",
+       "label": "L"
+      },
+      {
+       "value": "v1",
+       "label": "L"
+      },
+      {
+       "value": "v2",
+       "label": "L"
+      },
+      {
+       "value": "v3",
+       "label": "L"
+      },
+      {
+       "value": "v4",
+       "label": "L"
+      },
+      {
+       "value": "v5",
+       "label": "L"
+      },
+      {
+       "value": "v6",
+       "label": "L"
+      },
+      {
+       "value": "v7",
+       "label": "L"
+      },
+      {
+       "value": "v8",
+       "label": "L"
+      },
+      {
+       "value": "v9",
+       "label": "L"
+      },
+      {
+       "value": "v10",
+       "label": "L"
+      },
+      {
+       "value": "v11",
+       "label": "L"
+      },
+      {
+       "value": "v12",
+       "label": "L"
+      },
+      {
+       "value": "v13",
+       "label": "L"
+      },
+      {
+       "value": "v14",
+       "label": "L"
+      },
+      {
+       "value": "v15",
+       "label": "L"
+      },
+      {
+       "value": "v16",
+       "label": "L"
+      },
+      {
+       "value": "v17",
+       "label": "L"
+      },
+      {
+       "value": "v18",
+       "label": "L"
+      },
+      {
+       "value": "v19",
+       "label": "L"
+      },
+      {
+       "value": "v20",
+       "label": "L"
+      },
+      {
+       "value": "v21",
+       "label": "L"
+      },
+      {
+       "value": "v22",
+       "label": "L"
+      },
+      {
+       "value": "v23",
+       "label": "L"
+      },
+      {
+       "value": "v24",
+       "label": "L"
+      }
+     ],
+     "value": "v0"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "choice value not an option",
+   "items": [
+    {
+     "type": "choice",
+     "id": "c",
+     "options": [
+      {
+       "value": "a",
+       "label": "A"
+      },
+      {
+       "value": "b",
+       "label": "B"
+      }
+     ],
+     "value": "z"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "choice string 1 is not number 1",
+   "items": [
+    {
+     "type": "choice",
+     "id": "c",
+     "options": [
+      {
+       "value": 1,
+       "label": "A"
+      },
+      {
+       "value": 2,
+       "label": "B"
+      }
+     ],
+     "value": "1"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "choice null value",
+   "items": [
+    {
+     "type": "choice",
+     "id": "c",
+     "options": [
+      {
+       "value": 1,
+       "label": "A"
+      },
+      {
+       "value": 2,
+       "label": "B"
+      }
+     ],
+     "value": null
+    }
+   ],
+   "expect": "ok"
+  },
+  {
+   "name": "choice duplicate option value",
+   "items": [
+    {
+     "type": "choice",
+     "id": "c",
+     "options": [
+      {
+       "value": "a",
+       "label": "A"
+      },
+      {
+       "value": "a",
+       "label": "B"
+      }
+     ],
+     "value": "a"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "choice option label cut at 24",
+   "items": [
+    {
+     "type": "choice",
+     "id": "c",
+     "options": [
+      {
+       "value": "a",
+       "label": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      },
+      {
+       "value": "b",
+       "label": "B"
+      }
+     ],
+     "value": "a"
+    }
+   ],
+   "expect": "ok",
+   "clean": [
+    {
+     "id": "c",
+     "options": [
+      {
+       "value": "a",
+       "label": "yyyyyyyyyyyyyyyyyyyyyyy\u2026"
+      },
+      {
+       "value": "b",
+       "label": "B"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "slider min not below max",
+   "items": [
+    {
+     "type": "slider",
+     "id": "s",
+     "label": "L",
+     "min": 1,
+     "max": 1,
+     "value": 1
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "slider step 0",
+   "items": [
+    {
+     "type": "slider",
+     "id": "s",
+     "label": "L",
+     "min": 0,
+     "max": 1,
+     "step": 0,
+     "value": 0
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "slider value clamped",
+   "items": [
+    {
+     "type": "slider",
+     "id": "s",
+     "label": "L",
+     "min": 0,
+     "max": 10,
+     "value": 99
+    }
+   ],
+   "expect": "ok",
+   "clean": [
+    {
+     "id": "s",
+     "value": 10
+    }
+   ]
+  },
+  {
+   "name": "row with a slider",
+   "items": [
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "slider",
+       "id": "s",
+       "label": "L",
+       "min": 0,
+       "max": 1,
+       "value": 0
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "row with 5",
+   "items": [
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "r0",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "r1",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "r2",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "r3",
+       "label": "Go"
+      },
+      {
+       "type": "button",
+       "id": "r4",
+       "label": "Go"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "empty row",
+   "items": [
+    {
+     "type": "row",
+     "items": []
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "bad tone",
+   "items": [
+    {
+     "type": "text",
+     "text": "x",
+     "tone": "loud"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "disabled must be bool",
+   "items": [
+    {
+     "type": "button",
+     "id": "b",
+     "label": "Go",
+     "disabled": "yes"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  }
+ ],
+ "updateBase": [
+  {
+   "type": "toggle",
+   "id": "t",
+   "label": "Rain",
+   "value": false
+  },
+  {
+   "type": "row",
+   "items": [
+    {
+     "type": "button",
+     "id": "r1",
+     "label": "A"
+    }
+   ]
+  },
+  {
+   "type": "slider",
+   "id": "s",
+   "label": "L",
+   "min": 0,
+   "max": 10,
+   "value": 5
+  },
+  {
+   "type": "status",
+   "id": "st",
+   "text": "Ready"
+  }
+ ],
+ "updates": [
+  {
+   "name": "toggle value",
+   "id": "t",
+   "props": {
+    "value": true
+   },
+   "expect": "ok",
+   "clean": {
+    "id": "t",
+    "value": true
+   }
+  },
+  {
+   "name": "row member label",
+   "id": "r1",
+   "props": {
+    "label": "Again",
+    "pressed": true
+   },
+   "expect": "ok",
+   "clean": {
+    "id": "r1",
+    "label": "Again",
+    "pressed": true
+   }
+  },
+  {
+   "name": "status text",
+   "id": "st",
+   "props": {
+    "text": "Raining"
+   },
+   "expect": "ok",
+   "clean": {
+    "id": "st",
+    "text": "Raining"
+   }
+  },
+  {
+   "name": "slider clamped",
+   "id": "s",
+   "props": {
+    "value": -3
+   },
+   "expect": "ok",
+   "clean": {
+    "id": "s",
+    "value": 0
+   }
+  },
+  {
+   "name": "unknown id",
+   "id": "nope",
+   "props": {
+    "value": true
+   },
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "change type",
+   "id": "t",
+   "props": {
+    "type": "button"
+   },
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "prop of another type",
+   "id": "t",
+   "props": {
+    "min": 3
+   },
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "bad value",
+   "id": "t",
+   "props": {
+    "value": "yes"
+   },
+   "expect": {
+    "code": "invalid"
+   }
+  }
+ ],
+ "inputs": [
+  {
+   "name": "toggle",
+   "id": "t",
+   "value": true,
+   "expect": {
+    "id": "t",
+    "value": true
+   }
+  },
+  {
+   "name": "toggle non-bool",
+   "id": "t",
+   "value": 1,
+   "expect": null
+  },
+  {
+   "name": "button in a row",
+   "id": "r1",
+   "expect": {
+    "id": "r1"
+   }
+  },
+  {
+   "name": "slider clamped",
+   "id": "s",
+   "value": 50,
+   "expect": {
+    "id": "s",
+    "value": 10
+   }
+  },
+  {
+   "name": "status takes no input",
+   "id": "st",
+   "value": 1,
+   "expect": null
+  },
+  {
+   "name": "unknown id",
+   "id": "zz",
+   "value": 1,
+   "expect": null
+  }
+ ]
+}

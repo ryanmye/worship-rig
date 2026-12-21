@@ -132,6 +132,8 @@ export function mountPlugins(d) {
   host.append(overlay);
   let overlayKind = null; // sheet | settings | logs | remove | permissions
   let overlayId = null;
+  /** The open settings form's rows ({id, rows}), so a change from elsewhere (a panel's settings.set) shows in it. */
+  let formRows = null;
   let ownsFlag = false;
   let prevFocus = null;
 
@@ -153,6 +155,7 @@ export function mountPlugins(d) {
     overlay.hidden = true;
     overlayKind = null;
     overlayId = null;
+    formRows = null;
     oBody.replaceChildren();
     oFoot.replaceChildren();
     if (ownsFlag) document.documentElement.removeAttribute('data-gb-import');
@@ -206,6 +209,23 @@ export function mountPlugins(d) {
       paused: r.paused === true, developer: r.developer === true };
     render();
     if (overlayKind === 'logs' && overlayId) showLogs(overlayId, true);
+    if (overlayKind === 'settings' && formRows && formRows.id === overlayId) syncForm(formRows);
+  }
+  /**
+   * PANELS (2.2, PANEL.md settings.set): a plugin's panel can write its own settings, so the panel and this form stay
+   * one source of truth: an open form takes the stored values again. A box the user has changed since it was drawn
+   * keeps what they typed (Save then writes theirs); secrets are never sent to the page, so they are left alone.
+   */
+  async function syncForm(form) {
+    let r;
+    try {
+      r = await api.settings(form.id);
+    } catch {
+      return;
+    }
+    if (destroyed || formRows !== form || overlayKind !== 'settings' || overlayId !== form.id) return;
+    if (!r || !r.ok || !isObj(r.values)) return;
+    for (const x of form.rows) x.sync(r.values[x.key]);
   }
   const unsub = api.onChange(() => {
     if (el.isConnected && !el.closest('[hidden]')) refresh();
@@ -483,6 +503,7 @@ export function mountPlugins(d) {
     const values = isObj(r.values) ? r.values : {};
     const secretsSet = isObj(r.secrets) ? r.secrets : {};
     const rows = r.fields.map((f) => fieldRow(f, values[f.key], secretsSet[f.key] === true));
+    formRows = { id: p.id, rows };
     const err = h('p.st-pl-err', { 'data-testid': 'pl-form-error', role: 'alert' });
     oBody.replaceChildren(h('form.st-pl-form', { 'data-testid': 'pl-form', on: { submit: (e) => e.preventDefault() } },
       ...rows.map((x) => x.el)), err);
@@ -534,16 +555,19 @@ export function mountPlugins(d) {
     const errEl = h('span.st-pl-ferr', { 'data-testid': `pl-ferr-${key}` });
     let control;
     let read;
+    let put = () => {}; // draw a stored value (the form's first values, and syncForm's)
     let clearSecret = () => {};
     if (f.type === 'bool') {
       control = h('input', { type: 'checkbox', id, 'data-testid': `pl-field-${key}` });
-      control.checked = value === true;
+      put = (v) => { control.checked = v === true; };
       read = () => ({ value: control.checked });
     } else if (f.type === 'choice') {
       control = h('select', { id, 'data-testid': `pl-field-${key}` },
         ...(Array.isArray(f.choices) ? f.choices : []).map((c) => h('option', { value: String(c.value),
           text: cleanPluginText(c.label, 200) || String(c.value) })));
-      if (value !== undefined) control.value = String(value);
+      put = (v) => {
+        if (v !== undefined) control.value = String(v);
+      };
       read = () => ({ value: control.value });
     } else if (f.type === 'secret') {
       // write-only (api.md §5.1, PL1 review N6): the box starts empty every time; the host never sends the value
@@ -565,26 +589,36 @@ export function mountPlugins(d) {
     } else if (f.type === 'map') {
       control = h('textarea', { id, rows: 4, spellcheck: 'false', 'data-testid': `pl-field-${key}`,
         placeholder: 'name = value, one a line' });
-      control.value = fieldInput(f, value);
+      put = (v) => { control.value = fieldInput(f, v); };
       read = () => parseField(f, control.value);
     } else if (f.type === 'number' && f.off === true) {
       const box = h('input', { type: 'text', inputmode: 'decimal', id, 'data-testid': `pl-field-${key}` });
       const off = h('input', { type: 'checkbox', 'data-testid': `pl-off-${key}` });
-      off.checked = value === null;
-      box.value = value === null ? '' : fieldInput(f, value);
+      put = (v) => {
+        off.checked = v === null;
+        box.value = v === null ? '' : fieldInput(f, v);
+      };
       read = () => (off.checked ? { value: null } : parseField(f, box.value));
       control = h('span.st-inline', {}, box, h('label.st-pl-clear', {}, off, ' Off'));
     } else {
       control = h('input', { type: 'text', id, spellcheck: 'false', 'data-testid': `pl-field-${key}`,
         inputmode: f.type === 'number' ? 'decimal' : null });
-      control.value = fieldInput(f, value);
+      put = (v) => { control.value = fieldInput(f, v); };
       read = () => parseField(f, control.value);
     }
+    put(value);
+    let drawn = JSON.stringify(read());
+    /** A stored value from elsewhere: drawn unless the user has changed this box since it was last drawn. */
+    const sync = (v) => {
+      if (f.type === 'secret' || JSON.stringify(read()) !== drawn) return;
+      put(v);
+      drawn = JSON.stringify(read());
+    };
     const hint = f.type === 'secret' ? 'Kept in the Keychain; never shown again.' : null;
     const el = h('div.st-row.st-pl-field', { 'data-key': key },
       h('div.st-label', {}, h('label', { for: id, text: label }), hint ? h('span.st-hint', { text: hint }) : null),
       h('div.st-control', {}, control, errEl));
-    return { key, el, read, clearSecret, setError: (t) => { errEl.textContent = t; } };
+    return { key, el, read, sync, clearSecret, setError: (t) => { errEl.textContent = t; } };
   }
 
   // ------------------------------------------------------------------------------------------------ logs

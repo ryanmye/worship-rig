@@ -578,7 +578,11 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// page nothing during a performance.
     var pageWatching = false
 
+    /// PANELS: told of every change (before the Settings gate below): RigPluginPanels redraws Perform's tabs.
+    var onChanged: (() -> Void)?
+
     func changed() {
+        onChanged?()
         guard pageListens, pageWatching, !changePending else { return }
         changePending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in

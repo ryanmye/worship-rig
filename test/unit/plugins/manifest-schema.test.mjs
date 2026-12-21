@@ -21,11 +21,11 @@ const messagesSchema = json('native/docs/plugin-api/messages.schema.json');
 const vectors = json('native/apple/tests/plugins/manifest-vectors.json');
 
 // the copies are PL1's at 44cbddd (review round 2; schema-lite and fixtures are unchanged since 92cf504), byte for
-// byte: a re-copy changes these on purpose (and LANE.md's commit note). PLAYNOTES (2.2): the two schemas are the SDK's
-// api-1.1-play a2cab5e copies (API 1.1: permissions.play, play.start / play.notes / play.stop, play.* events)
+// byte: a re-copy changes these on purpose (and LANE.md's commit note). 2.2: the two schemas are the SDK's
+// api-1.1 73b007f copies (API 1.1: play, panel, settings.set)
 const PINNED = {
-  'native/docs/plugin-api/manifest.schema.json': 'c28c41192c4391b8c61e1bedadf6c1d29b2e461f2af8c7272561af8d8043a9b1',
-  'native/docs/plugin-api/messages.schema.json': '7ca9ee16bfe5a8953bf44dfcd5f51997c7844a4b08271088c38cfd084e687ad9',
+  'native/docs/plugin-api/manifest.schema.json': 'e80e2ef06a5c315287c3106f17e862e0bb5c6dc6cf339273eede69f360f62ff0',
+  'native/docs/plugin-api/messages.schema.json': '94f5c69795f9385342cd3fb4b5e69f024c92a80a72e04b5ac1bce77fb68abf20',
   'tools/plugins/schema-lite.mjs': '8bdb657def1edd96e031b18455bbe1ec36b589dced76838ea57bef745462642d',
   'test/unit/plugins/lib/fixtures.mjs': 'e4a23fb55b167b6e93d41f65a5926e1d701d50463b0ba6ca426fd6311a850f8d',
 };

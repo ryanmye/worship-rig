@@ -37,6 +37,7 @@ const STORED_SECRET = 'hunter22-STORED-SECRET';
 const NEW_PERMS = {
   read: [{ pick: 'folder', label: 'Your library folder', types: ['.exs', '.wav'] }],
   write: ['samples'], convert: true, quotaGB: 40, notify: true,
+  panel: true, // PANELS (2.2): a sidebar tab, its own line on the sheet
 };
 
 function installFakeNative(o) {
@@ -582,7 +583,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         const lines = await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent));
         assert.deepEqual(lines, permissionLines(NEW_PERMS, 'importer').map((l) => l.text), 'every grant, in words');
         assert.ok(lines.includes('Add instruments to My Samples (up to 40 GB)'));
-        assert.equal(lines.length, 4);
+        assert.equal(lines.at(-1), 'Add a tab to Perform’s sidebar', 'PANELS: the panel permission’s line');
+        assert.equal(lines.length, 5);
         assert.equal(await page.textContent('[data-testid="pl-sheet-unsigned"]'), FOLDER_LINE);
         assert.equal(await page.textContent('[data-testid="pl-sheet-ask"]'), 'If you allow it, it can:');
         // installed and listed, but off: no approve, no enable, no start while the sheet is up
@@ -755,6 +757,47 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       assert.deepEqual(await ev(() => window.__pl.lastUnset), ['n', 'mixer']);
       await closeSettings();
     });
+
+    // PANELS (2.2, PANEL.md settings.set): a plugin's panel writes its own settings (Swift stores them and says
+    // pluginChanged); an open form shows the stored values, except a box the user has changed meanwhile
+    await T('Plugins: PANELS settings.set: an open settings form takes the stored values; a box being edited keeps '
+      + 'what the user typed',
+      async () => {
+        await ev(() => {
+          window.__pl.values['org.example.secret'] = { n: 4, mode: 'a' };
+          window.__pl.change();
+        });
+        await show();
+        try {
+          await page.click('[data-testid="pl-settings-org.example.secret"]');
+          await until(() => !!document.querySelector('[data-testid="pl-field-n"]'));
+          assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '4');
+          // the panel set mode (Swift: stored, then pluginChanged): the form shows it
+          await ev(() => {
+            window.__pl.values['org.example.secret'] = { n: 4, mode: 'b' };
+            window.__pl.change();
+          });
+          await until(() => document.querySelector('[data-testid="pl-field-mode"]').value === 'b');
+          // the user is typing a count; the panel changes both: the count box keeps theirs, mode follows
+          await page.fill('[data-testid="pl-field-n"]', '9');
+          await ev(() => {
+            window.__pl.values['org.example.secret'] = { n: 2, mode: 'a' };
+            window.__pl.change();
+          });
+          await until(() => document.querySelector('[data-testid="pl-field-mode"]').value === 'a');
+          assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '9');
+          assert.equal(await page.inputValue('[data-testid="pl-field-token"]'), '', 'a secret box is never filled');
+        } finally { // the form closed and the values gone, pass or fail (the next tests open other overlays)
+          if (await ev(() => !document.querySelector('[data-testid="pl-overlay"]').hidden)) {
+            await page.click('[data-testid="pl-form-cancel"]');
+          }
+          await ev(() => {
+            delete window.__pl.values['org.example.secret'];
+            window.__pl.change();
+          });
+          await closeSettings();
+        }
+      });
 
     await T('Plugins: the log is cleaned; Permissions lists the grants read-only', async () => {
       await show();

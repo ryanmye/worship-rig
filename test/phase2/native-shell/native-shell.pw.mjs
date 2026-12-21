@@ -60,7 +60,7 @@ after(async () => {
 
 /** The fake rigShell handler (page side): records calls; getInfo / backupNow / latestBackup as RigInfo / RigLibrary. */
 function fakeShell(info) {
-  window.__shell = { calls: [], backups: [], saves: [], opened: [], rescans: 0, mb: [],
+  window.__shell = { calls: [], backups: [], saves: [], opened: [], rescans: 0, mb: [], panelSent: [],
     hk: { swaps: [], held: [], doc: null, taken: ['Control+Alt+Command+P'] },
     menuBar: { on: false, popoverOpen: false, loginItem: true, windowVisible: true, tray: false },
     remote: { on: false, port: 0, code: '123456', paired: 0, pausedSec: 0, addresses: [], url: null, pairUrl: null,
@@ -72,6 +72,12 @@ function fakeShell(info) {
       return { path: `${info.backupsDir}/rig-20261127-120000.json` };
     },
     latestBackup: () => ({ error: 'no backup found' }),
+    // PANELS (2.2): RigPluginPanels.swift: the tabs and running panels (window.__shell.panels; none by default), and
+    // what the page sends back (window.__shell.panelSent)
+    pluginPanels: () => window.__shell.panels || { panels: [], items: {} },
+    pluginPanelInput: (b) => (window.__shell.panelSent.push(['input', b.id, b.item, b.value]), null),
+    pluginPanelShown: (b) => (window.__shell.panelSent.push(['shown', b.id, b.shown]), null),
+    pluginPanelStart: (b) => (window.__shell.panelSent.push(['start', b.id]), true),
     // remote lane (D45): RigBus (the command bus + the browser remote), as rig_remote_info_json answers
     busPublish: (b) => {
       window.__shell.states = (window.__shell.states || 0) + 1;
@@ -987,6 +993,78 @@ test('native iPad app: About says iPad app; no Mac category; Start here offers n
   } finally {
     await a.context.close();
   }
+});
+
+// PANELS (2.2, PANEL.md): main.js's side of plugin panels in the shell: plugin-panels.js loads only when Swift's
+// `pluginPanels` answer has a panel, the tab joins Perform's sidebar, pushes from Swift (__rigShell.pluginPanels /
+// pluginPanel) draw, and the input goes back through rigShell. The iPad app never loads it, whatever Swift says.
+test('PANELS (2.2): a plugin panel through __rigShell in the Mac app; none without one, none in the iPad app',
+  { timeout: 180000 }, async (t) => {
+  const ID = 'com.example.hello';
+  const tab = { id: ID, title: 'Hello', name: 'Hello Panel', state: 'running', canStart: false, why: '' };
+  const withPanel = (context) => context.addInitScript((a) => { window.__shell.panels = a; },
+    { panels: [tab], items: { [ID]: [{ type: 'button', id: 'go', label: 'Go' }] } });
+  await t.test('the Mac app with no panel: plugin-panels.js is never requested', async () => {
+    const a = await openApp({ platform: 'macos' });
+    try {
+      await a.until(() => window.__shell.calls.includes('pluginPanels'));
+      await a.page.waitForTimeout(300);
+      assert.equal(a.requests.filter((p) => /plugin-panel/.test(p)).length, 0);
+      assert.equal(await a.ev(() => window.__rig.pluginPanels), null);
+      assert.equal(await a.ev(() => !!document.querySelector('[data-testid^="v6-sb-tab-plugin:"]')), false);
+      // a push that lists a panel later loads it
+      await a.ev((x) => {
+        window.__shell.panels = { panels: [x], items: {} };
+        window.__rigShell.pluginPanels([x]);
+      }, tab);
+      await a.until((s) => document.querySelector(s), `[data-testid="v6-sb-tab-plugin:${ID}"]`);
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  });
+  await t.test('the Mac app with a panel: the tab, a push from Swift, input back to Swift', async () => {
+    const a = await openApp({ platform: 'macos', setup: withPanel });
+    try {
+      await a.until((s) => document.querySelector(s), `[data-testid="v6-sb-tab-plugin:${ID}"]`);
+      assert.equal(a.requests.filter((p) => p.endsWith('/js/plugin-panels.js')).length, 1);
+      await a.page.click(`[data-testid="v6-sb-tab-plugin:${ID}"]`);
+      await a.until(() => document.querySelector('[data-testid="v6-plp-i-go"]'));
+      await a.until(() => window.__shell.panelSent.some((x) => x[0] === 'shown' && x[2] === true));
+      await a.page.click('[data-testid="v6-plp-i-go"]');
+      await a.until((id) => window.__shell.panelSent.some((x) => x[0] === 'input' && x[1] === id && x[2] === 'go'), ID);
+      await a.ev((id) => window.__rigShell.pluginPanel(id, { op: 'set', items: [
+        { type: 'toggle', id: 'rain', label: 'Rain', value: false }] }), ID);
+      await a.until(() => document.querySelector('[data-testid="v6-plp-i-rain"]'));
+      await a.page.click('[data-testid="v6-plp-i-rain"]');
+      await a.until(() => window.__shell.panelSent.some((x) => x[0] === 'input' && x[2] === 'rain' && x[3] === true));
+      // the plugin stopped: Start goes to Swift
+      await a.ev((x) => window.__rigShell.pluginPanels([{ ...x, state: 'stopped', canStart: true }]), tab);
+      await a.page.click('[data-testid="v6-plp-start"]');
+      await a.until((id) => window.__shell.panelSent.some((x) => x[0] === 'start' && x[1] === id), ID);
+      // disabled: the tab goes
+      await a.ev(() => window.__rigShell.pluginPanels([]));
+      await a.until((s) => !document.querySelector(s), `[data-testid="v6-sb-tab-plugin:${ID}"]`);
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  });
+  await t.test('the iPad app: never loaded, never a tab, even when told of a panel', async () => {
+    const a = await openApp({ platform: 'ipados', setup: withPanel });
+    try {
+      await a.page.waitForTimeout(500);
+      await a.ev((x) => window.__rigShell.pluginPanels?.([x]), tab);
+      await a.page.waitForTimeout(300);
+      assert.equal(a.requests.filter((p) => /plugin-panel/.test(p)).length, 0);
+      assert.equal(await a.ev(() => window.__rig.pluginPanels), null);
+      assert.equal(await a.ev(() => window.__shell.calls.includes('pluginPanels')), false);
+      assert.equal(await a.ev(() => !!document.querySelector('[data-testid^="v6-sb-tab-plugin:"]')), false);
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  });
 });
 
 // UIFIX UI-21: the Quick sheet's device section named the Mac in the iPad app too (a hard-coded "This Mac")

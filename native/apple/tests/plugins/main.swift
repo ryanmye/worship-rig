@@ -1641,6 +1641,13 @@ testPluginPageHold() // lane PL8 (page-hold.swift): skeptic S6
 testPluginStateWatch() // lane SETFLOWTEST (state-watch.swift): the launch race
 testPlay(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PLAYNOTES (play.swift): API 1.1 `play`
 testSigningAll(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PLUGINS21 (signing.swift): 2.1 signing
+// lane PANELS (panel.swift): plugin panels, settings.set
+testPanelVectors(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
+    .appendingPathComponent("panel-vectors.json").path)
+testPanelManifest()
+testPanelSession()
+testPanelSettings()
+testPanelTab()
 testPublishedVectors(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
     .appendingPathComponent("sign-vectors", isDirectory: true), args.count > 2 ? args[2] : NSTemporaryDirectory())
 if failures.isEmpty {
