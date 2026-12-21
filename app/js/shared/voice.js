@@ -137,7 +137,7 @@ const EMBER = Object.freeze({
 const STUDIO = Object.freeze({
   overlayTitle: 'Start the session',
   loading: ({ done, total }) => (total ? `Warming up · ${done} of ${total}` : 'Warming up…'),
-  ready: 'All sounds ready',
+  ready: 'All ready', // UI-18: "All sounds ready" ellipsized to "All sounds …" in the 1440 px top bar
   midiBlocked: 'Not allowed yet',
   midiDenied: 'Your keyboard is blocked. Allow MIDI in Chrome’s site settings, then come back.',
   midiPrompt: 'Chrome’s about to ask about your keyboard. Say Allow.',

@@ -32,6 +32,7 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { MIDI_PERMISSIONS, waitRigReady, pinTheme } from '../../integration/lib.mjs';
 import { THEMES } from '../../../app/js/shared/themes.js';
+import { uifixIpadTests } from './uifix.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1958,6 +1959,9 @@ try {
   });
 
   // D64 (2.0.2): the flag-off check (today's Start here wording, nothing of U8a) went with the classic screens
+
+  // UIFIX (2.1.x): the UI review's clear fixes at iPad sizes (uifix.tests.mjs)
+  await uifixIpadTests({ T, open, boot, close, tid, assert, PORTRAIT, LANDSCAPE });
 
   await T('zero console.error and no HTTP ≥ 400', async () => {
     assert.deepEqual(errors, []);

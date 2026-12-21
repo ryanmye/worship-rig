@@ -195,6 +195,8 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
   .v6-st :is(button, select, input:not([type="range"]):not([type="checkbox"]):not([type="radio"])) {
     min-height: 44px; }
   .v6.v6-edit button:not(.ev2-tok), .v6-st button { min-width: 44px; }
+  /* UI-18: the BPM pill holds its 44 px Tap (Tap spilled 6 px above and below the 32 px pill at iPad portrait) */
+  .v6.v6-edit .ev2-song-bpmchip { min-height: 44px; }
   /* IPADFIX: About's Privacy policy link (an inline run of words, 84 × 15 at 820 × 1180) gets a 44 px tap area from
      its padding, which an inline box adds without growing the line (skeptic F1: a 44 px inline-flex box set the
      "Privacy" label 13 px above its value) */

@@ -29,7 +29,7 @@ import { PORTRAIT_MQ } from '../portrait.js'; // iPad portrait: the category lis
 import { parseKey, TOUCH_LABELS, followSlot, UNDO_MS } from '../../edit/slot-lib.js';
 import { rangeKeyboard, rangeText } from '../keyboard.js';
 import { createStrip } from '../strip.js';
-import { slotColor } from '../lib.js';
+import { slotColor, scrollCue } from '../lib.js';
 import { openChooser } from './chooser.js';
 import { toggleFavorite, favoritesRefused } from '../../components/instrument-catalog.js'; // MENU900
 import { sameWithDefaults } from './catpanel.js';
@@ -320,6 +320,7 @@ export function mountInstrument(host, ctx, opts, env) {
     paneHost);
   const stageCol = h('section.v6e-stage', { 'data-testid': 'v6e-stage' }, h('h4.v6e-h4', { text: 'On stage' }));
   const cols = h('div.v6e-ncols', {}, nav, cont, stageCol);
+  const cue = scrollCue(cont, ctx.listen); // UI-18: a fade where the pane goes on below
   const root = h('div.v6e-inst', { 'data-testid': 'v6e-inst' }, head, confirmEl, cols);
   host.replaceChildren(root);
 
@@ -424,6 +425,7 @@ export function mountInstrument(host, ctx, opts, env) {
     }
     paneHost.replaceChildren(body);
     paneHost.dataset.cat = cat;
+    cue();
   }
 
   function buildEmpty() {

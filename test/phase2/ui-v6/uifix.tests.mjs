@@ -250,4 +250,46 @@ export async function uifixTests(x) {
       await page.setViewportSize(vp);
     }
   });
+
+  await T('UIFIX UI-18: the chart editor’s placeholder fits its box; Studio’s “ready” words fit the 1440 px top bar',
+    async () => {
+      await toPerform();
+      const vp = page.viewportSize();
+      const theme0 = await ev(() => window.__rig.store.get().settings.theme);
+      try {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const chart0 = await ev(() => !!window.__rig.views.chart);
+        await ev(() => window.__rig.setChartView(true));
+        await until(() => !!window.__rig.views.chart);
+        await ev(() => window.__rig.views.chart.openEdit());
+        await until(() => !!document.querySelector('[data-testid="v6-ce-text"]'));
+        const fit = await ev(() => {
+          const t = document.querySelector('[data-testid="v6-ce-text"]');
+          const cs = getComputedStyle(t);
+          const c = document.createElement('canvas').getContext('2d');
+          c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+          const room = t.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          const widest = Math.max(...t.placeholder.split('\n').map((l) => c.measureText(l).width));
+          return { widest: Math.round(widest), room: Math.round(room) };
+        });
+        assert.ok(fit.widest <= fit.room, JSON.stringify(fit));
+        await page.keyboard.press('Escape');
+        await until(() => !document.querySelector('[data-testid="v6-ce-text"]'));
+        if (!chart0) await ev(() => window.__rig.setChartView(false));
+        // Studio's top bar: the ready lamp's words are not cut (they read "All sounds …")
+        await ev(() => window.__rig.store.set('settings.theme', 'studio'));
+        await until(() => document.documentElement.dataset.theme === 'studio');
+        await until(() => window.__rig.controller.status && document.getElementById('ready-status')
+          .classList.contains('on'), null, 30000);
+        await page.waitForTimeout(200);
+        const r = await ev(() => {
+          const t = document.getElementById('ready-text');
+          return { text: t.textContent, sw: t.scrollWidth, cw: t.clientWidth };
+        });
+        assert.ok(r.sw <= r.cw, JSON.stringify(r));
+      } finally {
+        await ev((t) => window.__rig.store.set('settings.theme', t), theme0);
+        await page.setViewportSize(vp);
+      }
+    });
 }

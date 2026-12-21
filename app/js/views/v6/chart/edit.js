@@ -66,7 +66,8 @@ export function openChartEditor(ctx, songId, o) {
     'data-testid': 'v6-ce-file-btn' });
   const text = h('textarea.v6-ce-text', {
     spellcheck: 'false', 'aria-label': 'Chart text', 'data-testid': 'v6-ce-text',
-    placeholder: 'Type or paste a chart: ChordPro ([G]lyrics) or chords over words', wrap: 'off',
+    // UI-18: on three short lines (wrap is off for the chords' columns, so one long line ran off the box)
+    placeholder: 'Type or paste a chart:\nChordPro ([G]lyrics),\nor chords over words', wrap: 'off',
   });
   text.value = had?.text || '';
   const src = h('div.v6-ce-src', {},
