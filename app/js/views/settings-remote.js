@@ -50,6 +50,19 @@ const isCheck = (v) => Number.isInteger(v) && v >= 0 && v <= 999;
 const text = (v, max = 120) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 /**
+ * SETTINGS2 (2.2): the one line Settings › Mac shows for Phone remote (its subpage holds the rest).
+ * @param {object} info rig.remote.info()
+ * @returns {string}
+ */
+export function remoteSummary(info) {
+  if (!isObj(info) || !info.on) return 'Off';
+  const n = Number.isInteger(info.paired) && info.paired > 0 ? info.paired : 0;
+  const asks = requestCards(info).length;
+  return ['On', n === 1 ? '1 phone paired' : `${n} phones paired`, info.fullRemote ? 'Full remote' : '',
+    asks ? `${asks} asking for access` : ''].filter(Boolean).join(' · ');
+}
+
+/**
  * The Allow requests in an info object, in its order (busv2-review S2: all of them, not only `pending`).
  * @param {object} info
  * @returns {Array<{device:string, name:string, address:string, check:number, sec:number}>}
@@ -606,6 +619,7 @@ export function mountRemote(d) {
     }
     status.textContent = s;
     status.hidden = !s;
+    if (typeof d.onRender === 'function') d.onRender(info); // SETTINGS2: Settings › Mac's line (remoteSummary)
   }
 
   async function run(fn) {

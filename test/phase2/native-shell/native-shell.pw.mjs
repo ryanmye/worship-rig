@@ -293,6 +293,12 @@ async function cat(a, id) {
   await a.page.click(`#view-settings [role=tab][data-cat="${id}"]`);
   await a.until((c) => !document.querySelector(`#view-settings [role=tabpanel][data-cat="${c}"]`).hidden, id);
 }
+/** SETTINGS2: Settings › Mac › Phone remote (a subpage of Mac). */
+async function openRemote(a) {
+  await a.page.click('#view-settings [data-testid="settings-open-remote"]');
+  await a.until(() => document.querySelector('#view-settings [data-testid="settings-subpage-mac"]')?.dataset.sub
+    === 'remote');
+}
 const panelText = (a, id) => a.ev((c) => document.querySelector(`#view-settings [role=tabpanel][data-cat="${c}"]`)
   .textContent.replace(/\s+/g, ' '), id);
 /** An export's JSON without its `exportedAt` stamp (two exports a few ms apart differ only there). */
@@ -391,6 +397,9 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
       await t.test('remote lane: Settings › Mac › Remote: off by default, on shows address, QR and code, live info',
         async () => {
           await cat(a, 'mac');
+          // SETTINGS2: Mac shows one line for it; the Phone remote subpage holds the rest
+          assert.equal(await a.page.textContent('#view-settings [data-testid="remote-summary"]'), 'Off');
+          await openRemote(a);
           const q = (sel) => a.ev((x) => {
             const el = document.querySelector(`#view-settings [data-testid="${x}"]`);
             return el ? { hidden: !!el.closest('[hidden]'), text: el.textContent, pressed: el.getAttribute('aria-pressed'),
@@ -433,10 +442,17 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
           await a.page.click('#view-settings [data-testid="remote-new-code"]');
           await a.until(() => /654321/.test(document.querySelector('#view-settings [data-testid="remote-code"]')
             .textContent));
+          await a.ev(() => window.__rigShell.remoteInfo(JSON.stringify({ ...window.__shell.remote, paired: 2 })));
+          await a.page.click('#view-settings [data-testid="settings-subpage-back"]');
+          await a.until(() => /^On · 2 phones paired/.test(document.querySelector(
+            '#view-settings [data-testid="remote-summary"]').textContent));
+          await openRemote(a);
           await a.page.click('#view-settings [data-testid="setting-remote"]');
           await a.until(() => document.querySelector('#view-settings [data-testid="setting-remote"]')
             .getAttribute('aria-pressed') === 'false');
           assert.equal((await q('remote-details')).hidden, true);
+          assert.equal(await a.ev(() => document.querySelector('#view-settings [data-testid="remote-summary"]')
+            .textContent), 'Off');
           // remoteInfo: Settings' and (full remote, step 8) remote-mac.js's at boot
           const remoteCalls = (await a.ev(() => window.__shell.calls)).filter((m) => /^remote/.test(m));
           assert.ok(remoteCalls.includes('remoteInfo'));
@@ -444,6 +460,32 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
             ['remoteSetEnabled', 'remoteNewCode', 'remoteSetEnabled']);
           assert.ok((await a.ev(() => window.__shell.states)) > 0, 'the controller publishes through rig.busPublish');
         });
+
+      await t.test('SETTINGS2: Mac › Phone remote is a subpage: the "remote" deep link and a search hit open it, Esc '
+        + 'goes back', async () => {
+        const sub = () => a.ev(() => window.__rig.views.settings.subpage);
+        await a.ev(() => window.__rig.ctx.closeSettings());
+        await a.until(() => !window.__rig.views.settings.isOpen);
+        await a.ev(() => window.__rig.ctx.openSettings({ section: 'remote' })); // the request banner's link
+        await a.until(() => window.__rig.views.settings.subpage?.key === 'remote');
+        assert.deepEqual(await sub(), { cat: 'mac', key: 'remote', dynamic: false });
+        assert.equal(await a.page.textContent('#view-settings [data-testid="settings-subpage-title"]'), 'Phone remote');
+        assert.equal(await a.page.isVisible('#view-settings [data-testid="setting-remote"]'), true);
+        assert.equal(await a.page.isVisible('#view-settings [data-section="menubar"]'), false, 'Mac makes way');
+        await a.page.keyboard.press('Escape');
+        await a.until(() => !window.__rig.views.settings.subpage);
+        assert.equal(await a.ev(() => window.__rig.views.settings.isOpen), true, 'Esc went back, Settings stays');
+        assert.equal(await a.page.isVisible('#view-settings [data-section="menubar"]'), true);
+        // a search hit inside it opens it; clearing the search leaves it where it is
+        const n = await a.ev(() => window.__rig.views.settings.v6.search('Full remote'));
+        assert.ok(n >= 1, `hits: ${n}`);
+        assert.equal((await sub())?.key, 'remote');
+        await a.ev(() => window.__rig.views.settings.v6.search(''));
+        await a.page.click('#view-settings [data-testid="settings-subpage-back"]');
+        await a.until(() => !window.__rig.views.settings.subpage);
+        assert.equal(await a.ev(() => document.activeElement?.dataset.testid), 'settings-open-remote',
+          'the focus back on the row that opened it');
+      });
 
       await t.test('About: version and build from getInfo, the folders; no Chrome / Electron / local server', async () => {
         await cat(a, 'about');
@@ -566,6 +608,7 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
         assert.equal(a.requests.filter((p) => p.endsWith('/remote-host.js')).length, 0);
         await openSettings(a);
         await cat(a, 'mac');
+        await openRemote(a); // SETTINGS2: Settings › Mac › Phone remote
         assert.equal((await q('setting-remote-full')).pressed, 'false', 'Full remote is off by default (D49)');
         assert.equal((await q('remote-full')).hidden, true);
       });
@@ -769,6 +812,7 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
       await t.test('Full remote off: remote-host disposed; zero console errors, no HTTP >= 400', async () => {
         await openSettings(a);
         await cat(a, 'mac');
+        if (!(await a.ev(() => window.__rig.views.settings.subpage))) await openRemote(a);
         await a.page.click('#view-settings [data-testid="setting-remote-full"]');
         await a.until(() => window.__rig.remoteMac.host === null);
         assert.equal((await q('remote-full')).hidden, true);

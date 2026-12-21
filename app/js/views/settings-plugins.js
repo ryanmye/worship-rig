@@ -1,44 +1,41 @@
 // Settings › Plugins (lane PL4; PLUGINS-PROPOSAL §5 "Distribution and UI", §4.3 the developer switch, §4.5; D58 /
 // D60 / D61). The Mac app only: settings.js imports this module only when window.rig.plugins exists
-// (app/js/plugin-host/rig-plugins.js, which Swift injects). PLUGINS21 (2.1, D65): for everyone, in two parts:
-//   Installed     as below, with a Signed / Unsigned badge, an Update button when the catalogue has a newer version,
-//                 and the reason a plugin can't run at all (a withdrawn version).
-//   Available     the signed catalogue (rig.plugins.catalog): name, version, what it does and asks for, and Install
-//                 (or Installed / Update / a newer one installed / "Needs Worship Rig x", greyed). Install downloads
-//                 and checks it in Swift, installs it disabled, then the permission sheet opens.
-// PLUGFOLDER (2.1.x, D66): "Add a plugin from a folder" (Choose folder…) is for everyone, and a plugin added that
-// way says so ("not checked by Worship Rig") on its row and sheet and has Update from folder. The developer switch
-// (`list().developer`) now only turns on the Web Inspector for plugin pages.
+// (app/js/plugin-host/rig-plugins.js, which Swift injects). PLUGINS21 (2.1, D65): for everyone. PLUGFOLDER (2.1.x,
+// D66): "Add a plugin from a folder" for everyone; a plugin added that way says so ("not checked by Worship Rig").
+// The developer switch (`list().developer`) only turns on the Web Inspector for plugin pages.
 //
-//   Installed     one row per plugin: name, version, id, kind, Unsigned, its state (running / stopped / suspended /
-//                 stopped after crashing / disabled, and the moments between), the last error, its own status light,
-//                 and Enable / Disable, Run / Stop, Update from folder, Settings, Permissions, Logs, Remove. Folders
-//                 that failed to load are listed with why, and Remove.
-//   Add a plugin from a folder (Choose folder…)   the native panel; the copy and its hashes run off the main thread
-//                 (PL2 review N7); the plugin lands disabled (S1) and the permission sheet opens: every permission in
-//                 plain words, and nothing is enabled until Enable. An upgrade's sheet lists only what is new (§5
-//                 flow 3); one that asks for nothing new is enabled again quietly if it was enabled.
+// SETTINGS2 (2.2, rigbuild/settings2/PLAN.md): a list, and a page per plugin (a subpage, views/settings-subpage.js).
+//   The list      Installed: one compact row per plugin (name, version, Signed / From a folder, its state, one status
+//                 line, an on/off switch, › to its page); folders that failed to load, with why and Remove…; Pause
+//                 all plugins by the heading. Available (the signed catalogue: Install / Update / Needs Worship Rig
+//                 x). Add a plugin from a folder (Choose folder…). The developer-switch line.
+//   Its page      Settings › Plugins › <name>: who made it and where it came from (signed, or from a folder: not
+//                 checked), Status with Run / Stop and Enable / Disable (the light, connections, last error, what it
+//                 needs, an update), its Settings form inline, Pedal and MIDI buttons (exports with Learn / Clear),
+//                 Permissions (the sheet's own lines, shared/plugin-sheet.js permissionLines, and "Keep playing
+//                 quietly while I play" for a `play` plugin), its tab in Perform's sidebar (a `panel` plugin), the
+//                 Log, then Update / Update from folder / Remove…. It follows live changes; a box you changed keeps
+//                 what you typed (a panel's settings.set shows in the others). Deep link: openSettings({section:
+//                 'plugins/<id>'}) or {section: 'plugins', page: '<id>'} (settings.js → openPage).
+//   The sheet     Install / Update / Enable of something not approved: every permission in plain words (an
+//                 upgrade: only what is new; one asking for nothing new is enabled again quietly if it was), and
+//                 nothing is enabled until "Allow and enable". Remove asks first; what the plugin added to My
+//                 Samples / My Pads / patch packs stays (§5 flow 4).
 //   Settings      a form drawn from the manifest's settings (api.md §5): secrets are write-only (a password box that
 //                 is always empty, "Saved" or "Not set", and Clear); the host keeps them in the Keychain.
-//   Remove        asks first; the plugin's files, data and settings go, what it added to My Samples / My Pads / patch
-//                 packs stays (§5 flow 4).
-//   Logs          the plugin's recent log lines, cleaned and redacted by the host, cleaned again here.
 //   Safe start    (⌥ at launch, or RigPluginsOff) a line saying plugins were not started automatically.
-//   Lane PL7 (the integration kind):
-//   Pause all     stops every running integration; none starts and no export fires until Resume (RigPlugins
-//                 pauseAll; kept for this launch only).
-//   Connections   a running integration's line: sockets open and connecting, the last address it reached (the
-//                 checked one: pl7-security-midway S4), and the broker's last refusal.
-//   Pedal & MIDI  an integration's `exports`, each with Learn / Clear: a learned note or CC on
-//                 `plugin:<id>:<name>` (shared/learn.js) makes controller.js ask the host for action.invoke.
-// The overlay (sheet, form, logs, confirm) sets data-gb-import on <html> while open: the flag settings.js, main.js and
-// the v6 Settings read as "a panel over Settings owns Esc", so Esc closes the overlay only.
+//   Pause all     (lane PL7) stops every running integration; none starts and no export fires until Resume.
+// The overlay (the sheet and Remove's confirmation) sets data-gb-import on <html> while open: the flag settings.js,
+// main.js, the subpages and the v6 Settings read as "a panel over Settings owns Esc", so Esc closes the overlay only.
 import { cleanPluginName, cleanPluginText } from '../shared/plugin-text.js';
+import { pluginsSummary } from '../shared/plugin-summary.js';
 import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, parseField, UNSIGNED_LINE,
   SIGNED_LINE, FOLDER_LINE, FOLDER_SIGNED_LINE, countText } from '../shared/plugin-sheet.js';
 
 const KIND_WORDS = { importer: 'Importer', integration: 'Integration', content: 'Content pack' };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** replaceChildren without the absent parts (replaceChildren would print a null as "null"). */
+const fill = (el, ...kids) => el.replaceChildren(...kids.filter(Boolean));
 const two = (n) => String(n).padStart(2, '0');
 const clock = (ms) => {
   const d = new Date(ms);
@@ -46,17 +43,55 @@ const clock = (ms) => {
 };
 
 /**
- * @param {{plugins: object, h: Function, btn: Function, host: HTMLElement, toast?: Function, learn?: object}} d
+ * SETTINGS2: the sidebar module id of a plugin's own tab (PANELS, shared/plugin-panel.js panelModuleId; not imported:
+ * this module loads nothing of the panels' code).
+ * @param {string} id plugin id
+ * @returns {string}
+ */
+export const panelModuleOf = (id) => `plugin:${id}`;
+
+/**
+ * SETTINGS2 / PANELS seam: "Tab in Perform's sidebar: Shown / Hidden" on a plugin's page, over the v6 sidebar's own
+ * layout (views/v6/sidebar/sidebar.js sidebarLayout(): the same prefs its ⋯ customize list writes).
+ * @param {{mods:object[], prefs:()=>object, commit:(next:object)=>void}} layout
+ * @returns {{has:(mid:string)=>boolean, shown:(mid:string)=>boolean, set:(mid:string, on:boolean)=>void}}
+ */
+export function sidebarTabOf(layout) {
+  const hiddenOf = () => {
+    const p = layout.prefs();
+    return Array.isArray(p && p.hidden) ? p.hidden : [];
+  };
+  return {
+    has: (mid) => (layout.mods || []).some((m) => m && m.id === mid),
+    shown: (mid) => !hiddenOf().includes(mid),
+    set: (mid, on) => {
+      const hidden = hiddenOf().filter((x) => x !== mid);
+      if (!on) hidden.push(mid);
+      layout.commit({ ...layout.prefs(), hidden });
+    },
+  };
+}
+
+// SETTINGS2: pluginsSummary lives in shared/plugin-summary.js (Settings shows it before this module loads)
+export { pluginsSummary };
+
+/**
+ * @param {{plugins: object, h: Function, btn: Function, host: HTMLElement, toast?: Function, learn?: object,
+ *   subpage?: object, sidebarTab?: object, onSummary?: Function}} d
  *   plugins: window.rig.plugins; host: the Settings dialog (the overlay covers it); learn (lane PL7, from
- *   settings.js): {start(id), cancel(), clear(id), mapping(id), text(m), subscribe(cb), messages}
+ *   settings.js): {start(id), cancel(), clear(id), mapping(id), text(m), subscribe(cb), messages}; subpage
+ *   (SETTINGS2, settings.js): {open(key, {title, render, from}), close({focus}), active()} for Settings › Plugins;
+ *   sidebarTab: sidebarTabOf(…) (PANELS); onSummary: the summary changed
  * @returns {{el: HTMLElement, refresh: Function, shown: Function, hidden: Function, close: Function,
- *   destroy: Function}}
+ *   openPage: Function, summary: Function, destroy: Function}}
  */
 export function mountPlugins(d) {
   const { plugins: api, h, btn, host } = d;
   const toast = typeof d.toast === 'function' ? d.toast : () => {};
   const learn = isObj(d.learn) && typeof d.learn.start === 'function' ? d.learn : null;
+  const sidebarTab = isObj(d.sidebarTab) && typeof d.sidebarTab.has === 'function' ? d.sidebarTab : null;
   let data = { plugins: [], problems: {}, safeStart: false, paused: false, developer: false };
+  let loaded = false;
   // PLUGINS21: the catalogue (Available), as rig.plugins.catalog last answered
   let cat = { available: [], off: false, error: null, fetching: false, installing: [] };
   const hasCatalog = typeof api.catalog === 'function' && typeof api.installAvailable === 'function';
@@ -64,12 +99,14 @@ export function mountPlugins(d) {
   let busy = false;
   let destroyed = false;
   let loadSeq = 0;
+  let page = null; // the open plugin page: {id, sub, parts…, form, logSeq}
 
   const status = h('p.st-hint.st-pl-status', { role: 'status', 'aria-live': 'polite', 'data-testid': 'pl-status' });
   const say = (text) => {
     status.textContent = text;
+    if (page) page.status.textContent = text;
   };
-  // PLUGFOLDER (D66): for everyone, its own section under Installed
+  // PLUGFOLDER (D66): for everyone, its own section
   const installBtn = btn('Choose folder…', () => install(), { 'data-testid': 'pl-install', class: 'st-pl-primary',
     title: 'Pick a plugin’s folder (the one with manifest.json inside) to copy it into Worship Rig' });
   const folderEl = h('div.st-pl-folder', { 'data-testid': 'pl-folder-section' },
@@ -98,25 +135,56 @@ export function mountPlugins(d) {
   const checkBtn = btn('Check again', () => loadCatalog(true), { 'data-testid': 'pl-avail-check',
     title: 'Read Worship Rig’s plugin catalogue again' });
   const availEl = hasCatalog ? h('div.st-pl-avail', { 'data-testid': 'pl-avail-section' },
-    h('h3.st-h3', { text: 'Available' }),
+    h('div.st-pl-headrow', {}, h('h3.st-h3', { text: 'Available' }), checkBtn),
     h('p.st-hint', { text: 'Plugins from Worship Rig’s catalogue. Each is signed, and checked again on your Mac '
       + 'before it installs.' }),
-    h('div.st-inline.st-pl-actions', {}, checkBtn), availStatus, availList) : null;
+    availStatus, availList) : null;
   const el = h('section.st-section.st-plugins', { 'aria-label': 'Plugins', 'data-section': 'plugins',
     'data-testid': 'settings-plugins' },
   h('h2.st-h2', { text: 'Plugins' }),
   intro,
-  devLine,
   safe,
   pausedLine,
-  typeof api.pauseAll === 'function' ? h('div.st-inline.st-pl-actions', {}, pauseBtn) : null,
   status,
-  h('h3.st-h3', { text: 'Installed', 'data-testid': 'pl-installed-h' }),
+  h('div.st-pl-headrow', {}, h('h3.st-h3', { text: 'Installed', 'data-testid': 'pl-installed-h' }),
+    typeof api.pauseAll === 'function' ? pauseBtn : null),
   listEl,
+  availEl,
   folderEl,
-  availEl);
+  devLine);
   intro.textContent = 'Each plugin runs in its own sandbox and can do only what you allowed on its permission sheet. '
-    + 'Audio never depends on a plugin.';
+    + 'Audio never depends on a plugin. Open one to see its settings, permissions and log.';
+
+  // ------------------------------------------------------------------------------------------------ the subpage
+  // settings.js passes Settings' subpages; on its own (a host without them) the page takes the section's place
+  const subpage = isObj(d.subpage) && typeof d.subpage.open === 'function' ? d.subpage : localSubpage();
+  function localSubpage() {
+    let wrap = null;
+    let cleanup = null;
+    const close = () => {
+      if (!wrap) return false;
+      if (cleanup) cleanup();
+      wrap.remove();
+      wrap = null;
+      cleanup = null;
+      el.hidden = false;
+      return true;
+    };
+    return {
+      open(key, o) {
+        close();
+        wrap = h('div.st-sub.on', { 'data-sub': key }, h('h2.st-sub-title', { text: o.title }));
+        const body = h('div.st-sub-body');
+        wrap.append(body);
+        el.after(wrap);
+        el.hidden = true;
+        cleanup = o.render(body) || null;
+        return { body, setTitle: (t) => { wrap.firstChild.textContent = t; } };
+      },
+      close,
+      active: () => (wrap ? wrap.dataset.sub : null),
+    };
+  }
 
   // ------------------------------------------------------------------------------------------------ the overlay
   const titleId = 'st-pl-title';
@@ -130,14 +198,12 @@ export function mountPlugins(d) {
   const overlay = h('div.st-pl-overlay', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId,
     'data-testid': 'pl-overlay', hidden: true }, card);
   host.append(overlay);
-  let overlayKind = null; // sheet | settings | logs | remove | permissions
-  let overlayId = null;
+  let overlayKind = null; // sheet | remove
   let ownsFlag = false;
   let prevFocus = null;
 
-  function openOverlay(kind, id, title) {
+  function openOverlay(kind, title) {
     overlayKind = kind;
-    overlayId = id;
     overlay.dataset.kind = kind;
     oTitle.textContent = title;
     if (overlay.hidden) {
@@ -152,7 +218,6 @@ export function mountPlugins(d) {
     if (overlay.hidden) return;
     overlay.hidden = true;
     overlayKind = null;
-    overlayId = null;
     oBody.replaceChildren();
     oFoot.replaceChildren();
     if (ownsFlag) document.documentElement.removeAttribute('data-gb-import');
@@ -204,11 +269,22 @@ export function mountPlugins(d) {
     }
     data = { plugins: r.plugins, problems: isObj(r.problems) ? r.problems : {}, safeStart: r.safeStart === true,
       paused: r.paused === true, developer: r.developer === true };
+    loaded = true;
+    if (page && !byId(page.id)) {
+      // removed (here, or elsewhere): back to the list
+      const gone = page.name;
+      subpage.close({ focus: false });
+      if (!status.textContent) say(`${gone} is no longer installed.`);
+    }
     render();
-    if (overlayKind === 'logs' && overlayId) showLogs(overlayId, true);
+    if (page) {
+      syncForm(page);
+      loadLog(page);
+    }
+    if (typeof d.onSummary === 'function') d.onSummary();
   }
   const unsub = api.onChange(() => {
-    if (el.isConnected && !el.closest('[hidden]')) refresh();
+    if (host.isConnected && (!el.closest('[hidden]') || page)) refresh();
   });
   // PL4 review N9: Swift pushes changes only while this category is on show (settings.js calls shown / hidden)
   let watching = false;
@@ -236,13 +312,37 @@ export function mountPlugins(d) {
     return r;
   }
 
-  // ------------------------------------------------------------------------------------------------ lane PL7
+  // ------------------------------------------------------------------------------------------------ actions
   async function pauseAll() {
     const on = !data.paused;
     await act(() => api.pauseAll(on), (r) => say(!r.ok ? `Not changed: ${errText(r)}.` : on
       ? 'Plugins paused: the integrations stopped. Run starts one again once you resume.'
       : 'Plugins resumed. Nothing restarted by itself: Run starts an integration.'));
   }
+  const needsSheet = (p) => !isObj(p.approved) || Object.keys(addedPermissions(p.approved, p.permissions)).length > 0;
+  async function setOn(p, on) {
+    if (!on) {
+      return act(() => api.setEnabled(p.id, false), (r) => say(r.ok ? `${nameOf(p)} is off.`
+        : `Not disabled: ${errText(r)}.`));
+    }
+    // only what the user approved: anything new goes through the sheet (the host refuses it otherwise)
+    if (needsSheet(p)) return openSheet(p);
+    return act(() => api.setEnabled(p.id, true), (r) => say(r.ok ? `${nameOf(p)} is enabled.`
+      : `Not enabled: ${errText(r)}.`));
+  }
+  const runOf = (p) => {
+    const missing = missingOf(p);
+    return {
+      running: ['running', 'starting', 'restarting'].includes(p.state),
+      can: !busy && p.enabled && !missing.length && !(data.paused && p.kind === 'integration'),
+      why: !p.enabled ? 'Enable it first' : missing.length ? 'Fill in its settings first'
+        : data.paused && p.kind === 'integration' ? 'Plugins are paused: resume them first' : null,
+    };
+  };
+  const missingOf = (p) => (Array.isArray(p.missing) ? p.missing.map((x) => cleanPluginText(x, 200))
+    .filter(Boolean) : []);
+  const blockedOf = (p) => (typeof p.blocked === 'string' && p.blocked ? cleanPluginText(p.blocked, 200) : '');
+  const updateOf = (p) => (isObj(p.update) && typeof p.update.version === 'string' ? p.update : null);
 
   /** A running integration's connection line (RigPlugins.list `net`), or null. */
   function netLine(p) {
@@ -270,7 +370,6 @@ export function mountPlugins(d) {
     const approved = isObj(p.approved) && !Object.keys(addedPermissions(p.approved, p.permissions)).length;
     if (!ex.length || !learn || !p.enabled || !approved) return null;
     return h('div.st-pl-exports', { 'data-testid': `pl-exports-${p.id}` },
-      h('div.st-pl-sub', { text: 'Pedal and MIDI buttons' }),
       ...ex.map((e) => {
         const id = `plugin:${p.id}:${e.name}`;
         const label = cleanPluginText(e.label, 200) || e.name;
@@ -412,9 +511,10 @@ export function mountPlugins(d) {
   const fromFolder = (p) => p.fromFolder === true;
   const unsignedLine = (p) => (fromFolder(p) ? FOLDER_LINE : UNSIGNED_LINE);
   const signedLine = (p) => (fromFolder(p) ? FOLDER_SIGNED_LINE : SIGNED_LINE);
-  function permissionList(p, perms, full) {
+  /** The permission lines (the sheet's and the page's: one list, shared/plugin-sheet.js). */
+  function permissionList(p, perms, full, testid = 'pl-perms') {
     const lines = permissionLines(perms, p.kind, full, p.settings);
-    return h('ul.st-pl-perms', { 'data-testid': 'pl-perms' },
+    return h('ul.st-pl-perms', { 'data-testid': testid },
       ...lines.map((l) => h('li', { 'data-perm': l.key, text: l.text })));
   }
 
@@ -422,7 +522,7 @@ export function mountPlugins(d) {
     const upgrade = isObj(p.approved);
     const added = addedPermissions(p.approved, p.permissions);
     const n = permissionLines(added, p.kind, p.permissions, p.settings).filter((l) => l.key !== 'none').length;
-    openOverlay('sheet', p.id, `Allow ${nameOf(p)}?`);
+    openOverlay('sheet', `Allow ${nameOf(p)}?`);
     oBody.replaceChildren(
       h('p.st-pl-who', { text: `${nameOf(p)} ${p.version} · ${cleanPluginText(p.author, 100)} · `
         + `${KIND_WORDS[p.kind] || p.kind}` }),
@@ -452,78 +552,109 @@ export function mountPlugins(d) {
     focusFirst();
   }
 
-  function showPermissions(p) {
-    openOverlay('permissions', p.id, `${nameOf(p)}: permissions`);
-    oBody.replaceChildren(permissionList(p, p.permissions, p.permissions),
-      p.signed ? null : h('p.st-pl-unsigned', { text: unsignedLine(p) }),
-      // Disable keeps the approval (Enable doesn't ask again): only Remove takes it back (PL4 review N2)
-      h('p.st-hint', { 'data-testid': 'pl-perm-hint',
-        text: 'Disable stops it from running. To take these permissions back, remove the plugin.' }));
-    oFoot.replaceChildren(btn('Close', () => closeOverlay(), { 'data-testid': 'pl-perm-close' }));
-    focusFirst();
-  }
-
-  // ------------------------------------------------------------------------------------------------ settings
-  async function showSettings(p) {
-    openOverlay('settings', p.id, `${nameOf(p)}: settings`);
-    oBody.replaceChildren(h('p.st-del-summary', { text: 'Loading…' }));
-    oFoot.replaceChildren();
+  // ------------------------------------------------------------------------------------------------ settings form
+  /** The inline form on a plugin's page: loads the stored values, and is drawn again when the fields change. */
+  async function loadForm(pg) {
+    const p = byId(pg.id);
+    const fields = p && Array.isArray(p.settings) ? p.settings : [];
+    pg.formSig = JSON.stringify(fields);
+    pg.form = null; // until the values are in, nothing syncs into the old rows
+    if (!fields.length) {
+      pg.formBox.replaceChildren();
+      pg.formSec.hidden = true;
+      return;
+    }
+    pg.formSec.hidden = false;
+    // drawn again (after Save, Undo changes): the old form stays until the stored values are in (no flash)
+    if (!pg.formBox.querySelector('form')) pg.formBox.replaceChildren(h('p.st-hint', { text: 'Loading…' }));
     let r;
     try {
-      r = await api.settings(p.id);
+      r = await api.settings(pg.id);
     } catch (err) {
       r = { ok: false, error: String(err) };
     }
-    if (overlayKind !== 'settings' || overlayId !== p.id) return;
+    if (page !== pg || destroyed) return;
     if (!r || !r.ok || !Array.isArray(r.fields)) {
-      oBody.replaceChildren(h('p.st-del-summary', { text: `The settings could not be read: ${errText(r)}.` }));
-      oFoot.replaceChildren(btn('Close', () => closeOverlay()));
+      pg.formBox.replaceChildren(h('p.st-pl-err', { text: `The settings could not be read: ${errText(r)}.` }));
       return;
     }
     const values = isObj(r.values) ? r.values : {};
     const secretsSet = isObj(r.secrets) ? r.secrets : {};
     const rows = r.fields.map((f) => fieldRow(f, values[f.key], secretsSet[f.key] === true));
     const err = h('p.st-pl-err', { 'data-testid': 'pl-form-error', role: 'alert' });
-    oBody.replaceChildren(h('form.st-pl-form', { 'data-testid': 'pl-form', on: { submit: (e) => e.preventDefault() } },
-      ...rows.map((x) => x.el)), err);
-    oFoot.replaceChildren(
-      btn('Save', async () => {
-        const out = { values: {}, secrets: {}, unset: [] };
-        let bad = false;
-        for (const x of rows) {
-          const v = x.read();
-          x.setError(v.error || '');
-          if (v.error) bad = true;
-          else if (v.secret) out.secrets[x.key] = v.value;
-          else if (v.unset) out.unset.push(x.key);
-          else if (!v.skip) out.values[x.key] = v.value;
-        }
-        if (bad) return;
-        const s = await api.saveSettings(p.id, out.values, out.secrets, out.unset);
-        if (!s || !s.ok) {
-          err.textContent = `Not saved: ${errText(s)}${s && s.key ? ` (${s.key})` : ''}.`;
-          return;
-        }
-        for (const x of rows) x.clearSecret(); // a secret is never put back into a box
-        closeOverlay();
-        toast(`${nameOf(p)}: settings saved`);
-        // SETFLOWTEST (the D65 gate): an enabled, approved integration that waited only for these settings starts
-        // now, as Run would. Before, a first setup (Install, Allow and enable, then the host) left it Stopped until
-        // the user found Run or restarted Rig
-        if (p.kind === 'integration' && p.enabled && isObj(p.approved) && Array.isArray(p.missing) && p.missing.length
-          && p.state !== 'running' && !p.blocked && !data.paused) {
-          const now = await api.list().catch(() => null);
-          const q = now && Array.isArray(now.plugins) ? now.plugins.find((x) => x.id === p.id) : null;
-          if (q && q.enabled && !(Array.isArray(q.missing) && q.missing.length) && q.state !== 'running' && !q.blocked
-            && !now.paused) {
-            await act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
-              : `Not started: ${errText(r)}.`));
-          }
-        }
-        refresh();
-      }, { class: 'st-pl-primary', 'data-testid': 'pl-form-save' }),
-      btn('Cancel', () => closeOverlay(), { 'data-testid': 'pl-form-cancel' }));
-    focusFirst();
+    const save = btn('Save', () => saveForm(pg), { class: 'st-pl-primary', 'data-testid': 'pl-form-save' });
+    const undo = btn('Undo changes', () => loadForm(pg), { 'data-testid': 'pl-form-cancel',
+      title: 'Put back what is saved' });
+    pg.form = { id: pg.id, rows, err };
+    pg.formGen = (pg.formGen || 0) + 1;
+    pg.formBox.replaceChildren(h('form.st-pl-form', { 'data-testid': 'pl-form', 'data-gen': pg.formGen,
+      on: { submit: (e) => e.preventDefault() } }, ...rows.map((x) => x.el)), err,
+    h('div.st-inline.st-pl-buttons', {}, save, undo));
+  }
+  async function saveForm(pg) {
+    const form = pg.form;
+    if (!form) return;
+    const p = byId(pg.id);
+    const out = { values: {}, secrets: {}, unset: [] };
+    let bad = false;
+    for (const x of form.rows) {
+      const v = x.read();
+      x.setError(v.error || '');
+      if (v.error) bad = true;
+      else if (v.secret) out.secrets[x.key] = v.value;
+      else if (v.unset) out.unset.push(x.key);
+      else if (!v.skip) out.values[x.key] = v.value;
+    }
+    if (bad) return;
+    const s = await api.saveSettings(pg.id, out.values, out.secrets, out.unset);
+    if (page !== pg || destroyed) return;
+    if (!s || !s.ok) {
+      form.err.textContent = `Not saved: ${errText(s)}${s && s.key ? ` (${s.key})` : ''}.`;
+      return;
+    }
+    for (const x of form.rows) x.clearSecret(); // a secret is never put back into a box
+    form.err.textContent = '';
+    toast(`${nameOf(p)}: settings saved`);
+    say(`${nameOf(p)}: settings saved.`);
+    // SETFLOWTEST (the D65 gate): an enabled, approved integration that waited only for these settings starts
+    // now, as Run would. Before, a first setup (Install, Allow and enable, then the host) left it Stopped until
+    // the user found Run or restarted Rig
+    if (p && p.kind === 'integration' && p.enabled && isObj(p.approved) && missingOf(p).length
+      && p.state !== 'running' && !p.blocked && !data.paused) {
+      const now = await api.list().catch(() => null);
+      const q = now && Array.isArray(now.plugins) ? now.plugins.find((x) => x.id === p.id) : null;
+      if (q && q.enabled && !(Array.isArray(q.missing) && q.missing.length) && q.state !== 'running' && !q.blocked
+        && !now.paused) {
+        await act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
+          : `Not started: ${errText(r)}.`));
+      }
+    }
+    await loadForm(pg); // what is stored now, drawn again (each box's "changed" starts over)
+    refresh();
+  }
+  /**
+   * PANELS (2.2, PANEL.md settings.set): a plugin's panel can write its own settings, so the panel and this form stay
+   * one source of truth: an open form takes the stored values again. A box the user has changed since it was drawn
+   * keeps what they typed (Save then writes theirs); secrets are never sent to the page, so they are left alone.
+   */
+  async function syncForm(pg) {
+    const p = byId(pg.id);
+    if (!p) return;
+    if (JSON.stringify(Array.isArray(p.settings) ? p.settings : []) !== pg.formSig) {
+      loadForm(pg); // another version's fields
+      return;
+    }
+    const form = pg.form;
+    if (!form) return;
+    let r;
+    try {
+      r = await api.settings(form.id);
+    } catch {
+      return;
+    }
+    if (destroyed || page !== pg || pg.form !== form) return;
+    if (!r || !r.ok || !isObj(r.values)) return;
+    for (const x of form.rows) x.sync(r.values[x.key]);
   }
 
   /** One field of the form: its control, and read() → {value} | {error} | {skip} | {unset} | {secret, value}. */
@@ -534,16 +665,19 @@ export function mountPlugins(d) {
     const errEl = h('span.st-pl-ferr', { 'data-testid': `pl-ferr-${key}` });
     let control;
     let read;
+    let put = () => {}; // draw a stored value (the form's first values, and syncForm's)
     let clearSecret = () => {};
     if (f.type === 'bool') {
       control = h('input', { type: 'checkbox', id, 'data-testid': `pl-field-${key}` });
-      control.checked = value === true;
+      put = (v) => { control.checked = v === true; };
       read = () => ({ value: control.checked });
     } else if (f.type === 'choice') {
       control = h('select', { id, 'data-testid': `pl-field-${key}` },
         ...(Array.isArray(f.choices) ? f.choices : []).map((c) => h('option', { value: String(c.value),
           text: cleanPluginText(c.label, 200) || String(c.value) })));
-      if (value !== undefined) control.value = String(value);
+      put = (v) => {
+        if (v !== undefined) control.value = String(v);
+      };
       read = () => ({ value: control.value });
     } else if (f.type === 'secret') {
       // write-only (api.md §5.1, PL1 review N6): the box starts empty every time; the host never sends the value
@@ -565,57 +699,61 @@ export function mountPlugins(d) {
     } else if (f.type === 'map') {
       control = h('textarea', { id, rows: 4, spellcheck: 'false', 'data-testid': `pl-field-${key}`,
         placeholder: 'name = value, one a line' });
-      control.value = fieldInput(f, value);
+      put = (v) => { control.value = fieldInput(f, v); };
       read = () => parseField(f, control.value);
     } else if (f.type === 'number' && f.off === true) {
       const box = h('input', { type: 'text', inputmode: 'decimal', id, 'data-testid': `pl-field-${key}` });
       const off = h('input', { type: 'checkbox', 'data-testid': `pl-off-${key}` });
-      off.checked = value === null;
-      box.value = value === null ? '' : fieldInput(f, value);
+      put = (v) => {
+        off.checked = v === null;
+        box.value = v === null ? '' : fieldInput(f, v);
+      };
       read = () => (off.checked ? { value: null } : parseField(f, box.value));
       control = h('span.st-inline', {}, box, h('label.st-pl-clear', {}, off, ' Off'));
     } else {
       control = h('input', { type: 'text', id, spellcheck: 'false', 'data-testid': `pl-field-${key}`,
         inputmode: f.type === 'number' ? 'decimal' : null });
-      control.value = fieldInput(f, value);
+      put = (v) => { control.value = fieldInput(f, v); };
       read = () => parseField(f, control.value);
     }
+    put(value);
+    let drawn = JSON.stringify(read());
+    /** A stored value from elsewhere: drawn unless the user has changed this box since it was last drawn. */
+    const sync = (v) => {
+      if (f.type === 'secret' || JSON.stringify(read()) !== drawn) return;
+      put(v);
+      drawn = JSON.stringify(read());
+    };
     const hint = f.type === 'secret' ? 'Kept in the Keychain; never shown again.' : null;
     const el = h('div.st-row.st-pl-field', { 'data-key': key },
       h('div.st-label', {}, h('label', { for: id, text: label }), hint ? h('span.st-hint', { text: hint }) : null),
       h('div.st-control', {}, control, errEl));
-    return { key, el, read, clearSecret, setError: (t) => { errEl.textContent = t; } };
+    return { key, el, read, sync, clearSecret, setError: (t) => { errEl.textContent = t; } };
   }
 
-  // ------------------------------------------------------------------------------------------------ logs
-  async function showLogs(id, again = false) {
-    const p = byId(id);
-    if (!again) {
-      openOverlay('logs', id, `${nameOf(p)}: log`);
-      oFoot.replaceChildren(btn('Refresh', () => showLogs(id, true), { 'data-testid': 'pl-logs-refresh' }),
-        btn('Close', () => closeOverlay(), { 'data-testid': 'pl-logs-close' }));
-    }
+  // ------------------------------------------------------------------------------------------------ log
+  async function loadLog(pg) {
+    const seq = (pg.logSeq = (pg.logSeq || 0) + 1);
     let r;
     try {
-      r = await api.logs(id);
+      r = await api.logs(pg.id);
     } catch (err) {
       r = { error: String(err) };
     }
-    if (overlayKind !== 'logs' || overlayId !== id) return;
+    if (page !== pg || seq !== pg.logSeq || destroyed) return;
     const lines = r && Array.isArray(r.lines) ? r.lines : [];
-    oBody.replaceChildren(lines.length
+    pg.logBox.replaceChildren(lines.length
       ? h('ol.st-pl-log', { 'data-testid': 'pl-log' }, ...lines.map((l) => h('li', { 'data-level':
         cleanPluginText(l.level, 8) }, h('span.st-pl-time', { text: Number.isFinite(l.at) ? clock(l.at) : '' }),
       h('span.st-pl-lvl', { text: cleanPluginText(l.level, 8) }), h('span', { text: cleanPluginText(l.text, 2048) }))))
-      : h('p.st-del-summary', { 'data-testid': 'pl-log-empty', text: 'Nothing logged since Rig started.' }));
-    if (!again) focusFirst();
+      : h('p.st-hint', { 'data-testid': 'pl-log-empty', text: 'Nothing logged since Rig started.' }));
   }
 
   // ------------------------------------------------------------------------------------------------ remove
   function confirmRemove(p, why = null) {
     const name = p ? nameOf(p) : cleanPluginText(why && why.id, 64);
     const id = p ? p.id : why.id;
-    openOverlay('remove', id, `Remove ${name}?`);
+    openOverlay('remove', `Remove ${name}?`);
     oBody.replaceChildren(
       h('p.st-del-summary', { text: 'Its files, its stored data and its settings (secrets too) are deleted.' }),
       h('p.st-hint', { 'data-testid': 'pl-remove-keeps', text: 'Anything it added to My Samples, My Pads or your patch '
@@ -623,84 +761,246 @@ export function mountPlugins(d) {
     oFoot.replaceChildren(
       btn('Remove', async () => {
         closeOverlay();
+        if (page && page.id === id) subpage.close({ focus: false });
         await act(() => api.remove(id), (r) => say(r.ok ? `Removed ${name}.` : `Not removed: ${errText(r)}.`));
+        listEl.querySelector('button')?.focus?.();
       }, { class: 'danger st-pl-primary', 'data-testid': 'pl-remove-confirm' }),
       btn('Cancel', () => closeOverlay(), { 'data-testid': 'pl-remove-cancel' }));
     focusFirst();
   }
 
-  // ------------------------------------------------------------------------------------------------ rows
+  // ------------------------------------------------------------------------------------------------ the list
+  /** The one line a row shows under its name: what matters most now. */
+  function lineOf(p) {
+    const blocked = blockedOf(p);
+    if (blocked) return { text: `Can’t run: ${blocked}.`, tone: 'bad' };
+    const missing = missingOf(p);
+    if (p.enabled && missing.length) return { text: `Needs settings: ${missing.join(', ')}.`, tone: 'bad' };
+    const err = lastErrorOf(p);
+    if (err) return { text: `Last error: ${err}`, tone: 'bad' };
+    if (isObj(p.status) && p.state === 'running') {
+      const lt = cleanPluginText(p.status.state, 16);
+      return { text: cleanPluginText(p.status.text, 80) || lt, tone: ['error', 'bad-config', 'warning'].includes(lt)
+        ? 'bad' : 'muted', light: lt };
+    }
+    const upd = updateOf(p);
+    if (upd) return { text: `Version ${cleanPluginText(upd.version, 32)} is available.`, tone: 'muted' };
+    if (data.paused && p.kind === 'integration') return { text: 'Paused.', tone: 'muted' };
+    if (!isObj(p.approved)) return { text: 'Not allowed yet: turn it on to see what it asks for.', tone: 'muted' };
+    return { text: cleanPluginText(p.description, 160) || KIND_WORDS[p.kind] || '', tone: 'muted' };
+  }
+  /** The app's switch look (components/buttons.js toggle: .toggle, aria-pressed), drawn per render. */
+  function switchBtn(on, label, onClick, attrs = {}) {
+    // never disabled while busy (act() ignores a click then): a disabled button would drop the focus mid-redraw
+    return h('button.toggle.st-pl-switch', { type: 'button', 'aria-pressed': String(on), 'aria-label': label,
+      class: on ? 'on' : null, on: { click: () => !busy && onClick() }, ...attrs },
+    h('span.toggle-led', { 'aria-hidden': 'true' }), h('span.toggle-text', { text: on ? 'On' : 'Off' }));
+  }
+  const badge = (p) => (p.signed ? h('span.st-pl-badge.st-pl-signed', { text: 'Signed', title: signedLine(p),
+    'data-testid': `pl-signed-${p.id}` })
+    : h('span.st-pl-badge', { text: fromFolder(p) ? 'From a folder' : 'Unsigned', title: unsignedLine(p),
+      'data-testid': `pl-unsigned-${p.id}` }));
+
   function row(p) {
     const st = stateOf(p);
+    const line = lineOf(p);
+    const blocked = blockedOf(p);
+    const sw = blocked && !p.enabled ? null : switchBtn(!!p.enabled, `${nameOf(p)}: ${p.enabled ? 'on' : 'off'}`,
+      () => setOn(p, !p.enabled), { 'data-testid': `pl-switch-${p.id}`,
+        title: p.enabled ? 'Turn it off (it keeps your approval)' : needsSheet(p)
+          ? 'Turn it on: see what it asks for first' : 'Turn it on' });
+    const open = h('button.st-pl-open', { type: 'button', 'data-testid': `pl-open-${p.id}`,
+      'aria-label': `${nameOf(p)}: ${st.text}. Open its page`, on: { click: () => openPage(p.id) } },
+    h('span.st-pl-top', {},
+      h('span.st-pl-name', { text: nameOf(p) }),
+      h('span.st-pl-ver', { text: String(p.version || '') }),
+      badge(p),
+      h('span.st-pl-state', { 'data-tone': st.tone, 'data-testid': `pl-state-${p.id}`, text: st.text })),
+    h('span.st-pl-line', { 'data-tone': line.tone, 'data-light': line.light || null, 'data-testid': `pl-line-${p.id}`,
+      text: line.text }),
+    h('span.st-pl-chev', { 'aria-hidden': 'true', text: '›' }));
+    return h('div.st-pl-row.st-pl-item', { role: 'listitem', 'data-id': p.id, 'data-state': st.state,
+      'data-testid': `pl-row-${p.id}` }, open, sw);
+  }
+
+  // ------------------------------------------------------------------------------------------------ its page
+  /**
+   * Settings › Plugins › <name>. Deep link: settings.js calls this (after the list loaded) for
+   * openSettings({section: 'plugins/<id>'}).
+   * @param {string} id
+   * @param {{focus?:boolean}} [o]
+   * @returns {Promise<boolean>}
+   */
+  async function openPage(id, o = {}) {
+    if (!loaded) await refresh();
+    const p = byId(id);
+    if (!p || destroyed) return false;
+    cancelLearn();
+    // the row's button gets the focus back (looked up then: the list may have been redrawn meanwhile)
+    const from = () => listEl.querySelector(`[data-testid="pl-open-${CSS.escape(id)}"]`);
+    let pg = null;
+    const sub = subpage.open(id, {
+      title: nameOf(p), from, focus: o.focus !== false,
+      render: (body) => {
+        pg = buildPage(body, p);
+        page = pg;
+        return () => {
+          if (page === pg) page = null;
+          cancelLearn();
+        };
+      },
+    });
+    if (!sub || !pg) return false;
+    pg.sub = sub;
+    renderPage();
+    loadForm(pg);
+    loadLog(pg);
+    return true;
+  }
+
+  function section(key, title, ...kids) {
+    return h('section.st-section.st-pl-sec', { 'aria-label': title, 'data-testid': `pl-sec-${key}` },
+      h('h2.st-h2', { text: title }), ...kids);
+  }
+  function buildPage(body, p) {
+    const pg = { id: p.id, name: nameOf(p), body };
+    pg.head = h('div.st-pl-head', { 'data-testid': 'pl-page-head' });
+    pg.status = h('p.st-hint.st-pl-status', { role: 'status', 'aria-live': 'polite', 'data-testid': 'pl-page-status',
+      text: '' });
+    pg.state = h('div.st-pl-statebox');
+    pg.formBox = h('div.st-pl-formbox');
+    pg.formSec = section('settings', 'Settings', pg.formBox);
+    pg.learnBox = h('div');
+    pg.learnSec = section('learn', 'Pedal and MIDI buttons',
+      h('p.st-hint', { text: 'Buttons it adds to MIDI Learn: press Learn, then a pedal, key or pad.' }), pg.learnBox);
+    pg.tabBox = h('div');
+    pg.tabSec = section('sidebar', 'Perform’s sidebar', pg.tabBox);
+    pg.permBox = h('div');
+    pg.logBox = h('div');
+    pg.manage = h('div.st-inline.st-pl-buttons');
+    body.append(
+      pg.head,
+      section('status', 'Status', pg.status, pg.state),
+      pg.formSec,
+      pg.learnSec,
+      section('permissions', 'Permissions', pg.permBox),
+      pg.tabSec,
+      section('log', 'Log', h('div.st-inline.st-pl-buttons', {},
+        btn('Refresh', () => loadLog(pg), { 'data-testid': 'pl-logs-refresh' })), pg.logBox),
+      section('manage', 'Update or remove', pg.manage));
+    pg.formSec.hidden = true;
+    return pg;
+  }
+
+  /** Everything on the page but the form and the log, from the latest list (live). */
+  function renderPage() {
+    const pg = page;
+    if (!pg) return;
+    const p = byId(pg.id);
+    if (!p) return;
+    pg.name = nameOf(p);
+    pg.sub?.setTitle(pg.name);
+    pg.status.textContent = status.textContent;
+    const st = stateOf(p);
+    const b = (text, on, key, extra = {}) => btn(text, on, { 'data-testid': `pl-${key}-${p.id}`, disabled: busy,
+      ...extra });
+    // header: who made it, where it came from
+    fill(pg.head, 
+      h('div.st-pl-top', {},
+        h('span.st-pl-ver', { text: `Version ${String(p.version || '')}` }),
+        h('span.st-pl-kind', { text: KIND_WORDS[p.kind] || '' }),
+        badge(p)),
+      h('div.st-pl-who', { text: [cleanPluginText(p.author, 100) ? `By ${cleanPluginText(p.author, 100)}` : '',
+        p.id].filter(Boolean).join(' · ') }),
+      p.description ? h('div.st-pl-desc', { text: cleanPluginText(p.description, 300) }) : null,
+      // PLUGFOLDER (D66): a plugin added from a folder says so, plainly
+      fromFolder(p) ? h(p.signed ? 'div.st-pl-desc' : 'div.st-pl-unsigned', { 'data-testid': `pl-folder-${p.id}`,
+        text: p.signed ? FOLDER_SIGNED_LINE : FOLDER_LINE })
+        : p.signed ? h('div.st-pl-desc', { 'data-testid': `pl-origin-${p.id}`, text: SIGNED_LINE })
+          : h('div.st-pl-unsigned', { text: UNSIGNED_LINE }));
+    // status: its state and why, Run / Stop, Enable / Disable
     const err = lastErrorOf(p);
-    const missing = Array.isArray(p.missing) ? p.missing.map((x) => cleanPluginText(x, 200)).filter(Boolean) : [];
-    const running = ['running', 'starting', 'restarting'].includes(p.state);
+    const blocked = blockedOf(p);
+    const missing = missingOf(p);
+    const upd = updateOf(p);
+    const run = runOf(p);
+    const codeKind = p.kind === 'importer' || p.kind === 'integration';
     const light = isObj(p.status) && p.state === 'running'
       ? h('span.st-pl-light', { 'data-light': cleanPluginText(p.status.state, 16), 'data-testid': `pl-light-${p.id}`,
         text: cleanPluginText(p.status.text, 80) || cleanPluginText(p.status.state, 16) })
       : null;
-    const b = (text, on, key, extra = {}) => btn(text, on, { 'data-testid': `pl-${key}-${p.id}`, disabled: busy,
-      ...extra });
-    // PLUGINS21: a withdrawn version can't run at all (PLUGFOLDER: unsigned no longer blocks)
-    const blocked = typeof p.blocked === 'string' && p.blocked ? cleanPluginText(p.blocked, 200) : '';
-    const upd = isObj(p.update) && typeof p.update.version === 'string' ? p.update : null;
-    const enable = blocked && !p.enabled ? null : p.enabled
-      ? b('Disable', () => act(() => api.setEnabled(p.id, false), (r) => say(r.ok ? `${nameOf(p)} is off.`
-        : `Not disabled: ${errText(r)}.`)), 'disable')
-      : b('Enable', async () => {
-        // only what the user approved: anything new goes through the sheet (the host refuses it otherwise)
-        if (Object.keys(addedPermissions(p.approved, p.permissions)).length || !isObj(p.approved)) return openSheet(p);
-        await act(() => api.setEnabled(p.id, true), (r) => say(r.ok ? `${nameOf(p)} is enabled.`
-          : `Not enabled: ${errText(r)}.`));
-      }, 'enable');
-    const codeKind = p.kind === 'importer' || p.kind === 'integration';
-    const run = !codeKind || (blocked && !running) ? null : running
-      ? b('Stop', () => act(() => api.stop(p.id), (r) => say(r.ok ? `${nameOf(p)} stopped.`
-        : `Not stopped: ${errText(r)}.`)), 'stop')
-      : b('Run', () => act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
-        : `Not started: ${errText(r)}.`)), 'run', { disabled: busy || !p.enabled || missing.length > 0
-        || (data.paused && p.kind === 'integration'),
-      title: !p.enabled ? 'Enable it first' : missing.length ? 'Fill in its settings first'
-        : data.paused && p.kind === 'integration' ? 'Plugins are paused: resume them first' : null });
-    const hasFields = Array.isArray(p.settings) && p.settings.length > 0;
-    return h('div.st-pl-row', { role: 'listitem', 'data-id': p.id, 'data-state': st.state,
-      'data-testid': `pl-row-${p.id}` },
-    h('div.st-pl-top', {},
-      h('span.st-pl-name', { text: nameOf(p) }),
-      h('span.st-pl-ver', { text: String(p.version || '') }),
-      h('span.st-pl-kind', { text: KIND_WORDS[p.kind] || '' }),
-      p.signed ? h('span.st-pl-badge.st-pl-signed', { text: 'Signed', title: signedLine(p),
-        'data-testid': `pl-signed-${p.id}` })
-        : h('span.st-pl-badge', { text: 'Unsigned', title: unsignedLine(p), 'data-testid': `pl-unsigned-${p.id}` }),
-      h('span.st-pl-state', { 'data-tone': st.tone, 'data-testid': `pl-state-${p.id}`, text: st.text }),
-      light),
-    h('div.st-pl-id', { text: p.id }),
-    p.description ? h('div.st-pl-desc', { text: cleanPluginText(p.description, 300) }) : null,
-    // PLUGFOLDER (D66): a plugin added from a folder says so, plainly, on its row
-    fromFolder(p) ? h(p.signed ? 'div.st-pl-desc' : 'div.st-pl-unsigned', { 'data-testid': `pl-folder-${p.id}`,
-      text: p.signed ? FOLDER_SIGNED_LINE : FOLDER_LINE }) : null,
-    err ? h('div.st-pl-error', { 'data-testid': `pl-error-${p.id}`, text: `Last error: ${err}` }) : null,
-    blocked ? h('div.st-pl-error', { 'data-testid': `pl-blocked-${p.id}`, text: `Can’t run: ${blocked}.` }) : null,
-    upd ? h('div.st-pl-desc', { 'data-testid': `pl-update-line-${p.id}`, text: upd.pending
-      ? `Version ${cleanPluginText(upd.version, 32)} is ready: it installs at a quiet moment (never mid-song).`
-      : upd.needsApproval ? `Version ${cleanPluginText(upd.version, 32)} asks for more: Update shows what.`
-        : `Version ${cleanPluginText(upd.version, 32)} is available.` }) : null,
-    missing.length ? h('div.st-pl-error', { 'data-testid': `pl-missing-${p.id}`,
-      text: `Needs settings before it can run: ${missing.join(', ')}.` }) : null,
-    netLine(p),
-    exportRows(p),
-    playRow(p),
-    h('div.st-inline.st-pl-buttons', {},
-      enable, run,
+    fill(pg.state, 
+      h('div.st-pl-top', {},
+        h('span.st-pl-state.st-pl-state-lead', { 'data-tone': st.tone, 'data-testid': `pl-page-state-${p.id}`,
+          text: st.text }), light),
+      netLine(p),
+      err ? h('div.st-pl-error', { 'data-testid': `pl-error-${p.id}`, text: `Last error: ${err}` }) : null,
+      blocked ? h('div.st-pl-error', { 'data-testid': `pl-blocked-${p.id}`, text: `Can’t run: ${blocked}.` }) : null,
+      missing.length ? h('div.st-pl-error', { 'data-testid': `pl-missing-${p.id}`,
+        text: `Needs settings before it can run: ${missing.join(', ')}.` }) : null,
+      upd ? h('div.st-pl-desc', { 'data-testid': `pl-update-line-${p.id}`, text: upd.pending
+        ? `Version ${cleanPluginText(upd.version, 32)} is ready: it installs at a quiet moment (never mid-song).`
+        : upd.needsApproval ? `Version ${cleanPluginText(upd.version, 32)} asks for more: Update shows what.`
+          : `Version ${cleanPluginText(upd.version, 32)} is available.` }) : null,
+      h('div.st-inline.st-pl-buttons', {},
+        !codeKind || (blocked && !run.running) ? null : run.running
+          ? b('Stop', () => act(() => api.stop(p.id), (r) => say(r.ok ? `${nameOf(p)} stopped.`
+            : `Not stopped: ${errText(r)}.`)), 'stop')
+          : b('Run', () => act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
+            : `Not started: ${errText(r)}.`)), 'run', { disabled: !run.can, title: run.why }),
+        // PLUGINS21: a withdrawn version can't run at all (PLUGFOLDER: unsigned no longer blocks)
+        blocked && !p.enabled ? null : p.enabled ? b('Disable', () => setOn(p, false), 'disable')
+          : b('Enable', () => setOn(p, true), 'enable', { class: 'st-pl-primary' })));
+    // exports
+    const ex = exportRows(p);
+    pg.learnBox.replaceChildren(...(ex ? [ex] : []));
+    pg.learnSec.hidden = !ex;
+    // permissions: the sheet's own lines; the play switch; Disable keeps the approval (PL4 review N2)
+    fill(pg.permBox, 
+      permissionList(p, p.permissions, p.permissions, 'pl-page-perms'),
+      isObj(p.approved) ? null : h('p.st-hint', { text: 'Not allowed yet: Enable shows this list and asks first.' }),
+      playRow(p),
+      h('p.st-hint', { 'data-testid': 'pl-perm-hint',
+        text: 'Disable stops it from running. To take these permissions back, remove the plugin.' }));
+    // PANELS seam: its tab in Perform's sidebar, shown or hidden (the sidebar's own layout, sidebarTabOf)
+    const tab = tabRow(p);
+    pg.tabBox.replaceChildren(...(tab ? [tab] : []));
+    pg.tabSec.hidden = !tab;
+    // update, update from folder, remove
+    fill(pg.manage, 
       upd && hasCatalog ? b('Update', () => install(null, { id: p.id, name: p.name, version: upd.version,
         update: true }), 'update', { class: 'st-pl-primary', title: `Install version ${upd.version}` }) : null,
       // PLUGFOLDER (D66): for everyone (was the developer's Reload)
       p.canReload && fromFolder(p) ? b('Update from folder', () => install(p.id), 'reload',
         { title: 'Copy it again from the folder it was added from' }) : null,
-      hasFields ? b('Settings…', () => showSettings(p), 'settings') : null,
-      b('Permissions', () => showPermissions(p), 'perms'),
-      b('Log', () => showLogs(p.id), 'logs'),
-      b('Remove…', () => confirmRemove(p), 'remove', { class: 'danger' })));
+      b('Remove…', () => confirmRemove(p), 'remove', { class: 'danger' }));
+  }
+
+  /** A `panel` plugin's "Tab in Perform's sidebar" (PANELS, PANEL.md): the switch once the sidebar has its tab. */
+  function tabRow(p) {
+    if (!sidebarTab || !isObj(p.permissions) || p.permissions.panel !== true) return null;
+    const mid = panelModuleOf(p.id);
+    let has = false;
+    try {
+      has = sidebarTab.has(mid);
+    } catch {
+      has = false;
+    }
+    if (!has) {
+      return h('p.st-hint', { 'data-testid': `pl-tab-later-${p.id}`,
+        text: 'It adds a tab to Perform’s sidebar while it is on. Show or hide it here once it is on.' });
+    }
+    const shown = sidebarTab.shown(mid);
+    const id = `st-pl-tab-${p.id}`;
+    return h('div.st-row', {},
+      h('div.st-label', {}, h('span', { id, text: 'Tab in Perform’s sidebar' }),
+        h('span.st-hint', { text: 'The same as ⋯ on the sidebar.' })),
+      h('div.st-control', {}, h('button.toggle', { type: 'button', 'aria-pressed': String(shown),
+        'aria-labelledby': id, class: shown ? 'on' : null, 'data-testid': `pl-tab-${p.id}`, on: { click: () => {
+          sidebarTab.set(mid, !shown);
+          renderPage();
+        } } }, h('span.toggle-led', { 'aria-hidden': 'true' }),
+      h('span.toggle-text', { text: shown ? 'Shown' : 'Hidden' }))));
   }
 
   // ------------------------------------------------------------------------------------------------ Available
@@ -742,20 +1042,20 @@ export function mountPlugins(d) {
       : AVAIL[state];
     return h('div.st-pl-row.st-pl-offer', { role: 'listitem', 'data-id': id, 'data-state': state,
       'data-testid': `pl-avail-${id}`, 'aria-disabled': needs ? 'true' : null },
-    h('div.st-pl-top', {},
-      h('span.st-pl-name', { text: cleanPluginName(a.name) }),
-      h('span.st-pl-ver', { text: cleanPluginText(a.version, 32) }),
-      h('span.st-pl-kind', { text: KIND_WORDS[a.kind] || '' }),
-      h('span.st-pl-badge.st-pl-signed', { text: 'Signed', title: SIGNED_LINE })),
-    a.description ? h('div.st-pl-desc', { text: cleanPluginText(a.description, 300) }) : null,
-    summary.length ? h('ul.st-pl-perms.st-pl-summary', {}, ...summary.map((t) => h('li', { text: t }))) : null,
-    h('div.st-inline.st-pl-buttons', {},
-      btn(label, () => install(null, { id, name: a.name, version: a.version, update: state === 'update' }),
-        { 'data-testid': `pl-avail-btn-${id}`, disabled: busy || !canAct || working,
-          class: canAct ? 'st-pl-primary' : null,
-          title: needs ? `This plugin needs Worship Rig ${a.minRig} or later. Update Worship Rig first.`
-            : state === 'folder' ? 'You added a plugin with this id from a folder. Remove it first to install this '
-              + 'one.' : null })));
+    h('div.st-pl-offer-main', {},
+      h('div.st-pl-top', {},
+        h('span.st-pl-name', { text: cleanPluginName(a.name) }),
+        h('span.st-pl-ver', { text: cleanPluginText(a.version, 32) }),
+        h('span.st-pl-kind', { text: KIND_WORDS[a.kind] || '' }),
+        h('span.st-pl-badge.st-pl-signed', { text: 'Signed', title: SIGNED_LINE })),
+      a.description ? h('div.st-pl-desc', { text: cleanPluginText(a.description, 300) }) : null,
+      summary.length ? h('ul.st-pl-perms.st-pl-summary', {}, ...summary.map((t) => h('li', { text: t }))) : null),
+    btn(label, () => install(null, { id, name: a.name, version: a.version, update: state === 'update' }),
+      { 'data-testid': `pl-avail-btn-${id}`, disabled: busy || !canAct || working,
+        class: canAct ? 'st-pl-primary' : null,
+        title: needs ? `This plugin needs Worship Rig ${a.minRig} or later. Update Worship Rig first.`
+          : state === 'folder' ? 'You added a plugin with this id from a folder. Remove it first to install this '
+            + 'one.' : null }));
   }
 
   function renderAvailable() {
@@ -786,9 +1086,11 @@ export function mountPlugins(d) {
     pauseBtn.disabled = busy;
     pauseBtn.textContent = data.paused ? 'Resume plugins' : 'Pause all plugins';
     pauseBtn.setAttribute('aria-pressed', String(data.paused));
+    // keep the focus on the row it was on (a redraw replaces the buttons)
+    const focused = listEl.contains(document.activeElement) ? document.activeElement.dataset.testid : null;
     const rows = data.plugins.map(row);
     for (const [id, why] of Object.entries(data.problems)) {
-      rows.push(h('div.st-pl-row', { role: 'listitem', 'data-id': id, 'data-state': 'broken',
+      rows.push(h('div.st-pl-row.st-pl-broken', { role: 'listitem', 'data-id': id, 'data-state': 'broken',
         'data-testid': `pl-row-${id}` },
       h('div.st-pl-top', {}, h('span.st-pl-name', { text: cleanPluginText(id, 64) }),
         h('span.st-pl-state', { 'data-tone': 'bad', text: 'Can’t load' })),
@@ -802,7 +1104,9 @@ export function mountPlugins(d) {
         : 'No plugins yet. Add one from a folder.' }));
     }
     listEl.replaceChildren(...rows);
+    if (focused) listEl.querySelector(`[data-testid="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     renderAvailable();
+    renderPage();
   }
 
   render();
@@ -811,6 +1115,9 @@ export function mountPlugins(d) {
   return {
     el,
     refresh,
+    openPage,
+    /** SETTINGS2: the category's summary ('' until the list has loaded). */
+    summary: () => (loaded ? pluginsSummary(data) : ''),
     /** settings.js: the Plugins category was shown (state may have changed while it was hidden). */
     shown: () => {
       watch(true);
