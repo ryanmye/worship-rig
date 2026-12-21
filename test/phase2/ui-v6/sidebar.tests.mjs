@@ -45,12 +45,27 @@ export async function sidebarTests(x) {
     await page.mouse.up();
   }
   const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
-  /** DRONEPICK: choose a drone sound from the Drone sound menu (its one button), then close the menu. */
+  const DC = tid('v6-dchoose');
+  const dcOpen = () => ev(() => !!document.querySelector('[data-testid="v6-dchoose"]'));
+  /** DRONECHOOSE: show the kind holding `value` in the open Drone sound chooser (a kind at a time). */
+  async function showTile(value) {
+    const kinds = await ev(() => [...document.querySelectorAll('[data-testid="v6-dchoose"] .v6e-ch-cat[data-kind]')]
+      .map((b) => b.dataset.kind));
+    for (const k of kinds) {
+      await ev((kk) => [...document.querySelectorAll('[data-testid="v6-dchoose"] .v6e-ch-cat[data-kind]')]
+        .find((b) => b.dataset.kind === kk).click(), k);
+      if (await page.$(`${DC} .v6e-ch-tile[data-value="${value}"]`)) return;
+    }
+    throw new Error(`no ${value} tile in the Drone sound chooser`);
+  }
+  /** DRONECHOOSE: choose a drone sound in the Drone sound chooser (its one button opens it), then Use. */
   async function pickDroneSound(value) {
-    if (!await page.$(tid('v6-drone-menu'))) await page.click(tid('v6-drone-sound'));
-    await page.click(`${tid('v6-drone-menu')} .v6-dm-it[data-value="${value}"]`);
-    await page.click(tid('v6-dm-done'));
-    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    if (!await dcOpen()) await page.click(tid('v6-drone-sound'));
+    await until(() => !!document.querySelector('[data-testid="v6-dchoose"]'));
+    await showTile(value);
+    await page.click(`${DC} .v6e-ch-tile[data-value="${value}"]`);
+    await page.click(`${DC} ${tid('v6e-ch-use')}`);
+    await until(() => !document.querySelector('[data-testid="v6-dchoose"]'));
   }
   let keyBefore = null; // the song's key and drone before the Drone / Lock tests, put back after them
 
@@ -324,9 +339,9 @@ export async function sidebarTests(x) {
     await until(() => window.__rig.store.currentSong().drone.mode === 'off');
     await page.click(tid('v6-drone-on'));
     await until(() => window.__rig.store.currentSong().drone.mode === 'synth');
-    await pickDroneSound('files');
+    await pickDroneSound('drone:files');
     await until(() => window.__rig.store.currentSong().drone.mode === 'files');
-    await pickDroneSound('synth');
+    await pickDroneSound('drone:synth');
     await page.click(`${tid('v6-drone-keys')} .key-btn[data-pc="7"]`);
     await until(() => window.__rig.store.currentSong().hearIn === 7);
     assert.equal((await song()).playIn, 5, 'the transpose (+2) is kept');
@@ -561,12 +576,13 @@ export async function sidebarTests(x) {
     await page.click(tid('v6-sb-tab-drone'));
     assert.equal(await ev(() => document.querySelector('[data-testid="v6-drone-sound"]').dataset.sound), 'files',
       'the off drone shows the sound it will come back with');
-    // DRONEPICK: and so does the Drone sound menu
+    // DRONEPICK / DRONECHOOSE: and so does the Drone sound chooser
     await page.click(tid('v6-drone-sound'));
-    assert.equal(await ev(() => document.querySelector('[data-testid="v6-drone-menu"] [aria-checked="true"]')
-      ?.dataset.value), 'files', 'the menu marks the sound the tile brings back');
+    await until(() => !!document.querySelector('[data-testid="v6-dchoose"]'));
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-dchoose"] .v6e-ch-tile.cur')
+      ?.dataset.value), 'drone:files', 'the chooser marks the sound the tile brings back');
     await page.keyboard.press('Escape');
-    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    await until(() => !document.querySelector('[data-testid="v6-dchoose"]'));
     await page.click(tid('v6-drone-on'));
     await until(() => window.__rig.store.currentSong().drone.mode !== 'off');
     assert.equal((await song()).drone.mode, 'files');
@@ -594,10 +610,10 @@ export async function sidebarTests(x) {
     await ev(({ sid, m }) => window.__rig.store.set(`songs.${sid}.drone.mode`, m), { sid: id, m: mode0 });
   });
 
-  // ---------------------------------------------------------------- DRONEPICK (2.1.x): one button, one menu
-  await T('DRONEPICK: the Sound row is one button naming the sound; it opens the Drone sound menu over Perform '
-    + '(Synth, My Pads + folder line, the pads, Speed); a tap applies at once; Esc / outside / Done close it',
-  async () => {
+  // ---------------------------------------------------------------- DRONECHOOSE (2.1.2): the full-screen chooser
+  await T('DRONECHOOSE: the Sound button opens the full-screen Drone sound chooser over Perform (Synth & My Pads, '
+    + 'then every pad); nothing is written until Use; Use / Cancel / Esc / outside leave you in Perform; Speed is in '
+    + 'the module', async () => {
     await ev(() => window.__rig.controller.scenes?.go(null));
     await ev(() => window.__rig.ctx.setView('perform'));
     await page.click(tid('v6-sb-tab-drone'));
@@ -610,7 +626,7 @@ export async function sidebarTests(x) {
     const btn = () => ev(() => {
       const b = document.querySelector('[data-testid="v6-drone-sound"]');
       return { text: b.textContent, sound: b.dataset.sound, label: b.getAttribute('aria-label'),
-        popup: b.getAttribute('aria-haspopup'), expanded: b.getAttribute('aria-expanded') };
+        popup: b.getAttribute('aria-haspopup') };
     });
     await ev((sid) => {
       const { store } = window.__rig;
@@ -618,93 +634,121 @@ export async function sidebarTests(x) {
       store.set(`songs.${sid}.drone.mode`, 'synth');
       store.set(`songs.${sid}.drone.padSpeed`, null);
     }, id);
-    // the three buttons are gone; one names the sound
     assert.equal(await page.locator('[data-testid="v6-drone-mode"]').count(), 0, 'no Synth | Pad | My Pads row');
     await until(() => document.querySelector('[data-testid="v6-drone-sound"]')?.dataset.sound === 'synth');
-    assert.deepEqual(await btn(), { text: 'Synth', sound: 'synth', label: 'Drone sound: Synth', popup: 'dialog',
-      expanded: 'false' });
-    // opens over Perform: the view stays, the strips stay on screen behind it
+    assert.deepEqual(await btn(), { text: 'Synth', sound: 'synth', label: 'Drone sound: Synth', popup: 'dialog' });
+    assert.equal(await page.isVisible(tid('v6-drone-speedrow')), false, 'Synth: no Speed in the module');
+    // the full-screen chooser over the Perform view (not a popover menu); Perform stays the view
     await page.click(tid('v6-drone-sound'));
-    await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
+    await until(() => !!document.querySelector('[data-testid="v6-dchoose"] [data-testid="v6e-chooser"]'));
     const o = await ev(() => {
-      const menu = document.querySelector('[data-testid="v6-drone-menu"]');
-      const r = menu.getBoundingClientRect();
+      const host = document.querySelector('[data-testid="v6-dchoose"]');
+      const perf = document.querySelector('[data-testid="v6-perform"]').getBoundingClientRect();
+      const r = host.querySelector('[data-testid="v6e-chooser-back"]').getBoundingClientRect();
+      const dlg = host.querySelector('[data-testid="v6e-chooser"]');
       return {
-        view: document.body.dataset.view, inPerform: !!menu.closest('[data-testid="v6-perform"]'),
-        role: menu.getAttribute('role'), list: menu.querySelector('[role="menu"]')?.getAttribute('aria-label'),
-        strips: document.querySelectorAll('.v6-strip:not([hidden])').length > 0,
-        inView: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
-        rows: [...menu.querySelectorAll('.v6-dm-it')].map((b) => [b.dataset.value, b.getAttribute('role'),
-          b.getAttribute('aria-checked')]),
-        speed: !menu.querySelector('[data-testid="v6-dm-speedrow"]').hidden,
-        folder: !menu.querySelector('[data-testid="v6-dm-foldrow"]').hidden,
-        expanded: document.querySelector('[data-testid="v6-drone-sound"]').getAttribute('aria-expanded'),
+        view: document.body.dataset.view, inPerform: !!host.closest('[data-testid="v6-perform"]'),
+        menu: !!document.querySelector('[data-testid="v6-drone-menu"]'),
+        covers: Math.abs(r.width - perf.width) < 2 && Math.abs(r.height - perf.height) < 2,
+        role: dlg.getAttribute('role'), modal: dlg.getAttribute('aria-modal'),
+        title: dlg.querySelector('.v6e-ch-title').textContent, sub: dlg.querySelector('.v6e-ch-sub').textContent,
+        kinds: [...dlg.querySelectorAll('.v6e-ch-cat[data-kind]')].map((b) => b.dataset.kind),
+        first: dlg.querySelector('.v6e-ch-cat').textContent,
+        tiles: [...dlg.querySelectorAll('.v6e-ch-tile')].map((b) => [b.dataset.value, b.classList.contains('cur')]),
+        stars: dlg.querySelectorAll('.v6e-ch-tile ~ .v6e-ch-star').length,
+        search: !!dlg.querySelector('[data-testid="v6e-ch-search"]'),
+        more: !!dlg.querySelector('[data-testid="v6-dc-more"]'),
+        fold: !!dlg.querySelector('[data-testid="v6-dc-foldrow"]'),
       };
     });
-    assert.equal(o.view, 'perform');
-    assert.deepEqual([o.inPerform, o.role, o.list, o.strips, o.inView, o.expanded],
-      [true, 'dialog', 'Drone sound', true, true, 'true']);
-    assert.deepEqual(o.rows.slice(0, 2), [['synth', 'menuitemradio', 'true'], ['files', 'menuitemradio', 'false']]);
-    // the pads are Edit's pad chooser's (drone-sound.js isDronePad over the engine's list)
-    const pads = o.rows.slice(2).map((r) => r[0]);
+    assert.deepEqual([o.view, o.inPerform, o.menu, o.covers, o.role, o.modal, o.title, o.search, o.more],
+      ['perform', true, false, true, 'dialog', 'true', 'Drone sound', true, true]);
+    assert.match(o.sub, /for the drone, now Synth/);
+    assert.equal(o.kinds[0], 'src', 'Synth & My Pads is the first kind');
+    assert.match(o.first, /^Synth & My Pads2$/);
+    assert.deepEqual(o.tiles, [['drone:synth', true], ['drone:files', false]], 'it opens on the sound now');
+    assert.equal(o.stars, 0, 'Synth / My Pads are not instruments: no star');
+    assert.equal(o.fold, true, 'My Pads’ folder line under them');
+    assert.match(await page.textContent(tid('v6-dc-foldrow')), /No pad folder yet/);
+    assert.equal(await page.textContent(tid('v6-dc-folder')), 'Choose folder…');
+    // every pad Edit's pad chooser lists (drone-sound.js isDronePad), a kind at a time
+    const listed = new Set();
+    for (const k of o.kinds) {
+      await ev((kk) => [...document.querySelectorAll('[data-testid="v6-dchoose"] .v6e-ch-cat[data-kind]')]
+        .find((b) => b.dataset.kind === kk).click(), k);
+      for (const v of await ev(() => [...document.querySelectorAll('[data-testid="v6-dchoose"] .v6e-ch-tile')]
+        .map((b) => b.dataset.value))) listed.add(v);
+    }
     const expected = await ev(async () => {
       const { isDronePad } = await import('/js/views/v6/drone-sound.js');
       return window.__rig.engine.listInstruments().filter(isDronePad).map((it) => `${it.ref.type}:${it.ref.id}`);
     });
-    assert.ok(pads.length > 0, 'pads listed');
-    assert.deepEqual([...pads].sort(), [...expected].sort());
-    assert.deepEqual([o.speed, o.folder], [false, false], 'Synth: no Speed, no folder line');
-    // a pad: applied at once, the menu stays (Speed shows), the button names it
-    const pick = pads.includes('synth:warm-pad') ? 'synth:warm-pad' : pads[0];
+    assert.ok(expected.length > 0, 'pads listed');
+    assert.deepEqual([...listed].sort(), ['drone:files', 'drone:synth', ...expected].sort());
+    // the search finds Synth / My Pads (the best match first) as it finds the pads
+    await page.fill(`${DC} ${tid('v6e-ch-search')}`, 'my pads');
+    await until(() => document.querySelector('[data-testid="v6-dchoose"] .v6e-ch-tile')?.dataset.value
+      === 'drone:files');
+    await page.fill(`${DC} ${tid('v6e-ch-search')}`, '');
+    // a pad: chosen (nothing written yet), then Use: applied, the chooser goes, Perform stays
+    const pick = expected.includes('synth:warm-pad') ? 'synth:warm-pad' : expected[0];
     const k = pick.indexOf(':');
-    await page.click(`${tid('v6-drone-menu')} .v6-dm-it[data-value="${pick}"]`);
-    await until(() => !!window.__rig.store.currentSong().drone.instrument);
+    await showTile(pick);
+    await page.click(`${DC} .v6e-ch-tile[data-value="${pick}"]`);
+    await page.waitForTimeout(150);
+    assert.deepEqual(await drone(), { mode: 'synth', instrument: null, padSpeed: null }, 'nothing before Use');
+    const padName = await ev((v) => document.querySelector(`[data-testid="v6-dchoose"] [data-value="${v}"] b`)
+      .textContent, pick);
+    assert.equal(await page.textContent(`${DC} ${tid('v6e-ch-use')}`), `Use ${padName}`);
+    await page.click(`${DC} ${tid('v6e-ch-use')}`);
+    await until(() => !document.querySelector('[data-testid="v6-dchoose"]'));
     assert.deepEqual(await drone(), { mode: 'synth', instrument: { type: pick.slice(0, k), id: pick.slice(k + 1) },
       padSpeed: null });
-    const padName = await ev((v) => document.querySelector(`[data-testid="v6-drone-menu"] [data-value="${v}"]`)
-      .textContent, pick);
-    await until((v) => document.querySelector(`[data-testid="v6-drone-menu"] [data-value="${v}"]`)
-      .getAttribute('aria-checked') === 'true', pick);
+    assert.equal(await ev(() => document.body.dataset.view), 'perform', 'Use leaves you in Perform');
+    await until(() => document.querySelector('[data-testid="v6-drone-sound"]').dataset.sound === 'pad');
     const b1 = await btn();
-    assert.deepEqual([b1.sound, b1.text, b1.label], ['pad', `Pad${padName}`, `Drone sound: Pad, ${padName}`]);
-    assert.equal(await page.isVisible(tid('v6-dm-speedrow')), true, 'a pad: its Speed');
-    assert.equal(await page.isVisible(tid('v6-drone-menu')), true, 'the menu stays open after a choice');
-    // Speed: one 0.05 step a key press (as Edit's), from the end too; 1× clears it
-    await page.focus(`${tid('v6-dm-speed')} input`);
+    assert.deepEqual([b1.sound, b1.label], ['pad', `Drone sound: Pad, ${padName}`]);
+    // the pad's Speed is in the module now: one 0.05 step a key press (as Edit's), from the end too; 1× clears it
+    assert.equal(await page.isVisible(tid('v6-drone-speedrow')), true, 'a pad: its Speed in the module');
+    await page.focus(`${tid('v6-drone-speed')} input`);
     await page.keyboard.press('ArrowRight');
     await until(() => window.__rig.store.currentSong().drone.padSpeed === 1.05);
     await page.keyboard.press('Home');
     await until(() => window.__rig.store.currentSong().drone.padSpeed === 0.5);
     await page.keyboard.press('ArrowRight');
     await until(() => window.__rig.store.currentSong().drone.padSpeed === 0.55);
-    assert.match(await page.textContent(`${tid('v6-dm-speed')} .fader-value`), /Slower · 0\.55×/);
-    await page.click(tid('v6-dm-speedreset'));
+    assert.match(await page.textContent(`${tid('v6-drone-speed')} .fader-value`), /Slower · 0\.55×/);
+    await page.click(tid('v6-drone-speedreset'));
     await until(() => !('padSpeed' in window.__rig.store.currentSong().drone));
-    // My Pads: the folder line (no folder in this browser: Choose folder…), the button says so
-    await page.click(`${tid('v6-drone-menu')} .v6-dm-it[data-value="files"]`);
+    await ev(() => document.activeElement?.blur());
+    // reopened: it opens on the pad's kind, the pad marked as the sound now
+    await page.click(tid('v6-drone-sound'));
+    await until(() => !!document.querySelector('[data-testid="v6-dchoose"] .v6e-ch-tile.cur'));
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-dchoose"] .v6e-ch-tile.cur').dataset.value),
+      pick);
+    // Cancel, Esc and a tap outside the dialog write nothing and leave you in Perform
+    for (const how of ['cancel', 'escape', 'outside']) {
+      if (!await dcOpen()) await page.click(tid('v6-drone-sound'));
+      await until(() => !!document.querySelector('[data-testid="v6-dchoose"]'));
+      await showTile('drone:files');
+      await page.click(`${DC} .v6e-ch-tile[data-value="drone:files"]`);
+      if (how === 'cancel') await page.click(`${DC} ${tid('v6e-ch-cancel')}`);
+      else if (how === 'escape') await page.keyboard.press('Escape');
+      else await page.mouse.click(4, 120); // the backdrop's edge (the song bar under it)
+      await until(() => !document.querySelector('[data-testid="v6-dchoose"]'));
+      assert.equal((await drone()).mode, 'synth', `${how}: nothing written`);
+      assert.equal(await ev(() => document.body.dataset.view), 'perform');
+    }
+    // My Pads: Use; the button says so; Speed goes; the module's folder line shows
+    await pickDroneSound('drone:files');
     await until(() => window.__rig.store.currentSong().drone.mode === 'files');
-    assert.equal(await page.isVisible(tid('v6-dm-foldrow')), true);
-    assert.equal(await page.isVisible(tid('v6-dm-speedrow')), false);
-    assert.match(await page.textContent(tid('v6-dm-folder')), /folder/i);
     assert.equal((await btn()).sound, 'files');
     assert.match((await btn()).text, /^My Pads/);
+    assert.equal(await page.isVisible(tid('v6-drone-speedrow')), false);
     // Synth: the pad goes (as the old Synth did)
-    await page.click(`${tid('v6-drone-menu')} .v6-dm-it[data-value="synth"]`);
+    await pickDroneSound('drone:synth');
     await until(() => window.__rig.store.currentSong().drone.mode === 'synth');
     assert.deepEqual(await drone(), { mode: 'synth', instrument: null, padSpeed: null });
-    // Done, Esc, a tap outside and the button again all close it
-    await page.click(tid('v6-dm-done'));
-    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
-    assert.equal((await btn()).expanded, 'false');
-    for (const how of ['escape', 'outside', 'button']) {
-      await page.click(tid('v6-drone-sound'));
-      await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
-      if (how === 'escape') await page.keyboard.press('Escape');
-      else if (how === 'outside') await page.click('[data-testid="v6-snaps"] > .v6-cap'); // a plain caption
-      else await page.click(tid('v6-drone-sound'));
-      await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
-    }
-    assert.equal(await ev(() => document.body.dataset.view), 'perform');
     // a long name ellipsizes in the narrow column; the whole name is in the title and the accessible name
     const long = 'user:dronepick-a-very-long-pad-name-that-never-fits-the-column';
     await ev(({ sid, long }) => {
@@ -721,13 +765,13 @@ export async function sidebarTests(x) {
     });
     assert.deepEqual([fit.clipped, fit.inside, fit.ov], [true, true, 'ellipsis']);
     assert.ok(fit.title.includes(long) && fit.label.includes(long), fit.title);
-    // the menu shows a pad the engine does not list as chosen, "(not available)" (as Edit's pad line)
+    // a pad the engine does not list: the chooser says "(not available)" (as Edit's)
     await page.click(tid('v6-drone-sound'));
-    await until(() => !!document.querySelector('[data-testid="v6-drone-menu"] .v6-dm-miss'));
-    assert.equal(await ev(() => document.querySelector('[data-testid="v6-drone-menu"] .v6-dm-miss')
-      .getAttribute('aria-checked')), 'true');
+    await until(() => !!document.querySelector('[data-testid="v6-dchoose"] [data-testid="v6e-ch-missing"]'));
+    assert.equal(await page.isVisible(`${DC} ${tid('v6e-ch-missing')}`), true);
+    assert.match(await page.textContent(`${DC} ${tid('v6e-ch-missing')}`), /not available/);
     await page.keyboard.press('Escape');
-    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    await until(() => !document.querySelector('[data-testid="v6-dchoose"]'));
     await ev(({ sid, d }) => {
       const { store } = window.__rig;
       store.set(`songs.${sid}.drone.instrument`, d.instrument || null);
@@ -774,58 +818,60 @@ export async function sidebarTests(x) {
     assert.equal(r.shown, r.over, 'tall enough: no More unless the module still overflows');
   });
 
-  await T('DRONEPICK: the menu from the keyboard (focus on the chosen row, ↑ / ↓ stay in it, Esc gives the focus '
-    + 'back); Perform lock freezes the button and closes an open menu; More drone settings… opens Edit › Drone',
-  async () => {
+  await T('DRONECHOOSE: from the keyboard (Enter opens it on the sound now, arrows stay in it, Esc empties the '
+    + 'search then closes, the focus back on the button); Perform lock freezes the button and closes it, so does a '
+    + 'song change; More drone settings… opens Edit › Drone', async () => {
     await page.click(tid('v6-sb-tab-drone'));
     const id = (await song()).id;
     const mode0 = (await song()).drone.mode;
     await ev((sid) => window.__rig.store.set(`songs.${sid}.drone.mode`, 'files'), id);
     const act = () => ev(() => {
       const a = document.activeElement;
-      return a?.dataset.testid === 'v6-dm-pad' ? a.dataset.value : a?.dataset.testid || a?.tagName;
-    });
-    await ev(() => {
-      window.__dpArrows = 0;
-      window.__dpArrow = (e) => { if (/^Arrow/.test(e.key)) window.__dpArrows += 1; };
-      document.addEventListener('keydown', window.__dpArrow);
+      return a?.classList.contains('v6e-ch-tile') ? a.dataset.value : a?.dataset.testid || a?.tagName;
     });
     const song0 = await ev(() => window.__rig.store.get().settings.currentSongId);
     await page.focus(tid('v6-drone-sound'));
     await page.keyboard.press('Enter');
-    await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
-    assert.equal(await act(), 'v6-dm-files', 'the focus starts on the chosen row');
-    await page.keyboard.press('ArrowUp');
-    assert.equal(await act(), 'v6-dm-synth');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    const third = await act();
-    assert.ok(/:/.test(third), `the first pad has the focus (${third})`);
-    await page.keyboard.press('End');
-    await page.keyboard.press('ArrowDown');
-    assert.equal(await act(), 'v6-dm-synth', '↓ from the last row wraps');
-    assert.equal(await ev(() => window.__dpArrows), 0, 'the arrows never reached the controller');
-    assert.equal(await ev(() => window.__rig.store.get().settings.currentSongId), song0);
+    await until(() => !!document.querySelector('[data-testid="v6-dchoose"]'));
+    assert.equal(await act(), 'drone:files', 'the focus starts on the sound now');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await act(), 'drone:synth');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await ev(() => window.__rig.store.get().settings.currentSongId), song0, 'arrows: no song change');
     assert.equal((await song()).drone.mode, 'files', 'moving the focus chooses nothing');
+    await page.keyboard.type('pad');
+    assert.equal(await page.inputValue(`${DC} ${tid('v6e-ch-search')}`), 'pad', 'typing goes to the search');
     await page.keyboard.press('Escape');
-    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    assert.equal(await dcOpen(), true, 'the first Esc empties the search');
+    assert.equal(await page.inputValue(`${DC} ${tid('v6e-ch-search')}`), '');
+    await page.keyboard.press('Escape');
+    await until(() => !document.querySelector('[data-testid="v6-dchoose"]'));
     assert.equal(await act(), 'v6-drone-sound', 'Esc gives the focus back to the button');
-    await ev(() => document.removeEventListener('keydown', window.__dpArrow));
+    assert.equal(await ev(() => document.body.dataset.dialogOpen || ''), '', 'no dialog marked open');
     await ev(() => document.activeElement?.blur());
-    // Lock: the button is frozen (as the three buttons were); locking closes an open menu
+    // Lock: the button is frozen (as the three buttons were); locking closes an open chooser
     await page.click(tid('v6-drone-sound'));
-    await until(() => !!document.querySelector('[data-testid="v6-drone-menu"]'));
+    await until(() => !!document.querySelector('[data-testid="v6-dchoose"]'));
     await ev(() => window.__rig.store.set('settings.performLock', true));
-    await until(() => !document.querySelector('[data-testid="v6-drone-menu"]'));
+    await until(() => !document.querySelector('[data-testid="v6-dchoose"]'));
     assert.equal(await page.isDisabled(tid('v6-drone-sound')), true);
     await ev(() => window.__rig.store.set('settings.performLock', false));
     await until(() => !document.querySelector('[data-testid="v6-drone-sound"]').disabled);
+    // a song change closes it (its Use would have written to the other song)
+    await page.click(tid('v6-drone-sound'));
+    await until(() => !!document.querySelector('[data-testid="v6-dchoose"]'));
+    const other = await ev(() => window.__rig.store.navIds().find((x) => x !== window.__rig.store.currentSong().id));
+    await ev((o) => window.__rig.controller.selectSong(o), other);
+    await until(() => !document.querySelector('[data-testid="v6-dchoose"]'));
+    await ev((sid) => window.__rig.controller.selectSong(sid), id);
+    await settled();
     // More drone settings… → Edit › Drone (My Pads); Edit is still the full editor
     await page.click(tid('v6-drone-sound'));
-    await page.click(tid('v6-dm-more'));
+    await page.click(tid('v6-dc-more'));
     await until(() => document.body.dataset.view === 'edit');
     await until(() => !!document.querySelector('[data-testid="v6e-drone-source"]'));
-    assert.equal(await page.locator(tid('v6-drone-menu')).count(), 0);
+    assert.equal(await page.locator(DC).count(), 0);
     await ev(() => window.__rig.ctx.setView('perform'));
     await until(() => document.body.dataset.view === 'perform');
     await ev(({ sid, m }) => window.__rig.store.set(`songs.${sid}.drone.mode`, m), { sid: id, m: mode0 });

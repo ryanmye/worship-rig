@@ -10,6 +10,8 @@ import { formatValue } from '../../../shared/params.js';
 import droneModule, { droneKeyLabel } from '../sidebar/drone.js';
 import { catPanel, relsDiffer } from './catpanel.js';
 import { openChooser } from './chooser.js';
+import { DRONE_CHOOSER, applyDroneSound } from '../drone-chooser.js';
+import { toggleFavorite, favoritesRefused } from '../../components/instrument-catalog.js';
 import {
   browserEngine, isDronePad, droneSound, padSpeedOf, speedWord, speedText, speedKeys,
 } from '../drone-sound.js';
@@ -140,21 +142,24 @@ export function mountDrone(host, ctx, opts, env) {
           chooser.close('escape');
           return true;
         }) || null;
+        // DRONECHOOSE: the options and the writes the Drone module's chooser shares (drone-chooser.js); the stars
+        // are the instrument chooser's (MENU900, settings.favoriteInstruments; a phone shows them only)
         chooser = openChooser({
+          ...DRONE_CHOOSER,
           host,
           instruments: () => ctx.instruments?.() || [],
-          slot: 0,
           current: cur ? { instrument: cur } : null,
           currentName: instName(cur),
-          color: 'var(--drone)',
-          filter: isDronePad,
-          place: 'the drone',
-          keepText: 'The drone holds the song’s key with it (root, fifth, octave) and glides to a new key.',
           onUse: (value) => {
-            const k = value.indexOf(':');
             used = true;
-            ctx.set('song.drone.instrument', { type: value.slice(0, k), id: value.slice(k + 1) });
-            if (ctx.song()?.drone.mode !== 'synth') ctx.set('song.drone.mode', 'synth');
+            applyDroneSound(value, { write: (f, v) => ctx.set(`song.${f}`, v), song: () => ctx.song() });
+          },
+          favorites: () => ctx.store.get().settings?.favoriteInstruments || [],
+          onFavorite: (ctx.app || ctx).instrumentStars === false ? null : (v) => {
+            const favs = ctx.store.get().settings?.favoriteInstruments || [];
+            if (ctx.store.set('settings.favoriteInstruments', toggleFavorite(favs, v))) return true;
+            ctx.toast?.(favoritesRefused(favs), 'warn');
+            return false;
           },
           markDialog: (open) => ctx.markDialog?.(open, 'v6-chooser'),
           outsideCancels: true,
