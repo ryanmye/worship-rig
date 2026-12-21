@@ -4,7 +4,9 @@
 // Copied from worship-rig-plugins 5f49d30 test/lib/fake-host.mjs (MIT; LICENSES.md "Third-party code"). Only its
 // three import paths changed, and the schema's URL is split over two lines: the schema and schema-lite are this
 // repo's copies of the same files (PL2 pinned them, test/unit/plugins/manifest-schema.test.mjs), and the SDK is the
-// plugin's own copy.
+// plugin's own copy. SetFlow 1.1 added one option: `checkCall(m)` checks panel.set, panel.update and settings.set
+// against PANEL.md's rules and Rig's string caps (fake-panel.mjs). For a method the app's messages schema doesn't
+// list yet (API 1.1, until the panel host lands) those checks stand in for the schema's; otherwise both apply.
 //
 // A fake Rig host for tests: a channel the SDK can use, which checks every message the plugin sends against
 // spec/messages.schema.json (the plugin → host entry point) and the 64 KiB limit, optionally enforces Rig's
@@ -17,10 +19,13 @@ import { TokenBucket, LIMITS } from '../../../../../plugins/setflow/rig-plugin.j
 const schemaUrl = new URL('../../../../../native/docs/plugin-api/messages.schema.json', import.meta.url);
 const schema = JSON.parse(readFileSync(schemaUrl, 'utf8'));
 const validateMessage = compile(schema, { entry: '#/$defs/fromPlugin' });
+// the plugin → host methods the schema lists (a call's `method` enum)
+const SCHEMA_METHODS = (schema.$defs.fromPlugin.allOf || []).flatMap((x) => x?.then?.properties?.method?.enum || []);
 
 export class FakeHost {
   /** @param {{methods?: object, autoWelcome?: object|false, bucket?: boolean}} [o] */
-  constructor({ methods = {}, autoWelcome = false, bucket = false } = {}) {
+  constructor({ methods = {}, autoWelcome = false, bucket = false, checkCall = null } = {}) {
+    this.checkCall = checkCall; // (m) => more errors for a call it checks, or null
     this.sent = [];        // messages from the plugin, parsed
     this.invalid = [];     // schema failures
     this.methods = methods;
@@ -42,10 +47,14 @@ export class FakeHost {
   _fromPlugin(text) {
     if (typeof text !== 'string') throw new Error('the SDK must send JSON text');
     const m = JSON.parse(text);
-    const r = validateMessage(m);
+    const own = (this.checkCall && m.t === 'call' && this.checkCall(m)) || null;
+    const known = !own || SCHEMA_METHODS.includes(m.method);
+    const r = known ? validateMessage(m) : { valid: true, errors: [] };
     const bytes = Buffer.byteLength(text, 'utf8');
     const chunk = m.t === 'call' && m.method === 'out.write';
-    if (!r.valid) this.invalid.push({ m, errors: formatErrors(r.errors) });
+    if (!r.valid || (own && own.length)) {
+      this.invalid.push({ m, errors: [...(r.valid ? [] : formatErrors(r.errors)), ...(own || [])] });
+    }
     if (bytes > 65536 && !chunk) this.invalid.push({ m: m.t, errors: [`${bytes} bytes`] });
     if (this.bucket && !this.bucket.take()) this.overRate.push(m);
     this.sent.push(m);

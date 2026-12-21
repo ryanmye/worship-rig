@@ -60,6 +60,9 @@ export const MAC_ONLY_HIDDEN = Object.freeze([
   '[data-testid="v6-dc-folder"]',
   // switch-on review N1: the wheel column (bend, mod, swell by hand) plays at the Mac only (§3.2 "no")
   '.v6-wheel',
+  // PANELS (2.2): a plugin's own sidebar tab, its rail icon and its panel (plugins run on the Mac; plugin-panels.js
+  // never runs on the remote: this keeps one out of sight if a layout ever carried one)
+  '[data-testid^="v6-sb-tab-plugin:"]', '[data-testid^="v6-rb-plugin:"]', '[data-testid="v6-plp-panel"]',
 ]);
 /** Phone-only: the chart's Stage / Sidebar switch (a phone shows the chart as its own module, never on the stage). */
 export const PHONE_HIDDEN = Object.freeze(['[data-testid="v6-chart-place"]']);

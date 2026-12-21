@@ -2297,7 +2297,8 @@ export function mountSettings(el, ctx) {
         close: (o) => (subs.active()?.cat === 'plugins' ? subs.close(o) : false),
         active: () => (subs.active()?.cat === 'plugins' ? subs.active().key : null),
       };
-      const sidebarTab = ctx.pluginSidebarTab || (sb ? m.sidebarTabOf(sb.sidebarLayout()) : null);
+      const sidebarTab = ctx.pluginSidebarTab
+        || (sb ? m.sidebarTabOf(sb.sidebarLayout(), sb.prefsWithShown) : null);
       pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn, subpage, sidebarTab,
         onSummary: () => v6?.refresh?.() });
       place('plugins', pluginsView.el);

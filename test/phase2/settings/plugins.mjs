@@ -37,6 +37,7 @@ const STORED_SECRET = 'hunter22-STORED-SECRET';
 const NEW_PERMS = {
   read: [{ pick: 'folder', label: 'Your library folder', types: ['.exs', '.wav'] }],
   write: ['samples'], convert: true, quotaGB: 40, notify: true,
+  panel: true, // PANELS (2.2): a sidebar tab, its own line on the sheet
 };
 
 function installFakeNative(o) {
@@ -631,7 +632,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         const lines = await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent));
         assert.deepEqual(lines, permissionLines(NEW_PERMS, 'importer').map((l) => l.text), 'every grant, in words');
         assert.ok(lines.includes('Add instruments to My Samples (up to 40 GB)'));
-        assert.equal(lines.length, 4);
+        assert.equal(lines.at(-1), 'Add a tab to Perform’s sidebar', 'PANELS: the panel permission’s line');
+        assert.equal(lines.length, 5);
         assert.equal(await page.textContent('[data-testid="pl-sheet-unsigned"]'), FOLDER_LINE);
         assert.equal(await page.textContent('[data-testid="pl-sheet-ask"]'), 'If you allow it, it can:');
         // installed and listed, but off: no approve, no enable, no start while the sheet is up
@@ -879,6 +881,28 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await until(() => !!document.querySelector('[data-testid="pl-log-empty"]'));
       await closeSettings();
     });
+
+    await T('Plugins (SETLIST): a `setlist` integration\'s permissions say it builds setlists and sets keys',
+      async () => {
+        await ev(() => {
+          const p = window.__pl.list.find((x) => x.id === 'org.example.running');
+          p.permissions = { ...p.permissions, setlist: true };
+          window.__pl.change();
+        });
+        await show();
+        await plPage('org.example.running');
+        await until(() => !!document.querySelector('[data-testid="pl-perms"]'));
+        const lines = await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent));
+        assert.ok(lines.includes('Build setlists from your library and set those songs\' keys (never deletes songs '
+          + 'or changes their sounds)'), lines.join(' | '));
+        await back();
+        await ev(() => {
+          const p = window.__pl.list.find((x) => x.id === 'org.example.running');
+          delete p.permissions.setlist;
+          window.__pl.change();
+        });
+        await closeSettings();
+      });
 
     await T('Plugins: Remove asks first and keeps content; a folder that failed to load can be removed too',
       async () => {

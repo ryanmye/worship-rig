@@ -78,6 +78,14 @@
     min-width: 0; max-height: 44px; font-size: 12px; line-height: 1.15; white-space: normal; }
 }
 .v6 .v6-sb-tab[data-id="metronome"] .v6-live { background: var(--accent); }
+/* PANELS (2.2): with plugin tabs there can be 6 or more, any number (sidebar.js TABS_WRAP sets data-many). The
+   data-tabs rules above stop at 7; from 8 the row ran out of the 280 px default (UI-19 sidebarDefaultWidth). With
+   data-many the tabs take their own row under ⋯ ⟩ and wrap onto more rows instead, each keeping its 44 px target
+   (ui-v6 PANELS: 9 tabs at 1280 and 1440). The customize list hides tabs. */
+.v6 .v6-sb-h[data-many] .v6-sb-tabs { flex: 1 0 100%; order: 2; flex-wrap: wrap; row-gap: 2px; }
+.v6 .v6-sb-h[data-many] .v6-sb-tab { flex: 1 1 64px; max-width: 100%; }
+.v6 .v6-sb-h[data-many] .v6-sb-load { flex: 1 1 0; order: 0; min-width: 0; max-height: 44px; font-size: 12px;
+  line-height: 1.15; white-space: normal; }
 .v6 .v6-sb-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto;
   container: v6sb / inline-size; }
 .v6 .v6-sb-body > * { flex: 1 1 auto; min-height: 0; }
@@ -387,3 +395,47 @@ html[data-mode="light"] .v6 .v6-sw:not(.on)::before { background: color-mix(in s
     align-content: start; }
 }
 .v6 .v6-ch-wait { margin: 0; font-size: 13px; color: var(--muted); } /* C-SHIP: the Chart module while it loads */
+
+/* ---- PANELS (2.2, PANEL.md): a plugin's own tab (views/v6/sidebar/plugin-panel.js). Drawn with the sidebar's own
+   parts (buttons, the toggle LED, segmented, the fader), so a panel follows every theme; every target 44 px. The
+   header line names the plugin. Under Lock the hold-gated parts fill with the hold as the drone's key grid does. */
+.v6 .v6-plp { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.v6 .v6-plp-h { flex: none; display: block; min-width: 0; font-size: 12px;
+  color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.v6 .v6-plp-h b { color: var(--text); font-weight: 750; }
+.v6 .v6-plp-items { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden auto; }
+.v6 .v6-plp-head { margin: 4px 0 0; font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--text); }
+.v6 .v6-plp-text { margin: 0; font-size: 13px; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
+.v6 .v6-plp-text[data-tone="muted"] { color: var(--muted); }
+.v6 .v6-plp-text[data-tone="warn"] { color: var(--warn); font-weight: 650; }
+.v6 .v6-plp-status { min-height: 22px; padding: 4px 8px; border-radius: 8px; background: var(--well, var(--bg));
+  font-size: 13px; font-weight: 650; color: var(--accent-text, var(--accent)); overflow-wrap: anywhere; }
+.v6 .v6-plp-btn { min-height: 44px; padding: 0 10px; font-size: 13px; font-weight: 700; position: relative;
+  overflow: hidden; }
+.v6 .v6-plp-btn.primary, .v6 .v6-plp-btn.on { background: linear-gradient(var(--plate-top, var(--accent)),
+  var(--plate-bot, var(--accent))); color: var(--accent-ink); border-color: transparent; }
+.v6 .v6-plp-btn:disabled, .v6 .v6-plp-tg:disabled { opacity: .45; }
+.v6 .v6-plp-tg { min-height: 44px; padding: 0 10px; font-size: 13px; justify-content: flex-start; text-align: left;
+  line-height: 1.15; position: relative; overflow: hidden; }
+.v6 .v6-plp-row { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: 6px; }
+.v6 .v6-plp-row[data-n="1"] { --n: 1; }
+.v6 .v6-plp-row[data-n="3"] { --n: 3; }
+.v6 .v6-plp-row[data-n="4"] { --n: 2; } /* four go two by two: each keeps room for its label at 280 px */
+.v6 .v6-plp-row > * { min-width: 0; }
+.v6 .v6-plp-choice { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.v6 .v6-plp-seg { display: flex; flex-wrap: wrap; width: 100%; }
+.v6 .v6-plp-seg .seg { flex: 1 1 0; min-width: 44px; padding: 0 6px; font-size: 13px; position: relative;
+  overflow: hidden; }
+.v6 .v6-plp-sel .select-input { width: 100%; min-height: 44px; font-size: 14px; }
+.v6 .v6-plp-sel { display: flex; flex-direction: column; gap: 4px; }
+.v6 .v6-plp .fader { width: 100%; }
+.v6 .v6-plp-off { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding-top: 4px; }
+.v6 .v6-plp-offt { margin: 0; font-size: 14px; font-weight: 750; color: var(--text); }
+.v6 .v6-plp-lockline { display: none; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.v6 .v6-plp-lockline .hold-tag { display: inline-flex; }
+.v6 .v6-plp.locked .v6-plp-lockline { display: flex; }
+.v6 .v6-plp-lockline.hint { color: var(--warn); }
+.v6 .v6-plp.locked .v6-plp-hold::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0;
+  height: calc(var(--hold, 0) * 100%); background: color-mix(in srgb, var(--warn) 30%, transparent);
+  pointer-events: none; }

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sidebarTabOf, pluginsSummary, panelModuleOf } from '../../../app/js/views/settings-plugins.js';
 import { remoteSummary } from '../../../app/js/views/settings-remote.js';
-import { normalizePrefs } from '../../../app/js/views/v6/sidebar/sidebar.js';
+import { normalizePrefs, prefsWithShown } from '../../../app/js/views/v6/sidebar/sidebar.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -38,7 +38,7 @@ test('sidebarTabOf: has / shown / set over the sidebar layout (the ⋯ customize
       commits.push(next);
       prefs = next;
     } };
-  const t = sidebarTabOf(layout);
+  const t = sidebarTabOf(layout, prefsWithShown);
   assert.equal(t.has(mid), true);
   assert.equal(t.has('plugin:other.id'), false);
   assert.equal(t.shown(mid), true);
@@ -60,12 +60,19 @@ test('sidebarTabOf on the real normalizePrefs: the sidebar\'s own modules hide a
   const ids = ['setlist', 'drone', 'notes'];
   let prefs = normalizePrefs({}, ids);
   const t = sidebarTabOf({ mods: ids.map((id) => ({ id })), prefs: () => prefs,
-    commit: (next) => { prefs = normalizePrefs(next, ids); } });
+    commit: (next) => { prefs = normalizePrefs(next, ids); } }, prefsWithShown);
   t.set('notes', false);
   assert.equal(t.shown('notes'), false);
   assert.ok(prefs.order.includes('notes'), 'its place is kept');
   t.set('notes', true);
   assert.equal(t.shown('notes'), true);
+  // the customize list's rules: hiding the open tab opens another, and the last shown tab stays
+  prefs = { ...prefs, tab: 'notes' };
+  t.set('notes', false);
+  assert.equal(prefs.tab, 'setlist');
+  t.set('drone', false);
+  t.set('setlist', false);
+  assert.equal(t.shown('setlist'), true, 'the last tab is not hidden');
 });
 
 test('remoteSummary: Settings › Mac\'s one line for Phone remote', () => {

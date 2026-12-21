@@ -54,9 +54,11 @@ export const panelModuleOf = (id) => `plugin:${id}`;
  * SETTINGS2 / PANELS seam: "Tab in Perform's sidebar: Shown / Hidden" on a plugin's page, over the v6 sidebar's own
  * layout (views/v6/sidebar/sidebar.js sidebarLayout(): the same prefs its ⋯ customize list writes).
  * @param {{mods:object[], prefs:()=>object, commit:(next:object)=>void}} layout
+ * @param {(prefs:object, id:string, on:boolean, ids:string[])=>object|null} withShown  sidebar.js prefsWithShown: the
+ *   customize list's rules (hiding the open tab opens the next one; the last shown tab stays)
  * @returns {{has:(mid:string)=>boolean, shown:(mid:string)=>boolean, set:(mid:string, on:boolean)=>void}}
  */
-export function sidebarTabOf(layout) {
+export function sidebarTabOf(layout, withShown) {
   const hiddenOf = () => {
     const p = layout.prefs();
     return Array.isArray(p && p.hidden) ? p.hidden : [];
@@ -65,9 +67,8 @@ export function sidebarTabOf(layout) {
     has: (mid) => (layout.mods || []).some((m) => m && m.id === mid),
     shown: (mid) => !hiddenOf().includes(mid),
     set: (mid, on) => {
-      const hidden = hiddenOf().filter((x) => x !== mid);
-      if (!on) hidden.push(mid);
-      layout.commit({ ...layout.prefs(), hidden });
+      const next = withShown(layout.prefs(), mid, on, (layout.mods || []).map((m) => m.id));
+      if (next) layout.commit(next);
     },
   };
 }

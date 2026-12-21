@@ -10,7 +10,8 @@
 // net.http go to SetFlow for real (Node's WebSocket and fetch); its rig.* methods are the test suite's fake Rig. Then:
 // song by title, key, cue, sections → snapshots (timed: the MD's POST /api/session/commands → the plugin's
 // scenes.go reaching the fake Rig), vamp swell, end fade, the setlist's next song, SetFlow killed and restarted
-// (keep playing, reconnect), the clicker path (approved through SetFlow's own API) and full conductor.
+// (keep playing, reconnect), the clicker path (approved through SetFlow's own API) and full conductor; and (SetFlow
+// 1.1) the sidebar tab, against a fake of Rig's panel.
 // Nothing of SetFlow is copied: it is run as a separate process and spoken to over the network only.
 // Prints one JSON line with the results; exit 0 when every check passed.
 import { spawn } from 'node:child_process';
@@ -19,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { FakeHost } from '../../test/unit/plugins/lib/setflow/fake-host.mjs';
 import { fakeRig } from '../../test/unit/plugins/lib/setflow/fake-rig.mjs';
+import { fakePanel } from '../../test/unit/plugins/lib/setflow/fake-panel.mjs';
 import { MANIFEST, defaults, until, sleep } from '../../test/unit/plugins/lib/setflow/world.mjs';
 import { createPlugin } from '../../plugins/setflow/rig-plugin.js';
 import { run } from '../../plugins/setflow/lib/plugin.js';
@@ -155,11 +157,16 @@ async function main() {
   current: 'r-x', granted: MANIFEST.permissions.actions });
   const hostRef = {};
   const settings = { ...defaults(), host: '127.0.0.1', vamp: 'swell', endFade: 5 };
-  const host = new FakeHost({ methods: { ...rig.methods, ...broker(hostRef) }, bucket: true,
-    autoWelcome: { rig: '2.1.0', grants: { ...MANIFEST.permissions }, settings, limits: {} } });
+  // SetFlow 1.1's sidebar tab: a fake of Rig's panel (PANEL.md), which checks every panel call
+  const panel = fakePanel();
+  const host = new FakeHost({ methods: { ...rig.methods, ...broker(hostRef), ...panel.methods }, bucket: true,
+    checkCall: panel.checkCall,
+    autoWelcome: { rig: '2.2.0', grants: { ...MANIFEST.permissions }, settings, limits: {} } });
   hostRef.host = host;
   rig.attach(host);
-  const plugin = createPlugin({ id: MANIFEST.id, version: MANIFEST.version, channel: host.channel });
+  const plugin = createPlugin({ id: MANIFEST.id, version: MANIFEST.version, api: MANIFEST.api, channel: host.channel });
+  panel.attach(host, plugin);
+  panel.shown(true);
   const parts = await run(plugin, { backoff: [500, 1000] });
   const scene = () => rig.st.scene;
 
@@ -167,6 +174,10 @@ async function main() {
   await until(() => rig.st.current === 'r-one' && rig.heardKey('r-one') === 'F' && rig.st.cued === 'r-two', 5000,
     'song, key and cue').then(() => check('song by title, key E→F, next song cued', true),
     (e) => check('song by title, key E→F, next song cued', false, e.message));
+  // the SetFlow tab (1.1) shows it: the song and SetFlow's key next to Rig's
+  await until(() => panel.get('song')?.text === 'Interop Way' && /^Key: F in SetFlow · Rig plays F$/.test(
+    panel.get('key')?.text || ''), 3000, 'the tab').then(() => check('the SetFlow tab shows the song and key', true),
+    (e) => check('the SetFlow tab shows the song and key', false, `${e.message}: ${JSON.stringify(panel.items)}`));
   await until(() => parts.follower.sf.sections.size === 4, 5000, 'sections').then(
     () => check('sections read from /api/session/content', true,
       [...parts.follower.sf.sections.values()].map((s) => `${s.label}:${s.type}`).join(', ')),

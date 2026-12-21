@@ -80,6 +80,9 @@
     },
     "content": {
       "$ref": "#/$defs/contentBlock"
+    },
+    "panel": {
+      "$ref": "#/$defs/panelBlock"
     }
   },
   "allOf": [
@@ -156,7 +159,8 @@
           "settings": false,
           "settingsVersion": false,
           "importer": false,
-          "integration": false
+          "integration": false,
+          "panel": false
         }
       }
     }
@@ -246,6 +250,10 @@
           "exclusiveMinimum": 0,
           "maximum": 60
         },
+        "panel": {
+          "description": "API 1.1 (Rig 2.2): a tab in Perform's sidebar, drawn by Rig from the plugin's panel.set (api.md §9.6). Needs the panel block, api \"1.1\" or later, and should say minRig \"2.2.0\" (host rules and rigp rules).",
+          "const": true
+        },
         "notify": {
           "const": true
         }
@@ -323,11 +331,19 @@
             "$ref": "#/$defs/exportEntry"
           }
         },
+        "panel": {
+          "description": "API 1.1 (Rig 2.2): a tab in Perform's sidebar, drawn by Rig from the plugin's panel.set (api.md §9.6). Needs the panel block, api \"1.1\" or later, and should say minRig \"2.2.0\" (host rules and rigp rules).",
+          "const": true
+        },
         "notify": {
           "const": true
         },
         "play": {
           "description": "API 1.1 (Rig 2.2): play notes on the user's own instruments, within Rig's caps (api.md §9.5). Needs api \"1.1\" or later and should say minRig \"2.2.0\" (a host rule and a rigp rule).",
+          "const": true
+        },
+        "setlist": {
+          "description": "API 1.1 (Rig 2.2): build setlists from songs in the user's library and set those songs' keys (api.md §9.7). Needs api \"1.1\" or later and should say minRig \"2.2.0\" (a host rule and a rigp rule).",
           "const": true
         }
       }
@@ -734,6 +750,21 @@
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/relPath"
+      }
+    },
+    "panelBlock": {
+      "description": "API 1.1 (Rig 2.2), importers and integrations: the plugin's tab in Perform's sidebar (api.md §9.6). Needs permissions.panel; title is the tab's label.",
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/plainText",
+          "minLength": 1,
+          "maxLength": 12
+        }
       }
     }
   }

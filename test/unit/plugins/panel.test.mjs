@@ -1,0 +1,84 @@
+// PANELS (Rig 2.2, PANEL.md): the page's copy of the panel rules (app/js/shared/plugin-panel.js) against the vectors
+// the Swift host runs too (native/apple/tests/plugins/panel-vectors.json, tests/plugins/panel.swift), the sheet line
+// for the `panel` permission, and the sidebar layout's rules for plugin tabs (sidebar.js normalizePrefs: a plugin's
+// place, shown / hidden, kept while it is away).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  checkPanelItems, updatePanelItem, acceptPanelInput, flatItems, cleanPanelTab, panelModuleId, panelPluginId,
+  PANEL_MODULE_RE,
+} from '../../../app/js/shared/plugin-panel.js';
+import { permissionLines } from '../../../app/js/shared/plugin-sheet.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const V = JSON.parse(fs.readFileSync(path.join(root, 'native/apple/tests/plugins/panel-vectors.json'), 'utf8'));
+const sub = (got, want) => Object.entries(want).every(([k, v]) => JSON.stringify(got[k]) === JSON.stringify(v));
+
+test('panel.set vectors: the same verdicts and cleaning as the Swift host', () => {
+  assert.ok(V.cases.length >= 25);
+  for (const c of V.cases) {
+    const r = checkPanelItems(c.items);
+    if (c.expect === 'ok') {
+      assert.equal(r.ok, true, `${c.name}: ${r.message}`);
+      (c.clean || []).forEach((want, i) => {
+        const got = want.id ? flatItems(r.items).find((x) => x.id === want.id) : r.items[i];
+        assert.ok(sub(got, want), `${c.name}: ${JSON.stringify(got)} vs ${JSON.stringify(want)}`);
+      });
+    } else {
+      assert.equal(r.ok, false, `${c.name}: accepted`);
+      assert.equal(r.code, c.expect.code, `${c.name}: ${r.code} ${r.message}`);
+    }
+  }
+});
+
+test('panel.update vectors: one item changed, the rest untouched; a refusal changes nothing', () => {
+  const base = checkPanelItems(V.updateBase).items;
+  for (const c of V.updates) {
+    const before = JSON.stringify(base);
+    const r = updatePanelItem(base, c.id, c.props);
+    assert.equal(JSON.stringify(base), before, `${c.name}: the input list is never changed`);
+    if (c.expect === 'ok') {
+      assert.equal(r.ok, true, `${c.name}: ${r.message}`);
+      assert.ok(sub(r.item, c.clean), `${c.name}: ${JSON.stringify(r.item)}`);
+      assert.ok(sub(flatItems(r.items).find((x) => x.id === c.id), c.clean), `${c.name}: in the list`);
+    } else {
+      assert.equal(r.ok, false, `${c.name}: accepted`);
+      assert.equal(r.code, c.expect.code);
+    }
+  }
+});
+
+test('input vectors: what each item takes, and the value drawn at once', () => {
+  const base = checkPanelItems(V.updateBase).items;
+  for (const c of V.inputs) {
+    const r = acceptPanelInput(base, c.id, c.value);
+    if (c.expect) {
+      assert.deepEqual(r && r.data, c.expect, c.name);
+      if ('value' in c.expect) assert.equal(flatItems(r.items).find((x) => x.id === c.id).value, c.expect.value);
+    } else assert.equal(r, null, c.name);
+  }
+  const off = checkPanelItems([{ type: 'button', id: 'b', label: 'B', disabled: true }]).items;
+  assert.equal(acceptPanelInput(off, 'b'), null, 'a disabled item takes nothing');
+});
+
+test('tab entries from the Mac are cleaned; module ids map both ways', () => {
+  assert.deepEqual(cleanPanelTab({ id: 'org.example.ambient', title: 'Ambient‮', name: 'Ambient Pads',
+    state: 'running', canStart: false, why: '' }), { id: 'org.example.ambient', title: 'Ambient',
+    name: 'Ambient Pads', state: 'running', canStart: false, why: '' });
+  assert.equal(cleanPanelTab({ id: 'Bad Id', title: 'x' }), null);
+  assert.equal(cleanPanelTab({ id: 'org.example.x', title: '​' }), null, 'no title, no tab');
+  assert.equal(cleanPanelTab({ id: 'org.example.x', title: 'Way too long a title' }).title.length, 12);
+  assert.equal(cleanPanelTab({ id: 'org.example.x', title: 'X', state: 'weird' }).state, 'stopped');
+  assert.equal(panelPluginId(panelModuleId('org.example.x')), 'org.example.x');
+  assert.equal(panelPluginId('drone'), null);
+  assert.ok(PANEL_MODULE_RE.test('plugin:org.example.x') && !PANEL_MODULE_RE.test('plugin:x'));
+});
+
+test('the permission sheet words `panel`', () => {
+  const lines = permissionLines({ panel: true, notify: true }, 'integration');
+  assert.deepEqual(lines.find((l) => l.key === 'panel'), { key: 'panel', text: 'Add a tab to Perform’s sidebar' });
+  assert.equal(permissionLines({}, 'integration').some((l) => l.key === 'panel'), false);
+});
