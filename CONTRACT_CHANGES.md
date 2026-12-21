@@ -17919,6 +17919,66 @@ permissions.md `play`); `native/docs/plugin-api/*.schema.json` are its copies. `
     9.4 s; the self-test 86 checks, every required one passed, in 132 s. The row needs 16 s of the plugin rows'
     budget, so on a slow CI VM it may be reported "not run".
 
+## SETTINGS2 (2.2): Settings subpages; Plugins becomes a list plus one page per plugin
+
+Request (12-21): "improve the settings page, especially for plugins. consider making subpages?" Audit and plan in the
+lane notes (screenshots of every category, Sanctuary + Ember, 1440x900 and 820x1180). Plugins was the most cluttered
+category (every control of every plugin on one page, three overlays), Mac was long because the whole phone remote sat
+in it, and the Settings list had no summary for Plugins. `app/js/engine` is untouched; no new third-party code.
+
+- **Subpages** (new `app/js/views/settings-subpage.js`, `createSubpages`). A category can hold subpages: a static
+  one (`define(cat, key, {title, el, opener})`, its element moved into the panel) or a dynamic one
+  (`open(cat, key, {title, render, focus, from})`, built on open and thrown away on close). An open subpage hides the
+  rest of its panel (`.st-panel.st-in-sub`) and shows a frame: `‹ <Category>` (`settings-subpage-back`, 44 px), the
+  title (`settings-subpage-title`), the body (`settings-subpage-<cat>`, `data-sub=<key>`). Back or Esc closes it and
+  puts focus back where it came from (`from` may be a getter, so a redrawn list row still gets focus). Changing
+  category, closing Settings, or searching leaves the subpage. `provide(cat, fn)` lets a category open dynamic pages
+  by key (deep links). One instance per Settings mount; `destroy()` releases everything.
+- **Esc rule.** While a subpage is open `<html data-settings-subpage>` is set. main.js and Settings' own Esc
+  listener stand down on it (like `data-gb-import`, `data-hotkey-capture`, `data-settings-search`); the subpage's
+  capture listener takes one Esc and goes back one level. An overlay on top (remove confirmation, permission sheet)
+  still takes the first Esc. The next Esc after leaving the subpage closes Settings as before.
+- **Deep links.** `settings.open({section: 'plugins/<id>'})`, `open({section: 'plugins', page: '<id>'})` and
+  `open({section: 'remote'})` open the subpage; an unknown plugin id shows the list. The Settings API adds
+  `subpage` (the open one, `{cat, key, dynamic}` or null) and `back()`; the v6 API adds `subpages` and
+  `pluginsSummary()`. Existing callers (`open('plugins')`, `revealSection`) are unchanged.
+- **Plugins list** (`mountPlugins`): per installed plugin one row `pl-row-<id>` with a button `pl-open-<id>` (name,
+  version, Signed / From a folder / Unsigned badge, state, one plain line `pl-line-<id>`, chevron) and an On/Off
+  switch `pl-switch-<id>` (44 px; turning a never-approved plugin on still shows the sheet). The line says the most
+  useful thing first: blocked, needs settings, last error, the plugin's status light, update available, paused, not
+  approved, description. Then Pause all, Available (with Check again), Add from folder, the developer line.
+  Category summary (`pluginsSummary`, pure, in the new shared/plugin-summary.js): "none installed" / "3 installed ·
+  1 running · 1 needs settings". Settings asks `rig.plugins.list()` once when it opens, so the summary is there
+  before Plugins was first shown; the module itself and the change pushes stay lazy (PL4).
+- **Plugin page** (`openPage(id)`, sections `pl-sec-*`): header (version, kind, badge, author and id, description,
+  origin line with the folder / unsigned warning); Status with Run / Stop and Enable / Disable, the status light,
+  net and blocked lines; Settings as an inline form (Save `pl-form-save`, Undo changes `pl-form-cancel`; live
+  `settings.set` refresh keeps a box being typed in, PANELS' rule); MIDI Learn exports; Permissions (the sheet lines
+  from `permissionLines`, still the one place for sheet words, plus "Keep playing quietly while I play"); Sidebar
+  tab; Log (Refresh); Manage (Update, Update from folder, Remove…). Removing or uninstalling while the page is open
+  goes back to the list ("X is no longer installed."). The old settings, permissions and logs overlays are gone; the
+  overlay is now only the sheet and the remove confirmation.
+- **Sidebar tab seam** (for PANELS). `panelModuleOf(id)` = `plugin:<id>`; `sidebarTabOf(layout)` over
+  `sidebarLayout()` gives `has / shown / set`, which only edits `prefs.hidden`. The page shows the Shown / Hidden
+  toggle (`pl-tab-<id>`) for a plugin with `permissions.panel === true` once the sidebar lists its module; until
+  then a hint (`pl-tab-later-<id>`). Test hook: `ctx.pluginSidebarTab`.
+- **Mac › Phone remote** is a static subpage (`remote`, "Phone remote"). Mac shows one line
+  `settings-open-remote` with `remote-summary` (`remoteSummary`: "Off" / "On · 2 phones paired · Full remote · 1
+  asking for access"). `mountRemote` takes `onRender(info)`.
+- **Testids changed** (settings suite updated on purpose, not deleted): `pl-enable/disable/run/stop/settings/logs/
+  remove-<id>` are on the page, not the list; the list has `pl-open-<id>` and `pl-switch-<id>`; the settings form,
+  log and permissions are page sections instead of overlays (`pl-form`, `pl-log`, `pl-page-perms`).
+- **Merging with PANELS and PCO.** shared/plugin-sheet.js is untouched here, so `PANEL_LINE` and the `setlist` line
+  merge cleanly and show on the page through `permissionLines`. PANELS' `formRows` / `syncForm` / `fieldRow`
+  put/sync hunks in settings-plugins.js: keep this side (the inline form already uses the same rule). PCO's
+  settings-plugins.js diff only drops `playRow` because of its older base: keep `playRow`.
+- **Tests** (each fails without its change): test/unit/plugins/settings-pages.test.mjs (pluginsSummary,
+  sidebarTabOf over the real normalizePrefs, remoteSummary, the view holds no permission words); settings suite
+  plugins.mjs (row opens page, Back and Esc with focus, Esc over the remove overlay, category change and close
+  leave the page, deep links, unknown id, switch without sheet, summary and search, summary before the module
+  loads, page follows live changes, sidebar tab); native-shell "SETTINGS2: Mac › Phone remote is a subpage" plus
+  the remote lane tests opening it.
+
 ## PANELS (2.2): a plugin's own tab in Perform's sidebar (plugin API 1.1, D68)
 
 The project owner, about Perform's sidebar tabs: "allow plugins to have their own panel here too". The contract is PANEL.md (the

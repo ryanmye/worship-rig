@@ -49,6 +49,24 @@
 .st-body { overflow: auto; overscroll-behavior: contain; padding: 16px 22px 22px; min-width: 0; }
 .st-panel { display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
 .st-panel[hidden] { display: none; }
+/* SETTINGS2 (2.2): a category's subpage (views/settings-subpage.js) replaces its content: "‹ Category", a title */
+.st-panel > .st-sub:not(.on) { display: none; }
+.st-panel.st-in-sub > :not(.st-sub.on) { display: none; }
+.st-sub { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.st-sub-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.st-sub-back { flex: none; min-height: 44px; }
+.st-sub-title { margin: 0; min-width: 0; font-size: 20px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.st-sub-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.st-sub-link { min-height: 56px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: 2px 10px; padding: 8px 12px; border: 1px solid var(--line, #2d333d); border-radius: var(--radius, 10px);
+  background: var(--panel, #15181d); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.st-sub-link:hover { background: color-mix(in srgb, var(--text, #f1f4f8) 5%, var(--panel, #15181d)); }
+.st-sub-link:focus-visible { outline: 2px solid var(--focus, #7cc4ff); outline-offset: 2px; }
+.st-sub-name { grid-column: 1; font-weight: 700; font-size: 15px; }
+.st-sub-sum { grid-column: 1; font-size: 13px; color: var(--muted, #a3acb8); overflow-wrap: anywhere; }
+.st-sub-chev { grid-column: 2; grid-row: 1 / span 2; font-size: 24px; line-height: 1; color: var(--muted, #a3acb8); }
+/* the subpage has the title: the moved section's own heading would say it twice */
+.st-sub-body > .st-remote > .st-h2 { display: none; }
 /* the category list: a sidebar (role=tablist, vertical) */
 .st-nav {
   display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; overflow: auto;
@@ -495,6 +513,35 @@
 .st-pl-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .st-pl-row { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--radius, 10px);
   border: 1px solid var(--line, #2d333d); background: var(--panel-2, #1c2027); }
+/* SETTINGS2: an installed plugin's row is one button to its page (name, state, one line, ›) and its on/off switch */
+.st-pl-row.st-pl-item { flex-direction: row; align-items: center; gap: 12px; padding: 0 12px 0 0; }
+.st-pl-open { flex: 1 1 auto; min-width: 0; min-height: 56px; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 2px 10px; padding: 8px 4px 8px 12px; border: 0; border-radius: var(--radius, 10px);
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.st-pl-open:hover { background: color-mix(in srgb, var(--text, #f1f4f8) 5%, transparent); }
+.st-pl-open:focus-visible { outline: 2px solid var(--focus, #7cc4ff); outline-offset: -2px; }
+.st-pl-open .st-pl-top { grid-column: 1; }
+.st-pl-line { grid-column: 1; font-size: 13px; color: var(--muted, #a3acb8); overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.st-pl-line[data-tone="bad"] { color: var(--warn, #ffb020); }
+.st-pl-chev { grid-column: 2; grid-row: 1 / span 2; font-size: 24px; line-height: 1; color: var(--muted, #a3acb8); }
+.st-pl-switch { flex: none; min-height: 44px; min-width: 84px; }
+.st-pl-headrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin-top: 8px; }
+.st-pl-headrow .st-h3 { margin: 0; }
+.st-pl-offer { flex-direction: row; align-items: center; gap: 12px; }
+.st-pl-offer-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.st-pl-offer > .ed-btn { flex: none; }
+/* a plugin's page (Settings › Plugins › <name>) */
+.st-pl-head { display: flex; flex-direction: column; gap: 4px; padding: 0 2px; }
+.st-pl-head .st-pl-name { font-size: 17px; }
+.st-pl-sec[hidden] { display: none; }
+.st-pl-state.st-pl-state-lead { margin-left: 0; }
+.st-pl-statebox { display: flex; flex-direction: column; gap: 6px; }
+.st-pl-formbox { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 720px) {
+  .st-pl-offer { flex-direction: column; align-items: stretch; }
+}
 .st-pl-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .st-pl-name { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
 .st-pl-ver, .st-pl-kind, .st-pl-id { font-size: 12.5px; color: var(--muted, #a3acb8); }
@@ -529,7 +576,8 @@
 .st-pl-sub { font-size: 12.5px; color: var(--muted, #a3acb8); }
 .st-pl-xlabel { min-width: 10em; overflow-wrap: anywhere; }
 .st-pl-buttons { flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.st-plugins .ed-btn.danger, .st-pl-overlay .ed-btn.danger { border-color: var(--danger, #ff5a5f);
+.st-plugins .ed-btn.danger, .st-pl-overlay .ed-btn.danger, .st-pl-sec .ed-btn.danger {
+  border-color: var(--danger, #ff5a5f);
   color: var(--danger, #ff5a5f); }
 .st-pl-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
   padding: 24px; background: #000a; border-radius: 14px; }

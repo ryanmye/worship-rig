@@ -1216,8 +1216,9 @@ window.addEventListener(
     // v11-importer: Esc in the GarageBand import dialog closes that dialog only (views/settings-import.js)
     const html = document.documentElement;
     // UI v6 U6: while the v6 Settings search box holds text, Esc clears it first (views/v6/settings.js)
+    // SETTINGS2: on a Settings subpage (Plugins › <plugin>), Esc goes back one level (views/settings-subpage.js)
     const owned = html.hasAttribute('data-hotkey-capture') || html.hasAttribute('data-gb-import')
-      || html.hasAttribute('data-settings-search');
+      || html.hasAttribute('data-settings-search') || html.hasAttribute('data-settings-subpage');
     // skeptic UI6-U7c F3: an Esc while Settings is open is Settings' alone; overlay.js lets the Perform modes that
     // stay open under Settings (v6 MIDI Learn, Arrange: `underModal`) keep it (only an expando, nothing else reads it)
     if (settingsOpen && e.key === 'Escape') e.rigSettingsEsc = true;

@@ -10,6 +10,8 @@
 //   - Sounds & Samples ends with "Open Song bank…" (today's list, U7 builds the browser), shown once there is a bank
 //     (UI-23); Look's theme cards get a preview of each theme;
 //   - a narrow dialog (iPad portrait) drills in: the category list, then one category with a back button.
+//   - SETTINGS2: the search knows Settings' subpages (settings-subpage.js): it leaves a plugin's page, and a hit in a
+//     static subpage (Mac › Phone remote) opens it; Plugins gets a summary once its module has loaded.
 // Everything done here is journalled and undone by destroy() (the flag turned off, live too), which leaves today's
 // Settings exactly as it was. The .v6-st scope (not .v6): styles-v6.css's `.v6` rule lays out the v6 Perform's root.
 import { h, setText, disposer, rafCoalesce } from '../components/util.js';
@@ -419,6 +421,7 @@ function enhance(api, d) {
       library: librarySummary({ electron: shellBackups, lastBackupAt: lastAt || null,
         songs: (state.songOrder || []).length }),
       mac: macSummary({ menuBarMode: !!s.menuBarMode, updateCheck: s.updateCheck }),
+      plugins: typeof api.pluginsSummary === 'function' ? api.pluginsSummary() : '', // SETTINGS2
       about: aboutSummary({ version: api.about()?.version || null, electron: isElectron, app: appLabel }),
     };
   }
@@ -451,7 +454,8 @@ function enhance(api, d) {
   let hits = [];
   let at = -1;
   const opened = new Set(); // <details> the search opened (closed again when it clears)
-  const UNIT = '.st-row, tr[data-control], .v6-cz, .v6-st-lrn, .st-pedal, .st-kbs, .st-about';
+  // SETTINGS2: a plugin's row in Settings › Plugins is one unit too (its name finds it)
+  const UNIT = '.st-row, tr[data-control], .v6-cz, .v6-st-lrn, .st-pedal, .st-kbs, .st-about, .st-pl-row';
   const HEAD = 'h2, summary, thead, .st-learn-group';
   /** Not hidden by today's code (UI6-U6 skeptic F1: Daylight's Light row under another theme was a "1 of 1" hit). */
   const shownByToday = (u, panel) => {
@@ -522,6 +526,8 @@ function enhance(api, d) {
       setText(count, '');
       return 0;
     }
+    // SETTINGS2: a search shows categories' own content (a plugin's page goes); a hit in a static subpage opens it
+    api.subpages?.closeAll();
     const found = v6cats.map((c) => {
       const panel = panels.get(c.id);
       return { c, panel, set: new Set(unitsOf(panel).filter((u) => matches(textOf(u, panel, c), q))) };
@@ -564,6 +570,9 @@ function enhance(api, d) {
     for (const e of dialog.querySelectorAll('.v6-st-cur')) e.classList.remove('v6-st-cur');
     const x = hits[at];
     api.showCategory(x.cat);
+    const sub = api.subpages?.keyOf(x.el);
+    if (sub) api.subpages.open(x.cat, sub, { focus: false });
+    else api.subpages?.close({ focus: false });
     setDrill('detail');
     x.el.classList.add('v6-st-cur');
     x.el.scrollIntoView({ block: 'nearest' });

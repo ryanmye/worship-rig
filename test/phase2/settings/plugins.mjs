@@ -294,7 +294,17 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await until(() => window.__rig.views.settings.isOpen);
     };
     const calls = (name) => ev((n) => window.__pl.calls.filter((c) => c[0] === n).map((c) => c.slice(1)), name);
-    return { context, page, requests, ev, until, show, calls };
+    // SETTINGS2: a plugin's own page (Settings › Plugins › <name>), and back to the list
+    const plPage = async (id) => {
+      await page.click(`[data-testid="pl-open-${id}"]`);
+      await until((i) => document.querySelector('[data-testid="settings-subpage-plugins"]')?.dataset.sub === i
+        && !!document.querySelector(`[data-testid="pl-page-state-${i}"]`), id);
+    };
+    const back = async () => {
+      await page.click('[data-testid="settings-subpage-back"]');
+      await until(() => !document.querySelector('[data-testid="settings-subpage-plugins"]'));
+    };
+    return { context, page, requests, ev, until, show, calls, plPage, back };
   };
 
   console.log(`\n[${mode}] ${origin} (fake native window.rig: Settings › Plugins)`);
@@ -358,25 +368,41 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
             /^Add a plugin from a folder.*manifest\.json inside/);
           assert.equal(await off.page.textContent('[data-testid="pl-folder-warning"]'),
             'Plugins from a folder aren’t checked by Worship Rig. Only add plugins you trust.');
-          assert.equal(await q('[data-testid="pl-reload-org.example.signedone"]'), null, 'a catalogue plugin: no '
-            + 'Update from folder');
-          assert.equal(await off.page.textContent('[data-testid="pl-reload-org.example.devone"]'), 'Update from folder');
           assert.equal(await off.page.isHidden('[data-testid="pl-developer"]'), true);
           assert.match(await off.page.textContent('[data-testid="pl-intro"]'), /own sandbox/);
           assert.doesNotMatch(await off.page.innerText('[data-testid="settings-plugins"]'), /developer switch is on/);
-          // badges: Signed / Unsigned; the unsigned folder plugin says where it came from, plainly, and can be
-          // enabled (PLUGFOLDER: no "developer switch" block)
+          // badges: Signed / From a folder (SETTINGS2: the unsigned badge says where it came from); the list row has
+          // the on/off switch, its page the rest
           assert.equal(await off.page.textContent('[data-testid="pl-signed-org.example.signedone"]'), 'Signed');
-          assert.equal(await off.page.textContent('[data-testid="pl-unsigned-org.example.devone"]'), 'Unsigned');
+          assert.equal(await off.page.textContent('[data-testid="pl-unsigned-org.example.devone"]'), 'From a folder');
+          assert.equal(await off.page.getAttribute('[data-testid="pl-switch-org.example.devone"]', 'aria-pressed'),
+            'false');
+          assert.equal(await off.page.textContent('[data-testid="pl-line-org.example.signedone"]'),
+            'Version 1.1.0 is available.', 'the list line says an update is there');
+          assert.equal(await off.page.isVisible('[data-testid="pl-pause"]'), true, 'Pause all for everyone');
+          // the folder plugin's page says where it came from, plainly, and can be enabled (PLUGFOLDER: no
+          // "developer switch" block); Update from folder only there
+          await off.plPage('org.example.devone');
+          assert.equal(await off.page.textContent('[data-testid="settings-subpage-title"]'), 'Dev One');
           assert.equal(await off.page.textContent('[data-testid="pl-folder-org.example.devone"]'), FOLDER_LINE);
-          assert.equal(await q('[data-testid="pl-folder-org.example.signedone"]'), null, 'not on a catalogue plugin');
           assert.equal(await q('[data-testid="pl-blocked-org.example.devone"]'), null, 'not blocked');
           assert.ok(await q('[data-testid="pl-enable-org.example.devone"]'), 'Enable');
           assert.ok(await q('[data-testid="pl-run-org.example.devone"]'), 'Run (greyed until enabled)');
           assert.ok(await q('[data-testid="pl-remove-org.example.devone"]'), 'Remove stays');
-          // Update on the installed signed plugin; Pause all stays
+          assert.equal(await off.page.textContent('[data-testid="pl-reload-org.example.devone"]'),
+            'Update from folder');
+          await off.page.locator('[data-testid="settings-panel-plugins"]').screenshot({
+            path: path.join(SHOTS, 'mac-plugins-page-folder.png') });
+          await off.back();
+          // the catalogue plugin's page: Signed (from the catalogue), Update, no Update from folder
+          await off.plPage('org.example.signedone');
+          assert.equal(await q('[data-testid="pl-folder-org.example.signedone"]'), null, 'not on a catalogue plugin');
+          assert.equal(await q('[data-testid="pl-reload-org.example.signedone"]'), null, 'a catalogue plugin: no '
+            + 'Update from folder');
           assert.equal(await off.page.textContent('[data-testid="pl-update-org.example.signedone"]'), 'Update');
-          assert.equal(await off.page.isVisible('[data-testid="pl-pause"]'), true, 'Pause all for everyone');
+          assert.equal(await off.page.textContent('[data-testid="pl-update-line-org.example.signedone"]'),
+            'Version 1.1.0 is available.');
+          await off.back();
           // Available: Install; a newer Rig needed is greyed out; the update entry says Update
           const st = (id) => off.page.getAttribute(`[data-testid="pl-avail-${id}"]`, 'data-state');
           assert.equal(await st('org.example.avail'), 'install');
@@ -428,11 +454,13 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           await off.until(() => document.querySelector('[data-testid="pl-row-org.example.fromfolder"]')?.dataset.state
             === 'stopped');
           assert.deepEqual((await off.calls('approve')).at(-1), ['org.example.fromfolder', '1.0.0']);
-          // Update from folder, for everyone
+          // Update from folder, for everyone (on its page)
+          await off.plPage('org.example.fromfolder');
           await off.page.click('[data-testid="pl-reload-org.example.fromfolder"]');
           await off.until(() => /Updated From Folder/.test(document.querySelector('[data-testid="pl-status"]')
             ?.textContent || ''));
           assert.deepEqual(await off.calls('reload'), [['org.example.fromfolder']]);
+          await off.back();
           // update checks off: no catalogue request answer, and the section says how to turn it on
           await off.ev(() => { window.__pl.catalogOff = true; });
           await off.page.click('[data-testid="settings-tab-about"]');
@@ -464,7 +492,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
 
     const on = await open({ plugins: FAKE_PLUGINS, problems: { 'org.example.broken': 'manifest.json changed since it '
       + 'was installed' } });
-    const { page, ev, until, show, calls, requests } = on;
+    const { page, ev, until, show, calls, requests, plPage, back } = on;
     const rowState = (id) => page.getAttribute(`[data-testid="pl-row-${id}"]`, 'data-state');
     const status = () => page.textContent('[data-testid="pl-status"]');
     const closeSettings = async () => {
@@ -492,8 +520,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       assert.equal(await watching(), false, 'Settings closed: no pushes');
     });
 
-    await T('Plugins: the list shows each state, the version, the id, Unsigned, the status light and the last error',
-      async () => {
+    await T('Plugins: the list shows each state, the version, the badge and one line (light, last error); the page '
+      + 'the id and the full error', async () => {
         await show();
         await until(() => !!document.querySelector('[data-testid="pl-row-org.example.broken"]'));
         const want = { 'org.example.running': 'running', 'org.example.stopped': 'stopped',
@@ -505,15 +533,32 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         assert.equal(await page.textContent('[data-testid="pl-state-org.example.suspended"]'),
           'Suspended until Rig restarts');
         assert.equal(await page.textContent('[data-testid="pl-state-org.example.crashed"]'), 'Stopped after crashing');
-        assert.equal(await page.textContent('[data-testid="pl-error-org.example.crashed"]'),
+        // SETTINGS2: one line per row: the last error, the plugin's own light
+        assert.equal(await page.textContent('[data-testid="pl-line-org.example.crashed"]'),
           'Last error: stopped after 3 failures in 10 minutes: the web content process ended');
-        assert.match(await page.textContent('[data-testid="pl-error-org.example.suspended"]'), /rate-limited/);
-        assert.equal(await page.textContent('[data-testid="pl-light-org.example.running"]'), 'Connected');
+        assert.equal(await page.getAttribute('[data-testid="pl-line-org.example.crashed"]', 'data-tone'), 'bad');
+        assert.match(await page.textContent('[data-testid="pl-line-org.example.suspended"]'), /rate-limited/);
+        assert.equal(await page.textContent('[data-testid="pl-line-org.example.running"]'), 'Connected');
         const row = await page.textContent('[data-testid="pl-row-org.example.stopped"]');
         assert.match(row, /Stopped One/);
         assert.match(row, /1\.0\.0/);
-        assert.match(row, /org\.example\.stopped/);
-        assert.match(row, /Unsigned/);
+        assert.match(row, /From a folder/);
+        assert.match(row, /On/, 'its switch');
+        // a row is compact: no buttons but its page and its switch (Run, Settings, Log … are on the page)
+        assert.deepEqual(await ev(() => [...document.querySelectorAll('[data-testid="pl-row-org.example.stopped"] '
+          + 'button')].map((b) => b.dataset.testid)), ['pl-open-org.example.stopped', 'pl-switch-org.example.stopped']);
+        // the page: the id, the full error, the light
+        await plPage('org.example.crashed');
+        assert.equal(await page.textContent('[data-testid="pl-error-org.example.crashed"]'),
+          'Last error: stopped after 3 failures in 10 minutes: the web content process ended');
+        assert.match(await page.textContent('[data-testid="pl-page-head"]'), /org\.example\.crashed/);
+        await back();
+        await plPage('org.example.suspended');
+        assert.match(await page.textContent('[data-testid="pl-error-org.example.suspended"]'), /rate-limited/);
+        await back();
+        await plPage('org.example.running');
+        assert.equal(await page.textContent('[data-testid="pl-light-org.example.running"]'), 'Connected');
+        await back();
         assert.match(await page.textContent('[data-testid="pl-row-org.example.broken"]'), /manifest\.json changed/);
         assert.equal(await page.isHidden('[data-testid="pl-safe-start"]'), true, 'no safe-start line normally');
         await page.locator('[data-testid="settings-panel-plugins"]').screenshot({
@@ -521,8 +566,9 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         await closeSettings();
       });
 
-    await T('Plugins: Run / Stop / Disable; Run waits for a required setting', async () => {
+    await T('Plugins: Run / Stop / Disable on its page; Run waits for a required setting', async () => {
       await show();
+      await plPage('org.example.stopped');
       await page.click('[data-testid="pl-run-org.example.stopped"]');
       await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
         === 'running');
@@ -540,20 +586,23 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       assert.deepEqual(await calls('start'), [['org.example.stopped']]);
       assert.deepEqual(await calls('stop'), [['org.example.stopped']]);
       assert.deepEqual(await calls('setEnabled'), [['org.example.stopped', false], ['org.example.stopped', true]]);
-      // a required secret not set: Run is disabled and the row says why
+      await back();
+      // a required secret not set: Run is disabled and the row and the page say why
       await ev(() => {
         window.__pl.list.find((p) => p.id === 'org.example.secret').missing = ['API token'];
         delete window.__pl.secrets['org.example.secret'];
         window.__pl.change();
       });
+      await until(() => /^Needs settings: API token\.$/.test(document.querySelector(
+        '[data-testid="pl-line-org.example.secret"]')?.textContent || ''));
+      await plPage('org.example.secret');
       await until(() => !!document.querySelector('[data-testid="pl-missing-org.example.secret"]'));
       assert.equal(await page.isDisabled('[data-testid="pl-run-org.example.secret"]'), true);
       assert.equal(await page.textContent('[data-testid="pl-missing-org.example.secret"]'),
         'Needs settings before it can run: API token.');
       // SETFLOWTEST: saving the one missing setting starts the enabled, approved integration (as Run would)
       const starts = (await calls('start')).length;
-      await page.click('[data-testid="pl-settings-org.example.secret"]');
-      await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
+      await until(() => !!document.querySelector('[data-testid="pl-field-token"]')); // the form is on the page
       await page.fill('[data-testid="pl-field-token"]', 'a-new-token');
       await page.click('[data-testid="pl-form-save"]');
       await until(() => window.__pl.calls.filter((c) => c[0] === 'start').length > 0
@@ -600,8 +649,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         assert.equal(await ev(() => window.__rig.views.settings.isOpen), true, 'Settings is still open');
         assert.equal(await rowState('org.example.new'), 'disabled');
         assert.deepEqual(await calls('approve'), []);
-        // Enable on the row opens the sheet again (never approved); Not now keeps it off
-        await page.click('[data-testid="pl-enable-org.example.new"]');
+        // SETTINGS2: the row's switch opens the sheet again (never approved); Not now keeps it off
+        await page.click('[data-testid="pl-switch-org.example.new"]');
         await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
         await page.click('[data-testid="pl-sheet-cancel"]');
         assert.equal(await rowState('org.example.new'), 'disabled');
@@ -609,7 +658,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         assert.deepEqual((await calls('setEnabled')).filter((c) => c[0] === 'org.example.new'), [],
           'Enable went to the sheet, not to setEnabled');
         // Allow: approved for the version the sheet showed, and enabled
-        await page.click('[data-testid="pl-enable-org.example.new"]');
+        await page.click('[data-testid="pl-switch-org.example.new"]');
         await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
         await page.click('[data-testid="pl-sheet-enable"]');
         await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
@@ -639,9 +688,11 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         assert.deepEqual((await calls('approve')).at(-1), ['org.example.new', '1.1.0']);
         assert.deepEqual(await ev(() => window.__pl.approvedShown), more, 'N1: Allow names what the sheet showed');
         // 1.1.1, the same permissions, over a running copy: no sheet; enabled and started again
+        await plPage('org.example.new');
         await page.click('[data-testid="pl-run-org.example.new"]');
         await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
           === 'running');
+        await back();
         await ev((perms) => {
           window.__pl.next = { ...window.__pl.list.find((p) => p.id === 'org.example.new'), version: '1.1.1',
             permissions: perms };
@@ -654,8 +705,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         assert.equal(await page.isHidden('[data-testid="pl-overlay"]'), true, 'no sheet');
         assert.equal((await calls('approve')).length, approvals);
         assert.deepEqual((await calls('setEnabled')).at(-1), ['org.example.new', true]);
-        // PL4 review N8: one the user had disabled stays off; a refusal is said, not hidden
-        await page.click('[data-testid="pl-disable-org.example.new"]');
+        // PL4 review N8: one the user had disabled stays off; a refusal is said, not hidden (SETTINGS2: the switch)
+        await page.click('[data-testid="pl-switch-org.example.new"]');
         await until(() => document.querySelector('[data-testid="pl-row-org.example.new"]')?.dataset.state
           === 'disabled');
         const enables = (await calls('setEnabled')).length;
@@ -689,28 +740,37 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         await closeSettings();
       });
 
-    await T('Plugins: settings form from the manifest; a secret is write-only and never rendered back', async () => {
+    await T('Plugins: settings form on its page, from the manifest; a secret is write-only and never rendered back',
+      async () => {
       await ev(() => {
         window.__pl.secrets['org.example.secret'] = { token: 'hunter22-STORED-SECRET' };
         window.__pl.list.find((p) => p.id === 'org.example.secret').missing = [];
         window.__pl.change();
       });
       await show();
-      await page.click('[data-testid="pl-settings-org.example.secret"]');
+      await plPage('org.example.secret');
       await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
       const html = () => ev(() => document.documentElement.outerHTML);
       const vals = () => ev(() => [...document.querySelectorAll('input, textarea, select')].map((x) => x.value));
+      const saves = async () => (await calls('saveSettings')).length;
+      // SETTINGS2: Save draws the form again from what is stored (its rows are new nodes)
+      const gen = () => ev(() => Number(document.querySelector('[data-testid="pl-form"]')?.dataset.gen || 0));
+      const saved = async (n, g0) => {
+        await until((k) => window.__pl.calls.filter((c) => c[0] === 'saveSettings').length === k, n);
+        await until((g) => Number(document.querySelector('[data-testid="pl-form"]')?.dataset.gen || 0) > g, g0);
+      };
       assert.equal(await page.inputValue('[data-testid="pl-field-token"]'), '');
       assert.equal(await page.getAttribute('[data-testid="pl-field-token"]', 'type'), 'password');
       assert.equal(await page.getAttribute('[data-testid="pl-field-token"]', 'placeholder'), 'Saved (type to replace)');
       assert.ok(!(await html()).includes(STORED_SECRET) && !(await vals()).includes(STORED_SECRET));
       assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '3');
       assert.equal(await page.inputValue('[data-testid="pl-field-mode"]'), 'a');
-      // even a host that sent the value back (RigPluginForm.view never does) gets an empty box
-      await page.click('[data-testid="pl-form-cancel"]');
+      // even a host that sent the value back (RigPluginForm.view never does) gets an empty box (Undo changes reads
+      // the stored values again)
       await ev(() => { window.__pl.leak = true; });
-      await page.click('[data-testid="pl-settings-org.example.secret"]');
-      await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
+      const g0 = await gen();
+      await page.click('[data-testid="pl-form-cancel"]');
+      await until((g) => Number(document.querySelector('[data-testid="pl-form"]')?.dataset.gen || 0) > g, g0);
       assert.equal(await page.inputValue('[data-testid="pl-field-token"]'), '');
       assert.ok(!(await html()).includes(STORED_SECRET) && !(await vals()).includes(STORED_SECRET), 'leaked value');
       await ev(() => { window.__pl.leak = false; });
@@ -719,106 +779,106 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await page.click('[data-testid="pl-form-save"]');
       assert.equal(await page.textContent('[data-testid="pl-ferr-n"]'), 'At most 10.');
       assert.deepEqual(await calls('saveSettings'), []);
+      // Undo changes puts back what is stored
+      await page.click('[data-testid="pl-form-cancel"]');
+      await until(() => document.querySelector('[data-testid="pl-field-n"]')?.value === '3');
       // a new secret and values: saved; the secret goes once, and the box never shows it again
       const typed = 'typed-NEW-secret-42';
       await page.fill('[data-testid="pl-field-n"]', '7');
       await page.selectOption('[data-testid="pl-field-mode"]', 'b');
       await page.fill('[data-testid="pl-field-token"]', typed);
+      const g1 = await gen();
       await page.click('[data-testid="pl-form-save"]');
-      await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
+      await saved(1, g1);
       assert.deepEqual(await calls('saveSettings'), [['org.example.secret', { n: 7, mode: 'b' },
         { token: `<${typed.length} chars>` }]]);
-      await page.click('[data-testid="pl-settings-org.example.secret"]');
-      await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
       assert.equal(await page.inputValue('[data-testid="pl-field-token"]'), '');
       assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '7');
       assert.ok(!(await html()).includes(typed) && !(await vals()).includes(typed), 'never rendered back');
       assert.ok(!(await html()).includes(STORED_SECRET));
       await ev(() => document.activeElement?.blur?.());
-      await page.locator('[data-testid="pl-overlay"] .st-pl-card').screenshot({
+      await page.locator('[data-testid="pl-sec-settings"]').screenshot({
         path: path.join(SHOTS, 'mac-plugins-settings.png') });
       // left empty: the stored secret is kept (not sent); Clear sends null
+      const g2 = await gen();
       await page.click('[data-testid="pl-form-save"]');
-      await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
+      await saved(2, g2);
       assert.deepEqual((await calls('saveSettings')).at(-1), ['org.example.secret', { n: 7, mode: 'b' }, {}]);
-      await page.click('[data-testid="pl-settings-org.example.secret"]');
       await until(() => !!document.querySelector('[data-testid="pl-clear-token"]'));
       await page.check('[data-testid="pl-clear-token"]');
+      const g3 = await gen();
       await page.click('[data-testid="pl-form-save"]');
-      await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
+      await saved(3, g3);
       assert.deepEqual((await calls('saveSettings')).at(-1)[2], { token: null });
       // PL4 review N7: an optional host left empty, and a number emptied, save: both dropped (default, or no key)
-      await page.click('[data-testid="pl-settings-org.example.secret"]');
       await until(() => !!document.querySelector('[data-testid="pl-field-mixer"]'));
       await page.fill('[data-testid="pl-field-n"]', '');
+      const g4 = await gen();
       await page.click('[data-testid="pl-form-save"]');
-      await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
+      await saved(4, g4);
       assert.deepEqual((await calls('saveSettings')).at(-1)[2], {});
       assert.deepEqual(await ev(() => window.__pl.lastUnset), ['n', 'mixer']);
+      assert.equal(await saves(), 4);
       await closeSettings();
     });
 
-    // PANELS (2.2, PANEL.md settings.set): a plugin's panel writes its own settings (Swift stores them and says
-    // pluginChanged); an open form shows the stored values, except a box the user has changed meanwhile
-    await T('Plugins: PANELS settings.set: an open settings form takes the stored values; a box being edited keeps '
-      + 'what the user typed',
-      async () => {
-        await ev(() => {
-          window.__pl.values['org.example.secret'] = { n: 4, mode: 'a' };
-          window.__pl.change();
-        });
-        await show();
-        try {
-          await page.click('[data-testid="pl-settings-org.example.secret"]');
-          await until(() => !!document.querySelector('[data-testid="pl-field-n"]'));
-          assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '4');
-          // the panel set mode (Swift: stored, then pluginChanged): the form shows it
-          await ev(() => {
-            window.__pl.values['org.example.secret'] = { n: 4, mode: 'b' };
-            window.__pl.change();
-          });
-          await until(() => document.querySelector('[data-testid="pl-field-mode"]').value === 'b');
-          // the user is typing a count; the panel changes both: the count box keeps theirs, mode follows
-          await page.fill('[data-testid="pl-field-n"]', '9');
-          await ev(() => {
-            window.__pl.values['org.example.secret'] = { n: 2, mode: 'a' };
-            window.__pl.change();
-          });
-          await until(() => document.querySelector('[data-testid="pl-field-mode"]').value === 'a');
-          assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '9');
-          assert.equal(await page.inputValue('[data-testid="pl-field-token"]'), '', 'a secret box is never filled');
-        } finally { // the form closed and the values gone, pass or fail (the next tests open other overlays)
-          if (await ev(() => !document.querySelector('[data-testid="pl-overlay"]').hidden)) {
-            await page.click('[data-testid="pl-form-cancel"]');
-          }
-          await ev(() => {
-            delete window.__pl.values['org.example.secret'];
-            window.__pl.change();
-          });
-          await closeSettings();
-        }
-      });
-
-    await T('Plugins: the log is cleaned; Permissions lists the grants read-only', async () => {
+    await T('Plugins (SETTINGS2): the page follows live changes; a box you changed keeps what you typed (PANELS '
+      + 'settings.set)', async () => {
       await show();
-      await page.click('[data-testid="pl-logs-org.example.running"]');
+      await plPage('org.example.secret');
+      await until(() => !!document.querySelector('[data-testid="pl-field-n"]'));
+      await ev(() => {
+        window.__pl.values['org.example.secret'] = { n: 4, mode: 'a' };
+        window.__pl.change();
+      });
+      await until(() => document.querySelector('[data-testid="pl-field-n"]').value === '4');
+      // the user changes Mode; a later change from elsewhere moves Count but leaves their Mode alone
+      await page.selectOption('[data-testid="pl-field-mode"]', 'b');
+      await ev(() => {
+        window.__pl.values['org.example.secret'] = { n: 9, mode: 'a' };
+        window.__pl.change();
+      });
+      await until(() => document.querySelector('[data-testid="pl-field-n"]').value === '9');
+      assert.equal(await page.inputValue('[data-testid="pl-field-mode"]'), 'b', 'what the user picked stays');
+      // its state follows too: a push that starts it shows on the page and in the list
+      await ev(() => {
+        window.__pl.list.find((p) => p.id === 'org.example.secret').state = 'running';
+        window.__pl.change();
+      });
+      await until(() => document.querySelector('[data-testid="pl-page-state-org.example.secret"]')?.textContent
+        === 'Running');
+      assert.equal(await page.getAttribute('[data-testid="pl-row-org.example.secret"]', 'data-state'), 'running');
+      await ev(() => {
+        const F = window.__pl;
+        F.list.find((p) => p.id === 'org.example.secret').state = 'stopped';
+        delete F.values['org.example.secret'];
+        F.change();
+      });
+      await closeSettings();
+    });
+
+    await T('Plugins: its page has the cleaned log and the grants, read-only', async () => {
+      await show();
+      await plPage('org.example.running');
       await until(() => !!document.querySelector('[data-testid="pl-log"]'));
       const lines = await page.$$eval('[data-testid="pl-log"] li', (l) => l.map((x) => x.textContent));
       assert.equal(lines.length, 2);
       assert.match(lines[0], /info.*connected to evil line two$/);
       assert.doesNotMatch(lines.join(''), /[‮‬\n]/);
-      await page.click('[data-testid="pl-logs-close"]');
-      await page.click('[data-testid="pl-logs-org.example.stopped"]');
-      await until(() => !!document.querySelector('[data-testid="pl-log-empty"]'));
-      await page.click('[data-testid="pl-logs-close"]');
-      await page.click('[data-testid="pl-perms-org.example.running"]');
-      await until(() => !!document.querySelector('[data-testid="pl-perms"]'));
-      assert.deepEqual(await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent)),
+      // Refresh reads it again
+      const reads = (await calls('logs')).length;
+      await page.click('[data-testid="pl-logs-refresh"]');
+      await until((n) => window.__pl.calls.filter((c) => c[0] === 'logs').length > n, reads);
+      // the grants: the sheet's own lines (shared/plugin-sheet.js permissionLines), read-only
+      assert.deepEqual(await page.$$eval('[data-testid="pl-page-perms"] li', (l) => l.map((x) => x.textContent)),
         ['Show short messages in Rig (at most one every 10 seconds)']);
+      assert.equal(await page.isHidden('[data-testid="pl-overlay"]'), true, 'no overlay: it is all on the page');
       // PL4 review N2: Disable keeps the approval, so the hint says Remove takes it back
       assert.equal(await page.textContent('[data-testid="pl-perm-hint"]'),
         'Disable stops it from running. To take these permissions back, remove the plugin.');
-      await page.click('[data-testid="pl-perm-close"]');
+      await back();
+      await plPage('org.example.stopped');
+      await until(() => !!document.querySelector('[data-testid="pl-log-empty"]'));
       await closeSettings();
     });
 
@@ -830,12 +890,12 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           window.__pl.change();
         });
         await show();
-        await page.click('[data-testid="pl-perms-org.example.running"]');
-        await until(() => !!document.querySelector('[data-testid="pl-perms"]'));
-        const lines = await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent));
+        await plPage('org.example.running');
+        await until(() => !!document.querySelector('[data-testid="pl-page-perms"]'));
+        const lines = await page.$$eval('[data-testid="pl-page-perms"] li', (l) => l.map((x) => x.textContent));
         assert.ok(lines.includes('Build setlists from your library and set those songs\' keys (never deletes songs '
           + 'or changes their sounds)'), lines.join(' | '));
-        await page.click('[data-testid="pl-perm-close"]');
+        await back();
         await ev(() => {
           const p = window.__pl.list.find((x) => x.id === 'org.example.running');
           delete p.permissions.setlist;
@@ -847,6 +907,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
     await T('Plugins: Remove asks first and keeps content; a folder that failed to load can be removed too',
       async () => {
       await show();
+      await plPage('org.example.disabled');
       await page.click('[data-testid="pl-remove-org.example.disabled"]');
       await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
       assert.match(await page.textContent('[data-testid="pl-remove-keeps"]'),
@@ -857,6 +918,9 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await page.click('[data-testid="pl-remove-confirm"]');
       await until(() => !document.querySelector('[data-testid="pl-row-org.example.disabled"]'));
       assert.equal(await status(), 'Removed Disabled One.');
+      // SETTINGS2: its page went with it: back on the list
+      assert.equal(await ev(() => window.__rig.views.settings.subpage), null);
+      assert.equal(await page.isVisible('[data-testid="pl-list"]'), true);
       await page.click('[data-testid="pl-remove-org.example.broken"]');
       await page.click('[data-testid="pl-remove-confirm"]');
       await until(() => !document.querySelector('[data-testid="pl-row-org.example.broken"]'));
@@ -882,6 +946,120 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         path: path.join(SHOTS, 'mac-plugins-safe-start.png') });
       await closeSettings();
     });
+    await T('Plugins (SETTINGS2): a row opens its page; ‹ Plugins and Esc go back one level, the focus back on the '
+      + 'row; the next Esc closes Settings', async () => {
+      await show();
+      await until(() => !!document.querySelector('[data-testid="pl-open-org.example.running"]'));
+      await page.focus('[data-testid="pl-open-org.example.running"]');
+      await page.keyboard.press('Enter');
+      await until(() => document.querySelector('[data-testid="settings-subpage-plugins"]')?.dataset.sub
+        === 'org.example.running');
+      assert.equal(await page.textContent('[data-testid="settings-subpage-title"]'), 'Running One');
+      assert.equal(await page.textContent('[data-testid="settings-subpage-back"]'), '‹ Plugins');
+      assert.equal(await ev(() => document.activeElement?.dataset.testid), 'settings-subpage-back',
+        'the focus goes to Back');
+      assert.equal(await page.isVisible('[data-testid="pl-list"]'), false, 'the list makes way');
+      assert.equal(await ev(() => document.documentElement.hasAttribute('data-settings-subpage')), true);
+      assert.deepEqual(await ev(() => window.__rig.views.settings.subpage),
+        { cat: 'plugins', key: 'org.example.running', dynamic: true });
+      // its sections, in order
+      assert.deepEqual(await ev(() => [...document.querySelectorAll('[data-testid="settings-subpage-plugins"] '
+        + '.st-pl-sec')].filter((x) => !x.hidden).map((x) => x.dataset.testid)),
+      ['pl-sec-status', 'pl-sec-permissions', 'pl-sec-log', 'pl-sec-manage']);
+      await page.locator('[data-testid="settings-panel-plugins"]').screenshot({
+        path: path.join(SHOTS, 'mac-plugins-page.png') });
+      // Esc: back to the list, Settings stays open, the focus on the row it came from
+      await page.keyboard.press('Escape');
+      await until(() => !document.querySelector('[data-testid="settings-subpage-plugins"]'));
+      assert.equal(await ev(() => window.__rig.views.settings.isOpen), true, 'Settings is still open');
+      assert.equal(await ev(() => document.activeElement?.dataset.testid), 'pl-open-org.example.running');
+      assert.equal(await ev(() => document.documentElement.hasAttribute('data-settings-subpage')), false);
+      // ‹ Plugins does the same
+      await plPage('org.example.stopped');
+      await back();
+      assert.equal(await ev(() => document.activeElement?.dataset.testid), 'pl-open-org.example.stopped');
+      // Esc over the Remove confirmation closes that only; then Esc goes back; then Esc closes Settings
+      const removes = (await calls('remove')).length;
+      await plPage('org.example.stopped');
+      await page.click('[data-testid="pl-remove-org.example.stopped"]');
+      await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
+      await page.keyboard.press('Escape');
+      await until(() => document.querySelector('[data-testid="pl-overlay"]').hidden);
+      assert.equal(await ev(() => window.__rig.views.settings.subpage?.key), 'org.example.stopped');
+      await page.keyboard.press('Escape');
+      await until(() => !window.__rig.views.settings.subpage);
+      await page.keyboard.press('Escape');
+      await until(() => !window.__rig.views.settings.isOpen);
+      assert.equal((await calls('remove')).length, removes, 'nothing removed');
+    });
+
+    await T('Plugins (SETTINGS2): another category, or closing Settings, leaves the page; a deep link lands on it',
+      async () => {
+        await show();
+        await plPage('org.example.running');
+        await page.click('[data-testid="settings-tab-about"]');
+        assert.equal(await ev(() => window.__rig.views.settings.subpage), null);
+        await page.click('[data-testid="settings-tab-plugins"]');
+        await until(() => !!document.querySelector('[data-testid="pl-list"]')?.offsetParent);
+        await plPage('org.example.running');
+        await closeSettings();
+        assert.equal(await ev(() => document.documentElement.hasAttribute('data-settings-subpage')), false);
+        // openSettings({section: 'plugins/<id>'}) and {section: 'plugins', page}
+        await ev(() => window.__rig.ctx.openSettings({ section: 'plugins/org.example.crashed' }));
+        await until(() => window.__rig.views.settings.subpage?.key === 'org.example.crashed'
+          && !!document.querySelector('[data-testid="pl-page-state-org.example.crashed"]'));
+        assert.equal(await page.textContent('[data-testid="settings-subpage-title"]'), 'Crashed One');
+        await ev(() => window.__rig.ctx.openSettings({ section: 'plugins', page: 'org.example.stopped' }));
+        await until(() => window.__rig.views.settings.subpage?.key === 'org.example.stopped');
+        // an id that isn't installed: the list
+        await closeSettings();
+        await ev(() => window.__rig.ctx.openSettings({ section: 'plugins/org.example.nope' }));
+        await until(() => window.__rig.views.settings.category === 'plugins');
+        await page.waitForTimeout(200);
+        assert.equal(await ev(() => window.__rig.views.settings.subpage), null);
+        await closeSettings();
+      });
+
+    await T('Plugins (SETTINGS2): the row switch turns a plugin off and on (no sheet when nothing is new)',
+      async () => {
+      await show();
+      const sw = '[data-testid="pl-switch-org.example.stopped"]';
+      await until((q) => !!document.querySelector(q), sw);
+      assert.equal(await page.getAttribute(sw, 'aria-pressed'), 'true');
+      const before = (await calls('setEnabled')).length;
+      await page.click(sw);
+      await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
+        === 'disabled');
+      assert.equal(await page.getAttribute(sw, 'aria-pressed'), 'false');
+      assert.equal(await ev(() => document.activeElement?.dataset.testid), 'pl-switch-org.example.stopped',
+        'the focus stays on the switch through the redraw');
+      await page.click(sw);
+      await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
+        === 'stopped');
+      assert.equal(await page.isHidden('[data-testid="pl-overlay"]'), true, 'no sheet');
+      assert.deepEqual((await calls('setEnabled')).slice(before),
+        [['org.example.stopped', false], ['org.example.stopped', true]]);
+      await closeSettings();
+    });
+
+    await T('Plugins (SETTINGS2): the category summary; the search finds a plugin by its name', async () => {
+      await show();
+      await until(() => /installed/.test(document.querySelector('[data-testid="settings-sum-plugins"]')
+        ?.textContent || ''));
+      assert.match(await page.textContent('[data-testid="settings-sum-plugins"]'), /^\d+ installed · \d+ running/);
+      const n = await ev(() => window.__rig.views.settings.v6.search('Crashed One'));
+      assert.ok(n >= 1, `hits: ${n}`);
+      assert.equal(await ev(() => window.__rig.views.settings.v6.hits[0].el.dataset.testid),
+        'pl-row-org.example.crashed');
+      // a search leaves a plugin's page (its own content is the list)
+      await ev(() => window.__rig.views.settings.v6.search(''));
+      await plPage('org.example.running');
+      await ev(() => window.__rig.views.settings.v6.search('Stopped One'));
+      assert.equal(await ev(() => window.__rig.views.settings.subpage), null);
+      await ev(() => window.__rig.views.settings.v6.search(''));
+      await closeSettings();
+    });
+
     await T('Plugins (PL7): the connection line, an export learned to a key fires it, Pause all stops integrations',
       async () => {
         const id = 'org.example.stopped';
@@ -895,6 +1073,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           p.net = { open: 1, connecting: 1, lastAddress: '192.168.1.20', lastError: 'net.ws.open: the host ‮x' };
           window.__pl.change();
         }, id);
+        await until((i) => document.querySelector(`[data-testid="pl-row-${i}"]`)?.dataset.state === 'running', id);
+        await plPage(id);
         await until((i) => !!document.querySelector(`[data-testid="pl-net-${i}"]`), id);
         const net = await page.textContent(`[data-testid="pl-net-${id}"]`);
         assert.match(net, /^Connections: 1 open · 1 connecting · last reached 192\.168\.1\.20 · last refused: /);
@@ -945,6 +1125,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         assert.equal(await ev((i) => (window.__rig.store.get().settings.midiLearn || {})[`plugin:${i}:next`], id),
           undefined);
         await show();
+        await plPage(id);
         // pl7-skeptic N5: no export rows for a disabled plugin (the host fires nothing for it)
         await ev((i) => {
           window.__pl.list.find((x) => x.id === i).enabled = false;
@@ -957,18 +1138,22 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         }, id);
         await until((i) => !!document.querySelector(`[data-testid="pl-exports-${i}"]`), id);
         // Pause all: the running integration stops; Run is off until Resume
+        await back();
         assert.equal(await page.isHidden('[data-testid="pl-paused"]'), true);
         await page.click('[data-testid="pl-pause"]');
         await until(() => !document.querySelector('[data-testid="pl-paused"]').hidden);
         assert.deepEqual(await calls('pauseAll'), [[true]]);
         assert.equal(await rowState(id), 'stopped');
         assert.equal(await page.textContent('[data-testid="pl-pause"]'), 'Resume plugins');
-        assert.equal(await page.isDisabled(`[data-testid="pl-run-${id}"]`), true, 'Run waits for Resume');
         await page.locator('[data-testid="settings-panel-plugins"]').screenshot({
           path: path.join(SHOTS, 'mac-plugins-paused.png') });
+        await plPage(id);
+        assert.equal(await page.isDisabled(`[data-testid="pl-run-${id}"]`), true, 'Run waits for Resume');
+        await back();
         await page.click('[data-testid="pl-pause"]');
         await until(() => document.querySelector('[data-testid="pl-paused"]').hidden);
         assert.deepEqual(await calls('pauseAll'), [[true], [false]]);
+        await plPage(id);
         assert.equal(await page.isDisabled(`[data-testid="pl-run-${id}"]`), false);
         await closeSettings();
       });
@@ -976,11 +1161,12 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
   } finally {
     await T('Plugins (PLAYNOTES): a `play` integration has "Keep playing quietly while I play", off by default',
       async () => {
-        const { context, page, ev, until, show, calls } = await open({ plugins: FAKE_PLUGINS });
+        const { context, page, ev, until, show, calls, plPage } = await open({ plugins: FAKE_PLUGINS });
         try {
           const id = 'org.example.stopped';
           await show();
           await until((i) => !!document.querySelector(`[data-testid="pl-row-${i}"]`), id);
+          await plPage(id); // SETTINGS2: on its page, under Permissions
           assert.equal(await ev((i) => !!document.querySelector(`[data-testid="pl-under-${i}"]`), id), false,
             'no play permission: no row');
           await ev((i) => {
@@ -1008,6 +1194,69 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           await until(() => /stops when you play/.test(document.querySelector('[data-testid="pl-status"]')
             .textContent));
           assert.deepEqual(await calls('setPlayUnder'), [[id, true], [id, false]]);
+        } finally {
+          await context.close();
+        }
+      });
+    await T('Plugins (SETTINGS2): the summary shows before Plugins was opened; the module still loads only then',
+      async () => {
+        const { context, page, requests, ev, until, show, calls } = await open({ plugins: FAKE_PLUGINS });
+        try {
+          await show('about');
+          await until(() => /installed/.test(document.querySelector('[data-testid="settings-sum-plugins"]')
+            ?.textContent || ''));
+          assert.match(await page.textContent('[data-testid="settings-sum-plugins"]'), /^\d+ installed · \d+ running/);
+          assert.ok(!requests.some((u) => /settings-plugins/.test(u)), 'the module is not loaded for the summary');
+          assert.ok((await calls('list')).length >= 1);
+          assert.notEqual(await ev(() => window.__pl.watching), true, 'nothing watched for the summary');
+        } finally {
+          await context.close();
+        }
+      });
+
+    await T('Plugins (SETTINGS2 / PANELS seam): a `panel` plugin\'s page shows or hides its tab in Perform\'s sidebar',
+      async () => {
+        const { context, page, ev, until, show, plPage } = await open({ plugins: FAKE_PLUGINS });
+        try {
+          const id = 'org.example.running';
+          // the fixture has no Perform: a stand-in for the sidebar's layout (ctx.pluginSidebarTab, read when the
+          // Plugins module loads)
+          await ev(() => {
+            window.__tabs = { has: new Set(['plugin:org.example.running']), hidden: new Set(), sets: [] };
+            window.__rig.ctx.pluginSidebarTab = {
+              has: (m) => window.__tabs.has.has(m),
+              shown: (m) => !window.__tabs.hidden.has(m),
+              set: (m, on) => {
+                window.__tabs.sets.push([m, on]);
+                if (on) window.__tabs.hidden.delete(m);
+                else window.__tabs.hidden.add(m);
+              },
+            };
+          });
+          await show();
+          await until((i) => !!document.querySelector(`[data-testid="pl-row-${i}"]`), id);
+          await plPage(id);
+          assert.equal(await ev((i) => !!document.querySelector(`[data-testid="pl-tab-${i}"]`), id), false,
+            'no `panel` permission: no row');
+          assert.equal(await ev(() => document.querySelector('[data-testid="pl-sec-sidebar"]').hidden), true);
+          await ev((i) => {
+            const p = window.__pl.list.find((x) => x.id === i);
+            p.permissions = { ...p.permissions, panel: true };
+            p.approved = { ...p.approved, panel: true };
+            window.__pl.change();
+          }, id);
+          await until((i) => !!document.querySelector(`[data-testid="pl-tab-${i}"]`), id);
+          const tab = `[data-testid="pl-tab-${id}"]`;
+          assert.equal(await page.getAttribute(tab, 'aria-pressed'), 'true');
+          assert.equal(await page.textContent(tab), 'Shown');
+          await page.click(tab);
+          await until((t) => document.querySelector(t)?.getAttribute('aria-pressed') === 'false', tab);
+          assert.equal(await page.textContent(tab), 'Hidden');
+          assert.deepEqual(await ev(() => window.__tabs.sets), [[`plugin:${id}`, false]]);
+          // the sidebar doesn't have its tab (the plugin is off): a line instead of the switch
+          await ev(() => window.__tabs.has.clear());
+          await ev(() => window.__pl.change());
+          await until((i) => !!document.querySelector(`[data-testid="pl-tab-later-${i}"]`), id);
         } finally {
           await context.close();
         }

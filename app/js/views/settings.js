@@ -5,6 +5,8 @@
 // ctx.store.set('settings.*') (the controller reacts: latency → engine.restart, output → setSinkId,
 // mono → setMono, MIDI input → midi.select, 2.0 voices / buffer / voice limit → the bridge engine); transient
 // actions (restart audio, MIDI learn, pads) go through ctx.controller.
+// SETTINGS2 (2.2): a category can open a subpage in place of its content (settings-subpage.js: Settings › Plugins ›
+// <plugin>, Settings › Mac › Phone remote); open({section: 'plugins/<id>'}) or open({section, page}) lands on one.
 import { loadComponents, markDialog } from './_fallback-components.js';
 import { LEARNABLE, SLOT_COUNT, MAX_SLOTS, slotGainIndex, formatValue, describe }
   from '../shared/params.js';
@@ -13,13 +15,14 @@ import { noteName } from '../shared/music.js';
 import { pickableThemes, resolveThemeId, lightSiblings, byId as themeById, LIGHT_AUTO_KEY } from '../shared/themes.js';
 import { latencyHint } from './components/latencyHint.js';
 import { mountHotkeys, mountUpdates } from './settings-mac.js';
-import { mountRemote } from './settings-remote.js';
+import { mountRemote, remoteSummary } from './settings-remote.js';
 import { mountKeyboards } from './settings-keyboards.js';
 import { clickSettingsOf } from '../shared/click-math.js';
 import { midiListen } from '../midi.js'; // MIDIFB
 import { pairLabel } from './edit/output-pick.js'; // OUT (D42)
 import { mountGarageBandImport } from './settings-import.js';
 import { mountDeleteSamples } from './settings-delete-samples.js'; // DELSOUNDS
+import { createSubpages, SUBPAGE_FLAG } from './settings-subpage.js'; // SETTINGS2
 import {
   POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf, songTapOf,
 } from '../store.js';
@@ -373,6 +376,7 @@ export function mountSettings(el, ctx) {
   let v6Loading = null;
   let destroyed = false;
   let pluginsView = null; // lane PL4: views/settings-plugins.js once the Plugins category was shown (showPlugins)
+  let pluginsPeek = ''; // SETTINGS2: the Plugins summary from one list() when Settings opens, before showPlugins
   let pluginsLoading = null;
   let statsTimer = null;
   let prevFocus = null;
@@ -467,6 +471,17 @@ export function mountSettings(el, ctx) {
     }
     d.lastElementChild.append(...nodes.flat().filter(Boolean));
   };
+  // SETTINGS2: subpages (one level, one at a time), shared by the categories
+  const subs = createSubpages({
+    h, btn, panels, isOpen: () => isOpen, current: () => current,
+    labelOf: (cat) => (cats.find((c) => c.id === cat) || {}).label || tabs.get(cat)?.firstChild?.textContent || cat,
+    onChange: () => v6?.refresh?.(),
+  });
+  cleanups.push(() => subs.destroy());
+  /** SETTINGS2: a row that opens a subpage: its name, its one-line state, › (the look of a plugin's row). */
+  const subLink = (cat, key, label, sum, testid) => h('button.st-sub-link', { type: 'button', 'data-testid': testid,
+    on: { click: (e) => subs.open(cat, key, { from: e.currentTarget }) } },
+  h('span.st-sub-name', { text: label }), sum, h('span.st-sub-chev', { 'aria-hidden': 'true', text: '›' }));
   const dialog = h('div.st-dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: -1 },
     h('header.st-head', {}, h('h1.st-title', { id: titleId, text: 'Settings' }), closeBtn),
     h('div.st-main', {}, nav, body),
@@ -486,9 +501,12 @@ export function mountSettings(el, ctx) {
     if (!isOpen || e.key !== 'Escape' || html.hasAttribute('data-hotkey-capture')) return;
     if (html.hasAttribute('data-gb-import')) return;
     if (html.hasAttribute('data-settings-search')) return; // UI v6 U6: Esc clears the search box first
+    if (html.hasAttribute(SUBPAGE_FLAG)) return; // SETTINGS2: Esc goes back one level (subs.escape, below)
     e.preventDefault();
     requestClose();
   }, true);
+  // SETTINGS2: on a subpage, Esc is Back (after the listener above, which stands down on the flag)
+  listen(window, 'keydown', (e) => subs.escape(e), true);
   listen(el, 'keydown', (e) => {
     if (e.key === 'Tab') {
       const f = [...dialog.querySelectorAll('button:not([disabled]),select:not([disabled]),input:not([disabled]):not([type=hidden]),[tabindex="0"]')].filter((x) => x.offsetParent !== null);
@@ -2043,10 +2061,16 @@ export function mountSettings(el, ctx) {
         h('h2.st-h2', { text: 'Updates' }), updates.toggleRow));
     } else updates.el.prepend(updates.toggleRow); // a window.rig without isElectron: keep the switch by its line
   }
-  // remote lane (D45): Settings › Mac › Remote, the browser remote (native Mac app only)
+  // remote lane (D45): Settings › Mac › Remote, the browser remote (native Mac app only). SETTINGS2: its own subpage
+  // (a static one: still searchable, and the 'remote' deep link of the request banner opens it); Mac shows one line
   if (hasRemote && panels.has('mac')) {
-    const remote = mountRemote(macDeps);
-    place('mac', remote.el);
+    const remoteLine = h('span.st-sub-sum', { 'data-testid': 'remote-summary', text: 'Off' });
+    const remote = mountRemote({ ...macDeps, onRender: (info) => setText(remoteLine, remoteSummary(info)) });
+    place('mac', h('section.st-section', { 'aria-label': 'Remote', 'data-section': 'remote-entry' },
+      h('h2.st-h2', { text: 'Remote' }),
+      subLink('mac', 'remote', 'Phone remote', remoteLine, 'settings-open-remote')));
+    subs.define('mac', 'remote', { title: 'Phone remote', el: remote.el,
+      opener: () => panels.get('mac').querySelector('[data-testid="settings-open-remote"]') });
     cleanups.push(() => remote.destroy());
   }
   // onboarding O9: the live resource line is a diagnostic, not a setting
@@ -2201,6 +2225,7 @@ export function mountSettings(el, ctx) {
   function showCategory(id, { remember = false, focus = false } = {}) {
     const cat = tabs.has(id) ? id : cats[0].id;
     if (cat !== current) {
+      if (subs.active()) subs.close({ focus: false }); // SETTINGS2: leaving the category leaves its subpage
       current = cat;
       for (const [k, t] of tabs) {
         const on = k === cat;
@@ -2222,6 +2247,7 @@ export function mountSettings(el, ctx) {
     }
     if (remember) writeLastCat(cat);
     if (focus) tabs.get(cat).focus();
+    subs.sync();
     v6?.shown?.(cat, { remember, focus });
     if (cat === 'plugins') showPlugins();
     else if (pluginsView) pluginsView.hidden(); // no change pushes while another category shows (PL4 review N9)
@@ -2231,7 +2257,9 @@ export function mountSettings(el, ctx) {
   function showPlugins() {
     if (!hasPlugins) return;
     if (pluginsView) return pluginsView.shown();
-    pluginsLoading ||= import('./settings-plugins.js').then((m) => {
+    // SETTINGS2: with the v6 sidebar's layout, for a plugin page's "Tab in Perform's sidebar" (PANELS)
+    pluginsLoading ||= Promise.all([import('./settings-plugins.js'),
+      import('./v6/sidebar/sidebar.js').catch(() => null)]).then(([m, sb]) => {
       if (destroyed) return;
       // lane PL7: an integration's exports are learned like the Learn table's buttons (controller.learn)
       const learn = {
@@ -2262,15 +2290,49 @@ export function mountSettings(el, ctx) {
         messages: LEARN_MESSAGES,
         name: learnName, // pl7-skeptic S2: what a learn took (`replaced`) is named as the Learn table names it
       };
-      pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn });
+      // SETTINGS2: each plugin's page is a subpage of Plugins; ctx.pluginSidebarTab stands in for the sidebar's
+      // layout (tests: the settings fixture has no Perform)
+      const subpage = {
+        open: (key, o) => (current === 'plugins' ? subs.open('plugins', key, o) : null),
+        close: (o) => (subs.active()?.cat === 'plugins' ? subs.close(o) : false),
+        active: () => (subs.active()?.cat === 'plugins' ? subs.active().key : null),
+      };
+      const sidebarTab = ctx.pluginSidebarTab
+        || (sb ? m.sidebarTabOf(sb.sidebarLayout(), sb.prefsWithShown) : null);
+      pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn, subpage, sidebarTab,
+        onSummary: () => v6?.refresh?.() });
       place('plugins', pluginsView.el);
       if (current !== 'plugins' || !isOpen) pluginsView.hidden(); // left (or closed) while the module loaded
+      else if (pendingPage) pluginsView.openPage(pendingPage, { focus: false });
+      pendingPage = null;
       cleanups.push(() => pluginsView.destroy());
     }, (err) => {
       pluginsLoading = null;
       console.warn('[settings] settings-plugins.js could not load', err);
     });
   }
+  // SETTINGS2: the Plugins line in the category list has a summary before Plugins was first shown (the module and
+  // its change pushes stay lazy: one list() answer, nothing watched)
+  function peekPlugins() {
+    if (!hasPlugins || pluginsView || typeof rig.plugins.list !== 'function') return;
+    // a dynamic import: no plugin code is fetched without rig.plugins (PL4: iPad, Chrome, an older host)
+    const list = Promise.resolve().then(() => rig.plugins.list());
+    Promise.all([import('../shared/plugin-summary.js'), list]).then(([m, r]) => {
+      if (pluginsView || !r || r.error || !Array.isArray(r.plugins)) return;
+      pluginsPeek = m.pluginsSummary({ plugins: r.plugins, paused: r.paused === true });
+      v6?.refresh?.();
+    }, () => {});
+  }
+  // SETTINGS2: a plugin's page by its id (a deep link); before the module has loaded, once it has
+  let pendingPage = null;
+  subs.provide('plugins', (id) => {
+    if (pluginsView) {
+      pluginsView.openPage(id, { focus: false });
+      return true;
+    }
+    pendingPage = id;
+    return hasPlugins;
+  });
   listen(nav, 'keydown', (e) => {
     const ids = [...tabs.keys()];
     const i = ids.indexOf(e.target?.dataset?.cat);
@@ -2295,6 +2357,11 @@ export function mountSettings(el, ctx) {
    */
   function resolveSection(name) {
     if (!name || typeof name !== 'string') return null;
+    // SETTINGS2: 'plugins/<id>': a category and one of its subpages
+    const slash = name.indexOf('/');
+    if (slash > 0 && tabs.has(name.slice(0, slash))) {
+      return { cat: name.slice(0, slash), sec: null, page: name.slice(slash + 1) };
+    }
     if (tabs.has(name)) return { cat: name, sec: null };
     if (name === 'mac') return { cat: macCat, sec: body.querySelector('[data-section="menubar"]') }; // Chrome: Look
     const key = /^[\w-]+$/.test(name) ? name : '';
@@ -2305,10 +2372,13 @@ export function mountSettings(el, ctx) {
     return null;
   }
   /** open({section}): show its category, bring the section into view and focus its first control (Quick › Theme). */
-  function revealSection(name) {
+  function revealSection(name, page = null) {
     const r = resolveSection(name);
     if (!r) return false;
     showCategory(r.cat);
+    // SETTINGS2: a subpage named (open({page}) or 'cat/page'), or the static subpage the section sits in
+    const sub = r.page || (typeof page === 'string' && page ? page : null) || (r.sec ? subs.keyOf(r.sec) : null);
+    if (sub) subs.go(r.cat, sub);
     const sec = r.sec;
     if (!sec) return true;
     const adv = sec.closest('details.st-adv');
@@ -2370,7 +2440,7 @@ export function mountSettings(el, ctx) {
   // ---- open / close
   function open(opts = {}) {
     if (isOpen) {
-      revealSection(opts && opts.section);
+      revealSection(opts && opts.section, opts && opts.page);
       return;
     }
     isOpen = true;
@@ -2391,8 +2461,10 @@ export function mountSettings(el, ctx) {
     if (updates) updates.refresh();
     if (hotkeys) hotkeys.refresh();
     renderSound2();
-    const linked = revealSection(opts && opts.section);
+    peekPlugins();
+    const linked = revealSection(opts && opts.section, opts && opts.page);
     if (!linked) showCategory(readLastCat());
+    subs.sync();
     v6?.opened?.(linked);
     syncOrientation();
     markDialog('settings', true);
@@ -2411,6 +2483,8 @@ export function mountSettings(el, ctx) {
     stopPedalTest();
     pedalIdle();
     if (gbImport) gbImport.close();
+    subs.close({ focus: false }); // SETTINGS2: the next open starts on the category's own content
+    subs.sync();
     if (pluginsView) {
       pluginsView.close();
       pluginsView.hidden();
@@ -2447,6 +2521,8 @@ export function mountSettings(el, ctx) {
     velLabel: (v) => (VEL_OPTS.find((o) => o.value === v) || VEL_OPTS[1]).label,
     latencyLabel: (v) => (LATENCY_OPTS.find((o) => o.value === v) || {}).label || '',
     about: () => aboutInfo, manualBackupAt: () => manualBackupAt,
+    subpages: subs, // SETTINGS2: the search leaves a subpage, and a hit inside a static one opens it
+    pluginsSummary: () => (pluginsView ? pluginsView.summary() || pluginsPeek : pluginsPeek),
   };
   function loadV6() {
     if (v6 || v6Loading) return;
@@ -2515,6 +2591,12 @@ export function mountSettings(el, ctx) {
     get v6() {
       return v6;
     },
+    /** SETTINGS2: the subpage on show ({cat, key, dynamic}) or null. */
+    get subpage() {
+      return subs.active();
+    },
+    /** SETTINGS2: back one level (as Esc / ‹ Back). */
+    back: () => subs.close({ focus: true }),
     _debug: { startPedalTest, toggleLearn, renderSamples, showCategory, resolveSection, components: C.__source },
   };
 }
