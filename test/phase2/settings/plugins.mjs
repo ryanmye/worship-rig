@@ -822,6 +822,28 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await closeSettings();
     });
 
+    await T('Plugins (SETLIST): a `setlist` integration\'s permissions say it builds setlists and sets keys',
+      async () => {
+        await ev(() => {
+          const p = window.__pl.list.find((x) => x.id === 'org.example.running');
+          p.permissions = { ...p.permissions, setlist: true };
+          window.__pl.change();
+        });
+        await show();
+        await page.click('[data-testid="pl-perms-org.example.running"]');
+        await until(() => !!document.querySelector('[data-testid="pl-perms"]'));
+        const lines = await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent));
+        assert.ok(lines.includes('Build setlists from your library and set those songs\' keys (never deletes songs '
+          + 'or changes their sounds)'), lines.join(' | '));
+        await page.click('[data-testid="pl-perm-close"]');
+        await ev(() => {
+          const p = window.__pl.list.find((x) => x.id === 'org.example.running');
+          delete p.permissions.setlist;
+          window.__pl.change();
+        });
+        await closeSettings();
+      });
+
     await T('Plugins: Remove asks first and keeps content; a folder that failed to load can be removed too',
       async () => {
       await show();

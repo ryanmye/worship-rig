@@ -51,6 +51,7 @@ final class RigHost: NSObject, ObservableObject {
     /// PLAYNOTES (2.2): a plugin's notes (`play`, plugin API 1.1), made with `plugins`.
     private(set) var pluginPlay: RigPluginPlay?
     private(set) var pluginPanels: RigPluginPanels?
+    private(set) var pluginSetlist: RigPluginSetlist?
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
@@ -270,6 +271,7 @@ final class RigHost: NSObject, ObservableObject {
         let panels = RigPluginPanels(plugins: p) // PANELS (2.2): plugin tabs in Perform's sidebar (chains runEvent)
         shellRouter.register(panels)
         pluginPanels = panels
+        pluginSetlist = RigPluginSetlist(plugins: p) // SETLIST (API 1.1): setlist.set / setlist.undo
     }
 
     /// The self-test's `plugins-*` step (RigSelfTestPlugins.swift): plugins on, mid-run, over a temporary store that

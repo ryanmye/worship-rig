@@ -1587,7 +1587,7 @@
    "name": "a bidi / newline name is refused (review round 1 N8: plainText)",
    "base": "integration",
    "set": {
-    "name": "\u202eOfficial\nRig"
+    "name": "‮Official\nRig"
    },
    "expect": {
     "code": "invalid",
@@ -1628,7 +1628,7 @@
    "name": "a description with an isolate (N8)",
    "base": "integration",
    "set": {
-    "description": "a\u2067b"
+    "description": "a⁧b"
    },
    "expect": {
     "code": "invalid",
@@ -1639,7 +1639,7 @@
    "name": "a name with a zero-width space (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a\u200bb"
+    "name": "a​b"
    },
    "expect": {
     "code": "invalid",
@@ -1650,7 +1650,7 @@
    "name": "a name with a BOM (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a\ufeffb"
+    "name": "a﻿b"
    },
    "expect": {
     "code": "invalid",
@@ -1661,7 +1661,7 @@
    "name": "a name with an invisible times (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a\u2062b"
+    "name": "a⁢b"
    },
    "expect": {
     "code": "invalid",
@@ -1672,7 +1672,7 @@
    "name": "a name with interlinear annotation (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a\ufffab"
+    "name": "a￺b"
    },
    "expect": {
     "code": "invalid",
@@ -1683,7 +1683,7 @@
    "name": "a name with a tag character (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a\udb40\udc41b"
+    "name": "a󠁁b"
    },
    "expect": {
     "code": "invalid",
@@ -1694,7 +1694,7 @@
    "name": "an author with 5 combining marks in a row (R2-N2)",
    "base": "integration",
    "set": {
-    "author": "e\u0301\u0301\u0301\u0301\u0301"
+    "author": "é́́́́"
    },
    "expect": {
     "code": "invalid",
@@ -1705,7 +1705,7 @@
    "name": "a name with 4 combining marks in a row is fine (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "e\u0301\u0301\u0301\u0301"
+    "name": "é́́́"
    },
    "expect": "ok"
   },
@@ -1713,7 +1713,7 @@
    "name": "a name with a ZWJ emoji sequence is fine (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "👩\u200d💻 Keys"
+    "name": "👩‍💻 Keys"
    },
    "expect": "ok"
   },
@@ -2896,6 +2896,51 @@
    "expect": {
     "code": "invalid",
     "field": "permissions.panel"
+   }
+  },
+  {
+   "name": "SETLIST: setlist true on an API 1.1 integration",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.setlist": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "SETLIST: setlist needs API 1.1",
+   "base": "integration",
+   "set": {
+    "permissions.setlist": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.setlist"
+   },
+   "host": true
+  },
+  {
+   "name": "SETLIST: setlist false is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.setlist": false
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.setlist"
+   }
+  },
+  {
+   "name": "SETLIST: an importer can't ask for setlist",
+   "base": "importer",
+   "set": {
+    "api": "1.1",
+    "permissions.setlist": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.setlist"
    }
   }
  ],

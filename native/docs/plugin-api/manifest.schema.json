@@ -341,6 +341,10 @@
         "play": {
           "description": "API 1.1 (Rig 2.2): play notes on the user's own instruments, within Rig's caps (api.md §9.5). Needs api \"1.1\" or later and should say minRig \"2.2.0\" (a host rule and a rigp rule).",
           "const": true
+        },
+        "setlist": {
+          "description": "API 1.1 (Rig 2.2): build setlists from songs in the user's library and set those songs' keys (api.md §9.7). Needs api \"1.1\" or later and should say minRig \"2.2.0\" (a host rule and a rigp rule).",
+          "const": true
         }
       }
     },

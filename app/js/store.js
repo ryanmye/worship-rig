@@ -3793,6 +3793,29 @@ export function createStore(opts = {}) {
       changed(paths);
       return true;
     },
+    /**
+     * SETLIST (plugin API 1.1): a setlist's whole song list at once. Perform's position follows the current entry:
+     * the same song at the same place stays, else its first place in the new list, else a gap where it was.
+     * @returns {boolean} false: no such setlist, or nothing changed
+     */
+    replaceSetlistSongs(setlistId, songIds) {
+      const sl = state.setlists[setlistId];
+      if (!sl || !Array.isArray(songIds)) return false;
+      const ids = songIds.filter((s) => typeof s === 'string' && state.songs[s] && !isTrialId(s));
+      if (deepEqual(ids, sl.songIds)) return false;
+      const old = sl.songIds;
+      const before = navState(navBase());
+      const paths = [put(['setlists', setlistId, 'songIds'], ids)];
+      paths.push(...reposition(before, setlistId, (pos, gap) => {
+        if (gap) return { pos: Math.min(pos, ids.length), gap };
+        const cur = old[pos];
+        if (ids[pos] === cur) return { pos, gap: false };
+        const at = ids.indexOf(cur);
+        return at >= 0 ? { pos: at, gap: false } : { pos: Math.min(pos, ids.length), gap: true };
+      }));
+      changed(paths);
+      return true;
+    },
     moveSetlist(from, to) {
       const ids = state.setlistOrder.slice();
       if (from < 0 || from >= ids.length) return false;

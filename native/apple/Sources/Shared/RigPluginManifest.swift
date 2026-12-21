@@ -28,9 +28,8 @@
 #if os(macOS)
 import Foundation
 
-/// The plugin API this host speaks (§3.2 Versioning: one major, every minor up to its own). PLAYNOTES (Rig 2.2):
-/// 1.1 adds the `play` permission and play.start / play.notes / play.stop (api.md §9.6); a 1.0 manifest runs as
-/// before.
+/// The plugin API this host speaks (§3.2 Versioning: one major, every minor up to its own). Rig 2.2: 1.1 adds the
+/// `play`, `panel` and `setlist` permissions and their methods (api.md §9.5 to §9.7); a 1.0 manifest runs as before.
 enum RigPluginAPI {
     static let major = 1
     static let minor = 1
@@ -150,7 +149,7 @@ struct RigPluginManifest {
     /// Which permission each kind may declare (§3.3). Content packs run no code, so they declare none.
     static let permissionsByKind: [Kind: Set<String>] = [
         .importer: ["read", "write", "convert", "quotaGB", "notify"],
-        .integration: ["read", "actions", "net", "exports", "notify", "play"],
+        .integration: ["read", "actions", "net", "exports", "notify", "play", "setlist"],
         .content: [],
     ]
     static let maxQuotaGB = 60.0
@@ -430,6 +429,10 @@ private struct RigPluginManifestChecker {
         if perms["play"] != nil, minor < 1 {
             throw bad("permissions.play", "play needs plugin API 1.1 (set api to \"1.1\")")
         }
+        // SETLIST (host rule): `setlist` is API 1.1's; a manifest written for 1.0 can't ask for it
+        if perms["setlist"] != nil, minor < 1 {
+            throw bad("permissions.setlist", "setlist needs plugin API 1.1 (set api to \"1.1\")")
+        }
         let (actions, notify) = try checkPermissions(perms, kind: kind, settings: settings)
         try checkBlock(kind, perms)
         let panelTitle = try checkPanel(perms, minor: minor)
@@ -557,6 +560,12 @@ private struct RigPluginManifestChecker {
             // PLAYNOTES (API 1.1): play notes on the user's instruments, within Rig's caps (RigPluginPlayPolicy)
             guard Self.isBool(pl), (pl as? NSNumber)?.boolValue == true else {
                 throw bad("permissions.play", "play must be true (leave it out for no notes)")
+            }
+        }
+        if let sl = p["setlist"] {
+            // SETLIST (API 1.1): build setlists from library songs and set their keys (RigPluginSetlistPolicy)
+            guard Self.isBool(sl), (sl as? NSNumber)?.boolValue == true else {
+                throw bad("permissions.setlist", "setlist must be true (leave it out for no setlists)")
             }
         }
         if let c = p["convert"] {

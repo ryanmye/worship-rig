@@ -1789,6 +1789,17 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
       pluginActions = null;
       return { ok: false, error: 'failed' };
     });
+  // SETLIST (API 1.1): an integration's setlist.set / setlist.undo (Swift checked the permission, rate and shape;
+  // `from` is its stamp). plugin-setlist.js is loaded on the first call only.
+  let pluginSetlist = null;
+  globalThis.__rigShell.pluginSetlist = (from, req) => {
+    pluginSetlist ||= import('./plugin-setlist.js').then((m) => m.createPluginSetlist({ store, toast }));
+    return pluginSetlist.then((ps) => ps.call(from, req), (err) => {
+      console.warn('[plugins] plugin-setlist.js could not load', err);
+      pluginSetlist = null;
+      return { ok: false, error: 'failed' };
+    });
+  };
   // lane PL8 (midway review M4): the plugin instance's lag governor, read-only, for the self-test (null: none yet)
   globalThis.__rigShell.pluginLag = () => (pluginActions ? pluginActions.then((pa) => pa.lag(), () => null) : null);
   // PLUGINS21: a plugin update installs only at a quiet moment, never mid-song: no input (notes, keys, pedals, the
