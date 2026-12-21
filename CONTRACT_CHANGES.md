@@ -17681,3 +17681,50 @@ lives in Edit) are left for Ryan.
   themes' box backgrounds are overridden, their lit-lamp colours kept. Reversed (`toggle` with `className:
   'qs-switch'`) is drawn as Settings' switch (40 × 24 track, the thumb in the accent's ink when on, the darker OFF
   track on light themes). Same writes (settings.pedalInvert), same lock freeze.
+
+## DESIGN-E (2.1.x): four design calls from the UI review
+
+Ryan's picks from the 2.1.0 UI review (items UI-n): UI-8 (Edit part), UI-9 option a, UI-14 option a, UI-26 option a.
+No stored data, PARAMS row or store schema changes; app/js/engine untouched.
+
+- **UI-8. Wheels & pedal moved from Edit › Master to Edit › Song.** New `v6/edit/wheels.js` `mountWheels(host, ctx,
+  {names})` (its `WHEEL_RELS`): the same controls and addresses Master had (`song.patch.modWheel.*`, `expression.*`,
+  `volume.target`, `bend.mode` / `range`, `swell.seconds` / `pedal`), mounted by edit.js under the Song panel's four
+  columns (above its foot), with its own changed dot. The Song panel's body scrolls and fades at its foot while more
+  is below (`scrollCue`, as UI-18); the columns keep their own height (`.v6e-song .ev2-song-cols { flex: none }`) and
+  the section ends 18 px above the body's bottom, so the last line is never cut (measured: last line inside the body
+  at 1440×900, 1024×700 and 820×1180). Master's categories are Volume & output / Tape / Master EQ / Glue; a remembered
+  'wheels' falls back (readPrefs), `{block:'master', focus:'wheels'}` lands on `song` with `{focus:'wheels'}` (scrolled
+  to, first control focused, flashed). Block prefixes (`edit/lib.js`): the five wheel paths leave Master's tab dot and
+  join `SONG_BLOCK` (the Song footer's count). Test ids `v6e-master-{modWheel-target,bend,swell}` became
+  `v6e-wheels-{modWheel-target,expression-target,volume-target,curve,bend,swell}`. Perform's wheel picker (UIFIX) is
+  unchanged; its hint says "Edit › Song › Wheels & pedal".
+- **UI-9. Per-instrument Touch speaks relative to your keyboard.** Edit › instrument › Touch is "Follow keyboard /
+  Softer / Harder / Fixed" (`instrument.js TOUCH_WORDS`), with "Your keyboard: Normal · change in Settings" (the
+  device's `settings.velocitySens` word, live; the button opens Settings › Keyboards & MIDI, `section: 'midi'`).
+  Mapping, stored values unchanged: `normal` (was Normal) → Follow keyboard; `soft` (Light) → Softer; `hard` (Heavy)
+  → Harder; `fixed` → Fixed; `custom` (Own) → Custom, a fifth button only while the sound has it, else reached by
+  "Custom curve…" (writes `custom`; the four sliders as before). Why these words fit what the engine does: `normal`
+  plays the keyboard's touch as it comes (its Dynamics curve, else the device's Light/Normal/Heavy via
+  `applyVelocitySens`), `soft`/`hard` put a lighter/heavier curve on top. The category summary uses the new words
+  ("Harder", "Fixed · 100"). Settings' Touch row now says "Your keyboard on this device. Every sound whose Touch in
+  Edit is Follow keyboard plays with it."; Quick's Touch caption is "your keyboard · sounds follow it" (title names
+  Follow keyboard). `slot-lib.js TOUCH_LABELS` is unchanged (no other user).
+- **UI-14. Save snapshot is a name and Save.** dialogs.js wraps the keeps list in `<details>`
+  (`v6-savesnap-fold`, summary `v6-savesnap-more` "What it keeps ▸"), closed each time; inside: the same rows and the
+  drone key dropdown (`v6-savesnap-key`, default unchanged), the "It keeps" caption dropped, "Space: Custom" now
+  "Space: Song's own" (as the song bar says it), and the Not kept paragraph one line ("Not kept: the sounds and how
+  each is set up, the chorus, tape and master."). Enter / Save as new / Update behave as before.
+- **UI-26. Small choices are buttons; off is not struck through.** New `v6/edit/choice.js` `choice(C, o)`: ≤ 5
+  options (`SEG_MAX`) → segmented buttons with a caption, else `C.select`. Converted: Effects › Echo Timing (4),
+  instrument Advanced › Voices (3; words "Chords / Lowest note / Highest note", the old long words are titles),
+  an instrument's own enum params with ≤ 5 values, Wheels' Pedal curve (2; "Even / Fine when quiet") and Pitch-bend
+  wheel (5; "Pitch / Character / Drone swell / Tape stop / Nothing", titles keep the long words). Kept as dropdowns:
+  wheel targets (≥ 7), Play In / Hear In (12, and the DESIGN-P lane renames them), Time (6), the snapshot key (25),
+  Played from / outputs. Narrow panes: the buttons wrap onto another row (flex-wrap, 1 px gap over the line colour
+  draws the dividers both ways); never a dropdown fallback, so a control looks the same at every width and stays a
+  44 px tap target. Measured: no segmented control outside its row, none under 44 px, no button text cut, at
+  1440×900, 1024×700, 820×1180 (iPad portrait) and a 700 px window. Off: Edit's rig tabs (an OFF instrument, the
+  Drone) show dimmed words and an OFF tag (`.v6e-rt-off` in the sub line; the sub no longer repeats "off"); the ON
+  tile (strips, drone card, Click) keeps its outlined OFF with a dimmed name; a muted fader's value and a chart mini's
+  name are dimmed. No `line-through` is left in app/ CSS.

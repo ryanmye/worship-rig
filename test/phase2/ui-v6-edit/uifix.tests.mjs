@@ -94,24 +94,26 @@ export async function uifixEditTests(x) {
       }
     });
 
-  await T('UIFIX UI-18: a pane that goes on below fades at its foot (Master › Wheels & pedal), not when scrolled to '
+  // DESIGN-E UI-8: Wheels & pedal moved to Edit › Song (its scroll cue: design-e.tests.mjs); Master › Tape is the
+  // pane that goes on below at 1440 × 900 now
+  await T('UIFIX UI-18: a pane that goes on below fades at its foot (Master › Tape), not when scrolled to '
     + 'the end', async () => {
     await toEdit();
     const vp = page.viewportSize();
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
       await ev(() => window.__rig.views.edit.editState.select('master'));
-      await until(() => !!document.querySelector('[data-testid="v6e-master-cat-wheels"]'));
-      await page.click('[data-testid="v6e-master-cat-wheels"]');
+      await until(() => !!document.querySelector('[data-testid="v6e-master-cat-tape"]'));
+      await page.click('[data-testid="v6e-master-cat-tape"]');
       const C = '[data-testid="v6e-master-ccont"]';
-      await until((c) => document.querySelector(c)?.dataset.cat === 'wheels', C);
+      await until((c) => document.querySelector(c)?.dataset.cat === 'tape', C);
       await page.waitForTimeout(100);
       const st = await ev((c) => {
         const e = document.querySelector(c);
         return { over: e.scrollHeight > e.clientHeight + 2, more: e.hasAttribute('data-more'),
           mask: getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage };
       }, C);
-      assert.equal(st.over, true, 'the pane overflows at 1440×900 (the review’s case)');
+      assert.equal(st.over, true, 'the pane overflows at 1440×900');
       assert.equal(st.more, true);
       assert.match(st.mask, /gradient/);
       await ev((c) => {

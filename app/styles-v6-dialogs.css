@@ -80,6 +80,14 @@ body.v6-learning .v6-learnable input[type="range"] { pointer-events: none; }
 .v6 .v6-dlg-name:focus-visible { box-shadow: 0 0 0 3px var(--focus); }
 .v6 .v6-dlg-namebox small { color: var(--muted); font-size: 13px; min-height: 1em; }
 .v6 .v6-keeps { display: flex; flex-direction: column; gap: 6px; }
+/* UI-14 (DESIGN-E): "What it keeps ▸" folds the list away (dialogs.js saveSnapshotDialog); a 44 px row to tap */
+.v6 .v6-keeps-fold { min-width: 0; }
+.v6 .v6-keeps-sum { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none;
+  color: var(--muted); font-weight: 700; }
+.v6 .v6-keeps-sum::-webkit-details-marker { display: none; }
+.v6 .v6-keeps-sum::after { content: '▸'; transition: transform .15s; }
+.v6 .v6-keeps-fold[open] > .v6-keeps-sum::after { transform: rotate(90deg); }
+.v6 .v6-keeps-sum:hover, .v6 .v6-keeps-fold[open] > .v6-keeps-sum { color: var(--text); }
 .v6 .v6-keeps-r { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 10px;
   background: var(--panel-2); border: 1px solid var(--line); }
 .v6 .v6-keeps-r > span:last-child { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }

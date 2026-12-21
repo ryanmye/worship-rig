@@ -26,13 +26,14 @@ import { PEDAL_HOLD_TRACK } from '../../../shared/learn.js';
 import { hasChange, sameValue } from '../../../shared/song-diff.js';
 import { touchWord } from '../../../shared/touch-curve.js';
 import { PORTRAIT_MQ } from '../portrait.js'; // iPad portrait: the category list is a row of tabs
-import { parseKey, TOUCH_LABELS, followSlot, UNDO_MS } from '../../edit/slot-lib.js';
+import { parseKey, followSlot, UNDO_MS } from '../../edit/slot-lib.js';
 import { rangeKeyboard, rangeText } from '../keyboard.js';
 import { createStrip } from '../strip.js';
 import { slotColor, scrollCue } from '../lib.js';
 import { openChooser } from './chooser.js';
 import { toggleFavorite, favoritesRefused } from '../../components/instrument-catalog.js'; // MENU900
 import { sameWithDefaults } from './catpanel.js';
+import { choice } from './choice.js'; // UI-26: ≤ 5 options = segmented buttons
 import { layerInput, layerFixed } from '../../edit/layer-input.js'; // KBD (D42) Played from; TOUCH2 Fixed value
 
 /**
@@ -56,19 +57,33 @@ export const CATEGORIES = Object.freeze([
 ]);
 export const CATEGORY_IDS = Object.freeze(CATEGORIES.map((c) => c.id));
 
+/**
+ * UI-9 (DESIGN-E): each instrument's Touch says how it relates to your keyboard's touch (Settings › Keyboards & MIDI,
+ * this device's), so it is clear which wins. The stored values and what they do are unchanged (PARAMS
+ * slots.<i>.velocityCurve; engine curveVelocity): 'normal' plays the keyboard's touch as it comes (its Dynamics curve,
+ * else the device's Light / Normal / Heavy); 'soft' / 'hard' put this sound's lighter / heavier curve on top (they
+ * were "Light" / "Heavy", the device's words, so the two scopes read alike); 'fixed' is one volume; 'custom' ("Own")
+ * is this sound's own curve: shown as a fifth button only while a sound has one, else reached by "Custom curve…".
+ */
+export const TOUCH_WORDS = Object.freeze({
+  normal: 'Follow keyboard', soft: 'Softer', hard: 'Harder', fixed: 'Fixed', custom: 'Custom',
+});
 const TOUCH_HINTS = {
-  soft: 'Light: soft playing still sounds full.',
-  normal: 'Normal: volume follows how hard you play (and your keyboard’s own touch, if you gave it one in Settings).',
-  hard: 'Heavy: you have to dig in for full volume.',
-  fixed: 'Fixed: every note plays at the same volume.',
-  custom: 'Own: this sound’s own curve.',
+  normal: 'Follow keyboard: this sound plays your keyboard’s touch as it is.',
+  soft: 'Softer: soft playing still sounds full on this sound.',
+  hard: 'Harder: you have to dig in for full volume on this sound.',
+  fixed: 'Fixed: every note of this sound plays at the same volume.',
+  custom: 'Custom: this sound’s own curve, set below.',
 };
-const VEL_OPTS = ['soft', 'normal', 'hard', 'fixed', 'custom']
-  .map((v) => ({ value: v, label: TOUCH_LABELS[v], title: TOUCH_HINTS[v] }));
+/** The device-level words (Settings / Quick: settings.velocitySens), for "Your keyboard: Normal". */
+const DEVICE_TOUCH = Object.freeze({ soft: 'Light', normal: 'Normal', hard: 'Heavy', fixed: 'Fixed' });
+const velOpts = (custom) => ['normal', 'soft', 'hard', 'fixed', ...(custom ? ['custom'] : [])]
+  .map((v) => ({ value: v, label: TOUCH_WORDS[v], title: TOUCH_HINTS[v] }));
+// UI-26: segmented now, so the words are short; the full sense is each button's title
 const MONO_OPTS = [
-  { value: 'off', label: 'Chords' },
-  { value: 'lowest', label: 'Single note (lowest)' },
-  { value: 'highest', label: 'Single note (highest)' },
+  { value: 'off', label: 'Chords', title: 'Every note you hold plays' },
+  { value: 'lowest', label: 'Lowest note', title: 'Single note: only the lowest note you hold plays' },
+  { value: 'highest', label: 'Highest note', title: 'Single note: only the highest note you hold plays' },
 ];
 const OCTAVE_TEXT = { 1: 'an octave up', 2: 'two octaves up', '-1': 'an octave down', '-2': 'two octaves down' };
 const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea, button:not([disabled]), [tabindex]';
@@ -188,7 +203,7 @@ export function categorySummary(cat, slot, meta, i) {
       return `${rangeText(slot.lowNote, slot.highNote)}${oct ? ` · ${OCTAVE_TEXT[oct] || `${signed(oct)} oct`}` : ''}`;
     }
     case 'touch': {
-      const label = TOUCH_LABELS[slot.velocityCurve || 'normal'] || 'Normal';
+      const label = TOUCH_WORDS[slot.velocityCurve || 'normal'] || TOUCH_WORDS.normal; // UI-9
       // TOUCH2 (D48): a Fixed layer's own value
       return slot.velocityCurve === 'fixed' && Number.isInteger(slot.fixedVelocity) ? `${label} · ${slot.fixedVelocity}`
         : label;
@@ -724,10 +739,11 @@ export function mountInstrument(host, ctx, opts, env) {
     }
   }
 
-  // ---- Touch: today's response choices (velocityCurve) + Own's four sliders ----
+  // ---- Touch: Follow keyboard / Softer / Harder / Fixed (velocityCurve; UI-9) + Custom's four sliders ----
   function buildTouch(binder) {
+    let hasCustom = false;
     const resp = binder.ctl(P('velocityCurve'), (onChange) => C.segmented({
-      label: 'Touch', options: VEL_OPTS, onChange,
+      label: 'Touch', options: velOpts(false), onChange,
     }));
     pane.ctl.resp = resp;
     const touchSl = (k, o) => {
@@ -748,12 +764,39 @@ export function mountInstrument(host, ctx, opts, env) {
     ];
     const ownBox = h('div.v6e-own', { hidden: true }, own.map((c) => c.el));
     const hint = h('p.v6e-hint', { 'aria-live': 'polite' });
+    // UI-9: the sound's own curve stays reachable without a fifth button for everyone
+    const customBtn = h('button.btn.ghost.v6e-link.v6e-touch-custom', {
+      type: 'button', text: 'Custom curve…', 'data-testid': 'v6e-touch-custom',
+      title: 'Give this sound its own touch curve (softest, loudest, feel)',
+    });
+    customBtn.addEventListener('click', () => ctx.set(P('velocityCurve'), 'custom'));
     binder.fn([`${REL()}.velocityCurve`], (s) => {
       const vc = slotOf(s)?.velocityCurve || 'normal';
-      ownBox.hidden = vc !== 'custom';
+      const custom = vc === 'custom';
+      if (custom !== hasCustom) {
+        hasCustom = custom;
+        resp.setOptions(velOpts(custom));
+        resp.set(vc);
+      }
+      ownBox.hidden = !custom;
+      customBtn.hidden = custom;
       setText(hint, TOUCH_HINTS[vc] || '');
     });
-    const box = h('div.v6e-touch', {}, resp.el, hint, ownBox);
+    // UI-9: "Your keyboard: Normal · change in Settings": the device's touch, which Follow keyboard plays
+    const kbWord = h('b', { 'data-testid': 'v6e-touch-kbword' });
+    const kbBtn = h('button.btn.ghost.v6e-link', {
+      type: 'button', text: 'change in Settings', 'data-testid': 'v6e-touch-settings',
+      title: 'Your keyboard’s touch is this device’s: Settings › Keyboards & MIDI',
+    });
+    kbBtn.addEventListener('click', () => ctx.openSettings?.({ section: 'midi' }));
+    const paintKb = () => setText(kbWord, DEVICE_TOUCH[ctx.store.get().settings.velocitySens] || 'Normal');
+    paintKb();
+    const unsub = ctx.subscribe?.((ev) => {
+      if (ev.paths.some((p) => p === 'settings' || String(p).startsWith('settings.velocitySens'))) paintKb();
+    });
+    if (unsub) pane.offs.push(unsub);
+    const kbLine = h('p.v6e-touchkb', { 'data-testid': 'v6e-touch-kb' }, 'Your keyboard: ', kbWord, ' · ', kbBtn);
+    const box = h('div.v6e-touch', {}, resp.el, kbLine, hint, customBtn, ownBox);
     // TOUCH2 (D48): a Fixed layer's own value, under the choices (built only while it is Fixed)
     const fixedRow = layerFixed(ctx, { i, slotOf, anchor: resp.el });
     binder.track(fixedRow);
@@ -867,7 +910,9 @@ export function mountInstrument(host, ctx, opts, env) {
     pane.ctl.transpose = binder.ctl(P('transpose'), (onChange) => C.stepper({
       label: 'Transpose', min: -12, max: 12, step: 1, format: semitones, onChange,
     }));
-    pane.ctl.voices = binder.ctl(P('mono'), (onChange) => C.select({ label: 'Voices', options: MONO_OPTS, onChange }));
+    pane.ctl.voices = binder.ctl(P('mono'), (onChange) => choice(C, {
+      label: 'Voices', options: MONO_OPTS, onChange, testid: 'v6e-voices',
+    }));
     pane.ctl.bend = binder.ctl(P('bendEnabled'), (onChange) => C.toggle({
       label: 'Pitch bend', title: 'The pitch-bend wheel bends this sound', onChange,
     }));
@@ -892,7 +937,7 @@ export function mountInstrument(host, ctx, opts, env) {
         c = binder.ctl(addr, (onChange) => C.toggle({ label, onChange }), { read: readParam(p) });
       } else if (p.unit === 'enum' || Array.isArray(p.enum)) {
         const options = (p.enum || []).map((v) => ({ value: v, label: capital(v) }));
-        c = binder.ctl(addr, (onChange) => C.select({ label, options, onChange }), { read: readParam(p) });
+        c = binder.ctl(addr, (onChange) => choice(C, { label, options, onChange }), { read: readParam(p) });
       } else {
         const min = Number.isFinite(p.min) ? p.min : 0;
         const max = Number.isFinite(p.max) ? p.max : 1;

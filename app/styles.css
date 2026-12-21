@@ -143,7 +143,8 @@ button:disabled { opacity: .45; }
 }
 .fader.vertical .fader-value { text-align: center; min-width: 0; font-size: 20px; }
 .fader.disabled { opacity: .45; }
-.fader.muted .fader-value { color: var(--faint); text-decoration: line-through; }
+/* UI-26 (DESIGN-E): a muted level is dimmed, not struck through (the ON tile above it says OFF) */
+.fader.muted .fader-value { color: var(--faint); }
 /* !important: fader() sets --fader-color inline (slot colour); a muted slot must lose it (UX M3) */
 .fader.muted { --fader-color: var(--muted-fader) !important; }
 
@@ -478,7 +479,8 @@ body.perform-locked .tb-views .seg[data-value="edit"] { opacity: .4; }
   background: #0d0f122e; color: #0d0f12; flex: none; }
 .ontile.off { background: var(--off-tile); border-color: #4a515d; box-shadow: none; }
 .ontile.off .ot-led { background: transparent; box-shadow: inset 0 0 0 2px var(--led-off); }
-.ontile.off .ot-name, .ontile.off .ot-sub { color: var(--faint); text-decoration: line-through; text-decoration-thickness: 2px; }
+/* UI-26 (DESIGN-E): off = dimmed words + the outlined OFF tag (.ot-state); a strike-through read as "deleted" */
+.ontile.off .ot-name, .ontile.off .ot-sub { color: var(--faint); }
 .ontile.off .ot-state { background: transparent; color: #c3c9d1; box-shadow: inset 0 0 0 1.5px var(--led-off); }
 .ontile:disabled { cursor: default; opacity: .5; }
 

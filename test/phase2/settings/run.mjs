@@ -212,6 +212,10 @@ async function runMode(mode, browser) {
       await page.click('[data-bind="settings.monoOutput"]');
       await until(() => window.__rig.store.get().settings.monoOutput === false && window.__rig.engine._monoOut === false);
       await adv('keyboards'); // Song buttons (program change) is a Keyboards & MIDI › Advanced row
+      // DESIGN-E UI-9: the row says whose touch it is and which wins (Edit's per-sound Touch follows it by default)
+      assert.match(await page.evaluate(() => document.querySelector('[data-bind="settings.velocitySens"]')
+        .closest('.st-row').querySelector('.st-hint')?.textContent || ''),
+      /^Your keyboard on this device\. Every sound whose Touch in Edit is Follow keyboard plays with it\.$/);
       await page.click('[data-bind="settings.velocitySens"] button[data-value="soft"]');
       await until(() => window.__rig.store.get().settings.velocitySens === 'soft');
       await page.click('[data-bind="settings.velocitySens"] button[data-value="normal"]');

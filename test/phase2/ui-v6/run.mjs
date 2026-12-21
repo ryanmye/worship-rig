@@ -42,6 +42,7 @@ import { polish2Tests } from './polish2.tests.mjs';
 import { cvdTests } from './cvd.tests.mjs';
 import { cvd2Tests } from './cvd2.tests.mjs';
 import { uifixTests } from './uifix.tests.mjs';
+import { designETests } from './design-e.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1421,6 +1422,8 @@ try {
   // UIFIX (2.1.x): the UI review's clear fixes (uifix.tests.mjs)
   await uifixTests({ T, page, browser, origin, ev, until, tid, song, settled, hold, setSlots, assert, armPanics,
     clearToasts: clearToastsInPage });
+  // DESIGN-E (2.1.x): the UI review's design calls on Perform (design-e.tests.mjs)
+  await designETests({ T, page, ev, until, tid, setSlots, assert });
 
   await T('screenshots: 1280×800 Sanctuary, 2 / 5 / 7 instruments', async () => {
     await ev(() => window.__rig.ctx.setView('perform'));

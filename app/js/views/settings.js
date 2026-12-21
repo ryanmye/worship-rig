@@ -1083,7 +1083,9 @@ export function mountSettings(el, ctx) {
     h('section.st-section', { 'aria-label': 'MIDI', 'data-section': 'midi' },
       h('h2.st-h2', { text: 'MIDI keyboard' }),
       row('Input', h('div.st-inline', {}, midiSelect, midiStatus)),
-      row('Touch', seg('velocitySens', VEL_OPTS, 'Touch sensitivity').el, null),
+      // UI-9 (DESIGN-E): whose touch this is, and which wins (Edit's per-sound Touch follows it by default)
+      row('Touch', seg('velocitySens', VEL_OPTS, 'Touch sensitivity').el,
+        'Your keyboard on this device. Every sound whose Touch in Edit is Follow keyboard plays with it.'),
       velHint,
       keyboards.el,
       row('Sustain pedal', h('div.st-inline', {}, tog('pedalInvert', 'Reversed').el),

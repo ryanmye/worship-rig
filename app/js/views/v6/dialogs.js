@@ -191,8 +191,8 @@ function nameField(pd, { value, label, caption, maxlength, testid, onEnter }) {
 
 /**
  * Save snapshot (mockup "Save snapshot"; D25, D26.1): a name (suggested from what changed), what a snapshot keeps
- * (exactly what shared/scenes.js captureScene holds, with what plays now), then Update "<playing>" (when a snapshot
- * plays) / Save as new / Cancel.
+ * (exactly what shared/scenes.js captureScene holds, with what plays now; UI-14: folded under "What it keeps"), then
+ * Update "<playing>" (when a snapshot plays) / Save as new / Cancel.
  * Update keeps the snapshot's name unless the field was edited; Save as new takes the field (an empty field = no name,
  * "Scene n"). Live under Lock (D24.1).
  * @param {object} v  the v6 view context (store, controller, names, toast, host)
@@ -232,7 +232,8 @@ export function saveSnapshotDialog(v, o = {}) {
       const fxv = (p) => p.split('.').slice(1).reduce((o, k) => o?.[k], live.patch.fx);
       const space = matchPreset(SPACE_PRESETS, fxv);
       const echo = matchPreset(ECHO_PRESETS, fxv);
-      const spaceEcho = `Space: ${space ? space.name : 'Custom'} · Echo: ${echo ? echo.name : 'Custom'}`;
+      // UI-14: a room that is no preset is the song's own, as the song bar says it (was "Custom")
+      const spaceEcho = `Space: ${space ? space.name : 'Song’s own'} · Echo: ${echo ? echo.name : 'Song’s own'}`;
       const dr = live.drone || {};
       const droneNow = dr.mode && dr.mode !== 'off' ? `on · ${dr.mode === 'files' ? 'My Pads' : 'Synth'}` : 'off';
       // D26.1a: the drone's key follows the song's key unless one is chosen here (kept as semitones above the song's
@@ -255,7 +256,6 @@ export function saveSnapshotDialog(v, o = {}) {
         tid ? { 'data-testid': tid } : {}, h('span.v6-keeps-ck', { 'aria-hidden': 'true', text: on ? '✓' : '–' }),
         h('span', {}, h('b', { text: title }), h('small', { text: small })));
       const keeps = h('div.v6-keeps', { 'data-testid': 'v6-savesnap-keeps' },
-        h('span.v6-cap', { text: 'It keeps' }),
         keepRow(`Each instrument’s level and ON / OFF (${n})`,
           names.length > 4 ? `${names.slice(0, 4).join(', ')} + ${names.length - 4} more` : names.join(', ') || '—',
           true, 'v6-keeps-levels'),
@@ -273,9 +273,13 @@ export function saveSnapshotDialog(v, o = {}) {
         wheelRouted ? keepRow('Where the wheel is', 'it moves what the wheel drives in this song', true,
           'v6-keeps-wheel')
           : keepRow('The wheel', 'not kept: the wheel drives nothing in this song', false, 'v6-keeps-wheel'),
-        h('p.v6-keeps-not', { 'data-testid': 'v6-savesnap-not', text: 'Not kept: the sounds themselves, octave, '
-          + 'sustain, range, tone (EQ), the chorus, lofi and master, and the drone’s brightness and movement. They '
-          + 'stay as the song has them.' }));
+        // UI-14: one line (it was a paragraph listing every part)
+        h('p.v6-keeps-not', { 'data-testid': 'v6-savesnap-not',
+          text: 'Not kept: the sounds and how each is set up, the chorus, tape and master.' }));
+      // UI-14 (DESIGN-E): mid-set you want a name and Save; what a snapshot keeps (and the drone's key) is folded
+      // away, closed each time it opens. Nothing in it changes what Save does by default.
+      const fold = h('details.v6-keeps-fold', { 'data-testid': 'v6-savesnap-fold' },
+        h('summary.v6-keeps-sum', { 'data-testid': 'v6-savesnap-more' }, 'What it keeps'), keeps);
       const cancel = button(pd, '.ghost.v6-savesnap-cancel', 'Cancel', { 'data-testid': 'v6-savesnap-cancel' });
       pd.listen(cancel, 'click', () => close());
       const update = playing ? button(pd, '.v6-savesnap-update', `Update “${playingName}”`, {
@@ -312,7 +316,7 @@ export function saveSnapshotDialog(v, o = {}) {
       pd.listen(saveNew, 'click', doNew);
       body.append(
         h('div.v6-pop-h', {}, 'Save snapshot ', h('span', { text: 'a sound you can bring back with one tap' })),
-        field.el, keeps,
+        field.el, fold,
         h('div.v6-dlg-btns', {}, cancel, update, saveNew));
       return field.input;
     },

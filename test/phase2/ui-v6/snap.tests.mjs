@@ -256,6 +256,7 @@ export async function snapTests(x) {
     });
     await settled();
     await page.click(tid('v6-snap-save'));
+    await page.click(tid('v6-savesnap-more')); // UI-14: the key is under "What it keeps"
     await page.waitForSelector(tid('v6-savesnap-key'));
     assert.equal(await page.inputValue(tid('v6-savesnap-key')), 'follow', 'default: follows the song’s key');
     await page.click(tid('v6-savesnap-new'));
@@ -264,6 +265,7 @@ export async function snapTests(x) {
     // a second one with a chosen key: 5 up, minor
     const pc = (own.pc + 5) % 12;
     await page.click(tid('v6-snap-save'));
+    await page.click(tid('v6-savesnap-more')); // UI-14: the key is under "What it keeps"
     await page.waitForSelector(tid('v6-savesnap-key'));
     await page.selectOption(tid('v6-savesnap-key'), `${pc}:1`);
     await page.click(tid('v6-savesnap-new'));
@@ -272,6 +274,7 @@ export async function snapTests(x) {
     await until((p) => window.__rig.engine.drone?.key?.pc === p && window.__rig.engine.drone.key.minor === true, pc);
     // Update offers the chosen key preselected; "follows" clears it
     await page.click(tid('v6-snap-save'));
+    await page.click(tid('v6-savesnap-more')); // UI-14: the key is under "What it keeps"
     await page.waitForSelector(tid('v6-savesnap-key'));
     assert.equal(await page.inputValue(tid('v6-savesnap-key')), `${pc}:1`);
     await page.selectOption(tid('v6-savesnap-key'), 'follow');
