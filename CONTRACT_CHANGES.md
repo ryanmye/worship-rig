@@ -17531,3 +17531,10 @@ lives in Edit) are left for Ryan.
   setlists in the same popover (`data-act="set:<id>"`). Edit's Undo changes reverts to Edit's baseline (Perform's
   Revert snapshot) and is disabled while nothing differs. Toasts: "“…” is back to its factory sound.", Edit's Delete
   now "Deleted “…”." as Perform's.
+- **UI-23. Settings: Chips per sound and the Song bank filed where they belong.** views/settings.js names the row
+  (`chipsRow`, `data-testid="setting-row-perform-chips"`) and passes it in `nodes`; the v6 Settings moves it to
+  Perform layout › Perform (after Snapshots row), as it already moved Chord charts and Tapping a song, and hides
+  Look's then-empty "Perform view" section (journalled; out of the search). The "Song bank" entry
+  (`data-testid="settings-bank-section"`) moves from the top to the end of Sounds & Samples and is hidden until a
+  pack has bank songs; it no longer shows a disabled button and "None yet: a patch pack set to “bank” in My Samples
+  adds them." Not done: the Menu bar section in Look (Chrome only: the Mac app has its own Mac category).

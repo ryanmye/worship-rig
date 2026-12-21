@@ -304,7 +304,8 @@ export async function uifixTests(x) {
     await page.keyboard.press('Escape');
     await until(() => !document.querySelector('[data-testid="v6-songmenu"]'));
     await ev(() => window.__rig.ctx.setView('edit'));
-    await until(() => document.body.dataset.view === 'edit' && !!document.querySelector('#view-edit .ev2-song-menubtn'));
+    await until(() => document.body.dataset.view === 'edit'
+      && !!document.querySelector('#view-edit .ev2-song-menubtn'));
     try {
       await page.click('#view-edit .ev2-song-menubtn');
       await until(() => !document.querySelector('#view-edit .ev2-song-pop').hidden);

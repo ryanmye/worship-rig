@@ -349,6 +349,38 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       await close();
     });
 
+    await T('UIFIX UI-23: Chips per sound is in Perform layout (Look keeps no empty Perform view); the Song bank '
+      + 'entry ends Sounds & Samples and hides until there is a bank', async () => {
+      await open('layout');
+      const r = await ev(() => {
+        const e = document.querySelector('[data-testid="setting-row-perform-chips"]');
+        const perf = document.querySelector('#view-settings [data-section="perform"]');
+        const samples = document.querySelector('#view-settings [role=tabpanel][data-cat="samples"]');
+        const bank = document.querySelector('[data-testid="settings-bank-section"]');
+        return { cat: e.closest('.st-panel').dataset.cat, sec: e.closest('.st-section').dataset.section,
+          lookPerf: !!perf && !perf.hidden, last: samples.lastElementChild === bank, bankHidden: bank.hidden,
+          packs: window.__rig.controller.patchPacks?.()?.bankSongs || 0 };
+      });
+      assert.deepEqual(r, { cat: 'layout', sec: 'perform-layout', lookPerf: false, last: true,
+        bankHidden: r.packs === 0, packs: r.packs });
+      for (const q of ['chips', 'chips per sound']) {
+        await page.fill('[data-testid="settings-search"]', q);
+        await until(() => window.__rig.views.settings.v6.query !== '');
+        const hits = await ev(() => window.__rig.views.settings.v6.hits.map((x) => [x.cat, x.el.dataset.testid || '']));
+        assert.ok(hits.some(([c, t]) => c === 'layout' && t === 'setting-row-perform-chips'), `“${q}”: ${hits}`);
+        assert.ok(!hits.some(([c]) => c === 'look'), `“${q}”: nothing in Look (${hits})`);
+      }
+      await page.fill('[data-testid="settings-search"]', 'song bank');
+      await until(() => window.__rig.views.settings.v6.query !== '');
+      if (!r.packs) {
+        assert.ok(!(await ev(() => window.__rig.views.settings.v6.hits.some((x) => x.cat === 'samples'
+          && x.el.closest('[data-section="songbank"]')))), 'a hidden Song bank entry is not a search hit');
+      }
+      await page.fill('[data-testid="settings-search"]', '');
+      await until(() => window.__rig.views.settings.v6.query === '');
+      await close();
+    });
+
     await T('search: filters categories and rows by label / hint, Enter jumps on, Esc clears (and only then closes)',
       async () => {
         await open('sound');

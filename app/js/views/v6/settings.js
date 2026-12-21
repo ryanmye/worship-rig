@@ -7,8 +7,8 @@
 //   - two categories: MIDI Learn (today's MIDI Learn section moves here, under a list of the learned controls with
 //     Forget and the D20 rule) and Perform layout (the right sidebar's customize list, the same builder and storage as
 //     its ⋯ popover, and the snapshots row's fold);
-//   - Sounds & Samples starts with "Open Song bank…" (today's list, U7 builds the browser); Look's theme cards get a
-//     preview of each theme;
+//   - Sounds & Samples ends with "Open Song bank…" (today's list, U7 builds the browser), shown once there is a bank
+//     (UI-23); Look's theme cards get a preview of each theme;
 //   - a narrow dialog (iPad portrait) drills in: the category list, then one category with a back button.
 // Everything done here is journalled and undone by destroy() (the flag turned off, live too), which leaves today's
 // Settings exactly as it was. The .v6-st scope (not .v6): styles-v6.css's `.v6` rule lays out the v6 Perform's root.
@@ -86,7 +86,8 @@ export function unloadSettingsCss() {
  * Apply the v6 Settings to today's mounted Settings (views/settings.js passes its internals).
  * @param {object} api  views/settings.js `v6Api`: el, dialog, nav, body, closeBtn, tabs, panels, advs, cats, C, store,
  *   controller, midi, engine, rig, isElectron, ctx, toast, showCategory, revealSection, resolveSection, isOpen(),
- *   current(), nodes {learnSection, perfSection, chartRow, songTapRow, appearance, themeCards, themeGrid, lightRow,
+ *   current(), nodes {learnSection, perfSection, chartRow, songTapRow, chipsRow, appearance, themeCards, themeGrid,
+ *   lightRow,
  *   bankBox, outputSelect},
  *   renderPacks, learnName, mappingText, velLabel, latencyLabel, about(), manualBackupAt()
  * @returns {{destroy():void, shown(cat:string, o:object):void, opened(linked:boolean):void, refresh():void,
@@ -315,6 +316,15 @@ function enhance(api, d) {
   if (nodes.chartRow) move(nodes.chartRow, perfLayout, null);
   // TAPGO: "Tapping a song" (Look › Perform view today) joins them, the same way
   if (nodes.songTapRow) move(nodes.songTapRow, perfLayout, null);
+  // UI-23: so does "Chips per sound" (Look held it beside a Perform layout tab). Look's Perform view section is then
+  // empty, a heading alone: hidden (out of the search too) while the v6 Settings is applied
+  if (nodes.chipsRow) move(nodes.chipsRow, perfLayout, perfLayout.querySelector('.st-row')?.nextSibling ?? null);
+  if (nodes.perfSection && !nodes.perfSection.querySelector('.st-row') && !nodes.perfSection.hidden) {
+    nodes.perfSection.hidden = true;
+    d.add(() => {
+      nodes.perfSection.hidden = false;
+    });
+  }
   const renderLayout = () => {
     if (api.isOpen()) mountCz();
     snapSeg.set(snapsFolded() ? 'folded' : 'shown');
@@ -333,10 +343,12 @@ function enhance(api, d) {
   });
   if (browser) addClass(nodes.bankBox, 'v6-st-bankgone');
   const bankLine = h('span.st-hint.v6-st-banknote', { 'data-testid': 'settings-bank-note' });
-  insert(h('section.st-section.v6-st-bank', { 'aria-label': 'Song bank', 'data-section': 'songbank' },
-    h('h2.st-h2', { text: 'Song bank' }),
-    h('div.st-inline', {}, bankBtn, bankLine)),
-  panels.get('samples'), panels.get('samples').firstChild);
+  // UI-23: at the end of Sounds & Samples, and only once there is a bank: it opened the category with a disabled
+  // "Open Song bank…" and "a patch pack set to “bank” in My Samples"
+  const bankSec = insert(h('section.st-section.v6-st-bank', { 'aria-label': 'Song bank', 'data-section': 'songbank',
+    'data-testid': 'settings-bank-section' },
+  h('h2.st-h2', { text: 'Song bank' }),
+  h('div.st-inline', {}, bankBtn, bankLine)), panels.get('samples'), null);
   const packsOf = () => {
     try {
       return typeof controller.patchPacks === 'function' ? controller.patchPacks() : null;
@@ -348,8 +360,8 @@ function enhance(api, d) {
     const p = packsOf();
     const n = p && p.enabled ? p.bankSongs || 0 : 0;
     bankBtn.disabled = !n || nodes.bankBox.hidden;
-    setText(bankLine, n ? `${n} ready-made song${n === 1 ? '' : 's'} from your packs`
-      : 'None yet: a patch pack set to “bank” in My Samples adds them.');
+    bankSec.hidden = bankBtn.disabled;
+    setText(bankLine, n ? `${n} ready-made song${n === 1 ? '' : 's'} from your packs` : '');
   }
   renderBankEntry();
 
