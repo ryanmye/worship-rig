@@ -252,10 +252,11 @@ export const chorusWord = (d) => (Number(d) < 0.34 ? 'gentle' : Number(d) < 0.67
 
 /** Mod wheel / expression / volume-knob target words (views/edit.js TARGET_LABELS; Master › Wheels & pedal). */
 export const TARGET_LABELS = Object.freeze({
-  'slots.0.gain': 'Keys level',
-  'slots.1.gain': 'Pad level',
-  'slots.2.gain': 'Extra level',
-  'slots.3.gain': 'Bass level',
+  // UI-10: by place, as the strips (D15); master.js names a filled place by its instrument ("Warm Pad level")
+  'slots.0.gain': 'Instrument 1 level',
+  'slots.1.gain': 'Instrument 2 level',
+  'slots.2.gain': 'Instrument 3 level',
+  'slots.3.gain': 'Instrument 4 level',
   'drone.gain': 'Drone level',
   'fx.reverb.returnGain': 'Space level', // polish-2B (ux-round2 #5): the room is "Space" everywhere
   'master.volume': 'Master volume',

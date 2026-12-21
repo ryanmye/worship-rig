@@ -17558,3 +17558,125 @@ view open but not the default for switching."
 - **Results.** ui-v6 98/98 (95 before), ui-v6-edit 62/62, ui-v6-ipad 41/41 (1 skipped: WebKit lamps), v6-only 16/16,
   settings 161/161, remote-full 51/51 (one timing flake in "steps 6–7", green on the rerun), shell phase 1 all
   passed, node unit pads / dronepad / dronespeed 20/20. Not run: themes (known red), ui-v6-themes.
+
+## UIFIX (2.1.x): the UI review's clear fixes
+
+From the 2.1.0 UI review (items UI-n). Design calls (UI-2, 4, 5, 7, 9, 11, 14, 15, 26–28 and where Wheels & pedal
+lives in Edit) are left for Ryan.
+
+- **UI-1. Change / Choose / + Add instrument stay in Perform.** A strip's Change (Choose on an empty place) and the
+  "+ Add instrument" column open Edit's instrument chooser (`v6/edit/chooser.js`, unchanged) as a sheet over the
+  Perform view, through the new `v6/slot-chooser.js`; Use, Cancel, Esc and a click outside leave you in Perform. The
+  writes are Edit's: `defaultSlot` for an empty place, an instrument swap with the 8 s Undo (`followSlot`). Preview
+  and stars are feature-detected as in Edit. The chooser closes on a song switch, Lock, leaving Perform or a Remove
+  of its place. New: `v.chooseInstrument(i)` on the Perform view context, `performView.chooseInstrument(i)` and
+  `performView.chooser` (test hooks), and `ctx.canEdit` (the full remote's ctx: false on a control-tier device,
+  which keeps the old route to Edit and its "Full access is needed" toast). ⋯ › Open in Edit and Edit's own Change
+  still open Edit. CSS: `.v6.v6-edit.v6-pchoose` (styles-v6-edit.css), the host over `#view-perform` (not the top
+  bar, so PANIC stays live).
+- **UI-3. "Snapshot" everywhere.** The saved sounds were "snapshots" on Perform and "scenes" elsewhere. Now one word,
+  in voice.js (`sceneOwn`, `sceneLabel` "Snapshot n", `sceneSaveCap` "Save as snapshot", `sceneSaveTitle`,
+  `sceneSaved`, `sceneEditHint`, `sceneNone` "No snapshots yet."), Edit › Song (section "Snapshots", Play / Delete
+  titles), the Save snapshot dialog's empty-name caption, the MIDI Learn rows and the hotkey labels ("Next snapshot" /
+  "Previous snapshot"; `shared/hotkeys.js`, `settings.js` LEARN_NAMES, `edit/learn-menu.js`) and the phone remote's
+  unnamed fallback. Stored keys, control ids (`nextScene`, `prevScene`), events and voice.js keys are unchanged. Not
+  changed: the plugin permission sheet's "Go to the next scene" (`shared/plugin-sheet.js`, mirrored in the native
+  sheet; the plugins lane's) and README / release notes.
+- **UI-10. MIDI Learn names levels by place.** The Learn table, the learned list and the learn toasts said "Keys /
+  Pad / Extra / Bass level" (the classic fixed roles). `settings.js` `learnName(id, nowOf?)` now says "Instrument n
+  level", and with `nowOf` (the Settings view passes the current song's instruments) "Instrument 2 level (now Warm
+  Pad)"; the row and its Learn / Clear aria-labels follow the song. `LEARN_NAMES` no longer has the four slot rows.
+  `edit/lib.js` `TARGET_LABELS` falls back to "Instrument n level" too (master.js already named a filled place by its
+  instrument).
+- **UI-6. The song bar's Space picker gets back to the song's own room.** A first row, "Song's own · as saved
+  (Large)" (the saved room's preset name, else its size word as Edit › Effects says it), lit while the room playing
+  is the saved one; a tap writes the Revert snapshot's values of every path a Space preset sets (`SPACE_PATHS`,
+  perform-lib.js) by `applySpace`'s rule (a playing snapshot takes them first, D26.1). New on the Perform view
+  context: `restoreSpace()`, `applySpaceParams(params)`; perform-lib.js `SPACE_PATHS`, `roomSizeWord`.
+- **UI-8 (the clear-fix part). The wheel caption opens a picker over Perform.** The left column's "→ Warm Pad level"
+  is a button (`v6-wheel-target`, wrapping readouts.js's `.wheel-target`) that opens a small popover (`v6-wheel-pop`):
+  Mod wheel controls, Expression pedal controls (the song's instruments by name, then presets.js WHEEL_TARGETS) and
+  Swell time (1–60 s, log), writing `patch.modWheel.target`, `patch.expression.target`, `patch.swell.seconds` as Edit
+  › Master does. Disabled under Perform lock (a song edit); closes on Lock or a song switch. `leftPanel(v, {host})`
+  takes the popover's host. Where Wheels & pedal lives in Edit is unchanged (a design call).
+- **UI-12. The Click module sets Count-in and Level itself.** Count-in (Off / 1 bar / 2 bars, `v6-click-countin-n`)
+  and a Level slider (`v6-click-level`) write `store.setClick` as Edit › Song does; they are this Mac's settings, so
+  frozen under Perform lock like Quick › This Mac. The Edit button is now "More click settings…" (after the
+  count-in, time signature). With no tempo the tile's line reads "Off · set a tempo first" with no strikethrough
+  (`.ontile.no-tempo`); it read "no tempo", struck through.
+- **UI-13. Toasts sit over the keyboard.** They were fixed bottom right, over the sidebar's Setlist (Up next / GO)
+  for 4.5–10 s and, in iPad portrait, over the sidebar tabs. main.js `placeToasts()` lines the stack up with the
+  visible view's keyboard (`.v6-bottom .v6-keys`, Perform's or Edit's): left edge + 10 px, bottom edge + 10 px,
+  240–400 px wide; run on each new toast, a view switch and a resize while toasts show. styles.css `.toasts` defaults
+  to bottom left. Still click-through except an action button, so the on-screen keys play under them. Measured: no
+  overlap with GO, PANIC, Lock or the sidebar tabs at 1440×900, 1180×820 and 820×1180 with two toasts up.
+- **UI-16. Edit's Factory… / Library… float; one "Backup & files".** The two browsers (`.ev2-list-browser`, same
+  markup and `data-browser`) are a fixed-position panel above the add buttons (`setlist.js placePanel`: left at the
+  buttons, bottom 6 px above them, 200–560 px tall, 380 px wide), closed by Esc, × or a tap outside; inside the column
+  they squeezed the setlist to 2 rows and clipped the hint. The file section is titled "Backup & files" with no
+  summary (it read "Library file" · "Export / import"). Not done: Perform's Add song popover markup is not shared;
+  the Edit browsers keep their rows (Factory has descriptions, Perform's popover has none).
+- **UI-17. Light themes: slider thumbs keep a rim.** Sanctuary Day's word-slider thumb (`.ev2-ws-input`) had no
+  border, ivory on a pale track, and vanished at 100%; it gets the faders' ink rim (`--thumb-rim`, 1.5 px) and a
+  firmer shadow, in light mode only. Daylight Day's rim goes from #b3a898 (1.9:1 on the track) to #857a6d (3.3:1).
+  Measured on a pixel row through the Warmth thumb (Sanctuary Day): the darkest pixel was 0.94 of the track's
+  luminance (0.785 / 0.835); the test asserts under 0.75 for both themes.
+- **UI-18. Text clipping.** (a) Edit panes that go on below fade at the foot: `v6/lib.js scrollCue(el, listen)` sets
+  `data-more` on `.v6e-ccont` (catpanel.js and instrument.js), and styles-v6-edit.css masks its last 36 px; Master ›
+  Wheels & pedal ended mid-line at 1440×900 with no cue. (b) The chart editor's placeholder is three short lines
+  (the textarea doesn't wrap; 539 px of text in a 471 px box). (c) Studio's ready words are "All ready" (voice.js
+  STUDIO `ready`; "All sounds ready" ellipsized to "All sounds …" at 1440 px). (d) On a touch screen the Edit
+  header's BPM pill is 44 px tall, so its 44 px Tap stays inside (styles-v6-ipad.css). Not done: the Drone module's
+  "Keep across songs" / Studio "Follow chords" (the drone lane's module); the Bend lamp "cut off in chart mode" did
+  not reproduce (inside the column at 1440×900, 1280×800, 1024×700 and 1180×820 with the chart on the stage).
+- **UI-19. iPad: sidebar tabs on one row; whole setlist rows upright.** (a) With five modules (Chart on) the
+  sidebar's default width up to 1240 px windows is 260 px (`sidebarDefaultWidth(tabs)`: 30 + 46 px a tab, 220–280);
+  it was 220, where Chart wrapped alone onto a second row and took 50 px from the module. In a 236–259 px row the
+  five tabs' side padding is 1 px and the live dot's gap 2 px (Drone + dot 47 px, the rest 44, no label cut); five
+  still wrap below that. The player's own drag width is kept as before. (b) Upright (PORTRAIT_MQ, taller than short
+  portrait), the Setlist module's title, Prev / Up next and + Add song share one row above the list, and the list is
+  sized to whole rows: 140 px (three rows, nine songs at 820 px) in the 300 px band, 92 px (two rows) under Start
+  here / Learn / Arrange; short portrait caps it at 92 / 44 px. The list scroll-snaps to rows. Measured at
+  820 × 1180: 3 songs + a 10 px sliver → 6 whole songs under Start here; 6 + a 22 px sliver → 9 without it; the band
+  is 14 px shorter (the faders get it).
+- **UI-20. A large master slider on touch screens.** The top bar's master is a 37 px (1180 × 820, 1024 px) to 67 px
+  (820 × 1180) track on the iPad, and relative drag spreads the whole range over ~40 px. With `(pointer: coarse)` and
+  a track under 120 px, a tap on it (≤ 8 px, ≤ 600 ms, no drag) opens `.master-pop` (role dialog "Master volume",
+  `data-testid="master-pop"`) under it: a 236 px relative fader on the same `master.volume`, kept in step with the
+  small one both ways, and Done; Esc, a tap outside or on the small fader again closes it. A song switch cancels its
+  drag like the small one's. Mouse and wider tracks are unchanged (the REC clock stays; hiding it gave 40 px at most).
+- **UI-21. Quick says "This iPad" in the iPad app.** quickSheet.js names its device section (caption, the section's
+  aria-label, the Lock note) by platform: `o.device`, else "This iPad" when `isIpadShell(window.rig)` (startCard.js),
+  else "This Mac" (Chrome keeps "This Mac", as before). Checked with the native-shell suite's iPad shell stub, not on
+  a device.
+- **UI-22. One song menu.** New `views/song-menu-items.js`: `SONG_MENU` (order, words, which items hold),
+  `songMenuItems(song)`, `revertToBase`, `SAVED_FIELDS`, `deleteSongBackedUp` (Delete's backup-first rule, moved out
+  of song-menu.js) and `hasBackups` / `deleteSmall`. Perform's ⋯ (`v6/song-menu.js`) and Edit's ⋯ Song
+  (`edit/panels/song-header.js`) both render it: Rename…, Duplicate, Add to setlist ▸, Export this song…, Undo
+  changes since it loaded (hold; was "Reset to as saved (hold)"), Reset to factory (hold; factory songs only, new in
+  Perform: `data-testid="v6-sm-factory"`, frozen under Lock), Delete (hold). Edit's menu lost its confirm dialogs
+  (`role=alertdialog`, `reset-go` / `delete-go`): Reset to factory and Delete are holds (holdButton, 0.6 s; Enter /
+  Space held too), Delete makes the Mac app's backup first as Perform's does, and Add to setlist ▸ lists the
+  setlists in the same popover (`data-act="set:<id>"`). Edit's Undo changes reverts to Edit's baseline (Perform's
+  Revert snapshot) and is disabled while nothing differs. Toasts: "“…” is back to its factory sound.", Edit's Delete
+  now "Deleted “…”." as Perform's.
+- **UI-23. Settings: Chips per sound and the Song bank filed where they belong.** views/settings.js names the row
+  (`chipsRow`, `data-testid="setting-row-perform-chips"`) and passes it in `nodes`; the v6 Settings moves it to
+  Perform layout › Perform (after Snapshots row), as it already moved Chord charts and Tapping a song, and hides
+  Look's then-empty "Perform view" section (journalled; out of the search). The "Song bank" entry
+  (`data-testid="settings-bank-section"`) moves from the top to the end of Sounds & Samples and is hidden until a
+  pack has bank songs; it no longer shows a disabled button and "None yet: a patch pack set to “bank” in My Samples
+  adds them." Not done: the Menu bar section in Look (Chrome only: the Mac app has its own Mac category).
+- **UI-24. Developer words out.** Edit › Advanced drops "In Sound: Release (τ) → Ring-out · Tone → Brightness." (a
+  param Sound already shows is simply left out). Edit › Range's fields read "lowest C" / "top G" at the keyboard's
+  ends (they showed "C-1" / "G9") and accept those words back (also "lowest", "bottom", "top", "highest"); other keys
+  keep their names (C3, F#2) and MIDI numbers still parse. Keyboards › Dynamics no longer says "Pianoteq's default is
+  60 dB"; Tapping a song drops "as in 1.x"; Esc always panics is one line ("Off: Esc first closes an open menu. ⌘.
+  (Ctrl+.) always panics."). Not done: "Voices, buffer size and the voice limit apply with the 2.0 engine" and the
+  drone Freeze "With the 2.0 engine" (Chrome only: hidden in the Mac and iPad apps); the 1.x mentions that point a
+  1.x user to their old library (Import, Restore previous library) stay.
+- **UI-25. Quick › Sustain pedal: a lamp and a switch.** The pedal's live state (`.qs-pedal`, role status) is a lamp
+  and a word, "Pedal up" / "Pedal down" (it was a bordered "○ PEDAL DOWN" box styled like the toggle beside it); the
+  themes' box backgrounds are overridden, their lit-lamp colours kept. Reversed (`toggle` with `className:
+  'qs-switch'`) is drawn as Settings' switch (40 × 24 track, the thumb in the accent's ink when on, the darker OFF
+  track on light themes). Same writes (settings.pedalInvert), same lock freeze.

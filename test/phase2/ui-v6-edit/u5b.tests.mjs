@@ -464,15 +464,17 @@ export async function u5bTests(x) {
     await page.click('.v6e-confirm .v6e-remove');
     await until((n) => window.__rig.store.currentSong().patch.slots[n] === null, n0);
     await setSlots(3);
-    // Perform's strip Change opens the chooser on that instrument in Edit
+    // Perform's strip Change opens the chooser on that instrument over Perform (UI-1: it used to switch to Edit)
     await ev(() => window.__rig.ctx.setView('perform'));
     await until(() => document.body.dataset.view === 'perform');
     await page.click(tid('v6-change-1'));
-    await until(() => document.body.dataset.view === 'edit' && !!document.querySelector('[data-testid="v6e-chooser"]')
-      && window.__rig.views.edit.editState.selected === 'slot:1');
-    assert.match(await page.textContent('.v6e-ch-sub'), /2nd instrument/);
+    await until(() => !!document.querySelector('#view-perform [data-testid="v6e-chooser"]'));
+    assert.equal(await ev(() => document.body.dataset.view), 'perform');
+    assert.match(await page.textContent('#view-perform .v6e-ch-sub'), /2nd instrument/);
     await page.keyboard.press('Escape');
     await until(() => !document.querySelector('[data-testid="v6e-chooser"]'));
+    await ev(() => window.__rig.ctx.setView('edit'));
+    await until(() => document.body.dataset.view === 'edit');
     await clearToasts();
   });
 

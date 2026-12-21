@@ -30,6 +30,14 @@ const menuOpen = () => t.ev(() => {
   const p = document.querySelector('.ev2-song-pop');
   return p && !p.hidden ? p.getAttribute('role') : null;
 });
+/** UI-22: press and hold a menu item past its 0.6 s hold. */
+async function hold(sel, ms = 800) {
+  const b = await t.page.locator(sel).boundingBox();
+  await t.page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await t.page.mouse.down();
+  await t.page.waitForTimeout(ms);
+  await t.page.mouse.up();
+}
 
 test('song-header: harness smoke (mount, ctx fields, store → engine, no console errors)', async () => {
   await smoke(t);
@@ -255,7 +263,8 @@ test('song-header: tap tempo (4 taps @ 500 ms) → ~120 BPM in store and engine'
   t.assertNoConsoleErrors();
 });
 
-test('song-header: ⋯ Song menu — keyboard, Esc (no panic), outside click, Duplicate, Rename, Export song', async () => {
+test('song-header: ⋯ Song menu (UI-22: Perform’s list) — keyboard, Esc (no panic), outside click, Duplicate, Rename, '
+  + 'Add to setlist, Export', async () => {
   const H = t.host;
   const btn = `${H} .ev2-song-menubtn`;
   const s = await t.song();
@@ -264,17 +273,21 @@ test('song-header: ⋯ Song menu — keyboard, Esc (no panic), outside click, Du
   assert.equal(await t.page.getAttribute(btn, 'aria-expanded'), 'true');
   assert.equal(await t.ev(() => document.body.dataset.dialogOpen), '1', 'body[data-dialog-open] while open');
   const focused = () => t.ev(() => document.activeElement?.dataset.act || document.activeElement?.className);
-  assert.equal(await focused(), 'duplicate', 'open → first item focused');
+  assert.equal(await focused(), 'rename', 'open → first item focused');
   const acts = await t.ev(() => [...document.querySelectorAll('.ev2-song-pop [role="menuitem"]')]
     .map((b) => b.dataset.act));
-  assert.deepEqual(acts, s.factoryId ? ['duplicate', 'rename', 'export', 'reset', 'delete']
-    : ['duplicate', 'rename', 'export', 'delete']);
+  assert.deepEqual(acts, s.factoryId ? ['rename', 'duplicate', 'setlist', 'export', 'revert', 'reset', 'delete']
+    : ['rename', 'duplicate', 'setlist', 'export', 'revert', 'delete']);
+  const words = await t.ev(() => [...document.querySelectorAll('.ev2-song-pop [role="menuitem"]')]
+    .map((b) => (b.querySelector('b') || b).textContent));
+  assert.deepEqual(words.filter((w) => !/^Reset/.test(w)), ['Rename…', 'Duplicate', 'Add to setlist ▸',
+    'Export this song…', 'Undo changes since it loaded (hold)', 'Delete (hold)']);
   await t.page.keyboard.press('ArrowDown');
-  assert.equal(await focused(), 'rename');
+  assert.equal(await focused(), 'duplicate');
   await t.page.keyboard.press('End');
   assert.equal(await focused(), 'delete');
   await t.page.keyboard.press('Home');
-  assert.equal(await focused(), 'duplicate');
+  assert.equal(await focused(), 'rename');
   await t.page.keyboard.press('ArrowUp');
   assert.equal(await focused(), 'delete', '↑ wraps');
   assert.equal((await t.song()).id, s.id, 'arrows in the menu never switch songs');
@@ -294,6 +307,14 @@ test('song-header: ⋯ Song menu — keyboard, Esc (no panic), outside click, Du
   await t.click('.ev2-song-pop [data-act="duplicate"]');
   await t.until((n) => Object.values(window.__rig.store.get().songs).some((x) => x.name === `${n} (copy)`), s.name);
   assert.ok((await toasts()).includes(`Duplicated “${s.name}”`));
+  // Add to setlist ▸: the setlists in the same popover; one adds the song
+  const slId = await t.ev(() => window.__rig.store.addSetlist('UI-22 set', []));
+  await t.click(btn);
+  await t.click('.ev2-song-pop [data-act="setlist"]');
+  assert.equal(await menuOpen(), 'menu');
+  await t.click(`.ev2-song-pop [data-act="set:${slId}"]`);
+  await t.until(({ sl, id }) => window.__rig.store.get().setlists[sl].songIds.includes(id), { sl: slId, id: s.id });
+  assert.equal(await menuOpen(), null);
   // Rename focuses the name
   await t.click(btn);
   await t.click('.ev2-song-pop [data-act="rename"]');
@@ -313,7 +334,7 @@ test('song-header: ⋯ Song menu — keyboard, Esc (no panic), outside click, Du
   t.assertNoConsoleErrors();
 });
 
-test('song-header: reset to factory (Glass Ocean) — confirm, Esc cancels, reverb back to 0.82', async () => {
+test('song-header: reset to factory (Glass Ocean): a hold (UI-22), a click does nothing; reverb 0.82', async () => {
   const H = t.host;
   const btn = `${H} .ev2-song-menubtn`;
   await t.selectSong('factory:glass-ocean');
@@ -322,29 +343,23 @@ test('song-header: reset to factory (Glass Ocean) — confirm, Esc cancels, reve
   await t.untilEngine('fx.reverb.size', 0.1, 0.002);
   await t.click(btn);
   await t.click('.ev2-song-pop [data-act="reset"]');
-  assert.equal(await menuOpen(), 'alertdialog');
-  assert.match(await t.page.textContent('.ev2-song-pop'),
-    /Put this song’s sound back to the factory version\? The key and notes stay\./);
-  assert.equal(await t.ev(() => document.activeElement?.dataset.act), 'cancel', 'Cancel focused on open');
-  assert.equal(await t.ev(() => document.body.dataset.dialogOpen), '1');
+  assert.equal(await menuOpen(), 'menu', 'a click is not a hold: the menu stays');
   await t.page.keyboard.press('Escape');
-  assert.equal(await menuOpen(), null, 'Esc cancels');
-  assert.ok(Math.abs((await t.readParam('fx.reverb.size')) - 0.1) < 0.002, 'nothing changed before the confirm');
+  assert.equal(await menuOpen(), null, 'Esc closes');
+  assert.ok(Math.abs((await t.readParam('fx.reverb.size')) - 0.1) < 0.002, 'nothing changed without the hold');
   assert.equal(await t.ev(() => window.__panics), 0);
   await t.click(btn);
-  await t.click('.ev2-song-pop [data-act="reset"]');
-  await t.click('.ev2-song-pop [data-act="reset-go"]');
+  await hold('.ev2-song-pop [data-act="reset"]');
   await t.until(() => Math.abs(window.__rig.store.currentSong().patch.fx.reverb.size - 0.82) < 1e-9);
   await t.untilEngine('fx.reverb.size', 0.82, 0.002);
-  assert.ok((await toasts()).includes('“Glass Ocean” reset to factory'));
+  assert.ok((await toasts()).includes('“Glass Ocean” is back to its factory sound.'));
   await t.click(btn);
-  await t.click('.ev2-song-pop [data-act="reset"]');
-  await t.click('.ev2-song-pop [data-act="reset-go"]');
+  await hold('.ev2-song-pop [data-act="reset"]');
   await t.until(() => window.__rig.toasts.some((x) => x.msg === 'Already the factory sound'));
   t.assertNoConsoleErrors();
 });
 
-test('song-header: Delete song… (confirm; Cancel keeps it) and no Reset for a non-factory song', async () => {
+test('song-header: Delete (hold; UI-22: a click keeps it) and no Reset for a non-factory song', async () => {
   const H = t.host;
   const btn = `${H} .ev2-song-menubtn`;
   const id = await t.ev(() => window.__rig.store.addSong(null, { select: true, name: 'Scratch Song' }));
@@ -352,18 +367,13 @@ test('song-header: Delete song… (confirm; Cancel keeps it) and no Reset for a 
     30000);
   await t.until(() => document.querySelector('.ev2-song-name').value === 'Scratch Song');
   await t.click(btn);
-  assert.equal(await t.page.$('.ev2-song-pop [data-act="reset"]'), null, 'no Reset to factory… for own songs');
+  assert.equal(await t.page.$('.ev2-song-pop [data-act="reset"]'), null, 'no Reset to factory for own songs');
   await t.click('.ev2-song-pop [data-act="delete"]');
-  assert.equal(await menuOpen(), 'alertdialog');
-  assert.match(await t.page.textContent('.ev2-song-pop'), /Delete “Scratch Song” from your library\?/);
-  await t.click('.ev2-song-pop [data-act="cancel"]');
-  assert.equal(await menuOpen(), null);
-  assert.ok(await t.ev((i) => !!window.__rig.store.getSong(i), id), 'Cancel keeps the song');
-  await t.click(btn);
-  await t.click('.ev2-song-pop [data-act="delete"]');
-  await t.click('.ev2-song-pop [data-act="delete-go"]');
+  assert.equal(await menuOpen(), 'menu', 'a click is not a hold');
+  assert.ok(await t.ev((i) => !!window.__rig.store.getSong(i), id), 'a click keeps the song');
+  await hold('.ev2-song-pop [data-act="delete"]');
   await t.until((i) => !window.__rig.store.getSong(i), id);
-  assert.ok((await toasts()).includes('Deleted “Scratch Song”'));
+  assert.ok((await toasts()).includes('Deleted “Scratch Song”.'));
   await t.until((i) => window.__rig.store.currentSong()?.id !== i
     && document.querySelector('.ev2-song-name').value === window.__rig.store.currentSong().name, id);
   t.assertNoConsoleErrors();

@@ -236,7 +236,7 @@ if (host) {
     ]);
     host.state({ droneOn: true, scene: { n: 1, count: 3 } });
     await waitText(page, 'drone', 'Drone: on');
-    assert.equal(await textOf(page, 'snap'), 'Scene 2', 'an unnamed snapshot');
+    assert.equal(await textOf(page, 'snap'), 'Snapshot 2', 'an unnamed snapshot');
     await page.click('#drone'); // a mouse click works too (no double send from touch + click)
     assert.deepEqual(await host.takeCmds(1), [{ v: 1, type: 'droneToggle', on: false, via: 'remote' }]);
     await page.tap('#drone');

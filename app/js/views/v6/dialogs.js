@@ -226,7 +226,7 @@ export function saveSnapshotDialog(v, o = {}) {
       });
       pd.listen(field.input, 'input', () => {
         touched = true;
-        setText(field.cap, field.input.value.trim() ? '' : 'No name: it shows as “Scene n”');
+        setText(field.cap, field.input.value.trim() ? '' : 'No name: it shows as “Snapshot n”');
       });
       const n = live.patch.slots.filter(Boolean).length;
       const fxv = (p) => p.split('.').slice(1).reduce((o, k) => o?.[k], live.patch.fx);

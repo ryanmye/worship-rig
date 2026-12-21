@@ -12,6 +12,7 @@ import { h, setText, getIn, createBinder, sentence } from '../../edit/lib.js';
 import { describe } from '../../../shared/params.js';
 import { sameValue } from '../../../shared/song-diff.js';
 import { PORTRAIT_MQ } from '../portrait.js'; // iPad portrait: the category list is a row of tabs
+import { scrollCue } from '../lib.js';
 
 const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea, button:not([disabled]), [tabindex]';
 let mountSeq = 0;
@@ -135,6 +136,7 @@ export function catPanel(host, ctx, o) {
   const cont = h('section.v6e-ccont', { role: 'tabpanel', id: contId, 'data-testid': `v6e-${o.kind}-ccont` },
     paneTitle, paneHost);
   const cols = h('div.v6e-ncols.noright', {}, navCol, cont);
+  const cue = scrollCue(cont, ctx.listen); // UI-18: a fade where the pane goes on below
   const root = h('div.v6e-inst.v6e-shared', { 'data-testid': `v6e-${o.kind}`, dataset: { kind: o.kind },
     style: { '--c': o.color } }, head, cols);
   host.replaceChildren(root);
@@ -193,6 +195,7 @@ export function catPanel(host, ctx, o) {
     }
     paneHost.replaceChildren(body);
     paneHost.dataset.cat = cat;
+    cue();
   }
   function choose(id, { persist = false } = {}) {
     if (!ids.includes(id)) return;

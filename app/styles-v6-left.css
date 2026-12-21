@@ -23,6 +23,21 @@ body:has(> #views > #view-perform:not([hidden]) > .v6-perform) { min-width: 0; }
 /* what it drives ("→ Warm Pad level"): two short lines rather than one cut to "→ Warm…" in the narrow column */
 .v6 .v6-wheel .wheel-target { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical;
   -webkit-line-clamp: 2; overflow-wrap: anywhere; min-height: 0; flex: none; font-size: 11px; }
+/* UI-8: the caption is a button that opens the wheel picker (left.js): the caption's look, a dotted underline as the
+   cue that it can be tapped; a 44 px target across the column (iPad's tap-size rule) */
+.v6 .v6-wheel .v6-wtarget { flex: none; align-self: stretch; max-width: 100%; min-width: 44px; min-height: 44px;
+  padding: 2px; border-radius: 8px;
+  border: 1px solid transparent; background: none; color: inherit; font: inherit; cursor: pointer; }
+.v6 .v6-wheel .v6-wtarget .wheel-target { text-decoration: underline dotted; text-underline-offset: 3px; }
+.v6 .v6-wheel .v6-wtarget:hover:not(:disabled), .v6 .v6-wheel .v6-wtarget.open { border-color: var(--line-2); }
+.v6 .v6-wheel .v6-wtarget:disabled { cursor: default; }
+.v6 .v6-wheel .v6-wtarget:disabled .wheel-target { text-decoration: none; }
+.v6 .v6-wheelpop { width: 300px; display: flex; flex-direction: column; gap: 10px; }
+.v6 .v6-wheelpop .v6-wrow { display: flex; flex-direction: column; gap: 4px; }
+.v6 .v6-wheelpop .v6-wsel { min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: var(--panel-2); color: var(--text); font: inherit; }
+.v6 .v6-wheelpop .v6-wswell { width: 100%; min-height: 44px; margin: 0; accent-color: var(--accent); }
+.v6 .v6-wheelpop .v6-whint { color: var(--muted); font-size: 12px; }
 .v6 .v6-wheel .wheel-value { font-size: 19px; }
 .v6 .v6-wheel .swell-btn { flex: none; min-height: 44px; font-size: 12.5px; padding: 0 2px; }
 

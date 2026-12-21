@@ -89,6 +89,22 @@ export function instrumentNames(engine) {
   return api;
 }
 
+/**
+ * UI-18: mark a scroller whose content goes on below it (`data-more`), so its stylesheet can fade the foot: the cue
+ * there is more (the Mac hides scrollbars until you scroll; Edit › Master › Wheels & pedal ended mid-line).
+ * @param {HTMLElement} el  the scroller
+ * @param {(target:EventTarget, type:string, fn:Function, opts?:object) => void} listen  a listener that is released
+ *   with the view (a panel ctx's listen)
+ * @returns {() => void} call after the content changed (measured on the next frame)
+ */
+export function scrollCue(el, listen) {
+  const update = () => el.toggleAttribute('data-more', el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+  const later = () => requestAnimationFrame(update);
+  listen(el, 'scroll', update, { passive: true });
+  listen(window, 'resize', later);
+  return later;
+}
+
 /** A plain button that lets go of focus after a pointer click (Space stays the sustain pedal; SPEC §10). */
 export function button(d, cls, content, attrs = {}) {
   const b = h(`button.btn${cls}`, { type: 'button', ...attrs }, content);

@@ -537,7 +537,7 @@ test('song: v11-scenes — the Scenes list (Save as / Play · Stop / Save / ×) 
     const u = t; // still 1024×700 from the test above
     const H = u.host;
     const rows = () => u.page.locator(`${H} [data-testid=edit-scenes] .ev2-song-scene`).count();
-    assert.match(await u.page.textContent(`${H} [data-sec="song-scenes"]`), /No scenes yet\./);
+    assert.match(await u.page.textContent(`${H} [data-sec="song-scenes"]`), /No snapshots yet\./);
     for (let n = 1; n <= 3; n++) {
       await u.click(`${H} .ev2-song-sceneadd`);
       await u.until((k) => (window.__rig.store.currentSong().scenes || []).length === k, n);

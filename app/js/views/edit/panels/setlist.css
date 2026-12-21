@@ -103,6 +103,11 @@
   display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; max-height: 46%;
   border: 1px solid var(--line-2, #3a414d); border-radius: var(--radius-sm, 7px); background: var(--panel-2, #1c2027);
 }
+/* UI-16: floating above the add buttons (setlist.js placePanel sets left / bottom / max-height), as Perform's Add song
+   popover; it opened inside the column and squeezed the setlist to 2 rows */
+.ev2 .ev2-list-browser { position: fixed; z-index: 70; left: 16px; bottom: 120px; width: 380px;
+  max-width: calc(100vw - 24px); max-height: 60vh; background: var(--v6-sheet, var(--panel-2, #1c2027));
+  box-shadow: 0 18px 44px color-mix(in srgb, #000 45%, transparent); }
 .ev2 .ev2-list-browser[hidden] { display: none; }
 .ev2 .ev2-list-bhead { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-bottom: 1px solid var(--line, #2d333d); flex: none; }
 .ev2 .ev2-list-bbody { overflow-y: auto; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
