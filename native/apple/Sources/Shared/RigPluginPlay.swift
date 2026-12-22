@@ -139,7 +139,7 @@ final class RigPluginPlay: NSObject, RigShellFeature {
             if name == "play.stopped" { playing.removeValue(forKey: id) }
             var data: [String: Any] = [:]
             if let d = body["data"] as? [String: Any] {
-                if let why = d["reason"] as? String, ["player", "panic", "audio", "song", "page"].contains(why) {
+                if let why = d["reason"] as? String, ["player", "panic", "fade", "audio", "song", "page"].contains(why) {
                     data["reason"] = why
                 }
                 if let p = d["playing"] as? Bool { data["playing"] = p }

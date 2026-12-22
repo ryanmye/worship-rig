@@ -18276,3 +18276,11 @@ Mac app only. API 1.2 isn't released yet, so no new minor: 1.2 = WINDOW + this. 
   engine-bridge validation; settings "Plugins (SOUNDS)"; native-shell "SOUNDS (2.3)"; self-test row **plugins-sounds**
   (RigSelfTestSounds.swift, after plugins-window; required on a Mac, reported on CI; 4.6 s on the M4). `pluginBudget` 111 s,
   the watchdog 276 s, check.sh's outer timeout 311 s.
+
+## Fade out stops plugin notes (2.3)
+
+Found by the SOUNDS lane reading 2.2: the core lifts a Fade out at the next note-on, and a plugin's note counted, so with
+a `play` plugin running Fade out jumped back to full level. Now (`createPlayHost`, plugin-actions.js) a Fade out ends the
+play session as PANIC does: the plugin gets `play.stopped {reason: "fade"}`, its queue is dropped, the notes that sound
+fade with the master and are released when the fade is over, and `play.start` answers `busy` until then. The player's own
+note still brings the level back at once, and releases the plugin's notes. `sounds` already behaved this way (D71).

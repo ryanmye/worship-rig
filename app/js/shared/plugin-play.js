@@ -261,9 +261,16 @@ export function createPlayScheduler(caps = PLAY_CAPS) {
     return ahead.sort((a, b) => a.at - b.at || byNoteKey(a, b));
   }
 
+  /** Drop every note not handed out yet (a Fade out began); the sounding ones keep their own ends. */
+  function dropPending(now) {
+    pending = [];
+    spans = spans.filter((x) => x.on <= now);
+  }
+
   return {
     add,
     due,
+    dropPending,
     releaseAll,
     forget,
     /** notes queued and not handed out yet */
