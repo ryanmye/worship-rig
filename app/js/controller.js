@@ -52,6 +52,8 @@ import { detectKeyFromName } from './shared/keydetect.js';
 import { createBus, commandError } from './shared/bus.js';
 import { clickSettingsOf } from './shared/click-math.js';
 import { createMidiClock } from './midi-clock.js';
+import { createAudioUnits } from './audio-units.js'; // AUHOST (D90)
+import { isAu } from './shared/audio-units.js';
 import { normalizeBank, packModeOf, validPackEntry } from './shared/patch-packs.js';
 import {
   SCENE_MAX, SCENE_GLIDE_SEC, SCENE_STEP_SEC, scenesOf, applyScene, captureScene, levelsOf, levelDiff, stepScene,
@@ -329,8 +331,14 @@ export function createController(o) {
    * UIA: the patch as the engine gets it: its first engineSlots() slots, and a wheel / pedal / knob target on a slot
    * it does not play becomes 'none'. A song the engine plays whole is passed through as it is.
    */
-  function enginePatch(patch) {
+  function enginePatch(patch, songId = '') {
     const n = engineSlots();
+    if (patch && Array.isArray(patch.slots) && patch.slots.some((sl) => sl && isAu(sl.instrument))) {
+      // AUHOST (D90): with the song it belongs to (its settings come back for that one); the web engine: an empty place
+      const plays = !!engine && engine.externals === true;
+      patch = { ...patch, slots: patch.slots.map((sl) => (!sl || !isAu(sl.instrument) ? sl : !plays ? null
+        : { ...sl, instrument: { ...sl.instrument, song: songId } })) };
+    }
     if (!patch || !Array.isArray(patch.slots)) return patch;
     const fixedAt = patch.slots.some((sl, i) => i < n && engineSlot(sl) !== sl); // TOUCH2: a layer's Fixed value
     if (patch.slots.length <= n && !fixedAt) return patch;
@@ -966,6 +974,11 @@ export function createController(o) {
       liftedNotice();
       return;
     }
+    if (audioUnits.stateChanged(prev.patch, next.patch)) { // AUHOST (D90): Undo / Revert of a plugin's settings
+      reprepare(next.id, true);
+      liftedNotice();
+      return;
+    }
     if (structuralChange(prev.patch, next.patch, engineSlots())) {
       reprepare(next.id);
       liftedNotice();
@@ -982,8 +995,13 @@ export function createController(o) {
     liftedNotice();
   }
 
+  /** AUHOST (2.7, D90): Audio Unit instruments (audio-units.js). */
+  const audioUnits = createAudioUnits({
+    store, engine, rig, emit, warn, songId: () => appliedId, reload: (id) => reprepare(id, true),
+  });
+
   async function preparePatch(song) {
-    const r = call('prepare', enginePatch(song.patch)); // UIA: the web engine gets the first 4 slots
+    const r = call('prepare', enginePatch(song.patch, song.id)); // UIA: the web engine gets the first 4 slots
     return r && typeof r.then === 'function' ? await r : r;
   }
 
@@ -1025,6 +1043,7 @@ export function createController(o) {
     const prev = applied;
     applied = song;
     appliedId = id;
+    audioUnits.committed();
     // v11-review-fixes R-2: the commit set the slots to the levels captured before the load. A scene step or a live
     // move inside the scene made while it loaded went to the old channels (scenes stay allowed meanwhile), and the
     // playing scene is controller state that catchUp can't see: glide the slots to what that scene plays now.
@@ -1128,6 +1147,7 @@ export function createController(o) {
     const prev = applied;
     applied = song;
     appliedId = id;
+    audioUnits.committed();
     appliedIndex = store.currentIndex();
     pickups.clear();
     dropLearnWrites();
@@ -1463,7 +1483,7 @@ export function createController(o) {
   let probing = false; // round4-controller C2: a setlist being sized (memMode 'large-set', reported as 'setlist')
   let memSetMB = null;
   const hasPreload = () => !secondary && !!engine && typeof engine.preload === 'function';
-  const patchesOf = (ids) => ids.map((id) => store.getSong(id)).filter(Boolean).map((s) => enginePatch(s.patch));
+  const patchesOf = (ids) => ids.map((id) => store.getSong(id)).filter(Boolean).map((s) => enginePatch(s.patch, s.id));
   /** True when a non-empty setlist drives navigation (store.navIds() is the setlist, not the library). */
   function inSetlist() {
     const sl = store.currentSetlist();
@@ -4153,6 +4173,9 @@ export function createController(o) {
       case 'dynamicRange':
         call('setDynamicRange', s.dynamicRange ?? 1);
         break;
+      case 'audioUnits': // AUHOST (D90)
+        audioUnits.enable();
+        break;
       case 'droneFreeze': // UIB (DECISIONS D5): the 2.0 engine only; the web engine always freezes in low-resource
         optional('setDroneFreeze', s.droneFreeze !== false);
         break;
@@ -4903,6 +4926,7 @@ export function createController(o) {
       listen(engine, 'wheel', (e) => onEngineWheel(e.detail));
       listen(engine, 'sleep', (e) => onEngineSleep(e.detail || {})); // lowres2
       listen(engine, 'click', (e) => onEngineClick(e.detail)); // v11-metronome
+      listen(engine, 'ext', (e) => audioUnits.onExt(e.detail)); // AUHOST (D90)
       listen(engine, 'audioconfig', (e) => takeAudioConfig(e.detail)); // 2.0 Sound: granted buffer, Auto's limit
       for (const type of ['wheel', 'notes', 'chord', 'loading', 'ready', 'sound']) listen(engine, type, (e) => emit(type, e.detail));
       listen(engine, 'warn', (e) => emit('warn', { message: (e.detail && e.detail.message) || String(e.detail), source: 'engine' }));
@@ -4926,6 +4950,7 @@ export function createController(o) {
       setStatus({ audioConfig: { ...status.audioConfig, native: true } });
       applySound2('bufferFrames', settings(), { restart: false }); // 2.0 D2: the first start asks for it
     }
+    if (settings().audioUnits === true) audioUnits.enable(); // AUHOST (D90): before the first song asks for one
     const r = call('start');
     if (r && typeof r.then === 'function') await r.catch((err) => warn(`audio start failed: ${err && err.message}`));
     const s = settings();
@@ -5637,6 +5662,7 @@ export function createController(o) {
     endPreview,
     previewing: previewState,
     scenes,
+    audioUnits, // AUHOST (D90)
     learn,
     learnCapture,
     startClick,

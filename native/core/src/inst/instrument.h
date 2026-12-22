@@ -48,6 +48,15 @@ class Instrument : public Unit {
     (void)semis;
     (void)frame;
   }
+  // INTERFACE-CHANGE(AUHOST) D90: the same with the song's bend range (semitones, 0 = not said), which an external
+  // instrument needs to turn the bend into a wheel position
+  virtual void setBendRange(double semis, double range, std::int64_t frame) {
+    (void)range;
+    setBend(semis, frame);
+  }
+  /** INTERFACE-CHANGE(AUHOST) D90: Op::NoteOn sub kNoteGain for an instrument without voiceTags(): the note-on that
+   *  follows is this much softer. */
+  virtual void nextNoteGain(float gain) { (void)gain; }
   /** Mono legato (contract 2.5): retune the sounding voice from `from` to `to` over `glide` seconds. */
   virtual void legatoTo(int from, int to, std::int64_t frame, double glide) {
     (void)from;

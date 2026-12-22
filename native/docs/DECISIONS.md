@@ -1580,3 +1580,26 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **A song that is too big even so** says so on itself, in Edit, after 15 seconds, and in Settings' memory line. No toast.
 - Not chosen: half of the velocity layers (it changes how a sound plays), and int16 for everything on the Mac (half the memory,
   but every bundled sound would stop being bit-identical to 2.5). Identical sounds in two places already share their samples.
+
+## D90: Audio Unit instruments, each in a process of its own (Rig 2.7, beta, off; the user's backlog, 2026-12-22)
+
+- The backlog: "Plugin hosting (Sunday Keys gap). Host Audio Unit v2/v3 instruments on the Mac as a slot type." A player's own piano or
+  synth plugin can now be a sound in a song, beside Rig's.
+- **Never inside Rig.** Every plugin is loaded out of process (`kAudioComponentInstantiation_LoadOutOfProcess`), and one that can't
+  be is not used. macOS puts all AUv2 of an app into one such process, so one that dies silences the others too. Rig itself, its own
+  sounds and the recording play on. Rig loads them again by itself, at most once a minute.
+- **The audio thread never calls a plugin.** A render thread per plugin does, one device buffer ahead: 2.7 ms at 128 frames. Asking the
+  plugin inside the audio callback would save those, and would let a plugin in an endless loop stop the service. Rig's own sounds
+  aren't delayed.
+- **An ordinary instrument to everything else** ("inst.au"): strip, sends, pairs, meters, recorder, parts, note effects, layers,
+  song switches with held notes. The core knows only `rig_ext.h`, so a Windows shell could put VST3 behind the same interface.
+- **A song switch waits for its plugins** while the old song plays on, 6 s at most. The first song after launch doesn't wait.
+- **The pedal goes both ways**: Rig holds the notes as it does for its own sounds, and the plugin gets CC64 for a piano's resonance, except
+  where Rig lets notes go under a held pedal (mono, arpeggiator, pedal hold time, two keyboards).
+- **Wheels**: the bend wheel always. The mod wheel and the expression pedal only where the song has them on Nothing.
+- **Its settings live in the song**, 64 K characters at most (a chart's limit; the library is meant to stay under 2 M). Bigger ones are not
+  kept and the page says so. A file beside the library was left out: a song carried to another Mac would lose it without a word.
+- **Phones and Rig plugins** see such a place by name. They get no settings, and what a phone writes keeps the Mac's. Only Rig's own page can
+  open a plugin's window.
+- **Scanned when it is asked for**: reading the names opens nothing. Nothing is scanned or loaded while the setting is off.
+- **Behind Settings › Sound › Advanced › Audio Units (beta), off**: it is tested with Apple's own three instruments only.

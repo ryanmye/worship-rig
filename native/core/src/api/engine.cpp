@@ -12,6 +12,7 @@
 #include "meter/meter.h"
 #include "model/param_read.h"  // CORE2B: rig_test_query getParam:<path>
 #include "model/perform.h"  // CORE2B: tick pedal / held / runtime
+#include "inst/ext_service.h"
 #include "model/song.h"     // CORE3: pumpBuilds, the build worker wake, dropPrebuilt
 #include "num/hash_seed.h"
 #include "rec/rec.h"
@@ -123,6 +124,8 @@ Engine::Engine(const rig_config &cfg)
   meterSvc_ = MeterServiceImpl::of(model_);
   recSvc_ = RecServiceImpl::of(model_);
   soundSvc_ = dynamic_cast<sound::SoundServiceImpl *>(model_.service<SoundService>());  // SOUNDS (D71)
+  extSvc_ = dynamic_cast<ext::ExtService *>(model_.service(ext::ExtService::kName));  // AUHOST (D90)
+  if (extSvc_) extSvc_->setPost([this](std::function<void()> fn) { onControl(std::move(fn)); });
 }
 
 Engine *Engine::create(const rig_config &cfg, rig_status *err) {
@@ -144,6 +147,7 @@ Engine *Engine::create(const rig_config &cfg, rig_status *err) {
 }
 
 Engine::~Engine() {
+  if (extSvc_) extSvc_->hub().detach();  // AUHOST (D90): the shell's threads post nothing from here
   if (wakeLink_) {  // mackit O1: decode workers outlive wake_ (they die with model_): unhook them first
     std::lock_guard<std::mutex> lk(wakeLink_->mu);
     wakeLink_->e = nullptr;
@@ -191,6 +195,10 @@ void Engine::onControl(std::function<void()> fn) {
 
 void Engine::wakeControl() {
   if (!wakePending_.exchange(true, std::memory_order_acq_rel)) wake_.release();
+}
+
+bool Engine::installExt(const rig_ext_host *h) {
+  return extSvc_ && extSvc_->hub().install(h);
 }
 
 void Engine::memoryPressure(int level) {
@@ -503,6 +511,7 @@ rig_status Engine::render(float *const *out, uint32_t channels, uint32_t frames,
     const std::int64_t first = graph_.frame() - static_cast<std::int64_t>(fifoPos_ < Q ? Q - fifoPos_ : 0);
     clock_.publish(hostTimeNs, first, graph_.sampleRate(), frames);
   }
+  graph_.setHostFrames(frames);  // AUHOST (D90)
   fifoRead(out, channels, frames, false);
   return RIG_OK;
 }

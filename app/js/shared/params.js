@@ -509,7 +509,7 @@ export function slotName(i) {
 /**
  * Fresh, fully-populated Slot for a role.
  * @param {number} roleIndex 0..MAX_SLOTS-1 (UIA: 4.. take slotRole's 'Sound n' defaults)
- * @param {{type:'sampler'|'synth'|'organ', id:string}} instrumentRef
+ * @param {{type:'sampler'|'synth'|'organ'|'au', id:string}} instrumentRef
  * @returns {object} Slot (SPEC §2)
  * @throws {RangeError} bad role; {TypeError} bad instrumentRef
  */
@@ -521,7 +521,7 @@ export function defaultSlot(roleIndex, instrumentRef) {
   }
   const { type, id } = instrumentRef;
   return {
-    instrument: { type, id },
+    instrument: type === 'au' ? { ...instrumentRef } : { type, id }, // AUHOST (D90): with its name
     gain: 0.8,
     pan: 0,
     octave: 0,
@@ -529,7 +529,7 @@ export function defaultSlot(roleIndex, instrumentRef) {
     lowNote: 0,
     highNote: role.highNote ?? 127,
     sustain: role.sustain ?? true,
-    bendEnabled: type === 'synth' || type === 'organ',
+    bendEnabled: type === 'synth' || type === 'organ' || type === 'au',
     mono: role.mono ?? 'off',
     velocityCurve: 'normal',
     sends: { ...role.sends },

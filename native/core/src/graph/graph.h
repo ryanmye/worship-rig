@@ -67,6 +67,8 @@ class Graph final : private EventSink {
   /** Render one quantum of RIG_QUANTUM_FRAMES into out[0..channels). Applies due commands first. */
   void renderQuantum(float *const *out, unsigned channels);
 
+  /** AUHOST (D90): frames of the device callback that renders now (RenderContext::hostFrames). */
+  void setHostFrames(std::uint32_t n) { hostFrames_.store(n, std::memory_order_relaxed); }
   /** Any thread, lock-free: the rate the next quantum is rendered at (rig_host_audio_started). */
   void requestSampleRate(double sr) { requestedSr_.store(sr, std::memory_order_release); }
 
@@ -135,6 +137,7 @@ class Graph final : private EventSink {
   void limitVoices(Unit *played, std::int64_t frame);        // INTERFACE-CHANGE(D4)
 
   double sr_;
+  std::atomic<std::uint32_t> hostFrames_{RIG_QUANTUM_FRAMES};  // AUHOST (D90)
   std::atomic<double> requestedSr_;
   CommandQueue &in_;
   EventQueue &out_;

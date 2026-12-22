@@ -65,6 +65,7 @@ import { normalizeClick, validTimeSig } from './shared/click-math.js';
 import { normalizeScenes } from './shared/scenes.js';
 import { validPackEntry, packModeOf, songFingerprint, PACK_ID_RE, PACK_ID_MAX } from './shared/patch-packs.js';
 import { learnFields, isLearnablePath, isPluginControl } from './shared/learn.js';
+import { isAu, auRef } from './shared/audio-units.js'; // AUHOST (D90)
 import {
   FACTORY_SONGS, FACTORY_VERSION, FACTORY_SINCE, CATEGORIES, WHEEL_TARGETS, BEND_MODES, DRONE_MODES, defaultFx, defaultDrone, defaultRouting,
   blankSong, factoryById,
@@ -75,7 +76,7 @@ const isValidPath = (p) => isValidPath4(p, MAX_SLOTS);
 
 export const SCHEMA = 2; // INTERFACE-CHANGE(UIA): 1 → 2 (1..16 slots per song, native DECISIONS D3)
 export const STORAGE_KEY = 'rig.v1';
-export const INSTRUMENT_TYPES = Object.freeze(['sampler', 'synth', 'organ']);
+export const INSTRUMENT_TYPES = Object.freeze(['sampler', 'synth', 'organ', 'au']); // au: AUHOST (D90)
 export const LATENCIES = Object.freeze(['lowest', 'balanced', 'safe']);
 export const VELOCITY_SENS = Object.freeze(['soft', 'normal', 'hard', 'fixed']);
 export const VIEWS = Object.freeze(['perform', 'edit']);
@@ -108,6 +109,8 @@ export const DEVICE_LOCAL_SETTINGS = Object.freeze([
   'polyphony', 'bufferFrames', 'voiceLimit',
   // UIB (DECISIONS D5): "Freeze drone to save CPU" is about this machine's CPU, like the voices above
   'droneFreeze',
+  // AUHOST (D90): this Mac's plugins; a library from elsewhere never turns them on
+  'audioUnits',
   // OUT (D42): the names of an audio interface's output pairs ("Out 3–4: Pads to FOH") belong to that interface on
   // this machine: per output device id, never taken from a file
   'outputNames',
@@ -957,6 +960,7 @@ const FX_ENTRIES = PARAMS.filter((e) => e.path.startsWith('fx.') || e.path.start
   return segs[0] === 'master' ? ['master', segs[1], e.path] : [segs[1], segs[2], e.path];
 });
 export function isInstrumentRef(ref) {
+  if (isAu(ref)) return auRef(ref) !== null; // AUHOST (D90)
   return isObj(ref) && INSTRUMENT_TYPES.includes(ref.type) && typeof ref.id === 'string' && ref.id.length > 0;
 }
 
@@ -1004,7 +1008,7 @@ export function validLayerFixed(v) {
 
 export function normalizeSlot(raw, i) {
   if (!isObj(raw) || !isInstrumentRef(raw.instrument)) return null;
-  const inst = { ...raw.instrument, type: raw.instrument.type, id: raw.instrument.id };
+  const inst = auRef(raw.instrument) || { ...raw.instrument, type: raw.instrument.type, id: raw.instrument.id };
   const d = defaultSlot(i, inst);
   const out = { ...d, ...raw, instrument: inst };
   for (const k of SLOT_LEAVES) out[k] = clamp(`slots.${i}.${k}`, raw[k] === undefined ? d[k] : raw[k]);
@@ -1495,6 +1499,7 @@ function normalizeSettings(raw, songs, setlists) {
   if (hasOwn(out, 'updateCheck') && typeof out.updateCheck !== 'boolean') delete out.updateCheck;
   // UIB (D5): settings.droneFreeze optional, absent = on (1.x behaviour); a non-boolean is dropped
   if (hasOwn(out, 'droneFreeze') && typeof out.droneFreeze !== 'boolean') delete out.droneFreeze;
+  if (hasOwn(out, 'audioUnits') && out.audioUnits !== true) delete out.audioUnits; // AUHOST (D90)
   // TOUCH2 (D48): settings.touchCurves, the curve library: optional; bad entries dropped, empty = absent
   if (hasOwn(out, 'touchCurves')) {
     const lib = normalizeLibrary(out.touchCurves);
@@ -2799,7 +2804,7 @@ export function createStore(opts = {}) {
         const whole = k === 'theme' || k === 'audioSleepSec' || k === 'hotkeys' || k === 'updateCheck'
           || k === 'keyboards' || k === 'click' || k === 'midiClockOut' || k === 'dynamicRange'
           || k === 'droneFreeze' || k === 'chartView' || k === 'uiV6' || k === 'escPanics' || k === 'cvd'
-          || k === 'recordParts'
+          || k === 'recordParts' || k === 'audioUnits'
           || k === 'outputNames' || k === 'surround' || k === 'favoriteInstruments'
           || k === 'programChangeChannel' || k === 'touchCurves'
           || k === 'programChangeAction' || k === 'songTapAction' || hasOwn(SOUND_2_CHOICES, k);
@@ -2855,6 +2860,7 @@ export function createStore(opts = {}) {
         if (off) return { segs, value: undefined };
         return CVD_TYPES.includes(value) ? { segs, value } : null;
       }
+      if (k === 'audioUnits') return { segs, value: value === true ? true : undefined }; // AUHOST (D90): absent = off
       if (k === 'droneFreeze') { // UIB (D5): a boolean; null = back to the default (absent = on)
         if (value === null || value === undefined) return { segs, value: undefined };
         return typeof value === 'boolean' ? { segs, value } : null;

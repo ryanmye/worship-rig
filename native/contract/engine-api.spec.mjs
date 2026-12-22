@@ -16,7 +16,9 @@
 // fx.reverb.shimmerFifth)
 // ARP (D76): 1.6.0 = Easy Chord and the arpeggiator (additive: hello minor 12, capability 'noteFx': the rows
 // slots.<i>.arp, arpRate, arpOctaves, arpLength, chord, chordBass)
-export const CONTRACT_VERSION = '1.6.0';
+// AUHOST (D90): 1.7.0 = instruments the shell renders (additive: hello minor 13, capability 'ext': slots of type 'au',
+// event `ext`)
+export const CONTRACT_VERSION = '1.7.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -260,6 +262,10 @@ export const METHODS = [
   { name: 'sounds', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (pluginSound)'],
     effect: "true once hello has answered with the capability 'sounds'", bridge: { local: 'hello caps' } },
+  // AUHOST (D90, minor 13, capability 'ext'): a slot's instrument may be {type:'au', id, state, song}. Events: `ext`.
+  { name: 'externals', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (enginePatch)', 'audio-units.js'],
+    effect: "true once hello has answered with the capability 'ext'", bridge: { local: 'hello caps' } },
   { name: 'pluginSound', kind: 'method', nativeOnly: true, returns: 'Promise', ref: 'engine-bridge/bridge-engine.js',
     args: [a('action', "'play'|'set'|'stop'"), a('o', 'object', { optional: true, fields: { ref: 'string',
       owner: 'string', loop: 'bool', gain: '0..1', room: '0..1', fade: 's', offset: 's',
@@ -605,6 +611,8 @@ export const BRIDGE = {
         'message?}', maps: ['recorder events'] },
     { ev: 'sound', data: "{state:'ended'|'error', ref, message?} | {state:'stopped', reason:'panic'|'fade'}",
       maps: ['sound'] },
+    { ev: 'ext', data: "{slot, instrument, source, state:'loading'|'ready'|'failed', reason?, ownLatency?} | " +
+        '{slot, instrument, source, song, saved} | {live: int[]}', maps: ['ext'] },
   ],
   rta: 'base64 of Uint8[1024 x 2] (L then R), value = clamp(round(-dB*2), 0, 255) (0.5 dB steps), Blackman window ' +
       'fftSize 2048, smoothing 0.8 at the stream rate',

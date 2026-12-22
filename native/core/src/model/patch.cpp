@@ -229,7 +229,7 @@ void applyRoleDefaults(const yyjson_val *patch, PatchSpec &out) {
       if (absent(kSends[k])) sp.sends[k] = r.sends[k];
     if (absent("highNote")) sp.spec.highNote = r.highNote;
     if (absent("mono")) sp.mono = r.mono;
-    if (absent("bendEnabled")) sp.bendEnabled = sp.instType == "synth" || sp.instType == "organ";
+    if (absent("bendEnabled")) sp.bendEnabled = sp.instType == "synth" || sp.instType == "organ" || sp.instType == "au";
   }
 }
 
@@ -269,6 +269,11 @@ bool parsePatch(const yyjson_val *patch, PatchSpec &out, std::string *err) {
       yyjson_val *t = yyjson_obj_get(inst, "type"), *id = yyjson_obj_get(inst, "id");
       if (t && yyjson_is_str(t)) sp.instType = yyjson_get_str(t);
       if (id && yyjson_is_str(id)) sp.instId = yyjson_get_str(id);
+      if (sp.instType == "au") {  // AUHOST (D90)
+        yyjson_val *st = yyjson_obj_get(inst, "state"), *so = yyjson_obj_get(inst, "song");
+        if (st && yyjson_is_str(st)) sp.instState.assign(yyjson_get_str(st), yyjson_get_len(st));
+        if (so && yyjson_is_str(so)) sp.instSong = yyjson_get_str(so);
+      }
     }
     sp.gain = numField(s, "gain", "slots.0.gain", rowDefault("slots.0.gain"));
     sp.pan = numField(s, "pan", "slots.0.pan", rowDefault("slots.0.pan"));

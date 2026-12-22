@@ -31,6 +31,8 @@ import { rangeKeyboard, rangeText } from '../keyboard.js';
 import { createStrip } from '../strip.js';
 import { slotColor, scrollCue } from '../lib.js';
 import { openChooser } from './chooser.js';
+import { auPanel, pickedRef } from '../audio-unit.js'; // AUHOST (D90)
+import { isAu, auEntry } from '../../../shared/audio-units.js';
 import { toggleFavorite, favoritesRefused } from '../../components/instrument-catalog.js'; // MENU900
 import { sameWithDefaults } from './catpanel.js';
 import { browserEngine } from '../drone-sound.js';
@@ -303,7 +305,8 @@ export function mountInstrument(host, ctx, opts, env) {
   const REL = () => `patch.slots.${i}`;
   const slotOf = (s) => (s && s.patch && Array.isArray(s.patch.slots) ? s.patch.slots[i] || null : null);
   const curSlot = () => slotOf(ctx.song());
-  const metaOf = (slot) => (slot ? ctx.findInstrument(slot.instrument) : null);
+  const metaOf = (slot) => (!slot ? null : isAu(slot.instrument) ? auEntry(slot.instrument) // AUHOST (D90)
+    : ctx.findInstrument(slot.instrument));
   const displayName = (slot, meta) => {
     if (!slot) return 'Empty';
     if (!meta) return `${slot.instrument.id} (not available)`;
@@ -497,6 +500,11 @@ export function mountInstrument(host, ctx, opts, env) {
     const specs = smartSlidersFor(meta);
     const rel = REL();
     const box = h('div.v6e-sound');
+    if (isAu(slot.instrument)) { // AUHOST (D90)
+      const unit = auPanel({ controller: ctx.controller, place: () => i, slot: curSlot, openSettings: ctx.openSettings });
+      box.append(unit.el);
+      pane.offs.push(unit.destroy);
+    }
     pane.ctl.smart = specs.map((spec) => {
       const addr = slotPath(spec, i);
       const how = spec.shelf ? {
@@ -848,6 +856,7 @@ export function mountInstrument(host, ctx, opts, env) {
     pane.ctl.pedal = pedal;
     box.append(h('div.v6e-row', {}, pedal.el));
     if (!hasParam(P('release')) || !hasParam(P('pedalHold'))) return box;
+    const au = isAu(slot.instrument); // AUHOST (D90): its release is the plugin's
     const rd = describe(P('release'));
     const own0 = ownRelease(slot, meta) ?? 0.8;
     const ownOf = (s) => ownRelease(slotOf(s), metaOf(slotOf(s))) ?? own0;
@@ -892,9 +901,9 @@ export function mountInstrument(host, ctx, opts, env) {
       const b = Number.isFinite(sl.pedalHold)
         ? `With the pedal down it fades after ${secs(sl.pedalHold)} (over ${secs(sl.pedalHold / 4)}).`
         : `With the pedal down it ${natural}.`;
-      setText(say, `${a} ${b}`);
+      setText(say, au ? b : `${a} ${b}`);
     });
-    box.append(release.el, hold.el, say);
+    box.append(...(au ? [] : [release.el]), hold.el, say);
     return box;
   }
 
@@ -1135,6 +1144,7 @@ export function mountInstrument(host, ctx, opts, env) {
       currentName: slot ? displayName(slot, metaOf(slot)) : '',
       color: slotColor(i),
       onUse: (value) => pickInstrument(value),
+      audioUnits: c?.audioUnits || null, // AUHOST (D90)
       preview: canPreview ? (value) => c.previewInstrument(at, value) : null,
       endPreview: canPreview ? (keep) => c.endPreview({ keep }) : null,
       previewing: canPreview && typeof c.previewing === 'function' ? () => c.previewing() : null,
@@ -1181,7 +1191,7 @@ export function mountInstrument(host, ctx, opts, env) {
     const s = ctx.song();
     if (!s || !value) return;
     const k = value.indexOf(':');
-    const ref = { type: value.slice(0, k), id: value.slice(k + 1) };
+    const ref = pickedRef(ctx.controller, value) || { type: value.slice(0, k), id: value.slice(k + 1) };
     const slot = slotOf(s);
     undo = null;
     if (!slot) ctx.set(`slots.${i}`, defaultSlot(i, ref));

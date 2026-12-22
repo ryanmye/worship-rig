@@ -32,6 +32,7 @@ import { learnMode } from './learn-mode.js';
 import { arrangeMode } from './arrange.js';
 import { startBand, emptyLibrary } from './start.js';
 import { openSlotChooser } from './slot-chooser.js';
+import { auSilentNote } from './audio-unit.js'; // AUHOST (D90)
 
 /** The v6 stylesheet; linked only while the v6 Perform is mounted (removed again by destroy()). */
 export const V6_CSS_HREF = './styles-v6.css';
@@ -479,6 +480,7 @@ export function mountPerformV6(root, ctx) {
     snaps.render(song);
     row.render({
       song: live, base, changed, locked, names,
+      auNote: (slot, i) => auSilentNote(controller, slot, i), // AUHOST (D90)
       playable: typeof controller.engineSlots === 'function' ? controller.engineSlots() : SLOT_COUNT,
       wheel: (i) => slotWheelFactor(live.patch, i, w),
     });
@@ -703,6 +705,7 @@ export function mountPerformV6(root, ctx) {
     }
   });
   d.listen(controller, 'scene', () => render(store.get()));
+  d.listen(controller, 'audio-units', () => render(store.get())); // AUHOST (D90)
   d.listen(controller, 'wheel', () => wheelRaf.push());
   // the chord readout is live only while ≥ 2 keys are physically held (perform.js polish-2A G1)
   let physHeld = 0;

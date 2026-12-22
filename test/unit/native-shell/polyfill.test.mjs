@@ -29,7 +29,7 @@ test('files: NN-name.js, 00-core first, each a classic script (no import / expor
 
 test('core: window.rig flags, __rigNative queue, __rigShell basics (Mac defaults)', () => {
   const { win } = loadShell();
-  assert.deepEqual(plain({ ...win.rig, onMenu: undefined, remote: undefined }), { // rig.remote: bus.test.mjs
+  assert.deepEqual(plain({ ...win.rig, onMenu: undefined, remote: undefined, audioUnits: undefined }), { // rig.remote: bus.test.mjs
     isElectron: false, shell: 'native', platform: 'macos', menuOwnsShortcuts: false, keepsAwake: false,
   });
   assert.equal(typeof win.rig.onMenu, 'function');
@@ -149,7 +149,8 @@ test('Swift side: the router loads this folder with this separator; every call()
   const js = shellFiles().map((f) => fs.readFileSync(path.join(SHELL_DIR, f), 'utf8')).join('\n');
   const called = [...js.matchAll(/shell\.call\('([A-Za-z]+)'/g)].map((m) => m[1]);
   // + remote lane (D45, full remote step 8)
-  assert.deepEqual([...new Set(called)].sort(), ['backupNow', 'busPublish', 'choosePadFolder',
+  assert.deepEqual([...new Set(called)].sort(), ['auEnable', 'auKeepWindows', 'auList', 'auOpenWindow', 'auStatus', // D90
+    'backupNow', 'busPublish', 'choosePadFolder',
     'deletableSamples', // DELSOUNDS
     'garageBandCancel', 'garageBandImport', 'garageBandScan', 'garageBandStatus', 'getInfo', 'getLoginItem',
     'getMenuBarState', 'hotkeysApply', 'latestBackup', 'listPads', 'openDoc', 'openFolder',
@@ -177,4 +178,15 @@ test('documentStartScript: the config line first, then the files in order, joine
   const parts = s.split(SEPARATOR);
   assert.equal(parts[0], 'window.__rigShellConfig = {"platform":"ipados"};');
   assert.deepEqual(parts.slice(1).map((p) => p.split('\n')[0]), shellFiles().map((f) => `// ${f}`));
+});
+
+test('AUHOST (D90): Audio Units are the Mac app page\'s alone: no iPad, no plugin page, no popover, no remote op', () => {
+  assert.equal(typeof loadShell().win.rig.audioUnits.openWindow, 'function');
+  assert.equal(loadShell({ config: { platform: 'ipados' } }).win.rig.audioUnits, undefined);
+  const js = path.join(SHELL_DIR, '..');
+  const others = ['native-mini', 'native-plugin', 'plugin-host'].flatMap((d) => fs.readdirSync(path.join(js, d))
+    .map((f) => path.join(js, d, f)));
+  for (const f of [...others, path.join(js, 'shared/remote-ops.js'), path.join(js, 'plugin-actions.js')]) {
+    assert.ok(!/audioUnits|auOpenWindow|__rigShell\.au\b/.test(fs.readFileSync(f, 'utf8')), f);
+  }
 });

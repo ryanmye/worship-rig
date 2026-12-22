@@ -31,6 +31,9 @@ struct SongState;
 class Model;
 class Service;
 class BufferCacheApi;
+namespace ext {
+class Hub;
+}
 struct SetResult;
 struct ParamRow;
 
@@ -42,6 +45,7 @@ struct UnitEnv {
   std::uint32_t seed = 1;     // engine seed (rngFor(seed, name) streams, contract 0)
   const rig_config *config = nullptr;
   BufferCacheApi *cache = nullptr;  // null until T06 registers the "cache" service
+  ext::Hub *ext = nullptr;          // AUHOST (D90): the "ext" service's (thread-safe)
 };
 
 /** What a factory builds from: the RESOLVED patch (model/patch.h) plus song state. Valid during the call only. */

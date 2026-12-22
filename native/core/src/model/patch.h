@@ -21,6 +21,7 @@ struct TouchPatch {
 struct SlotPatch {
   bool present = false;
   std::string instType, instId;
+  std::string instState, instSong;  // AUHOST (D90): instrument.state (opaque) and .song (whose place it is)
   double gain = 0.8, pan = 0.0;
   int octave = 0, transpose = 0;
   bool sustain = true, bendEnabled = true;

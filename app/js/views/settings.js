@@ -164,7 +164,7 @@ export const SECTION_ALIASES = Object.freeze({
   theme: 'appearance', themes: 'appearance', light: 'appearance', chips: 'perform', 'perform-view': 'perform',
   backup: 'backups', import: 'backups', export: 'backups', restore: 'backups',
   output: 'audio', latency: 'audio', polyphony: 'voices', buffer: 'voices', voicelimit: 'voice-limit',
-  dronefreeze: 'drone-freeze', 'freeze-drone': 'drone-freeze',
+  dronefreeze: 'drone-freeze', 'freeze-drone': 'drone-freeze', audiounits: 'audio-units', au: 'audio-units',
   metronome: 'click', 'midi-clock': 'click', touch: 'midi', pedal: 'midi',
   'computer-keyboard': 'keyboard', 'midi-learn': 'learn', 'my-pads': 'pads', 'my-samples': 'samples',
   garageband: 'samples', menu: 'menubar', 'menu-bar': 'menubar', hotkeys: 'menubar', shortcuts: 'menubar',
@@ -835,7 +835,17 @@ export function mountSettings(el, ctx) {
   const freezeRow = row('Freeze drone to save CPU', h('div.st-inline', {}, freezeTog.el, freezeInfo),
     'In low-resource mode the drone plays a short recorded loop instead of the live synth. Off: always live.');
   freezeRow.dataset.section = 'drone-freeze';
+  // AUHOST (2.7, D90): Audio Unit instruments, on the Mac only; off until it is turned on
+  const auTog = window.rig && window.rig.audioUnits ? tog('audioUnits', 'Audio Units') : null;
+  const auRow = !auTog ? null : row('Audio Units (beta)', auTog.el,
+    'Play the Audio Unit instruments on this Mac: they are in Change instrument, under Audio Units. Each runs apart from '
+    + 'Worship Rig, so if one stops, the rest plays on.');
+  if (auRow) {
+    auTog.el.dataset.testid = 'setting-audio-units';
+    auRow.dataset.section = 'audio-units';
+  }
   advanced('sound',
+    auRow,
     row('Mono output', tog('monoOutput', 'Mono').el, 'For a single speaker or a mono PA feed.'),
     limitRow,
     freezeRow,

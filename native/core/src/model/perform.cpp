@@ -13,6 +13,7 @@
 #include "bridge/json_out.h"
 #include "fx/delay_unit.h"
 #include "fx/reverb_service.h"
+#include "inst/ext_inst.h"  // AUHOST (D90)
 #include "inst/sampler.h"
 #include "mix/master_chain.h"
 #include "model/model.h"
@@ -114,7 +115,7 @@ bool slotTouch(const SlotPatch &c, Touch &out) {
 
 /** Instruments with legatoTo (voice.js InstrumentBase: synth.js, synth-extra, organ); the sampler has none. */
 bool hasLegato(const std::string &kind) {
-  return kind.rfind("inst.", 0) == 0 && kind != kKindSampler && kind != "inst.test";
+  return kind.rfind("inst.", 0) == 0 && kind != kKindSampler && kind != "inst.test" && kind != ext::kKindAu;
 }
 }  // namespace
 
@@ -871,6 +872,7 @@ void Perform::setLayerInputs(const yyjson_val *cinputs, double when) {
   const bool was = routed_;
   routed_ = any;
   if (routed_ && !was) repedal(tOf(when));
+  syncExternal(tOf(when));  // AUHOST (D90)
 }
 
 // ---- mono (audio.js _monoTarget / _monoSwitch / _monoOn / _monoOff) ----------------------------------------------
@@ -1246,6 +1248,7 @@ void Perform::channelDisposed(std::uint32_t channelId) {
                  pedaled_.end());
   mono_.erase(channelId);
   fx_.channelGone(channelId);  // ARP (D76)
+  external_.erase(channelId);  // AUHOST (D90)
   if (auto *s = m_.service<SurroundService>()) s->channelGone(channelId);
 }
 

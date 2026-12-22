@@ -292,13 +292,15 @@ export function stripsRow(v) {
       if (!on) continue;
       const slot = song.patch.slots[i];
       const nm = x.names.name(slot.instrument);
+      const au = x.auNote ? x.auNote(slot, i) : ''; // AUHOST (D90)
       S.render({
         slot,
         base: x.base?.patch.slots[i] || null,
         changed: x.changed,
         name: nm,
         title: x.names.full(slot.instrument),
-        silent: i >= x.playable,
+        silent: i >= x.playable || !!au,
+        note: au,
         n,
         // UI-2: the strips on show (Remove keeps one) and the neighbours ◀ / ▶ move past (hidden places skipped)
         count,

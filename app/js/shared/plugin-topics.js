@@ -172,7 +172,8 @@ function placesOf(song, inst) {
     const muted = sl.muted === true || (sl.muted === undefined && sl.gain === 0 && before !== null);
     out.push({
       place: i,
-      name: str(stageName(e && typeof e.name === 'string' ? e.name : humanizeId(ref.id), ref), 80) ?? '',
+      name: str(stageName(e && typeof e.name === 'string' ? e.name : ref.type === 'au' ? ref.name : humanizeId(ref.id), ref),
+        80) ?? '',
       kind: kindOf(e || { ref }),
       group: str(e && typeof e.group === 'string' ? e.group : '', 40) ?? '',
       muted,

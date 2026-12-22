@@ -8,6 +8,8 @@
 
 #include "bridge/json_out.h"
 #include "fx/reverb_service.h"
+#include "inst/ext_inst.h"     // AUHOST (D90)
+#include "inst/ext_service.h"  // AUHOST (D90)
 #include "inst/instrument_service.h"
 #include "inst/organ.h"  // T15 review item 2: OrganOp
 #include "inst/sampler.h"
@@ -290,6 +292,8 @@ std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token) {
   }
   auto plan = std::make_unique<Plan>();
   plan->token = token;
+  plan->extUntil = std::chrono::steady_clock::now() +
+                   std::chrono::milliseconds(static_cast<int>(ext::ExtService::kLoadWait * 1000));  // AUHOST (D90)
   plan->patch = std::move(patch);
   parseRouting(plan->patch.routingJson, plan->routing);
   // v11-memory switch headroom: while the new song decodes next to the playing one, these two songs' buffers stay
@@ -315,7 +319,8 @@ std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token) {
     // changes pair at the commit with its old notes; a fresh one leaves them ringing out on the old pair, as a
     // different instrument does. Everything on Main: always equal, so the reuse (and the render) is as before.
     if (cur.live && cur.cfg.instType == s.instType && cur.cfg.instId == s.instId &&
-        paramsMatch(m_.active_.slots[i], s) &&
+        paramsMatch(m_.active_.slots[i], s) && m_.active_.slots[i].instState == s.instState &&
+        !(s.instType == ext::kTypeAu && ext::ExtService::failed(cur.shell)) &&  // AUHOST (D90): "Try again"
         m_.effectivePair(m_.active_.slots[i].output) == m_.effectivePair(s.output)) {
       ps.kind = PlanSlot::Reuse;
       ps.reuseId = cur.id;
@@ -327,10 +332,16 @@ std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token) {
     }
     ps.built = build(plan->patch, i);
     ps.kind = ps.built.inst ? PlanSlot::Fresh : PlanSlot::None;
+    ps.ext = s.instType == ext::kTypeAu;
   }
   plan_ = std::move(plan);
   if (worker_) evictPrebuilt(prebuildCapBytes());  // CORE3: a superseded plan's units joined the set above
   return token;
+}
+
+void SongGraph::setInstState(int slot, const std::string &state) {
+  m_.active_.slots[slot].instState = state;
+  if (slots_[slot].live) slots_[slot].cfg.instState = state;
 }
 
 // ---- commit -------------------------------------------------------------------------------------------------------
@@ -621,9 +632,11 @@ bool SongGraph::setSlotRow(const ParamRow &row, int slot, double v, double glide
   }
   if (key.rfind("arp", 0) == 0 || key.rfind("chord", 0) == 0) {  // ARP (D76): keys held now follow
     m_.perform().noteFx().slotChanged(slot, when);
+    m_.perform().externalChanged(when);  // AUHOST (D90)
     return true;
   }
   if (key == "mono") m_.perform().noteFx().slotChanged(slot, when);
+  if (key == "mono" || key == "sustain" || key == "pedalHold") m_.perform().externalChanged(when);  // AUHOST (D90)
   // octave / transpose / lowNote / highNote / sustain / mono / velocityCurve / touch.* / pedalHold / attack: read at
   // the next noteOn / noteOff
   return key == "octave" || key == "transpose" || key == "lowNote" || key == "highNote" || key == "sustain" ||
