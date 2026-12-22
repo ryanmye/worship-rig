@@ -768,6 +768,11 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       assert.ok(!(await html()).includes(STORED_SECRET) && !(await vals()).includes(STORED_SECRET));
       assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '3');
       assert.equal(await page.inputValue('[data-testid="pl-field-mode"]'), 'a');
+      // REAL22: not WebKit's own menu button, which ignores min-height (22 px in the Mac app)
+      assert.deepEqual(await ev(() => {
+        const e = document.querySelector('[data-testid="pl-field-mode"]');
+        return [getComputedStyle(e).appearance, e.getBoundingClientRect().height >= 32];
+      }), ['none', true]);
       // even a host that sent the value back (RigPluginForm.view never does) gets an empty box (Undo changes reads
       // the stored values again)
       await ev(() => { window.__pl.leak = true; });

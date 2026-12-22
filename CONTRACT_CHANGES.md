@@ -18140,8 +18140,8 @@ Mac app over the self-test's null output, installed and used by real mouse and k
   the tab, stopped + Start, removed. 0.4 s on the M4; it needs 8 s of the plugin rows' budget.
 - **Panel layout** (styles-v6-sidebar.css): segments are as wide as their words (equal shares cut "Evening" beside
   "Low"); a panel's items never shrink (the status line was squeezed to 22 px under its text, whenever the panel was
-  taller than the sidebar); with `data-many` a tab is as wide as its word (64 px columns cut "ProPresenter", a
-  12-letter title, which is the most a manifest may have). ui-v6 PANELS "five segments …" and "9 tabs …".
+  taller than the sidebar); with `data-many` a tab is never narrower than its word (64 px columns cut "ProPresenter",
+  a 12-letter title, which is the most a manifest may have). ui-v6 PANELS "five segments …" and "9 tabs …".
 - **Slider values** (shared/plugin-panel.js `acceptPanelInput`, plugin-panels.js): 12 significant digits, and the page
   sends the accepted value, not the raw one (1.45, not 1.4500000000000002, which settings.set then stored).
 - **Settings › Plugins**: a `map` field's lines have one order (numbers in order, then words by name): the Mac's
@@ -18157,3 +18157,7 @@ Mac app over the self-test's null output, installed and used by real mouse and k
   by default, and WebKit's Tab then skips buttons: it never stood on the dialog's last button, where the Tab rule
   turned it round, and went on into Perform behind Settings. An undrawn stop before and after the dialog sends it back
   in; the plugin sheet and Remove's question step through their buttons themselves.
+- **Lists in WebKit** (styles-v6-sidebar.css, styles-settings.css): WebKit's own menu button ignores min-height, so a
+  panel's list was 22 px high in the Mac app (44 px in Chromium, where the tests ran). A panel's and a plugin form's
+  `<select>` draw their own look (`appearance: none`, a small arrow); the opened list is still the system's. The
+  app's other selects (Settings › Sound, Keyboards, Mac; Edit's time signature) are 23-25 px high there: not changed.

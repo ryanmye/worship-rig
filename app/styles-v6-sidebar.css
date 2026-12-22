@@ -83,8 +83,8 @@
    data-many the tabs take their own row under ⋯ ⟩ and wrap onto more rows instead, each keeping its 44 px target
    (ui-v6 PANELS: 9 tabs at 1280 and 1440). The customize list hides tabs. */
 .v6 .v6-sb-h[data-many] .v6-sb-tabs { flex: 1 0 100%; order: 2; flex-wrap: wrap; row-gap: 2px; }
-/* REAL22: as wide as its word (64 px columns cut a 12-letter title, the longest a plugin may have, to "ProPresent…") */
-.v6 .v6-sb-h[data-many] .v6-sb-tab { flex: 1 1 auto; max-width: 100%; }
+/* REAL22: never narrower than its word (64 px columns cut a 12-letter title, a plugin's longest, to "ProPresent…") */
+.v6 .v6-sb-h[data-many] .v6-sb-tab { flex: 1 1 64px; min-width: max-content; max-width: 100%; }
 .v6 .v6-sb-h[data-many] .v6-sb-load { flex: 1 1 0; order: 0; min-width: 0; max-height: 44px; font-size: 12px;
   line-height: 1.15; white-space: normal; }
 .v6 .v6-sb-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto;
@@ -432,6 +432,12 @@ html[data-mode="light"] .v6 .v6-sw:not(.on)::before { background: color-mix(in s
 .v6 .v6-plp-seg .seg { flex: 1 1 auto; min-width: 44px; padding: 0 6px; font-size: 13px; position: relative;
   overflow: hidden; }
 .v6 .v6-plp-sel .select-input { width: 100%; min-height: 44px; font-size: 14px; }
+/* REAL22: WebKit's own menu button ignores min-height (22 px in the Mac app): the look is ours, the list the system's */
+.v6 .v6-plp-sel .select-input { -webkit-appearance: none; appearance: none; padding-right: 30px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px;
+  background-repeat: no-repeat; }
 .v6 .v6-plp-sel { display: flex; flex-direction: column; gap: 4px; }
 .v6 .v6-plp .fader { width: 100%; }
 .v6 .v6-plp-off { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding-top: 4px; }

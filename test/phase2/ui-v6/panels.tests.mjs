@@ -134,6 +134,8 @@ export async function panelsTests(x) {
           seg: q('c-mood').querySelectorAll('button.seg').length,
           segOn: q('i-mood-rain').getAttribute('aria-checked'),
           list: q('i-key').tagName, listValue: q('i-key').value,
+          // REAL22: WebKit's own menu button is 22 px high whatever min-height says; ours isn't
+          listLook: getComputedStyle(q('i-key')).appearance,
           toggle: q('i-birds').getAttribute('aria-pressed'),
           slider: q('i-level').querySelector('input[type=range]') !== null,
           sliderText: q('i-level').querySelector('output').textContent,
@@ -143,7 +145,8 @@ export async function panelsTests(x) {
       });
       assert.deepEqual(got, {
         status: ['Playing: Rain', 'status', 'polite'], note: ['<b>Plain</b> text only', true], seg: 3, segOn: 'true',
-        list: 'SELECT', listValue: '2', toggle: 'true', slider: true, sliderText: '50 %', primary: true,
+        list: 'SELECT', listValue: '2', listLook: 'none', toggle: 'true',
+        slider: true, sliderText: '50 %', primary: true,
         heading: ['Mood'],
       });
       const small = await ev(() => [...document.querySelectorAll('.v6-plp button, .v6-plp select, .v6-plp input')]
