@@ -39,9 +39,10 @@ export const MAX_SLOTS = 16; // INTERFACE-CHANGE(UIA): new
 
 const num = (path, min, max, def, unit, curve, label, extra = {}) =>
   Object.freeze({ path, min, max, default: def, unit, curve, label, ...extra });
-const bool = (path, def, label) => Object.freeze({ path, min: 0, max: 1, default: def, unit: 'bool', curve: 'lin', label });
-const enm = (path, values, def, label) =>
-  Object.freeze({ path, default: def, unit: 'enum', curve: 'lin', enum: Object.freeze(values.slice()), label });
+const bool = (path, def, label, extra = {}) =>
+  Object.freeze({ path, min: 0, max: 1, default: def, unit: 'bool', curve: 'lin', label, ...extra });
+const enm = (path, values, def, label, extra = {}) =>
+  Object.freeze({ path, default: def, unit: 'enum', curve: 'lin', enum: Object.freeze(values.slice()), label, ...extra });
 
 const MINUS6DB = Math.pow(10, -6 / 20);
 
@@ -119,6 +120,19 @@ export const PARAMS = Object.freeze([
   // ATTACK (2.4, D72): how long each note takes to fade in (seconds, an equal-power rise from silence, on top of the
   // sound's own attack); sampled instruments only. 0 = off = absent: the sound's own attack, bit for bit.
   num('slots.<i>.attack', 0, 8, 0, 's', 'square', 'Fade in', { offAbsent: true, native: true }),
+  // ARP (2.6, D76): the slot's note effects. arp: held keys play one after another in time with the song, in this
+  // order; arpRate the step (t = triplet, d = dotted), arpOctaves how far up the pattern repeats, arpLength how much of
+  // its step a note fills. chord: one key plays a chord of the song's key; chordBass adds its root below. All absent at
+  // their default.
+  enm('slots.<i>.arp', ['off', 'up', 'down', 'updown', 'played', 'random'], 'off', 'Arpeggiator',
+    { offAbsent: true, native: true }),
+  enm('slots.<i>.arpRate', ['1/4', '1/8', '1/8t', '1/16', '1/8d'], '1/8', 'Arpeggiator speed',
+    { offAbsent: true, native: true }),
+  num('slots.<i>.arpOctaves', 1, 3, 1, 'lin', 'lin', 'Arpeggiator octaves', { step: 1, offAbsent: true, native: true }),
+  num('slots.<i>.arpLength', 0.1, 1, 0.8, 'lin', 'lin', 'Arpeggiator note length', { offAbsent: true, native: true }),
+  enm('slots.<i>.chord', ['off', 'triad', 'sus2', 'add9', 'open'], 'off', 'Easy Chord',
+    { offAbsent: true, native: true }),
+  bool('slots.<i>.chordBass', false, 'Easy Chord bass note', { offAbsent: true, native: true }),
   // v11-touch: the slot's own touch curve (shared/touch-curve.js), read only while velocityCurve is 'custom'. Absent
   // rows = the defaults (the linear curve), so a slot only carries the ones someone moved.
   num('slots.<i>.touch.shape', TOUCH_RANGE.shape.min, TOUCH_RANGE.shape.max, TOUCH_RANGE.shape.default, 'lin', 'log',
@@ -247,8 +261,9 @@ export function isValidPath(path, slotCount = SLOT_COUNT) { // INTERFACE-CHANGE(
  */
 export function isOffValue(path, value) {
   const e = describe(path);
-  return !!e && e.offAbsent === true && typeof value === 'number'
-    && Math.abs(value - e.default) <= 1e-6 * Math.max(1, Math.abs(e.default));
+  if (!e || e.offAbsent !== true) return false;
+  if (e.unit === 'enum' || e.unit === 'bool') return value === e.default; // ARP (D76)
+  return typeof value === 'number' && Math.abs(value - e.default) <= 1e-6 * Math.max(1, Math.abs(e.default));
 }
 
 /**

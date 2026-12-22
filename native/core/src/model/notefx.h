@@ -1,0 +1,144 @@
+// ARP (D76): a slot's note effects, Easy Chord and the arpeggiator (slots.<i>.chord / chordBass / arp / arpRate /
+// arpOctaves / arpLength). Control thread, owned by Perform.
+//
+// Where it sits: Perform decides which keys a slot hears (its range, its keyboard, the pedal, who holds a note) exactly
+// as before; a key of a slot with an effect on comes here (keyDown) instead of starting its own voice, and leaves when
+// Perform would have let its voice go (keyUp). A key the pedal holds stays in (keyPedal). So the pedal, pedal hold,
+// ranges, transpose and Easy Transpose, layers per keyboard, PANIC and Fade out mean here what they mean for any note.
+// With both effects off (absent fields) nothing here runs. A plugin's notes never come here.
+//
+// Easy Chord: one key plays a chord of the song's key, built on the key pressed. A key outside the scale plays the
+// chord of the scale note just below it (every such key lies between two scale notes a semitone away). One chord at a
+// time: the newest key's; a chord the pedal holds goes when the next one comes. The voicing depends on the key alone,
+// so the same key always sounds the same: the chord's notes are folded into the octave from the fourth below the
+// song's tonic up, which keeps the notes two chords share where they are. A slot on Mono plays the chord's root.
+//
+// Arpeggiator: the steps lie on a beat grid in engine seconds: the click's own (ClickGrid) while it runs, else one that
+// starts with the first key. They are sent kAhead ahead with their exact frames (sample-accurate, no timer decides when
+// a note sounds) and taken back (Op::StepCut) when keys, settings or the tempo change.
+#pragma once
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <vector>
+
+#include "graph/unit.h"
+#include "model/patch.h"
+#include "num/prng.h"
+#include "runtime/command.h"
+
+namespace rig {
+
+class Model;
+class Perform;
+struct Channel;
+
+/** PARAMS enum orders (app/js/shared/params.js). */
+enum ArpOrder : int { kArpOff = 0, kArpUp, kArpDown, kArpUpDown, kArpPlayed, kArpRandom };
+enum ChordKind : int { kChordOff = 0, kChordTriad, kChordSus2, kChordAdd9, kChordOpen };
+
+class NoteFx {
+ public:
+  static constexpr double kAhead = 0.1;     // steps are sent this long before they sound
+  static constexpr double kGather = 0.015;  // a first key waits this long for the rest of its chord
+  static constexpr double kSnap = 0.03;     // a key this little before a step of a running grid plays on the step
+  static constexpr double kNoTempo = 90;    // bpm for a song without a tempo
+
+  NoteFx(Model &m, Perform &p) : m_(m), p_(p) {}
+  NoteFx(const NoteFx &) = delete;
+  NoteFx &operator=(const NoteFx &) = delete;
+
+  /** Keys of this slot come here. (Easy Chord on a Mono slot is only another note for the mono line: chordRoot.) */
+  static bool takes(const SlotPatch &c) { return c.arp != kArpOff || (c.chord != kChordOff && c.mono == 0); }
+  /** The scale note a key plays the chord of: `note` (sounding) itself, or the one a semitone below it. */
+  static int chordRoot(int note, int keyPc, bool minor);
+  /** The chord's sounding notes, ascending; `out` holds up to 5. Returns how many. */
+  static int chordNotes(int note, int keyPc, bool minor, int kind, bool bass, int *out);
+
+  /** A key goes down on a slot that takes() it. Returns its id (> 0). */
+  std::uint32_t keyDown(const Channel &ch, const SlotPatch &c, int phys, int vel, double v01, double t);
+  /** Its key is up, the pedal holds it. */
+  void keyPedal(std::uint32_t ch, std::uint32_t id, double t);
+  /** Nothing holds it any more; `fade` > 0 (pedal hold): it fades over that long. */
+  void keyUp(std::uint32_t ch, std::uint32_t id, double t, double fade = 0);
+  /** PANIC, the end of a Fade out: everything goes, also the steps already sent. */
+  void clear(double t);
+  /** A setting of the slot changed (-1: a song was committed, any slot's). */
+  void slotChanged(int slot, double t);
+  /** The tempo, the time signature or the click changed. */
+  void clockChanged(double t);
+  void channelGone(std::uint32_t ch) { lines_.erase(ch); }
+  bool idle() const { return lines_.empty(); }
+
+ private:
+  struct Key {
+    std::uint32_t id;
+    int phys, note, shift;  // note = the key + the song's transpose; shift = the slot's octave and transpose
+    int keyPc;  // the song's key when it was pressed
+    bool minor;
+    int vel;
+    double v01;
+    bool down = true;  // false: only the pedal holds it
+  };
+  struct Voice {
+    int sn;
+    std::uint32_t key;
+  };
+  struct Step {
+    double t;
+    std::int64_t frame;
+    std::uint64_t pos;
+  };
+  struct Line {
+    std::vector<Key> keys;      // press order
+    std::vector<Voice> voices;  // sounding notes of a slot whose arpeggiator is off
+    bool running = false;
+    std::uint64_t pos = 0;  // the next step's place in the pattern
+    double next = 0, lastOn = -1e300;
+    std::deque<Step> sent;
+    std::uint32_t gen = 0;
+    int lastRandom = -1;
+  };
+  struct Beats {  // one stretch of steady tempo
+    double t0 = 0, beat0 = 0, spb = 60 / kNoTempo, bar0 = 0;
+    double quarters = 1;  // quarter notes per beat (1.5 in 6/8 and 12/8)
+  };
+  struct Tone {
+    int sn;
+    const Key *key;
+  };
+
+  /** Runs fn(t) now, or (an event given for later) shortly before t, in the order of the calls. */
+  void at(double t, std::function<void(double)> fn);
+  const SlotPatch *cfg(std::uint32_t ch) const;
+  static const Key *source(const Line &L);  // the key whose chord plays
+  std::vector<Tone> tones(const Line &L, const SlotPatch &c) const;
+  void addKey(std::uint32_t ch, Key k, double t);
+  // sustained notes
+  void sound(std::uint32_t ch, Line &L, const SlotPatch &c, double t);
+  void release(std::uint32_t ch, Line &L, std::uint32_t key, double t, double fade);
+  // steps
+  void start(std::uint32_t ch, Line &L, const SlotPatch &c, double t);
+  void stop(std::uint32_t ch, Line &L, double t);
+  void requeue(std::uint32_t ch, Line &L, double t, bool restart, bool regrid);
+  void pump(std::uint32_t ch);
+  void sendStep(std::uint32_t ch, Line &L, const SlotPatch &c, double until);
+  void cut(std::uint32_t ch, double t, bool end);
+  std::int64_t frameAt(double t) const;
+  void post(std::uint32_t ch, Command c, std::int64_t frame);
+  // the grid
+  double songSpb() const;
+  double nextStep(int rate, double after);
+  double stepSec(int rate) const;
+
+  Model &m_;
+  Perform &p_;
+  std::map<std::uint32_t, Line> lines_;  // by SongGraph channel id: a song change leaves a held line on its instrument
+  Beats beats_;                          // the grid without the click; while the click runs, its present stretch
+  std::uint32_t nextKey_ = 0, gen_ = 0;
+  std::uint64_t stepId_ = 0;
+  Mulberry32 rng_{0x41525021u};
+};
+
+}  // namespace rig

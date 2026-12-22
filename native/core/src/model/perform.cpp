@@ -120,7 +120,7 @@ bool hasLegato(const std::string &kind) {
 
 // ---- Perform: plumbing -------------------------------------------------------------------------------------------
 
-Perform::Perform(Model &m) : m_(m), sleep_(std::make_unique<Sleep>(m, *this)) {
+Perform::Perform(Model &m) : m_(m), fx_(m, *this), sleep_(std::make_unique<Sleep>(m, *this)) {
   // v11-reverb-quiet: reverb builds wait for a pause (audio.js fx.env.quietFor = () => this.quietFor())
   if (auto *rp = dynamic_cast<fx::ReverbPool *>(m_.service<ReverbService>()))
     rp->setQuietProbe([this] { return quietFor(); });
@@ -293,7 +293,10 @@ bool Perform::noteOnTouch(int note, int vel, double when, const Touch *kbdTouch,
 
 bool Perform::startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int vel, const Touch &kbd, double t,
                         Entry &e, NoteOwn own) {
-  const int sn = n + m_.song().transpose + 12 * c.octave + c.transpose;
+  int heard = n + m_.song().transpose;
+  if (c.chord != kChordOff && c.arp == kArpOff && c.mono != 0 && !own.plugin)  // ARP (D76): Mono plays the chord's root
+    heard = NoteFx::chordRoot(heard, m_.song().keyPc, m_.song().keyMinor);
+  const int sn = heard + 12 * c.octave + c.transpose;
   if (sn < 0 || sn > 127) {
     warnOnce("Note out of range after transpose (slot " + std::to_string(i) + "); skipped.");
     return false;
@@ -303,6 +306,10 @@ bool Perform::startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int
   e.slot = i;
   e.phys = n;
   e.ch = ch.id;
+  if (!own.plugin && NoteFx::takes(c)) {  // ARP (D76)
+    e.fx = fx_.keyDown(ch, c, n, vel, v01, t);
+    return true;
+  }
   const double fade = fadeIn(ch, c, own.fade);  // ATTACK (D72)
   e.plugin = own.plugin;
   if (own.plugin) syncLevel(i, ch.id, t);
@@ -359,6 +366,7 @@ void Perform::releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint1
   if (e.mono) {
     monoOff(e.ch, n, t, e.pedals);
   } else if (!e.pedals.empty() && cfg->sustain) {
+    if (e.fx) fx_.keyPedal(e.ch, e.fx, t);  // ARP (D76)
     pedalHold(e, t);
   } else {
     release(e, t);
@@ -366,6 +374,10 @@ void Perform::releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint1
 }
 
 void Perform::release(const Entry &e, double t) {
+  if (e.fx) {  // ARP (D76)
+    fx_.keyUp(e.ch, e.fx, t);
+    return;
+  }
   // audio.js _release: the slot's `release` reaches the instrument as its release override (T13 sendRelease)
   sendOff(e.ch, e.sn, t);
 }
@@ -405,7 +417,8 @@ void Perform::pedalHold(Entry &e, double t) {
         if (pedaled_[k].hold != token) continue;
         const Entry x = pedaled_[k];
         pedaled_.erase(pedaled_.begin() + static_cast<std::ptrdiff_t>(k));
-        sendFade(m_.songGraph().instUnitOf(x.ch), x.sn, tt, 0.25 * hold);
+        if (x.fx) fx_.keyUp(x.ch, x.fx, tt, 0.25 * hold);  // ARP (D76)
+        else sendFade(m_.songGraph().instUnitOf(x.ch), x.sn, tt, 0.25 * hold);
         return;
       }
     });
@@ -608,7 +621,8 @@ bool Perform::noteOnSrc(const NoteFrom &from, int note, int vel, double when, co
     auto it = sounding_.find(n);
     if (it != sounding_.end())
       for (Entry &e : it->second) {
-        if (e.plugin && !own.plugin) takeOver(e, n, tOf(when));  // ATTACK (D73)
+        if (e.plugin && !own.plugin && !retake(e, n, vel, kbd, tOf(when), own))
+          takeOver(e, n, tOf(when));  // ATTACK (D73)
         if (e.own) e.holders.push_back(s);  // a filtered voice still sounding from before the filters went away
       }
     return true;
@@ -649,7 +663,7 @@ bool Perform::pressFiltered(std::uint16_t s, int n, int vel, double when, const 
     if (src.slot < 0 && (n < c.spec.lowNote || n > c.spec.highNote)) continue;
     auto same = std::find_if(entries.begin(), entries.end(), [&](const Entry &e) { return e.ch == ch->id; });
     if (same != entries.end()) {  // another source holds this note on this layer: one voice, held by both
-      if (same->plugin && !own.plugin) takeOver(*same, n, t);  // ATTACK (D73)
+      if (same->plugin && !own.plugin && !retake(*same, n, vel, kbd, t, own)) takeOver(*same, n, t);  // ATTACK (D73)
       same->holders.push_back(s);
       continue;
     }
@@ -679,7 +693,20 @@ bool Perform::releaseSrc(std::uint16_t s, int n, double when) {
   const bool own = snd != sounding_.end() &&
                    std::any_of(snd->second.begin(), snd->second.end(), [](const Entry &e) { return e.own; });
   if (!own) {  // note-level netting (no filters): the last source's note-off is today's noteOff
-    if (!ns.empty()) return true;
+    if (!ns.empty()) {
+      if (snd != sounding_.end() && pluginsOnly(ns))  // ARP (D76)
+        for (std::size_t k = 0; k < snd->second.size();) {
+          if (!snd->second[k].fx) {
+            ++k;
+            continue;
+          }
+          Entry x = std::move(snd->second[k]);
+          snd->second.erase(snd->second.begin() + static_cast<std::ptrdiff_t>(k));
+          x.pedals.clear();
+          releaseEntry(x, n, tOf(when), pedal_, 0);
+        }
+      return true;
+    }
     noteSrc_.erase(it);
     return noteOff(n, when);
   }
@@ -697,7 +724,8 @@ bool Perform::releaseSrc(std::uint16_t s, int n, double when) {
     const bool held = !e.own || has(e.holders, s);  // this source held this layer's voice
     if (e.own) drop(e.holders, s);
     // the last source of the note releases whatever is left (holders are always among the note's sources)
-    const bool last = ns.empty() || (e.own && e.holders.empty());
+    const bool last = ns.empty() || (e.own && e.holders.empty()) ||
+                      (e.fx && pluginsOnly(e.own ? e.holders : ns));  // ARP (D76)
     if (!last) {
       // KBD3 (D50 amendment): another source still holds the voice; this keyboard's pedal, if down, holds it too
       if (routed_ && held && down && !has(e.pedals, by)) e.pedals.push_back(by);
@@ -1032,6 +1060,23 @@ void Perform::takeOver(Entry &e, int n, double t) {
   send(c);
 }
 
+bool Perform::pluginsOnly(const std::vector<std::uint16_t> &srcs) const {
+  return std::all_of(srcs.begin(), srcs.end(), [this](std::uint16_t s) { return srcs_[s - 1u].plugin; });
+}
+
+bool Perform::retake(Entry &e, int n, int vel, const Touch &kbd, double t, NoteOwn own) {
+  const Channel *ch = m_.songGraph().liveChannel(e.slot);
+  if (!ch || ch->id != e.ch || !NoteFx::takes(m_.patch().slots[e.slot])) return false;
+  Entry was = e, now;
+  was.pedals.clear();
+  releaseEntry(was, n, t, false, 0);  // first: the effect may play the same note
+  startSlot(e.slot, *ch, m_.patch().slots[e.slot], n, vel, kbd, t, now, own);
+  now.own = e.own;
+  now.holders = std::move(e.holders);
+  e = std::move(now);
+  return true;
+}
+
 void Perform::resetMono() {
   mono_.clear();  // fresh objects per channel (created on use, with a new gen)
 }
@@ -1040,6 +1085,7 @@ void Perform::resetMono() {
 
 void Perform::allNotesOff(double when) {
   const double t = tOf(when);
+  fx_.clear(t);  // ARP (D76)
   Command c{};
   c.op = Op::AllNotesOff;  // 30 ms fade of every voice, slots and retiring channels (graph routing of kAllSlots)
   c.frame = frameOf(t);
@@ -1085,6 +1131,7 @@ void Perform::fadeOutAll(double seconds, double when) {
   const std::uint32_t token = fadeSeq_;
   m_.sink().at(t + s, [this, token](double tt) {
     if (fadeSeq_ != token) return;
+    fx_.clear(tt);  // ARP (D76)
     Command c{};
     c.op = Op::AllNotesOff;
     c.frame = frameOf(tt);
@@ -1194,6 +1241,7 @@ void Perform::channelDisposed(std::uint32_t channelId) {
                                 [channelId](const Entry &e) { return e.ch == channelId; }),
                  pedaled_.end());
   mono_.erase(channelId);
+  fx_.channelGone(channelId);  // ARP (D76)
   if (auto *s = m_.service<SurroundService>()) s->channelGone(channelId);
 }
 

@@ -105,7 +105,11 @@ enum class Op : std::uint16_t {
   PluginLevel = 28,
   // INTERFACE-CHANGE(ATTACK) D73: target = instrument slot, aux = sounding note: its held voices are a plugin's (sub 1)
   // or the player's (sub 0) from now on.
-  NoteSource = 29
+  NoteSource = 29,
+  // INTERFACE-CHANGE(ARP) D76: takes back the arpeggiator steps of an instrument that have not sounded yet. target =
+  // instrument slot; the pending NoteOns with kNoteStep go, each with its NoteOff (the same number in f.e). aux bit 0:
+  // the NoteOffs that are left (steps that sound now) come at once. A MoveUnit takes pending steps along.
+  StepCut = 30
 };
 
 /** RESTRIKE (2.0.2): Op::FadeNote aux flag, see FadeNote. */
@@ -116,6 +120,8 @@ inline constexpr std::uint32_t kFadeNoteKilled = 0x100;
 inline constexpr std::uint16_t kNoteFade = 1, kNoteCarry = 2;
 /** ATTACK (D73): the note is a plugin's (its voices follow Op::PluginLevel). Op::LegatoTo carries it in f.b (1 / 0). */
 inline constexpr std::uint16_t kNotePlugin = 4;
+/** ARP (D76): Command::sub flag of a NoteOn and its NoteOff: a step sent ahead (f.e = its number); see Op::StepCut. */
+inline constexpr std::uint16_t kNoteStep = 8;
 /** Command::sub of an Op::PluginLevel. */
 inline constexpr std::uint16_t kLevelSettle = 1, kLevelFrom = 2;
 

@@ -469,6 +469,7 @@ void Model::setRouting(const yyjson_val *routing, double when) {
 void Model::setTempo(double bpm) {
   song_.tempo = bpm > 0 ? bpm : 0;
   forEachService([&](Service &s) { s.onSongState(song_); });
+  perf_->noteFx().clockChanged(now());  // ARP (D76): after the click's grid
 }
 void Model::setTimeSig(std::string_view sig, bool newBar) {
   int n = 4, d = 4;
@@ -482,6 +483,7 @@ void Model::setTimeSig(std::string_view sig, bool newBar) {
   song_.newBar = newBar;  // INTERFACE-CHANGE(T07): visible to the services of this call only (T07 review O2)
   forEachService([&](Service &s) { s.onSongState(song_); });
   song_.newBar = false;
+  perf_->noteFx().clockChanged(now());  // ARP (D76)
 }
 void Model::setKeyContext(int pc, bool minor) {
   song_.keyPc = ((pc % 12) + 12) % 12;
@@ -518,11 +520,16 @@ int Model::droneAttachFiles(const yyjson_val *files) {
 std::string Model::clickStart(int countIn, bool quietAfter, double when) {
   auto *s = service<ClickService>();
   if (s) wake(NAN);  // W3A lowres2: the click wakes the audio (no-op when awake)
-  return s ? s->start(countIn, quietAfter, when) : std::string();
+  if (!s) return {};
+  std::string r = s->start(countIn, quietAfter, when);
+  perf_->noteFx().clockChanged(now());  // ARP (D76): a running arpeggio joins the click
+  return r;
 }
 bool Model::clickStop(double when) {
   auto *s = service<ClickService>();
-  return s ? s->stop(when) : false;
+  const bool r = s ? s->stop(when) : false;
+  perf_->noteFx().clockChanged(now());  // ARP (D76)
+  return r;
 }
 std::string Model::setClick(const yyjson_val *cfg, double when) {
   auto *s = service<ClickService>();

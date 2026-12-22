@@ -118,6 +118,8 @@ class Graph final : private EventSink {
   bool push(const AudioEvent &e) override;
   void apply(const Command &c);
   void applyParam(const Command &c);
+  void cutSteps(const Command &c);                              // INTERFACE-CHANGE(ARP) D76
+  void moveSteps(std::uint32_t from, std::uint32_t to);
   void adoptRate(double sr);
   void garbage(GarbageKind k, void *p);
   void renderChannel(UnitSlot inst, UnitSlot strip, bool injectHere, const RenderContext &base, Bus *tapBus);

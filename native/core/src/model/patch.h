@@ -31,6 +31,13 @@ struct SlotPatch {
   double release = NAN;    // NaN = instrument's own release
   double pedalHold = 0.0;  // 0 = 'natural', else seconds
   double attack = 0.0;     // ATTACK (D72): fade-in seconds of every note of a sampled instrument (0 = off)
+  // ARP (D76): the slot's note effects (model/notefx.h); all off / at these values = absent
+  int arp = 0;        // enum index of slots.<i>.arp (off|up|down|updown|played|random)
+  int arpRate = 1;    // enum index of slots.<i>.arpRate (1/4|1/8|1/8t|1/16|1/8d)
+  int arpOctaves = 1;
+  double arpLength = 0.8;
+  int chord = 0;      // enum index of slots.<i>.chord (off|triad|sus2|add9|open)
+  bool chordBass = false;
   TouchPatch touch;
   bool hasTouch = false;
   std::string paramsJson = "{}";  // slots.<i>.params as JSON text (instrument-specific; T11/T12/T15 parse it)

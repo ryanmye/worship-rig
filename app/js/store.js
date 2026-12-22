@@ -921,7 +921,10 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 function strictParam(p, value) {
   const e = describe(p);
   if (!e) return INVALID;
-  if (e.unit === 'bool' || e.unit === 'enum') return clamp(p, value);
+  if (e.unit === 'bool' || e.unit === 'enum') {
+    const v = clamp(p, value);
+    return isOffValue(p, v) ? undefined : v; // ARP (D76): off = the field is absent
+  }
   if (e.dynamic && (typeof value === 'boolean' || typeof value === 'string')) return value;
   if (e.words && e.words.includes(value)) return value;
   if ((e.optional || e.offAbsent) && (value === null || value === undefined)) return undefined;

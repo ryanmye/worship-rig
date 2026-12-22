@@ -10,7 +10,9 @@
 // slots.<i>.attack) and 'roomCut' (fx.reverb.lowCut / highCut))
 // SURROUND (D75): 1.5.0 = a plugin's music around the listener (additive: hello minor 11, capability 'surround': `config
 // {surround}`, `play {e:'spot'}`, `play {spot}`, `sound {pos, secs}`)
-export const CONTRACT_VERSION = '1.5.0';
+// ARP (D76): 1.6.0 = Easy Chord and the arpeggiator (additive: hello minor 12, capability 'noteFx': the rows
+// slots.<i>.arp, arpRate, arpOctaves, arpLength, chord, chordBass)
+export const CONTRACT_VERSION = '1.6.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -388,6 +390,9 @@ export const PARAM_BEHAVIOUR = [
     drives: 'voice release / pedal hold', ref: 'audio.js:2222' },
   { match: '^slots\\.<i>\\.attack$', co: null, smoothing: 'none (next noteOn)',
     drives: 'sampler voice fade-in (equal power)', ref: 'native only (D72)' },
+  { match: '^slots\\.<i>\\.(arp|arpRate|arpOctaves|arpLength|chord|chordBass)$', co: null,
+    smoothing: 'none (a running arpeggio from its next step; a chord from the next key)',
+    drives: 'note effects between the keys and the instrument (model/notefx)', ref: 'native only (D76)' },
   { match: '^slots\\.<i>\\.bendEnabled$', co: null, smoothing: 'immediate inst.setBend', drives: 'instrument bend',
     ref: 'audio.js:1215' },
   { match: '^slots\\.<i>\\.(octave|transpose|lowNote|highNote|sustain|mono|velocityCurve)$', co: null,

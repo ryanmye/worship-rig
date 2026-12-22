@@ -263,6 +263,7 @@ void Perform::afterCommit(const std::string &oldBendMode, double when) {
   applyFxWheels(t, 0.03);  // SongGraph::commit ramped the strips (tau 30 ms)
   if (auto *d = dynamic_cast<PerformDrone *>(m_.service("drone"))) d->droneSongChanged(t);
   syncPedalSwell(t);
+  fx_.slotChanged(-1, t);  // ARP (D76): an instrument both songs use has the new song's note effects
 }
 
 void Perform::bendEnabled(int slot, double when) {
