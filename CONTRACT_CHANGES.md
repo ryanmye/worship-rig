@@ -18337,3 +18337,45 @@ note still brings the level back at once, and releases the plugin's notes. `soun
 - **Tests.** core tests/test_plugin_level.cpp (10; every synth and organ patch at level 0), tests/test_fade_in.cpp,
   tests/test_reverb_cut.cpp; unit play, play-mirror, kbd; shell attack, scene-snap; swift-unit play; ui-v6-edit and
   remote-full "ATTACK"; the self-test's plugins-play row (play.level, fade, PANIC with no session).
+
+## SURROUND (2.5): a plugin's notes and sounds round the listener (D75, plugin API 1.4)
+
+- **Core, `src/surround/`.** `Placer` puts one stereo sound at (az, el, dist, width): two directions of the head table
+  (`head_table.inc`, 64 taps at 48 kHz on a 10 by 15 degree grid, minimum phase and a delay; SADIE II KU100, made by
+  `tools/surround/make-head-table.py`), lows under 160 Hz kept in the middle, an air low-pass by distance, loudness matched to
+  the unplaced sound; or a pair of speakers. `Ring` = ten fixed directions for a bed, `Room` = 22 early reflections and an 8-line
+  tail (2.6 s) from eight directions, two above, and the song's Room and Echo spread the same way. `Field` (UnitSlot::Surround)
+  holds 16 spots and 24 (instrument, spot) pairs, the mode's 100 ms cross-over and a position's ease (10 degrees a second).
+- **Which voices.** `NoteOn` aux bits 16..23 = spot + 1; the sampler renders a placed voice into its pair's bus. The slot's strip
+  runs the bus through the same fader, wheel, EQ and sends as the rest (`StripOp::Placed`; no pan, no width). Synths, organs, the
+  drone and other output pairs are not placed. A key the player takes over goes home in 30 ms. No pair left: the nearest one.
+- **The song's Room and Echo** have a second copy (UnitSlot SurroundReverb / SurroundDelay) that only placed signal feeds,
+  added by the first spot in Headphones and dropped 12 s after the last.
+- **Off is bit-identical**: nothing is built or split until a spot or a position is used with the mode on; all 118 golden
+  fixtures render to the same bytes as 2.4.0.
+- **Bridge** minor 11, capability `surround` (the iPad profile has none): `config {surround}`, `play {e:'spot', spot, pos, seconds}`,
+  `spot` on `play on`, `pos` / `secs` on `sound`. Contract 1.5.0. bridge-engine `surroundAvailable`, `setSurround`, `pluginSpot`.
+  Mono output turns it off; the small engine profile plays Headphones as Speakers.
+- **Setting.** `settings.surround` = `{<output device id>: 'headphones' | 'speakers'}`, absent = Off, device-local (no export,
+  no song, no snapshot). Settings > Sound, a row under Output (`data-section="surround"`, `views/surround-switch.js`), hidden when the
+  engine has no capability (iPad, remote, Chrome). Controller `canSurround`, `surroundState() → {available, mode, choice}`,
+  `setSurround`, event `surround`. One toast in a run when a recording starts in Headphones.
+- **Plugin API 1.4.** `play.spots`, `spot` in `play.notes`, `pos` / `secs` in `sounds.play` / `.set` (`"around"` for a loop, 4 at once),
+  `caps.surround`, `sounds.list`'s `surround`, `surround.set` (only within 2 s of the user's input), `surround.changed`, the panel item
+  `surround`. Swift RigPluginSurround, RigPluginSurroundPolicy; vectors `surround-vectors.json` for Swift, the page and the schema.
+- **Measured** (48 kHz; the reference is the design's Python prototype with its room):
+
+  | | core | reference |
+  |---|---|---|
+  | head table against the data, mean per band | 0.30 dB (95 % under 1.1) | |
+  | time between the ears, through the whole path | within 33 us | |
+  | loudness against the unplaced sound | within 0.25 dB (noise) | |
+  | a moving spot's sharpest moment against the same note unplaced | 1.28 times | bound 1.7 |
+  | room, T60 at 250 / 500 / 1k / 2k Hz | 2.55 / 2.43 / 2.11 / 1.7 s | 2.49 / 2.32 / 2.13 / 1.86 s |
+  | a whole passage, colour per octave to 2 kHz | within 1 dB (+1.9 at 2 to 4 kHz) | |
+  | the passage's loudness against Off | -0.33 LU headphones, -0.12 speakers | limit 0.5 |
+  | the passage in mono, loudness lost | 1.2 LU headphones, 0.6 speakers | 0.9 to 1.0, 0.4 |
+  | CPU, 24 pairs moving, 4 beds, the largest Room, one M4 core | 4.7 to 6.5 % headphones, 3.1 % speakers | limit 8 to 10 % |
+
+- **Tests.** core tests/test_surround.cpp, test_surround_cpu.cpp, test_sound.cpp; unit plugins/surround; swift-unit surround;
+  settings "SURROUND"; ui-v6 panels "SURROUND"; the self-test's `plugins-surround` row.
