@@ -24,7 +24,14 @@ class SpscQueue {
     const std::size_t h = head_.load(std::memory_order_relaxed);
     const std::size_t t = tail_.load(std::memory_order_acquire);
     if (h - t >= N) return false;
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstringop-overflow"  // GCC 15 takes buf_ for head_ here; the index is masked to N
+#endif
     buf_[h & (N - 1)] = v;
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
     head_.store(h + 1, std::memory_order_release);
     return true;
   }

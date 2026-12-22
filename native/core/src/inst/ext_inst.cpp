@@ -201,7 +201,7 @@ void ExtInstrument::process(const RenderContext &ctx, UnitIO &io) {
 
     // the device's buffer, in whole quanta (one more when it isn't a multiple of 128), and what late blocks added
     const unsigned host = std::max(1u, ctx.hostFrames);
-    const unsigned base = (host + Q - 1) / Q * Q + (host % Q ? Q : 0);
+    const auto base = static_cast<unsigned>((host + Q - 1) / Q * Q + (host % Q ? Q : 0));
     const unsigned want = std::min<unsigned>(base + extra_, 4096);
     const std::int64_t done = s_->done.load(std::memory_order_acquire);
     auto copy = [&](std::int64_t from, float *l, float *r) {
