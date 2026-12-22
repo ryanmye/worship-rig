@@ -152,6 +152,7 @@ std::string Sleep::blockersJson() const {
       const bool ringing = (!d->sounding() && d->layerCount() > 0) || d->activeEls() > 0;
       if (sounding || ringing) j.elemStr("drone");
     }
+  if (auto *s = m_.service<SoundService>(); s && s->sounding()) j.elemStr("sounds");  // SOUNDS (D71)
   j.endArray();
   return j.take();
 }

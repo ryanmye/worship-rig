@@ -20,9 +20,9 @@ import { validDynRange } from '../shared/touch-curve.js';
  * {slot}}`, a plugin note aimed at one place; PLAYNOTES D67). T11 O7 / UI wave item 7:
  * the mock used to answer 0; the shim reads it only to skip `get param` on a core older than minor 5.
  */
-export const MOCK_MINOR = 8;
+export const MOCK_MINOR = 9;
 export const MOCK_CAPS = Object.freeze(['when', 'testVoice', 'meters', 'rta', 'polyphony', 'bufferFrames', 'slots16',
-  'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'noteSource', 'outputs', 'noteSlot', 'mock']);
+  'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'noteSource', 'outputs', 'noteSlot', 'sounds', 'mock']);
 /** DECISIONS D4 'auto' per resource profile: mirrors native/core/src/inst/voice_alloc.h kAutoVoiceLimitDesktop/Ipad
  *  (provisional numbers from the Linux bench, ARCHITECTURE 7.1). */
 export const AUTO_VOICE_LIMIT = Object.freeze({ desktop: 128, ipad: 64 });
@@ -728,6 +728,28 @@ export class MockNative {
       return this._reply(m.id, true, { on: this.midi.route });
     }
     return this._fail(m, 'bad-request', `midi: unknown action ${m.action}`);
+  }
+
+  /** SOUNDS (D71): refs with a file, and what plays (no audio: tests end or fail one with `_emit('sound', …)`). */
+  op_sound(m) {
+    this.sound ||= { files: new Map(), playing: new Map() };
+    const { files, playing } = this.sound;
+    const drop = (hit) => [...playing].forEach(([ref, p]) => { if (hit(ref, p)) playing.delete(ref); });
+    if (m.action === 'file') files.set(m.ref, { owner: m.owner, path: m.path });
+    else if (m.action === 'play') {
+      const f = files.get(m.ref);
+      if (!f) return this._fail(m, 'bad-request', 'sound: no such file');
+      if (!this.audio.started) return this._fail(m, 'not-started', 'sound: audio is not started');
+      playing.set(m.ref, { owner: f.owner, gain: m.gain ?? 1, room: m.room ?? 0, fade: m.fade ?? 0, loop: !!m.loop });
+    } else if (m.action === 'set') {
+      const p = playing.get(m.ref);
+      if (p) Object.assign(p, { gain: m.gain ?? p.gain, room: m.room ?? p.room, fade: m.fade ?? 0.2 });
+      return this._reply(m.id, true, { playing: !!p });
+    } else if (m.action === 'forget') {
+      drop((ref, p) => p.owner === m.owner);
+      [...files].forEach(([ref, f]) => { if (f.owner === m.owner) files.delete(ref); });
+    } else drop((ref, p) => (!m.ref || ref === m.ref) && (!m.owner || p.owner === m.owner));
+    return this._reply(m.id, true, {});
   }
 
   op_rec(m) {

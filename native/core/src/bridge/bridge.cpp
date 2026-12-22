@@ -117,7 +117,8 @@ void opHello(Engine &e, const Req &r) {
   // n}`, channels up to 16), capability "outputs"
   // INTERFACE-CHANGE(PLAYNOTES) D67: minor 8 = `play {from: {slot}}` (a note aimed at one place), capability
   // "noteSlot"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 8).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(SOUNDS) D71: minor 9 = op `sound` and event `sound` (plugins' recordings), capability "sounds"
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 9).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -127,6 +128,7 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("noteSource");  // INTERFACE-CHANGE(KBD, D42) (additive, minor 6)
   j.elemStr("outputs");     // INTERFACE-CHANGE(OUT) D42 (additive, minor 7)
   j.elemStr("noteSlot");    // INTERFACE-CHANGE(PLAYNOTES) D67 (additive, minor 8)
+  if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
   if (e.model().service(RecService::kName)) j.elemStr("rec");
   j.endArray();
   j.kv("sampleRate", e.sampleRate()).kv("seed", e.seed()).end();
@@ -544,6 +546,11 @@ void opMidi(Engine &e, const Req &r) {
   reply(e, r, e.model().midiOp(r.m), "midi");
 }
 
+void opSound(Engine &e, const Req &r) {  // SOUNDS (D71)
+  if (!needService(e, r, SoundService::kName)) return;
+  reply(e, r, e.model().service<SoundService>()->op(r.m), "sound");
+}
+
 }  // namespace
 
 void Bridge::dispatch(const Req &r) {
@@ -577,6 +584,8 @@ void Bridge::dispatch(const Req &r) {
     opRec(e_, r);
   else if (r.op == "midi")
     opMidi(e_, r);
+  else if (r.op == "sound")
+    opSound(e_, r);
   else if (r.op == "__throw" && (e_.config().flags & RIG_FLAG_TEST_API))
     throw std::runtime_error("test");
   else if (r.op == "__webPolyphony" && (e_.config().flags & RIG_FLAG_TEST_API)) {

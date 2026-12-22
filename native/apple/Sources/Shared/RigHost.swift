@@ -435,6 +435,11 @@ final class RigHost: NSObject, ObservableObject {
             rig_apple_free_decoded(user, audio)
         }
         host.host_time_ns = { user in rig_apple_host_time_ns(user) }
+        // SOUNDS (D71): the plugins' recordings are decoded in pieces as they play
+        host.stream_open = { user, path, out in rig_apple_stream_open(user, path, out) }
+        host.stream_read = { user, cookie, out, frames in rig_apple_stream_read(user, cookie, out, frames) }
+        host.stream_seek = { user, cookie, frame in rig_apple_stream_seek(user, cookie, frame) }
+        host.stream_close = { user, cookie in rig_apple_stream_close(user, cookie) }
         hostPtr.initialize(to: host)
         cfg.host = UnsafePointer(hostPtr)
 
