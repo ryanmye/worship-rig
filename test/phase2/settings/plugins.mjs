@@ -38,7 +38,6 @@ const NEW_PERMS = {
   read: [{ pick: 'folder', label: 'Your library folder', types: ['.exs', '.wav'] }],
   write: ['samples'], convert: true, quotaGB: 40, notify: true,
   panel: true, // PANELS (2.2): a sidebar tab, its own line on the sheet
-  window: true, // WINDOW (2.3): its own window
 };
 
 function installFakeNative(o) {
@@ -642,8 +641,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         const lines = await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent));
         assert.deepEqual(lines, permissionLines(NEW_PERMS, 'importer').map((l) => l.text), 'every grant, in words');
         assert.ok(lines.includes('Add instruments to My Samples (up to 40 GB)'));
-        assert.deepEqual(lines.slice(-2), ['Add a tab to Perform’s sidebar', 'Open its own window'],
-          'PANELS, WINDOW: the lines of `panel` and `window`');
+        assert.equal(lines.at(-1), 'Add a tab to Perform’s sidebar', 'PANELS: the panel permission’s line');
         assert.equal(lines.length, 5);
         assert.equal(await page.textContent('[data-testid="pl-sheet-unsigned"]'), FOLDER_LINE);
         assert.equal(await page.textContent('[data-testid="pl-sheet-ask"]'), 'If you allow it, it can:');

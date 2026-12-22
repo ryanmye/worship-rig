@@ -84,6 +84,13 @@ test('tab entries from the Mac are cleaned; module ids map both ways', () => {
   assert.ok(PANEL_MODULE_RE.test('plugin:org.example.x') && !PANEL_MODULE_RE.test('plugin:x'));
 });
 
+test('the permission sheet words `window` (API 1.2), after `panel`', () => {
+  const lines = permissionLines({ window: true, panel: true, play: true }, 'integration');
+  assert.deepEqual(lines.slice(-2).map((l) => [l.key, l.text]), [['panel', 'Add a tab to Perform’s sidebar'],
+    ['window', 'Open its own window']]);
+  assert.equal(permissionLines({ window: false }, 'integration').some((l) => l.key === 'window'), false);
+});
+
 test('the permission sheet words `panel`', () => {
   const lines = permissionLines({ panel: true, notify: true }, 'integration');
   assert.deepEqual(lines.find((l) => l.key === 'panel'), { key: 'panel', text: 'Add a tab to Perform’s sidebar' });
