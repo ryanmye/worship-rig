@@ -48,6 +48,8 @@ test('table covers the SPEC §4 grammar', () => {
     // ATTACK (2.4, D72): fade-in, the Room's cuts
     'slots.<i>.attack', 'fx.reverb.lowCut', 'fx.reverb.highCut',
     'fx.reverb.shimmer', 'fx.reverb.shimmerFifth',
+    // ARP (2.6, D76): the note effects
+    ...['arp', 'arpRate', 'arpOctaves', 'arpLength', 'chord', 'chordBass'].map((k) => `slots.<i>.${k}`),
     // v11-touch: the slot's own touch curve (velocityCurve 'custom')
     ...['shape', 'min', 'max', 'top'].map((k) => `slots.<i>.touch.${k}`),
     'fx.reverb.size', 'fx.reverb.damp', 'fx.reverb.predelay', 'fx.reverb.returnGain',

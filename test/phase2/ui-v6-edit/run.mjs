@@ -34,6 +34,7 @@ import { previewTests } from './preview.tests.mjs';
 import { dronePadEditTests } from './dronepad.tests.mjs';
 import { attackEditTests } from './attack.tests.mjs';
 import { shimmerEditTests } from './shimmer.tests.mjs';
+import { noteFxEditTests } from './notefx.tests.mjs';
 import { uifixEditTests } from './uifix.tests.mjs';
 import { designEEditTests } from './design-e.tests.mjs';
 import { designpEditTests } from './designp.tests.mjs';
@@ -322,7 +323,7 @@ try {
   await T('category list: switching, aria, summaries, per-device persistence (focus jumps are not remembered)',
     async () => {
       await ev(() => localStorage.removeItem('worship-rig.v6.edit'));
-      for (const c of ['sound', 'eq', 'range', 'touch', 'sustain', 'sends', 'adv']) {
+      for (const c of ['sound', 'eq', 'range', 'touch', 'sustain', 'sends', 'notes', 'adv']) {
         await choose(c);
         const r = await ev((x) => ({
           sel: document.querySelector(`[data-testid="v6e-cat-${x}"]`).getAttribute('aria-selected'),
@@ -362,7 +363,7 @@ try {
 
   await T('every category writes today’s slot-panel paths (data-bind union ⊇ today’s; real writes)', async () => {
     const v6Binds = new Set();
-    for (const c of ['sound', 'eq', 'range', 'touch', 'sustain', 'sends', 'adv']) {
+    for (const c of ['sound', 'eq', 'range', 'touch', 'sustain', 'sends', 'notes', 'adv']) {
       await choose(c);
       for (const b of await ev(() => [...document.querySelectorAll('[data-testid="v6e-inst"] [data-bind^="slots.0."]')]
         .map((e) => e.dataset.bind))) v6Binds.add(b);
@@ -442,7 +443,7 @@ try {
     });
     await until(() => !document.querySelector('[data-testid="v6e-cat-range"] .v6e-cd').hidden);
     assert.deepEqual(await dots(), { sound: false, eq: false, range: true, touch: false, sustain: false,
-      sends: false, adv: false });
+      sends: false, notes: false, adv: false });
     assert.equal(await tabDot(), true);
     await ev(() => {
       const { store } = window.__rig;
@@ -894,7 +895,7 @@ try {
     // Tone EQ's pane scrolled 115 px sideways at 1024 × 700, its A / B toggle and band table clipped)
     for (const [w, hgt] of [[1280, 800], [1024, 700]]) {
       await page.setViewportSize({ width: w, height: hgt });
-      for (const c of ['sound', 'eq', 'range', 'touch', 'sustain', 'sends', 'adv']) {
+      for (const c of ['sound', 'eq', 'range', 'touch', 'sustain', 'sends', 'notes', 'adv']) {
         await choose(c);
         await page.waitForTimeout(c === 'eq' ? 400 : 150);
         const over = await ev(() => [document.scrollingElement, ...document.querySelectorAll('.v6-edit, .v6e-main, '
@@ -1050,6 +1051,8 @@ try {
   // ATTACK (2.4, attack.tests.mjs, D72): Advanced › Fade in, Room › Low cut / High cut
   await attackEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await shimmerEditTests({ T, page, ev, until, tid, toEdit, assert, settled }); // 2.6, D77: Room › Shimmer
+  // ARP (2.6, notefx.tests.mjs, D76): Chord & Arp, and the sign on the strip
+  await noteFxEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
 

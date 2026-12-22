@@ -1457,3 +1457,34 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Not for plugins yet.** A song a plugin describes (API 1.4) has no shimmer: 1.4 is out, and Rig 2.5 refuses a song with a
   field it doesn't know. It can come with the next API.
 - **Bridge**: minor 12, capability `roomShimmer`, contract 1.6.0.
+
+## D76: Easy Chord and an arpeggiator, per place (Rig 2.6; BACKLOG, coordinator's brief, 2026-12-22)
+
+- **Two effects between the keys and a place's instrument**, stored with the song, absent = off and today's bytes. Easy
+  Chord feeds the arpeggiator when both are on. They sit in Perform, after it has decided which keys a place hears, so
+  the pedal, pedal hold, ranges, layers per keyboard, transpose, touch, PANIC and Fade out need no rules of their own.
+- **Easy Chord is one chord at a time**, the newest key's. Two chords at once, or one the pedal still holds under the
+  next, is what a beginner's hand does by accident and it is only mud. A note both chords have is struck again.
+- **The voicing depends on the key alone.** The chord is folded into the octave from the fourth below the tonic up, so
+  chords next to each other share their notes' places and move little, and the same key always gives the same sound.
+  Choosing the inversion nearest to the last chord would be a little smoother and not predictable.
+- **It is the key you hear**: chords are built from the sounding note in `song.hearIn`, so with Easy Transpose C is still
+  the home chord. The scales are major and natural minor: the seventh degree is diminished and the minor's fifth minor,
+  as the scale has them (not the G/B or major V a band might play there).
+- **A key outside the scale plays the chord of the scale note just below it.** Never silence: on stage that is taken for
+  a fault. Every such key is a semitone from a scale note on both sides, so "nearest" is a tie; below is one rule to
+  learn, and a slip from a white key to the black one above it changes nothing.
+- **Sus2 and Add9 leave out a second that is only a semitone above the root** (third and seventh degree): a plain triad.
+- **A Mono place plays the chord's root**, so Easy Chord on a bass gives a bass line. Mono with the arpeggiator: only the
+  key Mono picks, over the octaves.
+- **The arpeggiator's time is the click's grid while the click runs**, whatever the tempo does; without it the first key
+  is beat one. The first note sounds with the key (15 ms later, so that a chord's fingers count as one), or on the beat
+  when that is at most 30 ms off; the next steps are on the grid, none closer than half a step.
+- **The audio clock plays the steps.** Each is a note command with its own frame, sent 100 ms ahead; a key, a setting or
+  a tempo change takes back what has not sounded.
+- **No Latch.** The sustain pedal is one: the pattern goes on under it and the next chord takes over. A latch would need
+  a way to stop it on stage.
+- **Plugins' notes never go through them**, on any place, and a plugin that holds the same key doesn't keep the player's
+  arpeggio going.
+- **Snapshots hold which order and which chord, off included**; speed, octaves, length and the bass note stay the song's.
+- **Bridge**: minor 12, capability `noteFx`, contract 1.6.0. The web engine is never sent the rows (as D72's).

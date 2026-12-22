@@ -248,6 +248,38 @@ void Graph::applyParam(const Command &c) {
   stats_.paramDropped.fetch_add(p->dropped() - before, std::memory_order_relaxed);
 }
 
+// INTERFACE-CHANGE(ARP) D76: pending steps. The heap's order is by frame and number, so clearing an op or changing a
+// target in place keeps it a heap.
+namespace {
+bool isStep(const Command &c) {
+  return (c.op == Op::NoteOn || c.op == Op::NoteOff) && (c.sub & kNoteStep) != 0;
+}
+}  // namespace
+
+void Graph::cutSteps(const Command &c) {
+  if (c.target >= kUnitSlots) return;
+  for (std::size_t i = 0; i < heapN_; ++i) {
+    Command &on = heap_[i];
+    if (!isStep(on) || on.target != c.target || on.op != Op::NoteOn || on.f.e > c.f.a) continue;
+    for (std::size_t k = 0; k < heapN_; ++k)
+      if (isStep(heap_[k]) && heap_[k].op == Op::NoteOff && heap_[k].f.e == on.f.e) heap_[k].op = Op::None;
+    on.op = Op::None;
+  }
+  if (!(c.aux & 1u)) return;
+  for (std::size_t i = 0; i < heapN_; ++i) {
+    if (!isStep(heap_[i]) || heap_[i].target != c.target || heap_[i].f.e > c.f.a) continue;
+    Command off = heap_[i];
+    heap_[i].op = Op::None;
+    off.frame = c.frame;
+    if (units_[c.target]) units_[c.target]->apply(off);
+  }
+}
+
+void Graph::moveSteps(std::uint32_t from, std::uint32_t to) {
+  for (std::size_t i = 0; i < heapN_; ++i)
+    if (isStep(heap_[i]) && heap_[i].target == from) heap_[i].target = to;
+}
+
 void Graph::apply(const Command &c) {
   switch (c.op) {
     case Op::ParamSet:
@@ -289,6 +321,7 @@ void Graph::apply(const Command &c) {
       Unit *old = units_[c.target];
       units_[c.target] = units_[c.aux];
       units_[c.aux] = nullptr;
+      moveSteps(c.aux, c.target);  // INTERFACE-CHANGE(ARP) D76
       garbage(GarbageKind::Unit, old);
       pairOf_[c.target] = pairOf_[c.aux];  // INTERFACE-CHANGE(OUT): the output pair moves with the strip
       pairOf_[c.aux] = 0;
@@ -346,6 +379,9 @@ void Graph::apply(const Command &c) {
         u->apply(c);
         if (c.op == Op::NoteOn) limitVoices(u, c.frame);  // INTERFACE-CHANGE(D4)
       }
+      return;
+    case Op::StepCut:  // INTERFACE-CHANGE(ARP) D76
+      cutSteps(c);
       return;
     case Op::TestTap:
       if (c.aux < kTapCount) tap_ = static_cast<int>(c.aux);

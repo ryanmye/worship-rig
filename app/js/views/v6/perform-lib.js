@@ -11,6 +11,15 @@ const lerp = (a, b, x) => a + (b - a) * x;
 export const SILENT_NOTE = 'Silent here · these play on the 2.0 engine';
 
 /**
+ * ARP (D76): the strip's small sign that a note effect plays there ('' = none).
+ * @param {object|null} slot @returns {string}
+ */
+export function noteFxWord(slot) {
+  const on = (k) => !!slot && !!slot[k] && slot[k] !== 'off';
+  return [on('chord') && 'Chord', on('arp') && 'Arp'].filter(Boolean).join(' + ');
+}
+
+/**
  * Room a strip's step panel needs above its chip (polish-2A): five 44 px steps, their gaps, the title row with the
  * 44 px ×, padding and border (299 px), plus the ON tile it opens below (≈ 52 px incl. the strip padding), so the
  * tile stays a one-tap mute while the panel is open. The hint and footnote drop out of a short panel

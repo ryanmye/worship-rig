@@ -426,7 +426,7 @@ The full remote stays off by default; none of these is reachable with it off.
 - [ ] **Multiple audio outputs (Sunday Keys gap, Ryan 2026-11-28).** Route each slot / the drone / the click to its
       own output pair on a multi-output interface (pads to their own desk channel). Native core + Windows host; the
       Chrome version keeps one device. **M, cloud + Ryan hands-on**
-- [ ] **Arpeggiator and Easy Chord (Sunday Keys gap).** MIDI effects per slot: an arpeggiator synced to the song tempo
+- [x] **Arpeggiator and Easy Chord (Sunday Keys gap).** Built for 2.6 (D76, CONTRACT_CHANGES "ARP"). MIDI effects per slot: an arpeggiator synced to the song tempo
       / click, and Easy Chord (one key plays a chord in the song's key). Engine-side, so after the 2.0 tag (D13).
       **M, cloud**
 - [ ] **Plugin hosting (Sunday Keys gap).** Host Audio Unit v2/v3 instruments on the Mac and AUv3 on the iPad as a slot

@@ -55,7 +55,7 @@ import { createMidiClock } from './midi-clock.js';
 import { normalizeBank, packModeOf, validPackEntry } from './shared/patch-packs.js';
 import {
   SCENE_MAX, SCENE_GLIDE_SEC, SCENE_STEP_SEC, scenesOf, applyScene, captureScene, levelsOf, levelDiff, stepScene,
-  withScene, withoutScene, tweakScene, sceneNameOf, mergeScene, mixOf, fxSettingsOf, paramDiff, sceneHolds,
+  withScene, withoutScene, tweakScene, sceneNameOf, mergeScene, mixOf, fxSettingsOf, noteFxOf, paramDiff, sceneHolds,
   absorbEdits, unitWithOffs, sceneFieldOf, keyShiftOf, keyShiftBetween,
 } from './shared/scenes.js';
 
@@ -1026,6 +1026,7 @@ export function createController(o) {
     }
     // D26.1: the sends and the Space / Echo of a scene step made meanwhile, the same way
     for (const [path, v] of paramDiff(fxSettingsOf(sent), fxSettingsOf(playing))) call('setParam', path, v);
+    for (const [path, v] of paramDiff(noteFxOf(sent), noteFxOf(playing))) call('setParam', path, v); // ARP (D76)
     glideMix(mixOf(sent), mixOf(playing));
     applySongLevel(playing, live(prev), false);
     overlayLive = !!pv && previewSlotOf(song, pv) !== undefined; // PREVIEW: what the engine now plays
@@ -1277,6 +1278,7 @@ export function createController(o) {
     const bd = b.drone && a.drone ? { ...b, drone: { ...b.drone, gain: a.drone.gain } } : b;
     applySongLevel(bd, a, false);
     for (const [path, v] of paramDiff(fxSettingsOf(a), fxSettingsOf(b))) call('setParam', path, v);
+    for (const [path, v] of paramDiff(noteFxOf(a), noteFxOf(b))) call('setParam', path, v); // ARP (D76)
     for (const [path, v] of levelDiff(levelsOf(a), levelsOf(b))) call('setParam', path, v, { glide: SCENE_GLIDE_SEC });
     glideMix(mixOf(a), mixOf(b));
   }

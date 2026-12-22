@@ -17,6 +17,7 @@ class TimerQueue {
  public:
   using Fn = std::function<void(double /*max(t, now)*/)>;
   using Id = std::uint64_t;
+  static constexpr std::size_t kMaxPerRun = 20000;
 
   static std::int64_t quantumOf(double t, double sr) {
     return static_cast<std::int64_t>(std::ceil(t * sr / 128.0 - 1e-6));
@@ -42,7 +43,9 @@ class TimerQueue {
   void runDue(std::int64_t q) {
     inRun_ = true;
     const double now = sr_ > 0 ? static_cast<double>(q) * 128.0 / sr_ : 0.0;
-    for (;;) {
+    // ARP (D76): a callback that keeps setting itself again for a time that is already due must not hang the control
+    // thread: past kMaxPerRun the rest waits for the next quantum
+    for (std::size_t ran = 0; ran < kMaxPerRun; ++ran) {
       std::size_t best = items_.size();
       for (std::size_t i = 0; i < items_.size(); ++i) {
         const Item &a = items_[i];

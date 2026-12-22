@@ -14,6 +14,8 @@
 // `rec {parts, names}`, `rec {action:'names'}`)
 // SHIMMER (D77): 1.6.0 = the Room's shimmer (additive: hello minor 12, capability 'roomShimmer': fx.reverb.shimmer,
 // fx.reverb.shimmerFifth)
+// ARP (D76): 1.6.0 = Easy Chord and the arpeggiator (additive: hello minor 12, capability 'noteFx': the rows
+// slots.<i>.arp, arpRate, arpOctaves, arpLength, chord, chordBass)
 export const CONTRACT_VERSION = '1.6.0';
 export const PROTOCOL = 1;
 
@@ -396,6 +398,9 @@ export const PARAM_BEHAVIOUR = [
     drives: 'voice release / pedal hold', ref: 'audio.js:2222' },
   { match: '^slots\\.<i>\\.attack$', co: null, smoothing: 'none (next noteOn)',
     drives: 'sampler voice fade-in (equal power)', ref: 'native only (D72)' },
+  { match: '^slots\\.<i>\\.(arp|arpRate|arpOctaves|arpLength|chord|chordBass)$', co: null,
+    smoothing: 'none (a running arpeggio from its next step; a chord from the next key)',
+    drives: 'note effects between the keys and the instrument (model/notefx)', ref: 'native only (D76)' },
   { match: '^slots\\.<i>\\.bendEnabled$', co: null, smoothing: 'immediate inst.setBend', drives: 'instrument bend',
     ref: 'audio.js:1215' },
   { match: '^slots\\.<i>\\.(octave|transpose|lowNote|highNote|sustain|mono|velocityCurve)$', co: null,

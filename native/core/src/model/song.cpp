@@ -619,6 +619,11 @@ bool SongGraph::setSlotRow(const ParamRow &row, int slot, double v, double glide
     if (c.live && c.hasInst) sendRelease(c, v, when);
     return true;
   }
+  if (key.rfind("arp", 0) == 0 || key.rfind("chord", 0) == 0) {  // ARP (D76): keys held now follow
+    m_.perform().noteFx().slotChanged(slot, when);
+    return true;
+  }
+  if (key == "mono") m_.perform().noteFx().slotChanged(slot, when);
   // octave / transpose / lowNote / highNote / sustain / mono / velocityCurve / touch.* / pedalHold / attack: read at
   // the next noteOn / noteOff
   return key == "octave" || key == "transpose" || key == "lowNote" || key == "highNote" || key == "sustain" ||
