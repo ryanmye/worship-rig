@@ -19,13 +19,14 @@ import { validDynRange } from '../shared/touch-curve.js';
  * KBD D42), 7 = outputs (`song {outputs}`, patch slots[i].output, click pairs; OUT D42), 8 = noteSlot (`play {from:
  * {slot}}`, a plugin note aimed at one place; PLAYNOTES D67), 9 = sounds (SOUNDS D71),
  * 10 = noteFade and roomCut (`play {fade}`, slots.<i>.attack, fx.reverb.lowCut / highCut; ATTACK D72) and noteLevel
- * (`play {e:'level'}`, D73), 11 = surround (`config {surround}`, `play {e:'spot'}`; SURROUND D75). T11 O7 / UI wave item 7:
+ * (`play {e:'level'}`, D73), 11 = surround (`config {surround}`, `play {e:'spot'}`; SURROUND D75), 12 = roomShimmer (fx.reverb.shimmer / shimmerFifth;
+ * SHIMMER D77), recParts (STEMS D78) and noteFx (slots.<i>.arp* / chord*; ARP D76). T11 O7 / UI wave item 7:
  * the mock used to answer 0; the shim reads it only to skip `get param` on a core older than minor 5.
  */
-export const MOCK_MINOR = 11;
+export const MOCK_MINOR = 12;
 export const MOCK_CAPS = Object.freeze(['when', 'testVoice', 'meters', 'rta', 'polyphony', 'bufferFrames', 'slots16',
   'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'noteSource', 'outputs', 'noteSlot', 'sounds',
-  'noteFade', 'roomCut', 'noteLevel', 'surround', 'mock']);
+  'noteFade', 'roomCut', 'noteLevel', 'surround', 'recParts', 'roomShimmer', 'noteFx', 'mock']);
 /** DECISIONS D4 'auto' per resource profile: mirrors native/core/src/inst/voice_alloc.h kAutoVoiceLimitDesktop/Ipad
  *  (provisional numbers from the Linux bench, ARCHITECTURE 7.1). */
 export const AUTO_VOICE_LIMIT = Object.freeze({ desktop: 128, ipad: 64 });
@@ -766,11 +767,22 @@ export class MockNative {
 
   op_rec(m) {
     if (m.action === 'start') {
-      this._rec = { t: this.t() };
-      this._emit('rec', { state: 'recording', path: '/tmp/mock.wav' });
-      return this._reply(m.id, true, { path: '/tmp/mock.wav' });
+      this._rec = { t: this.t(), parts: m.parts === true, names: m.names || null };
+      const path = m.parts === true ? '/tmp/mock' : '/tmp/mock.wav';
+      this._emit('rec', { state: 'recording', path });
+      return this._reply(m.id, true, { path, ...(m.parts === true ? { parts: true } : {}) });
+    }
+    if (m.action === 'names') { // STEMS (D78)
+      const on = !!(this._rec && this._rec.parts);
+      if (on) this._rec.names = m.names || null;
+      return this._reply(m.id, true, { done: on });
     }
     const secs = this._rec ? this.t() - this._rec.t : 0;
+    if (this._rec && this._rec.parts) { // the answer comes first, `stopped` once the files are closed
+      this._rec = null;
+      this._reply(m.id, true, { path: '/tmp/mock', seconds: secs, saving: true });
+      return this._emit('rec', { state: 'stopped', path: '/tmp/mock Song', seconds: secs, bytes: 1000, files: 3 });
+    }
     this._rec = null;
     this._emit('rec', { state: 'stopped', path: '/tmp/mock.wav' });
     const bytes = Math.round(secs * this.sampleRate * 4);

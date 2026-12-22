@@ -15,6 +15,7 @@
 // what is decoded (offline: everything, inline), requests the rest, and later sends a complete zone table with
 // SamplerOp::Zones. Nothing on the audio thread allocates, locks or frees: zone tables come and go as Owned payloads.
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -93,6 +94,8 @@ struct SamplerSetup {
   double tone = 1;        // param default
   double releaseOverride = 0;  // slots.<i>.release at build time (s to −60 dB, 0 = the instrument's own)
   std::uint32_t instSeq = 0;
+  /** FULLER (D83): where the last note was, for the service: what is missing loads from there outward. May be null. */
+  std::shared_ptr<std::atomic<int>> lastNote;
 };
 
 class SamplerInstrument final : public Instrument {

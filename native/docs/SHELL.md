@@ -162,6 +162,8 @@ The native side owns recording end to end. JS never receives audio and never wri
   or jetsam leaves a playable file), names it `Rig YYYY-MM-DD HHmm.wav`.
 - JS (`NativeRecorder`, T09) has the `recorder.js` public surface and only sends `rec {action:'start'|'stop'}` and
   reads `rec` events (`state`, `level`, `message`). It sends no `dir`; `filename` only if the user typed one.
+- With `settings.recordParts` (2.6, D78) a take is a folder in the same place, `Rig YYYY-MM-DD HHmm <song>`: the mix and one
+  file for each part. The core closes the files after it has answered `rec stop` (`saving`), and says `stopped` then.
 - The shell chooses and creates the folder (`RigPaths.recordingsDir`, created at launch) and never touches the file.
   macOS `~/Music/Worship Rig/` (same folder the Electron app used). iPad `Documents/Recordings/`, visible in Files under
   On My iPad > Worship Rig because the iPad Info.plist sets `UIFileSharingEnabled` and

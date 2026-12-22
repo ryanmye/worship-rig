@@ -744,6 +744,7 @@ func testSigningAll(_ scratch: String) {
     testKeys()
     testSignedInstall(scratch)
     testFolderInstalls(scratch)
+    testAutoUpdate(scratch) // lane PLUGAUTO (autoupdate.swift)
     testZip(scratch)
     testCatalog()
     testCatalogNewer()

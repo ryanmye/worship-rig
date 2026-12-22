@@ -210,6 +210,15 @@ class BufferCache final : public BufferCacheApi {
   int evictedPinned() const { return evictedPinned_; }
   /** T00c: decodes refused by the hard cap since creation. */
   int capRefused() const { return capRefused_; }
+  /** FULLER (D83): whether `extra` more bytes would be stored now: under the hard cap once all that nobody plays, the
+   *  playing song doesn't need and no decode waits for has gone. */
+  bool fits(double extra) const;
+  /** FULLER: a url refused for room may be asked for again at once (a broken one keeps its retry window). True: it was. */
+  bool forgiveCap(const std::string &url);
+  bool refusedForRoom(const std::string &url) const {
+    auto it = failed_.find(url);
+    return it != failed_.end() && it->second.cap;
+  }
   std::uint64_t hardCapBytes() const { return cfg_.hardCapBytes; }
   const std::map<std::string, double> &sizes() const { return sizes_; }
   /** Decoded buffer for `key` without taking a reference (tests). */
@@ -234,6 +243,7 @@ class BufferCache final : public BufferCacheApi {
   struct Failure {
     double at = 0;
     bool permanent = false;
+    bool cap = false;  // FULLER: refused for room, not broken: fits() / forgiveCap()
   };
   struct Done {
     std::string key, url;

@@ -23,6 +23,7 @@ import { pairLabel } from './edit/output-pick.js'; // OUT (D42)
 import { mountGarageBandImport } from './settings-import.js';
 import { mountDeleteSamples } from './settings-delete-samples.js'; // DELSOUNDS
 import { createSubpages, SUBPAGE_FLAG } from './settings-subpage.js'; // SETTINGS2
+import { mountMidiMonitor } from './midi-monitor.js'; // MIDIMON (D79)
 import {
   POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf, songTapOf,
 } from '../store.js';
@@ -789,6 +790,19 @@ export function mountSettings(el, ctx) {
   surroundRow.dataset.section = 'surround';
   surroundRowHost.append(surroundRow);
 
+  // STEMS (2.6, D78): there only while the engine can (the native core)
+  const partsTog = tog('recordParts', 'Separate files');
+  partsTog.el.dataset.testid = 'setting-record-parts';
+  const recordSection = h('section.st-section', { 'aria-label': 'Recording', 'data-section': 'recording' },
+    h('h2.st-h2', { text: 'Recording' }),
+    row('Each part in its own file', partsTog.el, 'A folder with the mix, each sound and the drone, taken after its own '
+      + 'fader and before the master. Room and Echo share one Effects file. About 1.4 GB an hour for each part.'));
+  const renderRecording = () => {
+    recordSection.hidden = !(typeof controller.canRecordParts === 'function' && controller.canRecordParts());
+  };
+  renderRecording();
+  listen(controller, 'status', renderRecording);
+
   place('sound',
     h('section.st-section', { 'aria-label': 'Audio', 'data-section': 'audio' },
       h('h2.st-h2', { text: 'Audio' }),
@@ -812,6 +826,7 @@ export function mountSettings(el, ctx) {
       row('Click output', clickOut.el, null),
       clickOutHint,
     ),
+    recordSection,
   );
   const limitRow = row('Total voice limit', h('div.st-inline', {}, limitSeg.el, limitInfo),
     'All sounds together, so the audio never falls behind. Auto suits this device.');
@@ -1120,6 +1135,15 @@ export function mountSettings(el, ctx) {
     renderLearn();
   }
 
+  // MIDIMON (2.6, D79): what the keyboard sends, in plain words; drawn (and listening) only while its page is open
+  const openMonitor = () => !!subs.open('keyboards', 'midi-monitor', { title: 'MIDI monitor', from: monitorLink,
+    render: (box) => mountMidiMonitor(box, { midi, store }) });
+  const monitorLink = h('button.st-sub-link', { type: 'button', 'data-testid': 'settings-midi-monitor',
+    on: { click: openMonitor } }, h('span.st-sub-name', { text: 'MIDI monitor' }),
+  h('span.st-sub-sum', { text: 'See what your keyboard, pedals and knobs send.' }),
+  h('span.st-sub-chev', { 'aria-hidden': 'true', text: '›' }));
+  subs.provide('keyboards', (key) => key === 'midi-monitor' && openMonitor());
+
   place('keyboards',
     h('section.st-section', { 'aria-label': 'MIDI', 'data-section': 'midi' },
       h('h2.st-h2', { text: 'MIDI keyboard' }),
@@ -1132,6 +1156,7 @@ export function mountSettings(el, ctx) {
       row('Sustain pedal', h('div.st-inline', {}, tog('pedalInvert', 'Reversed').el),
         'On if notes hold with your foot off. The test below can decide.'),
       pedalBox,
+      monitorLink,
     ),
   );
   // Lane S (DECISIONS D6): what a Program Change does and the one channel it listens on. O-AW-3: both choices are

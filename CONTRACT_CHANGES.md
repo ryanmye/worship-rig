@@ -18415,3 +18415,190 @@ untouched; no new third-party code; no bridge change.
 
 - **Tests.** core tests/test_surround.cpp, test_surround_cpu.cpp, test_sound.cpp; unit plugins/surround; swift-unit surround;
   settings "SURROUND"; ui-v6 panels "SURROUND"; the self-test's `plugins-surround` row.
+
+## STEMS (2.6): a recording with each part in its own file (D78), and the MIDI monitor (D79)
+
+- **Core.** `src/rec/parts.{h,cpp}`: `PartsRing` (32 MB, one record a quantum: masks, the mix, every part that isn't silent; whole
+  or not at all), `PartFile` (WAV with holes, 16 / 24-bit or float, RF64 past 4 GB), `PartsTake` (writer thread, names, `What
+  played.txt`). `graph/parts_tap.h`: tracks 0..15 = the slots with their retiring channels, then drone, Effects, Plugin sounds,
+  Click. `Unit::asParts()`; the graph asks once a quantum and hands over buses only while such a take runs.
+- **Bridge** minor 12, capability `recParts`, contract 1.6.0. `rec {action:'start', parts:true, names?}` → `{path: <folder>,
+  parts:true}`; `rec {action:'names', names}` → `{done}`; `rec stop` → `{path, seconds, saving:true}`, then the event `rec
+  {state:'stopped' | 'error', path, seconds, bytes, files, droppedFrames?, message?}` with the folder's final name.
+  `names` = `{song, slots: [{part, name} | null]}`. Without `parts` nothing changed, the messages included.
+- **Page.** `settings.recordParts` (true or absent, device-local). engine `recordsParts`; controller `canRecordParts`; it sets
+  `recorder.partsNames` and calls `recorder.updateNames()` on a song or an edit. NativeRecorder `recordingParts`,
+  `updateNames`; its `stop()` resolves with the `stopped` event (an audio restart waits 3 s for it at most). Settings > Sound > Recording (`data-section="recording"`),
+  hidden without the capability (Chrome, the remote). The iPad has it: its takes are folders in Files > Recordings.
+- **Files.** `~/Music/Worship Rig/Rig 2026-12-22 1015 Amazing Grace + 1 more/`: `Mix.wav`, `Keys - Grand Piano + 1 more.wav`,
+  `Pad - Warm Pad.wav`, `Drone.wav`, `Effects.wav`, `Plugin sounds.wav`, `Click.wav`, `What played.txt`.
+- **MIDI monitor.** `views/midi-monitor.js` (a dynamic subpage, `openSettings({section:'keyboards/midi-monitor'})`),
+  `shared/midi-words.js`. No change to midi.js, the bridge or the core.
+- **Measured** (M-series Mac, 48 kHz unless said):
+
+  | | |
+  |---|---|
+  | parts + drone + sounds + Effects against the mix before Lo-fi and the master, over a song change with held notes, PANIC, a plugin's sound | worst sample 4.4e-7 (the mix peaks at 0.93) |
+  | the same with a layer on Out 3-4 | 7.6e-7 |
+  | the same with a note placed by Surround in Headphones | 1.9e-9 |
+  | audio thread, all 21 files sounding | 5 to 9 us a quantum (0.3 % of 2667 us) |
+  | an hour's take, four sounds (offline) | five files of exactly 3600 s, 6.2 GB |
+  | a 60 MB disk filled up on purpose | the take ends by itself, five readable files of 35.208 s each |
+  | `rec start` / a stop until the files are closed (fast disk, live) | 3 ms / 40 ms |
+  | the ring filled up | 3.9 s with all 21 files, 13 s with six |
+
+- **Tests.** core tests/test_rec_parts.cpp (9); unit native-recorder, midi-words; shell controller; settings (bridge mode)
+  "STEMS", "MIDIMON".
+
+## SHIMMER (2.6): the Room's tail fed back an octave up; Plate, Chapel, Shimmer rooms (D77)
+
+- **Rows** `fx.reverb.shimmer` (0..1, 0 = off) and `fx.reverb.shimmerFifth` (0 / 1), both `offAbsent` and `native`: stored only
+  when on, never sent to the web engine. In SCENE_FX, "Song's own" and the snapshot names, as the cuts are.
+- **Core.** `fx/shimmer.h`: 8192-sample Hann frames every 1024 (at 44.1 and 48 kHz), each bin's phase doubled, an inverse FFT of
+  half the length: an octave up. The fifth: the phase times three, every third sample. Weights per bin: under 220 Hz out, 6 dB an
+  octave over 1.5 kHz, 12 more over 4.2 kHz, nothing over 11 kHz. `ReverbUnit::shimmer`: the sum of the slots (before the cuts),
+  L + R at -3 dB, through it and into the slots' input a quantum later; gain 0.68 / sqrt(IR energy) x amount^0.75, glide 80 ms. Under
+  -130 dBFS the loop is let go and the Room rests as before. `ReverbPool::setShimmer`; copies (output pairs, Surround) start with it
+  and follow it. The frozen drone's loop has it (`FreezeEnv`), with three times the pre-roll.
+- **Bridge** minor 12, capability `roomShimmer`, contract 1.6.0.
+- **UI.** Edit > Effects > Room: Shimmer (off to strong), a line of text, and Add a fifth, shown while there is shimmer. "Shimmer"
+  no longer describes the chorus or the high cut.
+- **Named rooms** (`fx-presets.js`) `plate`, `chapel`, `shimmer`. Every room lists the two rows; `PLAIN` was `NO_CUTS`.
+- **Not in** the plugin song format (`plugin-songs.js` NOT_IN_FORMAT): API 1.4 stays as it is.
+- **Measured** (48 kHz unless it says otherwise; Warm Pad chords, Hall, amount 1):
+
+  | | |
+  |---|---|
+  | the shifter on a chord: notes / anything else | in tune / 38 dB or more under them |
+  | off against 2.5.0, all 118 golden fixtures | the same bytes |
+  | the Room's return, octaves at 500 / 1k / 2k / 4k Hz | 60 %: +2.2 / +5.9 / +4.9 / +7.5 dB; 100 %: +3.9 / +9.8 / +11 / +15.7 (4k is still 14 dB under 1k) |
+  | the Room's return, whole | +2.3 dB at 60 %, +4.9 dB at 100 %; three pure tones at 100 %, the worst case: +3 to +9 dB by room and key |
+  | the whole mix (dry pad and Room) | +0.7 dB at 60 %, +1.8 dB at 100 % |
+  | flutter at the frames' rate (47 Hz) on a held chord | none over the Room's own |
+  | mix summed to mono | -1.8 dB (-1.05 without); the return alone -3.3 (-3.2 without) |
+  | noise into the largest, brightest room, amount 1, fifth, 60 s | level steady, then dies away |
+  | CPU of the Room, one M4 core | 0.66 to 0.86 % (0.59 to 0.69 % off) |
+- **Tests.** core tests/test_shimmer.cpp; shell shimmer.test.mjs; ui-v6-edit "SHIMMER (D77)".
+
+## ARP (2.6): Easy Chord and an arpeggiator per place (D76)
+
+- **PARAMS** (7 more rows): `slots.<i>.arp` (off, up, down, updown, played, random, piano), `arpRate` (1/4, 1/8, 1/8t, 1/16, 1/8d;
+  1/8), `arpOctaves` 1..3, `arpLength` 0.1..1 of a step (0.8), `arpFeel` 0..1 (0.5; 0 = exact), `chord` (off, triad, sus2, add9, open), `chordBass`. All
+  `offAbsent` and `native`; `isOffValue` and the store's `strictParam` take enum and bool rows now.
+- **Core.** `model/notefx.{h,cpp}` (NoteFx, owned by Perform; control thread). `Perform::startSlot` hands a key of a slot
+  that `NoteFx::takes()` to `keyDown`; its Entry has `fx` (the key's id), and `release` / the pedal / the pedal-hold timer
+  end in `keyUp` / `keyPedal`. A line is kept by channel id, so a song change leaves a held one on its instrument.
+  `NoteFx::clockChanged` after `setTempo`, `setTimeSig`, `clickStart`, `clickStop`; `slotChanged` for a set row and a
+  commit.
+- **Feel** (`NoteFx::sendStep`; the header says what it does). A step's chance hangs on (the line's seed, the step's
+  number), so one taken back and sent again is the same step.
+- **Order `piano`** (`model/piano_figure.{h,cpp}`, pure; `NoteFx::sendPiano`, `hand`, `turns`). One figure a bar, chosen
+  from a table by how hard the keys were struck; notes ring until the next chord's `StepCut` (`f.c` spares its bass).
+  Never the default.
+- **A note's own gain.** NoteOn sub `kNoteGain`, `f.a`: `VoiceTags::gainNext`, applied where every instrument mixes a voice
+  (`SourceLevel::voice`); 1 draws as before. Easy Chord: 1/sqrt(notes).
+- **Audio thread.** A step's NoteOn first ends an earlier step of the same note (`Graph::endSameStep`). `Op::StepCut` and the NoteOn / NoteOff flag `kNoteStep` (number in `f.e`): takes back pending steps up
+  to a number, and with aux bit 0 ends the sounding ones. `Op::MoveUnit` takes a unit's pending steps along. No
+  allocation.
+- **Timers.** `TimerQueue::runDue` runs at most 20000 callbacks a quantum; the rest wait for the next one, so a callback
+  that keeps setting itself for a time already due can't hang the control thread (an early build of this lane did that).
+- **A plugin's note under the player's key**: on a slot with an effect the plugin's voice goes and the player's plays
+  through the effect (`Perform::retake`); the effect stops with the last key that isn't a plugin's.
+- **Snapshots** (`SCENE_NOTEFX`): each filled slot's `arp` and `chord`, 'off' included; a snapshot saved before 2.6 has
+  neither and leaves the song's. `noteFxOf(song)` for the controller's scene move.
+- **Edit.** An eighth category, Chord & Arp, between Room & Echo and Advanced: Easy Chord, Bass note, Arpeggiator, Order,
+  Speed, Octaves, Note length, Feel. **Perform**: "Chord", "Arp" or "Chord + Arp" beside the fader (`v6-nfx-<i>`).
+- **Bridge** minor 12, capability `noteFx`; contract 1.6.0.
+- **Not in it.** The plugin API's song format (`songs.make`) has no names for the rows; the held-chord readout shows the
+  keys pressed, not Easy Chord's notes.
+- **Tests.** core tests/test_notefx.cpp; shell notefx; ui-v6-edit "ARP (D76)".
+
+## PLUGAUTO (2.6): plugins that update by themselves (D80)
+
+- **Rules**: `RigPluginAutoUpdate.swift` (pure). `route(…)`: catalogue | folder | nil; `on(route, choice)`; `check(installed,
+  staged, …)`: install | ask | no(why), asked in `offer` (staged) and in `commitStaged(refuse:)` (right before the install).
+  `RigPluginFolderLook` (lstat only; `waiting` for SF_DATALESS files and `.icloud`, `.part`, `.tmp`, `.download` names; reads
+  under `IOPOL_MATERIALIZE_DATALESS_FILES_OFF`), `RigPluginFolderWatch` (30 s, or 600 s when it looks half done).
+- **Store** (`rigPlugins` per id): `auto` (Bool, absent: the default) and `updated` {version, at}. `originClash(adopts:)`: a
+  folder copy whose signature holds may be replaced by a signed catalogue one. Signed to unsigned drops the approval; a
+  change between the two drops `auto`. An older Rig ignores both fields.
+- **RigPluginCatalogHost**: `route`, `autoUpdate`, `folderChanged`, `setAutoUpdate`, `opened`, `checkFolders`, `installed`,
+  `dropPending`; `pending` holds the route. `examine` compares a signed folder plugin with its folder off the main thread, after
+  each accepted catalogue, when Settings > Plugins opens, after an install and before a quiet install; files are read again only
+  when one changed. A failed quiet install starts the plugin again.
+- **RigPlugins.updateBusy(id)** (set in RigHost.attachPlugins): a play session, a sound, the plugin's window or import.
+- **rigShell** `pluginSetAutoUpdate {id, on}` → {ok}; `rig.plugins.setAutoUpdate(id, on)`. `pluginList` items add `autoUpdate`
+  (true | false | null), `updatesFrom` ('catalogue' | 'folder' | null), `folderChanged`, `lastUpdate`; `update` may have
+  `folder: true`. Page hook `__rigShell.pluginUpdated(name, version)`.
+- **Available**: a signed folder plugin that follows the catalogue shows Installed / Update, no longer "Added from a folder".
+- **UI**: a plugin's page > Update or remove: the switch (`pl-auto-<id>`), one line, "Updated to x on <day>."
+- **Sandbox**: the Mac app has none, so the folder is a path (`source`), as for Update from folder; no bookmark. macOS keeps the
+  access the folder panel gave.
+- **Self-test**: `plugins-update` (10 s; plugin budget 131 to 141 s, check.sh's outer limit 341 s).
+- **Tests**: swift-unit `autoupdate.swift`; settings suite "Update automatically (D80)"; settings-ui unit.
+
+## PLUGCARD (2.6): the menu-bar popover's card for a plugin that plays (D81, plugin API 1.5 `mini`)
+
+- **What.** While a plugin has a play session or a sound, the popover opens on that plugin's card in place of the header and the
+  modes, and a row at the top switches between **Songs** and the plugin (its panel title; a dot while it plays, two bars while the
+  player has paused it). Master, Drone, Fade, PANIC, Open, Rec, Eco and the status line stay where they are. The Mac app only: no
+  cards, no switch (Electron, a browser). The bus contract and the remote are untouched: none of it is in `state`.
+- **The card** is drawn by Rig from the plugin's panel: the items marked `mini` (API 1.5), else the first `status`, `choice` and
+  `slider` and the first `primary` button (else the first button or toggle), so Ambient 1.0 and 1.1 have one as they are. Choices
+  first (previous / name / next, round the end), words (always two lines' room), buttons and toggles in a row, sliders. No panel:
+  its state and Stop (the plugin's run). Not running: "… isn't running", why, Start.
+- **Plugin API 1.5** (`RigPluginAPI.minor` 5): `mini?: boolean` on `text`, `status`, `button`, `toggle`, `choice`, `slider`, in rows
+  too, at most 4 (`invalid`), also by `panel.update`; from an older `api` it is `invalid`. `native/docs/plugin-api/messages.schema.json`
+  is the SDK's with `mini` (rigbuild/26/menubar-sdk.patch).
+- **Swift.** `RigPluginCard.pick`, `RigPluginCards` (RigPluginPanel.swift, pure): what plays, the one that started last first; paused
+  = ended by the player's note and nothing started since; while the popover is open a stopped one stays. `RigPluginPlay.sounding` /
+  `RigPluginSounds.sounding(id, why)` → `RigPluginPanels.sounding`. `RigMenuBar.miniBecameVisible` → `RigPluginPanels.popover(open)`.
+  The popover's router gets `miniPlugins` (→ `{json}`) and `miniPlugin`; pushes go by `__rigShell.miniPlugins(json)`, at most one per
+  50 ms, only when something changed and only while the popover is open.
+- **Messages** (`window.rig` of the popover: `miniPluginSubscribe(cb)`, `miniPlugin(m)`; `app/js/shared/plugin-card.js` cleans them):
+  - to the page `{open, ack, list: [{id, title, name, state, canStart, why, window, play: playing|paused|stopped, items?}]}`, at most
+    three plugins. `open` counts the popover's openings (a new one: the page picks its view); `ack` is the last input's `n`, so an
+    echo older than the user's last press or drag leaves the control alone.
+  - from it `{do: 'input', id, item, value?, n}`, `{do: 'start' | 'stop' | 'shown', id}`. Taken only while the popover is open, for a
+    listed plugin and an item on its card, then the same way as `pluginPanelInput` (the session's checks, its 30 a second, and it
+    counts as the user's input for `window.open` and `sounds.import`). The sidebar tab in Rig's window gets the new value too.
+- `plugin-card.js` loads with the first card: with plugins off the popover loads none of the plugins' files (`plugins-off`).
+- **`panel.shown`** is `true` while the tab or the card shows (Ambient sends no updates to a hidden panel).
+- **Also.** The drone's key is under the word, as PANIC's "hold" is: beside it, "Bm" ran over the button's edge. A song name over 24
+  characters is smaller, so two lines of it no longer push the fourth mode onto Master.
+- **Tests.** test/phase2/mini/cards.mjs (run.mjs runs it), tests/plugins/panel.swift `testPanelCard`, panel-vectors.json, unit
+  plugins/panel and native-shell/menubar, the self-test's plugins-play row (the card in the popover's own web view).
+
+## Remote suite: the endless wait, and the page that tries again (2.6)
+
+- **remote-full hung** three times on 2026-12-22, idle and without a word. Its two tests of a module that fails to load
+  failed the file with Playwright's `page.route` and took the route away in the route's own handler, at the moment the page
+  reloads. A request Playwright holds just then is never answered; when that is the page itself, `page.evaluate` (no time
+  limit) waits for ever. Repeated alone, 9 tries of 30. Not a fault of the remote: with the failure made at the
+  socket instead, 0 of 680. The tests now go in through `startDropper` (fake-mac.mjs), which resets the sockets.
+- **`test/phase2/watchdog.mjs`**: when no test has ended for 60 s (`RIG_WATCHDOG_MS`), it prints every call that waits with
+  its line, each page's requests without an answer, sockets and console, stops the servers and ends the run as failed.
+- **Found with it, on the page** (`app/remote/full/boot.js`): after a dropped socket the page reloads once; in 10 of
+  those 680 tries the browser failed that load as well (no socket was refused; why is not known), and the message page waited
+  for a tap. It now loads again by itself every 8 s (`RETRY_MS`) until it works.
+
+## FULLER (2.6): quick timers, on time with the window hidden (D82)
+
+- `app/js/shared/quick-timers.js` `createQuickTimers({hidden, ask, now?, timers?})`: setTimeout / setInterval / clear* over the page's
+  own, plus `tick()` for the shell and `visibility()`. main.js makes one in the native Mac app only; `controller`, `plugin-actions`
+  and `remote-host` take it as an optional `quick` (absent: `timers`, as before; Electron, a browser and the iPad have none).
+- rigShell `pageClock {on}` (page → `RigPageClock.swift`) and `__rigShell.pageClockTick()` every 40 ms (Swift → page), one at a time;
+  a new document starts with it off.
+- On it: `createPlayHost`'s queue, `createSoundHost`'s duck timer, the controller's `glideMix` and learned-knob write, remote-host's
+  `patch` and `ctl` feeds. No change to the plugin API, the caps or a visible window.
+- Tests: unit shared/quick-timers (a page whose timers run once a second), the self-test's plugins-play row (`clockTicks`).
+
+### Samples refused for room (D83)
+
+- `rig_config.cache_hard_mb` (new last field, read only when `struct_size` covers it; 0 = 1.5 x `cache_mb`, never less; ignored on the
+  iPad). RigHost sets it from the Mac's memory (`songMemoryMB`).
+- `stats.samplesLacking` (samples the playing song still waits for, broken files not counted) and `stats.samplesRefilled` (tables sent
+  after a refusal). `BufferCache::fits`, `forgiveCap`, `refusedForRoom`; `SamplerSetup::lastNote`.
+- `status.memory.short`: the id of the song that lacks samples for 15 s or more (absent otherwise), with `LACKING_NOTE` as `note`; one line
+  under the song's name in the v6 Edit (`v6e-short`).
+- Tests: ctest `sample_refill` (refusal, retry, order, the limits), phase1/shell/memory.

@@ -119,6 +119,8 @@ class RecService : public Service {
   static constexpr const char *kName = "rec";
   virtual std::string start(const yyjson_val *args) = 0;  // {path}
   virtual std::string stop() = 0;                         // {path, seconds, bytes}
+  // INTERFACE-CHANGE(STEMS) D78: what is set up now, for the names in a take with parts
+  virtual std::string names(const yyjson_val *args) = 0;  // {done}
 };
 
 /** "sound" (SOUNDS D71): the plugins' recordings (`sound` op). */

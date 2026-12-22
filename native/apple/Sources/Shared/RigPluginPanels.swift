@@ -17,6 +17,13 @@
 //                                its title, name and run state, and whether Start can start it (RigPluginPanelTab);
 //                                rigShell `pluginPanels` answers the same list with each running plugin's items (a
 //                                page that loads or reloads asks once); `pluginPanelStart {id}` is the tab's Start
+//
+// PLUGCARD (Rig 2.6, D81): while a plugin plays by itself, the menu-bar popover has a card of it. RigPluginPlay and
+// RigPluginSounds say what plays (`sounding`), RigMenuBar when the popover opens and closes (`popover`), and while it is
+// open the cards go to it (`cardsJSON`, pushed by RigMenuBar.pushCards; the items are RigPluginCard.pick's). Its page
+// sends the user's input back (`card`): only for a plugin listed there, only on an item of its card, and then exactly as
+// input on the panel. The plugin's panel counts as shown while its card shows (a plugin may send no updates to a hidden
+// one). Closed, only the list of what plays is kept.
 #if os(macOS)
 import Foundation
 import WebKit
@@ -28,6 +35,14 @@ final class RigPluginPanels: NSObject, RigShellFeature {
     private var now: TimeInterval { Date().timeIntervalSince(clock0) }
     /// The page's last word on whether each plugin's panel shows (plugin id → shown).
     private var shown: [String: Bool] = [:]
+    /// PLUGCARD
+    private(set) var cards = RigPluginCards()
+    /// The plugin whose card the popover shows now.
+    private var cardShown: String?
+    /// The number of the popover's last input: its page keeps what the user did until the cards have seen it.
+    private var cardAck = 0
+    private var cardsSent = ""
+    private var cardsPending = false
     /// The list last pushed (so an unchanged list costs the page nothing).
     private var pushed: [[String: Any]]?
     private var pushPending = false
@@ -72,6 +87,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         case "panel.set":
             bump("set")
             page(r.id, ["op": "set", "items": s.panel.items ?? []])
+            cardChanged(r.id)
             done(.success(NSNull()))
         case "panel.update":
             bump("update")
@@ -79,6 +95,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
                 return done(.failure(RigPluginCallError(code: "invalid", message: "panel.update: no such item")))
             }
             page(r.id, ["op": "update", "item": item])
+            cardChanged(r.id)
             done(.success(NSNull()))
         case "settings.set":
             bump("settings")
@@ -112,7 +129,11 @@ final class RigPluginPanels: NSObject, RigShellFeature {
     }
 
     private func runEvent(_ r: RigPluginRunner, _ name: String) {
-        if name == "ready", let s = r.session, let ev = s.panelShown(shown[r.id] ?? false) { r.deliver(ev) }
+        if name == "ready", let s = r.session, let ev = s.panelShown(isShown(r.id)) { r.deliver(ev) }
+        if ["stopping", "stopped", "failed", "suspended", "restarting"].contains(name) {
+            cards.heard(r.id, on: false, why: "ended")
+        }
+        cardChanged(r.id)
         listChanged()
     }
 
@@ -122,17 +143,25 @@ final class RigPluginPanels: NSObject, RigShellFeature {
     func list() -> [[String: Any]] {
         guard let pl = plugins else { return [] }
         return pl.store.list(rigVersion: pl.rigVersion).compactMap { p -> [String: Any]? in
-            guard let title = p.manifest.panelTitle, p.enabled else { return nil }
-            let r = pl.runner(p.id)
-            let info = RigPluginPanelTab.info(run: r?.state, kind: p.manifest.kind, blocked: pl.blocked(p),
-                                              paused: pl.paused, missing: pl.missingSettings(p),
-                                              approved: pl.notApproved(p) == nil)
-            return ["id": p.id, "title": RigPluginText.display(title, max: RigPluginPanelRules.titleMax),
-                    "name": RigPluginText.display(p.manifest.name, max: RigPluginText.nameMax),
-                    "state": info.state, "canStart": info.canStart, "why": info.why,
-                    // WINDOW (API 1.2): its window's title ("" without one): the tab's header has Open window
-                    "window": p.manifest.window.map { RigPluginText.display($0.title, max: 24) } ?? ""]
+            p.manifest.panelTitle == nil || !p.enabled ? nil : tab(p, pl.runner(p.id))
         }.sorted { ($0["id"] as? String ?? "") < ($1["id"] as? String ?? "") }
+    }
+
+    /// A plugin's tab (or its card's part of the switch: a plugin without a panel goes by its name); nil once it is
+    /// disabled.
+    private func tab(_ p: RigInstalledPlugin, _ r: RigPluginRunner?) -> [String: Any]? {
+        guard let pl = plugins, pl.store.isEnabled(p.id) else { return nil }
+        let info = r?.state == .running
+            ? RigPluginPanelTab.Info(state: "running", canStart: false, why: "")
+            : RigPluginPanelTab.info(run: r?.state, kind: p.manifest.kind, blocked: pl.blocked(p),
+                                     paused: pl.paused, missing: pl.missingSettings(p),
+                                     approved: pl.notApproved(p) == nil)
+        let title = p.manifest.panelTitle ?? p.manifest.name
+        return ["id": p.id, "title": RigPluginText.display(title, max: RigPluginPanelRules.titleMax),
+                "name": RigPluginText.display(p.manifest.name, max: RigPluginText.nameMax),
+                "state": info.state, "canStart": info.canStart, "why": info.why,
+                // WINDOW (API 1.2): its window's title ("" without one): the tab's header has Open window
+                "window": p.manifest.window.map { RigPluginText.display($0.title, max: 24) } ?? ""]
     }
 
     /// Something changed (a run's state, an install, Enable, Remove, Pause all): the list goes to the page if it differs,
@@ -152,7 +181,123 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         }
     }
 
+    // MARK: the popover's cards (PLUGCARD)
+
+    /// RigPluginPlay / RigPluginSounds: `id`'s session or sounds began or ended (`why`: Rig's reason for an end).
+    func sounding(_ id: String, _ why: String?) {
+        let on = plugins?.host?.pluginPlay?.playing[id] != nil
+            || plugins?.host?.pluginSounds?.playing[id]?.ids.isEmpty == false
+        cards.heard(id, on: on, why: why)
+        cardChanged()
+    }
+
+    /// The popover opened or closed.
+    func popover(_ open: Bool) {
+        cards.popover(open)
+        if open {
+            cardsSent = ""
+            pushCards()
+        } else {
+            setCardShown(nil)
+        }
+    }
+
+    private func isShown(_ id: String) -> Bool { shown[id] == true || cardShown == id }
+
+    /// panel.shown to the plugin when `change` made its panel (tab or card) appear or go.
+    private func showing(_ id: String, _ change: () -> Void) {
+        let was = isShown(id)
+        change()
+        let on = isShown(id)
+        if was != on, let r = plugins?.runner(id), r.state == .running, let ev = r.session?.panelShown(on) {
+            r.deliver(ev)
+        }
+    }
+
+    private func setCardShown(_ id: String?) {
+        guard id != cardShown else { return }
+        if let old = cardShown { showing(old) { cardShown = nil } }
+        if let id { showing(id) { cardShown = id } }
+    }
+
+    /// The cards for the popover's page: {open, ack, list: [a tab's fields, play, items]}.
+    func cardsJSON() -> String? {
+        let l: [[String: Any]] = cards.shown.compactMap { c in
+            // a plugin that has played has a runner until it is removed
+            guard let pl = plugins, let r = pl.runner(c.id) else { return nil }
+            guard var t = tab(r.plugin, r) else { return nil }
+            t["play"] = c.play.rawValue
+            if r.state == .running, let it = r.session?.panel.items { t["items"] = RigPluginCard.pick(it) }
+            return t
+        }
+        let m: [String: Any] = ["open": cards.opens, "ack": cardAck, "list": l]
+        guard let d = try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys]) else { return nil }
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    private func pushCards() {
+        guard cards.isOpen, let json = cardsJSON(), json != cardsSent else { return }
+        cardsSent = json
+        bump("cards")
+        plugins?.host?.menuBar.pushCards(json)
+    }
+
+    /// Something on `id`'s card may have changed (nil: on the list): to an open popover, at most every 50 ms.
+    private func cardChanged(_ id: String? = nil) {
+        guard cards.isOpen, !cardsPending, id == nil || cards.list.contains(where: { $0.id == id }) else { return }
+        cardsPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.cardsPending = false
+            self?.pushCards()
+        }
+    }
+
+    /// The popover's page (RigMenuBar's miniPlugin): {do: shown | input | start | stop, id, item, value, n}.
+    func card(_ body: [String: Any]) -> Bool {
+        let id = body["id"] as? String ?? ""
+        let known = cards.shown.contains { $0.id == id }
+        switch body["do"] as? String {
+        case "shown":
+            setCardShown(known ? id : nil)
+            return known || id.isEmpty
+        case "input":
+            if let n = (body["n"] as? NSNumber)?.intValue, n >= 0 { cardAck = n }
+            defer { cardChanged() } // refused or not: the page hears what stands
+            guard known, let item = body["item"] as? String, let r = plugins?.runner(id),
+                  RigPluginCard.pick(r.session?.panel.items ?? []).contains(where: { $0["id"] as? String == item }),
+                  input(id, item, body["value"]) else { return false }
+            // the tab in Rig's window shows it too
+            if let it = Self.find(item, in: r.session?.panel.items ?? []) { page(id, ["op": "update", "item": it]) }
+            return true
+        case "start":
+            guard known, let pl = plugins else { return false }
+            let ok = pl.start(id, user: true) == nil
+            listChanged()
+            cardChanged()
+            return ok
+        case "stop":
+            guard known, let pl = plugins, pl.runner(id)?.state == .running else { return false }
+            pl.stop(id, reason: RigPluginStopReason.user)
+            return true
+        default:
+            return false
+        }
+    }
+
     // MARK: rigShell (the main page)
+
+    /// The user's input on a panel item, from the tab or the card. False: nothing went to the plugin.
+    private func input(_ id: String, _ item: String, _ value: Any?) -> Bool {
+        guard let r = plugins?.runner(id), r.state == .running, let s = r.session,
+              let ev = s.panelInput(item, value, now: now) else {
+            bump("inputDropped")
+            return false
+        }
+        bump("input")
+        r.userInput() // WINDOW: the user's own act, so the plugin may open its window now
+        r.deliver(ev)
+        return true
+    }
 
     func handle(_ m: String, _ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
         let id = body["id"] as? String ?? ""
@@ -169,23 +314,13 @@ final class RigPluginPanels: NSObject, RigShellFeature {
             }
             reply(["panels": l, "items": items], nil)
         case "pluginPanelInput":
-            guard let r = plugins?.runner(id), r.state == .running, let s = r.session,
-                  let item = body["item"] as? String else { return reply(["ok": false, "error": "not running"], nil) }
-            guard let ev = s.panelInput(item, body["value"], now: now) else {
-                bump("inputDropped")
+            guard let item = body["item"] as? String, input(id, item, body["value"]) else {
                 return reply(["ok": false, "error": "refused"], nil)
             }
-            bump("input")
-            r.userInput() // WINDOW: the user's own act, so the plugin may open its window now
-            r.deliver(ev)
+            cardChanged(id)
             reply(["ok": true], nil)
         case "pluginPanelShown":
-            let on = body["shown"] as? Bool == true
-            let was = shown[id]
-            shown[id] = on
-            if was != on, let r = plugins?.runner(id), r.state == .running, let ev = r.session?.panelShown(on) {
-                r.deliver(ev)
-            }
+            showing(id) { shown[id] = body["shown"] as? Bool == true }
             reply(["ok": true], nil)
         case "pluginPanelStart":
             guard let pl = plugins else { return reply(["ok": false, "error": "no plugins"], nil) }

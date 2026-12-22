@@ -24,20 +24,28 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {
   APP, BASIC, sleep, until, findDevHost, realInstruments, startMac, watchPage, pairPage, paceNav, setTest,
-  diagnosticsFor, tapPage,
+  diagnosticsFor, tapPage, killMacs, startDropper,
 } from './fake-mac.mjs';
 import {
   FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, PHONE_HIDDEN, CONTROL_HIDDEN, CONTROL_ONLY_HIDDEN,
 } from '../../../app/remote/full/layout.js';
 import { ENGINE_DETECTED, CONTROLLER_DETECTED } from '../../../app/remote/full/views.js';
-import { launch, skip, skippedNote, IS_CHROMIUM, IS_WEBKIT, BROWSER } from '../pw-browser.mjs';
+import { createWatchdog } from '../watchdog.mjs';
+import { launch as launchBrowser, skip, skippedNote, IS_CHROMIUM, IS_WEBKIT, BROWSER } from '../pw-browser.mjs';
+import { RETRY_MS } from '../../../app/remote/full/boot.js';
 import { authorName } from '../../../app/js/store.js';
 
 const VERBOSE = !!process.env.VERBOSE;
 const results = [];
+// a wait that never ends says where it waits, and the run fails (watchdog.mjs)
+const dog = createWatchdog({ suite: 'remote-full', more: () => diagnosticsFor(testNow), kill: () => killMacs() });
+const launch = async (p, o) => dog.browser(await launchBrowser(p, o));
+let testNow = '';
 const T = async (name, fn) => {
   const t0 = Date.now();
   setTest(name);
+  testNow = name;
+  dog.step(name);
   try {
     await fn();
     results.push({ name, ok: true });
@@ -48,6 +56,8 @@ const T = async (name, fn) => {
     console.log(`  ✗ ${name}\n      ${stack.join('\n      ')}`);
     // REDPL8 (skeptic R1-5): what the pages and the fake Mac saw during this test (fake-mac.mjs diagnosticsFor)
     console.log(`      ${diagnosticsFor(name).join('\n      ')}`);
+  } finally {
+    dog.step(null);
   }
 };
 
@@ -943,7 +953,7 @@ try {
         }
         if (await visible(p, tid('rf-edit-more'))) await p.click(tid('rf-edit-more'));
         await p.click(tid(`v6e-tab-slot-${firstSlot()}`));
-        for (const c of ['sound', 'eq', 'range', 'touch', 'sustain', 'sends', 'adv']) {
+        for (const c of ['sound', 'eq', 'range', 'touch', 'sustain', 'sends', 'notes', 'adv']) {
           await p.click(tid(`v6e-cat-${c}`));
           await sleep(100);
         }
@@ -1573,48 +1583,39 @@ try {
     async () => {
       const c2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
       const p2 = await c2.newPage();
-      let blocked = 0;
       // a socket the Mac closed mid page load: the warm-up's fetch (steps 6–7, boot.js) and the module load itself
-      // (routing turns the HTTP cache off, so the module is asked for again); then the route goes, so the reloaded
-      // page has its cache for the views' warm-up (preload.js)
-      const pat = '**/remote/full/remote-store.js';
-      const fail = (route) => route.abort('connectionreset')
-        .then(() => (++blocked === 2 ? p2.unroute(pat, fail) : null));
-      await p2.route(pat, fail);
+      const way = await startDropper(mac.port, { file: '/remote/full/remote-store.js' });
       const loads = [];
       p2.on('load', () => loads.push(p2.url()));
       const { code } = await mac.info();
       await paceNav();
-      await p2.goto(`${origin}/full/#p=${code}`);
+      await p2.goto(`http://127.0.0.1:${way.port}/full/#p=${code}`);
       // a short wait per look, so `until` keeps its 8 s (textContent's own 30 s wait hid what the page showed)
       const tier = () => p2.textContent(tid('rf-tier'), { timeout: 250 }).catch(() => null);
       try {
-        await until(() => tier().then((t) => t === 'Control'), 8000, 'paired after the reload');
+        // (now and then the browser fails the reloaded page's load as well: the page tries again by itself, RETRY_MS)
+        await until(() => tier().then((t) => t === 'Control'), 8000 + RETRY_MS, 'paired after the reload');
       } catch (err) {
-        const body = await p2.evaluate(() => document.body.innerText.slice(0, 300)).catch((e) => String(e));
-        const flag = await p2.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.reloaded'))
-          .catch(() => '?');
-        throw new Error(`${err.message}: blocked ${blocked}, loads ${JSON.stringify(loads)}, reload flag `
+        // (evaluate has no limit of its own, and a page that never answered has nothing to evaluate in)
+        const ask = (f) => Promise.race([p2.evaluate(f).catch((e) => String(e)), sleep(2000).then(() => 'no answer')]);
+        const body = await ask(() => document.body.innerText.slice(0, 300));
+        const flag = await ask(() => sessionStorage.getItem('worship-rig.remote.full.reloaded'));
+        throw new Error(`${err.message}: dropped ${way.dropped()}, loads ${JSON.stringify(loads)}, reload flag `
           + `${JSON.stringify(flag)}, page ${JSON.stringify(body)}`);
       }
-      assert.equal(blocked, 2, 'the failed load (warm-up + module), then the reload from the network');
+      assert.ok(way.dropped() >= 2, `the failed load (warm-up + module): ${way.dropped()} dropped`);
       assert.ok(loads.length >= 2, `reloaded (${loads.length} loads)`);
       assert.equal(await p2.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.reloaded')), null);
       await c2.close();
+      way.close();
     });
 
   await T('steps 6–7: a view module that fails to load (warm-up and import) reloads the page once; the views mount',
     async () => {
       const c3 = await browser.newContext({ viewport: { width: 390, height: 844 } });
       const p3 = await c3.newPage();
-      let blocked = 0;
-      const pat = '**/js/views/v6/perform.js';
-      // the warm-up's fetch and the import's fail; then the route goes (routing turns the HTTP cache off, and the
-      // reloaded page's warm-up needs it: without it ~110 modules load 6 wide next to the WebSocket and the server
-      // refuses sockets, which is what preload.js is for)
-      const fail = (route) => route.abort('connectionreset')
-        .then(() => (++blocked === 2 ? p3.unroute(pat, fail) : null));
-      await p3.route(pat, fail);
+      // the warm-up's fetch and the import's fail
+      const way = await startDropper(mac.port, { file: '/js/views/v6/perform.js' });
       const loads = [];
       p3.on('load', () => loads.push(p3.url()));
       if (VERBOSE) {
@@ -1626,14 +1627,15 @@ try {
       }
       const { code } = await mac.info();
       await paceNav();
-      await p3.goto(`${origin}/full/#p=${code}`);
+      await p3.goto(`http://127.0.0.1:${way.port}/full/#p=${code}`);
       await until(() => loads.length >= 2, 15000, 'the one reload');
       // (the reload's base waits on the server's 1-per-5-s snapshot token, views review S8: more room than viewsUp)
       await until(() => p3.evaluate(() => !!window.__remote?.views).catch(() => false), 30000, 'the views after it');
-      assert.equal(blocked, 2);
+      assert.ok(way.dropped() >= 2, `${way.dropped()} dropped`);
       assert.equal(loads.length, 2, `one reload, not a loop: ${loads.join(' | ')}`);
       assert.equal(await p3.evaluate(() => sessionStorage.getItem('worship-rig.remote.full.views-reloaded')), null);
       await c3.close();
+      way.close();
     });
 
   await T('zero console errors, no HTTP ≥ 400 on any page; the Mac side saw no refused publish', async () => {
@@ -1748,6 +1750,7 @@ if (IS_WEBKIT) {
   }
 }
 
+dog.stop();
 const failed = results.filter((r) => !r.ok);
 if (VERBOSE && failed.length) console.log(failed.map((f) => f.name).join('\n'));
 console.log(`\nremote-full: ${results.length - failed.length}/${results.length} passed${skippedNote()}`);

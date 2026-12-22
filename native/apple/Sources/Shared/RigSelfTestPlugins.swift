@@ -85,6 +85,7 @@
 //   plugins-sounds    (SOUNDS, RigSelfTestSounds.swift) a plugin's recordings: a loop, a one-shot, an import, every stop
 //   plugins-songs     (SONGMAKE, RigSelfTestSongs.swift) a plugin's own song: made, edited, replaced, undone, read, removed
 //   plugins-surround  (SURROUND, RigSelfTestSurround.swift) a sound on its side, the user's switch, Mono output
+//   plugins-update    (PLUGAUTO, RigSelfTestAutoUpdate.swift) updates by themselves: from a folder, and from the catalogue
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -125,6 +126,7 @@ final class RigSelfTestPlugins {
     private var sounds: RigSelfTestSounds?
     private var songs: RigSelfTestSongs?
     private var surround: RigSelfTestSurround?
+    private var autoUpdate: RigSelfTestAutoUpdate?
 
     /// Shorter supervision than the app's (RigPluginLimits defaults), so the rows fit the self-test's budget; the
     /// message, act and flood limits are the app's own.
@@ -210,7 +212,7 @@ final class RigSelfTestPlugins {
                                                                         rowPanel { [self] in
                                                                             rowWindow { [self] in
                                                                                 rowSounds { [self] in
-                                                                                    rowSongs { [self] in rowSurround { [self] in finish(done) } }
+                                                                                    rowSongs { [self] in rowSurround { [self] in rowUpdate { [self] in finish(done) } } }
                                                                                 }
                                                                             }
                                                                         }
@@ -1851,6 +1853,18 @@ extension RigSelfTestPlugins {
         surround = step
         step.run { [self] in
             surround = nil
+            next()
+        }
+    }
+
+    /// PLUGAUTO (D80): plugins-update (RigSelfTestAutoUpdate.swift): plugins that update by themselves.
+    private func rowUpdate(_ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        let step = RigSelfTestAutoUpdate(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline,
+                                         allow: { [weak self] id in self?.allow(p, id) })
+        autoUpdate = step
+        step.run { [self] in
+            autoUpdate = nil
             next()
         }
     }

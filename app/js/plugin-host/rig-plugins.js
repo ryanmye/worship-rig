@@ -18,6 +18,9 @@
 //                                        `refresh`: read it again first (only while update checks are on)
 //   rig.plugins.installAvailable(id)   → {ok, id, version} | {ok:false, error, code}   download, check the SHA-256,
 //                                        the zip, SIGNATURE.json and a pinned key; installed disabled (the sheet next)
+//   rig.plugins.setAutoUpdate(id, on)  → {ok} | {ok:false, error}   PLUGAUTO (2.6, D80): "Update automatically".
+//                                        list(): each plugin's autoUpdate (null: it can't), updatesFrom ('catalogue' |
+//                                        'folder' | null), folderChanged and lastUpdate {version, at (ms)}
 //   rig.plugins.install()              → {ok, id, version} | {ok:false, cancelled} | {ok:false, error, code}
 //                                        a folder picked in the native panel, copied and hashed off the main thread,
 //                                        installed disabled (PL2 review S1)
@@ -93,6 +96,7 @@
     catalog: function (refresh) { return shell.call('pluginCatalog', { refresh: refresh === true }); },
     installAvailable: byId('pluginInstallAvailable'),
     reload: byId('pluginReload'),
+    setAutoUpdate: function (id, on) { return shell.call('pluginSetAutoUpdate', { id: str(id), on: on === true }); },
     approve: function (id, version, permissions) {
       return shell.call('pluginApprove', { id: str(id), version: str(version), permissions: obj(permissions) });
     },

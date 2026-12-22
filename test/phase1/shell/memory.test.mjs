@@ -3,7 +3,7 @@
 // (1023.6 MB in the soak). These tests model the engine's pin set from the controller's preload calls.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createController, PIN_BUDGET_MB, LARGE_SET_NOTE, OVER_CAP_NOTE, songAloneNote } from '../../../app/js/controller.js';
+import { createController, PIN_BUDGET_MB, LARGE_SET_NOTE, OVER_CAP_NOTE, LACKING_NOTE, songAloneNote } from '../../../app/js/controller.js';
 import { MidiInput } from '../../../app/js/midi.js';
 import { FACTORY_SONGS } from '../../../app/js/presets.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
@@ -433,4 +433,35 @@ test('v11-memory: after a switch the engine keeps only the reverb spaces of the 
   await settle();
   assert.equal(c2.status.memory.mode, 'large-set');
   assert.equal(got.at(-1), 5, 'current ± 2');
+});
+
+test('FULLER (D83): a song that still lacks samples after a while is said on the song, once it is whole no more, never as a toast', async () => {
+  const store = makeStore();
+  store.setCurrentSetlist(null);
+  const engine = pinEngine(store);
+  let lacking = 12;
+  let ms = 0;
+  engine._debugStats = () => ({ voices: 0, nodes: 0, decodedMB: 900, pinnedMB: 600, capMB: 700, samplesLacking: lacking });
+  const midi = new MidiInput({ nav: null, warn: () => {} });
+  midi.access = {};
+  const timers = fakeTimers();
+  const c = createController({ store, engine, midi, timers, heartbeat: false, indexedDB: null, recorder: null, doc: fakeDoc(), nav: null,
+    win: new EventTarget(), rig: null, now: () => ms, locks: null });
+  const toasts = [];
+  for (const t of ['warn', 'memory']) c.addEventListener(t, (e) => toasts.push(e.detail));
+  await c.start();
+  await settle();
+  const id = store.get().settings.currentSongId;
+  const look = () => { c.preloadSetlist?.(); return settle(); };
+  await look();
+  assert.equal(c.status.memory.short, undefined, 'loading is not lacking');
+  ms = 16000;
+  await look();
+  assert.equal(c.status.memory.short, id);
+  assert.equal(c.status.memory.note, LACKING_NOTE);
+  assert.ok(!toasts.some((t) => JSON.stringify(t ?? '').includes(LACKING_NOTE)));
+  lacking = 0;
+  await look();
+  assert.equal(c.status.memory.short, undefined);
+  c.dispose();
 });

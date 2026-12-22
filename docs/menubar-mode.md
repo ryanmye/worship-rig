@@ -96,6 +96,11 @@ end (no wrap). `nextMode` / `prevMode` stay the popover's and the Tray's ‹ ›
 Low-resource must be observable: `engine._debugStats()` gains `lowResource:true`, `slotLevelTaps:0`; controller status
 `memory.mode:'current-only'`. Cloud tests assert taps = 0 and pins = current only; local measures CPU on the Mac.
 
+## A plugin that plays (2.6, D81; the native Mac app)
+While a plugin plays by itself the popover opens on that plugin's card, with a switch **Songs** / the plugin at the top. The
+cards don't travel on this bus: Swift pushes them (`rig.miniPluginSubscribe`) and takes the user's input (`rig.miniPlugin`).
+CONTRACT_CHANGES "## PLUGCARD (2.6)" has the messages.
+
 ## Not in v1
 Global hotkeys (done in v1.1, below), Touch Bar, a Windows/Linux tray (Electron supports it; test later), multiple
 menu-bar sets.

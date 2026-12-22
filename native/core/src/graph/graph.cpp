@@ -1,4 +1,5 @@
 #include "graph/graph.h"
+#include "graph/parts_tap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -247,6 +248,59 @@ void Graph::applyParam(const Command &c) {
   stats_.paramDropped.fetch_add(p->dropped() - before, std::memory_order_relaxed);
 }
 
+// INTERFACE-CHANGE(ARP) D76: pending steps. The heap's order is by frame and number, so clearing an op or changing a
+// target in place keeps it a heap.
+namespace {
+bool isStep(const Command &c) {
+  return (c.op == Op::NoteOn || c.op == Op::NoteOff) && (c.sub & kNoteStep) != 0;
+}
+}  // namespace
+
+void Graph::cutSteps(const Command &c) {
+  if (c.target >= kUnitSlots) return;
+  for (std::size_t i = 0; i < heapN_; ++i) {
+    Command &on = heap_[i];
+    if (!isStep(on) || on.target != c.target || on.op != Op::NoteOn || on.f.e > c.f.a) continue;
+    for (std::size_t k = 0; k < heapN_; ++k)
+      if (isStep(heap_[k]) && heap_[k].op == Op::NoteOff && heap_[k].f.e == on.f.e) heap_[k].op = Op::None;
+    on.op = Op::None;
+  }
+  if (c.aux & 2u) {
+    const std::int64_t last = std::max(c.frame, frame_) + static_cast<std::int64_t>(c.f.b);
+    for (std::size_t i = 0; i < heapN_; ++i)
+      if (isStep(heap_[i]) && heap_[i].target == c.target && heap_[i].f.e <= c.f.a)
+        heap_[i].frame = std::min(heap_[i].frame, last);
+    std::make_heap(heap_, heap_ + heapN_, later);
+  }
+  if (!(c.aux & 1u)) return;
+  for (std::size_t i = 0; i < heapN_; ++i) {
+    if (!isStep(heap_[i]) || heap_[i].target != c.target || heap_[i].f.e > c.f.a) continue;
+    if (c.f.c > 0 && (heap_[i].aux & 0xff) == static_cast<std::uint32_t>(c.f.c) - 1) continue;
+    Command off = heap_[i];
+    heap_[i].op = Op::None;
+    off.frame = c.frame;
+    if (units_[c.target]) units_[c.target]->apply(off);
+  }
+}
+
+void Graph::endSameStep(const Command &on) {
+  // steps may overlap; an instrument lets go by note, so the note's own earlier step ends here, not in the new one
+  for (std::size_t i = 0; i < heapN_; ++i) {
+    if (!isStep(heap_[i]) || heap_[i].op != Op::NoteOff || heap_[i].target != on.target ||
+        (heap_[i].aux & 0xff) != (on.aux & 0xff) || heap_[i].f.e >= on.f.e)
+      continue;
+    Command off = heap_[i];
+    heap_[i].op = Op::None;
+    off.frame = on.frame;
+    units_[on.target]->apply(off);
+  }
+}
+
+void Graph::moveSteps(std::uint32_t from, std::uint32_t to) {
+  for (std::size_t i = 0; i < heapN_; ++i)
+    if (isStep(heap_[i]) && heap_[i].target == from) heap_[i].target = to;
+}
+
 void Graph::apply(const Command &c) {
   switch (c.op) {
     case Op::ParamSet:
@@ -288,6 +342,7 @@ void Graph::apply(const Command &c) {
       Unit *old = units_[c.target];
       units_[c.target] = units_[c.aux];
       units_[c.aux] = nullptr;
+      moveSteps(c.aux, c.target);  // INTERFACE-CHANGE(ARP) D76
       garbage(GarbageKind::Unit, old);
       pairOf_[c.target] = pairOf_[c.aux];  // INTERFACE-CHANGE(OUT): the output pair moves with the strip
       pairOf_[c.aux] = 0;
@@ -342,9 +397,13 @@ void Graph::apply(const Command &c) {
             return;
           }
         }
+        if (c.op == Op::NoteOn && (c.sub & kNoteStep)) endSameStep(c);  // INTERFACE-CHANGE(ARP) D76
         u->apply(c);
         if (c.op == Op::NoteOn) limitVoices(u, c.frame);  // INTERFACE-CHANGE(D4)
       }
+      return;
+    case Op::StepCut:  // INTERFACE-CHANGE(ARP) D76
+      cutSteps(c);
       return;
     case Op::TestTap:
       if (c.aux < kTapCount) tap_ = static_cast<int>(c.aux);
@@ -485,6 +544,7 @@ void Graph::renderBank(unsigned p, const RenderContext &base) {
     io.out = &bTmp_;
     runUnit(u, base, io);
     bSum_[p].add(bTmp_);
+    if (parts_) parts_->addPart(kPartEffects, bTmp_, true);
   }
   const UnitSlot lofi = bankSlot(p, UnitSlot::Lofi), master = bankSlot(p, UnitSlot::MasterChain);
   const Bus *eq = &bSum_[p];
@@ -561,6 +621,9 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     around_[k] = base.field && units_[idx(kAround[k])] ? &aroundSends_[k] : nullptr;
     if (around_[k]) aroundSends_[k].clear(2);
   }
+  // 0b. INTERFACE-CHANGE(STEMS) D78: a take with parts gets every part from here on
+  parts_ = units_[idx(UnitSlot::Recorder)] ? units_[idx(UnitSlot::Recorder)]->asParts() : nullptr;
+  if (parts_ && !parts_->beginParts()) parts_ = nullptr;
   // 1. slot channels (+ retiring) into sum and the send buses
   sum_.clear(2);
   for (auto &s : sends_) s.clear(2);
@@ -568,7 +631,10 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
   for (std::size_t i = 0; i < kChannels; ++i) {
     const bool tapHere = (i == 0 && tapIs("slot0.pan")) || (i == 1 && tapIs("slot1.pan"));
     renderChannel(instSlot(i), stripSlot(i), i == 0, base, tapHere ? &tapBus_ : nullptr);
-    if (units_[idx(stripSlot(i))]) slotAccumulate(i, stripBus_);  // INTERFACE-CHANGE(T08)
+    if (units_[idx(stripSlot(i))]) {
+      slotAccumulate(i, stripBus_);  // INTERFACE-CHANGE(T08)
+      if (parts_) parts_->addPart(static_cast<unsigned>(i), stripBus_, true);
+    }
     tapped = tapped || tapHere;
   }
   for (std::size_t i = 0; i < kRetiring; ++i) {
@@ -578,6 +644,8 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
       slotAccumulate(o - 1u, stripBus_);
       slotRetiring_[o - 1u] = true;
     }
+    if (parts_ && units_[idx(retireStripSlot(i))])
+      parts_->addPart(o ? o - 1u : static_cast<unsigned>(kPartEffects), stripBus_, false);
   }
   slotMeters();
   // 2. drone
@@ -588,6 +656,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     io.sends[kSendReverb] = p ? &bSends_[p][kSendReverb] : &sends_[kSendReverb];
     runUnit(UnitSlot::Drone, base, io);
     (p ? bSum_[p] : sum_).add(fxBus_);
+    if (parts_) parts_->addPart(kPartDrone, fxBus_, true);
   }
   // 2b. SOUNDS (D71): the plugins' recordings: their Room share now, their sound after lofi (step 4)
   const bool bed = units_[idx(UnitSlot::Bed)] != nullptr;
@@ -597,6 +666,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     io.sends[kSendReverb] = &sends_[kSendReverb];
     io.placedSends[kSendReverb] = around_[kSendReverb];
     runUnit(UnitSlot::Bed, base, io);
+    if (parts_) parts_->addPart(kPartSounds, bedBus_, true);
   }
   // 3. send effects
   static constexpr struct {
@@ -620,6 +690,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     io.out = &fxBus_;
     runUnit(fx.unit, base, io);
     sum_.add(fxBus_);
+    if (parts_) parts_->addPart(kPartEffects, fxBus_, true);
     if (tapIs(fx.out)) {
       tapBus_ = fxBus_;
       tapped = true;
@@ -635,7 +706,13 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
       runUnit(kAround[k], base, io);
       back[k] = &aroundOut_[k];
     }
+    if (parts_) fxBus_ = sum_;
     base.field->finish(back[0], back[1], sum_);
+    if (parts_) {  // what the room added
+      for (unsigned c = 0; c < 2; ++c)
+        for (std::size_t i = 0; i < kQ; ++i) fxBus_.ch[c][i] = sum_.ch[c][i] - fxBus_.ch[c][i];
+      parts_->addPart(kPartEffects, fxBus_, true);
+    }
   }
   // 4. sum -> lofi -> eqIn
   addInject(static_cast<std::uint32_t>(injectIndex("fx.sum")), sum_);
@@ -713,6 +790,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
       fxBus_ = mix;
       fxBus_.add(clickBus_);
       io.in = &fxBus_;
+      if (parts_) parts_->addPart(kPartClick, clickBus_, true);
     }
     runUnit(UnitSlot::Recorder, base, io);
   }

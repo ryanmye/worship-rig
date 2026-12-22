@@ -131,7 +131,9 @@ LoopResult renderDroneLoop(const LoopRequest &req) {
   const double sr = req.sampleRate;
   const std::size_t loopLen = freezeLoopFrames(sr, req.loopSec);
   const std::size_t xf = std::min(static_cast<std::size_t>(std::llround(req.seamSec * sr)), loopLen / 2);
-  const std::size_t pre = static_cast<std::size_t>(std::llround(req.prerollSec * sr));
+  // SHIMMER (D77): what goes round and round takes longer to settle than the Room does
+  const double prerollSec = req.reverb.shimmer > 0 ? 3 * req.prerollSec : req.prerollSec;
+  const std::size_t pre = static_cast<std::size_t>(std::llround(prerollSec * sr));
   const std::size_t total = pre + loopLen + xf;
 
   OfflineHost host(sr, req.seed);
@@ -141,6 +143,7 @@ LoopResult renderDroneLoop(const LoopRequest &req) {
     auto kernel = fx::ReverbKernel::build(sr, req.seed, rvEnv.size, rvEnv.damp);
     rv = std::make_unique<fx::ReverbUnit>(sr, rvEnv.wet);
     rv->initCuts(rvEnv.lowCut, rvEnv.highCut);  // ATTACK (D72)
+    rv->initShimmer(rvEnv.shimmer, rvEnv.shimmerFifth);  // SHIMMER (D77)
     // drone-freeze.js: new GainNode(off, {gain: wet}) (the unit's constructor ramps to its return gain from 1)
     if (wa::Param *ret = rv->param(kReverbReturnGain)) wa::setNow(*ret, rvEnv.wet, 0);
     auto *cu = new fx::ConvUnit(kernel, sr);

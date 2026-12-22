@@ -44,8 +44,9 @@ import {
 import { transposeSemis, mod12, keyName } from './shared/music.js';
 import {
   PARAMS, isValidPath, isLearnButton, isLearnable, parsePath, describe, SLOT_COUNT, MAX_SLOTS, slotGainIndex,
-  defaultSlot,
+  defaultSlot, slotName,
 } from './shared/params.js';
+import { stageName, humanizeId } from './shared/instrument-names.js';
 import { isLearnablePath, ccToValue, valueToCc, pluginControl, isPluginControl } from './shared/learn.js';
 import { detectKeyFromName } from './shared/keydetect.js';
 import { createBus, commandError } from './shared/bus.js';
@@ -54,10 +55,12 @@ import { createMidiClock } from './midi-clock.js';
 import { normalizeBank, packModeOf, validPackEntry } from './shared/patch-packs.js';
 import {
   SCENE_MAX, SCENE_GLIDE_SEC, SCENE_STEP_SEC, scenesOf, applyScene, captureScene, levelsOf, levelDiff, stepScene,
-  withScene, withoutScene, tweakScene, sceneNameOf, mergeScene, mixOf, fxSettingsOf, paramDiff, sceneHolds,
+  withScene, withoutScene, tweakScene, sceneNameOf, mergeScene, mixOf, fxSettingsOf, noteFxOf, paramDiff, sceneHolds,
   absorbEdits, unitWithOffs, sceneFieldOf, keyShiftOf, keyShiftBetween,
 } from './shared/scenes.js';
 
+/** STEMS (D78): the longest an audio restart waits for a take's files to be closed (ms). */
+const RESTART_SAVE_MS = 3000;
 /** Menu-bar modes (docs/menubar-mode.md): the popover shows at most this many. */
 export const MENU_BAR_MAX_MODES = 6;
 /** Menu-bar modes when no menu-bar setlist is chosen: the first songs of the current setlist. */
@@ -153,6 +156,13 @@ const WARM_SHARE_OF_CAP = 0.8;
 export const LARGE_SET_NOTE = 'Large set: loading songs as you go';
 /** status.memory.note when the current song alone passes PIN_BUDGET_MB (L-8): it is pinned alone. */
 export const songAloneNote = (mb) => `This song alone is ${Math.round(mb)} MB`;
+/**
+ * FULLER (D83): status.memory.note, and one line on the song in Edit, when the playing song still lacks samples after
+ * LACKING_MS: there is no room for all of them, whatever else is let go. Never toasted.
+ */
+export const LACKING_NOTE = 'This song has more sound than this Mac’s memory can hold, so some notes play a neighbouring sample. '
+  + 'Fewer sounds in it will fix that.';
+const LACKING_MS = 15000;
 /** A learned CC button held at ≥ 64 fires again after this long (press-only footswitches; round4-controller C9). */
 const CC_RETRIGGER_MS = 150;
 /**
@@ -229,6 +239,7 @@ function isButtonish(el) {
  * @param {Window|EventTarget|null} [o.win]
  * @param {object|null} [o.rig]  window.rig (Electron's preload, or the native shell's app/js/native-shell)
  * @param {{setTimeout,clearTimeout,setInterval,clearInterval}} [o.timers]
+ * @param {{setTimeout,clearTimeout}} [o.quick] FULLER (D82): on time while the window is hidden (shared/quick-timers.js); default o.timers
  * @param {() => number} [o.now]
  * @param {number} [o.watchdogMs=1000]
  * @param {boolean} [o.autoRestart=true]
@@ -264,6 +275,7 @@ export function createController(o) {
     setInterval: (...a) => globalThis.setInterval(...a),
     clearInterval: (id) => globalThis.clearInterval(id),
   };
+  const quick = o.quick || timers;
   const now = o.now || (() => Date.now());
   const watchdogMs = o.watchdogMs ?? 1000;
   const autoRestart = o.autoRestart !== false;
@@ -1023,6 +1035,7 @@ export function createController(o) {
     }
     // D26.1: the sends and the Space / Echo of a scene step made meanwhile, the same way
     for (const [path, v] of paramDiff(fxSettingsOf(sent), fxSettingsOf(playing))) call('setParam', path, v);
+    for (const [path, v] of paramDiff(noteFxOf(sent), noteFxOf(playing))) call('setParam', path, v); // ARP (D76)
     glideMix(mixOf(sent), mixOf(playing));
     applySongLevel(playing, live(prev), false);
     overlayLive = !!pv && previewSlotOf(song, pv) !== undefined; // PREVIEW: what the engine now plays
@@ -1137,6 +1150,7 @@ export function createController(o) {
     if (cue && sameEntry(cue, id, appliedIndex)) cue = null;
     publishCue();
     emit('song', { id });
+    recorder?.updateNames?.(); // STEMS (D78)
     emitActivity('song'); // idle-cpu-ui: the new song's drone may start sounding now
     emit('songSelected', { id, patchSnapshot: clone(base.patch), songSnapshot: clone(base) });
     preloadNeighbors();
@@ -1243,7 +1257,7 @@ export function createController(o) {
       if (!Number.isFinite(start)) continue;
       mixGlides.set(path, { from: start, to: v, v: start, k: 0, t0: now() });
     }
-    if (mixGlides.size && mixTimer === null) mixTimer = timers.setTimeout(mixStep, SCENE_STEP_SEC * 1000);
+    if (mixGlides.size && mixTimer === null) mixTimer = quick.setTimeout(mixStep, SCENE_STEP_SEC * 1000);
   }
   function mixStep() {
     mixTimer = null;
@@ -1261,7 +1275,7 @@ export function createController(o) {
     } finally {
       mixStepping = false;
     }
-    if (mixGlides.size) mixTimer = timers.setTimeout(mixStep, SCENE_STEP_SEC * 1000);
+    if (mixGlides.size) mixTimer = quick.setTimeout(mixStep, SCENE_STEP_SEC * 1000);
   }
   /**
    * D26.1: move the engine from what `a` plays to what `b` plays at a scene change: the drone's ON / sound / key and
@@ -1273,6 +1287,7 @@ export function createController(o) {
     const bd = b.drone && a.drone ? { ...b, drone: { ...b.drone, gain: a.drone.gain } } : b;
     applySongLevel(bd, a, false);
     for (const [path, v] of paramDiff(fxSettingsOf(a), fxSettingsOf(b))) call('setParam', path, v);
+    for (const [path, v] of paramDiff(noteFxOf(a), noteFxOf(b))) call('setParam', path, v); // ARP (D76)
     for (const [path, v] of levelDiff(levelsOf(a), levelsOf(b))) call('setParam', path, v, { glide: SCENE_GLIDE_SEC });
     glideMix(mixOf(a), mixOf(b));
   }
@@ -1491,6 +1506,7 @@ export function createController(o) {
   // L-8: the newest window applied with {pin:'replace'} ({ids, mb, oversizeMB}); null = none / count window
   let pinPlan = null;
   let overCap = false;
+  let lackingSince = null; // FULLER: {id, at}: the song that plays has lacked samples since then
   let aloneNoted = null; // song id the "This song alone is …" 'memory' event last fired for
   /**
    * Refresh status.memory from engine._debugStats() (called after every preload and from the watchdog tick). L-8:
@@ -1520,6 +1536,10 @@ export function createController(o) {
       emit('memory', { mode: memMode, overCap: true, pinnedMB, capMB, note: OVER_CAP_NOTE });
     }
     overCap = over;
+    const lacking = num(d && d.samplesLacking) || 0;
+    if (!lacking || !applied) lackingSince = null;
+    else if (lackingSince?.id !== applied.id) lackingSince = { id: applied.id, at: now() };
+    const short = lackingSince !== null && now() - lackingSince.at >= LACKING_MS;
     setStatus({
       memory: {
         mode: probing && memMode === 'large-set' ? 'setlist' : memMode,
@@ -1530,7 +1550,8 @@ export function createController(o) {
         setMB: round(memSetMB),
         windowMB: plan ? round(plan.mb) : null,
         pinnedSongs: plan ? plan.ids.length : null,
-        note: alone || (memMode === 'large-set' && !probing ? LARGE_SET_NOTE : null),
+        ...(short ? { short: lackingSince.id } : {}), // the song that can't be whole here
+        note: short ? LACKING_NOTE : alone || (memMode === 'large-set' && !probing ? LARGE_SET_NOTE : null),
       },
     });
   }
@@ -2304,7 +2325,7 @@ export function createController(o) {
     }
     w.pending = v;
     if (w.timer !== null) return;
-    w.timer = timers.setTimeout(() => {
+    w.timer = quick.setTimeout(() => {
       w.timer = null;
       w.at = now();
       const val = w.pending;
@@ -2316,12 +2337,12 @@ export function createController(o) {
   /** One path's pending burst is dropped (S1: it was played on another song). */
   function dropLearnWrite(id) {
     const w = learnWrites.get(id);
-    if (w && w.timer !== null) timers.clearTimeout(w.timer);
+    if (w && w.timer !== null) quick.clearTimeout(w.timer);
     learnWrites.delete(id);
   }
   /** A song switch / dispose: a burst still waiting belongs to the song it was played on, so it is dropped. */
   function dropLearnWrites() {
-    for (const w of learnWrites.values()) if (w.timer !== null) timers.clearTimeout(w.timer);
+    for (const w of learnWrites.values()) if (w.timer !== null) quick.clearTimeout(w.timer);
     learnWrites.clear();
   }
 
@@ -3137,6 +3158,34 @@ export function createController(o) {
     emit('action', { type: 'swell', active: s });
     return s;
   }
+  // ---- STEMS (2.6, D78): settings.recordParts: a recording is a folder with each part in its own file. The core
+  // names the files by what is set up, so it hears of each song and instrument while such a take runs.
+  let partNames = null; // instrument names by 'type:id', read once a take
+  function canRecordParts() {
+    return !secondary && !!(engine && engine.recordsParts === true);
+  }
+  /** @returns {{song:string, slots:({part:string, name:string}|null)[]}|null} null = one file */
+  function takeNames(running = false) {
+    if (!running) {
+      if (!canRecordParts() || settings().recordParts !== true) return null;
+      let list = null;
+      try {
+        list = engine.listInstruments?.();
+      } catch {
+        list = null;
+      }
+      partNames = new Map((Array.isArray(list) ? list : []).filter((x) => x && x.ref)
+        .map((x) => [`${x.ref.type}:${x.ref.id}`, stageName(x.name, x.ref)]));
+    }
+    const song = (appliedId && store.getSong(appliedId)) || applied;
+    const slots = song?.patch?.slots || [];
+    return { song: song?.name || '', slots: slots.map((s, i) => (s && s.instrument && s.muted !== true ? {
+      part: slotName(i),
+      name: partNames?.get(`${s.instrument.type}:${s.instrument.id}`) || humanizeId(s.instrument.id),
+    } : null)) };
+  }
+  if (recorder) recorder.partsNames = takeNames;
+
   async function record() {
     if (!recorder) {
       warn('Recording is not available');
@@ -3226,7 +3275,10 @@ export function createController(o) {
   async function stopForRestart() {
     if (!recorder || !recorder.isRecording) return null;
     try {
-      return await recorder.stop();
+      // STEMS (D78): a take with parts ends when its files are closed; a slow disk must not hold up the sound
+      if (recorder.recordingParts !== true) return await recorder.stop();
+      return await Promise.race([recorder.stop(),
+        new Promise((res) => timers.setTimeout(() => res({}), RESTART_SAVE_MS))]);
     } catch (err) {
       warn(`could not finish the recording before restarting audio: ${err && err.message}`);
       return {};
@@ -4602,6 +4654,7 @@ export function createController(o) {
     } else if (cur && cur === appliedId && targetId === appliedId) {
       const song = state.songs[cur];
       if (song && song !== applied) applyDiff(applied, song);
+      if (entityChanged) recorder?.updateNames?.(); // STEMS (D78): another instrument or place
     }
     if (navChanged && started) preloadSetlist();
   }
@@ -4979,7 +5032,7 @@ export function createController(o) {
     watchdogTimer = null;
     if (backupTimer !== null) timers.clearTimeout(backupTimer);
     backupTimer = null;
-    if (mixTimer !== null) timers.clearTimeout(mixTimer); // D26.1
+    if (mixTimer !== null) quick.clearTimeout(mixTimer); // D26.1
     mixTimer = null;
     mixGlides.clear();
     if (lowResGcTimer !== null) timers.clearTimeout(lowResGcTimer);
@@ -5526,6 +5579,7 @@ export function createController(o) {
     canAimPlaces, // PLAYNOTES (2.2, play.notes `place`)
     canLevelPlugins, // ATTACK (2.4, play.level)
     pluginLevel,
+    canRecordParts, // STEMS (2.6)
     canSurround, // SURROUND (2.5)
     surroundState,
     setSurround,

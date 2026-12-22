@@ -305,6 +305,100 @@ export async function runBridge({ browser, createServer, ROOT, SHOTS, results })
       await close();
     });
 
+    await T('STEMS (D78): Each part in its own file: off by default (one file, as 2.5 sends it); on, a take starts '
+      + 'with parts and names and is over when the files are closed; hidden where the core has none', async () => {
+      const rec = (k) => ev((n) => globalThis.__bridgeLog.toNative.slice(n).filter((m) => m.op === 'rec')
+        .map(({ v, id, ...m }) => m), k);
+      const take = () => ev(async () => {
+        const c = window.__rig.controller;
+        await c.record();
+        return c.record();
+      });
+      const sec = '.st-section[data-section="recording"]';
+      const tog = '[data-testid="setting-record-parts"]';
+      let n = await mark();
+      await take();
+      assert.deepEqual(await rec(n), [{ op: 'rec', action: 'start' }, { op: 'rec', action: 'stop' }]);
+      await ev(() => window.__rig.ctx.openSettings({ section: 'recording' }));
+      await until(() => window.__rig.views.settings.isOpen && window.__rig.views.settings.category === 'sound');
+      assert.equal(await page.isVisible(sec), true);
+      assert.ok((await page.locator(tog).boundingBox()).height >= 44);
+      await page.click(tog);
+      assert.equal(await ev(() => window.__rig.store.get().settings.recordParts), true);
+      n = await mark();
+      const r = await take();
+      const [start, stop] = await rec(n);
+      assert.equal(start.parts, true);
+      const song = await ev(() => window.__rig.store.currentSong());
+      assert.equal(start.names.song, song.name);
+      assert.equal(start.names.slots.length, song.patch.slots.length);
+      assert.equal(start.names.slots[0].part, 'Keys');
+      assert.ok(start.names.slots[0].name.length > 2);
+      assert.deepEqual(stop, { op: 'rec', action: 'stop' });
+      assert.equal(r.path, '/tmp/mock Song', 'the name the core gave the finished folder');
+      assert.equal(r.files, 3);
+      await page.locator(sec).screenshot({ path: path.join(SHOTS, 'bridge-recording.png') });
+      await page.click(tog);
+      assert.equal(await ev(() => 'recordParts' in window.__rig.store.get().settings), false);
+      await ev(() => {
+        const e = window.__rig.engine;
+        e._info.caps = e._info.caps.filter((c) => c !== 'recParts');
+        window.__rig.controller.dispatchEvent(new CustomEvent('status', { detail: window.__rig.controller.status }));
+      });
+      assert.equal(await page.isVisible(sec), false);
+      await close();
+    });
+
+    await T('MIDIMON (D79): the MIDI monitor says each message in plain words, a moving knob keeps one line, 100 '
+      + 'lines at most; Pause, Clear; nothing listens once it is closed', async () => {
+      const inject = (...msgs) => ev((ms) => ms.forEach((m) => window.__rig.midi._inject(m)), msgs);
+      const lines = () => ev(() => [...document.querySelectorAll('.st-mon-text')].map((x) => x.textContent));
+      const first = (t) => until((x) => document.querySelector('.st-mon-text')?.textContent === x, t);
+      await ev(() => {
+        const m = window.__rig.midi;
+        globalThis.__on = 0;
+        for (const [k, d] of [['addEventListener', 1], ['removeEventListener', -1]]) {
+          const real = m[k];
+          m[k] = function count(...a) {
+            globalThis.__on += d;
+            return real.apply(this, a);
+          };
+        }
+        window.__rig.ctx.openSettings({ section: 'midi' });
+      });
+      const open = '[data-testid="settings-midi-monitor"]';
+      await page.click(open);
+      assert.equal(await ev(() => globalThis.__on), 5);
+      assert.equal(await page.isVisible('[data-testid="midi-monitor-empty"]'), true);
+      await inject([0x90, 60, 87], [0x80, 60, 0], [0xb0, 64, 127], [0xb0, 64, 0], [0xc0, 4], [0xb0, 21, 10], [0xb0, 21, 40],
+        [0xb0, 21, 64]);
+      await first('Knob 21 at 64');
+      assert.deepEqual(await lines(), ['Knob 21 at 64', 'Program 5', 'Pedal up', 'Pedal down', 'Key C4 up',
+        'Key C4, how hard 87']);
+      await page.locator('[data-testid="settings-subpage-keyboards"]')
+        .screenshot({ path: path.join(SHOTS, 'bridge-midi-monitor.png') });
+      for (const id of ['pause', 'clear']) {
+        const b = await page.locator(`[data-testid="midi-monitor-${id}"]`).boundingBox();
+        assert.ok(b.height >= 44 && b.width >= 44);
+      }
+      await page.click('[data-testid="midi-monitor-pause"]');
+      await inject([0x90, 62, 50], [0x80, 62, 0]);
+      await page.waitForTimeout(60);
+      assert.equal((await lines()).length, 6);
+      await page.click('[data-testid="midi-monitor-pause"]');
+      await ev(() => {
+        for (let i = 0; i < 300; i += 1) window.__rig.midi._inject([i % 2 ? 0x80 : 0x90, 60 + (i % 12), 70]);
+      });
+      await until(() => document.querySelectorAll('.st-mon-line').length === 100);
+      await page.click('[data-testid="midi-monitor-clear"]');
+      await until(() => !document.querySelector('.st-mon-line'));
+      await page.click('[data-testid="settings-subpage-back"]');
+      assert.equal(await ev(() => globalThis.__on), 0, 'it stopped listening');
+      await page.click(open);
+      await close();
+      assert.equal(await ev(() => globalThis.__on), 0, 'closing Settings stops it too');
+    });
+
     await T('SURROUND (D75): Off / Headphones / Speakers under Output, kept per output; another output is Off; Mono '
       + 'output turns it off; hidden where the core has none', async () => {
       const toDevice = (deviceId) => ev((d) => {

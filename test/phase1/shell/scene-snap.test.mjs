@@ -168,7 +168,8 @@ test('captureScene / applyScene (D26.1): what a scene keeps, and the song as it 
   const sc = captureScene(own);
   assert.deepEqual(sc.slots.slice(0, 2), [
     ...[0, 1].map((i) => ({ gain: own.patch.slots[i].gain,
-      sends: { reverb: own.patch.slots[i].sends.reverb, delay: own.patch.slots[i].sends.delay } })),
+      sends: { reverb: own.patch.slots[i].sends.reverb, delay: own.patch.slots[i].sends.delay },
+      arp: 'off', chord: 'off' })), // ARP (D76): off too, so a snapshot turns a note effect off again
   ], 'chorus send not kept');
   assert.deepEqual(sc.drone, { gain: own.drone.gain, mode: own.drone.mode }, 'D26.1a: no key unless one is chosen');
   assert.deepEqual(captureScene(own, { keyShift: { semis: 3 } }).drone.keyShift, { semis: 3 });
@@ -815,7 +816,8 @@ test('scenes.take (the views’ funnel): a field the playing scene holds goes on
   const saved = store.currentSong().scenes[0];
   assert.equal(saved.slots[0].sends.reverb, 0.33);
   assert.equal(saved.drone.mode, 'synth');
-  assert.deepEqual(saved.fx.reverb, { ...own.patch.fx.reverb, lowCut: 20, highCut: 20000 });
+  assert.deepEqual(saved.fx.reverb, { ...own.patch.fx.reverb, lowCut: 20, highCut: 20000, shimmer: 0,
+    shimmerFifth: 0 });
   ctl.scenes.go(null);
   assert.equal(ctl.scenes.take('fx.reverb.size', 0.1), false, 'no scene plays: the store write');
   void id;

@@ -203,6 +203,55 @@ test('unsupported -> unavailable (main.js shows "Recording isn\'t available"); n
   }
 });
 
+test('STEMS (D78): parts and names go with the start, names follow, a stop waits until the files are closed', async () => {
+  let hold = null;
+  const s = scripted((m) => (m.action === 'start' ? [{ result: { path: '/r/Rig 1', parts: true } }]
+    : [{ result: { path: '/r/Rig 1', seconds: 9, saving: true } }]));
+  const rec = new NativeRecorder({ engine: s.engine });
+  const c = collect(rec);
+  let names = null;
+  rec.partsNames = () => names;
+  const sent = () => s.log.toNative.flat().filter((m) => m.op === 'rec');
+  await rec.start();
+  assert.equal(sent()[0].parts, undefined, 'no names: one file, the message of 2.5');
+  assert.equal(sent()[0].names, undefined);
+  s.native.post(recEvent({ state: 'stopped', path: '/r/x.wav', seconds: 1, bytes: 44 }));
+  await macro();
+  names = { song: 'A', slots: [{ part: 'Keys', name: 'Grand Piano' }] };
+  await rec.start();
+  assert.equal(rec.recordingParts, true);
+  assert.deepEqual({ parts: sent()[1].parts, names: sent()[1].names }, { parts: true, names });
+  rec.updateNames();
+  assert.equal(sent().length, 2, 'nothing changed: nothing sent');
+  names = { song: 'B', slots: [null] };
+  rec.updateNames();
+  assert.deepEqual(sent()[2], { v: 1, op: 'rec', action: 'names', names });
+  const done = rec.stop().then((r) => { hold = r; });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(hold, null, 'the files are not closed yet');
+  assert.equal(rec.state, 'stopping');
+  s.native.post(recEvent({ state: 'stopped', path: '/r/Rig 1 A + 1 more', seconds: 9.5, bytes: 5000, files: 4 }));
+  await done;
+  assert.equal(hold.path, '/r/Rig 1 A + 1 more');
+  assert.equal(hold.filename, 'Rig 1 A + 1 more');
+  assert.equal(hold.durationSec, 9.5);
+  assert.equal(hold.files, 4);
+  assert.equal(rec.state, 'idle');
+  names = { song: 'C', slots: [] };
+  rec.updateNames();
+  assert.equal(sent().length, 4, 'no names once it is over');
+  // the core ends a take because the disk is nearly full: what is there is kept, and the message says so
+  const restore = quiet();
+  await rec.start();
+  s.native.post(recEvent({ state: 'error', path: '/r/Rig 2 C', seconds: 3, bytes: 900, files: 2,
+    message: 'The disk is nearly full.' }));
+  await macro();
+  restore();
+  assert.equal(rec.state, 'idle');
+  assert.deepEqual(c.warns, ['The recording stopped. The disk is nearly full. Everything up to there is saved.']);
+  s.engine._dispose();
+});
+
 test('pagehide while recording sends a fire-and-forget rec stop; dispose stops listening', async () => {
   const s = scripted((m) => (m.action === 'start' ? [{ result: { path: '/r/p.wav' } }] : []));
   const handlers = {};

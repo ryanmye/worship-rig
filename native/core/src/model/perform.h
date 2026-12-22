@@ -23,6 +23,7 @@
 
 #include "graph/unit.h"
 #include "inst/source_level.h"
+#include "model/notefx.h"
 #include "model/patch.h"
 #include "runtime/command.h"
 
@@ -188,6 +189,8 @@ class Perform {
   void statsFields(std::string &out) const;
   /** Audio sleep / wake and the perform queue while not awake (model/sleep.h, W3A). */
   Sleep &sleeper() { return *sleep_; }
+  /** ARP (D76): Easy Chord and the arpeggiator (model/notefx.h). */
+  NoteFx &noteFx() { return fx_; }
   const Sleep &sleeper() const { return *sleep_; }
 
   // ---- wheels, bend, swell (wheels.cpp) ---------------------------------------------------------------------------
@@ -233,6 +236,7 @@ class Perform {
     // that let go of the voice while their pedal was down and another source still held it; they keep holding it.
     bool own = false;
     bool plugin = false;  // ATTACK (D73): the voice is a plugin's (it follows pluginLevel)
+    std::uint32_t fx = 0;  // ARP (D76): the key's id in the slot's note effects (NoteFx::keyDown), which play for it
     std::vector<std::uint16_t> pedals;
     std::vector<std::uint16_t> holders;
   };
@@ -274,13 +278,14 @@ class Perform {
     double t0, dur, from, to;
   };
   class ParamOut;
+  friend class NoteFx;  // ARP (D76): sends its notes
   friend class Sleep;  // W3A: the `out` ramp (ParamOut), the voices blocker (sounding, pedaled, mono)
 
   bool send(const Command &c);
   double tOf(double when) const;
   std::int64_t frameOf(double t) const;
   void sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel = 0, double fade = 0, bool carry = false,
-                bool plugin = false, int spot = -1);
+                bool plugin = false, int spot = -1, double gain = 1);
   /** SURROUND (D75): the spot of a plugin's note on this channel (-1: none, or an instrument that can't be placed); the
    *  strip is ready for it. */
   int placeNote(const Channel &ch, const NoteOwn &own, double t);
@@ -347,6 +352,7 @@ class Perform {
   void emitWheel(std::string_view source, double value);
 
   Model &m_;
+  NoteFx fx_;
   // notes (audio.js sounding / held / pedaled / pedal)
   std::map<int, std::vector<Entry>> sounding_;
   std::set<int> held_;
@@ -369,6 +375,11 @@ class Perform {
   void syncLevel(int slot, std::uint32_t ch, double t);
   /** The player joins a note a plugin started: the voice is the player's from here. */
   void takeOver(Entry &e, int n, double t);
+  /** ARP (D76): the same on a slot with a note effect: the plugin's voice goes and the player's key plays through the
+   *  effect. False: no effect there, takeOver it. */
+  bool retake(Entry &e, int n, int vel, const Touch &kbd, double t, NoteOwn own);
+  /** ARP (D76): only plugins hold the note still: a note effect is the player's and stops with the player's key. */
+  bool pluginsOnly(const std::vector<std::uint16_t> &srcs) const;
   std::map<std::uint32_t, Mono> mono_;
   bool pedal_ = false;
   double pedalDownAt_ = 0, inputAt_ = -1e300;

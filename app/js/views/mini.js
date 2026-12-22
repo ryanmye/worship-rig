@@ -1,6 +1,9 @@
 // Menu-bar popover (docs/menubar-mode.md, contract v1): app/mini.html. A SEPARATE renderer with no audio; it shows
 // the main window's `state` and sends `command`s over the bus (shared/bus.js: the Electron preload relay, or
 // BroadcastChannel 'rig-bus' in a browser, so this page and its Playwright suite run on Linux too).
+// PLUGCARD (2.6, D81): while a plugin plays by itself the popover opens on that plugin's card in place of the header and
+// the modes, and a switch at the top ("Songs" / the plugin's name) goes between the two. The Mac pushes the cards
+// (shared/plugin-card.js; rig.miniPluginSubscribe), never the bus: the remote gets none of it. Everything else stays.
 // Layout for 320×440, no scroll: header (‹ current mode + key ›) · 2–6 mode buttons (1 column, 2 at 5–6
 // modes) · master fader (relative drag) · Drone pill + key sheet · Fade · Panic (hold 600 ms) · Open · Rec ·
 // Eco · status line.
@@ -20,6 +23,7 @@ const MASTER_SEND_MS = 50; // ≤ 20 master commands/s while dragging
 // wobble a pixel or two between down and up; the whole travel counts once it engages, so a drag loses nothing)
 const MASTER_SLOP_PX = 3;
 const MAX_MODES = 6;
+const PLUGIN_SEND_MS = 50; // a plugin's slider: ≤ 20 inputs/s while dragging (PANEL.md)
 const PC_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
@@ -119,12 +123,66 @@ const ICON = {
   fade: 'M4 6c6 0 10 4 16 12',
 };
 
+/**
+ * A relative-drag fader's pointer and keys (a tap never jumps it, UX S7/B2): Master, and a plugin's slider.
+ * @param {HTMLElement} el
+ * @param {{listen:Function, get:()=>number, set:(pos:number)=>void, end:()=>void, step?:()=>number}} o  positions 0..1
+ * @returns {{readonly dragging:boolean}}
+ */
+function relativeDrag(el, o) {
+  let drag = null;
+  o.listen(el, 'pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    drag = { id: e.pointerId, x0: e.clientX, last: null, len: Math.max(60, r.width - 24) };
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic events */
+    }
+    el.classList.add('dragging');
+  });
+  o.listen(el, 'pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    // L-28: by distance, never by time: coalesced moves (120 Hz, trackpads) only change how many px each event carries
+    if (drag.last === null) {
+      if (Math.abs(e.clientX - drag.x0) < MASTER_SLOP_PX) return;
+      drag.last = drag.x0;
+    }
+    const dx = e.clientX - drag.last;
+    drag.last = e.clientX;
+    if (dx) o.set(o.get() + (dx / drag.len) * (e.shiftKey ? 0.25 : 1));
+  });
+  const endDrag = (e) => {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    drag = null;
+    el.classList.remove('dragging');
+    o.end();
+  };
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) o.listen(el, t, endDrag);
+  o.listen(el, 'keydown', (e) => {
+    const step = o.step ? o.step() : e.shiftKey ? 0.005 : 0.02;
+    const d = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step }[e.key];
+    if (d === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    o.set(o.get() + d);
+  });
+  return {
+    get dragging() {
+      return !!drag;
+    },
+  };
+}
+
 // ------------------------------------------------------------------------------------------------ view
 /**
  * Build the popover into `el` and wire it to `bus`.
  * @param {HTMLElement} el
  * @param {{bus:{send:(cmd:object)=>void, onState:(cb:(s:object)=>void)=>(()=>void), close?:()=>void},
- *   helloMs?:number}} o
+ *   plugins?:{subscribe:(cb:(msg:object)=>void)=>(()=>void), send:(m:object)=>void}|null, helloMs?:number}} o
+ *   plugins (2.6, the Mac app only): the cards of plugins that play, and the user's input on them
  * @returns {{readonly state:object|null, sent:object[], destroy():void}}
  */
 export function mountMini(el, o) {
@@ -182,7 +240,9 @@ export function mountMini(el, o) {
     'data-testid': 'mini-drone-sheet' },
     h('div.sheet-head', {}, h('span', { text: 'Drone key' }), sheetDone),
     h('div.dk-grid', {}, ...keyBtns));
-  const modesWrap = h('div.modes-wrap', {}, modesEl, droneSheet);
+  const cardEl = h('section.mini-card', { 'data-testid': 'mini-card', role: 'group', hidden: true });
+  const modesWrap = h('div.modes-wrap', {}, modesEl, cardEl, droneSheet);
+  const viewBar = h('div.view-bar', { role: 'group', 'aria-label': 'Show', hidden: true, 'data-testid': 'mini-views' });
   for (const b of keyBtns) listen(b, 'click', () => send('droneKey', { pc: Number(b.dataset.pc) }));
 
   // ---- master fader (relative drag: a tap never jumps the whole-house volume, as the top-bar fader, UX S7/B2)
@@ -228,7 +288,7 @@ export function mountMini(el, o) {
   };
   /** Show the app's master unless the user is dragging, a value of ours is still to go out, or it is an old echo. */
   const syncMaster = () => {
-    if (drag || sendTimer || !Number.isFinite(appMaster)) return;
+    if (drag?.dragging || sendTimer || !Number.isFinite(appMaster)) return;
     const units = Math.round(appMaster * 1e4);
     if (awaiting !== null) {
       if (units !== awaiting && ours.has(units)) return; // an older value of ours on its way back
@@ -246,50 +306,17 @@ export function mountMini(el, o) {
     renderMaster();
     queueMaster();
   };
-  listen(fader, 'pointerdown', (e) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.preventDefault();
-    const r = fader.getBoundingClientRect();
-    drag = { id: e.pointerId, x0: e.clientX, last: null, len: Math.max(60, r.width - 24) };
-    try {
-      fader.setPointerCapture(e.pointerId);
-    } catch {
-      /* synthetic events */
-    }
-    fader.classList.add('dragging');
-  });
-  listen(fader, 'pointermove', (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    // L-28: by distance, never by time: coalesced moves (120 Hz, trackpads) only change how many px each event carries
-    if (drag.last === null) {
-      if (Math.abs(e.clientX - drag.x0) < MASTER_SLOP_PX) return;
-      drag.last = drag.x0;
-    }
-    const dx = e.clientX - drag.last;
-    drag.last = e.clientX;
-    if (dx) setPos(masterPos + (dx / drag.len) * (e.shiftKey ? 0.25 : 1));
-  });
-  const endDrag = (e) => {
-    if (!drag || (e && e.pointerId !== drag.id)) return;
-    drag = null;
-    fader.classList.remove('dragging');
+  drag = relativeDrag(fader, { listen, get: () => masterPos, set: setPos, end: () => {
     if (sendTimer) flushMaster();
     syncMaster();
-  };
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) listen(fader, t, endDrag);
-  listen(fader, 'keydown', (e) => {
-    const step = e.shiftKey ? 0.005 : 0.02;
-    const d = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step }[e.key];
-    if (d === undefined) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setPos(masterPos + d);
-  });
+  } });
 
   // ---- actions: Drone · keys ▾ · Fade · Panic (hold)
   const droneBtn = h('button.mini-btn.pill.drone', { type: 'button', 'aria-pressed': 'false',
     'data-testid': 'mini-drone' },
-    h('i.pill-dot', { 'aria-hidden': 'true' }), h('span.pill-t', { text: 'Drone' }), h('span.pill-k'));
+    h('i.pill-dot', { 'aria-hidden': 'true' }),
+    // the key under the word, as Panic's "hold": beside it, "Bm" ran into the button's edge
+    h('span.pill-c', {}, h('span.pill-t', { text: 'Drone' }), h('span.pill-k')));
   const droneMore = h('button.mini-btn.sq', { type: 'button', 'aria-label': 'Choose the drone key', title: 'Drone key',
     'aria-expanded': 'false', 'data-testid': 'mini-drone-keys' }, icon(ICON.chev, 20));
   const fadeBtn = h('button.mini-btn.fade', { type: 'button', title: 'Fade everything out',
@@ -386,6 +413,7 @@ export function mountMini(el, o) {
   const statusEl = h('footer.mini-status', { role: 'status' }, led, statusText);
 
   const live = h('section.mini-live', {},
+    viewBar,
     header,
     modesWrap,
     fader,
@@ -396,6 +424,277 @@ export function mountMini(el, o) {
   el.replaceChildren(waiting, live);
   el.dataset.state = 'waiting';
   renderMaster();
+
+  // ---- PLUGCARD: the switch, and the card of the plugin it is on
+  let cards = []; // shared/plugin-card.js cleanCards: the one that started last first
+  let view = null; // the plugin whose card shows; null = the songs
+  let opened = 0; // the Mac counts the popover's openings: each one picks the view afresh
+  let sentN = 0; // our inputs are numbered; a push says the last one it has seen (`ack`)
+  let card = null; // {sig, off, controls} what cardEl holds
+  let lib = null; // shared/plugin-card.js, loaded with the first card: with plugins off nothing of theirs is
+  let libOnTheWay = false;
+  let lastRaw = null;
+  let viewSig = '';
+  const tell = (m) => o.plugins?.send(m);
+  const input = (id, item, value) => {
+    sentN += 1;
+    tell({ do: 'input', id, item, ...(value === undefined ? {} : { value }), n: sentN });
+    return sentN;
+  };
+  const setView = (id) => {
+    view = id;
+    tell({ do: 'shown', id: id || '' });
+    setSheet(false);
+    renderCards();
+  };
+
+  function renderViewBar() {
+    const sig = cards.map((c) => `${c.id}\u0001${c.title}`).join('\u0002');
+    if (sig !== viewSig) {
+      viewSig = sig;
+      const btn = (id, label, testid) => h('button.view-btn', { type: 'button', 'data-view': id,
+        'data-testid': testid, on: { click: () => (view || '') !== id && setView(id || null) } },
+      h('span.view-c', {}, id ? h('i.view-mark', { 'aria-hidden': 'true' }) : null, h('span.view-t', { text: label })));
+      viewBar.replaceChildren(btn('', 'Songs', 'mini-view-songs'),
+        ...cards.map((c, i) => btn(c.id, c.title, `mini-view-${i}`)));
+    }
+    viewBar.hidden = !cards.length;
+    for (const b of viewBar.children) {
+      const c = cards.find((x) => x.id === b.dataset.view);
+      setAttr(b, 'aria-pressed', b.dataset.view === (view || ''));
+      if (!c) continue;
+      b.querySelector('.view-mark').dataset.play = c.play;
+      const words = `${c.name}: ${c.state === 'running' ? lib.cardWords(c).toLowerCase() : 'not running'}`;
+      b.title = words;
+      setAttr(b, 'aria-label', words);
+    }
+  }
+
+  const cardBuild = {
+    choice(it, c, on) {
+      let cur = it;
+      const name = h('div.cur-name', { 'data-testid': `mini-card-${it.id}`, 'aria-live': 'polite' });
+      const cap = h('div.cur-sub');
+      const prev = h('button.mini-btn.nav-btn', { type: 'button', 'data-testid': `mini-card-${it.id}-prev` },
+        icon(ICON.prev, 22));
+      const next = h('button.mini-btn.nav-btn', { type: 'button', 'data-testid': `mini-card-${it.id}-next` },
+        icon(ICON.next, 22));
+      const update = (x) => {
+        cur = x;
+        const o2 = x.options.find((y) => y.value === x.value);
+        setText(name, o2 ? o2.label : '—');
+        name.title = o2 ? o2.label : '';
+        setText(cap, x.label || '');
+        const what = x.label || c.title;
+        setAttr(prev, 'aria-label', `Previous: ${what}`);
+        setAttr(next, 'aria-label', `Next: ${what}`);
+        prev.disabled = next.disabled = !!x.disabled;
+      };
+      const step = (by) => {
+        const v = lib.stepOption(cur, by).value;
+        update({ ...cur, value: v }); // drawn at once; the plugin confirms or corrects it
+        api.n = input(c.id, it.id, v);
+      };
+      on(prev, 'click', () => step(-1));
+      on(next, 'click', () => step(1));
+      const api = { el: h('div.card-choice', {}, prev, h('div.cur', {}, name, cap), next), update, n: 0 };
+      return api;
+    },
+    text(it) {
+      const e = h('p.card-text', { 'data-testid': `mini-card-${it.id || 'text'}`,
+        ...(it.type === 'status' ? { role: 'status' } : {}) });
+      return { el: e, update: (x) => {
+        setText(e, x.text);
+        e.title = x.text;
+        e.dataset.tone = x.tone || 'plain';
+      } };
+    },
+    button(it, c, on) {
+      const t = h('span.card-bt');
+      const b = h('button.mini-btn.card-btn', { type: 'button', 'data-testid': `mini-card-${it.id}` }, t);
+      on(b, 'click', () => input(c.id, it.id));
+      return { el: b, update: (x) => {
+        setText(t, x.label);
+        b.title = x.label;
+        b.disabled = !!x.disabled;
+        b.classList.toggle('primary', x.style === 'primary');
+        b.classList.toggle('on', x.pressed === true);
+        if (typeof x.pressed === 'boolean') setAttr(b, 'aria-pressed', x.pressed);
+        else b.removeAttribute('aria-pressed');
+      } };
+    },
+    toggle(it, c, on) {
+      let cur = it;
+      const t = h('span.card-bt');
+      const b = h('button.mini-btn.card-btn.eco', { type: 'button', role: 'switch',
+        'data-testid': `mini-card-${it.id}` }, h('i.eco-sw', { 'aria-hidden': 'true' }), t);
+      const api = { el: b, n: 0, update: (x) => {
+        cur = x;
+        setText(t, x.label);
+        b.title = x.label;
+        b.disabled = !!x.disabled;
+        b.classList.toggle('on', x.value);
+        setAttr(b, 'aria-checked', x.value);
+      } };
+      on(b, 'click', () => {
+        api.update({ ...cur, value: !cur.value });
+        api.n = input(c.id, it.id, cur.value);
+      });
+      return api;
+    },
+    slider(it, c, on) {
+      let cur = it;
+      let pos = 0; // where the thumb is while it is held: between two steps too
+      let timer = null;
+      let lastAt = 0;
+      const val = h('span.mf-db');
+      const lab = h('span.mf-label');
+      const f = h('div.mf', { role: 'slider', tabindex: 0, 'data-testid': `mini-card-${it.id}` },
+        h('span.mf-track', {}, h('i.mf-fill'), h('i.mf-thumb')), lab, val);
+      const draw = () => {
+        const shown = cur.valueText || String(Math.round(cur.value * 100) / 100);
+        f.style.setProperty('--pos', pos.toFixed(4));
+        setText(lab, cur.label);
+        setText(val, shown);
+        setAttr(f, 'aria-label', cur.label);
+        setAttr(f, 'aria-valuemin', cur.min);
+        setAttr(f, 'aria-valuemax', cur.max);
+        setAttr(f, 'aria-valuenow', cur.value);
+        setAttr(f, 'aria-valuetext', shown);
+        setAttr(f, 'aria-disabled', !!cur.disabled);
+      };
+      const flush = () => {
+        clearTimeout(timer);
+        timer = null;
+        lastAt = performance.now();
+        api.n = input(c.id, it.id, cur.value);
+      };
+      const d = relativeDrag(f, {
+        listen: on,
+        get: () => pos,
+        set: (p) => {
+          if (cur.disabled) return;
+          pos = Math.min(1, Math.max(0, p));
+          const v = lib.sliderValue(cur, pos);
+          if (v !== cur.value) {
+            cur = { ...cur, value: v, valueText: undefined };
+            const wait = PLUGIN_SEND_MS - (performance.now() - lastAt);
+            if (wait <= 0) flush();
+            else if (!timer) timer = setTimeout(flush, wait);
+          }
+          draw();
+        },
+        end: () => {
+          if (timer) flush();
+        },
+        step: () => Math.max(0.02, cur.step ? cur.step / (cur.max - cur.min) : 0),
+      });
+      const api = {
+        el: f, n: 0, busy: () => d.dragging || !!timer, off: () => clearTimeout(timer),
+        update: (x) => {
+          cur = x;
+          pos = (x.value - x.min) / (x.max - x.min);
+          draw();
+        },
+      };
+      return api;
+    },
+  };
+  cardBuild.status = cardBuild.text;
+
+  /** The card's parts for `c`: its items, or (it has no panel, or isn't running) Rig's own words and Start / Stop. */
+  function buildCard(c) {
+    const offs = [];
+    const on = (t, type, fn) => {
+      t.addEventListener(type, fn);
+      offs.push(() => t.removeEventListener(type, fn));
+    };
+    const controls = [];
+    const parts = [];
+    let row = null; // buttons and toggles side by side
+    for (const it of c.items) {
+      const x = cardBuild[it.type](it, c, on);
+      if (x.off) offs.push(x.off);
+      controls.push(x);
+      if (it.type === 'button' || it.type === 'toggle') {
+        if (!row) parts.push(row = h('div.row'));
+        row.append(x.el);
+      } else parts.push(x.el);
+    }
+    let words = null;
+    if (parts.length < 4 && !c.items.some((it) => it.type === 'status' || it.type === 'text')) {
+      words = h('p.card-text', { role: 'status', 'data-testid': 'mini-card-words' });
+      parts.unshift(words);
+    }
+    if (!c.items.length) {
+      if (c.state === 'stopped' && c.why) parts.push(h('p.card-text', { 'data-tone': 'muted', text: c.why }));
+      const act = c.state === 'running' && c.play !== 'stopped' ? 'stop' : c.canStart ? 'start' : '';
+      if (act) {
+        const b = h(`button.mini-btn.card-btn.primary${act === 'stop' ? '.on' : ''}`, { type: 'button',
+          'data-testid': `mini-card-${act}` }, act === 'stop' ? 'Stop' : 'Start');
+        on(b, 'click', () => tell({ do: act, id: c.id }));
+        parts.push(h('div.row', {}, b));
+      }
+    }
+    cardEl.replaceChildren(...parts);
+    return { controls, words, off: () => offs.splice(0).forEach((f) => f()) };
+  }
+
+  function renderCards(ack = 0) {
+    const c = cards.find((x) => x.id === view) || null;
+    renderViewBar();
+    el.dataset.view = c ? 'plugin' : 'songs';
+    el.classList.toggle('has-plug', cards.length > 0);
+    header.hidden = modesEl.hidden = !!c;
+    cardEl.hidden = !c;
+    if (!c) {
+      card?.off();
+      card = null;
+      return;
+    }
+    // the card is built again only when what is on it changes, not its values (a slider in the hand stays there)
+    const sig = JSON.stringify([c.id, c.state, c.items.length ? '' : [c.why, c.canStart, c.play],
+      c.items.map((it) => [it.type, it.id, it.options, it.min, it.max, it.step])]);
+    if (!card || card.sig !== sig) {
+      card?.off();
+      card = { ...buildCard(c), sig };
+      setAttr(cardEl, 'aria-label', `${c.name} (plugin)`);
+    }
+    if (card.words) setText(card.words, lib.cardWords(c));
+    c.items.forEach((it, i) => {
+      const x = card.controls[i];
+      // an echo older than what the user last did leaves the control alone
+      if (x.busy?.() || (x.n && ack < x.n)) return;
+      x.update(it);
+    });
+  }
+
+  function takeCards(raw) {
+    lastRaw = raw;
+    if (!lib && raw?.list?.length) {
+      if (libOnTheWay) return;
+      libOnTheWay = true;
+      import('../shared/plugin-card.js').then((x) => {
+        lib = x;
+        takeCards(lastRaw);
+      }).catch((err) => {
+        libOnTheWay = false; // the next push tries again
+        console.warn('[mini] plugin-card.js could not load', err);
+      });
+      return;
+    }
+    const m = lib ? lib.cleanCards(raw) : raw && { open: raw.open, ack: 0, list: [] };
+    if (!m) return;
+    cards = m.list;
+    if (m.open !== opened) {
+      opened = m.open;
+      view = lib ? lib.openingView(cards) : null;
+      tell({ do: 'shown', id: view || '' });
+      setSheet(false);
+    } else if (view && !cards.some((x) => x.id === view)) view = null; // disabled or removed: back to the songs
+    renderCards(m.ack);
+    if (state) renderModes(state);
+  }
 
   // ---- render
   function renderModes(s) {
@@ -417,12 +716,13 @@ export function mountMini(el, o) {
       });
       modesEl.replaceChildren(...modeBtns);
       modesEl.dataset.n = String(modes.length);
-      modesEl.classList.toggle('two-col', modes.length >= 5);
       if (!modes.length) {
         const text = 'No modes yet — choose a set in Worship Rig › Settings › Menu bar.';
         modesEl.append(h('p.modes-empty', { text }));
       }
     }
+    // the switch takes a row: four modes then go two by two
+    modesEl.classList.toggle('two-col', modes.length >= (cards.length ? 4 : 5));
     const curId = s.current?.id;
     let pos = -1;
     modeBtns.forEach((b, i) => {
@@ -438,6 +738,7 @@ export function mountMini(el, o) {
   function render(s) {
     const { pos, n } = renderModes(s);
     setText(curName, s.current?.name || 'No song');
+    curName.classList.toggle('long', (s.current?.name || '').length > 24); // two lines still fit the header
     setText(curKey, s.current?.key ? `Key ${s.current.key}` : '');
     setText(curPos, pos >= 0 ? `${pos + 1} of ${n}` : n ? 'not in the set' : '');
     prevBtn.disabled = nextBtn.disabled = n < 2 && pos >= 0;
@@ -491,12 +792,19 @@ export function mountMini(el, o) {
       setSheet(false);
       return;
     }
-    if (!state || !/^[1-6]$/.test(e.key)) return;
+    if (!state || view || !/^[1-6]$/.test(e.key)) return; // the numbers are the modes' in sight
     const b = modeBtns[Number(e.key) - 1];
     if (!b) return;
     e.preventDefault();
     b.click();
   });
+
+  renderCards();
+  if (o.plugins) {
+    const offPlugins = o.plugins.subscribe(takeCards);
+    if (typeof offPlugins === 'function') cleanups.push(offPlugins);
+    cleanups.push(() => card?.off());
+  }
 
   // ---- hello until the first state
   send('hello');
@@ -665,8 +973,12 @@ if (host) {
     if (typeof s.theme === 'string') theme.follow(s.theme);
     cb(s);
   });
+  const rig = globalThis.rig;
   const view = mountMini(host, {
     bus: { send: (cmd) => bus.command(cmd), onState, close: () => bus.close() },
+    // PLUGCARD: the Mac app's popover only (app/js/native-mini/00-mini.js)
+    plugins: rig && typeof rig.miniPluginSubscribe === 'function' && typeof rig.miniPlugin === 'function'
+      ? { subscribe: (cb) => rig.miniPluginSubscribe(cb), send: (m) => rig.miniPlugin(m) } : null,
   });
   globalThis.__mini = Object.assign(view, { bus, theme }); // test / debugging handle (not an API)
 }

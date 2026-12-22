@@ -6,7 +6,7 @@ The engine contract for Worship Rig 2.0 (native engine behind the existing web U
 | file | what |
 |---|---|
 | `engine-api.spec.mjs` | hand-written part: engine methods/properties the app uses (with callers, sync/async, `{when}`, bridge mapping), events, not-contract list, param smoothing rules, bridge v1 (ops, events, envelope, errors, timing), Chromium quirks |
-| `engine-api.json` | **generated**: the spec + every PARAMS row from `app/js/shared/params.js` (105 rows; type, range, default, coalescing key, smoothing, DSP target, source ref) + the instrument catalogue loaded from the real registry (44 entries incl. hidden `drone-osc`: params, sampler note range, sample count, decode options, gain trims) |
+| `engine-api.json` | **generated**: the spec + every PARAMS row from `app/js/shared/params.js` (114 rows; type, range, default, coalescing key, smoothing, DSP target, source ref) + the instrument catalogue loaded from the real registry (44 entries incl. hidden `drone-osc`: params, sampler note range, sample count, decode options, gain trims) |
 | `tools/build-engine-api.mjs` | builds the JSON; `--check` exits 1 when the JSON is stale (a PARAMS row or the catalogue changed) or a PARAMS row has no smoothing rule |
 
 ```sh

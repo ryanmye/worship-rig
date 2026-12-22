@@ -6,6 +6,8 @@
 // instruments themselves, octave, sustain, range, EQ / tone or the other effects, and nothing that restarts a voice:
 //   slots[i] = {gain, muted?, sends?}  each filled slot's level (the pre-mute level while muted), its ON tile, and
 //                                      (D26.1) sends {reverb?, delay?} = slots.<i>.sends.reverb / .delay
+//                                      (D76) arp / chord: the slot's Arpeggiator order and Easy Chord kind as it
+//                                      played, 'off' included; their other settings are the song's
 //   drone    = {gain?, mode?, keyShift?}  the drone level; (D26.1) mode 'off' | 'synth' | 'files' (ON + sound: Synth
 //                                      / My Pads); (D26.1a) keyShift {semis 0..11, minor?}: a key chosen for this
 //                                      snapshot in the Save / Update dialog, relative to the song's key (song.hearIn;
@@ -52,13 +54,15 @@ export const SCENE_GLIDE_SEC = 0.5;
 export const SCENE_STEP_SEC = 0.05;
 /** D26.1: the sends a scene keeps per instrument (Space, Echo; not the chorus). */
 export const SCENE_SENDS = Object.freeze(['reverb', 'delay']);
+/** ARP (D76): the note effects a scene switches per instrument; a song keeps an off one absent, a scene holds 'off'. */
+export const SCENE_NOTEFX = Object.freeze(['arp', 'chord']);
 /**
  * D26.1: the Space room and the Echo a scene keeps: exactly the rows shared/fx-presets.js SPACE_PRESETS / ECHO_PRESETS
  * set, so a scene holds whichever preset (or "Custom" setting) and its level was playing.
  */
 export const SCENE_FX = Object.freeze({
   // ATTACK (D72): and the Room's cuts; the song keeps an off cut absent, a scene saved from 2.4 on holds its number
-  reverb: Object.freeze(['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut']),
+  reverb: Object.freeze(['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut', 'shimmer', 'shimmerFifth']),
   delay: Object.freeze(['time', 'feedback', 'pingpong', 'tone', 'sync', 'returnGain']),
 });
 /** D26.1: drone modes a scene can hold (= presets.js DRONE_MODES; shared/ stays free of presets.js). */
@@ -214,6 +218,10 @@ export function normalizeScene(raw, slotCount) {
       const e = s.muted === true ? { gain: g, muted: true } : { gain: g };
       const sends = sendsOf(s.sends);
       if (sends) e.sends = sends;
+      for (const k of SCENE_NOTEFX) { // ARP (D76)
+        const v = rowValue(`slots.0.${k}`, s[k]);
+        if (v !== null) e[k] = v;
+      }
       slots.push(e);
       any = true;
     }
@@ -280,6 +288,7 @@ export function captureScene(song, { wheel = null, keyShift = null } = {}) {
       const l = slotLevel(s);
       const e = l.muted ? { gain: l.gain, muted: true } : { gain: l.gain };
       if (isObj(s.sends)) e.sends = s.sends; // normalizeScene keeps the SCENE_SENDS ones
+      for (const k of SCENE_NOTEFX) e[k] = s[k] ?? 'off'; // ARP (D76)
       slots.push(e);
     }
   }
@@ -313,6 +322,7 @@ function mergeEntry(a, b) {
     if (lvl.muted) e.muted = true;
   }
   if (a.sends || b.sends) e.sends = { ...a.sends, ...b.sends };
+  for (const k of SCENE_NOTEFX) if (b[k] ?? a[k]) e[k] = b[k] ?? a[k]; // ARP (D76)
   return e;
 }
 
@@ -366,6 +376,11 @@ export function applyScene(song, scene) {
       const sends = { ...out.sends };
       for (const k of SCENE_SENDS) if (fin(sc.sends[k])) sends[k] = sc.sends[k];
       out = { ...out, sends };
+    }
+    for (const k of SCENE_NOTEFX) { // ARP (D76): off as a song keeps it
+      if (sc[k] === undefined || sc[k] === (out[k] ?? 'off')) continue;
+      out = { ...out, [k]: sc[k] };
+      if (isOffValue(`slots.0.${k}`, sc[k])) delete out[k];
     }
     return out;
   });
@@ -450,6 +465,19 @@ export function fxSettingsOf(song) {
 }
 
 /**
+ * ARP (D76): the note effects a scene switches: 'slots.<i>.arp' / '.chord' of each filled slot, 'off' included.
+ * @param {object} song
+ * @returns {Object<string, string>}
+ */
+export function noteFxOf(song) {
+  const out = {};
+  song?.patch?.slots.forEach((s, i) => {
+    if (s) for (const k of SCENE_NOTEFX) out[`slots.${i}.${k}`] = s[k] ?? 'off';
+  });
+  return out;
+}
+
+/**
  * The level writes that take `from` to `to` (paths in both, values differing by more than 1e-6).
  * @param {Object<string, number>} from
  * @param {Object<string, number>} to
@@ -503,7 +531,7 @@ export function withoutScene(scenes, n) {
   return list;
 }
 
-const SLOT_TWEAK_RE = /^slots\.(0|[1-9]\d?)\.(gain|muted|sends\.reverb|sends\.delay)$/;
+const SLOT_TWEAK_RE = /^slots\.(0|[1-9]\d?)\.(gain|muted|sends\.reverb|sends\.delay|arp|chord)$/;
 const FX_RE = /^fx\.(reverb|delay)\.([A-Za-z]+)$/;
 
 /**
@@ -525,13 +553,14 @@ export function sceneHolds(scene, path) {
   let m = SLOT_TWEAK_RE.exec(p);
   if (m) {
     const e = Array.isArray(scene.slots) ? scene.slots[Number(m[1])] : null;
+    if (SCENE_NOTEFX.includes(m[2])) return !!e && e[m[2]] !== undefined; // ARP (D76)
     return m[2].startsWith('sends.') ? !!e && !!e.sends && fin(e.sends[m[2].slice(6)]) : !!e;
   }
   m = FX_RE.exec(p);
   return !!m && SCENE_FX[m[1]].includes(m[2]) && holdsFx(scene, m[1], m[2]);
 }
 
-const REL_SEND_RE = /^patch\.slots\.(0|[1-9]\d?)\.sends\.(reverb|delay)$/;
+const REL_SEND_RE = /^patch\.slots\.(0|[1-9]\d?)\.(sends\.(?:reverb|delay)|arp|chord)$/;
 const REL_FX_RE = /^patch\.fx\.(reverb|delay)(?:\.([A-Za-z]+))?$/;
 
 /**
@@ -552,14 +581,14 @@ export function sceneFieldOf(addr) {
     id = segs[1] || null;
     rel = segs.slice(2).join('.');
   } else if (addr.startsWith('song.')) rel = addr.slice(5);
-  else if (SLOT_TWEAK_RE.test(addr) && addr.includes('.sends.')) return { id, path: addr };
+  else if (SLOT_TWEAK_RE.test(addr) && !/\.(gain|muted)$/.test(addr)) return { id, path: addr };
   else if (FX_RE.test(addr)) {
     const m = FX_RE.exec(addr);
     return SCENE_FX[m[1]].includes(m[2]) ? { id, path: addr } : null;
   } else return null;
   if (rel === 'drone.mode') return { id, path: 'drone.mode' };
   let m = REL_SEND_RE.exec(rel);
-  if (m) return { id, path: `slots.${m[1]}.sends.${m[2]}` };
+  if (m) return { id, path: `slots.${m[1]}.${m[2]}` };
   m = REL_FX_RE.exec(rel);
   if (!m) return null;
   if (!m[2]) return { id, unit: m[1] };
@@ -624,6 +653,10 @@ export function tweakScene(tweak, live, path, value, own = null) {
     const v = rowValue(p, value);
     if (v === null) return null;
     e = { ...prev, sends: { ...prev?.sends, [m[2].slice(6)]: v } };
+  } else if (SCENE_NOTEFX.includes(m[2])) { // ARP (D76); null = off, as the store takes it
+    const v = rowValue(p, value ?? 'off');
+    if (v === null) return null;
+    e = { ...prev, [m[2]]: v };
   } else {
     const l = slotLevel(slot);
     if (m[2] === 'muted') e = value === true ? { gain: l.gain, muted: true } : { gain: l.gain };
@@ -633,6 +666,7 @@ export function tweakScene(tweak, live, path, value, own = null) {
       e = l.muted && !(value > 0) ? { gain: l.gain, muted: true } : { gain: gainOf(value) };
     }
     if (prev && prev.sends) e.sends = prev.sends;
+    for (const k of SCENE_NOTEFX) if (prev && prev[k]) e[k] = prev[k];
   }
   out.slots[i] = e;
   return out;
@@ -669,7 +703,13 @@ export function absorbEdits(tweak, scene, prev, next, order = null) {
     const i = order ? order[j] : j;
     const a = Number.isInteger(i) && i >= 0 ? prev.patch.slots[i] : null;
     const e = ss[j];
-    if (!a || !b || !e || !e.sends || a.sends === b.sends) return;
+    if (!a || !b || !e) return;
+    for (const k of SCENE_NOTEFX) { // ARP (D76)
+      if (e[k] === undefined || (a[k] ?? 'off') === (b[k] ?? 'off')) continue;
+      const o = t();
+      o.slots[j] = { ...o.slots[j], [k]: b[k] ?? 'off' };
+    }
+    if (!e.sends || a.sends === b.sends) return;
     for (const k of SCENE_SENDS) {
       if (!fin(e.sends[k]) || !fin(b.sends?.[k]) || a.sends?.[k] === b.sends[k]) continue;
       const o = t();
@@ -719,6 +759,7 @@ export function sceneMatches(scene, song, own = null) {
     if (!a || !b) continue;
     if (!!a.muted !== !!b.muted || Math.abs(a.gain - b.gain) > EPS) return false;
     if (a.sends) for (const k of Object.keys(a.sends)) if (!near(a.sends[k], b.sends?.[k])) return false;
+    for (const k of SCENE_NOTEFX) if (a[k] !== undefined && a[k] !== b[k]) return false; // ARP (D76)
   }
   const sd = scene.drone;
   const cd = cur.drone;

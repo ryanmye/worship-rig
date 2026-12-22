@@ -3,6 +3,7 @@
 #include "inst/sampler_service.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 #include <utility>
@@ -39,15 +40,19 @@ struct SamplerService::Load {
     int midi = 60;
     std::string key;
     const SampleBuffer *buf = nullptr;  // carries one cache reference (requestJob takeRef)
+    samples::SampleJob job;             // FULLER: to ask again
+    bool have = false;                  // FULLER: it is in the table the unit has
   };
   std::uint32_t instSeq = 0;
   int channel = 0;
   int pending = 0;
   std::uint64_t commitsAtBuild = 0;  // CORE2A: SamplerService::commits_ when the unit was built
   bool issued = false, cancelled = false;
-  std::string name;
+  std::string name, instId;
   std::vector<std::pair<int, int>> layers;  // lo, hi (def order: sorted by lo)
   std::vector<Entry> entries;
+  std::shared_ptr<std::atomic<int>> lastNote;  // FULLER: SamplerSetup::lastNote
+  bool asking = false;                         // FULLER: a refill's decodes are on their way
 };
 
 SamplerService::SamplerService(Model &m) : m_(m), leases_(std::make_shared<SamplerLeases>(nullptr)) {
@@ -67,7 +72,9 @@ SamplerService::~SamplerService() {
   // graph deletes after the Model see detached leases.
   leases_->detach();
   for (auto &ld : loads_) ld->cancelled = true;
+  for (auto &ld : short_) ld->cancelled = true;
   loads_.clear();
+  short_.clear();
   unattached_.clear();
 }
 
@@ -109,6 +116,7 @@ SamplerZones *SamplerService::makeTable(Load &ld, bool final) {
         }
       } else {
         e.buf = nullptr;  // the reference moves into the table
+        e.have = true;
       }
       L.samples.push_back({e.midi, b});
     }
@@ -133,6 +141,7 @@ void SamplerService::finish(const std::shared_ptr<Load> &ld) {
   SamplerZones *z = makeTable(*ld, true);
   ++lateTables_;
   m_.sendOwned(instSlot(static_cast<std::size_t>(ld->channel)), opOf(SamplerOp::Zones), z, -1.0, ld->instSeq);
+  keepShort(ld);
 }
 
 Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
@@ -165,10 +174,12 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
   // newer unit is rejected by instSeq (SamplerOp::Zones) and comes back as Garbage; onCommit cancels the loads of
   // channels that no longer hold a sampler.
   auto ld = std::make_shared<Load>();
+  s.lastNote = ld->lastNote = std::make_shared<std::atomic<int>>(-1);
   ld->commitsAtBuild = commits_;
   ld->instSeq = spec.instSeq;
   ld->channel = spec.channel;
   ld->name = d->name;
+  ld->instId = sp.instId;
   samples::BufferCache &bc = cs->cache();
   for (std::size_t li = 0; li < d->layers.size(); ++li) {
     ld->layers.emplace_back(d->layers[li].lo, d->layers[li].hi);
@@ -177,6 +188,9 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
       e.layer = li;
       e.midi = smp.midi;
       e.key = bc.keyOf(smp.url, smp.midi, d->decodeOpts.maxSec);
+      e.job.url = smp.url;
+      e.job.midi = smp.midi;
+      e.job.opts = d->decodeOpts;
       ld->entries.push_back(std::move(e));
     }
   }
@@ -184,10 +198,8 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
   std::size_t k = 0;
   for (std::size_t li = 0; li < d->layers.size(); ++li) {
     for (const auto &smp : d->layers[li].samples) {
-      samples::SampleJob job;
-      job.url = smp.url;
-      job.midi = smp.midi;
-      job.opts = d->decodeOpts;
+      (void)smp;
+      const samples::SampleJob job = ld->entries[k].job;
       ++ld->pending;
       std::weak_ptr<Load> w = ld;
       auto leases = leases_;
@@ -210,11 +222,109 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
   if (ld->pending == 0) {
     z = makeTable(*ld, true);
     loads_.erase(std::remove(loads_.begin(), loads_.end(), ld), loads_.end());
+    keepShort(ld);
   } else {
     z = makeTable(*ld, false);  // what is decoded already plays now; the rest follows (SamplerOp::Zones)
   }
   ++built_;
   return new SamplerInstrument(s, z, env.sampleRate);
+}
+
+// ---- FULLER (D83): samples refused for room ---------------------------------------------------------------------
+// A decode that passes the cache's hard cap is refused, so a song chosen while the one before still sounded (or while its
+// neighbours were pinned) could keep holes for as long as it played: notes from a sample far away, or none. What is
+// missing is asked for again as soon as it fits; the playing song's buffers are protected, so everything else goes first.
+
+/** Its samples that may still come: not the ones that are broken or gone. */
+int SamplerService::lacking(const Load &ld) {
+  samples::CacheServiceImpl *cs = cacheService();
+  if (!cs || ld.cancelled) return 0;
+  return static_cast<int>(std::count_if(ld.entries.begin(), ld.entries.end(), [&](const Load::Entry &e) {
+    return !e.have && (!cs->cache().failed(e.job.url) || cs->cache().refusedForRoom(e.job.url));
+  }));
+}
+
+/** Remember a sampler whose table went out without samples the cache had no room for. */
+void SamplerService::keepShort(const std::shared_ptr<Load> &ld) {
+  samples::CacheServiceImpl *cs = cacheService();
+  if (!cs || ld->cancelled) return;
+  if (!lacking(*ld)) return;
+  if (std::find(short_.begin(), short_.end(), ld) == short_.end()) short_.push_back(ld);
+  armRefill(m_.now());
+}
+
+void SamplerService::armRefill(double t) {
+  if (refillArmed_ || short_.empty()) return;
+  refillArmed_ = true;
+  m_.sink().at(t + 1.0, [this](double tt) { refill(tt); });
+}
+
+void SamplerService::refill(double t) {
+  refillArmed_ = false;
+  short_.erase(std::remove_if(short_.begin(), short_.end(), [this](const auto &l) { return !l->asking && !lacking(*l); }),
+               short_.end());
+  samples::CacheServiceImpl *cs = cacheService();
+  if (!cs || short_.empty()) return;
+  samples::BufferCache &bc = cs->cache();
+  struct Ask {
+    std::shared_ptr<Load> ld;
+    std::size_t entry;
+    int far;
+  };
+  std::vector<Ask> asks;
+  for (auto &ld : short_) {
+    if (ld->asking) continue;
+    const int last = ld->lastNote ? ld->lastNote->load(std::memory_order_relaxed) : -1;
+    for (std::size_t i = 0; i < ld->entries.size(); ++i)
+      if (!ld->entries[i].have) asks.push_back({ld, i, std::abs(ld->entries[i].midi - (last >= 0 ? last : 60))});
+  }
+  std::stable_sort(asks.begin(), asks.end(), [](const Ask &a, const Ask &b) { return a.far < b.far; });
+  double room = 0;
+  std::vector<Ask> now;
+  for (Ask &a : asks) {
+    const Load::Entry &e = a.ld->entries[a.entry];
+    if (!bc.has(e.key)) {
+      room += bc.estimateBytes({e.key}).bytes;
+      if (!bc.fits(room)) break;  // the nearest first; the rest when there is room
+      bc.forgiveCap(e.job.url);
+    }
+    now.push_back(a);
+  }
+  for (Ask &a : now) {
+    ++a.ld->pending;
+    a.ld->asking = true;
+  }
+  for (Ask &a : now) {
+    std::weak_ptr<Load> w = a.ld;
+    auto leases = leases_;
+    const std::size_t idx = a.entry;
+    bc.requestJob(a.ld->entries[idx].job, 0, true, [this, w, leases, idx](const SampleBuffer *b) {
+      std::shared_ptr<Load> l = w.lock();
+      if (!l) return leases->release(b);
+      if (l->cancelled) leases->release(b);
+      else l->entries[idx].buf = b;
+      if (--l->pending == 0) refillDone(l);
+    });
+  }
+  armRefill(t);
+}
+
+/** A refill's decodes have landed: the unit gets a whole table, what it had and what came. */
+void SamplerService::refillDone(const std::shared_ptr<Load> &ld) {
+  ld->asking = false;
+  if (ld->cancelled) {
+    for (auto &e : ld->entries) leases_->release(e.buf), e.buf = nullptr;
+    return;
+  }
+  samples::CacheServiceImpl *cs = cacheService();
+  const bool came = std::any_of(ld->entries.begin(), ld->entries.end(), [](const auto &e) { return e.buf != nullptr; });
+  if (!cs || !came) return;
+  for (auto &e : ld->entries)
+    if (e.have && !e.buf) e.buf = cs->cache().acquire(e.key);  // the unit's present table holds it: it is there
+  SamplerZones *z = makeTable(*ld, true);
+  ++refilled_;
+  m_.sendOwned(instSlot(static_cast<std::size_t>(ld->channel)), opOf(SamplerOp::Zones), z, -1.0, ld->instSeq);
+  if (!lacking(*ld)) short_.erase(std::remove(short_.begin(), short_.end(), ld), short_.end());
 }
 
 void SamplerService::onCommit(const PatchSpec &patch, double when) {
@@ -226,6 +336,12 @@ void SamplerService::onCommit(const PatchSpec &patch, double when) {
   // CORE2A: the units of this commit are attached now. Tables of loads that finished before go out at the commit's
   // time (after its AttachUnit commands); one whose unit was not part of this commit (a superseded prepare) is
   // refused by instSeq and comes back as Garbage.
+  // FULLER: a place that has another sound now lacks nothing of the old one. (One with the same sound in a new unit has a
+  // load of its own; a table for the old unit is refused by instSeq, as above.)
+  for (auto &ld : short_) {
+    const auto ch = static_cast<std::size_t>(ld->channel);
+    if (ch >= slots || !patch.slots[ch].present || patch.slots[ch].instId != ld->instId) ld->cancelled = true;
+  }
   ++commits_;
   std::vector<std::shared_ptr<Load>> done;
   done.swap(unattached_);
@@ -238,6 +354,7 @@ void SamplerService::onCommit(const PatchSpec &patch, double when) {
     SamplerZones *z = makeTable(*ld, true);
     ++lateTables_;
     m_.sendOwned(instSlot(ch), opOf(SamplerOp::Zones), z, when, ld->instSeq);
+    keepShort(ld);
   }
   // audio.js _effWidth: the strip's effective width is the slot width x the instrument's widthDefault, set on a
   // fresh channel at the commit instant (setWidth(.., t, true))
@@ -249,7 +366,10 @@ void SamplerService::onCommit(const PatchSpec &patch, double when) {
 }
 
 std::string SamplerService::statsFields() {
-  return "\"samplersBuilt\":" + std::to_string(built_) + ",\"samplerLateTables\":" + std::to_string(lateTables_);
+  int lacks = 0;  // FULLER: samples the playing song waits for
+  for (const auto &ld : short_) lacks += lacking(*ld);
+  return "\"samplersBuilt\":" + std::to_string(built_) + ",\"samplerLateTables\":" + std::to_string(lateTables_) +
+         ",\"samplesLacking\":" + std::to_string(lacks) + ",\"samplesRefilled\":" + std::to_string(refilled_);
 }
 
 }  // namespace rig

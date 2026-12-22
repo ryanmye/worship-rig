@@ -17,6 +17,7 @@ import { mirrorShellSettings } from './shell-mirror.js';
 import { updateToastFor } from './shared/update-toast.js';
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
+import { createQuickTimers } from './shared/quick-timers.js';
 
 const $ = (id) => document.getElementById(id);
 const rig = globalThis.rig || null;
@@ -164,7 +165,18 @@ store.seedFactory(FACTORY_SONGS); // no-op once seeded
 const engine = new AudioEngine({ latency: engineLatency(store.get().settings) });
 const midi = new MidiInput();
 const recorder = new Recorder({ engine, rig });
-const controller = createController({ store, engine, midi, recorder, rig });
+// FULLER (D82): on time also while the window is hidden, by the Mac's own clock (RigPageClock.swift); elsewhere the page's timers
+const quick = rig?.platform === 'macos' && typeof globalThis.__rigShell?.call === 'function' ? createQuickTimers({
+  hidden: () => document.visibilityState === 'hidden',
+  ask: (on) => {
+    Promise.resolve(globalThis.__rigShell.call('pageClock', { on })).catch(() => {});
+  },
+}) : undefined;
+if (quick) {
+  globalThis.__rigShell.pageClockTick = () => quick.tick();
+  document.addEventListener('visibilitychange', () => quick.visibility());
+}
+const controller = createController({ store, engine, midi, recorder, rig, quick });
 
 // ------------------------------------------------------------------------------------------ theme (themes-setup)
 // app/themes/boot.js already set html/body[data-theme|data-mode] and linked #theme-css from the localStorage mirror
@@ -1742,7 +1754,7 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
   };
   Promise.all([import('./remote-mac.js'), Promise.resolve(rig.getInfo?.()).catch(() => null)]).then(([m, i]) => {
     remoteMac = m.startRemoteMac({
-      store, controller, engine, rig, toast, setBanner, changedCount,
+      store, controller, engine, rig, toast, setBanner, changedCount, quick,
       performRoot: els.perform, // D52: the "Chart updated" chip goes over whichever Perform is mounted
       openRemoteSettings: () => openSettings({ section: 'remote' }),
       baseline: () => ctx.macBaseline ?? null,
@@ -1763,7 +1775,7 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
   let pluginActions = null;
   const loadPluginActions = () => {
     pluginActions ||= import('./plugin-actions.js').then((m) => m.createPluginActions({
-      store, controller, engine, toast, baseline: () => ctx.macBaseline ?? null,
+      store, controller, engine, toast, quick, baseline: () => ctx.macBaseline ?? null,
       // lane PL7: a watched topic's new value, to Swift (RigPluginIntegrations), which fans it out to subscribers
       emit: (topic, value) => {
         Promise.resolve(globalThis.__rigShell?.call?.('pluginStateEvent', { topic, value })).catch(() => {});
@@ -1870,6 +1882,12 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
   globalThis.__rigShell.pluginNotify = (name, text) => {
     import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${m.cleanPluginText(text, 80)}`))
       .catch(() => {});
+  };
+  // PLUGAUTO (2.6, D80): a plugin was updated by itself. Said once, and never while Perform is locked for the service (as
+  // updateToastFor); its page in Settings has the version and the day.
+  globalThis.__rigShell.pluginUpdated = (name, version) => {
+    if (locked()) return;
+    import('./shared/plugin-text.js').then((m) => toast(m.updatedText(name, version))).catch(() => {});
   };
   // PANELS (2.2, PANEL.md): plugin tabs in Perform's sidebar (plugin-panels.js, RigPluginPanels.swift). The Mac app
   // only (plugins run there; never the iPad app or the remote). plugin-panels.js is loaded only once a plugin has a

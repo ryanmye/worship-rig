@@ -2,7 +2,8 @@
 // built"). Swift (RigMenuBar.swift) injects every app/js/native-mini/*.js, and nothing else, into the popover's own
 // WKWebView on rig://app/mini.html: the main page's files (app/js/native-shell: window.rig, the core bridge) are not
 // there, and the popover has no `rig` message handler, so it can never post to the core. Its only handler is
-// `rigShell`, answered by RigMenuBar's popover router (miniCommand, miniLastState, getMenuBarState, miniClose).
+// `rigShell`, answered by RigMenuBar's popover router (miniCommand, miniLastState, miniPlugins, miniPlugin,
+// getMenuBarState, miniClose).
 //
 // What views/mini.js (through shared/bus.js) and nothing else needs, the shape of 1.x preload.js:
 //   rig.miniSubscribe(cb)   cb(stateJson) for every state the relay pushes, plus the last one right away
@@ -10,8 +11,12 @@
 //                           this subscriber took (preload.js; shared/bus-relay.js createSeqFilter is the same rule)
 //   rig.miniCommand(json)   → {ok} | {error}: RigBus checks it (rig_bus_check_command, 4 KB) and relays it to the
 //                           main page; openMain is the shell's own
+//   rig.miniPluginSubscribe(cb)   (2.6, D81) cb({open, ack, list}): the cards of plugins that play by themselves
+//                           (RigPluginPanels.swift), pushed while the popover is open, and the last one right away
+//   rig.miniPlugin({do, id, item, value, n})   the user's input on a card, its Start / Stop, and which card shows
 //   rig.getMenuBarState() / rig.onMenuBarState(cb)   as on the main page (90-menubar.js)
 //   __rigShell.miniState(json, seq)   Swift → page: a push (only while the popover is shown)
+//   __rigShell.miniPlugins(json)      Swift → page: the plugin cards (only while the popover is shown)
 //   __rigShell.menuBarState(text)     Swift → page: the menu-bar state changed
 // Esc that the page left alone (mini.js takes it while its key sheet is open) closes the popover, as 1.x's
 // before-input-event did.
@@ -42,6 +47,18 @@
   var subs = [];
   shell.miniState = function (json, seq) {
     subs.slice().forEach(function (s) { s.take(json, seq); });
+  };
+  var cardCbs = [];
+  var toCards = function (cbs, json) {
+    var msg;
+    try { msg = JSON.parse(json); } catch (e) { return; }
+    cbs.slice().forEach(function (cb) {
+      try { cb(msg); } catch (e) { console.warn('[rig] miniPluginSubscribe handler failed', e); }
+    });
+  };
+  shell.miniPlugins = function (json) {
+    shell.cardsPushed = true;
+    toCards(cardCbs, json);
   };
   var stateCbs = [];
   shell.menuBarState = function (text) {
@@ -84,6 +101,17 @@
         return r === null ? { error: 'no reply' } : r;
       });
     },
+    miniPluginSubscribe: function (cb) {
+      if (typeof cb !== 'function') return function () {};
+      cardCbs.push(cb);
+      shell.cardsPushed = false;
+      call('miniPlugins').then(function (r) {
+        // a push that came meanwhile is newer than this answer
+        if (r && typeof r.json === 'string' && !shell.cardsPushed) toCards([cb], r.json);
+      });
+      return function () { cardCbs = cardCbs.filter(function (f) { return f !== cb; }); };
+    },
+    miniPlugin: function (m) { return call('miniPlugin', m); },
     getMenuBarState: function () { return call('getMenuBarState'); },
     onMenuBarState: function (cb) {
       if (typeof cb !== 'function') return function () {};

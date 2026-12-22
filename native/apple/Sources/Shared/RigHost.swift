@@ -50,6 +50,7 @@ final class RigHost: NSObject, ObservableObject {
     private(set) var pluginIntegrations: RigPluginIntegrations?
     /// PLAYNOTES (2.2): a plugin's notes (`play`, plugin API 1.1), made with `plugins`.
     private(set) var pluginPlay: RigPluginPlay?
+    let pageClock = RigPageClock() // FULLER (D82)
     private(set) var pluginPanels: RigPluginPanels?
     private(set) var pluginSetlist: RigPluginSetlist?
     private(set) var pluginSongs: RigPluginSongs?
@@ -201,6 +202,8 @@ final class RigHost: NSObject, ObservableObject {
         menuBar.host = self
         menuBar.start() // after bus and app have their host: it joins the hub and takes onVisibility
         hotkeys.host = self
+        pageClock.host = self
+        shellRouter.register(pageClock)
         importer.host = self
         // lane PL2: the developer switch is read once, here (the self-test turns plugins on in its own step, on a
         // temporary root: enableSelfTestPlugins). PLUGINS21: plugins for everyone, with the catalogue
@@ -281,6 +284,13 @@ final class RigHost: NSObject, ObservableObject {
         let sounds = RigPluginSounds(plugins: p) // SOUNDS (API 1.2): a plugin's recordings (chains runEvent)
         shellRouter.register(sounds)
         pluginSounds = sounds
+        p.updateBusy = { [weak play, weak sounds, weak windows, weak imp] id in // PLUGAUTO (D80)
+            play?.playing.isEmpty == false || sounds?.playing.values.contains { !$0.ids.isEmpty } == true
+                || windows?.windows[id] != nil || imp?.runs[id].map { !$0.ended } == true
+        }
+        // PLUGCARD (D81): the popover's cards follow what plays
+        play.sounding = { [weak panels] id, why in panels?.sounding(id, why) }
+        sounds.sounding = { [weak panels] id, why in panels?.sounding(id, why) }
         play.underChanged = { [weak sounds] id, on in sounds?.underChanged(id, on) }
         let around = RigPluginSurround(plugins: p) // SURROUND (API 1.4): surround.set, surround.changed
         shellRouter.register(around)
@@ -345,6 +355,7 @@ final class RigHost: NSObject, ObservableObject {
         post(Self.releasePage)
         bus.pageCommitted()
         #if os(macOS)
+        pageClock.pageCommitted()
         hotkeys.pageCommitted() // lane N8: another document's hot keys go (the new page mirrors its own)
         pluginIntegrations?.pageReloaded() // SETFLOWTEST: the new document watches nothing for integrations yet
         pluginPlay?.pageReloaded() // PLAYNOTES: the new document has no play session; the core released the notes
@@ -389,6 +400,14 @@ final class RigHost: NSObject, ObservableObject {
         return UnsafePointer(p)
     }
 
+    #if os(macOS)
+    /// FULLER (D83): what one song's own samples may take when they alone pass the 700 MB cache: the core's 1050 MB on a
+    /// Mac with 8 GB, a tenth of the memory above that (1638 MB with 16 GB), 3 GB at most.
+    static func songMemoryMB(physical: UInt64) -> UInt32 {
+        UInt32(min(3072, max(1050, physical / 1_048_576 / 10)))
+    }
+    #endif
+
     private func createEngine() {
         var cfg = rig_config()
         rig_config_init(&cfg)
@@ -398,6 +417,7 @@ final class RigHost: NSObject, ObservableObject {
         cfg.profile = RIG_PROFILE_IPAD
         #else
         cfg.profile = RIG_PROFILE_DESKTOP
+        cfg.cache_hard_mb = Self.songMemoryMB(physical: ProcessInfo.processInfo.physicalMemory)
         #endif
         cfg.app_dir = cstr(RigPaths.appDir.path)
         cfg.recordings_dir = cstr(RigPaths.recordingsDir.path)

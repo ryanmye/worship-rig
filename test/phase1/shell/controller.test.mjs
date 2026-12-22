@@ -554,3 +554,47 @@ test('engine warn/chord/notes events are re-emitted by the controller', async ()
   engine.dispatchEvent(new CustomEvent('chord', { detail: { chord: { name: 'G' } } }));
   assert.deepEqual(got, [['warn', 'sample missing'], ['chord', { name: 'G' }]]);
 });
+
+test('STEMS (D78): parts only when chosen and the engine can; the names follow the song, its sounds and its places', async () => {
+  const rec = new EventTarget();
+  Object.assign(rec, { isRecording: false, updates: [], updateNames() { this.updates.push(this.partsNames(true)); } });
+  const { ctl, store, engine } = await setup({ recorder: rec });
+  engine.listInstruments = () => [{ ref: store.currentSong().patch.slots[0].instrument, name: 'Grand Piano (Salamander)' }];
+  assert.equal(ctl.canRecordParts(), false);
+  assert.equal(store.set('settings.recordParts', true), true);
+  assert.equal(rec.partsNames(), null, 'this engine cannot');
+  engine.recordsParts = true;
+  assert.equal(ctl.canRecordParts(), true);
+  const id = store.currentSong().id;
+  const n = rec.partsNames();
+  assert.equal(n.song, store.currentSong().name);
+  assert.deepEqual(n.slots[0], { part: 'Keys', name: 'Grand Piano' });
+  store.set(`songs.${id}.name`, 'Renamed');
+  await tick();
+  assert.equal(rec.updates.at(-1).song, 'Renamed');
+  store.set(`songs.${id}.patch.slots.0.muted`, true);
+  await tick();
+  assert.equal(rec.updates.at(-1).slots[0], null);
+  await ctl.selectSong(store.get().songOrder.find((x) => x !== id));
+  assert.equal(rec.updates.at(-1).song, store.currentSong().name);
+  // off is absent, and a library from another machine never brings it
+  assert.equal('recordParts' in JSON.parse(store.exportJSON()).settings, false);
+  store.set('settings.recordParts', false);
+  assert.equal('recordParts' in store.get().settings, false);
+  assert.equal(rec.partsNames(), null);
+});
+
+test('STEMS (D78): an audio restart waits three seconds at most for the files of a take with parts', async () => {
+  const rec = new EventTarget();
+  Object.assign(rec, { isRecording: true, recordingParts: true, stop: () => new Promise(() => {}),
+    start: async () => ({ ok: false, error: 'busy (stopping)' }) });
+  const { ctl, engine, timers, warns } = await setup({ recorder: rec });
+  const n = engine.of('restart').length;
+  const done = ctl.restartAudio();
+  await tick();
+  assert.equal(engine.of('restart').length, n, 'it gives the files a moment');
+  timers.runTimeouts();
+  await done;
+  assert.equal(engine.of('restart').length, n + 1);
+  assert.match(warns.at(-1), /Press Record to start a new take/);
+});

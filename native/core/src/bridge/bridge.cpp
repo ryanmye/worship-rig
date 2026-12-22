@@ -122,7 +122,11 @@ void opHello(Engine &e, const Req &r) {
   // rows fx.reverb.lowCut / highCut (capability "roomCut"); D73: `play {e:'level'}` (capability "noteLevel")
   // INTERFACE-CHANGE(SURROUND) D75: minor 11 = `config {surround}`, `play {e:'spot'}`, `spot` on a plugin's note, `pos`
   // on a sound; capability "surround" (not in the iPad profile)
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 11).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(STEMS) D78: minor 12 = `rec {start, parts, names}`, `rec {names}`, `saving` in the stop reply,
+  // `files` in the stopped event; capability "recParts"
+  // INTERFACE-CHANGE(SHIMMER) D77: minor 12 = the rows fx.reverb.shimmer / shimmerFifth, capability "roomShimmer"
+  // INTERFACE-CHANGE(ARP) D76: minor 12 = the rows slots.<i>.arp* and slots.<i>.chord*, capability "noteFx"
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 12).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -135,7 +139,9 @@ void opHello(Engine &e, const Req &r) {
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
   j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
   if (const auto *s = e.model().service<SurroundService>(); s && s->available()) j.elemStr("surround");  // D75 (minor 11)
-  if (e.model().service(RecService::kName)) j.elemStr("rec");
+  j.elemStr("noteFx");  // INTERFACE-CHANGE(ARP) D76 (additive, minor 12)
+  j.elemStr("roomShimmer");  // INTERFACE-CHANGE(SHIMMER) D77 (additive, minor 12)
+  if (e.model().service(RecService::kName)) j.elemStr("rec").elemStr("recParts");
   j.endArray();
   j.kv("sampleRate", e.sampleRate()).kv("seed", e.seed()).end();
   ok(e, r, j.take());
@@ -559,6 +565,8 @@ void opRec(Engine &e, const Req &r) {
     res = e.model().recStart(r.m);
   else if (a == "stop")
     res = e.model().recStop();
+  else if (a == "names")
+    res = e.model().recNames(r.m);
   else
     return fail(e, r, "bad-request", "rec: unknown action " + a);
   reply(e, r, res, "rec " + a);

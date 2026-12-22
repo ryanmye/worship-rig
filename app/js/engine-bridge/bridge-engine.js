@@ -1248,6 +1248,15 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * STEMS (D78): true once the core said a recording can have each part in its own file: hello capability 'recParts'
+   * (minor 12).
+   * @returns {boolean}
+   */
+  get recordsParts() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('recParts'));
+  }
+
+  /**
    * SURROUND (D75): how placed music comes out from now on. The core itself turns it off under Mono output.
    * @param {'off'|'headphones'|'speakers'} mode
    * @returns {boolean} false when the core has none

@@ -5,6 +5,9 @@
 //   'state' {state:'idle'|'starting'|'recording'|'stopping'|'unavailable', sink?, filename?, path?, result?, reason?}
 //   'level' {peakL, peakR, peak}      (native sends them at ~10 Hz while recording)
 //   'warn'  {message}
+// STEMS (2.6, D78): when `partsNames` (set by the controller) answers names, a take is a folder with each part in its own
+// file: `rec start {parts, names}`, then `rec names` as the song or a sound changes. Its stop answers `saving`; the take
+// is over once the `stopped` event says that the files are closed, so state stays 'stopping' until then.
 // The sink is always 'native'; the controller's `{sink:'opfs'}` (non-Electron) is ignored. A take that native ends on
 // its own (sample-rate change, write error) goes idle with its result and a warning, like a capped memory take.
 // No imports: recorder.js can select it without pulling the bridge into the Web build (proposal in the T09 report).
@@ -21,6 +24,9 @@ export function isBridgeEngine(engine) {
     return false;
   }
 }
+
+/** STEMS (D78): how long a stop waits for the core to close the files of a take with parts (a slow disk). */
+const SAVE_WAIT_MS = 120000;
 
 const baseName = (p) => (typeof p === 'string' ? p.split(/[\\/]/).pop() : null);
 
@@ -46,6 +52,11 @@ export class NativeRecorder extends EventTarget {
     this._t0 = 0;
     this._lastSec = 0;
     this._stopEv = null;
+    this._onStopEv = null;
+    /** STEMS (D78): () => names for a take with parts, or null for one file. */
+    this.partsNames = null;
+    this._parts = false;
+    this._names = '';
     this._onRec = (e) => this._onRecEvent((e && e.detail) || {});
     this._onPageHide = () => {
       // the shell (and rig-devhost) also post `rec stop` for a dead page; this covers a plain navigation
@@ -82,6 +93,11 @@ export class NativeRecorder extends EventTarget {
   _warn(message) {
     console.warn(`[recorder] ${message}`);
     this.dispatchEvent(new CustomEvent('warn', { detail: { message } }));
+  }
+
+  _warnFailed(result) {
+    this._warn(result.files ? `The recording stopped. ${result.error} Everything up to there is saved.` // STEMS (D78)
+      : `writing the recording failed: ${result.error}`);
   }
 
   _unavailable(reason) {
@@ -123,9 +139,11 @@ export class NativeRecorder extends EventTarget {
     } catch {
       /* the shim's start() also lists instruments; if audio itself is not running, `rec` answers not-started */
     }
+    const names = typeof this.partsNames === 'function' ? this.partsNames() : null;
     let r;
     try {
-      r = await this._request('rec', { action: 'start', ...(o.filename ? { filename: String(o.filename) } : {}) });
+      r = await this._request('rec', { action: 'start', ...(o.filename ? { filename: String(o.filename) } : {}),
+        ...(names ? { parts: true, names } : {}) });
     } catch (err) {
       const message = (err && err.message) || String(err);
       if (err && err.code === 'unsupported') {
@@ -142,9 +160,26 @@ export class NativeRecorder extends EventTarget {
     this._ctxT0 = ctx && Number.isFinite(ctx.currentTime) ? ctx.currentTime : null;
     this._t0 = this.now();
     this._stopEv = null;
+    this._parts = !!(r && r.parts);
+    this._names = names ? JSON.stringify(names) : '';
     this.win.addEventListener?.('pagehide', this._onPageHide);
     this._setState('recording', { sink: 'native', filename: this._filename, path });
     return { ok: true, sink: 'native', filename: this._filename, path };
+  }
+
+  /** STEMS (D78): a take with parts is running. */
+  get recordingParts() {
+    return this._parts && this._state === 'recording';
+  }
+
+  /** STEMS (D78): the song or a sound changed: the core names the files by it. Cheap when nothing did. */
+  updateNames() {
+    if (!this.recordingParts || typeof this.partsNames !== 'function') return;
+    const names = this.partsNames(true);
+    const sig = names ? JSON.stringify(names) : '';
+    if (!sig || sig === this._names) return;
+    this._names = sig;
+    this._send({ action: 'names', names });
   }
 
   _onRecEvent(m) {
@@ -157,13 +192,14 @@ export class NativeRecorder extends EventTarget {
     if (m.state !== 'stopped' && m.state !== 'error') return; // 'recording' without level: the start echo
     if (this._state === 'stopping' || this._state === 'starting') {
       this._stopEv = m; // ours (stop) or a start that failed late: the reply path builds the result
+      if (this._onStopEv) this._onStopEv();
       return;
     }
     if (this._state !== 'recording') return;
     // native ended the take by itself (rate change, disk error): finish like Recorder's capped memory take
     this.win.removeEventListener?.('pagehide', this._onPageHide);
     const result = this._result(null, m);
-    if (m.state === 'error') this._warn(`writing the recording failed: ${result.error}`);
+    if (m.state === 'error') this._warnFailed(result);
     else if (m.message) {
       this._warn(`${m.message}. ${result.filename || 'The take'} is saved; press Record to continue.`);
     }
@@ -185,6 +221,7 @@ export class NativeRecorder extends EventTarget {
       dataBytes: Number.isFinite(bytes) ? Math.max(0, bytes - 44) : 0,
       sampleRate: ctx && ctx.sampleRate,
     };
+    if (ev && ev.files) result.files = ev.files;
     if (ev && ev.droppedFrames) result.droppedFrames = ev.droppedFrames;
     if (ev && ev.state === 'error') result.error = ev.message || 'write failed';
     return result;
@@ -205,10 +242,23 @@ export class NativeRecorder extends EventTarget {
     } catch (err) {
       error = (err && err.message) || String(err);
     }
+    if (reply && reply.saving) { // STEMS (D78): the files are closed when the event says so
+      if (!this._stopEv) {
+        await new Promise((res) => {
+          const t = setTimeout(res, SAVE_WAIT_MS);
+          this._onStopEv = () => {
+            clearTimeout(t);
+            res();
+          };
+        });
+        this._onStopEv = null;
+      }
+      if (this._stopEv) reply = null; // its path has the songs in it, and its bytes are the files'
+    }
     const ev = this._stopEv;
     this._stopEv = null;
     const result = this._result(reply, ev);
-    if (result.error) this._warn(`writing the recording failed: ${result.error}`);
+    if (result.error) this._warnFailed(result);
     if (error) {
       result.error = result.error || error;
       this._warn(`could not finish the recording: ${error}`);

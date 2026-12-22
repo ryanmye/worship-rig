@@ -46,8 +46,9 @@ test('UI-2: addPlace: the first empty place after the last instrument, else a ne
 
 test('UI-4: the reverb is "Room": the small preset is "Small room", ids and paths unchanged', () => {
   assert.deepEqual(SPACE_PRESETS.map((p) => p.name),
-    ['Dry', 'Small room', 'Stage', 'Hall', 'Cathedral', 'Ambient Wash']);
-  assert.deepEqual(SPACE_PRESETS.map((p) => p.id), ['dry', 'room', 'stage', 'hall', 'cathedral', 'wash']);
+    ['Dry', 'Small room', 'Plate', 'Stage', 'Chapel', 'Hall', 'Cathedral', 'Ambient Wash', 'Shimmer']);
+  assert.deepEqual(SPACE_PRESETS.map((p) => p.id), 
+    ['dry', 'room', 'plate', 'stage', 'chapel', 'hall', 'cathedral', 'wash', 'shimmer']);
   assert.equal(PARAMS.find((p) => p.path === 'fx.reverb.returnGain').label, 'Room level');
   const slot = { instrument: { type: 'synth', id: 'warm-pad' }, sends: { reverb: 0.9 }, sustain: true };
   const words = describeSlot(slot, { name: 'Warm Pad' }, { role: 'pad' }).map((p) => (p.text ?? p)).join('');

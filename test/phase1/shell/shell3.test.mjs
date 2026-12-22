@@ -238,11 +238,11 @@ test('scanUserSamples() is usable on its own (tools / tests)', async () => {
 /** A valid, non-default value for a table entry (different from `cur`). */
 function sampleValue(e, cur) {
   if (e.unit === 'bool') return !cur;
-  if (e.unit === 'enum') return e.enum.find((x) => x !== cur);
+  if (e.unit === 'enum') return e.enum.find((x) => x !== (cur ?? e.default)); // ARP (D76): off = absent
   for (const f of [0.37, 0.61, 0.83]) {
     let v = e.min + (e.max - e.min) * f;
     if (e.step === 1) v = Math.round(v);
-    if (v !== cur) return v;
+    if (v !== cur && !(e.offAbsent && v === e.default)) return v; // off = absent (D72): not a value to read back
   }
   return e.max;
 }

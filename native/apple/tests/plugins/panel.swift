@@ -102,7 +102,7 @@ func testPanelManifest() {
     expect(m.panelTitle == "Ambient", "panel: title")
     expect(panelManifest(panel: false).panelTitle == nil, "panel: none without the block")
     expect(panelManifest("importer").panelTitle == "Ambient", "panel: an importer may have one")
-    expect(RigPluginAPI.version == "1.4", "panel: this host speaks API 1.4")
+    expect(RigPluginAPI.version == "1.5", "panel: this host speaks API 1.5")
 }
 
 func testPanelSession() {
@@ -225,6 +225,75 @@ func testPanelSettings() {
         if errCode(x) == "rate-limited" { limited += 1 } else { s.answered(10 + i) }
     }
     expect(limited == 1, "settings.set: burst 8: \(limited) limited")
+}
+
+/// PLUGCARD (2.6, D81): which items the menu-bar popover's card has, which plugins it lists, and `mini`'s API.
+func testPanelCard() {
+    typealias Items = [[String: Any]]
+    func ids(_ x: Items) -> [String] { RigPluginCard.pick(x).map { $0["id"] as? String ?? "?" } }
+    let choice: (String) -> [String: Any] = { ["type": "choice", "id": $0, "options": [], "value": NSNull()] }
+    let slider: (String) -> [String: Any] = { ["type": "slider", "id": $0, "label": "S"] }
+    // Ambient 1.0 and 1.1: status, a primary button, texts, the mood, more choices, sliders, rows
+    let ambient: Items = [["type": "status", "id": "status", "text": "x"],
+                          ["type": "button", "id": "toggle", "label": "Stop", "style": "primary"],
+                          ["type": "text", "id": "chord", "text": "Bm"], choice("mood"), choice("key"),
+                          slider("mix-pad"), slider("mix-bells"),
+                          ["type": "row", "items": [["type": "button", "id": "mutate", "label": "Mutate"]]]]
+    expect(ids(ambient) == ["status", "toggle", "mood", "mix-pad"], "card: a released plugin's panel: \(ids(ambient))")
+    let late: Items = [["type": "row", "items": [["type": "toggle", "id": "t", "label": "T"]]],
+                       ["type": "button", "id": "p", "label": "P", "style": "primary"]]
+    expect(ids(late) == ["p"], "card: the primary button before an earlier one")
+    expect(ids([late[0]]) == ["t"], "card: else the first button or toggle, in a row too")
+    var marked = ambient
+    marked[2]["mini"] = true
+    marked[6]["mini"] = true
+    expect(ids(marked) == ["chord", "mix-bells"], "card: the marked ones and no others: \(ids(marked))")
+    expect(ids([]).isEmpty, "card: an empty panel")
+
+    // what plays: the one that started last first
+    var c = RigPluginCards()
+    func now() -> String { c.list.map { "\($0.id):\($0.play.rawValue)" }.joined(separator: " ") }
+    c.heard("a", on: true, why: nil)
+    c.heard("b", on: true, why: nil)
+    c.heard("a", on: true, why: nil) // another sound of a plugin that plays already
+    expect(now() == "b:playing a:playing", "card: \(now())")
+    expect(c.shown.isEmpty, "card: a closed popover gets nothing")
+    c.popover(true)
+    expect(c.shown.count == 2 && c.opens == 1, "card: open")
+    // the player's note: its notes stop, then the plugin stops its rain itself; still paused by the player
+    c.heard("b", on: true, why: "player")
+    expect(now().hasPrefix("b:playing"), "card: its rain goes on: \(now())")
+    c.heard("b", on: false, why: nil)
+    expect(now() == "b:paused a:playing", "card: paused: \(now())")
+    c.heard("b", on: true, why: nil)
+    expect(now() == "b:playing a:playing", "card: back, in its place: \(now())")
+    // PANIC, a paused one too; an open popover keeps the cards, with Start
+    c.heard("b", on: false, why: "player")
+    c.heard("b", on: false, why: "panic")
+    c.heard("a", on: false, why: nil)
+    expect(now() == "b:stopped a:stopped", "card: stopped, kept while open: \(now())")
+    c.heard("a", on: true, why: nil)
+    expect(now() == "a:playing b:stopped", "card: started again, last: \(now())")
+    c.popover(false)
+    expect(now() == "a:playing", "card: closed, the stopped one goes: \(now())")
+    c.heard("a", on: false, why: "ended")
+    expect(now() == "", "card: nothing is kept: \(now())")
+    for x in ["a", "b", "d", "e"] { c.heard(x, on: true, why: nil) }
+    c.popover(true)
+    expect(c.shown.map(\.id) == ["e", "d", "b"], "card: at most three")
+
+    // the mark is API 1.5's
+    let mini: [String: Any] = ["items": [["type": "row", "items": [["type": "button", "id": "b", "label": "B",
+                                                                    "mini": true]]]]]
+    for (api, code) in [("1.4", "invalid"), ("1.5", nil)] as [(String, String?)] {
+        let s = panelSession(panelManifest(api: api))
+        expect(errCode(s.receive(callMsg(1, "panel.set", mini), now: 1)) == code, "card: mini from API \(api)")
+        s.answered(1)
+        _ = s.receive(callMsg(2, "panel.set", ["items": [["type": "button", "id": "b", "label": "B"]]]), now: 1)
+        s.answered(2)
+        expect(errCode(s.receive(callMsg(3, "panel.update", ["id": "b", "props": ["mini": true]]), now: 1)) == code,
+               "card: mini by an update from API \(api)")
+    }
 }
 
 func testPanelTab() {

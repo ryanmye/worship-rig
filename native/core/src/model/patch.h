@@ -31,6 +31,14 @@ struct SlotPatch {
   double release = NAN;    // NaN = instrument's own release
   double pedalHold = 0.0;  // 0 = 'natural', else seconds
   double attack = 0.0;     // ATTACK (D72): fade-in seconds of every note of a sampled instrument (0 = off)
+  // ARP (D76): the slot's note effects (model/notefx.h); all off / at these values = absent
+  int arp = 0;        // enum index of slots.<i>.arp (off|up|down|updown|played|random)
+  int arpRate = 1;    // enum index of slots.<i>.arpRate (1/4|1/8|1/8t|1/16|1/8d)
+  int arpOctaves = 1;
+  double arpLength = 0.8;
+  double arpFeel = 0.5;  // 0 = exact
+  int chord = 0;      // enum index of slots.<i>.chord (off|triad|sus2|add9|open)
+  bool chordBass = false;
   TouchPatch touch;
   bool hasTouch = false;
   std::string paramsJson = "{}";  // slots.<i>.params as JSON text (instrument-specific; T11/T12/T15 parse it)
@@ -40,6 +48,7 @@ struct SlotPatch {
 
 struct ReverbPatch {
   double size = 0.5, damp = 0.5, predelay = 0.02, returnGain = 1;
+  double shimmer = 0, shimmerFifth = 0;  // SHIMMER (D77): 0 = off (nothing in the Room's way); 1 = with a fifth
   double lowCut = 20, highCut = 20000;  // ATTACK (D72): the return's cuts in Hz; 20 / 20000 = off (no filter)
 };
 struct DelayPatch {

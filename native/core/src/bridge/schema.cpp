@@ -90,7 +90,10 @@ constexpr ArgSpec kMidi[] = {{"action", T::Enum, true, "listen|route|send"},
                              {"port", T::String, false},
                              {"data", T::Array, false},
                              {"when", T::Number, false}};
-constexpr ArgSpec kRec[] = {{"action", T::Enum, true, "start|stop"},
+constexpr ArgSpec kRec[] = {{"action", T::Enum, true, "start|stop|names"},
+                            // INTERFACE-CHANGE(STEMS) D78 (minor 12): each part in its own file; names {song, slots}
+                            {"parts", T::Bool, false},
+                            {"names", T::Object, false},
                             {"dir", T::String, false},
                             {"filename", T::String, false},
                             {"bits", T::Int, false, "16|24"}};

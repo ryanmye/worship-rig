@@ -383,6 +383,8 @@ FreezeEnv DroneServiceImpl::freezeEnv() {
   e.predelay = r.predelay;
   e.lowCut = r.lowCut;  // ATTACK (D72)
   e.highCut = r.highCut;
+  e.shimmer = r.shimmer;  // SHIMMER (D77)
+  e.shimmerFifth = r.shimmerFifth;
   e.wet = r.returnGain * m_.songGraph().factorFor("fx.reverb.returnGain");
   return e;
 }

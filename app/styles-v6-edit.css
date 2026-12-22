@@ -209,6 +209,13 @@
 /* ATTACK (D72): the track's box is 28 px; these take a 44 px touch without moving anything (nothing beside is tappable) */
 .v6.v6-edit .v6e-tall .ev2-ws-track { height: 44px; margin: -8px 0; }
 .v6.v6-edit .v6e-tall .ev2-ws-input { height: 44px; }
+.v6.v6-edit .v6e-fxspace .toggle { min-height: 44px; }
+/* ARP (D76): Chord & Arp */
+.v6.v6-edit .v6e-notes :is(.v6e-arpbox, .toggle)[hidden] { display: none; }
+.v6.v6-edit .v6e-notes > .toggle { align-self: flex-start; }
+.v6.v6-edit .v6e-notes .toggle { min-height: 44px; }
+.v6.v6-edit .v6e-arpbox { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
+.v6.v6-edit .v6e-arpbox > .ev2-ws { flex: 1 1 200px; max-width: 420px; }
 .v6.v6-edit .v6e-advrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-tonehost { min-height: 0; }
@@ -413,12 +420,17 @@
   .v6.v6-edit .v6e-bottom .v6-bottom { height: 84px; }
 }
 /* skeptic UI6-U5a F2: at 1024 × 700 the seven rows (46 px each) needed 349 px of a 308 px list, so Advanced was
-   below the fold; tighter rows fit them all (the list still scrolls, and keeps the chosen row in sight, below that) */
+   below the fold; tighter rows fit them all (the list still scrolls, and keeps the chosen row in sight, below that). */
 @media (max-height: 760px) {
   .v6.v6-edit .v6e-cnav { gap: 2px; }
   .v6.v6-edit .v6e-cn { min-height: 40px; padding: 2px 10px; }
   .v6.v6-edit .v6e-cn b { font-size: 14px; line-height: 1.25; }
   .v6.v6-edit .v6e-cn small { font-size: 11.5px; line-height: 1.25; }
+}
+/* ARP (D76): eight rows now; with a mouse a little tighter still (a finger keeps its row, and the list scrolls) */
+@media (max-height: 760px) and (pointer: fine) {
+  .v6.v6-edit .v6e-cn { min-height: 34px; padding: 1px 10px; }
+  .v6.v6-edit .v6e-cn b, .v6.v6-edit .v6e-cn small { line-height: 1.2; }
 }
 
 /* ---- iPad portrait (820 × 1180, mockup "Instrument · iPad portrait"): no library column (the fold rail stays),
@@ -522,3 +534,7 @@
 .v6.v6-edit .v6e-touchkb b { color: var(--text); }
 .v6.v6-edit .v6e-touch .v6e-link { min-height: 44px; }
 .v6.v6-edit .v6e-mroute[data-route="bend"] { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+
+/* FULLER (D83): the song needs more memory than there is: one quiet line under its name */
+.v6e-short { margin: 2px 0 0; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.v6e-short[hidden] { display: none; }

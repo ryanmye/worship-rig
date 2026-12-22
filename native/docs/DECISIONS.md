@@ -1404,3 +1404,179 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Not on the iPad or the remote.** The iPad has no plugins, and the setting belongs to the Mac's output.
 - **PANIC silences placed voices at once; the room rings out** (2.6 s), as the song's own Room does.
 - **Bridge**: minor 11, capability `surround`, contract 1.5.0.
+
+## D78: A recording can have each part in its own file (2.6; the owner's backlog, coordinator's brief, 2026-12-22)
+
+- **Off by default.** Settings > Sound > Recording, "Each part in its own file". Off is the one WAV of 2.5, byte for byte.
+- **Where a part is taken: after its own fader, wheels, EQ and pan, before Lo-fi and the master.** That is what a mix is made
+  of, and the only place where the files add up to something: parts + drone + plugin sounds + Effects = the mix before Lo-fi
+  and the master. A Fade out, the master volume and mono are the master's, so the mix file has them and the parts don't.
+- **Room, Echo and Chorus share one `Effects` file.** All sounds go through one Room, so there is no Room of the piano alone.
+  Surround's room and the effects of other output pairs are in it too.
+- **A file belongs to a place (Keys, Pad, Extra, Bass, Sound 5...), not to an instrument.** One file for each song and
+  instrument would be dozens of mostly silent files after a service. A place keeps its file through song changes; the name
+  has the first instrument heard and how many more, the folder has the song, and `What played.txt` has the times.
+- **A part's file starts when it first sounds, and is as long as all others.** The silence before is a hole in the file, which
+  costs no disk space on the Mac's own disk.
+- **32-bit float for the parts, 16-bit for the mix as before.** Before the master a loud part may pass full scale; float can't
+  clip. About 1.4 GB an hour for each part at 48 kHz. Past 4 GB a part's header becomes RF64.
+- **One ring for all files.** A disk that can't keep up loses the same moment in every file, so they never drift apart.
+- **The take ends by itself before the disk is full** (300 MB left), with every file whole. The library's own saves need room.
+- **Stop answers at once, the files are closed on the writer thread.** A slow disk must not hold up the notes, which share the
+  control thread. The page says "Saving..." until then.
+- **The click has a file only when "Record the click" is on**, as the mix has it only then.
+- **No takes list was added.** Rig never had one: the message after a take shows it in Finder, a take is deleted as a folder.
+- **Bridge**: minor 12, capability `recParts`, contract 1.6.0.
+
+## D79: MIDI monitor (2.6; the owner's backlog, coordinator's brief, 2026-12-22)
+
+- **A page in Settings > Keyboards & MIDI**, in plain words: "Key C4, how hard 87", "Pedal down", "Knob 21 at 64".
+- **It shows what Rig hears**, from the events midi.js already sends; a keyboard that isn't chosen as Input isn't shown.
+  Nothing was added to the MIDI path, and nothing listens while the page is closed. A MIDI clock and aftertouch, which Rig
+  ignores, are not shown.
+- **A knob or wheel that moves keeps one line**, or one turn would push everything else off the page. 100 lines at most.
+
+## D77: Shimmer in the Room, and three more named rooms (Rig 2.6; Ryan's backlog, coordinator's brief, 2026-12-22)
+
+- **Why.** Cut from v1 because it didn't sound good enough. It is the sound worship pads are known for: the room's tail
+  goes back in an octave up, so a held chord blooms upwards.
+- **A loop through the song's own Room**, not a second reverb. The tail that comes out is shifted and goes back in, so
+  Size, Darkness, the cuts and the level shape the shimmer too, and it costs one pitch shifter.
+- **The shifter works on whole spectra** (a phase vocoder with a whole-number factor), not on two taps of a delay line with
+  crossfades: those flutter at the rate of their grains. An octave up is twice the phase in half the time, which needs no
+  phase unwrapping and carries nothing from frame to frame, so a steady chord stays steady and in tune. It smears an attack
+  by some 90 ms, which is harmless: it only ever hears the tail. The dry sound is never touched.
+- **It can't howl.** Each time round everything is an octave higher and the highs lose more, so no note feeds itself.
+- **One slider and one switch.** Shimmer (off to strong) and, once there is some, Add a fifth: three times the pitch, a fifth
+  above the octave. That is an overtone of the note itself, so it stays in the chord's harmony better than a fifth on the
+  way up, which would stack fifth on fifth each time round.
+- **Off is an absent field and the bytes of 2.5.** Snapshots hold it, a named room takes it off, "Song's own" brings it back,
+  the frozen drone's loop has it, the other output pairs' Rooms and Surround's have it, and the iPad plays the same thing.
+- **Three named rooms**: Plate (bright, quick, no lows), Chapel (dark, soft top) and Shimmer. They use the cuts and the
+  shimmer, which the browser version can't play; Edit says so there.
+- **Not for plugins yet.** A song a plugin describes (API 1.4) has no shimmer: 1.4 is out, and Rig 2.5 refuses a song with a
+  field it doesn't know. It can come with the next API.
+- **Bridge**: minor 12, capability `roomShimmer`, contract 1.6.0.
+
+## D76: Easy Chord and an arpeggiator, per place (Rig 2.6; BACKLOG, coordinator's brief, 2026-12-22)
+
+- **Two effects between the keys and a place's instrument**, stored with the song, absent = off and today's bytes. Easy
+  Chord feeds the arpeggiator when both are on. They sit in Perform, after it has decided which keys a place hears, so
+  the pedal, pedal hold, ranges, layers per keyboard, transpose, touch, PANIC and Fade out need no rules of their own.
+- **Easy Chord is one chord at a time**, the newest key's. Two chords at once, or one the pedal still holds under the
+  next, is what a beginner's hand does by accident and it is only mud. A note both chords have is struck again.
+- **The voicing depends on the key alone.** The chord is folded into the octave from the fourth below the tonic up, so
+  chords next to each other share their notes' places and move little, and the same key always gives the same sound.
+  Choosing the inversion nearest to the last chord would be a little smoother and not predictable.
+- **It is the key you hear**: chords are built from the sounding note in `song.hearIn`, so with Easy Transpose C is still
+  the home chord. The scales are major and natural minor: the seventh degree is diminished and the minor's fifth minor,
+  as the scale has them (not the G/B or major V a band might play there).
+- **A key outside the scale plays the chord of the scale note just below it.** Never silence: on stage that is taken for
+  a fault. Every such key is a semitone from a scale note on both sides, so "nearest" is a tie; below is one rule to
+  learn, and a slip from a white key to the black one above it changes nothing.
+- **Sus2 and Add9 leave out a second that is only a semitone above the root** (third and seventh degree): a plain triad.
+- **A Mono place plays the chord's root**, so Easy Chord on a bass gives a bass line. Mono with the arpeggiator: only the
+  key Mono picks, over the octaves.
+- **The arpeggiator's time is the click's grid while the click runs**, whatever the tempo does; without it the first key
+  is beat one. The first note sounds with the key (15 ms later, so that a chord's fingers count as one), or on the beat
+  when that is at most 30 ms off; the next steps are on the grid, none closer than half a step.
+- **The audio clock plays the steps.** Each is a note command with its own frame, sent 100 ms ahead; a key, a setting or
+  a tempo change takes back what has not sounded.
+- **It is played, not typed** (the first build was: Ryan, "too stiff"). One slider, Feel, from exact to loose, in the
+  middle by default. The bar's first beat is the strongest and stays exactly on the click; the beats are lighter, the
+  steps between lighter still and a few ms loose (12 ms at the most in the middle of the slider); the line leans into
+  its top note, eases off a repeated one and follows how hard the keys were struck over a few steps; notes run into each
+  other and ring on when the hand lifts; the pattern comes back to its first note with the bar; now and then a step is
+  left out, turns to another note near by, or is two notes. Each step is placed from the grid, so nothing drifts, and
+  chance is seeded, so a render repeats. Exact is the plain grid.
+- **On a piano a run through the chord stays a machine, however it is accented** (Ryan: "still stiff", at every Feel).
+  So there is an order called Piano, to choose; every sound, a piano too, starts on Up, because the user heard it as
+  "better, still stiff" and rules written by guess were not going to cure that (BACKLOG says what might). It doesn't run through the notes: it plays bars as two hands would in a slow song, a rolled bass that rings on
+  under one pedal, an answer of a few notes above, rests. The top line keeps shared notes and else moves by step; how
+  busy it is follows how hard the keys are struck; a chord that comes back brings its figure back, varied; every fourth
+  bar leaves room. It adds only notes of the held chord and, sparingly, the key's ninth.
+- **It knows a new chord from an added note**: fingers that stay on shared notes belong to the new chord when they make
+  the plainer chord with the new keys. A hand a moment late is still that beat's.
+- **An Easy Chord is as loud as the key alone would be** (Ryan: "too loud"). Its notes share the level by a gain of their
+  own, not by velocity, which would make them duller.
+- **No Latch.** The sustain pedal is one: the pattern goes on under it and the next chord takes over. A latch would need
+  a way to stop it on stage.
+- **Plugins' notes never go through them**, on any place, and a plugin that holds the same key doesn't keep the player's
+  arpeggio going.
+- **Snapshots hold which order and which chord, off included**; speed, octaves, length and the bass note stay the song's.
+- **Bridge**: minor 12, capability `noteFx`, contract 1.6.0. The web engine is never sent the rows (as D72's).
+
+## D80: Plugins update by themselves, also those from a folder (Rig 2.6; the user's ask, coordinator's brief, 2026-12-22)
+
+- The user: "allow plugin autoupdates". Signed plugins from the catalogue did already (D65). Now:
+- **A signed plugin added from a folder follows the catalogue** once the catalogue lists it, like one installed from there:
+  the same checks, the same quiet moment, and new permissions wait for the user. This takes back a part of D66 on purpose.
+  Its first catalogue update makes it a catalogue plugin. Approval, settings, storage and the user's sounds stay.
+- **D66 stands** for an unsigned plugin (the catalogue never takes its place) and for a signed one that is being worked on:
+  if the installed files or the folder they came from changed since, new versions come only from that folder. The page says so.
+- **An unsigned plugin can update from its own folder, if the user turns that on.** Off by default; the page says "When on,
+  Worship Rig installs and runs any newer version put into its folder. Nobody checks it."
+- **Only a higher version, and only a whole one.** Rig looks at launch, when Settings > Plugins opens and every 15 minutes,
+  and never fetches a file from the cloud. All files must be on the Mac and unchanged for 30 s; 10 minutes when a file the
+  installed version has is missing, or when only manifest.json is new. An unsigned folder has no list of its files, so a sync
+  stopped halfway for longer than that can't be told from a finished one: Update from folder puts it right.
+- **An update never** gains permissions, changes the id or the kind, goes down, or goes from signed to unsigned. Checked when it
+  is staged and again right before it is installed. By hand, Update from folder may still go from signed to unsigned, but then
+  the sheet asks for everything again and the switch is back to off.
+- **One switch per plugin**, "Update automatically": on for one that follows the catalogue, off for a folder. Off, a catalogue
+  plugin is only offered Update. Settings > Mac > Updates still rules the network; a folder is not the network.
+- **When**: the quiet moment of D65 (2 minutes without input, no drone, no recording, no plugin's sound), and not while any
+  plugin holds a play session or this one has a window or an import open. One short notice after it, none while Perform is
+  locked.
+
+## D81: The menu-bar popover shows the plugin that plays (Rig 2.6, plugin API 1.5; owner's ask, 2026-12-22)
+
+- The owner, with Ambient playing: "when ambient is on and playing, modify the menu bar so that it shows separate controls for
+  ambient". The popover showed a song he wasn't playing and three he might play next.
+- **A card in place of the songs, one tap between the two.** It opens on the plugin while one plays and on the songs otherwise,
+  also when his own note has paused the plugin: then he is playing, and the songs are what he needs. The switch says it is
+  paused. Nothing changes the view while the popover is open, and nothing is remembered.
+- **Master, Fade and PANIC never move**, so the hand finds them in either view.
+- **Rig draws it from the panel the plugin already sends** (D68), so it works for every plugin and with Ambient as it is out
+  today. Without marks Rig takes the first status, choice, slider and main button. `mini` (API 1.5, at most four) is for a plugin
+  whose best four are others. Four, because that is what fits above Master with 44 px targets.
+- **The slider isn't a volume Rig adds.** Ambient's first one is its pads' level. A level for a whole plugin would be a new thing
+  in the mixer; Master is right below. Ambient can mark a better one.
+- **Rig says "Paused while you play" only for a plugin whose card has no words**: Ambient's own line also says when it comes back.
+- **Straight from the Mac to the popover**, not over the bus: the bus's state goes to the phone remote too, where plugins don't
+  show (D68), and Rig's window may be hidden and throttled.
+- **Perform Lock doesn't hold the card**, as it doesn't hold the popover's songs, drone or Master.
+- **A stopped plugin's card stays until the popover closes**, with Start, so PANIC or a wrong tap can be undone there. After that
+  the plugin is started in Rig's window or by its shortcut.
+
+## D82: What a player hears keeps its time while Rig's window is hidden (Rig 2.6; owner's ask, 2026-12-22)
+
+- Heard with Ambient playing and only the menu bar showing: "it feels a bit emptier than the recordings". The page's queue hands a
+  plugin's note to the engine 120 ms ahead, from a 40 ms timer. WebKit runs a hidden page's timers once a second, so all notes due
+  within a second were played together, up to 0.9 s late: a phrase became one or two strokes. No note was lost or refused.
+- **The page asks the Mac for a clock** while it is hidden and a timer that matters waits: a script from Swift every 40 ms, which
+  runs at once in a throttled page (as the menu bar's state does). It is let go a second after the last one. With the window in front
+  nothing changes.
+- **What uses it**: any plugin's notes and the way its recordings give way to the player; a scene's half-second glide of the sends
+  and rooms, which was one jump up to a second late; the last value of a learned knob; and what the plugins and phones are told
+  (the song, the scene, an edit), which SetFlow and a setlist follow. Decorations, saves, watchdogs and the lag probe wait as before.
+- Not a longer look-ahead for notes: the engine can't take a queued note back, so Stop, PANIC and the player's own note would each
+  leave a click up to a second later. Not the core's meter tick: it falls to 4 a second when no meter shows, which is most of the
+  time in a hidden window. Not WebKit's private switch for hidden timers: it would wake every timer of the page.
+
+## D83: The song that plays gets all its samples (Rig 2.6; owner's ask, 2026-12-22)
+
+- Found while measuring Ambient: a decode that would pass the sample cache's hard cap (1050 MB on a Mac) was refused, and never
+  asked for again on that song. A big song chosen while another still sounded, or with its neighbours pinned, kept holes for as
+  long as it played: notes from a sample far away, or none. "Ambient: Night" (914 MB by itself) played 3.6 LU too quiet, its pad
+  a different sound. It can happen to any big song on stage.
+- **Refused samples come back.** The sampler service remembers what a sampler on the playing song lacks and asks again once a
+  second while there is room: under the hard cap after everything nobody plays has gone (neighbours, pins of other songs, the song
+  before once its tails are over; the cache already lets go of these first). Nearest to the last note played first. The unit gets a
+  whole new table, as it does for samples that land after a commit, so nothing on the audio thread is new.
+- **The limit follows the Mac's memory**: `rig_config.cache_hard_mb`, a tenth of it, at least the old 1050 MB (8 GB) and at most
+  3 GB; 1638 MB with 16 GB. Only what sounds can use that room: the soft cap (700 MB), the controller's 600 MB for pins and the
+  engine's pin budget stay, so an ordinary set takes no more than before. The iPad stays at 320 MB, whatever is set.
+- **A song that is too big even so** says so on itself, in Edit, after 15 seconds, and in Settings' memory line. No toast.
+- Not chosen: half of the velocity layers (it changes how a sound plays), and int16 for everything on the Mac (half the memory,
+  but every bundled sound would stop being bit-identical to 2.5). Identical sounds in two places already share their samples.

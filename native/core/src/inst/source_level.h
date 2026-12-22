@@ -56,6 +56,8 @@ class VoiceTags {
     next_ = plugin;
     nextSpot_ = static_cast<std::int8_t>(spot);
   }
+  /** ARP (D76): the next voice made plays at `gain` (Op::NoteOn sub kNoteGain), whatever its velocity. */
+  void gainNext(float gain) { nextGain_ = gain; }
   /** The held voices playing `note` are (not) a plugin's from now on (30 ms). */
   virtual void retag(int note, bool plugin) = 0;
   virtual bool anyTagged() const = 0;
@@ -63,6 +65,7 @@ class VoiceTags {
  protected:
   bool next_ = false;
   std::int8_t nextSpot_ = -1;
+  float nextGain_ = 1;
 };
 
 class SourceLevel {
@@ -128,9 +131,26 @@ class SourceLevel {
   }
 
   /** One voice: draw(l, r, x) adds it to buffers. m0 / m1 = its share on the plugin's bus at the quantum's ends;
-   *  `x` = the instrument's extra mono bus (the organ's key click) or null, `r` null = a mono instrument. */
+   *  `x` = the instrument's extra mono bus (the organ's key click) or null, `r` null = a mono instrument. ARP (D76):
+   *  `gain` = the voice's own (VoiceTags::gainNext), 1 = drawn straight into the buses. */
   template <class Draw>
-  void voice(float m0, float m1, std::size_t n, float *l, float *r, float *x, Draw &&draw) {
+  void voice(float m0, float m1, std::size_t n, float *l, float *r, float *x, float gain, Draw &&draw) {
+    if (gain != 1) {
+      share(m0, m1, n, l, r, x, [&](float *vl, float *vr, float *vx) {
+        alignas(16) float a[3][kMax] = {};
+        draw(a[0], vr ? a[1] : nullptr, vx ? a[2] : nullptr);
+        float *const to[3] = {vl, vr, vx};
+        for (int c = 0; c < 3; ++c)
+          if (to[c])
+            for (std::size_t i = 0; i < n; ++i) to[c][i] += a[c][i] * gain;
+      });
+    } else {
+      share(m0, m1, n, l, r, x, draw);
+    }
+  }
+  /** One voice at its own level, between the instrument's bus and the plugin's. */
+  template <class Draw>
+  void share(float m0, float m1, std::size_t n, float *l, float *r, float *x, Draw &&draw) {
     if (!split_ || (m0 == 0 && m1 == 0)) {
       draw(l, r, x);
     } else if (m0 == 1 && m1 == 1) {

@@ -744,7 +744,7 @@ void SynthInstrument::process(const RenderContext &ctx, UnitIO &io) {
   pool_.forEach([&](int slot, SynthVoice &v) {
     float m1 = 0;
     const float m0 = pool_.share(slot, cross, m1);
-    level_.voice(m0, m1, n, busL, busR2, nullptr, [&](float *l, float *r, float *) { v.render(in, l, r); });
+    level_.voice(m0, m1, n, busL, busR2, nullptr, pool_.meta(slot).gain, [&](float *l, float *r, float *) { v.render(in, l, r); });
   });
   level_.end(n, busL, busR2, nullptr);
   pool_.forEach([&](int slot, SynthVoice &v) {

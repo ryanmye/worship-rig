@@ -41,7 +41,10 @@ enum RigPluginPanelRules {
                                      "surround"]
     /// The types that send input (an `id` is required).
     static let inputTypes: Set<String> = ["button", "toggle", "choice", "slider"]
-    /// The fields each type may have (besides `type` and `id`).
+    /// PLUGCARD (Rig 2.6, API 1.5): `mini: true` on an item puts it on the menu-bar popover's card, at most four.
+    static let miniMax = 4
+    static let miniTypes: Set<String> = ["text", "button", "toggle", "choice", "slider", "status"]
+    /// The fields each type may have (besides `type`, `id` and, on `miniTypes`, `mini`).
     static let fields: [String: Set<String>] = [
         "heading": ["text"],
         "text": ["text", "tone"],
@@ -111,7 +114,8 @@ struct RigPluginPanelModel {
             throw RigPanelError.invalid("\(at): a row holds buttons and toggles only")
         }
         let allowed = RigPluginPanelRules.fields[type] ?? []
-        for k in o.keys.sorted() where k != "type" && k != "id" && !allowed.contains(k) {
+        let mini = RigPluginPanelRules.miniTypes.contains(type)
+        for k in o.keys.sorted() where k != "type" && k != "id" && !allowed.contains(k) && !(k == "mini" && mini) {
             throw RigPanelError.invalid("\(at): a \(type) has no field \(RigPluginText.display(k, max: 32))")
         }
         for k in RigPluginPanelRules.required[type] ?? [] where o[k] == nil || (o[k] is NSNull && k != "value") {
@@ -126,7 +130,7 @@ struct RigPluginPanelModel {
         } else if RigPluginPanelRules.inputTypes.contains(type) {
             throw RigPanelError.invalid("\(at): a \(type) needs an id (it sends input)")
         }
-        for k in ["disabled", "pressed"] where o[k] != nil {
+        for k in ["disabled", "pressed", "mini"] where o[k] != nil {
             guard isBool(o[k]) else { throw RigPanelError.invalid("\(at).\(k) must be true or false") }
             out[k] = (o[k] as? Bool) == true
         }
@@ -219,6 +223,12 @@ struct RigPluginPanelModel {
         items.flatMap { it in [it] + ((it["items"] as? [[String: Any]]) ?? []) }
     }
 
+    /// PLUGCARD: how many items are marked for the menu-bar popover's card.
+    private static func marked(_ items: [[String: Any]]) -> Int {
+        flat(items).filter { $0["mini"] as? Bool == true }.count
+    }
+    private static let tooMany = RigPanelError.invalid("at most \(RigPluginPanelRules.miniMax) items may have mini")
+
     /// panel.set's `items`: checked and cleaned, all or nothing.
     static func check(_ raw: Any?) -> Result<[[String: Any]], RigPanelError> {
         guard let list = raw as? [Any] else { return .failure(.invalid("panel.set {items}: items must be a list")) }
@@ -234,6 +244,7 @@ struct RigPluginPanelModel {
                 guard let id = it["id"] as? String else { continue }
                 if !seen.insert(id).inserted { return .failure(.invalid("id \(id) is used twice")) }
             }
+            if marked(out) > RigPluginPanelRules.miniMax { return .failure(tooMany) }
             return .success(out)
         } catch let e as RigPanelError {
             return .failure(e)
@@ -295,6 +306,7 @@ struct RigPluginPanelModel {
         } else {
             list[i] = cleaned
         }
+        if Self.marked(list) > RigPluginPanelRules.miniMax { return .failure(Self.tooMany) }
         items = list
         return .success(cleaned)
     }
@@ -392,6 +404,73 @@ struct RigPluginPanelModel {
         return .success((set, unset))
     }
 }
+/// PLUGCARD (Rig 2.6, D81): the menu-bar popover's card for a plugin that plays by itself, drawn by Rig from the plugin's
+/// panel.
+enum RigPluginCard {
+    /// The items on the card, in the panel's order: the ones marked `mini` (API 1.5), else what a released plugin's panel
+    /// has to say and to press: its first status, choice and slider, and its main button (the first `primary` one, else
+    /// the first button or toggle).
+    static func pick(_ items: [[String: Any]]) -> [[String: Any]] {
+        let all = RigPluginPanelModel.flat(items)
+        let marked = all.filter { $0["mini"] as? Bool == true }
+        if !marked.isEmpty { return Array(marked.prefix(RigPluginPanelRules.miniMax)) }
+        func first(_ type: String) -> Int? { all.firstIndex { $0["type"] as? String == type } }
+        let main = all.firstIndex { $0["type"] as? String == "button" && $0["style"] as? String == "primary" }
+            ?? all.firstIndex { ["button", "toggle"].contains($0["type"] as? String) }
+        return [first("status"), main, first("choice"), first("slider")].compactMap { $0 }.sorted().map { all[$0] }
+    }
+}
+
+/// PLUGCARD: which plugins the popover has a card for, and whether each plays. Follows the plugins' play sessions and
+/// sounds; nothing here runs by itself.
+struct RigPluginCards {
+    enum Play: String { case playing, paused, stopped }
+    struct Card: Equatable {
+        let id: String
+        var play: Play
+    }
+    /// The switch has room for three beside Songs.
+    static let shownMax = 3
+    /// The one that started last first.
+    private(set) var list: [Card] = []
+    /// The player's note ended its session or sounds, and it has started none since.
+    private var byPlayer: Set<String> = []
+    private(set) var isOpen = false
+    /// The popover's openings: at each one the page picks what it shows afresh.
+    private(set) var opens = 0
+
+    /// `id` began or ended a session or a sound. `on`: it has one now; `why`: Rig's reason for an end (nil: the plugin's
+    /// own call). Ended by the player it is paused, by anything else gone; but a card in an open popover stays, stopped.
+    mutating func heard(_ id: String, on: Bool, why: String?) {
+        let at = list.firstIndex { $0.id == id }
+        if why == "player" { byPlayer.insert(id) } else if on || why != nil { byPlayer.remove(id) }
+        if on {
+            if let at, list[at].play != .stopped {
+                list[at].play = .playing
+            } else {
+                if let at { list.remove(at: at) }
+                list.insert(Card(id: id, play: .playing), at: 0)
+            }
+        } else if let at {
+            if byPlayer.contains(id), list[at].play != .stopped {
+                list[at].play = .paused
+            } else if isOpen {
+                list[at].play = .stopped
+            } else {
+                list.remove(at: at)
+            }
+        }
+    }
+
+    mutating func popover(_ open: Bool) {
+        isOpen = open
+        if open { opens += 1 } else { list.removeAll { $0.play == .stopped } }
+    }
+
+    /// What an open popover lists.
+    var shown: [Card] { isOpen ? Array(list.prefix(Self.shownMax)) : [] }
+}
+
 /// PANELS (PANEL.md "Where it shows"): what the page's tab for one plugin shows. A plugin with a panel that is
 /// enabled (and so approved) has a tab whatever it is doing; while it isn't running the tab says so, with Start when
 /// Settings › Plugins could start it now, or why not.

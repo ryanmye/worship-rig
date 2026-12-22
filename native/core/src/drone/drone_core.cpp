@@ -1157,6 +1157,7 @@ bool DroneCore::sigSame(const Sig *a, const Sig *b) {
     return false;
   if (a->wet <= 0 || b->wet <= 0) return a->wet <= 0 && b->wet <= 0;
   if (a->env.lowCut != b->env.lowCut || a->env.highCut != b->env.highCut) return false;  // ATTACK (D72)
+  if (a->env.shimmer != b->env.shimmer || a->env.shimmerFifth != b->env.shimmerFifth) return false;  // SHIMMER (D77)
   return std::fabs(20 * js::log10(a->wet / b->wet)) <= kFreezeWetTolDb;
 }
 
