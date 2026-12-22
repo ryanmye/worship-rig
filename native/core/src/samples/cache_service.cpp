@@ -75,7 +75,7 @@ BufferCache::Config cacheConfig(const rig_config *c, rig::Model &m, std::functio
   cfg.hardCapBytes = ipad(c) ? cfg.capBytes : cfg.capBytes / 2 * 3;
   // FULLER (D83): the Mac's own limit, by its memory (RigHost), never under the default
   if (!ipad(c) && c && c->struct_size >= offsetof(rig_config, cache_hard_mb) + sizeof c->cache_hard_mb)
-    cfg.hardCapBytes = std::max(cfg.hardCapBytes, static_cast<std::uint64_t>(c->cache_hard_mb) * 1024ull * 1024ull);
+    cfg.hardCapBytes = std::max<std::uint64_t>(cfg.hardCapBytes, c->cache_hard_mb * std::uint64_t{1024} * 1024);
   cfg.storage = storageOf(c);
   cfg.forceF32 = c && c->sample_storage == RIG_SAMPLES_F32;  // halfmem-skeptic N2: parity is total
   cfg.engineRate = m.env().sampleRate;
