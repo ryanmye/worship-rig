@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { PLAY_CAPS, SPOT_DISTANCES, checkEvents, checkPos, checkSpots } from '../../../app/js/shared/plugin-play.js';
 import { createPlayHost, createSoundHost } from '../../../app/js/plugin-actions.js';
 import { DEVICE_LOCAL_SETTINGS, SURROUND_MODES, normalizeSurround, createStore } from '../../../app/js/store.js';
+import { compile } from '../../../tools/plugins/schema-lite.mjs';
 import { surroundLine } from '../../../app/js/views/surround-switch.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -29,6 +30,13 @@ test('the vectors: the page answers as Swift does', () => {
     if (c.pos) assert.deepEqual(r.spots ? r.spots[0].pos : r.pos, c.pos, c.name);
   }
   assert.ok(n > 60, `${n} cases`);
+});
+
+test('the published schema refuses what Swift refuses, but for one rule it cannot hold', () => {
+  const valid = compile(JSON.parse(read('native/docs/plugin-api/messages.schema.json')));
+  const differ = cases.filter((c) => valid({ v: 1, t: 'call', id: 1, method: c.method, args: c.args }).valid
+    !== (c.expect === 'ok')).map((c) => c.name);
+  assert.deepEqual(differ, ['the same id twice']);
 });
 
 test('the same numbers and words in Swift', () => {

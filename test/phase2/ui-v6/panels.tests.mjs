@@ -98,6 +98,53 @@ export async function panelsTests(x) {
   const attr = (id, a) => ev(({ s, a }) => document.querySelector(s).getAttribute(a), { s: tid(id), a });
 
   try {
+    await T('PANELS: SURROUND (D75): a surround item is Rig’s own switch: the choice goes to Rig, never to the plugin; held under '
+      + 'Lock; nothing where the engine has none', async () => {
+      await toPerform();
+      await ev(() => {
+        const c = window.__rig.controller;
+        window.__sr = { state: { available: true, choice: 'off', mode: 'off', mono: false }, set: [],
+          was: [c.surroundState, c.setSurround] };
+        c.surroundState = () => window.__sr.state;
+        c.setSurround = (m) => {
+          window.__sr.set.push(m);
+          window.__sr.state = { ...window.__sr.state, choice: m, mode: m };
+          c.dispatchEvent(new CustomEvent('surround', { detail: window.__sr.state }));
+          return true;
+        };
+      });
+      const item = { type: 'surround' };
+      assert.equal(await install({ panels: [TAB], items: { [ID]: [item, { type: 'button', id: 'go', label: 'Go' }] } }), true);
+      await until((s) => document.querySelector(s), tid(`v6-sb-tab-${MOD}`));
+      await openTab(MOD);
+      const seg = (v) => `${tid('v6-plp-surround')} button[data-value="${v}"]`;
+      await until((s) => document.querySelector(s), seg('headphones'));
+      await clearCalls();
+      for (const v of ['off', 'headphones', 'speakers']) {
+        const b = await page.locator(seg(v)).boundingBox();
+        assert.ok(b.height >= 44 && b.width >= 44, `${v}: ${b.width} x ${b.height}`);
+      }
+      await page.click(seg('headphones'));
+      assert.deepEqual(await ev(() => window.__sr.set), ['headphones']);
+      assert.equal(await page.textContent(`${tid('v6-plp-surround')} [data-testid="surround-line"]`),
+        'Sounds all around you');
+      assert.equal((await calls('pluginPanelInput')).length, 0, 'the plugin gets no input from it');
+      await page.screenshot({ path: path.join(shots, 'panels-surround.png') });
+      await ev(() => window.__rig.store.set('settings.performLock', true));
+      await page.click(seg('speakers'));
+      assert.deepEqual(await ev(() => window.__sr.set), ['headphones'], 'a tap under Lock');
+      await hold(seg('speakers'));
+      assert.deepEqual(await ev(() => window.__sr.set), ['headphones', 'speakers'], 'a hold');
+      await ev(() => {
+        const c = window.__rig.controller;
+        window.__rig.store.set('settings.performLock', false);
+        [c.surroundState, c.setSurround] = window.__sr.was; // the Chrome page's own: none
+        c.dispatchEvent(new CustomEvent('surround'));
+      });
+      assert.equal(await page.isVisible(tid('surround')), false);
+      await pushTabs([]);
+    });
+
     await T('PANELS: a plugin tab joins the sidebar at the end, shown; the header names the plugin; panel.shown',
       async () => {
       await toPerform();
