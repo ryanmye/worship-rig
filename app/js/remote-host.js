@@ -471,6 +471,7 @@ export function splitPatch(set, del, room = PATCH_ROOM) {
  * @param {() => number} [o.monoNow] meter-skeptic-2 N5: the meter gate's clock, monotonic (default
  *   `performance.now()`; tests pass their fake clock)
  * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
+ * @param {{setTimeout:Function, clearTimeout:Function}} [o.quick] FULLER (D82): for what the phones and plugins are told; default o.timers
  * @returns {object} the host
  */
 export function createRemoteHost(o) {
@@ -487,6 +488,7 @@ export function createRemoteHost(o) {
     },
     clearTimeout: (t) => globalThis.clearTimeout(t),
   };
+  const quick = o.quick || timers;
   const screenLocked = o.screenLocked || (() => false);
   const cleanups = [];
   let disposed = false;
@@ -502,7 +504,7 @@ export function createRemoteHost(o) {
   let attributing = null; // {by, cause} while a remote op runs
 
   function flushPatches(tag = { by: 'mac', cause: null }) {
-    if (patchTimer !== null) timers.clearTimeout(patchTimer);
+    if (patchTimer !== null) quick.clearTimeout(patchTimer);
     patchTimer = null;
     if (!queued.size) return null;
     const paths = [...queued].filter((p) => !hiddenPath(p));
@@ -545,7 +547,7 @@ export function createRemoteHost(o) {
   function schedulePatches() {
     if (patchTimer !== null || disposed) return;
     const wait = Math.max(0, PATCH_MIN_MS - (now() - lastPatchAt));
-    patchTimer = timers.setTimeout(() => {
+    patchTimer = quick.setTimeout(() => {
       patchTimer = null;
       flushPatches();
     }, wait);
@@ -692,7 +694,7 @@ export function createRemoteHost(o) {
     return { id: b.id, rev: baseRev };
   }
   function flushCtl(force = false) {
-    if (ctlTimer !== null) timers.clearTimeout(ctlTimer);
+    if (ctlTimer !== null) quick.clearTimeout(ctlTimer);
     ctlTimer = null;
     const c = ctlState();
     if (!force && same(c, lastCtl)) return null;
@@ -704,7 +706,7 @@ export function createRemoteHost(o) {
   }
   function scheduleCtl() {
     if (ctlTimer !== null || disposed) return;
-    ctlTimer = timers.setTimeout(() => {
+    ctlTimer = quick.setTimeout(() => {
       ctlTimer = null;
       flushCtl();
     }, Math.max(0, CTL_MIN_MS - (now() - lastCtlAt)));
@@ -1284,7 +1286,8 @@ export function createRemoteHost(o) {
     },
     dispose() {
       disposed = true;
-      for (const t of [patchTimer, ctlTimer, meterTimer, lagTimer]) if (t !== null) timers.clearTimeout(t);
+      for (const t of [patchTimer, ctlTimer]) if (t !== null) quick.clearTimeout(t);
+      for (const t of [meterTimer, lagTimer]) if (t !== null) timers.clearTimeout(t);
       patchTimer = ctlTimer = meterTimer = lagTimer = null;
       stopPulse();
       for (const c of cleanups.splice(0)) {

@@ -18581,3 +18581,24 @@ untouched; no new third-party code; no bridge change.
 - **Found with it, on the page** (`app/remote/full/boot.js`): after a dropped socket the page reloads once; in 10 of
   those 680 tries the browser failed that load as well (no socket was refused; why is not known), and the message page waited
   for a tap. It now loads again by itself every 8 s (`RETRY_MS`) until it works.
+
+## FULLER (2.6): quick timers, on time with the window hidden (D82)
+
+- `app/js/shared/quick-timers.js` `createQuickTimers({hidden, ask, now?, timers?})`: setTimeout / setInterval / clear* over the page's
+  own, plus `tick()` for the shell and `visibility()`. main.js makes one in the native Mac app only; `controller`, `plugin-actions`
+  and `remote-host` take it as an optional `quick` (absent: `timers`, as before; Electron, a browser and the iPad have none).
+- rigShell `pageClock {on}` (page → `RigPageClock.swift`) and `__rigShell.pageClockTick()` every 40 ms (Swift → page), one at a time;
+  a new document starts with it off.
+- On it: `createPlayHost`'s queue, `createSoundHost`'s duck timer, the controller's `glideMix` and learned-knob write, remote-host's
+  `patch` and `ctl` feeds. No change to the plugin API, the caps or a visible window.
+- Tests: unit shared/quick-timers (a page whose timers run once a second), the self-test's plugins-play row (`clockTicks`).
+
+### Samples refused for room (D83)
+
+- `rig_config.cache_hard_mb` (new last field, read only when `struct_size` covers it; 0 = 1.5 x `cache_mb`, never less; ignored on the
+  iPad). RigHost sets it from the Mac's memory (`songMemoryMB`).
+- `stats.samplesLacking` (samples the playing song still waits for, broken files not counted) and `stats.samplesRefilled` (tables sent
+  after a refusal). `BufferCache::fits`, `forgiveCap`, `refusedForRoom`; `SamplerSetup::lastNote`.
+- `status.memory.short`: the id of the song that lacks samples for 15 s or more (absent otherwise), with `LACKING_NOTE` as `note`; one line
+  under the song's name in the v6 Edit (`v6e-short`).
+- Tests: ctest `sample_refill` (refusal, retry, order, the limits), phase1/shell/memory.

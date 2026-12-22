@@ -270,6 +270,12 @@ typedef struct rig_config {
   rig_log_fn on_log;
   void *log_user;
   const rig_host *host;        /**< copied at create; NULL in offline tools */
+
+  /**
+   * FULLER (D83): what the playing song's own samples may take when they alone pass `cache_mb` (stored MB): above it a
+   * sample is refused. 0 = 1.5 x the cap (iPad: the cap, whatever is set). Read only when struct_size covers it.
+   */
+  uint32_t cache_hard_mb;
 } rig_config;
 
 /** Fill defaults (realtime, desktop, 48000 Hz, 2 ch, 4096 max block). [any] */

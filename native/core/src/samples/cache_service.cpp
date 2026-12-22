@@ -73,6 +73,9 @@ BufferCache::Config cacheConfig(const rig_config *c, rig::Model &m, std::functio
   // budget), 1.5 x the cap on the desktop (referenced buffers may pass the soft cap, as in 1.x, but not without
   // bound: 16 sampler slots can reference > 2 GB of float32 samples).
   cfg.hardCapBytes = ipad(c) ? cfg.capBytes : cfg.capBytes / 2 * 3;
+  // FULLER (D83): the Mac's own limit, by its memory (RigHost), never under the default
+  if (!ipad(c) && c && c->struct_size >= offsetof(rig_config, cache_hard_mb) + sizeof c->cache_hard_mb)
+    cfg.hardCapBytes = std::max(cfg.hardCapBytes, static_cast<std::uint64_t>(c->cache_hard_mb) * 1024ull * 1024ull);
   cfg.storage = storageOf(c);
   cfg.forceF32 = c && c->sample_storage == RIG_SAMPLES_F32;  // halfmem-skeptic N2: parity is total
   cfg.engineRate = m.env().sampleRate;
@@ -328,7 +331,11 @@ void CacheServiceImpl::protectSwitch(const rig::PatchSpec *playing, const rig::P
 // (the first patch = the song that plays next) until the budget is spent; the rest stay unpinned (counted in
 // pinsDropped, one `memory` warning per preload). Low-resource mode pins the current song only, whatever its size.
 std::vector<std::string> CacheServiceImpl::withinPinBudget(const std::vector<std::string> &keys, bool add) {
-  const double hard = static_cast<double>(cache_.hardCapBytes() ? cache_.hardCapBytes() : cache_.capBytes());
+  double hard = static_cast<double>(cache_.hardCapBytes() ? cache_.hardCapBytes() : cache_.capBytes());
+  // FULLER (D83): the room a Mac's memory adds is for the song that plays, not for its neighbours
+  const rig_config *c = cfgOf(model_);
+  if (c && c->struct_size >= offsetof(rig_config, cache_hard_mb) + sizeof c->cache_hard_mb && c->cache_hard_mb)
+    hard = std::min(hard, 1.5 * static_cast<double>(cache_.capBytes()));
   const double budget = 0.85 * hard;
   // T00c review: what is pinned already is counted by its ESTIMATE (stored size once decoded), not pinnedBytes(),
   // which sees decoded pins only: back-to-back `preload {pin:'add'}` calls land before their decodes do.

@@ -44,6 +44,7 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
  * @param {() => (object|null)} [o.baseline] Perform's Revert snapshot, read late (main.js ctx.macBaseline)
  * @param {Function} [o.createHost] createRemoteHost (tests)
  * @param {{setTimeout:Function, clearTimeout:Function}} [o.timers]
+ * @param {object} [o.quick] shared/quick-timers.js: the notes' and the feed's timers, on time while the window is hidden
  * @param {number} [o.idleMs]
  * @param {(topic:string, value:*) => void} [o.emit] lane PL7: a watched topic's new value (to Swift)
  * @returns {{act:(from:object, msg:object) => Promise<object>, state:(from:object, req:object) => Promise<object>,
@@ -98,6 +99,7 @@ export function createPluginActions(o) {
       // trusted, the cap (§3.3), and only for a device stamped here this session
       tierOf: (device) => (names.has(device) ? 'trusted' : null),
       baseline: base || undefined,
+      quick: o.quick,
       onEdited: (e) => {
         if (typeof o.toast === 'function' && isObj(e)) o.toast(`Changed by ${cleanPluginName(names.get(e.device))}`);
       },
@@ -222,7 +224,7 @@ export function createPluginActions(o) {
     if (!playHost) {
       if (req.op === 'end' || req.op === 'config') return { ok: true, value: null };
       playHost = createPlayHost({ controller: o.controller, engine: o.engine,
-        timers: typeof o.timers?.setInterval === 'function' ? o.timers : undefined, emit: o.emitPlay,
+        timers: typeof o.timers?.setInterval === 'function' ? o.timers : o.quick, emit: o.emitPlay,
         emitAll: o.emitPlayAll });
     }
     return playHost.handle(from, req);
@@ -242,7 +244,7 @@ export function createPluginActions(o) {
     if (!soundHost) {
       if (req.op === 'end' || req.op === 'config') return { ok: true, value: null };
       soundHost = createSoundHost({ controller: o.controller, emit: o.emitSound,
-        timers: typeof o.timers?.setInterval === 'function' ? o.timers : undefined });
+        timers: typeof o.timers?.setInterval === 'function' ? o.timers : o.quick });
     }
     return soundHost.handle(from, req);
   }
@@ -298,6 +300,8 @@ export function createPluginActions(o) {
  * keep the level they have, new ones are at 1. PANIC and Fade out are also told (play.stopped) to every plugin that has
  * played in this run and has no session open now (o.emitAll), so one that waits for the player to finish doesn't start
  * again after them.
+ * FULLER (2.6, D82): o.timers are quick timers in the app: with the page's own, once a second in a hidden window, all notes due
+ * within a second were played together.
  * @param {(id:string, session:number, name:string, data:object) => void} [o.emit] an event for the plugin (to Swift)
  * @param {(reason:'panic'|'fade', except:string|null) => void} [o.emitAll] play.stopped {reason} for every plugin that
  *   has played in its run, but for `except` (to Swift, which knows the runs)

@@ -1548,3 +1548,35 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Perform Lock doesn't hold the card**, as it doesn't hold the popover's songs, drone or Master.
 - **A stopped plugin's card stays until the popover closes**, with Start, so PANIC or a wrong tap can be undone there. After that
   the plugin is started in Rig's window or by its shortcut.
+
+## D82: What a player hears keeps its time while Rig's window is hidden (Rig 2.6; owner's ask, 2026-12-22)
+
+- Heard with Ambient playing and only the menu bar showing: "it feels a bit emptier than the recordings". The page's queue hands a
+  plugin's note to the engine 120 ms ahead, from a 40 ms timer. WebKit runs a hidden page's timers once a second, so all notes due
+  within a second were played together, up to 0.9 s late: a phrase became one or two strokes. No note was lost or refused.
+- **The page asks the Mac for a clock** while it is hidden and a timer that matters waits: a script from Swift every 40 ms, which
+  runs at once in a throttled page (as the menu bar's state does). It is let go a second after the last one. With the window in front
+  nothing changes.
+- **What uses it**: any plugin's notes and the way its recordings give way to the player; a scene's half-second glide of the sends
+  and rooms, which was one jump up to a second late; the last value of a learned knob; and what the plugins and phones are told
+  (the song, the scene, an edit), which SetFlow and a setlist follow. Decorations, saves, watchdogs and the lag probe wait as before.
+- Not a longer look-ahead for notes: the engine can't take a queued note back, so Stop, PANIC and the player's own note would each
+  leave a click up to a second later. Not the core's meter tick: it falls to 4 a second when no meter shows, which is most of the
+  time in a hidden window. Not WebKit's private switch for hidden timers: it would wake every timer of the page.
+
+## D83: The song that plays gets all its samples (Rig 2.6; owner's ask, 2026-12-22)
+
+- Found while measuring Ambient: a decode that would pass the sample cache's hard cap (1050 MB on a Mac) was refused, and never
+  asked for again on that song. A big song chosen while another still sounded, or with its neighbours pinned, kept holes for as
+  long as it played: notes from a sample far away, or none. "Ambient: Night" (914 MB by itself) played 3.6 LU too quiet, its pad
+  a different sound. It can happen to any big song on stage.
+- **Refused samples come back.** The sampler service remembers what a sampler on the playing song lacks and asks again once a
+  second while there is room: under the hard cap after everything nobody plays has gone (neighbours, pins of other songs, the song
+  before once its tails are over; the cache already lets go of these first). Nearest to the last note played first. The unit gets a
+  whole new table, as it does for samples that land after a commit, so nothing on the audio thread is new.
+- **The limit follows the Mac's memory**: `rig_config.cache_hard_mb`, a tenth of it, at least the old 1050 MB (8 GB) and at most
+  3 GB; 1638 MB with 16 GB. Only what sounds can use that room: the soft cap (700 MB), the controller's 600 MB for pins and the
+  engine's pin budget stay, so an ordinary set takes no more than before. The iPad stays at 320 MB, whatever is set.
+- **A song that is too big even so** says so on itself, in Edit, after 15 seconds, and in Settings' memory line. No toast.
+- Not chosen: half of the velocity layers (it changes how a sound plays), and int16 for everything on the Mac (half the memory,
+  but every bundled sound would stop being bit-identical to 2.5). Identical sounds in two places already share their samples.

@@ -16,6 +16,8 @@
 //                     player's note leaves it paused; the popover closed, the panel is hidden again
 //                   panic: a new session, a long note, the controller's PANIC: play.stopped {panic}, nothing held
 //                   run end: a new session, a long note, the plugin stopped: nothing held
+//                   clock (FULLER, D82): with this window covered the page asked for RigPageClock while a session was open, and
+//                     let it go after the last one
 // The `pluginPlay` section of the JSON has each step's slot peaks, the held counts and the plugin's log.
 #if os(macOS)
 import AppKit
@@ -296,7 +298,21 @@ final class RigSelfTestPlay {
         }
     }
 
+    /// FULLER (D82): the page is hidden here (a transparent window), so its notes ran on the shell's clock.
     private func finish(_ t: Date, _ done: @escaping () -> Void) {
+        page("return document.visibilityState;") { [self] v in
+            let hidden = v as? String == "hidden", ticks = host.pageClock.ticks
+            section["pageHidden"] = hidden
+            section["clockTicks"] = ticks
+            if hidden && ticks < 20 { bad.append("clock: \(ticks) ticks with the page hidden") }
+            poll(3, { [self] in !host.pageClock.running }) { [self] off in
+                if !off { bad.append("clock: it still runs with nothing waiting") }
+                finishNow(t, done)
+            }
+        }
+    }
+
+    private func finishNow(_ t: Date, _ done: @escaping () -> Void) {
         if plugins.runner(Self.id)?.state == .running { plugins.stop(Self.id, reason: RigPluginStopReason.user) }
         section["ms"] = ms(since: t)
         if !bad.isEmpty { section["logs"] = Array(logs().suffix(30)) }

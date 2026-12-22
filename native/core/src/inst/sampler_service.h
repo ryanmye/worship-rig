@@ -71,6 +71,16 @@ class SamplerService final : public Service {
   // table for good). They are sent at the next commit, at the commit's time, after its AttachUnit commands.
   std::vector<std::shared_ptr<Load>> unattached_;
   std::uint64_t commits_ = 0;
+  // FULLER (D83): samplers on the playing song that lack samples the cache refused for room. They ask again once a second
+  // while there is room for one, from the last note played outward, and get a whole table when any came.
+  std::vector<std::shared_ptr<Load>> short_;
+  bool refillArmed_ = false;
+  std::uint64_t refilled_ = 0;
+  int lacking(const Load &ld);
+  void keepShort(const std::shared_ptr<Load> &ld);
+  void armRefill(double t);
+  void refill(double t);
+  void refillDone(const std::shared_ptr<Load> &ld);
   std::uint64_t built_ = 0, lateTables_ = 0;
 };
 
