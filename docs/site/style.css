@@ -166,6 +166,8 @@ button { font: inherit; color: inherit; }
 .cta { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: center; margin-top: 2.25rem; }
 .cta-note { margin: 1.1rem auto 0; font-size: 0.9rem; color: var(--muted); max-width: 40rem; }
 .cta-note a { color: var(--text); }
+.sec-head .cta { justify-content: flex-start; }
+.sec-head .cta-note { margin-left: 0; font-size: 0.9rem; }
 .hero-shot { margin: clamp(3rem, 7vw, 5rem) auto 0; max-width: 72rem; }
 .frame {
   border-radius: clamp(12px, 1.6vw, 22px); overflow: hidden; background: var(--card);
