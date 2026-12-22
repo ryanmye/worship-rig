@@ -310,8 +310,9 @@ test('Perform Lock and a read-only library refuse every write, Undo too; reading
   assert.equal((await w.go('find', {})).ok, true);
   w.store.set('settings.performLock', false);
   w.store.setReadOnly(true);
-  assert.equal((await w.make('Other', SONG)).error, 'failed');
-  assert.equal((await w.go('remove', { id })).error, 'failed');
+  for (const r of [await w.make('Other', SONG), await w.go('remove', { id })]) {
+    assert.deepEqual([r.error, r.message], ['failed', 'the library is read-only']);
+  }
   assert.deepEqual(w.store.putPluginSong(clone(song(w.store, id))), { ok: false, error: 'read-only' });
 });
 

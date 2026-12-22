@@ -1359,24 +1359,27 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 ## D74: A plugin can make songs of its own (plugin API 1.4 `songs`, Rig 2.5; Ryan's ask, coordinator's brief, 2026-12-22)
 
 - **Why.** A mood is to be shared as a text file that names exact instruments and settings, and to sound the same on
-  another Mac. A plugin could only play what was already there. An integration with the new `songs` permission (manifest
-  `"api": "1.4"`, minRig 2.5.0) describes a song and Rig makes it with the instruments it finds.
-- **One permission, two sheet lines.** "Add its own songs to your library (never changes yours)" and "See which instruments
-  you have": `instruments.find` names the user's own samples too, so the sheet says it.
-- **A format of its own, not Rig's song file.** Rig builds the song field by field from a strict list and brings numbers
-  into range, as an import does. So a plugin can't make a field Rig doesn't know, or name a file or an address. No drones,
-  charts, snapshots, wheels, outputs or keyboards.
-- **Wishes, in order**: exact id, then the whole display name, then a kind word, then the next wish; of several, Rig's own
-  instruments first. The answer names each place that didn't get its first wish. When nothing fits, nothing is made.
-- **Whose song.** `plugin` on the song. Everything the user changes in it counts as an edit and is kept: a replace answers
-  `edited`, and `force` needs the user's own input within 2 s, once per input (as `window.open`). **Key, tempo, master
-  volume and drone don't count**, because they move while playing; a replace leaves each one the user has moved.
-- **Never**: another song, a setlist, a setting, the selection. `songs.remove` refuses the song on Perform and one that is
-  in a setlist of the user's.
-- **Removing the plugin keeps its songs, with their mark.** They are the user's to play. Unmarked, a reinstall would find
-  its own names taken (`busy`) and could never update them, and the label would no longer say where they came from.
+  another Mac. A plugin could only play what was already there. An integration with the new `songs` permission
+  (manifest `"api": "1.4"`, minRig 2.5.0) describes a song and Rig makes it with the instruments it finds.
+- **One permission, two sheet lines.** "Add its own songs to your library (never changes yours)" and "See which
+  instruments you have": `instruments.find` names the user's own samples too, so the sheet says it.
+- **A format of its own, not Rig's song file.** Rig builds the song field by field from a strict list and brings
+  numbers into range, as an import does. So a plugin can't make a field Rig doesn't know, or name a file or an
+  address. No drones, charts, snapshots, wheels, outputs or keyboards.
+- **Wishes, in order**: exact id, then the whole display name, then a kind word, then the next wish; of several, Rig's
+  own instruments first. The answer names each place that didn't get its first wish. When nothing fits, nothing is
+  made.
+- **Whose song.** `plugin` on the song. Everything the user changes in it counts as an edit and is kept: a replace
+  answers `edited`, and `force` needs the user's own input within 2 s, once per input (as `window.open`). **Key,
+  tempo, master volume and drone don't count**, because they move while playing; a replace leaves each one the user
+  has moved.
+- **Never**: another song, a setlist, a setting, the selection. `songs.remove` refuses the song on Perform and one
+  that is in a setlist of the user's.
+- **Removing the plugin keeps its songs, with their mark.** They are the user's to play. Unmarked, a reinstall would
+  find its own names taken (`busy`) and could never update them, and the label would no longer say where they came
+  from.
 - **A duplicate is the user's own** (no mark), so "make it mine" is Duplicate. An export and a backup keep the mark.
-- **Three more kind words**, `wind`, `plucked`, `percussion`, here and in the `song` topic's `places[].kind`; My Samples
-  now get their kind from their category. Older plugins read a new word as `other`. Rig's own Harp and Dulcimer move from
-  `guitar` to `plucked`; nothing else built in moves.
+- **Three more kind words**, `wind`, `plucked`, `percussion`, here and in the `song` topic's `places[].kind`; My
+  Samples now get their kind from their category. Older plugins read a new word as `other`. Rig's own Harp and
+  Dulcimer move from `guitar` to `plucked`; nothing else built in moves.
 - **Later**: a picker for a missing instrument; sharing a mood from Rig itself; the iPad app.

@@ -429,6 +429,23 @@ try {
         'the chart shows');
     });
 
+  await T('SONGMAKE: a song a plugin makes on the Mac reaches the phone with its mark, and goes with Undo', async () => {
+    const { createPluginSongs } = await import('../../../app/js/plugin-songs.js');
+    let undo = null;
+    const ps = createPluginSongs({ store: mac.store, toast: (t, k, o) => { undo = o?.action?.run; }, instruments: () => [
+      { ref: { type: 'synth', id: 'warm-pad' }, name: 'Warm Pad', group: 'Synth Pads', params: [] }] });
+    const r = await ps.call({ plugin: 'org.example.moods', name: 'Moods' }, { op: 'make', args: { name: 'Harbour',
+      song: { places: [{ instrument: [{ kind: 'pad' }], level: 0.4 }] } } });
+    const there = () => page.evaluate((id) => {
+      const s = window.__remote.store.getSong(id);
+      return s ? [s.name, s.plugin, s.pluginMade.name, s.patch.slots[0].gain] : null;
+    }, r.ret.id);
+    await until(() => there().then((s) => !!s), 3000, 'on the phone');
+    assert.deepEqual(await there(), ['Harbour', 'org.example.moods', 'Moods', 0.4]);
+    undo();
+    await until(() => there().then((s) => s === null), 3000, 'gone from the phone');
+  });
+
   await T('phone Notes: typed on the phone, saved on the Mac (song-bound, 300 ms coalescing)', async () => {
     await page.click(tid('rf-tab-more'));
     await page.click(tid('rf-more-notes'));

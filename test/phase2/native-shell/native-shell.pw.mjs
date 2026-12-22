@@ -1105,6 +1105,18 @@ test('SONGMAKE (2.5): a plugin\'s song through __rigShell in the Mac app, with t
     assert.equal(await a.ev(() => window.__rig.store.get().settings.currentSongId), cur, 'never selected');
     await a.page.click('#toasts .toast:has-text("Moods added") button');
     await a.until((id) => !window.__rig.store.getSong(id), made.ret.id);
+    // replaced while it is the song on Perform: it plays on, with its new places
+    const live = await songs('make', { name: 'Live', song: { places: [{ instrument: [{ kind: 'pad' }] }] } });
+    await a.ev((id) => window.__rig.controller.selectSong(id), live.ret.id);
+    await a.until((id) => window.__rig.store.get().settings.currentSongId === id
+      && !window.__rig.controller.status.loading, live.ret.id);
+    const more = await songs('make', { name: 'Live', song: { fx: { reverb: { size: 0.9 } }, places: [
+      { instrument: [{ kind: 'pad' }], level: 0.3 }, { instrument: [{ kind: 'organ' }] }, { instrument: [{ kind: 'bass' }] }] } });
+    assert.deepEqual(more.ret, { id: live.ret.id, created: false, missing: [] });
+    await a.until(() => document.querySelectorAll('[data-testid="v6-perform"] .v6-strip, .v6 [data-slot]').length >= 3
+      && !window.__rig.controller.status.loading);
+    assert.equal(await a.ev(() => window.__rig.store.get().settings.currentSongId), live.ret.id);
+    assert.equal((await songs('remove', { id: live.ret.id })).error, 'busy');
     assert.deepEqual(a.errors, []);
   } finally {
     await a.context.close();
