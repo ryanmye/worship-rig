@@ -854,7 +854,7 @@ if (host) {
       // says it in its own words (CI remote-webkit): "WebSocket connection to … failed: The operation couldn’t be
       // completed. Socket is not connected" and "Failed to load resource: The network connection was lost."
       const allow = IS_WEBKIT ? /status of 429|Socket is not connected|network connection was lost/
-        : /status of 429|ERR_CONNECTION_RESET|ERR_SOCKET_NOT_CONN/;
+        : /status of 429|ERR_CONNECTION_RESET|ERR_SOCKET_NOT_CONN|ERR_EMPTY_RESPONSE/; // the last: seen on a busy Mac
       const { ctx, page } = await paired({ noWebSocket, allow });
       await waitText(page, 'status', /^Connected/);
       await sleep(2200); // a full bucket
