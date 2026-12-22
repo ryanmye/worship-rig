@@ -174,7 +174,8 @@ test('form: typed text → values; the host checks again', () => {
   assert.ok(parseField(map, 'no equals').error);
   assert.equal(fieldInput(map, { a: 1, b: 'two' }), 'a = 1\nb = two');
   // REAL22: whatever order the Mac answers in, the same lines: numbers in order, then words by name
-  for (const m of [{ bridge: 3, verse: 1, x: 'b', chorus: 2, c: 'z' }, { c: 'z', chorus: 2, x: 'b', verse: 1, bridge: 3 }]) {
+  for (const m of [{ bridge: 3, verse: 1, x: 'b', chorus: 2, c: 'z' },
+    { c: 'z', chorus: 2, x: 'b', verse: 1, bridge: 3 }]) {
     assert.equal(fieldInput(map, m), 'verse = 1\nchorus = 2\nbridge = 3\nc = z\nx = b');
   }
   assert.ok(parseField({ type: 'text' }, 'x'.repeat(1025)).error);

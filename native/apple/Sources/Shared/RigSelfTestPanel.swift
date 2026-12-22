@@ -100,7 +100,10 @@ final class RigSelfTestPanel {
     private func stepInput(_ next: @escaping () -> Void) {
         page("const b = document.querySelector('[data-testid=\"v6-plp-i-on\"]'); if (b) b.click(); return !!b;") {
             [self] _ in
-            expect("input", "const s = read(); return { ok: s.on === 'true' && s.line === 'on at 2', ...s };") { [self] in
+            expect("input", """
+                const s = read();
+                return { ok: s.on === 'true' && s.line === 'on at 2', ...s };
+                """) { [self] in
                 poll(2, { [self] in stored("on") as? Bool == true }) { [self] ok in
                     if !ok { bad.append("input: settings.set never stored `on`: \(stored("on") ?? "nil")") }
                     if !logs().contains("input {\"id\":\"on\",\"value\":true}") {
@@ -126,9 +129,10 @@ final class RigSelfTestPanel {
             """) { [self] in
             page("const b = document.querySelector('[data-testid=\"v6-plp-start\"]'); if (b) b.click(); return !!b;") {
                 [self] _ in
-                expect("started again",
-                       "const s = read(); return { ok: s.on === 'true' && s.level === '7' && s.line === 'on at 7', ...s };",
-                       next)
+                expect("started again", """
+                    const s = read();
+                    return { ok: s.on === 'true' && s.level === '7' && s.line === 'on at 7', ...s };
+                    """, next)
             }
         }
     }
@@ -153,8 +157,8 @@ final class RigSelfTestPanel {
         section["ms"] = ms(since: t)
         report.set("pluginPanel", section)
         report.check(Self.row, bad.isEmpty, ms: ms(since: t), bad.isEmpty
-            ? "a plugin's tab in Perform's sidebar with its items; a click reached it, settings.set stored the setting; "
-                + "a save in Settings reached the tab; stopped it says so, Start ran it again; removed, the tab is gone"
+            ? "a plugin's tab in Perform's sidebar with its items; a click reached it, settings.set stored the "
+                + "setting; a save in Settings reached the tab; stopped it says so, Start ran it again; removed, the tab is gone"
             : bad.joined(separator: "; "))
         done()
     }
@@ -169,7 +173,8 @@ final class RigSelfTestPanel {
     private static let read = """
         const q = (s) => document.querySelector('[data-plugin="\(id)"] [data-testid="v6-plp-' + s + '"]');
         const read = () => {
-          const level = q('i-level') && q('i-level').querySelector('input'); // its range is Rig's; its words are the value
+          // its range is Rig's own; its words are the value
+          const level = q('i-level') && q('i-level').querySelector('input');
           return {
             on: q('i-on') ? q('i-on').getAttribute('aria-pressed') : null,
             level: level ? level.getAttribute('aria-valuetext') : null,
