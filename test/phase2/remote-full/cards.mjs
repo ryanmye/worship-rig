@@ -113,8 +113,14 @@ try {
     assert.deepEqual(got.slice(0, 2).concat(got.slice(-2)),
       ['input mood royal-court', 'input mood rain', 'input toggle true', 'input toggle false']);
     mac.plug.set({ refuse: true });
+    // drawn at once, and taken back: the refusal can be here before a second look at the page
+    await page.evaluate((sel) => {
+      window.__drew = [];
+      const el = document.querySelector(sel).parentElement;
+      new MutationObserver(() => window.__drew.push(el.textContent)).observe(el, { childList: true, subtree: true, characterData: true });
+    }, tid('rfp-mood-next'));
     await page.click(tid('rfp-mood-next'));
-    assert.match(await card(page), /^Morning/);
+    await until(() => page.evaluate(() => window.__drew.some((x) => x.includes('Morning'))), 2000, 'drawn at once');
     await waitCard(page, /^Rain/);
     mac.plug.set({ refuse: false, pad: 1 });
   });

@@ -27,6 +27,11 @@ Advanced › **Audio Units (beta)**.
 - Its settings are saved in the song.
 - So far it's only tested with Apple's own instruments, so try yours at home first. It's off until you turn it on.
 
+### Fixed
+
+- The **Master** slider in the top bar was very short, and in a small window hardly longer than its knob. It now uses the free room
+  beside it.
+
 ### For plugin makers
 
 The plugin API is unchanged at 1.5. Controls marked `mini` now show on phones as well as in the menu bar.

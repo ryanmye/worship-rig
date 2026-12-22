@@ -257,26 +257,43 @@ final class RigSelfTestAudioUnits {
     private func stepHang(_ next: @escaping () -> Void) {
         let own = Self.ownHosts()
         guard !own.isEmpty else { return next() }
-        note(true, 62)
-        after(0.1) { [self] in
-            own.forEach { kill($0, SIGSTOP) }
-            let before = host.nullSinkStats()
-            after(2.6) { [self] in
-                let s = host.nullSinkStats()
-                let expected = 2.6 * 48000 * 0.9
-                note(false, 62)
-                js("hung") { [self] r in
-                    own.forEach { kill($0, SIGCONT) }
-                    let st = r["state"] as? [String: Any] ?? [:]
-                    section["hang"] = ["frames": Int(s.frames - before.frames), "says": st["reason"] ?? "?"]
-                    if st["reason"] as? String != "hung" { bad.append("a hung plugin: the place says \(st)") }
-                    if Double(s.frames - before.frames) < expected { bad.append("Rig's audio waited for a hung plugin") }
-                    js("retry") { [self] r in
-                        if (r["ms"] as? NSNumber)?.intValue ?? -1 < 0 { bad.append("Try again after a hang: \(r["state"] ?? "?")") }
-                        plays("the note after the hang") { [self] in kept("after the hang", next) }
+        speed(1) { [self] free in
+            note(true, 62)
+            after(0.1) { [self] in
+                own.forEach { kill($0, SIGSTOP) }
+                speed(2.6) { [self] hung in
+                    note(false, 62)
+                    js("hung") { [self] r in
+                        own.forEach { kill($0, SIGCONT) }
+                        let st = r["state"] as? [String: Any] ?? [:]
+                        if st["reason"] as? String != "hung" { bad.append("a hung plugin: the place says \(st)") }
+                        js("retry") { [self] r in
+                            if (r["ms"] as? NSNumber)?.intValue ?? -1 < 0 { bad.append("Try again after a hang: \(r["state"] ?? "?")") }
+                            plays("the note after the hang") { [self] in
+                                speed(1) { [self] later in
+                                    section["hang"] = ["framesPerSecond": Int(hung), "before": Int(free), "after": Int(later),
+                                                       "says": st["reason"] ?? "?"] as [String: Any]
+                                    // full speed; or, on a shared machine that is late by itself, no slower than without the hang.
+                                    // Waiting for the plugin would be 0.
+                                    if hung < 0.9 * 48000, hung < 0.6 * min(free, later) {
+                                        bad.append("Rig's audio waited for a hung plugin (\(Int(hung)) frames a second, \(Int(free)) before)")
+                                    }
+                                    kept("after the hang", next)
+                                }
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+
+    /// Frames a second that the output takes in the next `s` seconds, by the clock on the wall.
+    private func speed(_ s: TimeInterval, _ next: @escaping (Double) -> Void) {
+        let t0 = ProcessInfo.processInfo.systemUptime
+        let f0 = host.nullSinkStats().frames
+        after(s) { [self] in
+            next(Double(host.nullSinkStats().frames - f0) / (ProcessInfo.processInfo.systemUptime - t0))
         }
     }
 

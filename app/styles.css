@@ -243,7 +243,9 @@ body.recording::before { content: ''; position: fixed; top: 0; left: 0; right: 0
 .rec-time.on { color: var(--danger); }
 .tb-rec .rec-time.saving { color: var(--muted); font-size: 12px; } /* onboarding O11: "Saving…" fits the 6ch time cell */
 .tb-meter { width: 120px; }
-.tb-master { width: 220px; flex: none; }
+.tb-master { --master-w: 220px; flex: 4 1 var(--master-w); min-width: var(--master-w); max-width: 280px; }
+/* TOPBAR: --master-w is what it always gets (the lamps shrink first, as before); it takes most of the room the lamps
+   leave, which was empty: the slider had 37 px in a 1250 px window, about as wide as its own knob. */
 .tb-master .fader-label { min-width: 0; }
 /* UI-20: the large master slider a tap on the top bar's narrow master opens on a touch screen (main.js) */
 .master-pop { position: fixed; z-index: 80; width: min(480px, calc(100vw - 16px)); display: flex; align-items: center;
@@ -386,7 +388,7 @@ body.perform-locked .tb-views .seg[data-value="edit"] { opacity: .4; }
 }
 @media (max-width: 1400px) {
   .tb-name { display: none; }
-  .tb-master { width: 180px; }
+  .tb-master { --master-w: 180px; }
   .midi-name { max-width: 130px; }
   /* MIDIFB skeptic R1-1: the all-ports fallback says just "Listening" here (the port is in the tooltip) */
   .midi-name .midi-port { display: none; }
@@ -409,7 +411,7 @@ body.perform-locked .tb-views .seg[data-value="edit"] { opacity: .4; }
   .tb-item > .midi-name { flex-shrink: 1; min-width: 0; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
   .tb-item > .midi-name.off { flex-shrink: 0; max-width: 104px; } /* "Blocked", "Starting…": a state, not a name */
   .audio-text, .latency, .ready-text { min-width: 0; }
-  .tb-master { width: 110px; }
+  .tb-master { --master-w: 110px; }
   .tb-meter { width: 44px; }
   .rec-time { min-width: 0; font-size: 14px; }
   .quick-btn { padding: 0 10px 0 8px; }

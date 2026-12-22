@@ -97,6 +97,18 @@ const waitCard = (page, want, ms = 3000) => until(async () => {
   const c = await card(page);
   return want instanceof RegExp ? want.test(c) : c === want;
 }, ms, `the card ${want}`).catch(async (e) => { throw new Error(`${e.message}; it is “${await card(page)}”`); });
+/** What the card shows in the very turn the control's own handler ends, before an answer of the Mac can change it. */
+const drawn = async (page, loc) => {
+  await page.evaluate(() => {
+    const read = () => document.querySelector('#card .name')?.textContent;
+    const was = read();
+    window.__drew = null;
+    const o = new MutationObserver(() => { if (window.__drew === null && read() !== was) { window.__drew = read(); o.disconnect(); } });
+    o.observe(document.getElementById('card'), { childList: true, subtree: true, characterData: true });
+  });
+  await loc.tap();
+  return until(() => page.evaluate(() => window.__drew), 2000, 'drawn at once');
+};
 const inputs = (m) => m.plug.got.splice(0).filter((x) => x.do !== 'open')
   .map((x) => [x.do, x.item, x.value, x.seen].filter((v) => v !== undefined).join(' '));
 const shot = async (page, name) => {
@@ -192,8 +204,7 @@ try {
     const { ctx, page } = await phone(m);
     await waitCard(page, /^Morning/);
     m.plug.set({ refuse: true });
-    await page.locator('#card .pick .btn').nth(1).tap();
-    assert.match(await card(page), /^Night/);
+    assert.equal(await drawn(page, page.locator('#card .pick .btn').nth(1)), 'Night');
     await waitCard(page, /^Morning/);
     m.plug.set({ refuse: false });
     m.plug.got.splice(0);
