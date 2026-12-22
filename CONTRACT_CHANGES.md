@@ -18151,5 +18151,5 @@ Mac app over the self-test's null output, installed and used by real mouse and k
   ProPresenter retrying every second). Redraws wait while a press is down (1.5 s at most) and follow it. A redraw keeps
   the focus on the page's button too (as on the list); Stop / Run and Enable / Disable hand it to each other.
 - **Connection errors in words** (RigPluginNetPolicy.swift `RigNetWords`): net.http / net.ws.open failures that are a
-  POSIX error say "nothing answers on that port (connection refused)", "no answer (timed out)" and so on, where a
+  POSIX error say "connection refused: nothing answers on that port", "timed out: no answer" and so on, where a
   plugin's status line read "net.http: POSIXErrorCode(rawValue: 61): Connection refused". Codes are unchanged.
