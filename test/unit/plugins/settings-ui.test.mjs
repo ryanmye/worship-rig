@@ -59,6 +59,9 @@ test('sheet: every permission kind in plain words; the spec\'s own wording where
     'Play notes on your instruments (stops when you play or press Panic)']);
   assert.deepEqual(texts({ play: false }, 'integration'), ['Nothing: it asks for no permissions.']);
   assert.deepEqual(addedPermissions({ read: ['song'] }, { read: ['song'], play: true }), { play: true });
+  // SOUNDS (API 1.2): spec/permissions.md's `sounds` row, word for word
+  assert.deepEqual(texts({ sounds: true }, 'integration'), ['Play its own sounds, and sounds you add to it']);
+  assert.deepEqual(addedPermissions({ play: true }, { play: true, sounds: true }), { sounds: true });
   assert.equal(UNSIGNED_LINE, 'Not signed: nobody has reviewed this plugin.');
   // PLUGFOLDER (D66): a plugin added from a folder (for everyone) says plainly that Worship Rig didn't check it
   assert.equal(FOLDER_LINE, 'Added from a folder: not checked by Worship Rig. Only add plugins you trust.');
@@ -249,6 +252,10 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
   await P.setPlayUnder(7, 'yes');
   await P.openWindow('a.b'); // WINDOW
   await P.openWindow({ evil: 1 });
+  await P.sounds('a.b'); // SOUNDS
+  await P.addSounds({ evil: 1 });
+  await P.removeSound('a.b', 'u-1');
+  await P.removeSound('a.b', ['x']);
   assert.deepEqual(calls, [
     { m: 'pluginList' }, { m: 'pluginInstallFromFolder' }, { id: 'a.b', m: 'pluginReload' },
     { id: 'a.b', version: '1.0.0', permissions: { notify: true }, m: 'pluginApprove' },
@@ -264,6 +271,8 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
     { id: 'com.ryanmye.setflow', m: 'pluginInstallAvailable' }, { id: '', m: 'pluginInstallAvailable' },
     { id: 'a.b', on: true, m: 'pluginSetPlayUnder' }, { id: '', on: false, m: 'pluginSetPlayUnder' },
     { id: 'a.b', m: 'pluginWindowOpen' }, { id: '', m: 'pluginWindowOpen' },
+    { id: 'a.b', m: 'pluginSounds' }, { id: '', m: 'pluginSoundsAdd' },
+    { id: 'a.b', sound: 'u-1', m: 'pluginSoundRemove' }, { id: 'a.b', sound: '', m: 'pluginSoundRemove' },
   ]);
   let n = 0;
   const off = P.onChange(() => { n += 1; });

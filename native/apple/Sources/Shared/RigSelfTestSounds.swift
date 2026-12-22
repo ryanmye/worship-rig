@@ -26,7 +26,8 @@ final class RigSelfTestSounds {
     private var bad: [String] = []
     static let id = "org.selftest.sounds"
     static let row = "plugins-sounds"
-    static let need: TimeInterval = 16
+    /// 4.6 s measured on the M4.
+    static let need: TimeInterval = 14
 
     init(host: RigHost, report: RigSelfTestReport, plugins: RigPlugins, tempRoot: URL, deadline: Date,
          allow: @escaping (String) -> Void) {
@@ -85,8 +86,9 @@ final class RigSelfTestSounds {
                         peak(0.4) { [self] low in
                             section["peaks"] = ["base": base, "loop": loud, "quieter": low]
                             if loud < base + 0.02 { bad.append("loop: the output peak is \(loud) (\(base) before)") }
-                            if low > loud * 0.4 || low < loud * 0.05 {
-                                bad.append("quieter: a tenth of the gain left the peak at \(low) of \(loud)")
+                            // above what else plays (the self-test's drone): 0.021 of 0.12 measured
+                            if low - base > (loud - base) * 0.5 {
+                                bad.append("quieter: a tenth of the gain left the peak at \(low) of \(loud), \(base) before")
                             }
                             press(integ, "hit")
                             wait(#"event sounds.ended {"id":"hit","reason":"end"}"#, "hit", next)

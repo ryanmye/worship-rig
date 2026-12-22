@@ -190,6 +190,19 @@ function installFakeNative(o) {
       return { ok: true };
     },
     // PLAYNOTES: RigPluginPlay.setUnder (Rig keeps "Keep playing quietly while I play"; RigPlugins.list playUnder)
+    // SOUNDS: RigPluginSounds (F.sounds: a plugin's list; F.pick: what "the user picks" does)
+    sounds: async (id) => later({ ok: true, sounds: (F.sounds || {})[id] || [], used: 24e6, quota: 1073741824 }),
+    addSounds: async (id) => {
+      F.calls.push(['addSounds', id]);
+      if (!F.pick) return later({ ok: false, cancelled: true });
+      F.sounds[id].push(...F.pick.add);
+      return later({ ok: true, added: F.pick.add.map((s) => s.id), failed: F.pick.failed });
+    },
+    removeSound: async (id, sound) => {
+      F.calls.push(['removeSound', id, sound]);
+      F.sounds[id] = F.sounds[id].filter((s) => s.id !== sound);
+      return later({ ok: true });
+    },
     setPlayUnder: async (id, on) => {
       F.calls.push(['setPlayUnder', id, on]);
       const p = F.list.find((x) => x.id === id);
@@ -1318,6 +1331,60 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         await context.close();
       }
     });
+    await T('Plugins (SOUNDS): its recordings with their credits, the user\'s own, Add sounds…, Remove, and plain words',
+      async () => {
+        const { context, page, ev, until, show, calls, plPage } = await open({ plugins: FAKE_PLUGINS });
+        const tid = (t) => `[data-testid="${t}"]`;
+        try {
+          const id = 'org.example.stopped';
+          const status = () => page.textContent(tid('pl-status'));
+          await show();
+          await until((i) => !!document.querySelector(`[data-testid="pl-row-${i}"]`), id);
+          await plPage(id);
+          await page.waitForTimeout(120);
+          assert.equal(await page.isVisible(tid('pl-sec-sounds')), false, 'no section without the permission');
+          await ev((i) => {
+            const F = window.__pl;
+            F.sounds = { [i]: [
+              { id: 'rain', label: 'Rain <b>', user: false, loop: true, duration: 134.2, bytes: 3.1e6, playing: true,
+                credit: 'A. Person, CC BY 4.0' },
+              { id: 'thunder', label: 'Thunder', user: false, duration: 6.25, bytes: 4e5, missing: true }] };
+            Object.assign(F.list.find((x) => x.id === i), { permissions: { sounds: true }, approved: { sounds: true } });
+            F.change();
+          }, id);
+          await until(() => !!document.querySelector('[data-testid="pl-sound-rain"]'));
+          const rain = await page.textContent(tid('pl-sound-rain'));
+          assert.match(rain, /Rain <b>2:14 min · 3 MB · playing nowA\. Person, CC BY 4\.0/);
+          assert.match(await page.textContent(tid('pl-sound-thunder')), /Its file is gone\. Install the plugin again\./);
+          assert.equal(await page.isVisible(tid('pl-sound-remove-rain')), false, 'its own can\'t be removed');
+          assert.ok(await page.isVisible(tid(`pl-under-${id}`)), '“Keep playing quietly while I play” holds for sounds');
+          // cancelled: nothing said, nothing changed
+          await page.click(tid(`pl-sounds-add-${id}`));
+          await until((i) => !document.querySelector(`[data-testid="pl-sounds-add-${i}"]`).disabled, id);
+          assert.equal((await status()).trim(), '');
+          await ev(() => {
+            window.__pl.pick = { add: [{ id: 'u-1', label: 'Sea at Night', user: true, loop: true, duration: 42, bytes: 7.4e6 }],
+              failed: [{ name: 'song.m4p', why: 'it is copy-protected (DRM), so other apps can’t play it' }] };
+          });
+          await page.click(tid(`pl-sounds-add-${id}`));
+          await until(() => !!document.querySelector('[data-testid="pl-sound-u-1"]'));
+          assert.equal(await status(), 'Added 1 sound. “song.m4p” was not added: it is copy-protected (DRM), so other apps '
+            + 'can’t play it.');
+          assert.match(await page.textContent(tid('pl-sounds-used')), /^24 MB of 1\.1 GB\./);
+          const box = await page.locator(tid('pl-sound-remove-u-1')).boundingBox();
+          assert.ok(box.height >= 28, `Remove is ${box.height} px high`);
+          assert.ok(await ev(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
+          await page.click(tid('pl-sound-remove-u-1'));
+          await until(() => !document.querySelector('[data-testid="pl-sound-u-1"]'));
+          assert.equal(await status(), 'Removed “Sea at Night”.');
+          assert.deepEqual(await calls('removeSound'), [[id, 'u-1']]);
+          if (process.env.SOUNDS_SHOTS) {
+            await page.locator(tid('pl-sec-sounds')).screenshot({ path: path.join(process.env.SOUNDS_SHOTS, 'sounds.png') });
+          }
+        } finally {
+          await context.close();
+        }
+      });
     await T('Plugins (SETTINGS2): the summary shows before Plugins was opened; the module still loads only then',
       async () => {
         const { context, page, requests, ev, until, show, calls } = await open({ plugins: FAKE_PLUGINS });

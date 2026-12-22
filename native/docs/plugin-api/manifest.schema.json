@@ -86,6 +86,9 @@
     },
     "window": {
       "$ref": "#/$defs/windowBlock"
+    },
+    "sounds": {
+      "$ref": "#/$defs/soundList"
     }
   },
   "allOf": [
@@ -111,7 +114,8 @@
           },
           "integration": false,
           "content": false,
-          "window": false
+          "window": false,
+          "sounds": false
         }
       }
     },
@@ -165,7 +169,8 @@
           "importer": false,
           "integration": false,
           "panel": false,
-          "window": false
+          "window": false,
+          "sounds": false
         }
       }
     }
@@ -353,6 +358,10 @@
         },
         "window": {
           "description": "API 1.2 (Rig 2.3): a window of its own (api.md §9.8). Needs the window block, api \"1.2\" or later, and should say minRig \"2.3.0\" (host rules and rigp rules).",
+          "const": true
+        },
+        "sounds": {
+          "description": "API 1.2 (Rig 2.3): play recordings, the package's own (the sounds list) and ones the user adds (api.md §9.9). Needs api \"1.2\" or later, and should say minRig \"2.3.0\" (host rules and rigp rules).",
           "const": true
         }
       }
@@ -815,6 +824,56 @@
           "description": "Points; Rig clamps it to its range (320x240 to 1600x1200).",
           "type": "number",
           "exclusiveMinimum": 0
+        }
+      }
+    },
+    "soundList": {
+      "description": "API 1.2 (Rig 2.3), integrations: the package's own recordings (api.md §9.9). Needs permissions.sounds; ids are unique (a host rule). Leave it out for a plugin that plays only what the user adds.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/sound"
+      }
+    },
+    "sound": {
+      "type": "object",
+      "required": [
+        "id",
+        "file",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "u- ids are the user's own sounds'.",
+          "type": "string",
+          "pattern": "^(?!u-)[a-z0-9][a-z0-9-]{0,31}$"
+        },
+        "file": {
+          "$ref": "#/$defs/relPath",
+          "pattern": "\\.([wW][aA][vV]|[fF][lL][aA][cC]|[mM]4[aA]|[aA][aA][cC]|[mM][pP]3|[cC][aA][fF]|[aA][iI][fF][fF]?)$"
+        },
+        "label": {
+          "$ref": "#/$defs/plainText",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "loop": {
+          "description": "Default false: it plays once.",
+          "type": "boolean"
+        },
+        "gain": {
+          "description": "Multiplied into the gain of every play. Default 1.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "credit": {
+          "description": "Who made it and under which licence; shown in Settings › Plugins.",
+          "$ref": "#/$defs/plainText",
+          "minLength": 1,
+          "maxLength": 200
         }
       }
     }
