@@ -30,9 +30,21 @@
 import Foundation
 import WebKit
 
+/// One of a plugin's pages, as RigPluginNavigation sees it: the hidden page (RigPluginRunner) or, API 1.2, its window's
+/// (RigPluginWindow). Both get the same navigation rules.
+protocol RigPluginPage: AnyObject {
+    /// The one URL its main frame may load, once.
+    var allowedURL: URL { get }
+    func refusedNavigation(_ url: String)
+    func committed(_ g: Int)
+    func loadFinished(_ g: Int)
+    func loadFailed(_ g: Int, _ why: String)
+    func terminated(_ g: Int, reason: Int?)
+}
+
 // RigPluginRunState is in RigPluginPageHold.swift (pure, for the unit tests: lane PL8, skeptic S6).
 
-final class RigPluginRunner: NSObject {
+final class RigPluginRunner: NSObject, RigPluginPage {
     static let scheme = "rig-plugin"
     static let world = WKContentWorld.world(name: "rig-plugin-channel")
     static let csp = "default-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; "
@@ -55,6 +67,8 @@ final class RigPluginRunner: NSObject {
     private var nav: RigPluginNavigation?
     /// Bumped for every view: a callback for an older one is ignored.
     private var gen = 0
+    /// WINDOW: what its window's scheme handler counts a 503 under.
+    var schemeGeneration: Int { gen }
     private(set) var pid: pid_t = 0
     /// The stamp of this view's acts (RigPlugins.nextSession: never the same twice, PL2 review S5).
     private(set) var runSession = 0
@@ -107,6 +121,7 @@ final class RigPluginRunner: NSObject {
 
     var id: String { plugin.id }
     private var now: TimeInterval { Date().timeIntervalSince(clock0) }
+    var allowedURL: URL { Self.pageURL(id) }
 
     private func event(_ name: String, _ detail: [String: Any] = [:]) {
         owner?.runnerEvent(self, name, detail)
@@ -192,7 +207,7 @@ final class RigPluginRunner: NSObject {
         conf.userContentController = ucc
         let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 320, height: 240), configuration: conf)
         wv.isInspectable = owner.inspectable
-        let n = RigPluginNavigation(runner: self, generation: g)
+        let n = RigPluginNavigation(page: self, generation: g)
         wv.navigationDelegate = n
         wv.uiDelegate = n
         schemeHandler = sch
@@ -350,6 +365,31 @@ final class RigPluginRunner: NSObject {
                                completionHandler: nil)
     }
 
+    /// WINDOW (API 1.2): an event already checked and encoded (RigPluginWindowInbox.event), to a running plugin.
+    /// `taken` when its page has it, or never will.
+    func deliverWindowEvent(_ text: String, taken: @escaping () -> Void) {
+        guard state == .running, let wv = view else { return taken() }
+        wv.callAsyncJavaScript("return __rigPluginIn(s);", arguments: ["s": text], in: nil, in: Self.world) { _ in
+            taken()
+        }
+    }
+
+    /// WINDOW: the user used the plugin's panel (RigPluginPanels): its window.open works for a moment.
+    func userInput() { session?.userInput(now: now) }
+
+    /// WINDOW: the plugin's window crashed `n` times within the crash rule's window: stopped, as its own page's third
+    /// crash would (§4.5), until the user starts it again.
+    func windowCrashLoop(_ n: Int) {
+        guard view != nil, state != .stopping else { return }
+        teardown(kill: true, settle: false)
+        state = .stopped
+        crashStopped = true
+        reason = "stopped: its window crashed \(n) times in \(Int(limits.crashWindow / 60)) minutes"
+        NSLog("rig plugin %@: %@", plugin.id, reason!)
+        event("stopped", ["reason": reason!, "crashLoop": true])
+        settleStop()
+    }
+
     private func runAct(_ callId: Any, _ name: String, _ args: [Any], _ g: Int) {
         guard let owner else { return }
         actSeq += 1
@@ -382,7 +422,7 @@ final class RigPluginRunner: NSObject {
 
     // MARK: page events (RigPluginNavigation)
 
-    fileprivate func committed(_ g: Int) {
+    func committed(_ g: Int) {
         guard g == gen, let wv = view else { return }
         let p = RigPluginSandbox.pid(of: wv)
         pid = p
@@ -396,7 +436,9 @@ final class RigPluginRunner: NSObject {
         }
     }
 
-    fileprivate func refusedNavigation(_ url: String) {
+    func loadFinished(_ g: Int) {}
+
+    func refusedNavigation(_ url: String) {
         if navRefused.count < 100 { navRefused.append(url) }
         NSLog("rig plugin %@: navigation refused: %@", plugin.id, url)
     }
@@ -424,13 +466,13 @@ final class RigPluginRunner: NSObject {
         if viewServed.count < 20 { viewServed.append("\(path) \(status)") }
     }
 
-    fileprivate func loadFailed(_ g: Int, _ why: String) {
+    func loadFailed(_ g: Int, _ why: String) {
         guard g == gen, state == .starting else { return }
         dropped("the page did not load: \(why)")
     }
 
     /// `reason`: WebKit's `_WKProcessTerminationReason` when the delegate SPI told it (RigPluginNavigation), else nil.
-    fileprivate func terminated(_ g: Int, reason: Int?) {
+    func terminated(_ g: Int, reason: Int?) {
         guard g == gen else { return }
         crashes += 1
         let x = RigPluginExit(reason: reason, after: Date().timeIntervalSince(viewStart), committed: viewCommitted,
@@ -593,6 +635,34 @@ enum RigPluginSandbox {
     /// WebTransport, navigator.mediaDevices) channel.js reports and RigPluginSession checks.
     static let required: [Set<String>] = [["LinkPreconnect", "LinkPreconnectEnabled"]]
 
+    /// WINDOW (API 1.2, D70): off as well in a plugin's window, whose page gets clicks and keys. On a user's gesture
+    /// WebKit lets a page play sound (PANIC couldn't stop it), read the clipboard (its own Paste menu), open the share
+    /// sheet, take the pointer, or float a video above every window. MediaEnabled off: a video or audio element is an
+    /// unknown element with no play().
+    static let windowFeaturesOff: Set<String> = ["WebAudioEnabled", "MediaEnabled", "MediaPlaybackEnabled",
+                                                 "MediaSourceEnabled", "ManagedMediaSourceEnabled",
+                                                 "MediaRecorderEnabled", "MediaSessionEnabled",
+                                                 "PictureInPictureAPIEnabled", "VideoPresentationModeAPIEnabled",
+                                                 "FullScreenEnabled", "WebShareEnabled", "WebShareFileAPIEnabled",
+                                                 "AsyncClipboardAPIEnabled", "DOMPasteAccessRequestsEnabled",
+                                                 "PointerLockEnabled", "GeolocationAPIEnabled",
+                                                 "DownloadAttributeEnabled", "WebAuthenticationEnabled",
+                                                 "DigitalCredentialsEnabled", "ContactPickerAPIEnabled"]
+    /// The window page can't show whether this one took: with it on, execCommand('paste') opens WebKit's Paste menu.
+    static let windowRequired: [Set<String>] = [["DOMPasteAccessRequestsEnabled"]]
+    static let windowSetters = ["_setWebAudioEnabled:", "_setAllowsPictureInPictureMediaPlayback:",
+                                "_setJavaScriptCanAccessClipboard:", "_setDOMPasteAllowed:", "_setFullScreenEnabled:"]
+
+    /// `_setPageMuted:` (WKWebView SPI, _WKMediaAudioMuted): the page makes no sound, whatever plays in it. False:
+    /// WebKit has no such switch (the window isn't opened).
+    static func mute(_ wv: WKWebView) -> Bool {
+        typealias SetMuted = @convention(c) (AnyObject, Selector, UInt) -> Void
+        let sel = NSSelectorFromString("_setPageMuted:")
+        guard wv.responds(to: sel), let imp = wv.method(for: sel) else { return false }
+        unsafeBitCast(imp, to: SetMuted.self)(wv, sel, 1)
+        return true
+    }
+
     /// WebRTC, WebTransport, media capture and link preconnect off (WKPreferences SPI: `_setPeerConnectionEnabled:`,
     /// `_setMediaStreamEnabled:`, `_setMediaDevicesEnabled:`, `_setScreenCaptureEnabled:`,
     /// `_setDNSPrefetchingEnabled:`, and `_setEnabled:forFeature:` for `featuresOff`). Each call is made only when
@@ -603,8 +673,12 @@ enum RigPluginSandbox {
                           "_setScreenCaptureEnabled:", "_setDNSPrefetchingEnabled:"]
 
     /// `only`: the self-test's layer probe (lane PLCI) turns off one switch at a time, a setter name or a feature key,
-    /// to find one a WebKit can't take; the runner always passes nil (every switch).
-    static func harden(_ p: WKPreferences, only: Set<String>? = nil) -> [String] {
+    /// to find one a WebKit can't take; the runner always passes nil (every switch). `window`: a plugin's window, with
+    /// the window switches too.
+    static func harden(_ p: WKPreferences, only: Set<String>? = nil, window: Bool = false) -> [String] {
+        let setters = window ? Self.setters + windowSetters : Self.setters
+        let required = window ? Self.required + windowRequired : Self.required
+        let featuresOff = window ? Self.featuresOff.union(windowFeaturesOff) : Self.featuresOff
         typealias SetBool = @convention(c) (AnyObject, Selector, Bool) -> Void
         typealias SetFeature = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
         var missing: [String] = []
@@ -681,6 +755,8 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
     private weak var runner: RigPluginRunner?
     private let plugin: RigInstalledPlugin
     private let generation: Int
+    /// WINDOW (API 1.2): serves the plugin's window: only package files (no host page at `/`, no fs.open stream).
+    private let window: Bool
     private let lock = NSLock()
     // under `lock`
     private var queue: RigSchemeQueue<Key, Job>
@@ -690,8 +766,10 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
     private let clock0 = Date()
     private let work = DispatchQueue(label: "rig.plugin.scheme", qos: .utility, attributes: .concurrent)
 
-    init(runner: RigPluginRunner, plugin: RigInstalledPlugin, generation: Int, limits: RigPluginLimits) {
+    init(runner: RigPluginRunner, plugin: RigInstalledPlugin, generation: Int, limits: RigPluginLimits,
+         window: Bool = false) {
         self.runner = runner
+        self.window = window
         self.plugin = plugin
         self.generation = generation
         gate = RigSchemeGate(listed: Set(plugin.files.keys).union(["/"]), rate: limits.schemeRate,
@@ -722,7 +800,8 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
         // PL3: a /~f/<h> stream of a granted file has its own limits and abort handling (RigPluginImports,
         // RigStreamGate), not §12.1's (the orchestrator's ruling): handed over before the gate. A handle the run
         // doesn't have falls through to the gate and a 404 below.
-        if let url = req.url, url.scheme?.lowercased() == RigPluginRunner.scheme, url.host?.lowercased() == plugin.id,
+        if !window, let url = req.url, url.scheme?.lowercased() == RigPluginRunner.scheme,
+           url.host?.lowercased() == plugin.id,
            url.port == nil, url.user == nil, url.path.hasPrefix("/~f/"), let r = runner,
            let serve = r.owner?.handleFile, serve(r, String(url.path.dropFirst(4)), task) {
             r.servedFile(url.path, 200)
@@ -742,6 +821,7 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
             return respond(task, 405, "text/plain", Data("GET only".utf8), path: path)
         }
         if path == "/" || path.isEmpty {
+            if window { return respond(task, 404, "text/plain", Data("not found".utf8), path: "/") }
             return respond(task, 200, "text/html; charset=utf-8", Self.page(plugin.manifest), path: "/")
         }
         let rel = String(path.dropFirst())
@@ -877,21 +957,21 @@ final class RigPluginChannel: NSObject, WKScriptMessageHandler {
 /// The plugin page's navigation: its own page once, nothing else ever; no windows, panels, dialogs, downloads,
 /// camera or microphone; a crash goes to the runner.
 final class RigPluginNavigation: NSObject, WKNavigationDelegate, WKUIDelegate {
-    private weak var runner: RigPluginRunner?
+    private weak var page: (any RigPluginPage)?
     private let generation: Int
     private var loaded = false
 
-    init(runner: RigPluginRunner, generation: Int) {
-        self.runner = runner
+    init(page: any RigPluginPage, generation: Int) {
+        self.page = page
         self.generation = generation
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let r = runner else { return decisionHandler(.cancel) }
+        guard let r = page else { return decisionHandler(.cancel) }
         let url = action.request.url
         let ok = !loaded && action.targetFrame?.isMainFrame == true && !action.shouldPerformDownload
-            && url == RigPluginRunner.pageURL(r.id)
+            && url == r.allowedURL
         if ok {
             loaded = true
         } else {
@@ -902,35 +982,37 @@ final class RigPluginNavigation: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        guard let r = runner else { return decisionHandler(.cancel) }
+        guard let r = page else { return decisionHandler(.cancel) }
         let ok = response.isForMainFrame && response.canShowMIMEType
-            && response.response.url == RigPluginRunner.pageURL(r.id)
+            && response.response.url == r.allowedURL
         decisionHandler(ok ? .allow : .cancel)
     }
 
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { runner?.committed(generation) }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { page?.committed(generation) }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { page?.loadFinished(generation) }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        runner?.loadFailed(generation, error.localizedDescription)
+        page?.loadFailed(generation, error.localizedDescription)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        runner?.loadFailed(generation, error.localizedDescription)
+        page?.loadFailed(generation, error.localizedDescription)
     }
 
     /// The public callback: WebKit calls it only when the SPI below is missing (NavigationState.mm prefers the SPI).
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { runner?.terminated(generation, reason: nil) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { page?.terminated(generation, reason: nil) }
 
     /// WKNavigationDelegatePrivate (macOS 10.14+): the same end, with WebKit's `_WKProcessTerminationReason` (lane
     /// PLCI: the macos-15 runner's plugin pages ended with no word why).
     @objc(_webView:webContentProcessDidTerminateWithReason:)
     func webContentProcessDidTerminate(_ webView: WKWebView, reason: Int) {
-        runner?.terminated(generation, reason: reason)
+        page?.terminated(generation, reason: reason)
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        runner?.refusedNavigation("window.open " + (navigationAction.request.url?.absoluteString ?? "?"))
+        page?.refusedNavigation("window.open " + (navigationAction.request.url?.absoluteString ?? "?"))
         return nil
     }
 
@@ -949,6 +1031,7 @@ final class RigPluginNavigation: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        page?.refusedNavigation("file panel")
         completionHandler(nil)
     }
 

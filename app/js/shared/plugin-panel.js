@@ -306,5 +306,6 @@ export function cleanPanelTab(t) {
     id: t.id, title, name: cleanPluginText(t.name, 64) || title,
     state: ['running', 'starting'].includes(t.state) ? t.state : 'stopped',
     canStart: t.canStart === true, why: cleanPluginText(t.why, 120),
+    window: cleanPluginText(t.window, 24), // WINDOW (API 1.2): its own window's title, '' without one
   };
 }

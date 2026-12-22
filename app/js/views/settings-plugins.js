@@ -968,6 +968,10 @@ export function mountPlugins(d) {
             : `Not stopped: ${errText(r)}.`)), 'stop')
           : b('Run', () => act(() => api.start(p.id), (r) => (r.ok ? sayStarting(p)
             : say(`Not started: ${errText(r)}.`))), 'run', { disabled: !run.can, title: run.why }),
+        // WINDOW (API 1.2): the user's own way to a running plugin's window (Perform's tab has the same)
+        p.state === 'running' && api.openWindow && isObj(p.permissions) && p.permissions.window === true
+          ? b('Open window', () => act(() => api.openWindow(p.id), (r) => say(r.ok ? `${nameOf(p)}’s window is open.`
+            : `Its window did not open: ${errText(r)}.`)), 'window') : null,
         // PLUGINS21: a withdrawn version can't run at all (PLUGFOLDER: unsigned no longer blocks)
         blocked && !p.enabled ? null : p.enabled ? b('Disable', () => setOn(p, false), 'disable')
           : b('Enable', () => setOn(p, true), 'enable', { class: 'st-pl-primary' })));

@@ -161,6 +161,22 @@ final class RigPluginStore {
         state = s
     }
 
+    /// WINDOW (2.3): where the user last had the plugin's window, [x, y, width, height] in screen points (nil: never
+    /// opened). Forgotten with the plugin.
+    func windowFrame(_ id: String) -> [Double]? {
+        let a = ((state[id] as? [String: Any])?["window"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }
+        return a?.count == 4 ? a : nil
+    }
+
+    func setWindowFrame(_ id: String, _ f: [Double]) {
+        guard f.count == 4, f.allSatisfy(\.isFinite), windowFrame(id) != f else { return }
+        var s = state
+        var e = s[id] as? [String: Any] ?? [:]
+        e["window"] = f
+        s[id] = e
+        state = s
+    }
+
     func isEnabled(_ id: String) -> Bool { ((state[id] as? [String: Any])?["enabled"] as? Bool) == true }
 
     func setEnabled(_ id: String, _ on: Bool) {
@@ -466,6 +482,9 @@ final class RigPluginStore {
         }
         if let e = m.entry, !listing.files.contains(e) {
             throw RigPluginFilesError(code: "invalid", message: "entry \(e) is not in the folder")
+        }
+        if let e = m.window?.entry, !listing.files.contains(e) { // WINDOW (API 1.2)
+            throw RigPluginFilesError(code: "invalid", message: "window.entry \(e) is not in the folder")
         }
         try ensureRoot()
         let base = root.appendingPathComponent(m.id, isDirectory: true)

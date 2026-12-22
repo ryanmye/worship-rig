@@ -52,6 +52,7 @@ final class RigHost: NSObject, ObservableObject {
     private(set) var pluginPlay: RigPluginPlay?
     private(set) var pluginPanels: RigPluginPanels?
     private(set) var pluginSetlist: RigPluginSetlist?
+    private(set) var pluginWindows: RigPluginWindows?
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
@@ -271,6 +272,9 @@ final class RigHost: NSObject, ObservableObject {
         let panels = RigPluginPanels(plugins: p) // PANELS (2.2): plugin tabs in Perform's sidebar (chains runEvent)
         shellRouter.register(panels)
         pluginPanels = panels
+        let windows = RigPluginWindows(plugins: p) // WINDOW (API 1.2): a plugin's own window (chains runEvent)
+        shellRouter.register(windows)
+        pluginWindows = windows
         pluginSetlist = RigPluginSetlist(plugins: p) // SETLIST (API 1.1): setlist.set / setlist.undo
     }
 

@@ -127,6 +127,8 @@
     pauseAll: function (on) { return shell.call('pluginPauseAll', { on: on === true }); },
     // PLAYNOTES (API 1.1): "Keep playing quietly while I play" for one `play` integration (Rig keeps it)
     setPlayUnder: function (id, on) { return shell.call('pluginSetPlayUnder', { id: str(id), on: on === true }); },
+    // WINDOW (API 1.2): a running plugin's own window, opened or brought to the front
+    openWindow: byId('pluginWindowOpen'),
     hasExport: function (control) { return typeof control === 'string' && live[control] === true; },
     onChange: function (cb) {
       if (typeof cb !== 'function') return function () {};
