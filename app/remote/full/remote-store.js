@@ -58,6 +58,7 @@ export const READ_METHODS = Object.freeze(['get', 'onInfo', 'onNotice', 'keptLib
   'machineMarkers', 'dispose']);
 /** Mutating methods a remote never runs (Mac-only rows, nav without the controller, the mirror's own plumbing). */
 export const REFUSED_METHODS = Object.freeze([...new Set([...MAC_ONLY_HELPERS,
+  'setSurround', // SURROUND (D75): the Mac's own outputs
   'replaceSetlistSongs', // SETLIST (2.2): a plugin's setlist.set, on the Mac only (plugin-setlist.js)
   'putPluginSong', // SONGMAKE (2.5): a plugin's songs.make, on the Mac only (plugin-songs.js)
   'withIds', 'applyMirror', 'next',
