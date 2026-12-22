@@ -289,7 +289,7 @@ try {
 
   await T('NEXTSONG phone: the next song by name with its sign, one place down and skipped from the phone', async () => {
     const sl = () => mac.store.currentSetlist();
-    const was = { ids: [...mac.store.navIds()], id: sl()?.id };
+    const was = { ids: [...mac.store.navIds()], id: sl()?.id, song: curId() };
     if (!was.id) mac.store.addSetlist('Phone set', was.ids, { select: true });
     const list = [...sl().songIds];
     await mac.ctl.selectSong(list[0], { index: 0 });
@@ -327,6 +327,10 @@ try {
     mac.store.setSkip(sl().id, 1, false);
     mac.store.moveSong(sl().id, 1, 2);
     assert.deepEqual(sl().songIds, list);
+    // the set and the song of before: later tests step on from there
+    if (!was.id) mac.store.deleteSetlist(sl().id);
+    await mac.ctl.selectSong(was.song);
+    await until(() => curId() === was.song, 5000, 'the song of before');
   });
 
   await T('phone Edit: friendly subset first, More… for the whole panel; an EQ band edited lands on the Mac',

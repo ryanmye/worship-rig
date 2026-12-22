@@ -1533,11 +1533,12 @@ final class RigSelfTestRunner {
             report.check("note", finite && db > -100, required: false, ms: 600,
                          finite ? "note 60 vel 100 on the current song: peak \(String(format: "%.1f", db)) dBFS"
                                 : "note 60 vel 100: the output peak is not finite")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in stepAudioUnits() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in stepMigration() }
         }
     }
 
     /// AUHOST (D90): RigSelfTestAudioUnits.swift. RIG_SELFTEST_AU=<n>: n song switches, then the end of the run.
+    /// After the migration step: its two songs are edits, and the first-launch offer needs an untouched library.
     private func stepAudioUnits() {
         #if os(macOS)
         let soak = env["RIG_SELFTEST_AU"].flatMap(Int.init)
@@ -1545,17 +1546,17 @@ final class RigSelfTestRunner {
         audioUnitsStep = step
         step.run { [self] in
             audioUnitsStep = nil
-            soak == nil ? stepMigration() : finish()
+            soak == nil ? stepPacks() : finish()
         }
         #else
-        stepMigration()
+        stepPacks()
         #endif
     }
 
     private func stepMigration() {
         guard let dir = env["RIG_ELECTRON_BACKUPS"], !dir.isEmpty else {
             report.set("migration", NSNull())
-            return stepPacks()
+            return stepAudioUnits()
         }
         let t = Date()
         let marker = env["RIG_SELFTEST_IMPORT_MARKER"].flatMap { $0.isEmpty ? nil : $0 } ?? RigSelfTest.defaultMarker
@@ -1565,7 +1566,7 @@ final class RigSelfTestRunner {
                 let m: [String: Any] = ["dir": dir, "outcome": outcome]
                 report.set("migration", m)
                 report.check("migration", false, ms: ms(since: t), "first-launch offer from \(dir): \(outcome)")
-                return stepPacks()
+                return stepAudioUnits()
             }
             js(RigSelfTestScripts.importProbe, ["marker": marker, "timeoutMs": 10000]) { [self] d, err in
                 let hit = (d?["hit"] as? Bool) == true
@@ -1578,7 +1579,7 @@ final class RigSelfTestRunner {
                 report.check("migration", hit && schema == 2, ms: ms(since: t),
                              hit ? "imported '\(marker)' from \(dir): \(songs) songs, schema \(schema)"
                                  : "'\(marker)' not in the library after the import (\(why))")
-                stepPacks()
+                stepAudioUnits()
             }
         }
     }
