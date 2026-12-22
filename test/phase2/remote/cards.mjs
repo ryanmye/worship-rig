@@ -256,6 +256,7 @@ try {
   });
 
   await T('no WebSocket: the card works over polling too', async () => {
+    m.plug.set({ able: true, state: 'running', play: 'playing', mood: 'rain' });
     const { ctx, page } = await phone(m, { noWebSocket: true });
     await waitCard(page, /^Rain/);
     m.plug.got.splice(0);
@@ -297,6 +298,7 @@ try {
   });
 
   await T('hidden, a page closes its card at the Mac; seen again, it opens it', async () => {
+    m.plug.set({ able: true, state: 'running', play: 'playing', mood: 'rain' });
     await until(() => m.plug.open.length === 0, 2000, 'the phones above gone, their cards closed');
     const { ctx, page } = await phone(m);
     await until(() => m.plug.open.length === 1, 2000, 'open');

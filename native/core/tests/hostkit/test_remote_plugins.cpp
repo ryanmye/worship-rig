@@ -180,6 +180,10 @@ TEST_SUITE("hostkit-remote-plugins") {
     CHECK(r.opened() == R"({"do":"open","ids":[]})");
     r.svc.command(a, body(R"("do":"open","plugin":"org.x.amb")"));
     CHECK(has(r.opened(), "org.x.amb"));
+    r.svc.plugins().close(a);  // its last socket went
+    CHECK(r.opened() == R"({"do":"open","ids":[]})");
+    r.svc.command(a, body(R"("do":"open","plugin":"org.x.amb")"));
+    CHECK(has(r.opened(), "org.x.amb"));
     r.svc.removeToken(a);
     CHECK(r.opened() == R"({"do":"open","ids":[]})");
   }
