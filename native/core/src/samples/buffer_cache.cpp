@@ -177,6 +177,21 @@ bool BufferCache::skipped(const std::string &url) {
   return false;
 }
 
+bool BufferCache::fits(double extra) const {
+  if (!cfg_.hardCapBytes) return true;
+  double kept = 0;
+  for (const auto &kv : entries_)
+    if (kv.second->refs > 0 || (protect_ && protectedKey(kv.first))) kept += static_cast<double>(kv.second->bytes);
+  return kept + extra <= static_cast<double>(cfg_.hardCapBytes);
+}
+
+bool BufferCache::forgiveCap(const std::string &url) {
+  auto it = failed_.find(url);
+  if (it == failed_.end() || !it->second.cap) return false;
+  failed_.erase(it);
+  return true;
+}
+
 std::string BufferCache::keyOf(const std::string &url, int midi, double maxSec) const {
   if (!(maxSec > 0)) return url;
   auto it = meta_.find(url);
@@ -586,7 +601,7 @@ void BufferCache::finish(Done &d) {
       if (cfg_.hardCapBytes && bytes_ + b.bytes > cfg_.hardCapBytes) {
         // T00c hard cap: what is left is referenced / pinned / protected: refuse the buffer (retry window applies)
         ++capRefused_;
-        failed_[d.url] = {now(), false};
+        failed_[d.url] = {now(), false, true};
         if (!capWarned_ && cfg_.warnMemory) {
           capWarned_ = true;
           cfg_.warnMemory("sample cache full (" + std::to_string(cfg_.hardCapBytes / (1024 * 1024)) +

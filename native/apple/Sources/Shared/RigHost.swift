@@ -400,6 +400,14 @@ final class RigHost: NSObject, ObservableObject {
         return UnsafePointer(p)
     }
 
+    #if os(macOS)
+    /// FULLER (D83): what one song's own samples may take when they alone pass the 700 MB cache: the core's 1050 MB on a
+    /// Mac with 8 GB, a tenth of the memory above that (1638 MB with 16 GB), 3 GB at most.
+    static func songMemoryMB(physical: UInt64) -> UInt32 {
+        UInt32(min(3072, max(1050, physical / 1_048_576 / 10)))
+    }
+    #endif
+
     private func createEngine() {
         var cfg = rig_config()
         rig_config_init(&cfg)
@@ -409,6 +417,7 @@ final class RigHost: NSObject, ObservableObject {
         cfg.profile = RIG_PROFILE_IPAD
         #else
         cfg.profile = RIG_PROFILE_DESKTOP
+        cfg.cache_hard_mb = Self.songMemoryMB(physical: ProcessInfo.processInfo.physicalMemory)
         #endif
         cfg.app_dir = cstr(RigPaths.appDir.path)
         cfg.recordings_dir = cstr(RigPaths.recordingsDir.path)

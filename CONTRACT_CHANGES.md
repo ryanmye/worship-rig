@@ -18576,3 +18576,13 @@ untouched; no new third-party code; no bridge change.
 - On it: `createPlayHost`'s queue, `createSoundHost`'s duck timer, the controller's `glideMix` and learned-knob write, remote-host's
   `patch` and `ctl` feeds. No change to the plugin API, the caps or a visible window.
 - Tests: unit shared/quick-timers (a page whose timers run once a second), the self-test's plugins-play row (`clockTicks`).
+
+### Samples refused for room (D83)
+
+- `rig_config.cache_hard_mb` (new last field, read only when `struct_size` covers it; 0 = 1.5 x `cache_mb`, never less; ignored on the
+  iPad). RigHost sets it from the Mac's memory (`songMemoryMB`).
+- `stats.samplesLacking` (samples the playing song still waits for, broken files not counted) and `stats.samplesRefilled` (tables sent
+  after a refusal). `BufferCache::fits`, `forgiveCap`, `refusedForRoom`; `SamplerSetup::lastNote`.
+- `status.memory.short`: the id of the song that lacks samples for 15 s or more (absent otherwise), with `LACKING_NOTE` as `note`; one line
+  under the song's name in the v6 Edit (`v6e-short`).
+- Tests: ctest `sample_refill` (refusal, retry, order, the limits), phase1/shell/memory.

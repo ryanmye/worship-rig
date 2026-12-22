@@ -232,6 +232,7 @@ void SamplerInstrument::noteOn(int note, int vel, float velGain, std::int64_t fr
   if (!zones_ || zones_->layers.empty()) return;
   const double t = timeOf(frame);
   const int n = std::clamp(note, 0, 127);
+  if (setup_.lastNote) setup_.lastNote->store(n, std::memory_order_relaxed);
   // the Model hands the touch-curved velocity as float; a plain vel/127 (the linear curve) is recovered in double
   // so the gain matches the JS bit for bit
   const double lin = std::clamp(vel, 0, 127) / 127.0;

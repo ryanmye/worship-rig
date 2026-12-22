@@ -534,3 +534,7 @@
 .v6.v6-edit .v6e-touchkb b { color: var(--text); }
 .v6.v6-edit .v6e-touch .v6e-link { min-height: 44px; }
 .v6.v6-edit .v6e-mroute[data-route="bend"] { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+
+/* FULLER (D83): the song needs more memory than there is: one quiet line under its name */
+.v6e-short { margin: 2px 0 0; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.v6e-short[hidden] { display: none; }

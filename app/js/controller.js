@@ -156,6 +156,13 @@ const WARM_SHARE_OF_CAP = 0.8;
 export const LARGE_SET_NOTE = 'Large set: loading songs as you go';
 /** status.memory.note when the current song alone passes PIN_BUDGET_MB (L-8): it is pinned alone. */
 export const songAloneNote = (mb) => `This song alone is ${Math.round(mb)} MB`;
+/**
+ * FULLER (D83): status.memory.note, and one line on the song in Edit, when the playing song still lacks samples after
+ * LACKING_MS: there is no room for all of them, whatever else is let go. Never toasted.
+ */
+export const LACKING_NOTE = 'This song has more sound than this Mac’s memory can hold, so some notes play a neighbouring sample. '
+  + 'Fewer sounds in it will fix that.';
+const LACKING_MS = 15000;
 /** A learned CC button held at ≥ 64 fires again after this long (press-only footswitches; round4-controller C9). */
 const CC_RETRIGGER_MS = 150;
 /**
@@ -1499,6 +1506,7 @@ export function createController(o) {
   // L-8: the newest window applied with {pin:'replace'} ({ids, mb, oversizeMB}); null = none / count window
   let pinPlan = null;
   let overCap = false;
+  let lackingSince = null; // FULLER: {id, at}: the song that plays has lacked samples since then
   let aloneNoted = null; // song id the "This song alone is …" 'memory' event last fired for
   /**
    * Refresh status.memory from engine._debugStats() (called after every preload and from the watchdog tick). L-8:
@@ -1528,6 +1536,10 @@ export function createController(o) {
       emit('memory', { mode: memMode, overCap: true, pinnedMB, capMB, note: OVER_CAP_NOTE });
     }
     overCap = over;
+    const lacking = num(d && d.samplesLacking) || 0;
+    if (!lacking || !applied) lackingSince = null;
+    else if (lackingSince?.id !== applied.id) lackingSince = { id: applied.id, at: now() };
+    const short = lackingSince !== null && now() - lackingSince.at >= LACKING_MS;
     setStatus({
       memory: {
         mode: probing && memMode === 'large-set' ? 'setlist' : memMode,
@@ -1538,7 +1550,8 @@ export function createController(o) {
         setMB: round(memSetMB),
         windowMB: plan ? round(plan.mb) : null,
         pinnedSongs: plan ? plan.ids.length : null,
-        note: alone || (memMode === 'large-set' && !probing ? LARGE_SET_NOTE : null),
+        ...(short ? { short: lackingSince.id } : {}), // the song that can't be whole here
+        note: short ? LACKING_NOTE : alone || (memMode === 'large-set' && !probing ? LARGE_SET_NOTE : null),
       },
     });
   }

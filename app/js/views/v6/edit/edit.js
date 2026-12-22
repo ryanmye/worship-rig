@@ -360,6 +360,18 @@ export function mountEditV6(el, ctx) {
     core.cleanups.push(() => cancelAnimationFrame(nameRaf));
   }
 
+  // FULLER (D83): the song that plays has more samples than fit: said here, on the song, and nowhere on stage
+  const shortLine = h('p.v6e-short', { role: 'status', hidden: true, 'data-testid': 'v6e-short' });
+  headHost.append(shortLine);
+  const renderShort = () => {
+    const m = controller.status?.memory;
+    const on = !!m?.short && m.short === store.currentSong()?.id;
+    shortLine.hidden = !on;
+    if (on) shortLine.textContent = m.note;
+  };
+  core.listen(controller, 'status', renderShort);
+  renderShort();
+
   // ---------------------------------------------------------------- rig tabs
   /** @type {Map<string, {el:HTMLElement, name:HTMLElement, sub:HTMLElement, cd:HTMLElement}>} */
   const tabRecs = new Map();
