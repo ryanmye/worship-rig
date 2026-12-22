@@ -499,6 +499,61 @@ TEST_SUITE("ext") {
     rig_destroy(e);
   }
 
+  TEST_CASE("the device's rate changes: the shell is told, silence until the plugin is set up again, then it plays") {
+    FakeShell shell;
+    rig_config cfg;
+    rig_config_init(&cfg);
+    cfg.on_event = [](void *, const char *, size_t) {};
+    rig_engine *e = rig_create(&cfg, nullptr);
+    REQUIRE(e);
+    REQUIRE(rig_ext_install(e, &shell.host) == RIG_OK);
+    auto post = [&](const std::string &m) { rig_post(e, m.data(), m.size()); };
+    std::vector<float> l(256), r(256);
+    // the loudest sample of `blocks` device blocks, the plugin keeping up
+    auto play = [&](int blocks) {
+      float peak = 0;
+      for (int k = 0; k < blocks; ++k) {
+        float *out[2] = {l.data(), r.data()};
+        rig_render(e, out, 2, 256, 0);
+        for (float x : l) peak = std::max(peak, std::fabs(x));
+        std::lock_guard<std::mutex> lk(shell.mu);
+        for (auto &[id, p] : shell.all)
+          while (!p->closed && p->step()) {
+          }
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+      }
+      return peak;
+    };
+    post(R"({"v":1,"op":"hello","protocol":1,"id":1})");
+    post(R"({"v":1,"op":"audio","action":"start"})");
+    post(R"({"v":1,"op":"prepare","id":2,"patch":)" + patch(slot("a")) + "}");
+    post(R"({"v":1,"op":"commit","token":1})");
+    play(100);
+    post(R"({"v":1,"op":"play","e":"on","n":60,"vel":127})");
+    CHECK(play(100) > 0.01f);
+    rig_device_info d{};
+    d.struct_size = sizeof d;
+    d.device_id = "other";
+    d.device_name = "Other";
+    d.sample_rate = 44100;
+    d.channels = 2;
+    d.buffer_frames = 256;
+    rig_host_audio_started(e, &d);
+    play(300);  // the old sound's tail in the master chain goes too
+    {
+      std::lock_guard<std::mutex> lk(shell.mu);
+      CHECK(shell.last().rate == 44100);
+      for (float &v : shell.last().level) v = 0;
+    }
+    CHECK(play(50) < 1e-3f);
+    post(R"({"v":1,"op":"play","e":"off","n":60})");
+    shell.last().ready();  // set up at the new rate
+    play(20);
+    post(R"({"v":1,"op":"play","e":"on","n":62,"vel":127})");
+    CHECK(play(100) > 0.01f);
+    rig_destroy(e);
+  }
+
   TEST_CASE("threads: a device, a control loop and render threads that come and go (for TSan)") {
     FakeShell shell;
     rig_config cfg;
