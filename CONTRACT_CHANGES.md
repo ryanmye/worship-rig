@@ -18337,3 +18337,39 @@ note still brings the level back at once, and releases the plugin's notes. `soun
 - **Tests.** core tests/test_plugin_level.cpp (10; every synth and organ patch at level 0), tests/test_fade_in.cpp,
   tests/test_reverb_cut.cpp; unit play, play-mirror, kbd; shell attack, scene-snap; swift-unit play; ui-v6-edit and
   remote-full "ATTACK"; the self-test's plugins-play row (play.level, fade, PANIC with no session).
+
+## SONGMAKE (2.5): plugins make songs of their own (plugin API 1.4 `songs`, D74)
+
+Mac app only (plugins run there). The contract is rigbuild SONGMAKE.md and the SDK's spec §9.10 (branch
+`api-1.4-songs`; the two schemas in native/docs/plugin-api are its copies). `app/js/engine` and native/core are
+untouched; no new third-party code; no bridge change.
+
+- **Manifest.** `permissions.songs: true` (integrations, `api` 1.4: host rule). `RigPluginAPI.minor` = 4. Sheet lines
+  `SONGS_WORDS`, `INSTRUMENTS_WORDS` (plugin-sheet.js), both with key `songs`.
+- **Methods** (RigPluginPolicy `songsGate`; shapes in RigPluginSongPolicy.swift): `songs.make {name, song, force?}` →
+  `{id, created, missing}`, `songs.list`, `songs.read`, `songs.remove`, `instruments.find`. Buckets: make + remove 2/s
+  burst 4, the three that read 4/s burst 16. `force: true` takes the user's last input (panel or window, 2 s;
+  `takeUserInput`, shared with `sounds.import`). New error code `edited`.
+- **Path.** RigPluginSongs (extraMethods) → `__rigShell.pluginSongs(from, {op, args})` (main.js) →
+  `app/js/plugin-songs.js`, loaded on the first call, which waits for `controller.start()` so that My Samples are
+  listed.
+- **plugin-songs.js.** `parseSong` (the format from the PARAMS table: `formatShape()`, which
+  RigPluginSongPolicy.formatJSON copies, held equal by a test), `catalogOf` / `resolveWishes` / `findInstruments`,
+  `buildSong`, `readSong`, `songSig` / `isEdited`, `removePluginSong` (Settings' Remove uses it too),
+  `createPluginSongs`. Left-out fields get the row's own default, not the place's role's.
+- **Song fields.** `plugin` (a plugin id) and `pluginMade {name, sig, was: {hearIn, playIn, transposeOctave, minor,
+  tempo, volume}}`, both optional, checked by `normalizeSong`. `store.set` can only take them off.
+  `store.putPluginSong(song, {at})`: a plugin's song written whole (in place, new at the end, or put back at `at`),
+  never selected, refused when read-only or past the restore cap; a mirror refuses it. `addSong` and `duplicateSong`
+  drop the mark. No SCHEMA change: 2.4 keeps the two fields as unknown ones.
+- **Kinds.** instrument-names.js: `wind`, `plucked`, `percussion`; a `user:` instrument's kind comes from its group's
+  last part ("Library / Pads"); the name decides only for the three new words, and only where the group says nothing
+  better (or "Guitar", or a library's strings). The `song` topic's `places[].kind` has them too.
+- **UI.** Perform's and Edit's ⋯ song menus end with "Made by <plugin> (plugin)" (`madeByLine`). Settings › Plugins ›
+  <name> has Songs: each one, "changed by you", in how many setlists, Remove (with Undo). The Remove… sheet says the
+  songs stay. Settings' `toast` now passes its options on (an action button was lost there).
+- **Self-test.** Row **plugins-songs** (RigSelfTestSongs.swift, after plugins-sounds; required on a Mac, reported on
+  CI). `pluginBudget` 121 s, the watchdog 286 s, check.sh's outer timeout 321 s.
+- **Tests.** test/unit/plugins/songs.test.mjs (20) and swift-unit songs.swift share songs-vectors.json (the SDK's
+  tests run it as well); 6 manifest vectors; settings "Plugins (SONGMAKE)"; native-shell "SONGMAKE (2.5)"; ui-v6 and
+  edit-v2 song menus.

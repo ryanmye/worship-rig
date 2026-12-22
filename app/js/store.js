@@ -1237,6 +1237,42 @@ export function droneInstrument(v) {
 export const DRONE_INSTRUMENT_MAX = 256;
 const utf8Len = (s) => new TextEncoder().encode(String(s)).length;
 
+/** SONGMAKE (2.5): a plugin id, as RigPluginManifest.idPattern takes it (3 to 64 characters). */
+const PLUGIN_ID_RE = /^(?=.{3,64}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+/**
+ * SONGMAKE (2.5, plugin API 1.4): the mark on a song a plugin made (plugin-songs.js writes both): `plugin` = its id,
+ * `pluginMade` = {name, sig, was}: the plugin's name, the hash of what was written (songSig) and the key, tempo and
+ * volume as written. Both optional; a bad id drops both, a bad pluginMade only itself (the song then counts as edited,
+ * so the plugin can't write over it unasked). Changes `out`.
+ */
+function normalizePluginMark(out) {
+  if (!hasOwn(out, 'plugin') && !hasOwn(out, 'pluginMade')) return;
+  const m = out.pluginMade;
+  delete out.pluginMade;
+  if (typeof out.plugin !== 'string' || !PLUGIN_ID_RE.test(out.plugin)) {
+    delete out.plugin;
+    return;
+  }
+  if (!isObj(m) || typeof m.sig !== 'string' || !/^[0-9a-f]{14}$/.test(m.sig) || !isObj(m.was)) return;
+  const w = m.was;
+  out.pluginMade = {
+    // shown in the song's menu: no control, bidi or invisible characters (no plugin code here: a library is read on
+    // hosts without plugins too)
+    name: str(m.name, '', 64).replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\u2028\u2029]+/gu, ' ').trim(), sig: m.sig,
+    was: {
+      hearIn: pc(w.hearIn, 0), playIn: pc(w.playIn, 0), transposeOctave: int(w.transposeOctave, -1, 1, 0),
+      minor: bool(w.minor, false), tempo: w.tempo === null || w.tempo === undefined ? null : num(w.tempo, 30, 300, null),
+      volume: clamp('master.volume', w.volume),
+    },
+  };
+}
+/** SONGMAKE: a copy of a plugin's song is the user's own: no mark. @param {object} song @returns {object} */
+export function withoutPluginMark(song) {
+  if (!isObj(song)) return song;
+  const { plugin, pluginMade, ...rest } = song;
+  return rest;
+}
+
 /**
  * @param {*} raw
  * @param {string} [id]
@@ -1269,6 +1305,7 @@ export function normalizeSong(raw, id, { legacy = false } = {}) {
     if (chart) out.chart = chart;
     else delete out.chart;
   }
+  normalizePluginMark(out);
   // D55: optional, absent until the first chart / notes edit; an unusable one is dropped (idempotent)
   for (const [field, c] of Object.entries(HISTORIES)) {
     if (!hasOwn(out, c.key)) continue;
@@ -2670,6 +2707,10 @@ export function createStore(opts = {}) {
         const hist = normalizeHistory(value, field === 'chartHistory' ? 'chart' : 'notes');
         return hist ? { segs, value: hist } : null;
       }
+      // SONGMAKE: the mark is only ever taken off here (putPluginSong writes it)
+      if (field === 'plugin' || field === 'pluginMade') {
+        return rest.length || (value !== null && value !== undefined) ? null : { segs, value: undefined };
+      }
       if (rest.length) return { segs, value: clone(value) }; // unknown nested fields
       switch (field) {
         case 'playIn':
@@ -3529,7 +3570,7 @@ export function createStore(opts = {}) {
      */
     addSong(from, o = {}) {
       const id = idGen('song');
-      const src = from ? withoutHistory(clone(from)) : blankSong(); // D55 review S7: a copy starts its own history
+      const src = from ? withoutPluginMark(withoutHistory(clone(from))) : blankSong(); // D55 review S7: its own history
       if (typeof src.id === 'string' && src.id.startsWith('factory:') && !src.factoryId) src.factoryId = src.id;
       const song = normalizeSong({ ...src, name: o.name ?? src.name }, id);
       if (songOverflows(song)) return null; // C-SHIP (chart-view O4): nothing written
@@ -3555,7 +3596,7 @@ export function createStore(opts = {}) {
       const newId = idGen('song');
       const before = navState(navBase()); // U7a skeptic F1
       // D55 review S7: a duplicate starts its own history (the original's versions and their devices stay there)
-      const copy = normalizeSong({ ...withoutHistory(clone(s)), name: `${s.name} (copy)` }, newId);
+      const copy = normalizeSong({ ...withoutPluginMark(withoutHistory(clone(s))), name: `${s.name} (copy)` }, newId);
       if (songOverflows(copy)) return null; // C-SHIP (chart-view O4): nothing written
       const paths = [put(['songs', newId], copy)];
       const order = state.songOrder.slice();
@@ -3606,6 +3647,41 @@ export function createStore(opts = {}) {
       }
       changed(paths);
       return true;
+    },
+
+    /**
+     * SONGMAKE (2.5, plugin API 1.4): a plugin's song (plugin-songs.js, which decides whose it is), written whole and
+     * normalised. An id the library has: in that song's place. Another id: put back (Undo of a removal) at `at` in the
+     * library order. No id: a new song at the end. It is never selected and goes in no setlist.
+     * @param {object} song a Song with `plugin` and `pluginMade`
+     * @param {{at?:number}} [o]
+     * @returns {{ok:true, id:string} | {ok:false, error:'read-only'|'full'|'invalid'}} full: the restore cap, said in a
+     *   notice (D9)
+     */
+    putPluginSong(song, { at = state.songOrder.length } = {}) {
+      if (mirror || readOnlyReason !== null) return { ok: false, error: 'read-only' };
+      if (!isObj(song) || (song.id !== undefined && song.id !== null && (typeof song.id !== 'string' || !song.id
+        || isReservedKey(song.id) || isTrialId(song.id)))) return { ok: false, error: 'invalid' };
+      const id = song.id || idGen('song');
+      const old = hasOwn(state.songs, id) ? state.songs[id] : null;
+      const next = normalizeSong(clone(song), id);
+      if (!next.plugin) return { ok: false, error: 'invalid' };
+      const grow = JSON.stringify(next).length + (old ? -JSON.stringify(old).length : 64);
+      const what = `“${next.name}” was not ${old ? 'changed' : 'added'}`;
+      if (roomFor(() => JSON.stringify(state).length + grow, what)) {
+        return { ok: false, error: 'full' };
+      }
+      const before = navState(navBase());
+      const paths = [put(['songs', id], next)];
+      if (!old) {
+        const order = state.songOrder.slice();
+        const k = Math.max(0, Math.min(order.length, at));
+        order.splice(k, 0, id);
+        paths.push(put(['songOrder'], order));
+        if (before.listId === null) paths.push(...reposition(before, null, insertAtPos(k)));
+      }
+      changed(paths);
+      return { ok: true, id };
     },
 
     /** Reset a factory-derived song's sound to the factory version (keeps id, name edits are reset; keeps key fields). */

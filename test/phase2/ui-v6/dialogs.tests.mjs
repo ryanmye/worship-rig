@@ -553,6 +553,27 @@ export async function dialogTests(x) {
     await until(() => !!document.querySelector('[data-testid="v6-bank-setpop"]'));
     await page.click(tid(`v6-bank-setlist-${slId}`));
     await until(({ sl, id }) => window.__rig.store.get().setlists[sl].songIds.includes(id), { sl: slId, id: s0.id });
+    // SONGMAKE (2.5): a song a plugin made says so, last in the menu; this one, and its copy, are the user's
+    await openMenu();
+    assert.equal(await ev(() => !!document.querySelector('[data-testid="v6-sm-made-by"]')), false);
+    await page.keyboard.press('Escape');
+    const made = await ev((id) => {
+      const { id: _id, ...s } = JSON.parse(JSON.stringify(window.__rig.store.getSong(id)));
+      const was = { hearIn: 0, playIn: 0, transposeOctave: 0, minor: false, tempo: null, volume: 0.5 };
+      return window.__rig.store.putPluginSong({ ...s, name: 'By a plugin', plugin: 'org.example.moods',
+        pluginMade: { name: 'Moods <i>', sig: '0'.repeat(14), was } }).id;
+    }, s0.id);
+    await ev((id) => window.__rig.controller.selectSong(id), made);
+    await until((id) => window.__rig.store.currentSong().id === id, made);
+    await settled();
+    await openMenu();
+    assert.equal(await page.textContent(tid('v6-sm-made-by')), 'Made by Moods <i> (plugin)');
+    await shot('songmake-songmenu-1280.png');
+    await page.keyboard.press('Escape');
+    await ev((id) => window.__rig.controller.selectSong(id), s0.id);
+    await until((id) => window.__rig.store.currentSong().id === id, s0.id);
+    await settled();
+    await ev((id) => window.__rig.store.deleteSong(id), made);
     // Export this song…: one file
     await openMenu();
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click(tid('v6-sm-export'))]);

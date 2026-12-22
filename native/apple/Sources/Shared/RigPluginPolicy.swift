@@ -110,8 +110,14 @@ struct RigPluginLimits {
     var soundSetBurst = 40.0
     var soundListRate = 2.0
     var soundListBurst = 6.0
+    /// SONGMAKE (API 1.4): songs.make and .remove together 2 a second, burst 4 (as remote-ops HEAVY_OPS); songs.list,
+    /// .read and instruments.find together 4, burst 16 (an export of a plugin's songs).
+    var songsWriteRate = 2.0
+    var songsWriteBurst = 4.0
+    var songsReadRate = 4.0
+    var songsReadBurst = 16.0
     /// How long after the user's own input on the plugin's panel its window.open works (SOUNDS: and, from the panel or
-    /// the window, its sounds.import).
+    /// the window, its sounds.import; SONGMAKE: its songs.make with `force`).
     var windowOpenAfterInput: TimeInterval = 2
     /// How long the window's page may take to load.
     var windowLoadTimeout: TimeInterval = 10
@@ -461,7 +467,8 @@ enum RigPluginError {
     static let codes: Set<String> = ["invalid", "locked", "mac-only", "rate-limited", "too-large", "failed",
                                      "no-permission", "unknown-method", "scope", "busy", "cancelled", "timeout",
                                      "api-version", "stopped",
-                                     "refused"] // API 1.2: window.open, sounds.import without the user's input
+                                     "refused", // API 1.2: window.open, sounds.import without the user's input
+                                     "edited"] // API 1.4: the user has changed the plugin's song
 
     /// A remote-host ack error (remote-ops.js ERRORS) as the plugin gets it: the tier refusals are `no-permission`,
     /// the shared names pass, the rest (stale, need-confirm, history-full, wrong-pick) are `failed`.
@@ -741,6 +748,12 @@ final class RigPluginSession {
         "sounds.stop": Method(kind: .integration, permission: "sounds"),
         "sounds.import": Method(kind: .integration, permission: "sounds"),
         "sounds.remove": Method(kind: .integration, permission: "sounds"),
+        // SONGMAKE (API 1.4): answered by RigPluginSongs (extraMethods) after songsGate
+        "songs.make": Method(kind: .integration, permission: "songs"),
+        "songs.list": Method(kind: .integration, permission: "songs"),
+        "songs.read": Method(kind: .integration, permission: "songs"),
+        "songs.remove": Method(kind: .integration, permission: "songs"),
+        "instruments.find": Method(kind: .integration, permission: "songs"),
     ]
     /// Answered here, in this file or by the runner (storage): PL2's own methods.
     static let builtIn: Set<String> = ["rig.info", "settings.get", "storage.get", "storage.set", "status.set",
@@ -814,6 +827,9 @@ final class RigPluginSession {
     private var soundSetBucket: RigTokenBucket
     private var soundListBucket: RigTokenBucket
     private var lastWindowInput: TimeInterval?
+    /// SONGMAKE: songs.make / .remove; songs.list / .read, instruments.find.
+    private var songsWriteBucket: RigTokenBucket
+    private var songsReadBucket: RigTokenBucket
     private var lastNotify: TimeInterval?
     private var badWindow: RigEventWindow
     private var deniedWindow: RigEventWindow
@@ -891,6 +907,8 @@ final class RigPluginSession {
         soundPlayBucket = RigTokenBucket(rate: limits.soundPlayRate, burst: limits.soundPlayBurst)
         soundSetBucket = RigTokenBucket(rate: limits.soundSetRate, burst: limits.soundSetBurst)
         soundListBucket = RigTokenBucket(rate: limits.soundListRate, burst: limits.soundListBurst)
+        songsWriteBucket = RigTokenBucket(rate: limits.songsWriteRate, burst: limits.songsWriteBurst)
+        songsReadBucket = RigTokenBucket(rate: limits.songsReadRate, burst: limits.songsReadBurst)
         badWindow = RigEventWindow(window: limits.misbehaviourWindow)
         deniedWindow = RigEventWindow(window: limits.misbehaviourWindow)
         limitedWindow = RigEventWindow(window: limits.misbehaviourWindow)
@@ -1155,6 +1173,7 @@ final class RigPluginSession {
             if let out = panelGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = windowGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = soundsGate(id, method, args as? [String: Any] ?? [:], now) { return out }
+            if let out = songsGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = integrationGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if extraMethods.contains(method) {
                 if pluginCalls.count >= Self.maxPendingCalls {
@@ -1375,10 +1394,7 @@ final class RigPluginSession {
             return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
         }
         if method == "sounds.import" {
-            let at = [lastUserInput, lastWindowInput].compactMap { $0 }.max()
-            lastUserInput = nil
-            lastWindowInput = nil
-            guard let at, now >= at, now - at <= limits.windowOpenAfterInput else {
+            guard takeUserInput(now) else {
                 bump("soundsRefused")
                 return [.send(error(id, "refused", "sounds.import works only within 2 s of the user's input on your panel "
                                                    + "or window; Settings › Plugins has Add sounds…")),
@@ -1387,6 +1403,39 @@ final class RigPluginSession {
         }
         bump("soundCalls")
         return nil
+    }
+
+    /// SONGMAKE: the bucket, the call's shape (RigPluginSongPolicy), and for `force`, which writes over what the user has
+    /// changed, their own input on the panel or in the window just before. nil: go on to RigPluginSongs.
+    private func songsGate(_ id: Any, _ method: String, _ a: [String: Any], _ now: TimeInterval) -> [Output]? {
+        let ok: Bool
+        switch method {
+        case "songs.make", "songs.remove": ok = songsWriteBucket.take(now)
+        case "songs.list", "songs.read", "instruments.find": ok = songsReadBucket.take(now)
+        default: return nil
+        }
+        if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
+        if let why = RigPluginSongPolicy.check(method, a) {
+            bump("songsRefused")
+            return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
+        }
+        if method == "songs.make", (a["force"] as? Bool) == true, !takeUserInput(now) {
+            bump("songsRefused")
+            return [.send(error(id, "refused", "songs.make force works only within 2 s of the user's input on your panel "
+                                               + "or window")),
+                    .refused(what: method, code: "refused")]
+        }
+        bump("songCalls")
+        return nil
+    }
+
+    /// The user's input on the panel or in the plugin's window no more than 2 s ago, not used yet: used now.
+    private func takeUserInput(_ now: TimeInterval) -> Bool {
+        let at = [lastUserInput, lastWindowInput].compactMap { $0 }.max()
+        lastUserInput = nil
+        lastWindowInput = nil
+        guard let at else { return false }
+        return now >= at && now - at <= limits.windowOpenAfterInput
     }
 
     /// SOUNDS: a click or a key in the plugin's own window (RigPluginNSWindow). It never lets window.open through.

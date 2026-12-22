@@ -1819,6 +1819,20 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
       return { ok: false, error: 'failed' };
     });
   };
+  // SONGMAKE (API 1.4): an integration's songs.* / instruments.find (Swift checked the permission, rate, shape and, for
+  // `force`, the user's input just before). plugin-songs.js is loaded on the first call only.
+  let pluginSongs = null;
+  globalThis.__rigShell.pluginSongs = (from, req) => {
+    pluginSongs ||= import('./plugin-songs.js').then((m) => m.createPluginSongs({
+      store, toast, instruments: () => engine.listInstruments?.() || [], ready: started,
+      packs: () => controller.userSamplePacks?.(),
+    }));
+    return pluginSongs.then((ps) => ps.call(from, req), (err) => {
+      console.warn('[plugins] plugin-songs.js could not load', err);
+      pluginSongs = null;
+      return { ok: false, error: 'failed' };
+    });
+  };
   // lane PL8 (midway review M4): the plugin instance's lag governor, read-only, for the self-test (null: none yet)
   globalThis.__rigShell.pluginLag = () => (pluginActions ? pluginActions.then((pa) => pa.lag(), () => null) : null);
   // PLUGINS21: a plugin update installs only at a quiet moment, never mid-song: no input (notes, keys, pedals, the

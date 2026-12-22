@@ -484,8 +484,8 @@ func testSessionPL1() {
     expect(RigPluginSession.validId("é") == nil, "S3: not ASCII")
     expect(RigPluginSession.validId("a b") == nil, "S3: no space")
     expect(RigPluginSession.validId("a\n") == nil, "S3: no control character")
-    // error codes: the closed list of 15; remote-host's tier refusals are no-permission
-    expect(RigPluginError.codes.count == 15, "15 codes")
+    // error codes: the closed list of 16; remote-host's tier refusals are no-permission
+    expect(RigPluginError.codes.count == 16, "16 codes")
     for (raw, want) in [("not-trusted", "no-permission"), ("not-allowed", "no-permission"), ("locked", "locked"),
                         ("mac-only", "mac-only"), ("stale", "failed"), ("need-confirm", "failed"),
                         ("history-full", "failed"), ("wrong-pick", "failed")] {
@@ -1633,7 +1633,7 @@ func setlistManifest(_ perms: String, api: String = "1.1") -> Result<RigPluginMa
 }
 
 func testSetlist() {
-    expect(RigPluginAPI.version == "1.3", "Rig 2.4 speaks plugin API 1.3")
+    expect(RigPluginAPI.version == "1.4", "Rig 2.5 speaks plugin API 1.4")
     guard case .success(let m) = setlistManifest(#"{"setlist":true,"read":["library.index"]}"#) else {
         return expect(false, "an API 1.1 integration may ask for setlist")
     }
@@ -1707,6 +1707,8 @@ testPanelSettings()
 testPanelTab()
 testWindow(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane WINDOW (window.swift): API 1.2 `window`
 testSounds(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane SOUNDS (sounds.swift): API 1.2 `sounds`
+testSongs(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
+    .appendingPathComponent("songs-vectors.json")) // lane SONGMAKE (songs.swift): API 1.4 `songs`
 testPublishedVectors(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
     .appendingPathComponent("sign-vectors", isDirectory: true), args.count > 2 ? args[2] : NSTemporaryDirectory())
 if failures.isEmpty {
