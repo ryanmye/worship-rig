@@ -12,7 +12,7 @@ import { warmGraph, limiter, WARM_CONCURRENCY, WARMED } from './preload.js';
 /** The flag: set before the one reload, cleared once main.js has loaded. */
 export const RELOAD_KEY = 'worship-rig.remote.full.reloaded';
 /**
- * The message page tries again by itself this often. About one reload in 120 right after a dropped socket failed as well
+ * The message page tries again by itself this often. About one reload in 70 right after a dropped socket failed as well
  * (measured 2026-12-22, the drop made at the socket), and a phone on a stand has nobody to tap "Try again".
  */
 export const RETRY_MS = 8000;

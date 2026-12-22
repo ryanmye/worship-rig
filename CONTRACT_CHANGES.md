@@ -18568,3 +18568,16 @@ untouched; no new third-party code; no bridge change.
   characters is smaller, so two lines of it no longer push the fourth mode onto Master.
 - **Tests.** test/phase2/mini/cards.mjs (run.mjs runs it), tests/plugins/panel.swift `testPanelCard`, panel-vectors.json, unit
   plugins/panel and native-shell/menubar, the self-test's plugins-play row (the card in the popover's own web view).
+
+## Remote suite: the endless wait, and the page that tries again (2.6)
+
+- **remote-full hung** three times on 2026-12-22, idle and without a word. Its two tests of a module that fails to load
+  failed the file with Playwright's `page.route` and took the route away in the route's own handler, at the moment the page
+  reloads. A request Playwright holds just then is never answered; when that is the page itself, `page.evaluate` (no time
+  limit) waits for ever. Repeated alone, 9 tries of 30. Not a fault of the remote: with the failure made at the
+  socket instead, 0 of 680. The tests now go in through `startDropper` (fake-mac.mjs), which resets the sockets.
+- **`test/phase2/watchdog.mjs`**: when no test has ended for 60 s (`RIG_WATCHDOG_MS`), it prints every call that waits with
+  its line, each page's requests without an answer, sockets and console, stops the servers and ends the run as failed.
+- **Found with it, on the page** (`app/remote/full/boot.js`): after a dropped socket the page reloads once; in 10 of
+  those 680 tries the browser failed that load as well (no socket was refused; why is not known), and the message page waited
+  for a tap. It now loads again by itself every 8 s (`RETRY_MS`) until it works.
