@@ -38,8 +38,8 @@ std::string errorJson(const char *code, const std::string &msg) {
   return j.take();
 }
 
-/** `Rig YYYY-MM-DD HHmm.wav`, local time. */
-std::string defaultName() {
+/** `Rig YYYY-MM-DD HHmm`, local time. */
+std::string defaultStem() {
   const std::time_t t = std::time(nullptr);
   std::tm tm{};
 #if defined(_WIN32)
@@ -48,8 +48,28 @@ std::string defaultName() {
   localtime_r(&t, &tm);
 #endif
   char b[64];
-  std::strftime(b, sizeof b, "Rig %Y-%m-%d %H%M.wav", &tm);
+  std::strftime(b, sizeof b, "Rig %Y-%m-%d %H%M", &tm);
   return b;
+}
+
+std::string defaultName() {
+  return defaultStem() + ".wav";
+}
+
+/** STEMS (D78): what is set up, from the page: {song, slots: [{part, name} | null, ...]}. */
+rec::TakeNames takeNames(yyjson_val *v) {
+  rec::TakeNames n;
+  const auto str = [](yyjson_val *o, const char *k) {
+    yyjson_val *x = yyjson_obj_get(o, k);
+    return x && yyjson_is_str(x) ? std::string(yyjson_get_str(x)) : std::string();
+  };
+  n.song = str(v, "song");
+  std::size_t i, max;
+  yyjson_val *x;
+  yyjson_arr_foreach(yyjson_obj_get(v, "slots"), i, max, x) {
+    if (i < n.slots.size()) n.slots[i] = {str(x, "part"), str(x, "name")};
+  }
+  return n;
 }
 
 /** A user-typed name: no directories, no control characters, `.wav` appended when missing. */
@@ -83,10 +103,48 @@ std::string uniquePath(const std::filesystem::path &dir, const std::string &name
 
 // ---- unit ---------------------------------------------------------------------------------------------------------
 
+void RecUnit::peaks(const Bus &in) {
+  float p[2] = {0.0f, 0.0f};
+  for (unsigned c = 0; c < 2; ++c) {
+    const float *x = in.ch[in.channels == 2 ? c : 0];
+    for (std::size_t i = 0; i < kQ; ++i)
+      p[c] = std::max(p[c], std::min(std::fabs(x[i]), 1.0f));  // clamped like recorder-processor.js; NaN ignored
+    casMax(s_->peakBits[c], p[c]);
+  }
+}
+
+bool RecUnit::beginParts() {
+  ring_ = s_->parts.load(std::memory_order_acquire);
+  mask_ = own_ = 0;
+  return ring_ != nullptr;
+}
+
+void RecUnit::addPart(unsigned track, const Bus &bus, bool own) {
+  constexpr float kHeard = 1e-4f;  // -80 dB: loud enough to say what a slot played
+  if (!ring_ || track >= kPartTracks) return;
+  float peak = 0.0f;
+  for (unsigned c = 0; c < bus.channels; ++c)
+    for (std::size_t i = 0; i < kQ; ++i) peak = std::max(peak, std::fabs(bus.ch[c][i]));
+  if (!(peak > 0.0f)) return;
+  const std::uint32_t bit = 1u << track;
+  Bus &to = parts_[track];
+  if (!(mask_ & bit)) to.clear(2);
+  to.add(bus);
+  mask_ |= bit;
+  if (own && peak > kHeard) own_ |= bit;
+}
+
 void RecUnit::process(const RenderContext &, UnitIO &io) {
-  s_->quanta.fetch_add(1, std::memory_order_relaxed);
-  if (!io.in || !s_->armed.load(std::memory_order_acquire)) return;
+  s_->quanta.fetch_add(1, std::memory_order_release);
+  if (!io.in) return;
   const Bus &in = *io.in;
+  if (ring_) {  // STEMS (D78): the mix and its parts, whole or not at all
+    peaks(in);
+    ring_->push(in, parts_, mask_, own_);
+    ring_ = nullptr;
+    return;
+  }
+  if (!s_->armed.load(std::memory_order_acquire)) return;
   const float *l = in.ch[0], *r = in.ch[in.channels == 2 ? 1 : 0];
   const std::uint64_t h = s_->head.load(std::memory_order_relaxed);
   const std::uint64_t t = s_->tail.load(std::memory_order_acquire);
@@ -94,16 +152,12 @@ void RecUnit::process(const RenderContext &, UnitIO &io) {
     s_->dropped.fetch_add(kQ, std::memory_order_relaxed);
     return;
   }
-  float pl = 0.0f, pr = 0.0f;
   for (std::size_t i = 0; i < kQ; ++i) {
     const std::size_t k = ((h + i) & (RecShared::kFrames - 1)) * 2;
     s_->buf[k] = l[i];
     s_->buf[k + 1] = r[i];
-    pl = std::max(pl, std::min(std::fabs(l[i]), 1.0f));  // clamped like recorder-processor.js; NaN ignored
-    pr = std::max(pr, std::min(std::fabs(r[i]), 1.0f));
   }
-  casMax(s_->peakBits[0], pl);
-  casMax(s_->peakBits[1], pr);
+  peaks(in);
   s_->head.store(h + kQ, std::memory_order_release);
 }
 
@@ -206,6 +260,10 @@ RecServiceImpl::RecServiceImpl(Model &m) : m_(m), shared_(new RecShared()) {
 
 RecServiceImpl::~RecServiceImpl() {
   finish(nullptr);  // rig_destroy finalises an open recording (valid WAV)
+  if (take_) {
+    if (!take_->closing()) finishParts(nullptr);
+    take_.reset();  // waits for the writer thread to close the files
+  }
   {
     std::lock_guard<std::mutex> lk(g_mu);
     auto it = g_shared.find(m_.env().config);
@@ -236,6 +294,8 @@ void RecServiceImpl::emitState(const char *state, const char *message) {
 std::string RecServiceImpl::start(const yyjson_val *argsC) {
   auto *args = const_cast<yyjson_val *>(argsC);
   if (writer_.isOpen()) return errorJson("busy", "rec: already recording to " + path_);
+  if (take_) return errorJson("busy", take_->closing() ? "rec: still saving the last recording"
+                                                       : "rec: already recording to " + path_);
   if (m_.attachedKind(UnitSlot::Recorder) != kKindRec)  // the global units exist from `audio start` on
     return errorJson("not-started", "rec: audio is not started");
   int bits = 16;
@@ -250,6 +310,13 @@ std::string RecServiceImpl::start(const yyjson_val *argsC) {
   std::error_code ec;
   if (!std::filesystem::is_directory(dir, ec)) return errorJson("bad-request", "rec: not a folder: " + dir);
   yyjson_val *fn = yyjson_obj_get(args, "filename");
+  if (yyjson_val *p = yyjson_obj_get(args, "parts"); p && yyjson_is_true(p)) {
+    std::string stem = fn && yyjson_is_str(fn) ? rec::fileWords(yyjson_get_str(fn)) : std::string();
+    if (stem.size() > 4 && stem.ends_with(".wav")) stem.resize(stem.size() - 4);
+    const bool named = !stem.empty();
+    return startParts(args, dir, named ? stem : defaultStem(), named,
+                      bits == 24 ? rec::PartFile::Format::Pcm24 : rec::PartFile::Format::Pcm16);
+  }
   const std::string name = fn && yyjson_is_str(fn) ? cleanName(yyjson_get_str(fn)) : defaultName();
   const std::string path = uniquePath(dir, name);
   sr_ = m_.env().sampleRate;
@@ -331,7 +398,86 @@ std::string RecServiceImpl::finish(const char *message) {
   return r.take();
 }
 
+// ---- a take with parts (STEMS, D78) -------------------------------------------------------------------------------
+
+std::string RecServiceImpl::startParts(const yyjson_val *argsC, const std::string &dir, const std::string &name,
+                                       bool named, rec::PartFile::Format mix) {
+  auto *args = const_cast<yyjson_val *>(argsC);
+  std::error_code ec;
+  const std::filesystem::space_info room = std::filesystem::space(dir, ec);
+  if (!ec && room.available < 2 * rec::PartsTake::kKeepFree) return errorJson("internal", "rec: the disk is nearly full");
+  const std::string folder = uniquePath(dir, name);
+  if (!std::filesystem::create_directory(folder, ec) || ec) return errorJson("internal", "rec: cannot create " + folder);
+  auto ring = std::make_unique<rec::PartsRing>();
+  auto take = std::make_unique<rec::PartsTake>();
+  std::string err;
+  sr_ = m_.env().sampleRate;
+  if (!take->open(folder, named ? std::string() : std::filesystem::path(folder).filename().string(), sr_, mix,
+                  takeNames(yyjson_obj_get(args, "names")), ring.get(), &err)) {
+    std::filesystem::remove(folder, ec);  // only when empty
+    return errorJson("internal", "rec: " + err);
+  }
+  ring_ = std::move(ring);
+  take_ = std::move(take);
+  path_ = folder;
+  takeMessage_.clear();
+  shared_->peakBits[0].store(0, std::memory_order_relaxed);
+  shared_->peakBits[1].store(0, std::memory_order_relaxed);
+  shared_->parts.store(ring_.get(), std::memory_order_release);
+  ++recordings_;
+  lastLevel_ = -1;
+  emitState("recording", nullptr);
+  if (!offlineMode_) take_->run();
+  JsonOut j;
+  j.begin().kv("path", path_).kvBool("parts", true).end();
+  return j.take();
+}
+
+std::string RecServiceImpl::names(const yyjson_val *args) {
+  if (!take_ || take_->closing()) return R"({"done":false})";
+  take_->setNames(takeNames(yyjson_obj_get(const_cast<yyjson_val *>(args), "names")));
+  return R"({"done":true})";
+}
+
+/** The audio thread gets no more of it; realtime the writer thread closes the files and pump() says so. */
+std::string RecServiceImpl::finishParts(const char *message) {
+  shared_->parts.store(nullptr, std::memory_order_release);
+  ringFreeAt_ = shared_->quanta.load(std::memory_order_acquire) + 2;
+  if (message) takeMessage_ = message;
+  if (offlineMode_) {
+    take_->finish();
+    return partsDone();
+  }
+  const double seconds = static_cast<double>(take_->framesIn()) / take_->sampleRate();
+  take_->close(shared_->quanta);
+  JsonOut r;
+  r.begin().kv("path", path_).kv("seconds", seconds).kvBool("saving", true).end();
+  return r.take();
+}
+
+/** The files are closed: `rec {stopped}` and the take is over. */
+std::string RecServiceImpl::partsDone() {
+  const rec::PartsTake::Result r = take_->result();
+  path_ = r.folder;
+  const double seconds = static_cast<double>(r.frames) / take_->sampleRate();
+  take_.reset();
+  oldRings_.push_back({std::move(ring_), ringFreeAt_});
+  JsonOut j;
+  j.begin().kv("v", 1).kv("ev", "rec").kv("state", r.error.empty() ? "stopped" : "error").kv("path", path_);
+  j.kv("seconds", seconds).kv("bytes", static_cast<double>(r.bytes)).kv("files", static_cast<double>(r.files));
+  if (r.dropped) j.kv("droppedFrames", static_cast<double>(r.dropped));
+  if (!r.error.empty()) j.kv("message", r.error);
+  else if (!takeMessage_.empty()) j.kv("message", takeMessage_);
+  j.end();
+  m_.emit(j.take());
+  JsonOut o;
+  o.begin().kv("path", path_).kv("seconds", seconds).kv("bytes", static_cast<double>(r.bytes));
+  o.kv("files", static_cast<double>(r.files)).end();
+  return o.take();
+}
+
 std::string RecServiceImpl::stop() {
+  if (take_ && !take_->closing()) return finishParts(nullptr);
   if (!writer_.isOpen()) return R"({"path":null,"seconds":0,"bytes":0})";
   return finish(nullptr);
 }
@@ -339,15 +485,31 @@ std::string RecServiceImpl::stop() {
 void RecServiceImpl::onRateChanged(double) {
   // A WAV has one rate: the take ends at the switch (the shell can start a new one).
   if (writer_.isOpen()) finish("sample rate changed: recording stopped");
+  if (take_ && !take_->closing()) finishParts("sample rate changed: recording stopped");
 }
 
 void RecServiceImpl::pump(bool offline, double t) {
+  if (!oldRings_.empty())
+    std::erase_if(oldRings_, [q = shared_->quanta.load(std::memory_order_acquire)](const OldRing &o) {
+      return q >= o.freeAt;
+    });
+  if (take_) {  // STEMS (D78)
+    if (offline) take_->drain();
+    if (take_->done()) partsDone();
+    else if (!take_->closing() && take_->trouble()) finishParts(nullptr);
+    else if (!take_->closing()) emitLevel(t);
+    return;
+  }
   if (!writer_.isOpen()) return;
   if (offline) drain();
   if (ioError_) {
     finish(nullptr);
     return;
   }
+  emitLevel(t);
+}
+
+void RecServiceImpl::emitLevel(double t) {
   if (lastLevel_ >= 0 && t - lastLevel_ < 0.1) return;  // ~10 Hz, like recorder.js chunk levels
   lastLevel_ = t;
   const float pl = std::bit_cast<float>(shared_->peakBits[0].exchange(0, std::memory_order_relaxed));
@@ -360,8 +522,9 @@ void RecServiceImpl::pump(bool offline, double t) {
 
 std::string RecServiceImpl::statsFields() {
   JsonOut j;
-  j.kvBool("recording", writer_.isOpen());
-  j.kv("recDroppedFrames", static_cast<double>(shared_->dropped.load(std::memory_order_relaxed)));
+  j.kvBool("recording", recording());
+  j.kv("recDroppedFrames", static_cast<double>(shared_->dropped.load(std::memory_order_relaxed) +
+                                               (ring_ ? ring_->dropped.load(std::memory_order_relaxed) : 0)));
   return j.take();
 }
 

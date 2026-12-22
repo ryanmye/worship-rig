@@ -17,7 +17,8 @@
 //   Lofi(sum) -> eqIn; eqIn += bedOut (absent: pass-through)      [inject fx.eqIn, tap fx.lofi.output]
 //   MasterChain(eqIn) -> out         (absent: pass-through)       [unit-local: tap fx.eqOut/fx.master, inject preComp]
 //   Click -> clickBus (mono); main: out += click, aux: device channels 3-4 (record flag: Recorder sees it)
-//   Meter(in = out), Recorder(in = out [+ click]) are sinks (io.out = null)
+//   Meter(in = out), Recorder(in = out [+ click]) are sinks (io.out = null); a take with parts (STEMS D78) also hands the
+//   Recorder every strip's and the drone's output, the send FX returns, the bed and the recorded click (parts_tap.h)
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +35,7 @@ class Instrument;
 namespace surround {
 class Field;
 }
+class PartsTap;
 
 inline constexpr std::size_t kQ = RIG_QUANTUM_FRAMES;
 
@@ -273,6 +275,8 @@ class Unit {
   virtual Instrument *asInstrument() { return nullptr; }
   /** INTERFACE-CHANGE(SURROUND) D75: the unit as the field (surround/field.h), null for every other unit. */
   virtual surround::Field *asField() { return nullptr; }
+  /** INTERFACE-CHANGE(STEMS) D78: the recorder as the taker of each part (graph/parts_tap.h), null for every other unit. */
+  virtual PartsTap *asParts() { return nullptr; }
   /** INTERFACE-CHANGE(SURROUND) D75: a strip that can take io.placed; `width` = its narrowing now (0..1). */
   virtual bool takesPlaced(float &width) const {
     (void)width;

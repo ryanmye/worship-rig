@@ -153,6 +153,7 @@ class Graph final : private EventSink {
   // INTERFACE-CHANGE(OUT) D42: output pairs. pairOf_ = pair of each strip / retiring strip / drone slot
   // (Op::OutputPair); clickPair_ = the aux click's pair (1 = 3-4). Per extra pair p: its sum, send buses, out and whether its bank has
   // units this quantum (bankLive_) / rendered (bankOut_ valid). Index 0 is unused (pair 0 = sum_, sends_, outBus_).
+  PartsTap *parts_ = nullptr;  // INTERFACE-CHANGE(STEMS) D78: this quantum's taker of each part, or null
   std::uint8_t pairOf_[kUnitSlots] = {};
   unsigned clickPair_ = 1;
   bool bankLive_[kOutputPairs] = {}, anyBank_ = false;
