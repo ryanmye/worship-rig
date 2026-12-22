@@ -35,6 +35,18 @@ test('checkEvents: shape and ranges', () => {
   assert.deepEqual(checkEvents([{ ...ev(0), place: 0 }, { ...ev(1), place: 15 }]).events.map((e) => e.place), [0, 15]);
   assert.equal('place' in checkEvents([ev(0)]).events[0], false);
   for (const place of [-1, 16, 1.5, '1', null]) bad([{ ...ev(0), place }]);
+  // ATTACK (2.4, API 1.3): the note's own fade-in, 0..8 s
+  assert.deepEqual(checkEvents([{ ...ev(0), fade: 0 }, { ...ev(1), fade: 8, place: 2 }]).events,
+    [{ ...ev(0), fade: 0 }, { ...ev(1), fade: 8, place: 2 }]);
+  assert.equal('fade' in checkEvents([ev(0)]).events[0], false);
+  for (const fade of [-0.1, 8.01, NaN, '1', null]) bad([{ ...ev(0), fade }]);
+});
+
+test('ATTACK: the scheduler hands a note its fade on the note-on only, also when it is struck again', () => {
+  const s = createPlayScheduler();
+  s.add([{ ...ev(0, 60, 60, 2), fade: 4 }, ev(1, 60, 60, 2), { ...ev(1, 62), place: 3, fade: 0 }], 0);
+  assert.deepEqual(s.due(1).map((o) => [o.op, o.note, o.fade]),
+    [['on', 60, 4], ['off', 60, undefined], ['on', 60, undefined], ['on', 62, 0]]);
 });
 
 // ---- the scheduler's caps

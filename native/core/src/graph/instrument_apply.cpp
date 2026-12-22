@@ -10,6 +10,7 @@ void Instrument::apply(const Command &c) {
     case Op::NoteOn: {
       const int note = static_cast<int>(c.aux & 0xff), vel = static_cast<int>((c.aux >> 8) & 0xff);
       const double g = c.f.c > 0.0 ? c.f.c : std::clamp(vel, 0, 127) / 127.0;
+      if (c.sub & kNoteFade) nextNoteFade(c.f.d, (c.sub & kNoteCarry) != 0);  // INTERFACE-CHANGE(ATTACK) D72
       noteOn(note, vel, static_cast<float>(g), c.frame);
       break;
     }

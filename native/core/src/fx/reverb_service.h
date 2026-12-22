@@ -81,6 +81,8 @@ class ReverbPool final : public ReverbService {
   void request(double size, double damp, double when, bool quiet = false);
   /** Live predelay edit: 0.5 s crossfade between the active unit's two lines (never a delayTime ramp). */
   void setPredelay(double seconds, double when);
+  /** ATTACK (D72): the return's low / high cut (`param` kReverbLowCut | kReverbHighCut, Hz; 20 / 20000 = off). */
+  void setCut(std::uint32_t param, double hz, double when);
   /** Preload: build a neighbour's space after REVERB_WARM_QUIET_SEC of quiet (realtime only). */
   void warm(double size, double damp);
   /** Seconds of player quiet (fx.js env.quietFor: 0 while keys are held / the pedal is down). Until T14 installs
@@ -210,6 +212,7 @@ class ReverbPool final : public ReverbService {
   SlotMirror slots_[kReverbSlots];
   int active_ = -1;
   double size_ = 0.5, damp_ = 0.5, predelayV_ = 0.02;
+  double cut_[2] = {20, 20000};  // ATTACK (D72): low / high cut as last sent
   std::string target_;
   std::uint32_t reqSeq_ = 0;
 

@@ -110,7 +110,8 @@ class Perform {
   Perform &operator=(const Perform &) = delete;
 
   // ---- contract 1.4 (perform.cpp) -------------------------------------------------------------------------------
-  bool noteOn(int note, int vel, double when, const yyjson_val *touch);
+  // ATTACK (D72): `fade` (here and below) = the note's own fade-in, seconds; NaN = each slot's `attack`
+  bool noteOn(int note, int vel, double when, const yyjson_val *touch, double fade = NAN);
   /** T07 review O7 (W3A): one refcount per pitch across the two note paths, as controller.js heldCount does across
    *  its sources. kSrcApp = the bridge `play` ops (Model::noteOn / noteOff: the shim already nets the UI, computer
    *  keyboard and Web MIDI sources), kSrcDirect = the native MIDI direct path (midi/midi_route.cpp, which nets its
@@ -118,10 +119,10 @@ class Perform {
    *  note-off releases only when no other path still holds it. One path alone behaves as before (a repeated note-on
    *  from the same path is a re-strike). */
   enum NoteSrc : std::uint8_t { kSrcApp = 1, kSrcDirect = 2 };
-  bool noteOnFrom(std::uint8_t src, int note, int vel, double when, const yyjson_val *touch);
+  bool noteOnFrom(std::uint8_t src, int note, int vel, double when, const yyjson_val *touch, double fade = NAN);
   bool noteOffFrom(std::uint8_t src, int note, double when);
   /** noteOn with the keyboard's curve already compiled (null = linear): the sleep queue's replay. */
-  bool noteOnTouch(int note, int vel, double when, const Touch *kbd);
+  bool noteOnTouch(int note, int vel, double when, const Touch *kbd, double fade = NAN);
   bool noteOff(int note, double when);
   bool sustain(bool down, double when);
 
@@ -136,7 +137,7 @@ class Perform {
   //     (the same note on two keyboards never cuts itself off), and a note let go goes under (D50) its own
   //     keyboard's pedal if that keyboard has sent a pedal message since launch, else under any pedal (the sustain
   //     as a whole).
-  bool noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch);
+  bool noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch, double fade = NAN);
   bool noteOffSrc(const NoteFrom &from, int note, double when);
   bool sustainSrc(const NoteFrom &from, bool down, double when);
   /** `song {inputs}`: one entry per slot (null / absent / {} = Any). A switch to filtered re-checks the pedaled
@@ -231,6 +232,7 @@ class Perform {
     int phys, sn;
     double v;
     int vel;  // raw velocity (the instrument's velocity layers)
+    double fade = 0;  // ATTACK (D72): its fade-in (s)
   };
   struct Mono {  // audio.js sc.mono
     std::vector<MonoNote> notes;  // Map insertion order
@@ -259,7 +261,9 @@ class Perform {
   bool send(const Command &c);
   double tOf(double when) const;
   std::int64_t frameOf(double t) const;
-  void sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel = 0);
+  void sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel = 0, double fade = 0, bool carry = false);
+  /** ATTACK (D72): a note's fade-in on a channel: its own, else the slot's `attack`; 0 on anything but a sampler. */
+  static double fadeIn(const Channel &ch, const SlotPatch &c, double own);
   void sendFade(UnitSlot u, int sn, double t, double seconds);
   // RESTRIKE (2.0.2): Op::FadeNote with kFadeNoteKilled (the voice of `sn` its re-strike fade started at killedAt)
   void sendRefade(UnitSlot u, int sn, double t, double killedAt, double seconds);
@@ -268,7 +272,8 @@ class Perform {
   std::string kindOf(std::uint32_t ch) const;
   void release(const Entry &e, double t);
   /** One slot of a note-on (audio.js noteOn's loop body after the split check): false = skipped (out of range). */
-  bool startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int vel, const Touch &kbd, double t, Entry &e);
+  bool startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int vel, const Touch &kbd, double t, Entry &e,
+                 double fade);
   /** One entry of a note-off (audio.js noteOff's loop body): mono, under the pedal, or released. `by` joins e.pedals
    *  when `pedalDown`; the entry is held while e.pedals is not empty (KBD3: also by earlier releasers' pedals). */
   void releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint16_t by);
@@ -284,7 +289,7 @@ class Perform {
   bool accepts(int slot, const LayerInput &in, const Src &s) const;
   /** PLAYNOTES (D67): `note` has voices started the filtered way (held per source). */
   bool ownVoices(int note) const;
-  bool pressFiltered(std::uint16_t src, int note, int vel, double when, const Touch *kbd);
+  bool pressFiltered(std::uint16_t src, int note, int vel, double when, const Touch *kbd, double fade = NAN);
   bool releaseSrc(std::uint16_t src, int note, double when);
   bool sustainPort(std::uint16_t port, bool down, double when);
   /** KBD3: `group`'s pedal (and with `sustainUp` the sustain as a whole, 0) is up: off every still-held voice. */
@@ -297,7 +302,7 @@ class Perform {
   void unpedal(std::size_t i);
   void unpedalAll();
   Mono &mono(std::uint32_t ch);
-  void monoOn(const Channel &c, int phys, int sn, double v, int vel, double t);
+  void monoOn(const Channel &c, int phys, int sn, double v, int vel, double t, double fade);
   void monoOff(std::uint32_t ch, int phys, double t, const std::vector<std::uint16_t> &pedals);
   void monoSwitch(std::uint32_t ch, const MonoNote &target, double t);
   bool monoTarget(std::uint32_t ch, const SlotPatch &cfg, MonoNote &out);

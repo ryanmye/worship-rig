@@ -47,7 +47,8 @@ test('captureScene: each filled slot’s level (pre-mute) and ON, the drone leve
   // the drone key only with `own`
   assert.deepEqual(sc, {
     slots: [{ gain: 0.8 }, { gain: 0.6, muted: true }, null, { gain: 0.5 }], drone: { gain: 0.5, mode: 'synth' },
-    fx: { reverb: { size: 0.5 } }, wheel: 0.25,
+    // ATTACK (D72): an off cut is absent in the song and held as its number here, so a scene that has one goes off again
+    fx: { reverb: { size: 0.5, lowCut: 20, highCut: 20000 } }, wheel: 0.25,
   });
   const unrouted = song();
   unrouted.patch.modWheel = { target: 'none' };

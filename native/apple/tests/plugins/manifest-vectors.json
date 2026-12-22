@@ -198,16 +198,24 @@
    }
   },
   {
-   "name": "api 1.3 is refused (newer minor)",
+   "name": "api 1.4 is refused (newer minor)",
    "base": "importer",
    "set": {
-    "api": "1.3"
+    "api": "1.4"
    },
    "expect": {
     "code": "api-version",
     "field": "api"
    },
    "host": true
+  },
+  {
+   "name": "ATTACK: api 1.3 is accepted",
+   "base": "integration",
+   "set": {
+    "api": "1.3"
+   },
+   "expect": "ok"
   },
   {
    "name": "PLAYNOTES: api 1.1 is accepted",

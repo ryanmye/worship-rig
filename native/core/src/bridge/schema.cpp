@@ -49,7 +49,8 @@ constexpr ArgSpec kPlay[] = {{"e", T::Enum, true, "on|off|pedal|wheel|bend|swell
                              {"start", T::Bool, false},
                              {"seconds", T::Number, false},
                              {"when", T::Number, false},
-                             {"from", T::Object, false}};  // INTERFACE-CHANGE(KBD, D42): {port, keyboard?, channel?}
+                             {"from", T::Object, false},   // INTERFACE-CHANGE(KBD, D42): {port, keyboard?, channel?}
+                             {"fade", T::Number, false}};  // INTERFACE-CHANGE(ATTACK) D72 (minor 10): e "on", 0..8 s
 constexpr ArgSpec kClick[] = {{"action", T::Enum, true, "start|stop|config"},
                               {"countIn", T::Int, false},
                               {"quietAfter", T::Bool, false},

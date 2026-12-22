@@ -143,7 +143,13 @@ std::int64_t Perform::frameOf(double t) const {
   return m_.frameFor(t);
 }
 
-void Perform::sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel) {
+double Perform::fadeIn(const Channel &ch, const SlotPatch &c, double own) {
+  if (ch.kind != kKindSampler) return 0;
+  const double s = std::isfinite(own) ? own : c.attack;
+  return s > 0 ? std::min(s, kNoteFadeMax) : 0;
+}
+
+void Perform::sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel, double fade, bool carry) {
   if (u == UnitSlot::Count) return;  // the channel was disposed
   Command c{};
   c.op = op;
@@ -152,6 +158,10 @@ void Perform::sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int ve
   c.aux = static_cast<std::uint32_t>(sn & 0xff) | (static_cast<std::uint32_t>(std::clamp(vel, 0, 127)) << 8);
   // f.c = the touch-curved level; a level of exactly 0 (a fixed curve at 0) must not fall back to vel / 127
   if (op == Op::NoteOn) c.f.c = vel01 > 0 ? vel01 : 1e-30;
+  if (op == Op::NoteOn && fade > 0) {  // ATTACK (D72)
+    c.sub = static_cast<std::uint16_t>(kNoteFade | (carry ? kNoteCarry : 0));
+    c.f.d = fade;
+  }
   send(c);
 }
 
@@ -212,12 +222,12 @@ void Perform::warnOnce(const std::string &message) {
 
 // ---- notes (audio.js noteOn / noteOff / sustain) -----------------------------------------------------------------
 
-bool Perform::noteOn(int note, int vel, double when, const yyjson_val *touch) {
+bool Perform::noteOn(int note, int vel, double when, const yyjson_val *touch, double fade) {
   const Touch kbd = keyboardTouch(touch);
-  return noteOnTouch(note, vel, when, touch ? &kbd : nullptr);
+  return noteOnTouch(note, vel, when, touch ? &kbd : nullptr, fade);
 }
 
-bool Perform::noteOnFrom(std::uint8_t src, int note, int vel, double when, const yyjson_val *touch) {
+bool Perform::noteOnFrom(std::uint8_t src, int note, int vel, double when, const yyjson_val *touch, double fade) {
   if (!(vel > 0)) return noteOffFrom(src, note, when);
   std::uint8_t &h = holders_[std::clamp(note, 0, 127)];
   const bool other = (h & ~src) != 0;
@@ -226,7 +236,7 @@ bool Perform::noteOnFrom(std::uint8_t src, int note, int vel, double when, const
     noteInput(when);
     return true;
   }
-  return noteOn(note, vel, when, touch);
+  return noteOn(note, vel, when, touch, fade);
 }
 
 bool Perform::noteOffFrom(std::uint8_t src, int note, double when) {
@@ -239,9 +249,9 @@ bool Perform::noteOffFrom(std::uint8_t src, int note, double when) {
   return noteOff(note, when);
 }
 
-bool Perform::noteOnTouch(int note, int vel, double when, const Touch *kbdTouch) {
+bool Perform::noteOnTouch(int note, int vel, double when, const Touch *kbdTouch, double fade) {
   noteInput(when);
-  SleepCall held{SleepCall::NoteOn, note, vel, false, kbdTouch != nullptr, kbdTouch ? *kbdTouch : Touch{}, 0};
+  SleepCall held{SleepCall::NoteOn, note, vel, false, kbdTouch != nullptr, kbdTouch ? *kbdTouch : Touch{}, 0, fade};
   if (sleep_->hold(held)) return true;  // lowres2 (W3A): played at the wake ramp's start
   if (!(vel > 0)) return noteOff(note, when);  // MIDI convention: velocity 0 = note-off
   const double t = tOf(when);
@@ -262,7 +272,7 @@ bool Perform::noteOnTouch(int note, int vel, double when, const Touch *kbdTouch)
     const SlotPatch &c = m_.patch().slots[i];
     if (n < c.spec.lowNote || n > c.spec.highNote) continue;  // split on the physical note
     Entry e;
-    if (startSlot(i, *ch, c, n, vel, kbd, t, e)) entries.push_back(std::move(e));
+    if (startSlot(i, *ch, c, n, vel, kbd, t, e, fade)) entries.push_back(std::move(e));
   }
   sounding_[n] = std::move(entries);
   ++m_.stats_.notesOn;
@@ -271,7 +281,7 @@ bool Perform::noteOnTouch(int note, int vel, double when, const Touch *kbdTouch)
 }
 
 bool Perform::startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int vel, const Touch &kbd, double t,
-                        Entry &e) {
+                        Entry &e, double ownFade) {
   const int sn = n + m_.song().transpose + 12 * c.octave + c.transpose;
   if (sn < 0 || sn > 127) {
     warnOnce("Note out of range after transpose (slot " + std::to_string(i) + "); skipped.");
@@ -282,25 +292,28 @@ bool Perform::startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int
   e.slot = i;
   e.phys = n;
   e.ch = ch.id;
+  const double fade = fadeIn(ch, c, ownFade);  // ATTACK (D72)
   if (c.mono != 0) {
-    monoOn(ch, n, sn, v01, vel, t);
+    monoOn(ch, n, sn, v01, vel, t, fade);
     e.mono = true;  // sn stays -1 (the mono line owns the sounding note)
     return true;
   }
   // re-strike of a pedaled note on this slot: the old voice releases over kRestrikeRelease (RESTRIKE, 2.0.2; it was
   // a 30 ms fade), then the new one starts (FIFO: the FadeNote reaches the instrument before this NoteOn, so only
-  // the pedaled voice fades)
+  // the pedaled voice fades). ATTACK (D72): under a longer fade-in the old voice takes as long to go as the new one to
+  // come, so a re-struck pad crosses over instead of dropping out
+  const double leave = std::max(kRestrikeRelease, fade);
   for (std::size_t k = 0; k < pedaled_.size();) {
     if (pedaled_[k].ch == ch.id && pedaled_[k].sn == sn) {
-      sendFade(instSlot(static_cast<std::size_t>(i)), sn, t, kRestrikeRelease);
-      restruck_.push_back({ch.id, sn, t, t + kRestrikeRelease});
+      sendFade(instSlot(static_cast<std::size_t>(i)), sn, t, leave);
+      restruck_.push_back({ch.id, sn, t, t + leave});
       unpedal(k);
     } else {
       ++k;
     }
   }
   restrikeCap(i, ch.id, sn, t);
-  sendNote(Op::NoteOn, instSlot(static_cast<std::size_t>(i)), sn, v01, t, vel);
+  sendNote(Op::NoteOn, instSlot(static_cast<std::size_t>(i)), sn, v01, t, vel, fade);
   e.sn = sn;
   return true;
 }
@@ -553,9 +566,9 @@ std::size_t Perform::sourcesHolding(int note) const {
   return it == noteSrc_.end() ? 0 : it->second.size();
 }
 
-bool Perform::noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch) {
+bool Perform::noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch, double fade) {
   const std::uint16_t s = srcId(from, when);
-  if (!s) return noteOn(note, vel, when, touch);  // past kMaxSources: source-less, as before KBD
+  if (!s) return noteOn(note, vel, when, touch, fade);  // past kMaxSources: source-less, as before KBD
   if (!(vel > 0)) return noteOffSrc(from, note, when);  // MIDI convention: velocity 0 = note-off
   const int n = std::clamp(note, 0, 127);
   std::vector<std::uint16_t> &ns = noteSrc_[n];
@@ -569,10 +582,10 @@ bool Perform::noteOnSrc(const NoteFrom &from, int note, int vel, double when, co
   if (has(ns, s)) {
     // the controller drops a duplicate note-on from the same source, so one here means the two lost step (the
     // controller cleared its notes at a restart): strike again, as a source-less duplicate does (audio.js noteOn)
-    if (!routed_ && !aimed) return ns.size() == 1 ? noteOnTouch(n, vel, when, touch ? &kbd : nullptr) : true;
+    if (!routed_ && !aimed) return ns.size() == 1 ? noteOnTouch(n, vel, when, touch ? &kbd : nullptr, fade) : true;
     releaseSrc(s, n, when);
   }
-  if (routed_ || aimed) return pressFiltered(s, n, vel, when, touch ? &kbd : nullptr);
+  if (routed_ || aimed) return pressFiltered(s, n, vel, when, touch ? &kbd : nullptr, fade);
   const bool first = ns.empty();
   ns.push_back(s);
   if (!first) {  // controller.js heldCount > 0: the note already sounds for another source; this one joins it
@@ -582,12 +595,12 @@ bool Perform::noteOnSrc(const NoteFrom &from, int note, int vel, double when, co
         if (e.own) e.holders.push_back(s);  // a filtered voice still sounding from before the filters went away
     return true;
   }
-  return noteOnTouch(n, vel, when, touch ? &kbd : nullptr);
+  return noteOnTouch(n, vel, when, touch ? &kbd : nullptr, fade);
 }
 
-bool Perform::pressFiltered(std::uint16_t s, int n, int vel, double when, const Touch *kbdTouch) {
+bool Perform::pressFiltered(std::uint16_t s, int n, int vel, double when, const Touch *kbdTouch, double fade) {
   noteInput(when);
-  SleepCall held{SleepCall::NoteOn, n, vel, false, kbdTouch != nullptr, kbdTouch ? *kbdTouch : Touch{}, s};
+  SleepCall held{SleepCall::NoteOn, n, vel, false, kbdTouch != nullptr, kbdTouch ? *kbdTouch : Touch{}, s, fade};
   if (sleep_->hold(held)) return true;  // played at the wake ramp's start, in order (W3A)
   const double t = tOf(when);
   if (fadeSeq_) {  // as noteOnTouch: the next noteOn after fadeOutAll restores the master instantly
@@ -622,7 +635,7 @@ bool Perform::pressFiltered(std::uint16_t s, int n, int vel, double when, const 
       continue;
     }
     Entry e;
-    if (!startSlot(i, *ch, c, n, vel, kbd, t, e)) continue;
+    if (!startSlot(i, *ch, c, n, vel, kbd, t, e, fade)) continue;
     e.own = true;
     e.holders.push_back(s);
     entries.push_back(std::move(e));
@@ -856,14 +869,15 @@ void Perform::monoSwitch(std::uint32_t ch, const MonoNote &target, double t) {
   }
   if (M.cur) sendFade(u, M.curSn, t, 0.03);  // legato retrigger: 30 ms crossfade
   // (a retiring channel's mono line keeps playing: audio.js _monoOff -> _monoSwitch on sc, a targeted NoteOn)
-  sendNote(Op::NoteOn, u, target.sn, target.v, t, target.vel);
+  // ATTACK (D72): a mono line swells in once; its next notes go on from the level it has reached (`carry`)
+  sendNote(Op::NoteOn, u, target.sn, target.v, t, target.vel, target.fade, M.cur);
   M.cur = true;
   M.curPhys = target.phys;
   M.curSn = target.sn;
   M.curId = ++nextHold_;
 }
 
-void Perform::monoOn(const Channel &c, int phys, int sn, double v, int vel, double t) {
+void Perform::monoOn(const Channel &c, int phys, int sn, double v, int vel, double t, double fade) {
   Mono &M = mono(c.id);
   bool found = false;
   for (MonoNote &x : M.notes)
@@ -871,9 +885,10 @@ void Perform::monoOn(const Channel &c, int phys, int sn, double v, int vel, doub
       x.sn = sn;
       x.v = v;
       x.vel = vel;
+      x.fade = fade;
       found = true;
     }
-  if (!found) M.notes.push_back({phys, sn, v, vel});
+  if (!found) M.notes.push_back({phys, sn, v, vel, fade});
   MonoNote target{};
   monoTarget(c.id, m_.patch().slots[c.slot], target);
   if (!M.cur || M.curPhys != target.phys || M.pedalHold) monoSwitch(c.id, target, t);
@@ -1078,8 +1093,8 @@ void Perform::channelDisposed(std::uint32_t channelId) {
 
 // ---- Model contract 1.4 members ------------------------------------------------------------------------------------
 
-bool Model::noteOn(int note, int vel, double when, const yyjson_val *touch) {
-  return perf_->noteOnFrom(Perform::kSrcApp, note, vel, when, touch);  // W3A T07 O7
+bool Model::noteOn(int note, int vel, double when, const yyjson_val *touch, double fade) {
+  return perf_->noteOnFrom(Perform::kSrcApp, note, vel, when, touch, fade);  // W3A T07 O7
 }
 bool Model::noteOff(int note, double when) {
   return perf_->noteOffFrom(Perform::kSrcApp, note, when);
@@ -1087,8 +1102,9 @@ bool Model::noteOff(int note, double when) {
 bool Model::sustain(bool down, double when) {
   return perf_->sustain(down, when);
 }
-bool Model::noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch) {
-  return perf_->noteOnSrc(from, note, vel, when, touch);  // INTERFACE-CHANGE(KBD, D42)
+bool Model::noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch,
+                      double fade) {
+  return perf_->noteOnSrc(from, note, vel, when, touch, fade);  // INTERFACE-CHANGE(KBD, D42)
 }
 bool Model::noteOffSrc(const NoteFrom &from, int note, double when) {
   return perf_->noteOffSrc(from, note, when);

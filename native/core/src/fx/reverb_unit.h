@@ -5,7 +5,7 @@
 // Render chain per quantum (contract 3.4; fx.js:579-1122):
 //   io.in -> HPF 180 Hz -> LPF 9 kHz (Butterworth, Q = 20 log10(SQRT1_2) dB) -> for each occupied slot:
 //     [connected ? input : silence] -> predelay line A x pg[0] + line B x pg[1] -> convolver -> x out gain
-//   sum of the slots -> x returnGain (param 0) -> x wheel (param 1) -> io.out
+//   sum of the slots -> low cut -> high cut (ReturnCut; off = the samples pass untouched) -> x returnGain (param 0) -> x wheel (param 1) -> io.out
 // Up to kSlots units render at once (the active one and up to three still fading out after quick size changes;
 // JS keeps every fading unit connected too). A slot whose input has been silent for longer than its predelay buffer
 // plus its convolver tail is skipped (its state is all zeros then; output unchanged), which is the native form of
@@ -89,6 +89,34 @@ struct ConvUnit final : Owned {
  *  b = when, c = 0 crossfade to the idle line (Reverb._pdTo) / 1 set both lines now (Reverb._setUnitPd on a
  *  silent unit). */
 
+/**
+ * ATTACK (D72): one cut on the reverb's return, a 12 dB/octave Butterworth section per channel (-3 dB at `hz`). Off (hz
+ * at its row's end: 20 Hz low cut, 20 kHz high cut) it does not touch the samples. Turning it on or off crosses over
+ * linearly in 30 ms at the cut itself (never by way of the row's end); between two cuts the Hz glides in octaves (tau
+ * 40 ms), coefficients once per quantum. The param holds the Hz asked for and is set, not ramped.
+ */
+class ReturnCut {
+ public:
+  static constexpr double kXfade = 0.03, kGlideTau = 0.04;
+  ReturnCut(wa::BiquadType type, double off) : type_(type), off_(off), hz_(off, 1.0f, 96000.0f) {}
+  /** Control side, before the unit is attached: start at `hz`, already on or off. */
+  void init(double hz);
+  wa::Param &hz() { return hz_; }
+  double mix() const { return mix_; }
+  void process(float *const ch[2], std::int64_t frame0, double sampleRate);
+
+ private:
+  bool on(double hz) const { return type_ == wa::BiquadType::Highpass ? hz > off_ * 1.005 : hz < off_ * 0.995; }
+
+  wa::BiquadType type_;
+  double off_;
+  wa::Param hz_;
+  wa::Biquad f_[2];
+  double mix_ = 0;         // 0 = bypassed .. 1 = filtered
+  double at_ = 0;          // the Hz the filters are at (0 = fresh filters)
+  double setSr_ = 0;
+};
+
 class ReverbUnit final : public Unit {
  public:
   ReverbUnit(double sampleRate, double returnGain);
@@ -100,6 +128,8 @@ class ReverbUnit final : public Unit {
   void setSampleRate(double sr) override;
   std::uint32_t liveVoices() const override;
 
+  /** ATTACK (D72): control side, before the unit is attached: the return's cuts (Hz; 20 / 20000 = off). */
+  void initCuts(double lowCut, double highCut);
   /** Control side, before the unit is attached: the first unit, active at once (Reverb.init). */
   void installInitial(ConvUnit *u);
   /** INTERFACE-CHANGE(out-skeptic F1): control side, before the unit is attached: a unit parked in its render slot
@@ -130,6 +160,7 @@ class ReverbUnit final : public Unit {
   double sr_;
   wa::Biquad hpf_[2], lpf_[2];
   wa::Param ret_, wheel_{wa::Param(1.0)};
+  ReturnCut lowCut_{wa::BiquadType::Highpass, 20.0}, highCut_{wa::BiquadType::Lowpass, 20000.0};  // ATTACK (D72)
   Slot slots_[kReverbSlots];
   unsigned active_ = 0;
   double nextTime_ = 0;  // engine time of the next quantum to render (commands apply before it)

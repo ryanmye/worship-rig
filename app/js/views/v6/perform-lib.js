@@ -3,7 +3,7 @@
 // in…, FX preset values, the drone's slider words, the step panel's room, the press-and-hold gate).
 import { mod12 } from '../../shared/music.js';
 import { SPACE_PRESETS } from '../../shared/fx-presets.js';
-import { slotName } from '../../shared/params.js';
+import { slotName, describe } from '../../shared/params.js';
 import { HOLD_MS } from './lib.js';
 
 const lerp = (a, b, x) => a + (b - a) * x;
@@ -97,7 +97,10 @@ export const roomSizeWord = (x) => (!Number.isFinite(x) ? '' : x < 0.25 ? 'Small
 export function songFxValue(song, path) {
   if (!song) return undefined;
   const [a, b, c] = String(path).split('.');
-  if (a === 'fx') return song.patch?.fx?.[b]?.[c];
+  if (a === 'fx') {
+    const e = describe(path);
+    return song.patch?.fx?.[b]?.[c] ?? (e?.offAbsent ? e.default : undefined); // ATTACK (D72): an absent cut is off
+  }
   if (a === 'master') return song.patch?.fx?.master?.[b];
   return undefined;
 }

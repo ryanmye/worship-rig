@@ -57,6 +57,7 @@ enum class Op : std::uint16_t {
   AttachSlot = 6,  // legacy T00 skeleton: target = slot 0..3, ptr = SlotSpec* (builtin strip + test instrument)
   // Perform. target = unit slot of an instrument (UnitSlot::Inst0..15, RetireInst*) or kAllSlots.
   NoteOn = 7,       // aux = note | vel << 8, f.c = velocity gain (0..1, after the touch curve; 0 = derive from vel)
+                    // ATTACK (D72): sub & kNoteFade: f.d = this note's fade-in in seconds (Instrument::nextNoteFade)
   NoteOff = 8,      // aux = note; sub = 1: forced release (ignore pedal)
   AllNotesOff = 9,  // 30 ms fade of every voice (panic of instruments)
   // Test hooks.
@@ -100,6 +101,10 @@ enum class Op : std::uint16_t {
 
 /** RESTRIKE (2.0.2): Op::FadeNote aux flag, see FadeNote. */
 inline constexpr std::uint32_t kFadeNoteKilled = 0x100;
+
+/** ATTACK (D72): Command::sub flags of an Op::NoteOn. kNoteFade: the note fades in over f.d seconds. kNoteCarry (with
+ *  it): the note carries a mono line on, so its fade-in starts at the level the line's last voice had reached. */
+inline constexpr std::uint16_t kNoteFade = 1, kNoteCarry = 2;
 
 /** A module opcode from its own enum (see the range table). */
 template <class E>

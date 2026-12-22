@@ -3,7 +3,7 @@
 // "fx.reverb.".
 //
 // Chain (contract 3.4): io.in (send bus) -> HPF 180 -> LPF 9k -> predelay (2 lines, 0.5 s xfade) -> convolver unit
-// (0.8 s equal-power unit crossfade) -> returnGain -> wheel -> io.out. Tap "fx.reverb.output" = io.out, inject
+// (0.8 s equal-power unit crossfade) -> [low cut] -> [high cut] (D72) -> returnGain -> wheel -> io.out. Tap "fx.reverb.output" = io.out, inject
 // "fx.reverb.input" = io.in (graph buses, graph/test_points.h).
 // Construction: from UnitSpec::patch->reverb (ReverbPatch: size, damp, predelay, returnGain); the IR kernel is built
 // on the IR worker (inline offline) and attached with ReverbOp::AttachKernel.
@@ -17,7 +17,8 @@ namespace rig {
 
 inline constexpr const char *kKindReverb = "reverb";
 
-enum ReverbParam : std::uint32_t { kReverbReturnGain = 0, kReverbWheel = 1 };
+// ATTACK (D72): the return's low / high cut in Hz (fx.reverb.lowCut / highCut; 20 / 20000 = off, no filter at all)
+enum ReverbParam : std::uint32_t { kReverbReturnGain = 0, kReverbWheel = 1, kReverbLowCut = 2, kReverbHighCut = 3 };
 
 enum class ReverbOp : std::uint16_t {
   AttachKernel = kOpBaseT04,  // ptr = kernel object (T04 type), crossfade per contract 3.4; old one -> Garbage

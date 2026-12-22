@@ -25,6 +25,13 @@ class Instrument : public Unit {
 
   /** `velGain` 0..1 after the touch curve (contract 2.4); `vel` the raw 1..127 for velocity layers. */
   virtual void noteOn(int note, int vel, float velGain, std::int64_t frame) = 0;
+  // INTERFACE-CHANGE(ATTACK) D72: the note-on that follows fades in over `seconds` (Op::NoteOn sub kNoteFade); `carry`
+  // = it carries a mono line on, from the level the voice faded at the same frame had reached. Default no-op: only the
+  // sampler fades notes in (the synths and the organ have an attack of their own, or none to hide).
+  virtual void nextNoteFade(double seconds, bool carry) {
+    (void)seconds;
+    (void)carry;
+  }
   /** `forced`: release even if the instrument holds notes itself (the pedal lives in the Model). */
   virtual void noteOff(int note, std::int64_t frame, bool forced) = 0;
   /** 30 ms fade of every voice (contract allNotesOff). */

@@ -118,7 +118,9 @@ void opHello(Engine &e, const Req &r) {
   // INTERFACE-CHANGE(PLAYNOTES) D67: minor 8 = `play {from: {slot}}` (a note aimed at one place), capability
   // "noteSlot"
   // INTERFACE-CHANGE(SOUNDS) D71: minor 9 = op `sound` and event `sound` (plugins' recordings), capability "sounds"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 9).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(ATTACK) D72: minor 10 = `play {fade}` and the row slots.<i>.attack (capability "noteFade"), the
+  // rows fx.reverb.lowCut / highCut (capability "roomCut")
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 10).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -129,6 +131,7 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("outputs");     // INTERFACE-CHANGE(OUT) D42 (additive, minor 7)
   j.elemStr("noteSlot");    // INTERFACE-CHANGE(PLAYNOTES) D67 (additive, minor 8)
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
+  j.elemStr("noteFade").elemStr("roomCut");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
   if (e.model().service(RecService::kName)) j.elemStr("rec");
   j.endArray();
   j.kv("sampleRate", e.sampleRate()).kv("seed", e.seed()).end();
@@ -292,8 +295,9 @@ void opPlay(Engine &e, const Req &r) {
   const bool hasFrom = (k == "on" || k == "off" || k == "pedal") && getFrom(r.m, from);
   if (k == "on") {
     const int n = static_cast<int>(getNum(r.m, "n", 60)), vel = static_cast<int>(getNum(r.m, "vel", 100));
-    done = hasFrom ? m.noteOnSrc(from, n, vel, when, yyjson_obj_get(r.m, "touch"))
-               : m.noteOn(n, vel, when, yyjson_obj_get(r.m, "touch"));
+    const double fade = getNum(r.m, "fade", NAN);  // INTERFACE-CHANGE(ATTACK) D72: this note's own fade-in
+    done = hasFrom ? m.noteOnSrc(from, n, vel, when, yyjson_obj_get(r.m, "touch"), fade)
+                   : m.noteOn(n, vel, when, yyjson_obj_get(r.m, "touch"), fade);
   } else if (k == "off") {
     const int n = static_cast<int>(getNum(r.m, "n", 60));
     done = hasFrom ? m.noteOffSrc(from, n, when) : m.noteOff(n, when);

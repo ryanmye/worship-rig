@@ -55,7 +55,7 @@ import { normalizeBank, packModeOf, validPackEntry } from './shared/patch-packs.
 import {
   SCENE_MAX, SCENE_GLIDE_SEC, SCENE_STEP_SEC, scenesOf, applyScene, captureScene, levelsOf, levelDiff, stepScene,
   withScene, withoutScene, tweakScene, sceneNameOf, mergeScene, mixOf, fxSettingsOf, paramDiff, sceneHolds,
-  absorbEdits, sceneFieldOf, keyShiftOf, keyShiftBetween,
+  absorbEdits, unitWithOffs, sceneFieldOf, keyShiftOf, keyShiftBetween,
 } from './shared/scenes.js';
 
 /** Menu-bar modes (docs/menubar-mode.md): the popover shows at most this many. */
@@ -306,6 +306,14 @@ export function createController(o) {
     return !!m && Number(m[1]) >= engineSlots();
   }
   /**
+   * ATTACK (2.4, D72): true for a row only the 2.0 core plays (PARAMS `native`) while the web engine is on. That engine
+   * is frozen: it reads such a field in a patch as nothing, but its setParam takes an unknown fx.reverb row for the
+   * return level, so it must never get one.
+   */
+  function nativeRowOnWeb(path) {
+    return typeof path === 'string' && describe(path)?.native === true && engineSlots() <= SLOT_COUNT;
+  }
+  /**
    * UIA: the patch as the engine gets it: its first engineSlots() slots, and a wheel / pedal / knob target on a slot
    * it does not play becomes 'none'. A song the engine plays whole is passed through as it is.
    */
@@ -345,6 +353,7 @@ export function createController(o) {
   function call(name, ...args) {
     if (secondary) return undefined; // muted second window
     if (name === 'setParam' && pastEngine(args[0])) return false; // UIA: never route slots >= 4 to the web engine
+    if (name === 'setParam' && nativeRowOnWeb(args[0])) return false; // ATTACK (D72)
     if (name === 'setParam' && !mixStepping && mixGlides.size) mixGlides.delete(args[0]); // D26.1: a later write wins
     const fn = engine && engine[name];
     if (typeof fn !== 'function') {
@@ -673,6 +682,11 @@ export function createController(o) {
         for (const k of Object.keys(fb[unit])) {
           const path = unit === 'master' ? `master.${k}` : `fx.${unit}.${k}`;
           if (isValidPath(path) && (!fa[unit] || fa[unit][k] !== fb[unit][k])) call('setParam', path, fb[unit][k]);
+        }
+        // ATTACK (D72): a row stored as absent while off went away: send its off value
+        for (const k of Object.keys(fa[unit] || {})) {
+          const e = k in fb[unit] ? null : describe(`fx.${unit}.${k}`);
+          if (e && e.offAbsent) call('setParam', e.path, e.default);
         }
       }
     }
@@ -1336,10 +1350,11 @@ export function createController(o) {
     if (!f.unit) return adjustScene(f.path, value);
     const song = appliedId && targetId === appliedId ? store.getSong(appliedId) : null;
     const sc = sceneFor(song);
-    const keys = value && typeof value === 'object' ? Object.keys(value) : [];
+    const unit = value && typeof value === 'object' ? unitWithOffs(f.unit, value, sc) : {}; // ATTACK (D72)
+    const keys = Object.keys(unit);
     // a whole unit ("Song's own"): only when the scene holds every row it writes
     if (!sc || !keys.length || !keys.every((k) => sceneHolds(sc, `fx.${f.unit}.${k}`))) return false;
-    for (const k of keys) adjustScene(`fx.${f.unit}.${k}`, value[k]);
+    for (const k of keys) adjustScene(`fx.${f.unit}.${k}`, unit[k]);
     return true;
   }
   /** Delete scene `n` (the playing one glides back to the song's own levels first). @returns {boolean} */
@@ -1932,8 +1947,9 @@ export function createController(o) {
    * @param {boolean} on
    * @param {number} note 0..127
    * @param {number} vel 1..127 (note-on)
-   * @param {{when?:number, force?:boolean, place?:number}} [o] place (12-21): this one place of the song (0-based,
-   *   slots.<place>) instead of every place whose range covers the note; skipped when the engine can't aim
+   * @param {{when?:number, force?:boolean, place?:number, fade?:number}} [o] place (12-21): this one place of the song
+   *   (0-based, slots.<place>) instead of every place whose range covers the note; skipped when the engine can't aim.
+   *   fade (ATTACK, D72): this note's fade-in in seconds in place of its places' own (note-on)
    */
   function pluginNote(id, on, note, vel, o = {}) {
     if (typeof id !== 'string' || !id || secondary) return;
@@ -1944,7 +1960,7 @@ export function createController(o) {
     const src = aimed ? `${PLUGIN_SRC}${id}#${o.place}` : PLUGIN_SRC + id;
     if (aimed && !(sourceMode() && canAimPlaces()) && !heldBySrc.get(src)?.has(note)) return;
     const opts = Number.isFinite(o.when) ? { when: o.when } : undefined;
-    if (on) return noteOnFrom(src, note, vel, opts);
+    if (on) return noteOnFrom(src, note, vel, Number.isFinite(o.fade) ? { ...opts, fade: o.fade } : opts);
     const held = heldBySrc.get(src);
     if (held && held.has(note)) return noteOffFrom(src, note, opts);
     if (o.force && Number.isInteger(note) && note >= 0 && note <= 127) {

@@ -335,7 +335,9 @@ export function createPlayHost(o) {
       const at = op.place === undefined ? {} : { place: op.place };
       if (op.op === 'on') {
         const vel = s.under && playing ? Math.min(op.vel, caps.underVelMax) : op.vel;
-        c.pluginNote(s.id, true, op.note, vel, { when, ...at });
+        // ATTACK (D72): the note's own fade-in
+        const fade = op.fade === undefined ? {} : { fade: op.fade };
+        c.pluginNote(s.id, true, op.note, vel, { when, ...at, ...fade });
       } else c.pluginNote(s.id, false, op.note, 0, { when, force, ...at });
     }
   };

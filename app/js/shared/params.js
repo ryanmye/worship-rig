@@ -22,13 +22,18 @@ export const MAX_SLOTS = 16; // INTERFACE-CHANGE(UIA): new
  * @property {number} [max]
  * @property {number|boolean|string|null} default
  * @property {'lin'|'dB-display'|'dB'|'Hz'|'s'|'semis'|'midi'|'bool'|'enum'} unit  'dB' = a value stored in dB (EQ gains)
- * @property {'lin'|'log'} curve   UI mapping; 'dB-display' params use faderTaper() regardless
+ * @property {'lin'|'log'|'square'} curve   UI mapping ('square' = min + (max - min)·pos²: a time from 0 up); 'dB-display' params use faderTaper() regardless
  * @property {string[]} [enum]
  * @property {number} [step]       1 for integer params
  * @property {string} label
  * @property {boolean} [dynamic]   true for slots.<i>.params.<key> (real range comes from listInstruments())
  * @property {boolean} [optional]  sustain: `default` is null = "the instrument's own"; writing null / undefined removes
  *                                 the field (store), and an absent field means the default
+ * @property {boolean} [offAbsent] ATTACK (2.4): `default` means "off" and is stored as an absent field: writing it (or
+ *                                 null) removes the field, and an absent field reads as it
+ * @property {boolean} [native]    ATTACK (2.4): only the 2.0 core plays it; the controller never sends it to the web
+ *                                 engine (app/js/engine is frozen, and its setParam would take an unknown reverb row
+ *                                 for the return level)
  * @property {string[]} [words]    sustain: string values a numeric row also accepts as-is ('natural')
  */
 
@@ -111,6 +116,9 @@ export const PARAMS = Object.freeze([
   // pedal lifts / the sample ends, or 2–30 s, then a fade over 25 % of that time.
   num('slots.<i>.release', 0.05, 8, null, 's', 'log', 'Release', { optional: true }),
   num('slots.<i>.pedalHold', 2, 30, 'natural', 's', 'log', 'Pedal hold', { optional: true, words: Object.freeze(['natural']) }),
+  // ATTACK (2.4, D72): how long each note takes to fade in (seconds, an equal-power rise from silence, on top of the
+  // sound's own attack); sampled instruments only. 0 = off = absent: the sound's own attack, bit for bit.
+  num('slots.<i>.attack', 0, 8, 0, 's', 'square', 'Fade in', { offAbsent: true, native: true }),
   // v11-touch: the slot's own touch curve (shared/touch-curve.js), read only while velocityCurve is 'custom'. Absent
   // rows = the defaults (the linear curve), so a slot only carries the ones someone moved.
   num('slots.<i>.touch.shape', TOUCH_RANGE.shape.min, TOUCH_RANGE.shape.max, TOUCH_RANGE.shape.default, 'lin', 'log',
@@ -124,6 +132,9 @@ export const PARAMS = Object.freeze([
   num('fx.reverb.damp', 0, 1, 0.5, 'lin', 'lin', 'Reverb damping'),
   num('fx.reverb.predelay', 0, 0.2, 0.02, 's', 'lin', 'Pre-delay'),
   num('fx.reverb.returnGain', 0, 2, 1, 'dB-display', 'lin', 'Room level'), // UI-4: was 'Space level'
+  // ATTACK (2.4, D72): 12 dB/octave cuts on the room's return; 20 Hz / 20 kHz = off = absent (no filter at all)
+  num('fx.reverb.lowCut', 20, 1000, 20, 'Hz', 'log', 'Room low cut', { offAbsent: true, native: true }),
+  num('fx.reverb.highCut', 500, 20000, 20000, 'Hz', 'log', 'Room high cut', { offAbsent: true, native: true }),
   // delay
   num('fx.delay.time', 0.05, 1.5, 0.375, 's', 'log', 'Delay time'),
   num('fx.delay.feedback', 0, 0.9, 0.35, 'lin', 'lin', 'Feedback'),
@@ -225,6 +236,19 @@ export function describe(path) {
  */
 export function isValidPath(path, slotCount = SLOT_COUNT) { // INTERFACE-CHANGE(UIA): + slotCount
   return parsePath(path, slotCount) !== null;
+}
+
+/**
+ * ATTACK (2.4, D72): true when `value` is the off value of an offAbsent row, which the store keeps as an absent field
+ * (a knob's or slider's end comes out of a log curve a rounding error away).
+ * @param {string} path
+ * @param {*} value
+ * @returns {boolean}
+ */
+export function isOffValue(path, value) {
+  const e = describe(path);
+  return !!e && e.offAbsent === true && typeof value === 'number'
+    && Math.abs(value - e.default) <= 1e-6 * Math.max(1, Math.abs(e.default));
 }
 
 /**

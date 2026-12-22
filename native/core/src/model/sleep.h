@@ -31,6 +31,7 @@ struct SleepCall {
   Touch touch;
   // KBD (D42): a filtered call's interned source (NoteOn / NoteOff) or input (Sustain); 0 = the source-less call
   std::uint16_t src = 0;
+  double fade = NAN;  // ATTACK (D72): the note's own fade-in, NaN = its slots'
 };
 
 class Sleep {

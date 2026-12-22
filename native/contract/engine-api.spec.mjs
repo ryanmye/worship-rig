@@ -5,7 +5,9 @@
 // OUT (D42): 1.1.0 = output pairs (additive: hello minor 7, capability 'outputs'; CONTRACT_CHANGES "OUT")
 // PLAYNOTES (D67): 1.2.0 = a note aimed at one place (additive: hello minor 8, capability 'noteSlot', `from.slot`)
 // SOUNDS (D71): 1.3.0 = plugins' recordings (additive: hello minor 9, capability 'sounds', op and event `sound`)
-export const CONTRACT_VERSION = '1.3.0';
+// ATTACK (D72): 1.4.0 = fade-in and the Room's cuts (additive: hello minor 10, capabilities 'noteFade' (`play {fade}`,
+// slots.<i>.attack) and 'roomCut' (fx.reverb.lowCut / highCut))
+export const CONTRACT_VERSION = '1.4.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -181,7 +183,8 @@ export const METHODS = [
   { name: 'noteOn', kind: 'method', sync: true, returns: 'boolean', ref: 'audio.js:2113',
     args: [a('note', 'int 0..127'), a('vel', 'int 1..127 (0 = off)', { default: 100 }),
       a('o', 'object', { fields: { when: 'engine s', touch: 'compiled touch | {shape,min,max,top}',
-        from: 'NoteFrom {port, keyboard?, channel?, slot?} (KBD, native only; slot: PLAYNOTES D67)' } })],
+        from: 'NoteFrom {port, keyboard?, channel?, slot?} (KBD, native only; slot: PLAYNOTES D67)',
+        fade: 's 0..8 (ATTACK D72, native only): this note\'s fade-in in place of its slots\' own' } })],
     callers: ['controller.js'], bridge: { op: 'play', e: 'on' } },
   { name: 'noteOff', kind: 'method', sync: true, returns: 'boolean', ref: 'audio.js:2173', args: [a('note', 'int'),
     WHEN, a('from', 'NoteFrom', { optional: true, note: 'o.from (KBD, native only)' })],
@@ -210,6 +213,11 @@ export const METHODS = [
   { name: 'noteSlots', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (pluginNote)'],
     effect: "true once hello has answered with the capability 'noteSlot'", bridge: { local: 'hello caps' } },
+  // ATTACK (D72, minor 10, capability 'noteFade'): the core takes a note's own fade-in (`play {fade}`) and plays
+  // slots.<i>.attack. 'roomCut' (the same minor): it plays fx.reverb.lowCut / highCut.
+  { name: 'noteFades', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (pluginNote)'],
+    effect: "true once hello has answered with the capability 'noteFade'", bridge: { local: 'hello caps' } },
   // SOUNDS (D71, minor 9, capability 'sounds'): a plugin's recordings, played by the native core. The page names one by
   // the ref Swift gave the core with `sound {action:'file'}`; it never sees a path. Events: `sound`.
   { name: 'sounds', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
@@ -350,6 +358,8 @@ export const PARAM_BEHAVIOUR = [
     drives: 'velocity curve (velocityCurve custom)', ref: 'audio.js:1179' },
   { match: '^slots\\.<i>\\.(release|pedalHold)$', co: null, smoothing: 'none (read at release / key-up under pedal)',
     drives: 'voice release / pedal hold', ref: 'audio.js:2222' },
+  { match: '^slots\\.<i>\\.attack$', co: null, smoothing: 'none (next noteOn)',
+    drives: 'sampler voice fade-in (equal power)', ref: 'native only (D72)' },
   { match: '^slots\\.<i>\\.bendEnabled$', co: null, smoothing: 'immediate inst.setBend', drives: 'instrument bend',
     ref: 'audio.js:1215' },
   { match: '^slots\\.<i>\\.(octave|transpose|lowNote|highNote|sustain|mono|velocityCurve)$', co: null,
@@ -364,6 +374,9 @@ export const PARAM_BEHAVIOUR = [
     drives: 'reverb predelay', ref: 'fx.js:1021' },
   { match: '^fx\\.reverb\\.returnGain$', co: 'path', smoothing: 'setTarget tau 15 ms', drives: 'Reverb.ret',
     ref: 'audio.js:1135' },
+  { match: '^fx\\.reverb\\.(lowCut|highCut)$', co: 'path',
+    smoothing: 'on / off a 30 ms linear crossfade at the cut; between two cuts an octave glide, tau 40 ms, k-rate',
+    drives: 'reverb return low cut / high cut', ref: 'native only (D72)' },
   { match: '^fx\\.delay\\.(time|sync)$', co: 'fx.delay.time',
     smoothing: '<=5%: linear delay glide max(.5, 20|d|) s; else line switch', drives: 'delay lines',
     ref: 'fx.js:1262' },
@@ -464,9 +477,10 @@ export const BRIDGE = {
     { op: 'play', args: { e: "'on'|'off'|'pedal'|'wheel'|'bend'|'swell'|'panic'|'fade'|'input'", n: 'int?', vel: 'int?',
       touch: 'touch?',
       down: 'bool?', src: "'mod'|'expr'|'vol'|'virtual'?", value: 'number?', glide: 's?', x: 'number?', start: 'bool?',
-        seconds: 's?', when: 'engine s?', from: '{port, keyboard?, channel?, slot?}?' },
+        seconds: 's?', when: 'engine s?', from: '{port, keyboard?, channel?, slot?}?', fade: 's?' },
       // from: KBD (D42, minor 6): on / off / pedal from one source (port = input id, keyboard = its name, channel
       // 1..16); without it the call is source-less, as before
+      // fade: ATTACK (D72, minor 10, capability 'noteFade'): e 'on': this note's fade-in, 0..8 s
       reply: '{ok}', maps: ['noteOn', 'noteOff', 'sustain', 'modWheel', 'expression', 'volumeCC', 'setWheel',
         'pitchBend', 'swell',
         'allNotesOff', 'fadeOutAll', 'noteInput'] },

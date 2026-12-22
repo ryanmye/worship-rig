@@ -53,15 +53,17 @@ export function isCustomLearn(id) {
 
 /**
  * The CC curve of a row, the same one Edit's sliders use (views/edit/lib.js sliderScale), so a knob at half way sits
- * where the slider's thumb would: 'taper' for gains shown in dB (2·pos³), 'log' for log rows (Hz, Q, times),
+ * where the slider's thumb would: 'taper' for gains shown in dB (2·pos³), 'log' for log rows (Hz, Q, times), 'square'
+ * for a time from 0 up (ATTACK: Fade in),
  * else 'lin'.
  * @param {string} path
- * @returns {'taper'|'log'|'lin'}
+ * @returns {'taper'|'log'|'square'|'lin'}
  */
 export function learnCurve(path) {
   const e = describe(path);
   if (!e) return 'lin';
   if (e.unit === 'dB-display') return 'taper';
+  if (e.curve === 'square') return 'square';
   return e.curve === 'log' && e.min > 0 ? 'log' : 'lin';
 }
 
@@ -99,6 +101,12 @@ function scaleOf(path) {
     return {
       toPos: (v) => (Math.log(Math.min(e.max, Math.max(e.min, v))) - a) / (b - a),
       toVal: (p) => Math.exp(a + p * (b - a)),
+    };
+  }
+  if (curve === 'square') {
+    return {
+      toPos: (v) => Math.sqrt((Math.min(e.max, Math.max(e.min, v)) - e.min) / (e.max - e.min)),
+      toVal: (p) => e.min + p * p * (e.max - e.min),
     };
   }
   return {

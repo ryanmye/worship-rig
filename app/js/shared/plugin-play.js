@@ -47,11 +47,13 @@ export const PLAY_CAPS = Object.freeze({
   lookaheadSec: 0.12,
   /** the highest `place` (a song has places 0..15) */
   placeMax: 15,
+  /** ATTACK (Rig 2.4, API 1.3): the longest `fade` (seconds; a note's own fade-in) */
+  fadeMax: 8,
 });
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
-const EVENT_KEYS = new Set(['at', 'note', 'vel', 'dur', 'place']);
+const EVENT_KEYS = new Set(['at', 'note', 'vel', 'dur', 'place', 'fade']);
 /** A held note's key: its place (-1 = none) and pitch. */
 const keyOf = (place, note) => `${place ?? -1}:${note}`;
 const fromKey = (k) => {
@@ -62,11 +64,12 @@ const byNoteKey = (a, b) => (a.place ?? -1) - (b.place ?? -1) || a.note - b.note
 
 /**
  * The static checks of one play.notes call (what Swift also checks): a list of 1..eventsPerCall events, each
- * {at ≥ 0, note noteMin..noteMax (whole), vel 1..velMax (whole), dur durMin..durMax, place? 0..placeMax (whole)},
+ * {at ≥ 0, note noteMin..noteMax (whole), vel 1..velMax (whole), dur durMin..durMax, place? 0..placeMax (whole), fade? 0..fadeMax},
  * nothing else in them.
  * @param {*} events
  * @param {object} [caps]
- * @returns {{ok:true, events:Array<{at:number, note:number, vel:number, dur:number, place?:number}>} |
+ * @returns {{ok:true, events:Array<{at:number, note:number, vel:number, dur:number, place?:number,
+ *   fade?:number}>} |
  *   {ok:false, code:string, message:string}}
  */
 export function checkEvents(events, caps = PLAY_CAPS) {
@@ -80,7 +83,7 @@ export function checkEvents(events, caps = PLAY_CAPS) {
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     const bad = (why) => ({ ok: false, code: 'invalid', message: `play.notes events[${i}]: ${why}` });
-    if (!isObj(e)) return bad('an event is {at, note, vel, dur, place?}');
+    if (!isObj(e)) return bad('an event is {at, note, vel, dur, place?, fade?}');
     for (const k of Object.keys(e)) if (!EVENT_KEYS.has(k)) return bad(`unknown field ${k.slice(0, 32)}`);
     if (!isNum(e.at) || e.at < 0) return bad('at is session seconds, 0 or more');
     if (!Number.isInteger(e.note) || e.note < caps.noteMin || e.note > caps.noteMax) {
@@ -95,8 +98,11 @@ export function checkEvents(events, caps = PLAY_CAPS) {
     if (e.place !== undefined && (!Number.isInteger(e.place) || e.place < 0 || e.place > caps.placeMax)) {
       return bad(`place is a whole number from 0 to ${caps.placeMax}`);
     }
-    out.push(e.place === undefined ? { at: e.at, note: e.note, vel: e.vel, dur: e.dur }
-      : { at: e.at, note: e.note, vel: e.vel, dur: e.dur, place: e.place });
+    if (e.fade !== undefined && (!isNum(e.fade) || e.fade < 0 || e.fade > caps.fadeMax)) {
+      return bad(`fade is 0 to ${caps.fadeMax} seconds`);
+    }
+    out.push({ at: e.at, note: e.note, vel: e.vel, dur: e.dur, ...(e.place === undefined ? {} : { place: e.place }),
+      ...(e.fade === undefined ? {} : { fade: e.fade }) });
   }
   return { ok: true, events: out };
 }
@@ -191,7 +197,7 @@ export function createPlayScheduler(caps = PLAY_CAPS) {
    * The note-ons and note-offs due by `horizon` (session seconds), in time order; they are handed out (counted as
    * sounding) by this call.
    * @param {number} horizon
-   * @returns {Array<{op:'on'|'off', note:number, place?:number, vel?:number, at:number}>}
+   * @returns {Array<{op:'on'|'off', note:number, place?:number, vel?:number, at:number, fade?:number}>}
    */
   function due(horizon) {
     const ops = [];
@@ -218,7 +224,7 @@ export function createPlayScheduler(caps = PLAY_CAPS) {
       if (c > 0) ops.push({ op: 'off', ...fromKey(k), at: on.at }); // strike again: release, then the new note-on
       held.set(k, c + 1);
       lastOn.set(k, on.at);
-      ops.push({ op: 'on', ...fromKey(k), vel: on.vel, at: on.at });
+      ops.push({ op: 'on', ...fromKey(k), vel: on.vel, at: on.at, ...(on.fade === undefined ? {} : { fade: on.fade }) });
       offs.push({ at: on.at + on.dur, note: on.note, place: on.place });
       offs.sort(byAt);
     }

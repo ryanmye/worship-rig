@@ -244,11 +244,13 @@ Full table (102 PARAMS rows, 72 of them per slot incl. 40 EQ band rows; ranges, 
 | `slots.<i>.eq.*` (legacy `low, high, lowHz, mid1, mid1Hz, mid1Q, mid2, mid2Hz, mid2Q, highHz, cutHz`; bands `b1..b8.{on,type,hz,db,q}`; `hiCutHz`) | see JSON | co on one key `slots.<i>.eq`; `SlotEq.set` diff: Hz exponential glide 15 ms, Q/gain τ 15 ms, peak/shelf type change = 30 ms fade to 0 dB, swap, 30 ms back; set-of-filters change = new chain warmed 50 ms muted then 30 ms linear crossfade (`fx.js:1902`); all biquad params **k-rate** | slot EQ (3.3) |
 | `slots.<i>.release` | 0.05..8 s or null | read at release | voice `releaseOverride` (s to −60 dB) |
 | `slots.<i>.pedalHold` | 'natural' or 2..30 s | read at key-up under pedal | after `hold` s fade over 0.25·hold |
+| `slots.<i>.attack` (native only, D72) | 0..8 s, 0 = off (stored as absent) | next noteOn | sampler voices: gain `sin(x·π/2)`, `x = t / attack`, from the note's own frame, on top of the envelope. A note-off, steal or re-strike freezes it, so the release starts from the level reached. A re-struck pedaled voice releases over max(250 ms, attack); a mono line swells in once. `noteOn {fade}` / bridge `play {fade}` (0..8 s, minor 10, `noteFade`) takes its place for one note |
 | `slots.<i>.touch.{shape,min,max,top}` | .25..4 / 0..1 / 0..1 / 20..127 | next noteOn | velocity curve when `velocityCurve: 'custom'` |
 | `slots.<i>.params.<key>` | instrument meta (catalogue in JSON) | co; instrument's own smoothing (`inst.setParam(key, v, t)`) | instrument |
 | `fx.reverb.size`, `damp` | 0..1, .5 / .5 | `Reverb.request`: 300 ms debounce (event time), IR for the **effective** size bucket off-thread, convolver build in an idle period (≤ 1 s wait), 0.8 s equal-power unit crossfade; same bucket ⇒ nothing | reverb unit |
 | `fx.reverb.predelay` | 0..0.2 s, .02 (unit clamps 0..0.5) | co; 0.5 s equal-power crossfade between the unit's two predelay lines (never a delayTime ramp); a crossfade in progress queues the latest value | `Reverb._pdTo` (`fx.js:1021`) |
 | `fx.reverb.returnGain` | 0..2, 1 | co; τ 15 ms | `Reverb.ret` |
+| `fx.reverb.lowCut`, `highCut` (native only, D72) | 20..1000 Hz, 20 = off / 500..20000 Hz, 20000 = off (off is stored as absent) | on / off: 30 ms linear crossfade at the cut; between two cuts an octave glide τ 40 ms; k-rate | 12 dB/octave Butterworth sections on the reverb's return, before `ret`; off = the samples untouched (`fx/reverb_unit.h` ReturnCut; `roomCut`, minor 10) |
 | `fx.delay.time`, `sync` | .05..1.5 s, .375 / off\|1/4\|1/8d\|1/8 | co key `fx.delay.time`; `updateTime`: change ≤ 5 % ⇒ linear delay glide over max(0.5, 20·|Δ|) s; else switch to the other line (3.5) | delay |
 | `fx.delay.feedback` | 0..0.9, .35 | co; τ 15 ms on the 4 feedback gains (wash override) | delay |
 | `fx.delay.pingpong`, `tone` | bool / 0..1 (.5) | co; `applyAll` (input matrix τ 15 ms, tone LPF `1200·10^tone` Hz τ 15 ms, feedback, return, time) | delay |
@@ -348,7 +350,7 @@ disengaged identity-type band stays wired at 0 dB. Biquad params are k-rate (one
 ### 3.4 Reverb (`fx.js:282-1122`)
 
 Input (stereo; sum of all slot reverb sends + drone send) → HPF 180 Hz Butterworth → LPF 9 kHz Butterworth → active
-unit → `ret` (returnGain) → `wheel` (macro factor) → sum. Unit = 2 predelay lines (DelayNode, max .5 s) with gains
+unit → [low cut → high cut, native only, D72] → `ret` (returnGain) → `wheel` (macro factor) → sum. Unit = 2 predelay lines (DelayNode, max .5 s) with gains
 `pg[0]=1, pg[1]=0` → ConvolverNode (`disableNormalization: true`, stereo IR: L→L, R→R) → `out` gain → ret.
 Pool: LRU of ≤ 10 units keyed `bucket|dampQ|sr` (`REVERB_UNITS_MAX`, `fx.js:557`), IR cache ≤ 12 (`fx.js:541`);
 `retain` set from the controller window. Unit switch: equal-power 16-segment crossfade 0.8 s; the outgoing unit is

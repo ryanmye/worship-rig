@@ -55,7 +55,7 @@ import { mod12, transposeSemis } from './shared/music.js';
 import { isValidId as isThemeId, DEFAULT_THEME_ID } from './shared/themes.js';
 import { normalizeHotkeys } from './shared/hotkeys.js';
 import {
-  PARAMS, clamp, describe, isValidPath as isValidPath4, defaultSlot, SLOT_COUNT, MAX_SLOTS, slotGainIndex, isLearnable,
+  PARAMS, clamp, describe, isOffValue, isValidPath as isValidPath4, defaultSlot, SLOT_COUNT, MAX_SLOTS, slotGainIndex, isLearnable,
 } from './shared/params.js';
 import { normalizeTouch, PEDAL_CURVES, COMPUTER_KEYBOARD, validDynRange } from './shared/touch-curve.js';
 import {
@@ -922,9 +922,10 @@ function strictParam(p, value) {
   if (e.unit === 'bool' || e.unit === 'enum') return clamp(p, value);
   if (e.dynamic && (typeof value === 'boolean' || typeof value === 'string')) return value;
   if (e.words && e.words.includes(value)) return value;
-  if (e.optional && (value === null || value === undefined)) return undefined;
+  if ((e.optional || e.offAbsent) && (value === null || value === undefined)) return undefined;
   if (!finite(value)) return INVALID;
   const v = clamp(p, value);
+  if (isOffValue(p, v)) return undefined; // ATTACK (D72): off = the field is absent
   return v === null || v === undefined ? INVALID : v;
 }
 const bool = (v, def) => (typeof v === 'boolean' ? v : def);
@@ -948,7 +949,6 @@ const FX_ENTRIES = PARAMS.filter((e) => e.path.startsWith('fx.') || e.path.start
   const segs = e.path.split('.');
   return segs[0] === 'master' ? ['master', segs[1], e.path] : [segs[1], segs[2], e.path];
 });
-
 export function isInstrumentRef(ref) {
   return isObj(ref) && INSTRUMENT_TYPES.includes(ref.type) && typeof ref.id === 'string' && ref.id.length > 0;
 }
@@ -1015,7 +1015,8 @@ export function normalizeSlot(raw, i) {
     const v = getIn(raw, segs);
     if (v === undefined) continue;
     const c = clamp(`slots.${i}.${segs.join('.')}`, v);
-    if (c === null || c === undefined) {
+    // ATTACK (D72): an offAbsent row at its default (off) stays absent, as an optional row at its null default does
+    if (c === null || c === undefined || isOffValue(`slots.${i}.${segs.join('.')}`, c)) {
       if (segs.length === 1) delete out[segs[0]]; // sustain: an optional row at its null default stays absent
       continue;
     }
@@ -1066,6 +1067,7 @@ export function normalizeFx(raw) {
     if (!isObj(out[unit]) || out[unit][k] === undefined) continue;
     if (out[unit] === src[unit]) out[unit] = { ...out[unit] };
     out[unit][k] = clamp(p, out[unit][k]);
+    if (isOffValue(p, out[unit][k])) delete out[unit][k]; // ATTACK (D72): off = absent
   }
   return out;
 }

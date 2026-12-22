@@ -1278,7 +1278,8 @@ final class RigPluginSession {
         if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
         // PLAYNOTES: the events' shape and ranges (RigPluginPlayPolicy), before the main page sees them; a refusal
         // is the plugin's mistake, counted like any other bad call (invalid / too-large answer, no suspension)
-        if let why = RigPluginPlayPolicy.check(method, a) {
+        let minor = Int(manifest.api.split(separator: ".").last ?? "0") ?? 0
+        if let why = RigPluginPlayPolicy.check(method, a, minor: minor) {
             bump("playRefused")
             return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
         }

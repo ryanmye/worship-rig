@@ -8,6 +8,8 @@
 // Envelope (instruments.js BasicVoice): setNow(gain) at the note, release = rampTo(0, τ = release·6.9/6.9) and
 // stop at +1.3·release·6.9; `undampedFrom` voices ignore note-off; steal / allNotesOff / releaseVoice = fadeOut
 // (rampTo τ = fade/6.9, stop at +1.3·fade).
+// ATTACK (D72, native only): a note-on may carry a fade-in (Op::NoteOn kNoteFade): an equal-power gain on top of the
+// envelope from the note's own frame. Without one the voice renders exactly as before.
 //
 // Samples come from the "cache" service (T06) through the "sampler" service (sampler_service.h): the factory takes
 // what is decoded (offline: everything, inline), requests the rest, and later sends a complete zone table with
@@ -49,6 +51,8 @@ enum class SamplerOp : std::uint16_t {
 // INTERFACE-CHANGE(TOUCH): DECISIONS D43 = 1.1.2, shared/touch-curve.js DYN_RANGE.max (was 3): multi-layer samplers
 // reach 60 dB at 6 (widening downwards only past 3); single layer stops at 3 (72 dB)
 inline constexpr double kDynRangeMax = 6.0;
+/** ATTACK (D72): the longest fade-in (PARAMS slots.<i>.attack; play {fade}), seconds. */
+inline constexpr double kNoteFadeMax = 8.0;
 
 /** Instrument params (Instrument::setParam index = the def's params order: release, tone). */
 enum SamplerParam : std::uint32_t { kSamplerRelease = 0, kSamplerTone = 1, kSamplerParamCount = 2 };
@@ -104,6 +108,7 @@ class SamplerInstrument final : public Instrument {
 
   // Instrument
   void noteOn(int note, int vel, float velGain, std::int64_t frame) override;
+  void nextNoteFade(double seconds, bool carry) override;  // INTERFACE-CHANGE(ATTACK) D72
   void noteOff(int note, std::int64_t frame, bool forced) override;
   void allNotesOff(std::int64_t frame) override;
   void kill() override;
@@ -147,6 +152,10 @@ class SamplerInstrument final : public Instrument {
     double release = 0.2;        // s to −60 dB (BasicVoice.release)
     double releaseOverride = 0;  // s to −60 dB, 0 = unset (sustain: slots.<i>.release)
     bool ignoreRelease = false;
+    // ATTACK (D72): the fade-in, a gain on top of the envelope: sin(x pi/2), x = (t - fadeFrom) / fadeLen. It stops
+    // where it is at fadeStop (note-off, steal, re-strike, panic), so the voice leaves from the level it had reached.
+    double fadeLen = 0;  // s; 0 = none (or done)
+    double fadeFrom = 0, fadeStop = 0;
   };
   using Pool = inst::VoicePool<Voice>;
 
@@ -155,6 +164,9 @@ class SamplerInstrument final : public Instrument {
   void releaseAt(int slot, double t);
   void fadeOut(int slot, double t, double fadeSec);
   void stopVoice(int slot, double t);
+  static double fadeLevel(const Voice &v, double t);
+  /** One quantum of the fade-in on the envelope gains (`constant`: only g[0] is set). */
+  void applyFadeIn(Voice &v, float *g, bool &constant, std::size_t n) const;
   double nowSec() const { return static_cast<double>(frame0_) / sr_; }
   void rampTone(double t, double tau);
   void deferGarbage(Owned *p);
@@ -171,6 +183,9 @@ class SamplerInstrument final : public Instrument {
   Owned *garbage_[8] = {};  // payloads to give back at the next process() (apply has no RenderContext)
   unsigned garbageN_ = 0;
   bool rendered_ = false;
+  // ATTACK (D72): the next note-on's fade-in, and the last voice FadeNote took (a mono line's carry)
+  double nextFade_ = 0, cutAt_ = -1, cutLevel_ = 0;
+  bool nextCarry_ = false;
 };
 
 }  // namespace rig

@@ -24,14 +24,16 @@ enum RigPluginPlayPolicy {
     static let pendingMax = 256
     /// play.notes `place` (12-21): one of the song's places, 0..15 (MAX_SLOTS - 1)
     static let placeMax = 15
+    /// play.notes `fade` (ATTACK, Rig 2.4, API 1.3): the note's own fade-in, seconds
+    static let fadeMax = 8.0
     static let methods: Set<String> = ["play.start", "play.notes", "play.stop"]
-    static let eventKeys: Set<String> = ["at", "note", "vel", "dur", "place"]
+    static let eventKeys: Set<String> = ["at", "note", "vel", "dur", "place", "fade"]
 
     /// What `play.start` answers with (and api.md §9.5 lists), so a plugin can plan within them.
     static var caps: [String: Any] {
         ["eventsPerCall": eventsPerCall, "notesPerSecond": notesPerSecond, "maxSounding": maxSounding,
          "velMax": velMax, "aheadSec": aheadSec, "durMin": durMin, "durMax": durMax, "noteMin": noteMin,
-         "noteMax": noteMax, "pendingMax": pendingMax, "placeMax": placeMax]
+         "noteMax": noteMax, "pendingMax": pendingMax, "placeMax": placeMax, "fadeMax": fadeMax]
     }
 
     /// play.start's answer from the page's {now, places}: {now, caps}, caps.places = whether a note can be aimed at
@@ -44,8 +46,10 @@ enum RigPluginPlayPolicy {
 
     /// nil when `args` is a valid call of `method`; else (code, message). play.start and play.stop take `{}` (fields
     /// they don't know are ignored, as everywhere in messages); play.notes takes {events: [{at, note, vel, dur,
-    /// place?}]}.
-    static func check(_ method: String, _ args: [String: Any]) -> (code: String, message: String)? {
+    /// place?, fade?}]}. `minor`: the plugin's own API minor; `fade` needs 1.3, so a manifest that would also load in an
+    /// older Rig can't send what that Rig refuses.
+    static func check(_ method: String, _ args: [String: Any],
+                      minor: Int = RigPluginAPI.minor) -> (code: String, message: String)? {
         guard method == "play.notes" else { return nil }
         guard let list = args["events"] as? [Any], !list.isEmpty else {
             return ("invalid", "play.notes {events}: a list of 1 or more events")
@@ -53,7 +57,7 @@ enum RigPluginPlayPolicy {
         if list.count > eventsPerCall { return ("too-large", "play.notes: at most \(eventsPerCall) events a call") }
         for (i, x) in list.enumerated() {
             func bad(_ why: String) -> (String, String) { ("invalid", "play.notes events[\(i)]: \(why)") }
-            guard let e = x as? [String: Any] else { return bad("an event is {at, note, vel, dur, place?}") }
+            guard let e = x as? [String: Any] else { return bad("an event is {at, note, vel, dur, place?, fade?}") }
             if let k = e.keys.sorted().first(where: { !eventKeys.contains($0) }) {
                 return bad("unknown field \(String(k.prefix(32)))")
             }
@@ -71,6 +75,12 @@ enum RigPluginPlayPolicy {
             if e["place"] != nil {
                 guard let p = whole(e["place"]), p >= 0, p <= placeMax else {
                     return bad("place is a whole number from 0 to \(placeMax)")
+                }
+            }
+            if e["fade"] != nil {
+                if minor < 3 { return bad("fade needs plugin API 1.3 (set api to \"1.3\")") }
+                guard let f = number(e["fade"]), f >= 0, f <= fadeMax else {
+                    return bad("fade is 0 to \(Int(fadeMax)) seconds")
                 }
             }
         }

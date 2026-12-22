@@ -147,6 +147,45 @@ void SamplerInstrument::stopVoice(int slot, double t) {
   v.src.stop(std::max(t, pool_.meta(slot).startedAt));
 }
 
+double SamplerInstrument::fadeLevel(const Voice &v, double t) {
+  if (!(v.fadeLen > 0)) return 1;
+  const double x = (std::min(t, v.fadeStop) - v.fadeFrom) / v.fadeLen;
+  return x <= 0 ? 0 : x >= 1 ? 1 : js::sin(x * (js::kPi / 2));
+}
+
+void SamplerInstrument::applyFadeIn(Voice &v, float *g, bool &constant, std::size_t n) const {
+  const double t0 = static_cast<double>(frame0_) / sr_;
+  if (t0 >= v.fadeStop) {  // stopped: the level it had reached, under the release
+    const float k = static_cast<float>(fadeLevel(v, t0));
+    for (std::size_t i = 0; i < (constant ? 1 : n); ++i) g[i] *= k;
+    return;
+  }
+  const double step = (js::kPi / 2) / (v.fadeLen * sr_);
+  double a = (t0 - v.fadeFrom) / v.fadeLen * (js::kPi / 2);
+  if (a >= js::kPi / 2) {  // done
+    v.fadeLen = 0;
+    return;
+  }
+  if (constant) std::fill(g + 1, g + n, g[0]);
+  constant = false;
+  // sin(a + i step) by rotation, exact again at every quantum
+  double s = js::sin(a), c = js::cos(a);
+  const double sd = js::sin(step), cd = js::cos(step);
+  const double left = (v.fadeStop - t0) * sr_;  // frames until the fade stops
+  const std::size_t stop = left < static_cast<double>(n) ? static_cast<std::size_t>(std::ceil(left)) : n;
+  for (std::size_t i = 0; i < stop; ++i) {
+    g[i] *= static_cast<float>(a <= 0 ? 0 : a >= js::kPi / 2 ? 1 : s);
+    const double s1 = s * cd + c * sd;
+    c = c * cd - s * sd;
+    s = s1;
+    a += step;
+  }
+  if (stop < n) {
+    const float k = static_cast<float>(fadeLevel(v, v.fadeStop));
+    for (std::size_t i = stop; i < n; ++i) g[i] *= k;
+  }
+}
+
 void SamplerInstrument::releaseAt(int slot, double t) {
   if (pool_.meta(slot).state != inst::VoiceState::Held) return;
   pool_.markReleased(slot, t);
@@ -156,6 +195,7 @@ void SamplerInstrument::releaseAt(int slot, double t) {
   // noteOff), so a change while the note is held applies to it; a retiring unit keeps the value it last got
   if (relOverride_ > 0) v.releaseOverride = relOverride_;
   const double r = v.releaseOverride > 0 ? v.releaseOverride : v.release;
+  v.fadeStop = std::min(v.fadeStop, t);
   prepParams(v);
   wa::rampTo(v.env.gain(), 0, t, wa::releaseTau(r));
   stopVoice(slot, wa::stopAfterRelease(t, r));
@@ -165,6 +205,7 @@ void SamplerInstrument::fadeOut(int slot, double t, double fadeSec) {
   if (pool_.meta(slot).state == inst::VoiceState::Free) return;
   const double f = std::max(0.003, fadeSec);
   Voice &v = pool_.voice(slot);
+  v.fadeStop = std::min(v.fadeStop, t);
   prepParams(v);
   wa::rampTo(v.env.gain(), 0, t, wa::releaseTau(f));  // setTarget: starts from the real current value
   pool_.markKilled(slot, t);                          // releasedAt = min(releasedAt, t) unless killed already
@@ -173,7 +214,16 @@ void SamplerInstrument::fadeOut(int slot, double t, double fadeSec) {
 
 // ---- Instrument ---------------------------------------------------------------------------------------------------
 
+void SamplerInstrument::nextNoteFade(double seconds, bool carry) {
+  nextFade_ = std::isfinite(seconds) ? clampD(seconds, 0, kNoteFadeMax) : 0;
+  nextCarry_ = carry;
+}
+
 void SamplerInstrument::noteOn(int note, int vel, float velGain, std::int64_t frame) {
+  const double fadeIn = nextFade_;  // ATTACK (D72): this note's alone, also when it makes no voice
+  const bool carry = nextCarry_;
+  nextFade_ = 0;
+  nextCarry_ = false;
   if (!zones_ || zones_->layers.empty()) return;
   const double t = timeOf(frame);
   const int n = std::clamp(note, 0, 127);
@@ -207,6 +257,15 @@ void SamplerInstrument::noteOn(int note, int vel, float velGain, std::int64_t fr
   if (slot < 0) return;
   Voice &v = pool_.voice(slot);
   v.stopAt = kInf;
+  v.fadeStop = kInf;
+  if (fadeIn > 0) {
+    // a mono line goes on from the level it had: only its first note swells in
+    const double from = carry && cutAt_ == t ? cutLevel_ : 0;
+    if (from < 1) {
+      v.fadeLen = fadeIn;
+      v.fadeFrom = t - (from > 0 ? std::asin(from) / (js::kPi / 2) * fadeIn : 0);
+    }
+  }
   v.releaseOverride = 0;  // BasicVoice: unset until the release reads slots.<i>.release
   lastId_ = pool_.idOf(slot);
   v.src.playbackRate().setValue(js::pow(2, (n - s->midi) / 12.0));
@@ -255,7 +314,11 @@ void SamplerInstrument::releaseVoice(VoiceId id, std::int64_t frame, double fade
 
 void SamplerInstrument::fadeNote(int note, std::int64_t frame, double seconds) {  // INTERFACE-CHANGE(T14) O-W3-1
   const double t = timeOf(frame);
-  pool_.fadeNote(note, t, [&](int s) { fadeOut(s, t, seconds); });
+  pool_.fadeNote(note, t, [&](int s) {
+    cutAt_ = t;  // ATTACK (D72)
+    cutLevel_ = fadeLevel(pool_.voice(s), t);
+    fadeOut(s, t, seconds);
+  });
 }
 
 void SamplerInstrument::refadeNote(int note, std::int64_t frame, std::int64_t killedFrame, double seconds) {
@@ -349,6 +412,7 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
       for (unsigned c = 0; c < nch; ++c) v.lp[c].process(buf[c], buf[c], n);
     bool constant = true;
     v.env.values(g, &constant, n, ctx.frame0, sr_);
+    if (v.fadeLen > 0) applyFadeIn(v, g, constant, n);  // ATTACK (D72)
     // env GainNode, channelCount 2 explicit ('speakers'): a mono source is up-mixed to both channels first
     if (constant) {
       const float k = g[0];

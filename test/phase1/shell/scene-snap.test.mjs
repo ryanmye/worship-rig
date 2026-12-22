@@ -16,6 +16,7 @@ import {
   applyScene, mergeScene, sceneMatches, sceneHolds, tweakScene, absorbEdits, mixOf, fxSettingsOf, keyShiftBetween,
 } from '../../../app/js/shared/scenes.js';
 import { createRng } from '../../../app/js/shared/prng.js';
+import { describe } from '../../../app/js/shared/params.js';
 import { mod12 } from '../../../app/js/shared/music.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
 
@@ -28,6 +29,7 @@ const sid = (store) => store.currentSong().id;
 async function setup() {
   const store = makeStore();
   const engine = fakeEngine();
+  engine.maxSlots = 16; // the 2.0 core: it plays the Room's cuts too (ATTACK D72; the web engine is never sent them)
   // clear() keeps what it drops in `history`, so mirror() always starts from the committed patch
   engine.history = [];
   engine.clear = () => engine.history.push(...engine.calls.splice(0));
@@ -103,8 +105,9 @@ function assertEngineIs(engine, live, msg = '') {
   }
   for (const [u, keys] of Object.entries(SCENE_FX)) {
     for (const k of keys) {
-      const a = m.patch.fx[u][k];
-      const b = live.patch.fx[u][k];
+      const off = describe(`fx.${u}.${k}`); // ATTACK (D72): an absent cut is off
+      const a = m.patch.fx[u][k] ?? off.default;
+      const b = live.patch.fx[u][k] ?? off.default;
       assert.ok(typeof b === 'number' ? Math.abs(a - b) < 1e-9 : a === b, `${msg} fx.${u}.${k} engine ${a} vs ${b}`);
     }
   }
@@ -812,7 +815,7 @@ test('scenes.take (the views’ funnel): a field the playing scene holds goes on
   const saved = store.currentSong().scenes[0];
   assert.equal(saved.slots[0].sends.reverb, 0.33);
   assert.equal(saved.drone.mode, 'synth');
-  assert.deepEqual(saved.fx.reverb, own.patch.fx.reverb);
+  assert.deepEqual(saved.fx.reverb, { ...own.patch.fx.reverb, lowCut: 20, highCut: 20000 });
   ctl.scenes.go(null);
   assert.equal(ctl.scenes.take('fx.reverb.size', 0.1), false, 'no scene plays: the store write');
   void id;

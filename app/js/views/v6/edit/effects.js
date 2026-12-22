@@ -12,6 +12,7 @@ import { SPACE_PRESETS, ECHO_PRESETS, VIBE_PRESETS, matchPreset, applyPreset } f
 import { describe, formatValue, MAX_SLOTS } from '../../../shared/params.js';
 import { slotColor } from '../lib.js';
 import { catPanel, relsDiffer, instrumentRow } from './catpanel.js';
+import { browserEngine } from '../drone-sound.js';
 import { choice } from './choice.js'; // UI-26: ≤ 5 options = segmented buttons
 
 export const EFFECTS_CATS = Object.freeze([
@@ -42,7 +43,7 @@ const ECHO_CHIPS = [
 ];
 const OWN_MIX = 'your own mix';
 const DELAY_KEYS = ['time', 'feedback', 'pingpong', 'tone', 'sync', 'returnGain'];
-const REVERB_KEYS = ['size', 'damp', 'predelay', 'returnGain'];
+const REVERB_KEYS = ['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut']; // ATTACK (D72): + the cuts
 const band = (v, cuts, words) => {
   const n = Number(v) || 0;
   for (let k = 0; k < cuts.length; k++) if (n < cuts[k]) return words[k];
@@ -59,6 +60,12 @@ const levelWord = (v) => (Number(v) <= 0.0001 ? 'Off' : band(v, [0.5, 1.2], ['Lo
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const article = (name) => (/^[aeiou]/i.test(name) ? 'an ' : 'a ');
 const ms = (s) => `${Math.round(Number(s) * 1000)} ms`;
+/** ATTACK (D72): a cut near its Off end is off (fingers don't land on the last pixel), else two significant digits. */
+const cutValue = (off, v) => {
+  if (off < 1000 ? v < off * 1.1 : v > off / 1.1) return off;
+  const p = 10 ** (Math.floor(Math.log10(v)) - 1);
+  return Math.round(v / p) * p;
+};
 const amount = (v) => (Number(v) > 0.0005 ? pct(v) : 'off');
 const slotsOf = (s) => (s && Array.isArray(s.patch?.slots) ? s.patch.slots.slice(0, MAX_SLOTS) : []);
 
@@ -193,11 +200,35 @@ export function mountEffects(host, ctx, opts, env) {
       setText(blurb, sp ? sp.blurb : 'The room this song was saved with. Pick one above, or fine-tune it.');
     });
     pane.ctl.room = room;
+    // ATTACK (2.4, D72): the room's own cuts, off at one end
+    const cut = (key, label, ends) => {
+      const addr = `fx.reverb.${key}`;
+      const e = describe(addr);
+      const isOff = (v) => cutValue(e.default, v) === e.default;
+      const c = binder.ctl(addr, (onChange) => wordSlider({
+        label, min: e.min, max: e.max, curve: e.curve, default: e.default, ends, onChange,
+        word: (v) => (isOff(v) ? 'Off' : formatValue(addr, v)), format: () => '',
+      }), { write: (v) => set(addr, cutValue(e.default, v)) });
+      c.el.classList.add('v6e-tall');
+      c.el.dataset.testid = `v6e-fx-${key.toLowerCase()}`;
+      pane.ctl[key] = c;
+      return c.el;
+    };
+    const cutSay = h('p.v6e-hint', { 'aria-live': 'polite', 'data-testid': 'v6e-fx-cutsay' });
+    binder.fn(['patch.fx.reverb'], () => {
+      const on = val('fx.reverb.lowCut') !== describe('fx.reverb.lowCut').default
+        || val('fx.reverb.highCut') !== describe('fx.reverb.highCut').default;
+      // as the pad drone says it (DRONEPAD S5): only the browser's own engine lacks them
+      setText(cutSay, on && browserEngine(ctx.engine)
+        ? 'In this browser the Room plays without its cuts; they play in the Worship Rig app.'
+        : 'The cuts shape only the Room: Low cut clears mud, High cut softens its shimmer.');
+    });
     return h('div.v6e-fxspace', {}, room.row, blurb,
       ws(binder, 'fx.reverb.size', { label: 'Size', word: sizeWord, format: pct, ends: ['small', 'huge'] }).el,
       ws(binder, 'fx.reverb.damp', { label: 'Darkness', word: darkWord, format: pct, ends: ['bright', 'dark'] }).el,
       ws(binder, 'fx.reverb.predelay', { label: 'Pre-delay', word: preWord, format: ms, ends: ['tight', 'late'] }).el,
-      lvl(binder, 'fx.reverb.returnGain').el);
+      lvl(binder, 'fx.reverb.returnGain').el,
+      cut('lowCut', 'Low cut', ['off', 'thinner']), cut('highCut', 'High cut', ['darker', 'off']), cutSay);
   }
 
   function buildEcho(pane) {
