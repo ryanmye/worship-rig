@@ -57,7 +57,9 @@ export const READ_METHODS = Object.freeze(['get', 'onInfo', 'onNotice', 'keptLib
   'trialIds', 'persisted', 'packSongs', 'packIdOf', 'exportJSON', 'exportSong', 'deviceSettingsTouched',
   'machineMarkers', 'dispose']);
 /** Mutating methods a remote never runs (Mac-only rows, nav without the controller, the mirror's own plumbing). */
-export const REFUSED_METHODS = Object.freeze([...new Set([...MAC_ONLY_HELPERS, 'withIds', 'applyMirror', 'next',
+export const REFUSED_METHODS = Object.freeze([...new Set([...MAC_ONLY_HELPERS,
+  'replaceSetlistSongs', // SETLIST (2.2): a plugin's setlist.set, on the Mac only (plugin-setlist.js)
+  'withIds', 'applyMirror', 'next',
   'prev', 'selectSongId', 'addPackSong', 'startTrial', 'endTrial', 'rememberMachineMarker',
   'withAuthor'])]); // D55: the Mac names a remote's versions itself (remote-host)
 
