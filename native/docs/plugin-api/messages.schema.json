@@ -267,7 +267,9 @@
                   "songs.list",
                   "songs.read",
                   "songs.remove",
-                  "instruments.find"
+                  "instruments.find",
+                  "play.spots",
+                  "surround.set"
                 ]
               }
             }
@@ -612,7 +614,9 @@
             "songs.list",
             "songs.read",
             "songs.remove",
-            "instruments.find"
+            "instruments.find",
+            "play.spots",
+            "surround.set"
           ]
         },
         "args": {
@@ -1474,6 +1478,50 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "play.spots"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.play.spots"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "surround.set"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.surround.set"
+              }
+            }
+          }
         }
       ]
     },
@@ -1570,7 +1618,8 @@
                 "window.message",
                 "sounds.changed",
                 "sounds.ended",
-                "sounds.stopped"
+                "sounds.stopped",
+                "surround.changed"
               ]
             },
             {
@@ -1864,6 +1913,28 @@
             "properties": {
               "data": {
                 "$ref": "#/$defs/data.sounds.stopped"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "surround.changed"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.surround.changed"
               }
             }
           }
@@ -2195,7 +2266,8 @@
             "choice",
             "slider",
             "row",
-            "status"
+            "status",
+            "surround"
           ]
         },
         "id": {
@@ -2321,6 +2393,21 @@
           },
           "then": {
             "$ref": "#/$defs/panelItem.status"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "surround"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/panelItem.surround"
           }
         }
       ]
@@ -3123,7 +3210,7 @@
       }
     },
     "playEvent": {
-      "description": "API 1.1: one note. at = session seconds (0 = when play.start was answered), note = a physical note (Easy Transpose applies), vel = velocity, dur = seconds, place = one place of the song (optional), fade = its own fade-in (optional, API 1.3). Rig's other caps (density, notes at once, how far ahead) are in api.md §9.5.",
+      "description": "API 1.1: one note. at = session seconds (0 = when play.start was answered), note = a physical note (Easy Transpose applies), vel = velocity, dur = seconds, place = one place of the song (optional), fade = its own fade-in (optional, API 1.3), spot = where it sits (optional, API 1.4). Rig's other caps (density, notes at once, how far ahead) are in api.md §9.5.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3163,6 +3250,10 @@
           "type": "number",
           "minimum": 0,
           "maximum": 8
+        },
+        "spot": {
+          "description": "Optional, API 1.4 (Rig 2.5): the id of a spot of play.spots; the note sits there. Absent, or while Surround is off: as before.",
+          "$ref": "#/$defs/spotId"
         }
       }
     },
@@ -3352,6 +3443,22 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "pos": {
+          "description": "API 1.4 (Rig 2.5): where it sits, or \"around\" for a loop: from all sides (api.md §9.11).",
+          "anyOf": [
+            {
+              "const": "around"
+            },
+            {
+              "$ref": "#/$defs/position"
+            }
+          ]
+        },
+        "secs": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
         }
       }
     },
@@ -3380,6 +3487,22 @@
           "type": "number",
           "minimum": 0,
           "maximum": 30
+        },
+        "pos": {
+          "description": "API 1.4 (Rig 2.5): where it sits, or \"around\" for a loop: from all sides (api.md §9.11).",
+          "anyOf": [
+            {
+              "const": "around"
+            },
+            {
+              "$ref": "#/$defs/position"
+            }
+          ]
+        },
+        "secs": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
         }
       },
       "anyOf": [
@@ -3391,6 +3514,11 @@
         {
           "required": [
             "room"
+          ]
+        },
+        {
+          "required": [
+            "pos"
           ]
         }
       ]
@@ -4104,6 +4232,159 @@
         },
         "more": {
           "type": "boolean"
+        }
+      }
+    },
+    "panelItem.surround": {
+      "description": "API 1.4 (Rig 2.5): Rig's own Surround switch. It takes nothing from the plugin and sends no panel.input.",
+      "additionalProperties": false,
+      "properties": {
+        "type": true,
+        "id": true
+      }
+    },
+    "spotId": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-]{1,32}$"
+    },
+    "position": {
+      "description": "API 1.4 (Rig 2.5): where a sound sits round the listener (api.md §9.11).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "az"
+      ],
+      "properties": {
+        "az": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180,
+          "description": "degrees round: 0 in front, 90 right, 180 behind, -90 left"
+        },
+        "el": {
+          "type": "number",
+          "minimum": -30,
+          "maximum": 75,
+          "description": "degrees up (default 0)"
+        },
+        "dist": {
+          "description": "near (2.5 m), middle (6, the default), far (16), horizon (45), or metres",
+          "anyOf": [
+            {
+              "enum": [
+                "near",
+                "middle",
+                "far",
+                "horizon"
+              ]
+            },
+            {
+              "type": "number",
+              "minimum": 2,
+              "maximum": 60
+            }
+          ]
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120,
+          "description": "degrees between the sound's own left and right (default 16)"
+        }
+      }
+    },
+    "args.play.spots": {
+      "description": "API 1.4 (Rig 2.5): the session's named places round the listener, added or moved (over secs, 10 degrees a second at most); at most 16 a session, each id once a call (api.md §9.11).",
+      "type": "object",
+      "required": [
+        "spots"
+      ],
+      "properties": {
+        "spots": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "az"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/spotId"
+              },
+              "az": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180,
+                "description": "degrees round: 0 in front, 90 right, 180 behind, -90 left"
+              },
+              "el": {
+                "type": "number",
+                "minimum": -30,
+                "maximum": 75,
+                "description": "degrees up (default 0)"
+              },
+              "dist": {
+                "description": "near (2.5 m), middle (6, the default), far (16), horizon (45), or metres",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "near",
+                      "middle",
+                      "far",
+                      "horizon"
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 2,
+                    "maximum": 60
+                  }
+                ]
+              },
+              "width": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 120,
+                "description": "degrees between the sound's own left and right (default 16)"
+              }
+            }
+          }
+        },
+        "secs": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
+        }
+      }
+    },
+    "args.surround.set": {
+      "description": "API 1.4 (Rig 2.5): Rig's own Surround setting for the audio output in use; only within 2 s of the user's own input on the plugin's panel or window (else refused).",
+      "type": "object",
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "off",
+            "headphones",
+            "speakers"
+          ]
+        }
+      }
+    },
+    "data.surround.changed": {
+      "type": "object",
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string"
         }
       }
     }

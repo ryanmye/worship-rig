@@ -975,8 +975,9 @@ enum RigSelfTest {
     /// 5.8, reload 5.2, watchdog 4.0); the 26 run's escape took 7.8 s against 6.2 here. 75 s is about twice the
     /// mini's rows plus the diagnostics' worst case (layer probe and crash reports, about 20 s). WINDOW (2.3): 95 s.
     /// The rows since (setflow 15.5 s, play 9.2 s) left 12 s of the 75 for plugins-window, which needs 16.
-    /// SOUNDS (2.3): 111 s, for plugins-sounds (14; 4.6 s measured). SONGMAKE (2.5): 121 s, for plugins-songs (10).
-    static let pluginBudget: TimeInterval = 121
+    /// SOUNDS (2.3): 111 s, for plugins-sounds (14; 4.6 s measured). 2.5: 131 s, for plugins-songs (SONGMAKE, 10) and
+    /// plugins-surround (SURROUND, 10).
+    static let pluginBudget: TimeInterval = 131
     /// Lane PL8: the page rows after the plugin rows (RigSelfTestPageTasks: T8, T1, T2, T5, T7, T9), 37 s on the
     /// mini (from the gate row at 85.3 s to the last page row at 122.5 s; 53 s with the reported-only reload-release
     /// row phase 2c dropped): the floods 2 x 6 s, a page reload, the release window (up to 25 s, 6 to 11 s measured).

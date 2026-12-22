@@ -85,6 +85,7 @@
 .v6-st .ed-btn, .v6-st .ed-select { min-height: 42px; border-radius: 10px; }
 .v6-st .segmented { border-radius: 10px; }
 .v6-st .segmented .seg { min-height: 42px; padding: 0 14px; font-weight: 600; }
+.v6-st .surround-switch .seg { min-height: 44px; }
 /* a toggle reads as a switch (mock_settings .tgl); its words stay beside it */
 .v6-st .toggle { min-height: 42px; border-radius: 10px; }
 .v6-st .toggle .toggle-led {

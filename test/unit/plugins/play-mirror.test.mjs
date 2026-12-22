@@ -20,5 +20,5 @@ test('Swift and the page agree on every play cap they both check', () => {
   for (const k of both) assert.equal(lets[k], PLAY_CAPS[k], k);
   const keys = /static let eventKeys: Set<String> = \[([^\]]*)\]/.exec(swift)[1].match(/"(\w+)"/g)
     .map((s) => s.slice(1, -1)).sort();
-  assert.deepEqual(keys, ['at', 'dur', 'fade', 'note', 'place', 'vel']);
+  assert.deepEqual(keys, ['at', 'dur', 'fade', 'note', 'place', 'spot', 'vel']);
 });

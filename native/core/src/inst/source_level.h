@@ -51,14 +51,18 @@ struct LevelRamp {
 class VoiceTags {
  public:
   virtual ~VoiceTags() = default;
-  /** The next voice made is (not) a plugin's. */
-  void tagNext(bool plugin) { next_ = plugin; }
+  /** The next voice made is (not) a plugin's; `spot` = its place round the listener (SURROUND, D75), -1 = none. */
+  void tagNext(bool plugin, int spot) {
+    next_ = plugin;
+    nextSpot_ = static_cast<std::int8_t>(spot);
+  }
   /** The held voices playing `note` are (not) a plugin's from now on (30 ms). */
   virtual void retag(int note, bool plugin) = 0;
   virtual bool anyTagged() const = 0;
 
  protected:
   bool next_ = false;
+  std::int8_t nextSpot_ = -1;
 };
 
 class SourceLevel {
@@ -107,13 +111,18 @@ class SourceLevel {
     }
     t_ = t;
     sr_ = sr;
-    split_ = !(ramp_.atRest(t) && cutMix_ == 0);
+    if (!placedNow_) {  // nothing was placed: the next placed voice finds the cut as the unplaced ones have it
+      placed_ = Cut{};
+      placed_.mix = own_.mix;
+    }
+    placedNow_ = false;
+    split_ = !(ramp_.atRest(t) && own_.mix == 0 && placed_.mix == 0);
     if (split_) {
       std::memset(l_, 0, n * sizeof(float));
       std::memset(r_, 0, n * sizeof(float));
       std::memset(x_, 0, n * sizeof(float));
     } else {
-      std::memset(ic_, 0, sizeof ic_);
+      own_ = placed_ = Cut{};
     }
     return split_;
   }
@@ -141,13 +150,44 @@ class SourceLevel {
     }
   }
 
+  /** SURROUND (D75): one voice of a plugin's that is placed: its share on the plugin's side goes whole to `spot` (its
+   *  pair's bus), and `p0`..`p1` of that share still plays unplaced (a mode that comes or goes). */
+  template <class Draw>
+  void voicePlaced(float m0, float m1, float p0, float p1, std::size_t n, float *l, float *r, float *const *spot,
+                   Draw &&draw) {
+    if (m0 == 1 && m1 == 1 && p0 == 0 && p1 == 0) return draw(spot[0], spot[1], nullptr);
+    alignas(16) float a[2][kMax] = {};
+    draw(a[0], a[1], nullptr);
+    float *const main[2] = {l, r}, *const own[2] = {split_ ? l_ : l, split_ ? r_ : r};
+    for (int c = 0; c < 2; ++c)
+      for (std::size_t i = 0; i < n; ++i) {
+        const float k = static_cast<float>(i + 1) / static_cast<float>(n), m = m0 + (m1 - m0) * k;
+        spot[c][i] += a[c][i] * m;
+        own[c][i] += a[c][i] * m * (p0 + (p1 - p0) * k);
+        main[c][i] += a[c][i] * (1 - m);
+      }
+  }
+  /** SURROUND (D75): the placed voices' bus: the same level and cut. */
+  void endPlaced(std::size_t n, float *l, float *r) {
+    placedNow_ = true;
+    if (!split_) return;
+    alignas(16) float g[kMax];
+    gains(g, n);
+    float *const ch[3] = {l, r, nullptr};
+    filter(placed_, ch, n);
+    for (std::size_t i = 0; i < n; ++i) {
+      l[i] *= g[i];
+      r[i] *= g[i];
+    }
+  }
+
   /** After the voices: the plugin's bus, scaled and cut, into the instrument's. */
   void end(std::size_t n, float *l, float *r, float *x) {
     if (!split_) return;
     alignas(16) float g[kMax];
     gains(g, n);
     float *const own[3] = {l_, r ? r_ : nullptr, x ? x_ : nullptr}, *const main[3] = {l, r, x};
-    filter(own, n);
+    filter(own_, own, n);
     for (int c = 0; c < 3; ++c)
       if (main[c])
         for (std::size_t i = 0; i < n; ++i) main[c][i] += own[c][i] * g[i];
@@ -173,35 +213,39 @@ class SourceLevel {
       a += step;
     }
   }
-  void filter(float *const ch[3], std::size_t n) {
+  struct Cut {  // the low-pass: its state per channel, and how far it is in (0..1)
+    double ic[3][2] = {};
+    double mix = 0;
+  };
+  void filter(Cut &f, float *const ch[3], std::size_t n) const {
     const bool on = ramp_.cutTo < kPluginCutOff || (!ramp_.done(t_) && ramp_.cutFrom < kPluginCutOff);
-    if (!on && cutMix_ == 0) return;
+    if (!on && f.mix == 0) return;
     const double cross = (on ? 1 : -1) / (kCross * sr_), k = std::sqrt(2.0);
     constexpr std::size_t kStep = 16;
     for (std::size_t o = 0; o < n; o += kStep) {
       const double hz = std::min(ramp_.cut(t_ + static_cast<double>(o) / sr_), 0.45 * sr_);
       const double g = std::tan(js::kPi * hz / sr_), a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
       const std::size_t e = std::min(n, o + kStep);
-      const double mix0 = cutMix_;
+      const double mix0 = f.mix;
       for (int c = 0; c < 3; ++c) {
         if (!ch[c]) continue;
-        double &z1 = ic_[c][0], &z2 = ic_[c][1];
-        cutMix_ = mix0;
+        double &z1 = f.ic[c][0], &z2 = f.ic[c][1];
+        f.mix = mix0;
         for (std::size_t i = o; i < e; ++i) {
-          cutMix_ = std::clamp(cutMix_ + cross, 0.0, 1.0);
+          f.mix = std::clamp(f.mix + cross, 0.0, 1.0);
           const double x = ch[c][i], v3 = x - z2, v1 = a1 * z1 + a2 * v3, v2 = z2 + a2 * z1 + a3 * v3;
           z1 = 2 * v1 - z1;
           z2 = 2 * v2 - z2;
-          ch[c][i] = static_cast<float>(x + (v2 - x) * cutMix_);
+          ch[c][i] = static_cast<float>(x + (v2 - x) * f.mix);
         }
       }
     }
   }
 
   LevelRamp ramp_;
-  bool settling_ = false, split_ = false;
-  double t_ = 0, sr_ = 48000, cutMix_ = 0;
-  double ic_[3][2] = {};
+  bool settling_ = false, split_ = false, placedNow_ = false;
+  double t_ = 0, sr_ = 48000;
+  Cut own_, placed_;
   alignas(16) float l_[kMax] = {}, r_[kMax] = {}, x_[kMax] = {};
 };
 

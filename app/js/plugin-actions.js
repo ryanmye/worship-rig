@@ -24,7 +24,7 @@ import { lateBaseline } from './remote-mac.js';
 import { pluginDevice, pluginGate, pluginMessage } from './shared/plugin-ops.js';
 import { cleanPluginText, cleanPluginName } from './shared/plugin-text.js';
 import { TOPICS, applyFeed, createMirror, topicValue, topicsFor } from './shared/plugin-topics.js';
-import { PLAY_CAPS, checkEvents, checkLevel, createPlayScheduler } from './shared/plugin-play.js';
+import { PLAY_CAPS, checkEvents, checkLevel, checkPos, checkSpots, createPlayScheduler } from './shared/plugin-play.js';
 
 // lane PL4: the cleaning moved to shared/plugin-text.js (Settings › Plugins draws the same text); main.js's toast
 // still imports it from here
@@ -360,7 +360,9 @@ export function createPlayHost(o) {
         const vel = s.under && playing ? Math.min(op.vel, caps.underVelMax) : op.vel;
         // ATTACK (D72): the note's own fade-in
         const fade = op.fade === undefined ? {} : { fade: op.fade };
-        c.pluginNote(s.id, true, op.note, vel, { when, ...at, ...fade });
+        // SURROUND (D75): the number the engine knows this session's spot by
+        const spot = s.spots.has(op.spot) ? { spot: s.spots.get(op.spot) } : {};
+        c.pluginNote(s.id, true, op.note, vel, { when, ...at, ...fade, ...spot });
       } else c.pluginNote(s.id, false, op.note, 0, { when, force, ...at });
     }
   };
@@ -443,22 +445,39 @@ export function createPlayHost(o) {
           return fail('busy', 'the player is playing');
         }
         s = { id, session: from.session, t0: nowMs(), under: from.under === true, sched: createPlayScheduler(caps),
-          timer: null, ducking: false, fading: false, leveled: false };
+          timer: null, ducking: false, fading: false, leveled: false, spots: new Map() };
         s.timer = timers.setInterval(tick, TICK_MS);
         s.timer?.unref?.();
         // places: whether notes can be aimed at one place; level: whether play.level works (Swift adds the rest of
         // `caps`)
+        // SURROUND (D75): surround: the mode that plays; no field: this Rig can't
         return { ok: true, value: { now: 0, places: c.canAimPlaces?.() === true,
-          level: c.canLevelPlugins?.() === true } };
+          level: c.canLevelPlugins?.() === true,
+          ...(c.canSurround?.() === true ? { surround: { mode: c.surroundState().mode } } : {}) } };
       }
       case 'notes': {
         if (!mine) return fail('stopped', 'no play session: call play.start');
         const chk = checkEvents(req.events, caps);
         if (!chk.ok) return fail(chk.code, chk.message);
+        const lost = chk.events.find((e) => e.spot !== undefined && !s.spots.has(e.spot));
+        if (lost) return fail('invalid', `play.notes: no spot ${lost.spot}: call play.spots first`);
         const r = s.sched.add(chk.events, sec());
         if (!r.ok) return fail(r.code, r.message);
         tick();
         return { ok: true, value: { now: sec(), queued: r.queued } };
+      }
+      case 'spots': { // SURROUND (D75): the session's named places round the listener, added or moved
+        if (!mine) return fail('stopped', 'no play session: call play.start');
+        const chk = checkSpots(req, caps);
+        if (!chk.ok) return fail(chk.code, chk.message);
+        if (c.canSurround?.() !== true) return fail('failed', 'this Worship Rig has no Surround');
+        const fresh = chk.spots.filter((x) => !s.spots.has(x.id));
+        if (s.spots.size + fresh.length > caps.spotsMax) {
+          return fail('too-large', `play.spots: at most ${caps.spotsMax} spots a session`);
+        }
+        for (const x of fresh) s.spots.set(x.id, s.spots.size);
+        for (const x of chk.spots) c.pluginSpot(s.spots.get(x.id), x.pos, chk.secs);
+        return { ok: true, value: { spots: s.spots.size } };
       }
       case 'level': {
         if (!mine) return fail('stopped', 'no play session: call play.start');
@@ -498,6 +517,15 @@ export function createPlayHost(o) {
         sounding: s.sched.sounding } : null;
     },
   };
+}
+
+/** SURROUND (D75): a sounds.play / .set call's `pos` as the core takes it ({}: there is none), for a sound {loop}. */
+function soundPos(req, sound) {
+  if (req.pos === undefined || req.pos === null) return {};
+  const secs = Number.isFinite(req.secs) ? { secs: req.secs } : {};
+  if (req.pos === 'around') return sound.loop ? { pos: 'around' } : { error: 'pos: around is for a loop' };
+  const chk = checkPos(req.pos);
+  return chk.ok ? { pos: chk.pos, ...secs } : { error: `pos: ${chk.why}` };
 }
 
 /** SOUNDS: how a plugin's sounds give way to the player. */
@@ -630,11 +658,13 @@ export function createSoundHost(o) {
         run.under = from.under === true;
         if (run.under && nowMs() - lastPlayer < PLAY_CAPS.underHoldSec * 1000) duck();
         const before = run.sounds.get(req.id);
-        const mine = { ref: req.ref, gain: req.gain };
+        const mine = { ref: req.ref, gain: req.gain, loop: req.loop === true };
+        const where = soundPos(req, mine);
+        if (where.error) return fail('invalid', where.error, { was });
         run.sounds.set(req.id, mine);
         try {
           await c.pluginSound('play', { ref: req.ref, loop: req.loop, gain: gainOf(run, req.gain), room: req.room,
-            fade: req.fade, offset: req.offset });
+            fade: req.fade, offset: req.offset, ...where });
         } catch (err) {
           if (run.sounds.get(req.id) === mine) {
             if (before) run.sounds.set(req.id, before);
@@ -647,9 +677,11 @@ export function createSoundHost(o) {
       case 'set': {
         const s = run && run.session === from.session ? run.sounds.get(req.id) : null;
         if (!s) return { ok: true, value: { playing: false } };
+        const where = soundPos(req, s);
+        if (where.error) return fail('invalid', where.error);
         if (Number.isFinite(req.gain)) s.gain = req.gain;
         try {
-          const r = await c.pluginSound('set', { ref: s.ref, room: req.room, fade: req.fade,
+          const r = await c.pluginSound('set', { ref: s.ref, room: req.room, fade: req.fade, ...where,
             ...(Number.isFinite(req.gain) ? { gain: gainOf(run, req.gain) } : {}) });
           return { ok: true, value: { playing: r?.playing === true } };
         } catch (err) {

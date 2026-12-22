@@ -723,7 +723,7 @@ test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names 
   // 2.2 (PLAYNOTES, REAL22): the play and panel rows, 2.3 (WINDOW, SOUNDS): the window and sounds rows, 2.5
   // (SONGMAKE): the songs row, new on macos-15
   const added = ['RigSelfTestPlay.swift', 'RigSelfTestPanel.swift', 'RigSelfTestWindow.swift',
-    'RigSelfTestSounds.swift', 'RigSelfTestSongs.swift'].map((f) => {
+    'RigSelfTestSounds.swift', 'RigSelfTestSongs.swift', 'RigSelfTestSurround.swift'].map((f) => {
     const m = /static let row = "([^"]+)"/.exec(src(f));
     assert.ok(m, `${f}: row not found`);
     return m[1];

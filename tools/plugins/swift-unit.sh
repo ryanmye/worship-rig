@@ -15,6 +15,8 @@
 # tests/plugins/sounds.swift).
 # Lane SONGMAKE (2.5): songs of a plugin's own and the instruments there are (RigPluginSongPolicy.swift;
 # tests/plugins/songs.swift and songs-vectors.json, which test/unit/plugins/songs.test.mjs runs over the page too).
+# Lane SURROUND (2.5): spots, positions and the Surround switch (RigPluginPlayPolicy.swift; tests/plugins/surround.swift
+# and surround-vectors.json, which test/unit/plugins/surround.test.mjs runs over the page too).
 # Lane CATALOG (2.2): a catalogue entry's `newer` releases and the one this Rig picks (signing.swift, testCatalogNewer).
 # `plugin-unit --sign-vectors <file>` and `--catalog-e2e …` are run by test/unit/plugins/swift-unit.test.mjs.
 #   bash tools/plugins/swift-unit.sh [--out <dir>]     → exit 0 when every test passed (leaves <dir>/plugin-unit,
@@ -45,6 +47,7 @@ command -v xcrun > /dev/null 2>&1 || swiftc=(swiftc)
   "$src/RigPluginWindowPolicy.swift" "$root/native/apple/tests/plugins/window.swift" \
   "$src/RigPluginSoundPolicy.swift" "$root/native/apple/tests/plugins/sounds.swift" \
   "$src/RigPluginSongPolicy.swift" "$root/native/apple/tests/plugins/songs.swift" \
+  "$root/native/apple/tests/plugins/surround.swift" \
   "$root/native/apple/tests/plugins/import.swift" "$root/native/apple/tests/plugins/net.swift" \
   "$root/native/apple/tests/plugins/power.swift" "$root/native/apple/tests/plugins/page-hold.swift" \
   "$root/native/apple/tests/plugins/selftest-ci.swift" "$root/native/apple/tests/plugins/selftest-clock.swift" \

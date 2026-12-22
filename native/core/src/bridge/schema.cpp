@@ -37,7 +37,7 @@ constexpr ArgSpec kDrone[] = {{"key", T::Object, false},
                               {"config", T::Object, false},
                               {"files", T::Array, false},
                               {"when", T::Number, false}};
-constexpr ArgSpec kPlay[] = {{"e", T::Enum, true, "on|off|pedal|wheel|bend|swell|panic|fade|input|level"},
+constexpr ArgSpec kPlay[] = {{"e", T::Enum, true, "on|off|pedal|wheel|bend|swell|panic|fade|input|level|spot"},
                              {"n", T::Int, false},
                              {"vel", T::Int, false},
                              {"touch", T::Any, false},
@@ -53,7 +53,9 @@ constexpr ArgSpec kPlay[] = {{"e", T::Enum, true, "on|off|pedal|wheel|bend|swell
                              {"fade", T::Number, false},   // INTERFACE-CHANGE(ATTACK) D72 (minor 10): e "on", 0..8 s
                              {"slot", T::Int, false},      // INTERFACE-CHANGE(ATTACK) D73 (minor 10): e "level"
                              {"level", T::Number, false},
-                             {"cut", T::Number, false}};
+                             {"cut", T::Number, false},
+                             {"spot", T::Int, false},      // INTERFACE-CHANGE(SURROUND) D75 (minor 11): "on", "spot"
+                             {"pos", T::Object, false}};   // e "spot": {az, el?, dist?, width?}
 constexpr ArgSpec kClick[] = {{"action", T::Enum, true, "start|stop|config"},
                               {"countIn", T::Int, false},
                               {"quietAfter", T::Bool, false},
@@ -69,7 +71,9 @@ constexpr ArgSpec kConfig[] = {{"mono", T::Bool, false},        {"lowResource", 
                                {"voiceLimit", T::Enum, false, "auto|128|256|512|0"},  // D4
                                {"droneFreeze", T::Bool, false},                        // D5 (T16)
                                // INTERFACE-CHANGE(UIB): T12 O1 settings.dynamicRange 1..6 (TOUCH D43; Model clamps)
-                               {"dynamicRange", T::Number, false}};
+                               {"dynamicRange", T::Number, false},
+                               // INTERFACE-CHANGE(SURROUND) D75 (minor 11)
+                               {"surround", T::Enum, false, "off|headphones|speakers"}};
 // INTERFACE-CHANGE(CORE2B): what 'param' + `path` (engine.getParam read-back; minor 5)
 constexpr ArgSpec kGet[] = {{"what", T::Enum, true, "instruments|stats|devices|sampleStatus|state|param"},
                             {"reload", T::Bool, false},
@@ -101,7 +105,10 @@ constexpr ArgSpec kSound[] = {{"action", T::Enum, true, "file|play|set|stop|forg
                               {"gain", T::Number, false},
                               {"room", T::Number, false},
                               {"fade", T::Number, false},
-                              {"offset", T::Number, false}};
+                              {"offset", T::Number, false},
+                              // INTERFACE-CHANGE(SURROUND) D75 (minor 11): {az, el?, dist?, width?} or "around"
+                              {"pos", T::Any, false},
+                              {"secs", T::Number, false}};
 
 #define RIG_OP(name, arr) {name, arr, sizeof(arr) / sizeof(arr[0])}
 constexpr OpSpec kOps[] = {RIG_OP("hello", kHello),   RIG_OP("audio", kAudio),   RIG_OP("prepare", kPrepare),
@@ -117,6 +124,7 @@ constexpr VariantSpec kVariants[] = {{"play", "e", "on", "n|vel"},
                                      {"play", "e", "pedal", "down"},
                                      {"play", "e", "wheel", "src|value"},
                                      {"play", "e", "bend", "x"},
+                                     {"play", "e", "spot", "spot|pos"},
                                      {"get", "what", "sampleStatus", "patches"},
                                      {"get", "what", "param", "path"},  // INTERFACE-CHANGE(CORE2B)
                                      {"sound", "action", "file", "owner|ref|path"},

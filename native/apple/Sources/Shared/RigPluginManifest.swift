@@ -31,7 +31,7 @@ import Foundation
 /// The plugin API this host speaks (§3.2 Versioning: one major, every minor up to its own). Rig 2.2: 1.1 adds the
 /// `play`, `panel` and `setlist` permissions and their methods (api.md §9.5 to §9.7). Rig 2.3: 1.2 adds `window`
 /// (§9.8) and `sounds` (§9.9). Rig 2.4: 1.3 adds a note's own fade-in, play.notes `fade` (§9.5). Rig 2.5: 1.4 adds
-/// `songs` (§9.10). Older manifests run as before.
+/// `songs` (§9.10), play.spots, positions of sounds and surround.set (§9.11). Older manifests run as before.
 enum RigPluginAPI {
     static let major = 1
     static let minor = 4

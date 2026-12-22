@@ -304,6 +304,71 @@ export async function runBridge({ browser, createServer, ROOT, SHOTS, results })
       });
       await close();
     });
+
+    await T('SURROUND (D75): Off / Headphones / Speakers under Output, kept per output; another output is Off; Mono '
+      + 'output turns it off; hidden where the core has none', async () => {
+      const toDevice = (deviceId) => ev((d) => {
+        const m = globalThis.__bridgeMock;
+        m._emit('state', { state: 'running', sleep: 'awake', latencyMs: 10, sampleRate: m.sampleRate, deviceId: d,
+          channels: 2 });
+      }, deviceId);
+      const row = '.st-surround-host .st-row';
+      const seg = (v) => `${row} [data-testid="surround"] button[data-value="${v}"]`;
+      const line = () => page.textContent(`${row} [data-testid="surround-line"]`);
+      const plays = (mode) => until((m) => globalThis.__bridgeMock.surround === m, mode);
+      await ev(() => window.__rig.ctx.openSettings({ section: 'surround' }));
+      await until(() => window.__rig.views.settings.isOpen && window.__rig.views.settings.category === 'sound');
+      await toDevice('phones.usb');
+      assert.equal(await page.isVisible(row), true);
+      assert.equal(await line(), 'As the song is mixed');
+      for (const v of ['off', 'headphones', 'speakers']) {
+        const b = await page.locator(seg(v)).boundingBox();
+        assert.ok(b.height >= 44 && b.width >= 44, `${v}: ${b.width} x ${b.height}`);
+      }
+      await page.click(seg('headphones'));
+      await plays('headphones');
+      assert.equal(await line(), 'Sounds all around you');
+      assert.deepEqual(await ev(() => window.__rig.store.get().settings.surround), { 'phones.usb': 'headphones' });
+      const on = () => ev((r) => [...document.querySelectorAll(`${r} [data-testid="surround"] button`)]
+        .filter((b) => b.classList.contains('on') && b.getAttribute('aria-checked') === 'true')
+        .map((b) => b.dataset.value), row);
+      assert.deepEqual(await on(), ['headphones']);
+      await page.waitForTimeout(300); // the buttons' own colour change
+      await page.screenshot({ path: path.join(SHOTS, 'settings-surround.png') });
+      // a PA nobody chose anything for: Off at once, and its own choice from here on
+      await toDevice('pa');
+      await plays('off');
+      assert.deepEqual(await on(), ['off']);
+      assert.equal(await line(), 'As the song is mixed');
+      await page.click(seg('speakers'));
+      await plays('speakers');
+      assert.equal(await line(), 'Wide and deep');
+      await toDevice('phones.usb');
+      await plays('headphones');
+      // Mono output: off, said, and back
+      await ev(() => window.__rig.store.set('settings.monoOutput', true));
+      await until((s) => document.querySelector(s).disabled, seg('speakers'));
+      assert.equal(await line(), 'Off while Mono output is on');
+      assert.equal(await ev(() => window.__rig.controller.surroundState().mode), 'off');
+      await ev(() => window.__rig.store.set('settings.monoOutput', false));
+      await until((s) => !document.querySelector(s).disabled, seg('speakers'));
+      // a core without it (the iPad's): no row, and a choice goes nowhere
+      const got = await ev(() => {
+        const { engine, controller, store } = window.__rig;
+        const info = engine._info;
+        engine._info = { ...info, caps: info.caps.filter((c) => c !== 'surround') };
+        controller.dispatchEvent(new CustomEvent('surround', { detail: controller.surroundState() }));
+        const r = [document.querySelector('.st-surround-host').hidden, controller.setSurround('off')];
+        engine._info = info;
+        controller.dispatchEvent(new CustomEvent('surround', { detail: controller.surroundState() }));
+        store.set('settings.surround', null);
+        return r;
+      });
+      assert.deepEqual(got, [true, false]);
+      await plays('off');
+      await toDevice('default');
+      await close();
+    });
   } finally {
     await T('zero console.error', async () => {
       assert.deepEqual(errors, []);

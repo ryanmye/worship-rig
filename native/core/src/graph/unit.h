@@ -4,6 +4,7 @@
 // Op::AttachUnit. Nothing in graph/ changes when a module lands.
 //
 // Topology per quantum (graph.cpp, orchestrator-owned):
+//   Surround (no sound of its own: where a plugin's sound is placed; D75)
 //   for each channel c in {Inst0..15 + Strip0..15, RetireInst/RetireStrip 0..31}:   [T00c D3: 16 slots]
 //     inst  -> instBus (source: io.in = null)          [inject "slot0.strip" is added to slot 0's instBus]
 //     strip -> stripOut, += sends[Reverb|Delay|Chorus] [tap "slot0.pan"/"slot1.pan" = Strip0/1 out]
@@ -30,6 +31,9 @@ namespace wa {
 class Param;
 }
 class Instrument;
+namespace surround {
+class Field;
+}
 
 inline constexpr std::size_t kQ = RIG_QUANTUM_FRAMES;
 
@@ -96,7 +100,15 @@ enum class UnitSlot : std::uint16_t {
   // before the master chain, so master level, Fade out, mono, the catcher, meter and recorder apply), its Room share the
   // reverb send. Attached with the first sound: without one the graph renders exactly what it did.
   Bed = 140,
-  Count = 141
+  // SURROUND (D75): the field round the listener (src/surround/field.h). Rendered before everything else; it has no sound
+  // of its own. Attached with the first use of Surround or of a plugin's spots; without it the graph renders exactly
+  // what it did.
+  Surround = 141,
+  // ... and copies of the song's Reverb and Delay for what is placed, in headphones: their returns come from all around
+  // the listener instead of between the ears (model/outputs.cpp keeps them like the originals)
+  SurroundReverb = 142,
+  SurroundDelay = 143,
+  Count = 144
 };
 inline constexpr std::size_t kUnitSlots = static_cast<std::size_t>(UnitSlot::Count);
 /** kChannels = sound slots per song (1..16 used; rig_engine.h RIG_MAX_SLOTS). kRetiring = retiring channels: two per
@@ -123,6 +135,15 @@ constexpr bool isBankFx(UnitSlot s) {
 constexpr UnitSlot bankSlot(unsigned pair, UnitSlot fx) {
   return static_cast<UnitSlot>(static_cast<std::uint16_t>(UnitSlot::Bank0) + kBankFx * (pair - 1) +
                                (static_cast<std::uint16_t>(fx) - static_cast<std::uint16_t>(UnitSlot::Reverb)));
+}
+/** SURROUND (D75): the pair index the Model keeps the copies round the listener under (Reverb and Delay only). */
+inline constexpr unsigned kAroundBank = kOutputPairs;
+/** The copy of primary `fx` in bank `pair` (1..kOutputPairs-1, or kAroundBank); Count = that bank has none. */
+constexpr UnitSlot copySlot(unsigned pair, UnitSlot fx) {
+  if (pair != kAroundBank) return bankSlot(pair, fx);
+  return fx == UnitSlot::Reverb  ? UnitSlot::SurroundReverb
+         : fx == UnitSlot::Delay ? UnitSlot::SurroundDelay
+                                 : UnitSlot::Count;
 }
 constexpr bool isBankSlot(UnitSlot s) {
   return s >= UnitSlot::Bank0 && s < UnitSlot::Bed;
@@ -192,6 +213,9 @@ struct RenderContext {
   std::uint64_t epoch;  // quantum counter since creation (graph/epoch.h)
   UnitSlot self;        // the slot being rendered (for events)
   EventSink *events;
+  // INTERFACE-CHANGE(SURROUND) D75: where a plugin's sound is placed; null = nowhere (Surround is off, or this quantum's
+  // channel plays on another output pair)
+  surround::Field *field = nullptr;
 };
 
 struct UnitIO {
@@ -202,6 +226,12 @@ struct UnitIO {
   std::uint32_t injectPoint = 0;
   Bus *tap = nullptr;                // unit-local test tap to fill (see Unit::kTap*), else null
   std::uint32_t tapPoint = 0;
+  // INTERFACE-CHANGE(SURROUND) D75: a plugin's placed voices, beside `out`: an instrument fills it (channels stays 0 when
+  // it has none), its strip takes it past pan and width. Null = nothing is placed this quantum. `placedWidth`: the
+  // strip's own narrowing (0..1), which the instrument applies before it places.
+  Bus *placed = nullptr;
+  float placedWidth = 1;
+  Bus *placedSends[kSendBuses] = {};  // ACCUMULATED by strips and the bed player: the sends of what is placed (or null)
 };
 
 /**
@@ -241,6 +271,13 @@ class Unit {
   /** INTERFACE-CHANGE(D4): the unit as an Instrument (inst/instrument.h overrides it), null for every other unit. The
    *  Graph reaches the engine-wide voice limit's virtuals through it, without RTTI on the audio thread. */
   virtual Instrument *asInstrument() { return nullptr; }
+  /** INTERFACE-CHANGE(SURROUND) D75: the unit as the field (surround/field.h), null for every other unit. */
+  virtual surround::Field *asField() { return nullptr; }
+  /** INTERFACE-CHANGE(SURROUND) D75: a strip that can take io.placed; `width` = its narrowing now (0..1). */
+  virtual bool takesPlaced(float &width) const {
+    (void)width;
+    return false;
+  }
 };
 
 }  // namespace rig

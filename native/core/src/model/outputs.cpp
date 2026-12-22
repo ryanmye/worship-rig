@@ -29,6 +29,8 @@ constexpr std::size_t idx(UnitSlot s) {
   return static_cast<std::size_t>(s);
 }
 
+constexpr double kAroundTail = 12;  // s
+
 constexpr UnitSlot kBankOrder[kBankFx] = {UnitSlot::Reverb, UnitSlot::Delay, UnitSlot::Chorus, UnitSlot::Lofi,
                                           UnitSlot::MasterChain};
 
@@ -54,7 +56,7 @@ UnitSlot fxTargetOf(const Command &c) {
 }
 
 Command retarget(Command c, UnitSlot fx, unsigned pair) {
-  const UnitSlot to = bankSlot(pair, fx);
+  const UnitSlot to = copySlot(pair, fx);
   switch (c.op) {
     case Op::ParamSet:
     case Op::ParamLinear:
@@ -90,6 +92,10 @@ bool Model::send(Command c) {
       if (owned(c)) delete static_cast<Owned *>(c.p.ptr);
       return true;
     }
+    if (copySlot(bankOnly_, fx) == UnitSlot::Count) {
+      if (owned(c)) delete static_cast<Owned *>(c.p.ptr);
+      return true;
+    }
     return sendOne(retarget(c, fx, bankOnly_));
   }
   if (fx == UnitSlot::Count) return sendOne(c);
@@ -98,8 +104,8 @@ bool Model::send(Command c) {
   // Copies first: once the primary's command is queued the audio thread may own its payload.
   Command copies[kOutputPairs];
   unsigned n = 0;
-  for (unsigned p = 1; p < kOutputPairs; ++p) {
-    if (!bankOn_[p]) continue;
+  for (unsigned p = 1; p <= kAroundBank; ++p) {
+    if (!bankOn_[p] || copySlot(p, fx) == UnitSlot::Count) continue;
     Command k = retarget(c, fx, p);
     if (owned(c)) {
       Owned *dup = static_cast<const Owned *>(c.p.ptr)->cloneForCopy();
@@ -124,8 +130,8 @@ bool Model::send(Command c) {
 
 bool Model::attachBankCopy(unsigned pair, UnitSlot fx, double when, bool withPrimary) {
   const std::string &kind = attachedKind(fx);
-  if (kind.empty() || pair == 0 || pair >= kOutputPairs) return false;
-  const UnitSlot to = bankSlot(pair, fx);
+  const UnitSlot to = pair <= kAroundBank && pair ? copySlot(pair, fx) : UnitSlot::Count;
+  if (kind.empty() || to == UnitSlot::Count) return false;
   Unit *u = nullptr;
   auto *pool = fx == UnitSlot::Reverb ? dynamic_cast<fx::ReverbPool *>(service<ReverbService>()) : nullptr;
   if (pool) {
@@ -157,7 +163,7 @@ bool Model::attachBankCopy(unsigned pair, UnitSlot fx, double when, bool withPri
 }
 
 void Model::provisionBank(unsigned pair, double when) {
-  if (pair == 0 || pair >= kOutputPairs || bankOn_[pair]) return;
+  if (pair == 0 || pair > kAroundBank || bankOn_[pair]) return;
   bankOn_[pair] = true;
   ++bankGen_[pair];
   for (UnitSlot fx : kBankOrder) attachBankCopy(pair, fx, when);
@@ -184,9 +190,10 @@ void Model::scheduleBankCheck(unsigned pair) {
   if (bankCheckArmed_[pair]) return;
   bankCheckArmed_[pair] = true;
   const std::uint64_t gen = bankGen_[pair];
-  sink_.at(now() + 0.5, [this, pair, gen](double) {
+  sink_.at(now() + (pair == kAroundBank ? kAroundTail : 0.5), [this, pair, gen](double) {
     bankCheckArmed_[pair] = false;
     if (!bankOn_[pair] || gen != bankGen_[pair]) return;
+    if (pair == kAroundBank) return dropAround();
     // out-skeptic N1: a prepared song that plays there keeps it (else its commit would build it again, mid-ramp)
     bool used = effectivePair(dronePair_) == pair || preparedWant_[pair];
     for (int i = 0; i < kMaxSlots && !used; ++i) used = effectivePair(active_.slots[i].output) == pair;
@@ -210,6 +217,26 @@ void Model::scheduleBankCheck(unsigned pair) {
       attached_[idx(b)] = Attached{};
     }
   });
+}
+
+/** SURROUND (D75): the copies round the listener: there while Surround plays in headphones and a plugin has placed
+ *  something, and for the Room's own tail after that. */
+void Model::setAround(bool on) {
+  if (aroundWanted_ && !on) aroundOff_ = now();
+  aroundWanted_ = on;
+  if (on) {
+    if (!attachedKind(UnitSlot::Reverb).empty()) provisionBank(kAroundBank, -1.0);
+  } else if (bankOn_[kAroundBank]) {
+    scheduleBankCheck(kAroundBank);
+  }
+}
+
+void Model::dropAround() {
+  if (aroundWanted_) return;
+  if (now() - aroundOff_ < kAroundTail - 0.1) return scheduleBankCheck(kAroundBank);  // on and off again meanwhile
+  bankOn_[kAroundBank] = false;
+  ++bankGen_[kAroundBank];
+  for (UnitSlot s : {UnitSlot::SurroundReverb, UnitSlot::SurroundDelay}) detachUnit(s, -1.0);
 }
 
 // ---- routing ---------------------------------------------------------------------------------------------------

@@ -113,8 +113,12 @@ final class RigPluginSounds: NSObject, RigShellFeature {
                 let gone = Set(p.manifest.sounds.filter { !Self.exists(p, $0) }.map(\.id))
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    done(.success(Self.listAnswer(p, mine, there: there, gone: gone,
-                                                  playing: self.playing[r.id]?.ids ?? [])))
+                    var v = Self.listAnswer(p, mine, there: there, gone: gone, playing: self.playing[r.id]?.ids ?? [])
+                    // SURROUND (D75): as play.start's caps, for a plugin that only plays sounds
+                    if RigPluginSurroundPolicy.minor(p.manifest) >= 4, let m = self.plugins?.surroundMode {
+                        v["surround"] = ["mode": m]
+                    }
+                    done(.success(v))
                 }
             }
         case "sounds.play":
@@ -213,8 +217,10 @@ final class RigPluginSounds: NSObject, RigShellFeature {
         let session = r.runSession
         if playing[r.id]?.session != session { playing[r.id] = (session, []) }
         playing[r.id]?.ids.insert(id)
-        page(from(r), ["op": "play", "id": id, "ref": ref, "loop": loop, "gain": (num("gain") ?? 1) * s.gain,
-                       "room": num("room") ?? 0, "fade": num("fade") ?? (loop ? 2 : 0), "offset": offset]) {
+        var req: [String: Any] = ["op": "play", "id": id, "ref": ref, "loop": loop, "gain": (num("gain") ?? 1) * s.gain,
+                                  "room": num("room") ?? 0, "fade": num("fade") ?? (loop ? 2 : 0), "offset": offset]
+        for k in ["pos", "secs"] { if let v = a[k] { req[k] = v } } // SURROUND (D75)
+        page(from(r), req) {
             [weak self] v in
             guard let v, (v["ok"] as? Bool) == true else {
                 if v?["was"] as? Bool != true { self?.playing[r.id]?.ids.remove(id) }
@@ -231,6 +237,7 @@ final class RigPluginSounds: NSObject, RigShellFeature {
         let trim = r.plugin.manifest.sounds.first { $0.id == id }?.gain ?? 1
         if let g = RigPluginPlayPolicy.number(a["gain"]) { req["gain"] = g * trim }
         if let x = RigPluginPlayPolicy.number(a["room"]) { req["room"] = x }
+        if method == "sounds.set" { for k in ["pos", "secs"] { if let v = a[k] { req[k] = v } } } // SURROUND (D75)
         req["fade"] = RigPluginPlayPolicy.number(a["fade"]) ?? (method == "sounds.set" ? 0.2 : 2)
         if method == "sounds.stop" {
             if id.isEmpty { playing[r.id]?.ids = [] } else { playing[r.id]?.ids.remove(id) }

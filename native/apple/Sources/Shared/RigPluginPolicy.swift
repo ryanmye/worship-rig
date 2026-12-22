@@ -92,6 +92,11 @@ struct RigPluginLimits {
     /// ATTACK (API 1.3): play.level
     var playLevelRate = 2.0
     var playLevelBurst = 4.0
+    /// SURROUND (API 1.4): play.spots (a slow move is one call); surround.set
+    var playSpotsRate = 4.0
+    var playSpotsBurst = 8.0
+    var surroundRate = 2.0
+    var surroundBurst = 4.0
     /// SETLIST (API 1.1, SETLIST.md): setlist.set + setlist.undo share one bucket, 1 a second, burst 3 (a build is a
     /// before-the-service action; the page answers each with a toast).
     var setlistRate = 1.0
@@ -734,6 +739,8 @@ final class RigPluginSession {
         "play.notes": Method(kind: .integration, permission: "play"),
         "play.stop": Method(kind: .integration, permission: "play"),
         "play.level": Method(kind: .integration, permission: "play"), // ATTACK (API 1.3)
+        "play.spots": Method(kind: .integration, permission: "play"), // SURROUND (API 1.4)
+        "surround.set": Method(kind: .integration, permission: nil), // for `play` or `sounds` (surroundGate)
         // SETLIST (API 1.1): answered by RigPluginSetlist (extraMethods) after integrationGate
         "setlist.set": Method(kind: .integration, permission: "setlist"),
         "setlist.undo": Method(kind: .integration, permission: "setlist"),
@@ -814,6 +821,8 @@ final class RigPluginSession {
     /// PLAYNOTES: play.notes, and play.start / play.stop.
     private var playNotesBucket: RigTokenBucket
     private var playLevelBucket: RigTokenBucket
+    private var playSpotsBucket: RigTokenBucket
+    private var surroundBucket: RigTokenBucket
     private var playStartBucket: RigTokenBucket
     /// SETLIST: setlist.set and setlist.undo.
     private var setlistBucket: RigTokenBucket
@@ -900,6 +909,8 @@ final class RigPluginSession {
         httpBucket = RigTokenBucket(rate: limits.httpRate, burst: limits.httpBurst)
         playNotesBucket = RigTokenBucket(rate: limits.playNotesRate, burst: limits.playNotesBurst)
         playLevelBucket = RigTokenBucket(rate: limits.playLevelRate, burst: limits.playLevelBurst)
+        playSpotsBucket = RigTokenBucket(rate: limits.playSpotsRate, burst: limits.playSpotsBurst)
+        surroundBucket = RigTokenBucket(rate: limits.surroundRate, burst: limits.surroundBurst)
         playStartBucket = RigTokenBucket(rate: limits.playStartRate, burst: limits.playStartBurst)
         setlistBucket = RigTokenBucket(rate: limits.setlistRate, burst: limits.setlistBurst)
         windowSendBucket = RigTokenBucket(rate: limits.windowSendRate, burst: limits.windowSendBurst)
@@ -1174,6 +1185,7 @@ final class RigPluginSession {
             if let out = windowGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = soundsGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = songsGate(id, method, args as? [String: Any] ?? [:], now) { return out }
+            if let out = surroundGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = integrationGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if extraMethods.contains(method) {
                 if pluginCalls.count >= Self.maxPendingCalls {
@@ -1298,6 +1310,7 @@ final class RigPluginSession {
         case "play.notes": ok = playNotesBucket.take(now)
         case "play.start", "play.stop": ok = playStartBucket.take(now)
         case "play.level": ok = playLevelBucket.take(now)
+        case "play.spots": ok = playSpotsBucket.take(now)
         case "setlist.set", "setlist.undo": ok = setlistBucket.take(now)
         default: return nil
         }
@@ -1332,6 +1345,11 @@ final class RigPluginSession {
         if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
         let why: RigPanelError?
         switch method {
+        // SURROUND: the item is API 1.4's
+        case "panel.set" where RigPluginSurroundPolicy.minor(manifest) < 4 && ((a["items"] as? [Any])?.contains {
+            ($0 as? [String: Any])?["type"] as? String == "surround"
+        } ?? false):
+            why = .invalid("a surround item needs plugin API 1.4 (set api to \"1.4\")")
         case "panel.set":
             if case .failure(let e) = panel.set(a) { why = e } else { why = nil }
         case "panel.update":
@@ -1389,7 +1407,7 @@ final class RigPluginSession {
         default: return nil
         }
         if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
-        if let why = RigPluginSoundPolicy.check(method, a) {
+        if let why = RigPluginSoundPolicy.check(method, a, minor: RigPluginSurroundPolicy.minor(manifest)) {
             bump("soundsRefused")
             return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
         }
@@ -1429,6 +1447,30 @@ final class RigPluginSession {
         return nil
     }
 
+    /// SURROUND (D75): surround.set changes a setting of Rig's own (nothing else lets a plugin change one), so: the bucket,
+    /// a plugin that may make sound, the mode, and the user's own input on the panel or in the window just before. nil: go
+    /// on to RigPluginSurround.
+    private func surroundGate(_ id: Any, _ method: String, _ a: [String: Any], _ now: TimeInterval) -> [Output]? {
+        guard method == "surround.set" else { return nil }
+        if !surroundBucket.take(now) {
+            return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))]
+        }
+        if RigPluginSurroundPolicy.minor(manifest) < 4 {
+            return [.send(error(id, "invalid", "surround.set needs plugin API 1.4 (set api to \"1.4\")"))]
+        }
+        guard RigPluginSurroundPolicy.hears(manifest) else { return denied(id, method, now) }
+        if let why = RigPluginSurroundPolicy.check(a) {
+            return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
+        }
+        guard takeUserInput(now) else {
+            return [.send(error(id, "refused", "surround.set works only within 2 s of the user's input on your panel or "
+                                               + "window; a panel item {type: \"surround\"} always does")),
+                    .refused(what: method, code: "refused")]
+        }
+        bump("surroundSets")
+        return nil
+    }
+
     /// The user's input on the panel or in the plugin's window no more than 2 s ago, not used yet: used now.
     private func takeUserInput(_ now: TimeInterval) -> Bool {
         let at = [lastUserInput, lastWindowInput].compactMap { $0 }.max()
@@ -1436,6 +1478,12 @@ final class RigPluginSession {
         lastWindowInput = nil
         guard let at else { return false }
         return now >= at && now - at <= limits.windowOpenAfterInput
+    }
+
+    /// SURROUND: surround.changed {mode}, or nil when this plugin doesn't hear of it or the run isn't up.
+    func surroundEvent(_ mode: String) -> [String: Any]? {
+        guard welcomed, !stopping, !ended, RigPluginSurroundPolicy.hears(manifest) else { return nil }
+        return ["v": 1, "t": "event", "name": RigPluginSurroundPolicy.event, "data": ["mode": mode]]
     }
 
     /// SOUNDS: a click or a key in the plugin's own window (RigPluginNSWindow). It never lets window.open through.

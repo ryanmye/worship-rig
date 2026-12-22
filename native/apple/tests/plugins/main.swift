@@ -1709,6 +1709,8 @@ testWindow(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane WINDOW (wi
 testSounds(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane SOUNDS (sounds.swift): API 1.2 `sounds`
 testSongs(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
     .appendingPathComponent("songs-vectors.json")) // lane SONGMAKE (songs.swift): API 1.4 `songs`
+testSurround(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
+    .appendingPathComponent("surround-vectors.json")) // lane SURROUND (surround.swift): API 1.4 spots and positions
 testPublishedVectors(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
     .appendingPathComponent("sign-vectors", isDirectory: true), args.count > 2 ? args[2] : NSTemporaryDirectory())
 if failures.isEmpty {

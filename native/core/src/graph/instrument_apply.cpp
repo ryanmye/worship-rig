@@ -14,10 +14,10 @@ void Instrument::apply(const Command &c) {
       inst::VoiceTags *const tags = (c.sub & kNotePlugin) ? voiceTags() : nullptr;  // INTERFACE-CHANGE(ATTACK) D73
       if (tags) {
         level_.onNote(levelTime(c.frame));
-        tags->tagNext(true);
+        tags->tagNext(true, static_cast<int>((c.aux >> 16) & 0xff) - 1);  // SURROUND (D75): its spot, or -1
       }
       noteOn(note, vel, static_cast<float>(g), c.frame);
-      if (tags) tags->tagNext(false);
+      if (tags) tags->tagNext(false, -1);
       break;
     }
     case Op::NoteOff:
