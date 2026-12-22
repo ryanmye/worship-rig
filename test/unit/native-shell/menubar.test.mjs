@@ -180,6 +180,29 @@ test('popover script: files, members, seq ordering as createSeqFilter, the last 
   assert.deepEqual(mb, [{ on: false }]);
 });
 
+test('popover script: the plugin cards (D81): the last ones on subscribe, never over a newer push; input as it is', async () => {
+  const waiting = [];
+  const { win, handler } = loadMini({ handlers: { miniPlugins: () => new Promise((r) => waiting.push(r)),
+    miniPlugin: () => ({ ok: true }) } });
+  const got = [];
+  const off = win.rig.miniPluginSubscribe((m) => got.push(m.open));
+  waiting[0]({ json: '{"open":1,"list":[]}' });
+  await flush();
+  assert.deepEqual(got, [1], 'the last one right away');
+  win.rig.miniPluginSubscribe((m) => got.push(`b${m.open}`));
+  win.__rigShell.miniPlugins('{"open":3,"list":[]}');
+  waiting[1]({ json: '{"open":2,"list":[]}' }); // stale: the push came first
+  win.__rigShell.miniPlugins('nope');
+  await flush();
+  assert.deepEqual(got, [1, 3, 'b3']);
+  off();
+  win.__rigShell.miniPlugins('{"open":4,"list":[]}');
+  assert.deepEqual(got, [1, 3, 'b3', 'b4']);
+  await win.rig.miniPlugin({ do: 'input', id: 'org.example.a', item: 'mood', value: 'rain', n: 1 });
+  assert.deepEqual(plain(handler.calls.at(-1)),
+    { m: 'miniPlugin', do: 'input', id: 'org.example.a', item: 'mood', value: 'rain', n: 1 });
+});
+
 test('popover script: Esc the page left alone closes the popover; injected twice / a foreign rig', async () => {
   const { win, handler, fire, run } = loadMini({ handlers: { miniClose: () => ({ ok: true }) } });
   fire('keydown', { key: 'Escape', defaultPrevented: true });
@@ -313,7 +336,10 @@ test('the Swift twins (as text): caps from rig_bus, via refused, dedupe, push wh
   const js = fs.readFileSync(path.join(MINI_DIR, '00-mini.js'), 'utf8');
   const called = [...new Set([...js.matchAll(/call\('([A-Za-z]+)'/g)].map((x) => x[1]))].sort();
   assert.deepEqual(pm, called, 'every popover call has a Swift answer, and nothing more');
-  assert.deepEqual(called, ['getMenuBarState', 'miniClose', 'miniCommand', 'miniLastState']);
+  assert.deepEqual(called, ['getMenuBarState', 'miniClose', 'miniCommand', 'miniLastState', 'miniPlugin', 'miniPlugins']);
+  // PLUGCARD (D81): the cards go to an open popover only, and its page is heard only while it is open
+  assert.match(mb, /func pushCards\(_ json: String\) \{\n\s*guard miniShown,/);
+  assert.match(mb, /let ok = miniShown && host\?\.pluginPanels\?\.card\(body\) == true/);
   // the hooks N5 left open, and the self-test's isolation
   assert.match(mb, /RigAppDelegate\.keepsRunningWithoutWindow = \{ \[weak self\] in self\?\.on \?\? false \}/);
   assert.match(mb, /host\.app\.onVisibility = /);

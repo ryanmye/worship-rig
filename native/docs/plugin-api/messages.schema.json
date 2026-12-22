@@ -2209,6 +2209,9 @@
             },
             "valueText": {
               "type": "string"
+            },
+            "mini": {
+              "$ref": "#/$defs/panelItem.text/properties/mini"
             }
           }
         }
@@ -2442,6 +2445,10 @@
             "muted",
             "warn"
           ]
+        },
+        "mini": {
+          "description": "API 1.5 (Rig 2.6): on the menu-bar popover's card (api.md §9.6).",
+          "type": "boolean"
         }
       }
     },
@@ -2468,6 +2475,9 @@
         },
         "disabled": {
           "type": "boolean"
+        },
+        "mini": {
+          "$ref": "#/$defs/panelItem.text/properties/mini"
         }
       }
     },
@@ -2489,6 +2499,9 @@
         },
         "disabled": {
           "type": "boolean"
+        },
+        "mini": {
+          "$ref": "#/$defs/panelItem.text/properties/mini"
         }
       }
     },
@@ -2525,6 +2538,9 @@
         },
         "disabled": {
           "type": "boolean"
+        },
+        "mini": {
+          "$ref": "#/$defs/panelItem.text/properties/mini"
         }
       }
     },
@@ -2583,6 +2599,9 @@
         },
         "disabled": {
           "type": "boolean"
+        },
+        "mini": {
+          "$ref": "#/$defs/panelItem.text/properties/mini"
         }
       }
     },
@@ -2629,6 +2648,9 @@
         "id": true,
         "text": {
           "$ref": "#/$defs/panelString"
+        },
+        "mini": {
+          "$ref": "#/$defs/panelItem.text/properties/mini"
         }
       }
     },

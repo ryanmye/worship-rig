@@ -11,6 +11,7 @@ import {
   checkPanelItems, updatePanelItem, acceptPanelInput, flatItems, cleanPanelTab, panelModuleId, panelPluginId,
   PANEL_MODULE_RE,
 } from '../../../app/js/shared/plugin-panel.js';
+import { cardWords, cleanCards, openingView, sliderValue, stepOption } from '../../../app/js/shared/plugin-card.js';
 import { permissionLines } from '../../../app/js/shared/plugin-sheet.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -66,6 +67,27 @@ test('input vectors: what each item takes, and the value drawn at once', () => {
   const s = checkPanelItems([{ type: 'slider', id: 's', label: 'S', min: 0.25, max: 2, step: 0.05, value: 1 }]).items;
   const r = acceptPanelInput(s, 's', 0.25 + 24 * 0.05); // 1.4500000000000002
   assert.deepEqual([r.data.value, r.items[0].value], [1.45, 1.45]);
+});
+
+test('PLUGCARD: the popover cleans what the Mac sends, orders a card and steps a choice', () => {
+  const choice = { type: 'choice', id: 'm', label: 'Mood', value: 'b', options: ['a', 'b', 'c'].map((v) => ({ value: v, label: v })) };
+  const slider = { type: 'slider', id: 'l', label: 'L', min: 0, max: 1.5, step: 0.05, value: 1 };
+  const entry = { id: 'org.example.a', title: 'Amb\u202eient', name: 'Ambient', state: 'running', play: 'playing',
+    items: [{ type: 'status', id: 's', text: '<b>x</b>\u0007' }, { type: 'button', id: 'b', label: 'Stop' }, choice, slider] };
+  const m = cleanCards({ open: 2, ack: 5, list: [entry, entry, { ...entry, id: 'Bad Id' },
+    { ...entry, id: 'org.example.b', play: 'loud', items: [{ type: 'video' }] }] });
+  assert.deepEqual([m.open, m.ack, m.list.length], [2, 5, 2], 'no doubles, no bad ids');
+  assert.equal(m.list[0].title, 'Ambient');
+  assert.deepEqual(m.list[0].items.map((x) => x.id), ['m', 's', 'b', 'l'], 'choice, words, button, slider');
+  assert.equal(m.list[0].items[1].text, '<b>x</b>', 'plain text, cleaned');
+  assert.deepEqual([m.list[1].play, m.list[1].items], ['stopped', []], 'a bad item: no items');
+  assert.equal(cleanCards({ list: 'x' }), null);
+  assert.equal(openingView(m.list), 'org.example.a');
+  assert.equal(openingView([{ id: 'x', play: 'paused' }]), null, 'paused: the songs');
+  assert.equal(cardWords({ ...m.list[1], play: 'paused' }), 'Paused while you play');
+  assert.deepEqual([1, -1, 2].map((by) => stepOption(choice, by).value), ['c', 'a', 'a'], 'round the end');
+  assert.deepEqual([1, -1].map((by) => stepOption({ ...choice, value: null }, by).value), ['a', 'c']);
+  assert.deepEqual([0.311, 1, -1].map((p) => sliderValue(slider, p)), [0.45, 1.5, 0], 'on its steps');
 });
 
 test('tab entries from the Mac are cleaned; module ids map both ways', () => {

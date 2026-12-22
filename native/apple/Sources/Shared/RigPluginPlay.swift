@@ -25,6 +25,8 @@ final class RigPluginPlay: NSObject, RigShellFeature {
     var playing: [String: Int] { runs.playing }
     /// SOUNDS (D71): the same choice holds for a plugin's recordings (RigPluginSounds).
     var underChanged: ((String, Bool) -> Void)?
+    /// PLUGCARD (D81): a session began or ended (why: the page's reason, nil = the plugin's own call).
+    var sounding: ((String, String?) -> Void)?
     /// For the self-test and LANE.md.
     private(set) var stats: [String: Int] = [:]
     private func bump(_ k: String, _ n: Int = 1) { stats[k, default: 0] += n }
@@ -76,10 +78,12 @@ final class RigPluginPlay: NSObject, RigShellFeature {
             switch method {
             case "play.start":
                 self.runs.started(id, session)
+                self.sounding?(id, nil)
                 let page = v["value"] as? [String: Any] ?? [:]
                 done(.success(RigPluginPlayPolicy.startAnswer(page)))
             case "play.stop":
                 self.runs.closed(id)
+                self.sounding?(id, nil)
                 done(.success(NSNull()))
             default:
                 done(.success(v["value"] ?? NSNull()))
@@ -104,6 +108,7 @@ final class RigPluginPlay: NSObject, RigShellFeature {
     func pageReloaded() {
         guard let pl = plugins else { return }
         for (id, session) in runs.reloaded() {
+            sounding?(id, "page")
             if let r = pl.runner(id), r.runSession == session, r.state == .running {
                 r.deliver(["v": 1, "t": "event", "name": "play.stopped", "data": ["reason": "page"]])
             }
@@ -139,6 +144,7 @@ final class RigPluginPlay: NSObject, RigShellFeature {
                 for (id, session) in runs.everyone(reason: why, except: body["except"] as? String) {
                     guard let r = pl.runner(id), r.runSession == session, r.state == .running else { continue }
                     bump("told")
+                    sounding?(id, why)
                     r.deliver(["v": 1, "t": "event", "name": "play.stopped", "data": ["reason": why ?? ""]])
                 }
                 return reply(["ok": true], nil)
@@ -149,7 +155,10 @@ final class RigPluginPlay: NSObject, RigShellFeature {
                   let r = plugins?.runner(id), r.runSession == session, r.state == .running else {
                 return reply(["ok": false], nil)
             }
-            if name == "play.stopped" { runs.closed(id) }
+            if name == "play.stopped" {
+                runs.closed(id)
+                sounding?(id, (body["data"] as? [String: Any])?["reason"] as? String ?? "")
+            }
             var data: [String: Any] = [:]
             if let d = body["data"] as? [String: Any] {
                 if let why = d["reason"] as? String, ["player", "panic", "fade", "audio", "song", "page"].contains(why) {
