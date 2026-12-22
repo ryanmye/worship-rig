@@ -249,6 +249,10 @@ struct RigPluginPlayRuns {
         }
         return heard
     }
+    /// FULLER (D82): Swift keeps the notes' time while a session is open and the main window isn't seen: WebKit runs a
+    /// hidden page's timers once a second, and the page's queue (plugin-actions.js TICK_MS) needs one every 40 ms.
+    func pulses(seen: Bool) -> Bool { !playing.isEmpty && !seen }
+    static let pulseEvery = 0.04
     /// The page's play.stopped {reason} for everyone (PANIC, Fade out): the runs to tell, but for the one that had its
     /// own event (`except`).
     func everyone(reason: String?, except: String?) -> [String: Int] {

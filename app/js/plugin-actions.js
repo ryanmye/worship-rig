@@ -251,6 +251,8 @@ export function createPluginActions(o) {
     act,
     state,
     play,
+    /** FULLER (D82): Swift's clock for the plugin's notes while the window is hidden (createPlayHost pulse). */
+    pulse: () => playHost?.pulse(),
     sound,
     /** Lane PL8 (M4): the instance's lag governor now (remote-host `lag()`), or null when there is none. */
     lag: () => (host ? host.lag() : null),
@@ -298,11 +300,15 @@ export function createPluginActions(o) {
  * keep the level they have, new ones are at 1. PANIC and Fade out are also told (play.stopped) to every plugin that has
  * played in this run and has no session open now (o.emitAll), so one that waits for the player to finish doesn't start
  * again after them.
+ * FULLER (2.6, D82): WebKit runs a hidden page's timers once a second, so with Rig's window hidden the notes due within a
+ * second were all played together. While a session is open and the window is hidden Swift calls `pulse` instead, at the
+ * timer's own rate (RigPluginPlay).
  * @param {(id:string, session:number, name:string, data:object) => void} [o.emit] an event for the plugin (to Swift)
  * @param {(reason:'panic'|'fade', except:string|null) => void} [o.emitAll] play.stopped {reason} for every plugin that
  *   has played in its run, but for `except` (to Swift, which knows the runs)
  * @param {object} [o.caps]
- * @returns {{handle:(from:object, req:object) => object, dispose:() => void, readonly session:object|null}}
+ * @returns {{handle:(from:object, req:object) => object, pulse:() => void, dispose:() => void,
+ *   readonly session:object|null}}
  */
 export function createPlayHost(o) {
   const caps = o.caps || PLAY_CAPS;
@@ -505,6 +511,8 @@ export function createPlayHost(o) {
 
   return {
     handle,
+    /** What the timer does, called from outside: nothing without a session, and as often as one likes. */
+    pulse: tick,
     dispose() {
       end('stopped', { quiet: true });
       offPlayer();

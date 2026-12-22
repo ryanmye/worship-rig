@@ -211,6 +211,9 @@ final class RigApp: NSObject, RigShellFeature {
             "window.__rigShell && window.__rigShell.windowVisible && window.__rigShell.windowVisible(\(arg))",
             completionHandler: nil)
         onVisibility?(v)
+        #if os(macOS)
+        host?.pluginPlay?.updatePulse() // FULLER (D82)
+        #endif
     }
 
     // MARK: asking the page

@@ -1761,8 +1761,9 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
 if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__rigShell
   && typeof globalThis.__rigShell === 'object') {
   let pluginActions = null;
+  let loadedActions = null;
   const loadPluginActions = () => {
-    pluginActions ||= import('./plugin-actions.js').then((m) => m.createPluginActions({
+    pluginActions ||= import('./plugin-actions.js').then((m) => (loadedActions = m.createPluginActions({
       store, controller, engine, toast, baseline: () => ctx.macBaseline ?? null,
       // lane PL7: a watched topic's new value, to Swift (RigPluginIntegrations), which fans it out to subscribers
       emit: (topic, value) => {
@@ -1783,7 +1784,7 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
         Promise.resolve(globalThis.__rigShell?.call?.('pluginSoundEvent', { id, session, name, data }))
           .catch(() => {});
       },
-    }));
+    })));
     return pluginActions;
   };
   globalThis.__rigShell.pluginAct = (from, msg) => loadPluginActions().then((pa) => pa.act(from, msg), (err) => {
@@ -1806,6 +1807,10 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
       pluginActions = null;
       return { ok: false, error: 'failed' };
     });
+  // FULLER (D82): the notes' clock while the window is hidden (RigPluginPlay); a hidden page's own timers run once a second
+  globalThis.__rigShell.pluginPlayPulse = () => {
+    loadedActions?.pulse();
+  };
   // SOUNDS (2.3): a plugin's sounds.play / .set / .stop, and Swift's end / config (RigPluginSounds checked the permission,
   // the rates and the file, and told the core which file each ref is; plugin-actions.js createSoundHost has the stop rules)
   globalThis.__rigShell.pluginSound = (from, req) => loadPluginActions().then((pa) => pa.sound(from, req),

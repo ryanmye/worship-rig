@@ -16,6 +16,7 @@
 //                     player's note leaves it paused; the popover closed, the panel is hidden again
 //                   panic: a new session, a long note, the controller's PANIC: play.stopped {panic}, nothing held
 //                   run end: a new session, a long note, the plugin stopped: nothing held
+//                   pulse (FULLER, D82): this window is covered, so Swift kept the notes' time while the sessions were open
 // The `pluginPlay` section of the JSON has each step's slot peaks, the held counts and the plugin's log.
 #if os(macOS)
 import AppKit
@@ -298,6 +299,10 @@ final class RigSelfTestPlay {
 
     private func finish(_ t: Date, _ done: @escaping () -> Void) {
         if plugins.runner(Self.id)?.state == .running { plugins.stop(Self.id, reason: RigPluginStopReason.user) }
+        let pulses = host.pluginPlay?.stats["pulse"] ?? 0
+        section["pulses"] = pulses
+        section["seen"] = host.app.visible
+        if !host.app.visible && pulses < 20 { bad.append("pulse: \(pulses) with the window hidden") }
         section["ms"] = ms(since: t)
         if !bad.isEmpty { section["logs"] = Array(logs().suffix(30)) }
         report.set("pluginPlay", section)

@@ -439,6 +439,26 @@ test('host: PANIC and Fade out are told to every plugin that has played, the ope
   assert.equal(w.all.length, 3, 'nothing else');
 });
 
+test('host: FULLER (D82): with the timer asleep (a hidden page) the pulse hands each note over at its own time', () => {
+  const w = world();
+  w.host.pulse(); // no session: nothing
+  assert.equal(w.host.handle(w.from, { op: 'start' }).ok, true);
+  const timer = [...w.intervals.values()][0];
+  w.intervals.clear(); // WebKit gives it one turn a second
+  const melody = [0.5, 0.8, 1.1, 1.45, 1.9, 2.3].map((at, i) => ev(at, 60 + i, 60, 0.25));
+  w.host.handle(w.from, { op: 'notes', events: melody });
+  const due = () => w.calls.filter((c) => c.on).map((c) => Math.round((c.when - 101) * 1000) / 1000);
+  w.intervals.set(99, () => w.host.pulse()); // Swift
+  w.advance(3);
+  assert.deepEqual(due(), [0.5, 0.8, 1.1, 1.45, 1.9, 2.3], 'each at its own time');
+  assert.equal(w.calls.filter((c) => !c.on).length, 6);
+  timer(); // the page's own timer as well: no harm, nothing twice
+  assert.equal(w.calls.length, 12);
+  w.host.handle(w.from, { op: 'stop' });
+  w.host.pulse();
+  assert.equal(w.calls.length, 12);
+});
+
 test('host: the caps hold through the host (refused whole)', () => {
   const w = world();
   w.host.handle(w.from, { op: 'start' });

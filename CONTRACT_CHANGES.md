@@ -18565,3 +18565,11 @@ untouched; no new third-party code; no bridge change.
   characters is smaller, so two lines of it no longer push the fourth mode onto Master.
 - **Tests.** test/phase2/mini/cards.mjs (run.mjs runs it), tests/plugins/panel.swift `testPanelCard`, panel-vectors.json, unit
   plugins/panel and native-shell/menubar, the self-test's plugins-play row (the card in the popover's own web view).
+
+## FULLER (2.6): a plugin's notes keep their time with the window hidden (D82)
+
+- `RigPluginPlay` runs a 40 ms timer while a play session is open and `RigApp.visible` is false (`RigPluginPlayRuns.pulses(seen:)`),
+  and calls `__rigShell.pluginPlayPulse()` (main.js → `createPluginActions().pulse()` → `createPlayHost().pulse()`, the queue's own
+  tick). At most one call waits for the page. No change to the plugin API, the caps, the queue or a visible window.
+- Tests: unit plugins/play (the pulse alone keeps each note's time), tests/plugins/play.swift (when it runs), the self-test's
+  plugins-play row (its window is covered).
