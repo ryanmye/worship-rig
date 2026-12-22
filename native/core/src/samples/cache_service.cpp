@@ -331,9 +331,11 @@ void CacheServiceImpl::protectSwitch(const rig::PatchSpec *playing, const rig::P
 // (the first patch = the song that plays next) until the budget is spent; the rest stay unpinned (counted in
 // pinsDropped, one `memory` warning per preload). Low-resource mode pins the current song only, whatever its size.
 std::vector<std::string> CacheServiceImpl::withinPinBudget(const std::vector<std::string> &keys, bool add) {
-  // FULLER (D83): of the default hard cap: the room a Mac's memory adds is for the song that plays, not for neighbours
-  const double hard = std::min(static_cast<double>(cache_.hardCapBytes() ? cache_.hardCapBytes() : cache_.capBytes()),
-                               1.5 * static_cast<double>(cache_.capBytes()));
+  double hard = static_cast<double>(cache_.hardCapBytes() ? cache_.hardCapBytes() : cache_.capBytes());
+  // FULLER (D83): the room a Mac's memory adds is for the song that plays, not for its neighbours
+  const rig_config *c = cfgOf(model_);
+  if (c && c->struct_size >= offsetof(rig_config, cache_hard_mb) + sizeof c->cache_hard_mb && c->cache_hard_mb)
+    hard = std::min(hard, 1.5 * static_cast<double>(cache_.capBytes()));
   const double budget = 0.85 * hard;
   // T00c review: what is pinned already is counted by its ESTIMATE (stored size once decoded), not pinnedBytes(),
   // which sees decoded pins only: back-to-back `preload {pin:'add'}` calls land before their decodes do.
