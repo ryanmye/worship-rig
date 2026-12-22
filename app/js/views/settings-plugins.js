@@ -300,6 +300,7 @@ export function mountPlugins(d) {
     render();
     if (page) {
       syncForm(page);
+      loadSounds(page);
       loadLog(page);
     }
     if (typeof d.onSummary === 'function') d.onSummary();
@@ -410,12 +411,13 @@ export function mountPlugins(d) {
   }
 
   /**
-   * PLAYNOTES (API 1.1): an approved `play` integration's "Keep playing quietly while I play" (off: it stops when the
+   * PLAYNOTES (API 1.1; SOUNDS: also a `sounds` one, whose recordings go on at half their level): an approved `play`
+   * integration's "Keep playing quietly while I play" (off: it stops when the
    * player plays, the default; on: it goes on under the player at velocity 40 at most). PANIC and Pause all always
    * stop it. Rig keeps the choice (RigPluginStore.playUnder), not the plugin.
    */
   function playRow(p) {
-    const approved = isObj(p.approved) && p.approved.play === true;
+    const approved = isObj(p.approved) && (p.approved.play === true || p.approved.sounds === true);
     if (p.kind !== 'integration' || !approved || !api.setPlayUnder) return null;
     const id = `st-pl-under-${p.id}`;
     const box = h('input', { type: 'checkbox', id, 'data-testid': `pl-under-${p.id}`, disabled: busy,
@@ -770,7 +772,8 @@ export function mountPlugins(d) {
     const id = p ? p.id : why.id;
     openOverlay('remove', `Remove ${name}?`);
     oBody.replaceChildren(
-      h('p.st-del-summary', { text: 'Its files, its stored data and its settings (secrets too) are deleted.' }),
+      h('p.st-del-summary', { text: `Its files, its stored data and its settings (secrets too) are deleted${
+        p && isObj(p.permissions) && p.permissions.sounds === true ? ', and the copies of your sounds it keeps' : ''}.` }),
       h('p.st-hint', { 'data-testid': 'pl-remove-keeps', text: 'Anything it added to My Samples, My Pads or your patch '
         + 'packs stays: that is yours. Delete sounds separately in Sounds & Samples if you want them gone.' }));
     oFoot.replaceChildren(
@@ -869,6 +872,7 @@ export function mountPlugins(d) {
     pg.sub = sub;
     renderPage();
     loadForm(pg);
+    loadSounds(pg);
     loadLog(pg);
     return true;
   }
@@ -888,6 +892,9 @@ export function mountPlugins(d) {
     pg.learnBox = h('div');
     pg.learnSec = section('learn', 'Pedal and MIDI buttons',
       h('p.st-hint', { text: 'Buttons it adds to MIDI Learn: press Learn, then a pedal, key or pad.' }), pg.learnBox);
+    pg.soundsBox = h('div.st-pl-sounds');
+    pg.soundsSec = section('sounds', 'Sounds', pg.soundsBox);
+    pg.soundsSec.hidden = true;
     pg.tabBox = h('div');
     pg.tabSec = section('sidebar', 'Perform’s sidebar', pg.tabBox);
     pg.permBox = h('div');
@@ -897,6 +904,7 @@ export function mountPlugins(d) {
       pg.head,
       section('status', 'Status', pg.status, pg.state),
       pg.formSec,
+      pg.soundsSec,
       pg.learnSec,
       section('permissions', 'Permissions', pg.permBox),
       pg.tabSec,
@@ -918,7 +926,8 @@ export function mountPlugins(d) {
     pg.status.textContent = status.textContent;
     // REAL22: the focus stays on its button through a redraw, as on the list (the form and the log keep their own)
     const at = document.activeElement;
-    const mine = !!at && pg.body.contains(at) && !pg.formBox.contains(at) && !pg.logBox.contains(at);
+    const mine = !!at && pg.body.contains(at) && !pg.formBox.contains(at) && !pg.logBox.contains(at)
+      && !pg.soundsBox.contains(at);
     const focused = mine ? at.dataset.testid || null : at === document.body ? pg.focusLater : null;
     pg.focusLater = null;
     const st = stateOf(p);
@@ -1006,6 +1015,73 @@ export function mountPlugins(d) {
     const to = q(focused) || q(swap);
     if (to && to.disabled) pg.focusLater = focused; // busy for the moment: at the next redraw
     else to?.focus({ preventScroll: true });
+  }
+
+  /**
+   * SOUNDS (API 1.2, D71): the recordings a `sounds` plugin brought (with their credits) and the user's own, with Add
+   * sounds… and Remove. Asked for with every list; drawn again only when something changed, so a button keeps its focus.
+   */
+  async function loadSounds(pg) {
+    const p = byId(pg.id);
+    if (!p || !api.sounds || !isObj(p.permissions) || p.permissions.sounds !== true) {
+      pg.soundsSec.hidden = true;
+      return;
+    }
+    let r;
+    try {
+      r = await api.sounds(p.id);
+    } catch {
+      return;
+    }
+    if (destroyed || page !== pg || !isObj(r) || !r.ok || !Array.isArray(r.sounds)) return;
+    const sig = JSON.stringify([r, busy]);
+    if (sig === pg.soundsSig) return;
+    pg.soundsSig = sig;
+    pg.soundsSec.hidden = false;
+    const mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
+    const time = (s) => (s < 60 ? `${s < 9.95 ? s.toFixed(1) : Math.round(s)} s`
+      : `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')} min`);
+    const rowOf = (s) => {
+      const label = cleanPluginText(s.label, 64) || s.id;
+      const about = [Number(s.duration) > 0 ? time(Number(s.duration)) : '', mb(Number(s.bytes) || 0),
+        s.playing === true ? 'playing now' : ''].filter(Boolean).join(' · ');
+      return h('div.st-row.st-pl-sound', { 'data-testid': `pl-sound-${s.id}` },
+        h('div.st-label', {}, h('span', { text: label }),
+          s.missing === true ? h('span.st-pl-error', { text: s.user === true
+            ? 'Its file is gone. Remove it, then add it again.' : 'Its file is gone. Install the plugin again.' })
+            : h('span.st-hint', { text: about }),
+          s.credit ? h('span.st-hint', { 'data-testid': `pl-credit-${s.id}`, text: cleanPluginText(s.credit, 200) })
+            : null),
+        s.user === true ? h('div.st-control', {}, btn('Remove', () => act(() => api.removeSound(p.id, s.id), (x) =>
+          say(x.ok ? `Removed “${label}”.` : `Not removed: ${errText(x)}.`)), { 'data-testid': `pl-sound-remove-${s.id}`,
+          'aria-label': `Remove ${label}`, disabled: busy })) : null);
+    };
+    const own = r.sounds.filter((s) => s.user === true);
+    const theirs = r.sounds.filter((s) => s.user !== true);
+    const at = pg.soundsBox.contains(document.activeElement) ? document.activeElement.dataset.testid : null;
+    fill(pg.soundsBox,
+      ...theirs.map(rowOf),
+      theirs.length ? null : h('p.st-hint', { text: 'It came with no sounds of its own.' }),
+      h('h3.st-h3', { text: 'Your sounds' }),
+      ...own.map(rowOf),
+      h('p.st-hint', { 'data-testid': 'pl-sounds-used', text: own.length
+        ? `${mb(Number(r.used) || 0)} of ${mb(Number(r.quota) || 0)}. Worship Rig keeps its own copies, for this plugin only.`
+        : 'Rain, waves, a room of people: add recordings of your own (WAV, AIFF, FLAC, M4A, MP3 or CAF, up to 15 minutes '
+          + 'each). Worship Rig keeps its own copies, for this plugin only.' }),
+      h('div.st-inline.st-pl-buttons', {}, btn('Add sounds…', () => act(() => api.addSounds(p.id), sayAdded),
+        { 'data-testid': `pl-sounds-add-${p.id}`, disabled: busy })));
+    if (at) pg.soundsBox.querySelector(`[data-testid="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** What became of the files the user picked: each one Rig refused is named, with why. */
+  function sayAdded(r) {
+    if (r.cancelled) return say('');
+    if (!r.ok) return say(`Not added: ${errText(r)}.`);
+    const n = Array.isArray(r.added) ? r.added.length : 0;
+    const no = (Array.isArray(r.failed) ? r.failed : []).filter(isObj);
+    return say([n ? `Added ${n} ${n === 1 ? 'sound' : 'sounds'}.` : '',
+      ...no.slice(0, 5).map((f) => `“${cleanPluginText(f.name, 64)}” was not added: ${cleanPluginText(f.why, 200)}.`),
+      no.length > 5 ? `${no.length - 5} more were not added.` : ''].filter(Boolean).join(' '));
   }
 
   /** A `panel` plugin's "Tab in Perform's sidebar" (PANELS, PANEL.md): the switch once the sidebar has its tab. */

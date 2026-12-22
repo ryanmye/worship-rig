@@ -53,6 +53,7 @@ final class RigHost: NSObject, ObservableObject {
     private(set) var pluginPanels: RigPluginPanels?
     private(set) var pluginSetlist: RigPluginSetlist?
     private(set) var pluginWindows: RigPluginWindows?
+    private(set) var pluginSounds: RigPluginSounds?
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
@@ -275,6 +276,10 @@ final class RigHost: NSObject, ObservableObject {
         let windows = RigPluginWindows(plugins: p) // WINDOW (API 1.2): a plugin's own window (chains runEvent)
         shellRouter.register(windows)
         pluginWindows = windows
+        let sounds = RigPluginSounds(plugins: p) // SOUNDS (API 1.2): a plugin's recordings (chains runEvent)
+        shellRouter.register(sounds)
+        pluginSounds = sounds
+        play.underChanged = { [weak sounds] id, on in sounds?.underChanged(id, on) }
         pluginSetlist = RigPluginSetlist(plugins: p) // SETLIST (API 1.1): setlist.set / setlist.undo
     }
 
@@ -337,6 +342,7 @@ final class RigHost: NSObject, ObservableObject {
         hotkeys.pageCommitted() // lane N8: another document's hot keys go (the new page mirrors its own)
         pluginIntegrations?.pageReloaded() // SETFLOWTEST: the new document watches nothing for integrations yet
         pluginPlay?.pageReloaded() // PLAYNOTES: the new document has no play session; the core released the notes
+        pluginSounds?.pageReloaded() // SOUNDS: and stopped the recordings
         #endif
     }
 

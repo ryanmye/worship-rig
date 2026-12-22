@@ -25,6 +25,13 @@ enum RigPluginFiles {
     static let maxFiles = 2000
     static let maxBytes: Int64 = 64 * 1024 * 1024
     static let maxFileBytes = 32 * 1024 * 1024
+    /// SOUNDS (D71): the recordings a manifest declares; a package with some may be this large in all.
+    static func limit(_ rel: String, _ sounds: Set<String>) -> Int {
+        sounds.contains(rel) ? RigPluginSoundPolicy.packageFileMax : maxFileBytes
+    }
+    static func total(_ sounds: Set<String>) -> Int64 {
+        sounds.isEmpty ? maxBytes : RigPluginSoundPolicy.packageMax
+    }
 
     struct Listing {
         var files: [String] = []
@@ -35,7 +42,7 @@ enum RigPluginFiles {
     private static func isType(_ st: stat, _ t: mode_t) -> Bool { (st.st_mode & S_IFMT) == t }
 
     /// Every regular file under `root` (relative paths, sorted), or why the folder can't be installed.
-    static func list(_ root: URL) throws -> Listing {
+    static func list(_ root: URL, sounds: Set<String> = []) throws -> Listing {
         guard let real = realpath(root.path) else {
             throw RigPluginFilesError(code: "invalid", message: "\(root.path) cannot be read")
         }
@@ -44,7 +51,7 @@ enum RigPluginFiles {
             throw RigPluginFilesError(code: "invalid", message: "\(root.path) is not a folder")
         }
         var out = Listing()
-        try walk(real, "", &out)
+        try walk(real, "", sounds, &out)
         out.files.sort()
         if let clash = caseClash(out.files) {
             throw RigPluginFilesError(code: "invalid", message: "\(clash.0) and \(clash.1) differ only in case")
@@ -64,7 +71,7 @@ enum RigPluginFiles {
         return nil
     }
 
-    private static func walk(_ base: String, _ rel: String, _ out: inout Listing) throws {
+    private static func walk(_ base: String, _ rel: String, _ sounds: Set<String>, _ out: inout Listing) throws {
         let dir = rel.isEmpty ? base : base + "/" + rel
         guard let d = opendir(dir) else { throw RigPluginFilesError(code: "invalid", message: "cannot list \(rel)") }
         defer { closedir(d) }
@@ -99,15 +106,17 @@ enum RigPluginFiles {
                 throw RigPluginFilesError(code: "invalid", message: "\(r) is a symbolic link (not allowed in a plugin)")
             }
             if isType(st, S_IFDIR) {
-                try walk(base, r, &out)
+                try walk(base, r, sounds, &out)
             } else if isType(st, S_IFREG) {
                 out.files.append(r)
                 out.bytes += Int64(st.st_size)
                 if out.files.count > maxFiles {
                     throw RigPluginFilesError(code: "too-large", message: "more than \(maxFiles) files")
                 }
-                if Int(st.st_size) > maxFileBytes || out.bytes > maxBytes {
-                    throw RigPluginFilesError(code: "too-large", message: "over \(maxBytes / 1024 / 1024) MB of files")
+                if Int(st.st_size) > limit(r, sounds) || out.bytes > total(sounds) {
+                    let mb = total(sounds) / 1024 / 1024
+                    throw RigPluginFilesError(code: "too-large", message: "over \(mb) MB of files, or \(r) is over "
+                        + "\(limit(r, sounds) / 1024 / 1024) MB")
                 }
             } else {
                 throw RigPluginFilesError(code: "invalid", message: "\(r) is not a regular file")
@@ -165,7 +174,8 @@ enum RigPluginFiles {
 
     /// Copy `files` from `src` into the new folder `dst` (made here, mode 0700); returns path → SHA-256 of the bytes
     /// written.
-    static func copy(_ src: URL, _ files: [String], to dst: URL) throws -> [String: String] {
+    static func copy(_ src: URL, _ files: [String], to dst: URL,
+                     sounds: Set<String> = []) throws -> [String: String] {
         guard let base = realpath(src.path) else {
             throw RigPluginFilesError(code: "invalid", message: "\(src.path) cannot be read")
         }
@@ -179,12 +189,13 @@ enum RigPluginFiles {
         var total: Int64 = 0
         for rel in files {
             let fd = openNoFollow(base, rel)
-            guard fd >= 0, let data = readAll(fd, max: maxFileBytes) else {
+            guard fd >= 0, let data = readAll(fd, max: limit(rel, sounds)) else {
                 throw RigPluginFilesError(code: "invalid", message: "\(rel) changed or is no longer a plain file")
             }
             total += Int64(data.count)
-            if total > maxBytes {
-                throw RigPluginFilesError(code: "too-large", message: "over \(maxBytes / 1024 / 1024) MB of files")
+            if total > Self.total(sounds) {
+                throw RigPluginFilesError(code: "too-large",
+                                          message: "over \(Self.total(sounds) / 1024 / 1024) MB of files")
             }
             let target = dst.appendingPathComponent(rel)
             do {

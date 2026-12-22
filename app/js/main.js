@@ -1767,6 +1767,11 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
         Promise.resolve(globalThis.__rigShell?.call?.('pluginPlayEvent', { id, session, name, data }))
           .catch(() => {});
       },
+      // SOUNDS (2.3): sounds.ended / sounds.stopped for a plugin, to Swift (RigPluginSounds)
+      emitSound: (id, session, name, data) => {
+        Promise.resolve(globalThis.__rigShell?.call?.('pluginSoundEvent', { id, session, name, data }))
+          .catch(() => {});
+      },
     }));
     return pluginActions;
   };
@@ -1785,6 +1790,14 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
   // PLAYNOTES (2.2): a plugin's play.start / .notes / .stop, and Swift's end / config (RigPluginPlay checked the
   // `play` permission, the rates and the events first; plugin-actions.js createPlayHost applies Rig's caps again)
   globalThis.__rigShell.pluginPlay = (from, req) => loadPluginActions().then((pa) => pa.play(from, req),
+    (err) => {
+      console.warn('[plugins] plugin-actions.js could not load', err);
+      pluginActions = null;
+      return { ok: false, error: 'failed' };
+    });
+  // SOUNDS (2.3): a plugin's sounds.play / .set / .stop, and Swift's end / config (RigPluginSounds checked the permission,
+  // the rates and the file, and told the core which file each ref is; plugin-actions.js createSoundHost has the stop rules)
+  globalThis.__rigShell.pluginSound = (from, req) => loadPluginActions().then((pa) => pa.sound(from, req),
     (err) => {
       console.warn('[plugins] plugin-actions.js could not load', err);
       pluginActions = null;
