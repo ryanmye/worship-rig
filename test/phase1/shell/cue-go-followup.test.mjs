@@ -248,6 +248,7 @@ test('O-AW-3: a 1.x library with PC on still switches on a Program Change; a fre
 test('S7: Enter = GO only on Perform, never in Edit or with Settings open, and only with a GO target', async () => {
   const env = await setup();
   const { ctl, store, doc, ids } = env;
+  store.set('settings.pressGuard', false); // NEXTSONG (D91): the clock stands still here
   await at(env, 4);
   ctl.cueSong(ids[7], { index: 7 });
   // Edit

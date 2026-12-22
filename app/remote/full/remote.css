@@ -156,7 +156,13 @@ body {
 .rf-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .rf-views { position: relative; flex: 1 1 auto; min-height: 0; }
 .rf-playbar { display: none; flex: none; align-items: center; gap: 8px; padding: 8px 8px 0; }
-.rf-pnav { flex: none; width: 76px; height: 52px; font-size: 22px; padding: 0; }
+.rf-pnav { flex: none; width: 76px; height: 52px; font-size: 22px; padding: 0; position: relative; }
+/* NEXTSONG (D91): the sign on Next, as the Setlist module's (full, half, ring) */
+.rf-pnav:is([data-load="ready"], [data-load="partial"], [data-load="cold"], [data-load="loading"])::after { content: '';
+  position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--ok);
+  background: var(--ok); box-sizing: border-box; }
+.rf-pnav[data-load="partial"]::after { background: linear-gradient(90deg, var(--ok) 50%, transparent 50%); }
+.rf-pnav:is([data-load="cold"], [data-load="loading"])::after { background: none; border-color: var(--rf-dim); }
 .rf-play-at { flex: 1; text-align: center; color: var(--rf-dim); font-size: 14px; }
 .rf[data-paired="false"] .rf-playbar { display: none; }
 .rf-views .view-edit { overflow: auto; -webkit-overflow-scrolling: touch; }
@@ -276,6 +282,18 @@ body {
     height: 100%; border-radius: 0; }
   &[data-place="side"] .v6-side .v6-sb-body { flex: 1 1 auto; min-height: 0; overflow: hidden auto; }
   &[data-place="side"] .v6-side .v6-slist { max-height: none; }
+  /* NEXTSONG (D91): the upright iPad's low band (one row for the list, Prev, Next and + Add song) is not for a phone, that
+     has the whole screen: the set's name and + Add song, the list, Prev and Next under it */
+  &[data-place="side"] .v6.v6-perform .v6-board > .v6-side.v6-side.v6-side { max-height: none; }
+  &[data-place="side"] .v6.v6-perform .v6-side .v6-setlist.v6-setlist.v6-setlist { display: flex; flex-direction: column;
+    height: 100%;
+    & .v6-sl-head { display: flex; }
+    & .v6-sl-title { display: flex; max-width: none; }
+    & .v6-slist.v6-slist { display: flex; flex-direction: column; flex: 1 1 auto; max-height: none; min-height: 140px; }
+    & .v6-sl { flex: none; }
+    & > :is(.v6-sl-head, .v6-prow) { align-self: stretch; align-items: center; }
+    & .v6-go { min-height: 52px; }
+  }
   /* the tab bar chooses the module: the sidebar's own tabs, fold and resize grip are not repeated */
   &[data-place="side"] .v6-side :is(.v6-sb-tabs, .v6-sb-grip),
   &[data-place="side"] .v6-side .v6-sb-h > button { display: none; }

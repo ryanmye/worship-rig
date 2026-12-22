@@ -50,6 +50,8 @@ class ReverbPool final : public ReverbService {
     std::string key;
     double size = 0.5, damp = 0.5;
     bool deferred = false;
+    bool ring = false;  // NEXTSONG: the space that plays rings out instead of fading, at this level
+    double level = 1;
   };
 
   explicit ReverbPool(Model &m);
@@ -78,7 +80,7 @@ class ReverbPool final : public ReverbService {
   /** commit phase: switch to the staged space and/or predelay at `when` (engine s; < 0 = now). */
   void commitTo(const Stage *stage, double predelay, double when);
   /** Live size / damp edit (knob, macro.wash): 300 ms debounce, then build + 0.8 s crossfade. */
-  void request(double size, double damp, double when, bool quiet = false);
+  void request(double size, double damp, double when, bool quiet = false, bool ring = false);
   /** Live predelay edit: 0.5 s crossfade between the active unit's two lines (never a delayTime ramp). */
   void setPredelay(double seconds, double when);
   /** ATTACK (D72): the return's low / high cut (`param` kReverbLowCut | kReverbHighCut, Hz; 20 / 20000 = off). */
@@ -135,6 +137,8 @@ class ReverbPool final : public ReverbService {
     double pdBusyUntil = 0;
     bool pdPendingSet = false;
     double pdPending = 0;
+    bool ringing = false;  // NEXTSONG: a Fading slot whose room rings out (its input closed) at `level`
+    double level = 1;
     std::uint64_t gen = 0;  // bumped whenever the slot gets another unit (stale timer callbacks check it)
     std::uint64_t lastUse = 0;
     // T00c (T04 finding 1): ConvUnit::bytes() of the unit in this render slot (convolver FDL + buffers + predelay
@@ -217,6 +221,10 @@ class ReverbPool final : public ReverbService {
   double cut_[2] = {20, 20000};  // ATTACK (D72): low / high cut as last sent
   double shimmer_[2] = {0, 0};   // SHIMMER (D77): amount / fifth, the same
   std::string target_;
+  // NEXTSONG (D91)
+  void sendRing(int slot, double when, double level, bool close);
+  void ringOut(int slot, double when, double level);
+  bool isRinging(int slot, double when) const;
   std::uint32_t reqSeq_ = 0;
 
   std::map<std::string, Inflight> inflight_;

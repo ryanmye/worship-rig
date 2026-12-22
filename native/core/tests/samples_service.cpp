@@ -529,7 +529,7 @@ TEST_SUITE("samples_service") {
     auto &c = e.svc->cache();
     CHECK(c.entryCount() == 4);
     CHECK(c.pins().size() == 4);  // auto with <= 2 patches = add
-    CHECK(e.svc->sampleStatus(patches) == R"({"loaded":[true],"failed":[false]})");
+    CHECK(e.svc->sampleStatus(patches) == R"({"loaded":[true],"failed":[false],"first":[true]})");
     CHECK(e.svc->estimate(patches).find("\"exact\":true") != std::string::npos);
     // stored bytes against what the JS cache holds for the same files (cache-vectors `sizes`)
     yyjson_doc *vd = yyjson_read_file((dumpDir() + "/cache-vectors.json").c_str(), 0, nullptr, nullptr);
@@ -647,10 +647,10 @@ TEST_SUITE("samples_service") {
     const long evA = at("\"phase\":\"samples\"");
     REQUIRE(evA >= 0);
     CHECK(e.sink.events[static_cast<std::size_t>(evA)] ==
-          R"({"v":1,"ev":"load","phase":"samples","loaded":{"user:a":true}})");  // the contract 6.5 shape, ids only
+          R"({"v":1,"ev":"load","phase":"samples","loaded":{"user:a":true},"first":{"user:a":true}})");  // the contract 6.5 shape, ids only
     CHECK(evA < at("\"phase\":\"preload\""));  // before the `preload` event (and so before the reply)
     // the event says what `get sampleStatus` says
-    CHECK(e.svc->sampleStatus(yyjson_doc_get_root(A)) == R"({"loaded":[true],"failed":[false]})");
+    CHECK(e.svc->sampleStatus(yyjson_doc_get_root(A)) == R"({"loaded":[true],"failed":[false],"first":[true]})");
     e.sink.events.clear();
 
     rig::PatchSpec pa, pb;
@@ -666,7 +666,7 @@ TEST_SUITE("samples_service") {
     const long evB = at("\"phase\":\"samples\"");
     REQUIRE(evB >= 0);
     CHECK(e.sink.events[static_cast<std::size_t>(evB)].find(R"("loaded":{"user:b":false})") != std::string::npos);
-    CHECK(e.svc->sampleStatus(yyjson_doc_get_root(B)) == R"({"loaded":[false],"failed":[false]})");
+    CHECK(e.svc->sampleStatus(yyjson_doc_get_root(B)) == R"({"loaded":[false],"failed":[false],"first":[false]})");
     e.sink.events.clear();
     // the setlist moves on (review S-cue-go R7: a pinned decode deferred at the cache cap): the rewarm pass that
     // decodes B's missing samples ends with a samples event for the pinned samplers, B now true
@@ -746,7 +746,7 @@ TEST_SUITE("samples_service") {
     }
   };
   std::string samplesEv(const char *loaded) {
-    return std::string(R"({"v":1,"ev":"load","phase":"samples","loaded":)") + loaded + "}";
+    return std::string(R"({"v":1,"ev":"load","phase":"samples","loaded":)") + loaded + ",\"first\":" + loaded + "}";  // (NEXTSONG: few samples = all are first notes)
   }
 
   TEST_CASE("Lane F2: eviction at the cache cap reports only the evicted sampler, once, in the next tick") {
@@ -756,7 +756,7 @@ TEST_SUITE("samples_service") {
     f.e->svc->preload(f.song("p"), "add");  // pinned: never an eviction victim
     f.e->svc->preload(f.song("a"), "none");
     CHECK(f.tick().empty());  // nothing left the cache yet
-    CHECK(f.e->svc->sampleStatus(f.song("c")) == R"({"loaded":[false],"failed":[false]})");  // c known: false
+    CHECK(f.e->svc->sampleStatus(f.song("c")) == R"({"loaded":[false],"failed":[false],"first":[false]})");  // c known: false
     f.e->sink.events.clear();
     // b's three decodes push two of a's (LRU, unpinned) out: its preload says b, the tick after it says a
     f.e->svc->preload(f.song("b"), "none");
@@ -765,7 +765,7 @@ TEST_SUITE("samples_service") {
     const auto t = f.tick();
     REQUIRE(t.size() == 1);
     CHECK(t[0] == samplesEv(R"({"user:a":false})"));  // not p (pinned, held), not b, not c (unchanged false)
-    CHECK(f.e->svc->sampleStatus(f.song("a")) == R"({"loaded":[false],"failed":[false]})");  // the event's truth
+    CHECK(f.e->svc->sampleStatus(f.song("a")) == R"({"loaded":[false],"failed":[false],"first":[false]})");  // the event's truth
     CHECK(f.tick().empty());  // said once
     // a sampler the shim was never told about is never named, even when its buffers go: d decoded by hand, then
     // pushed out by a's re-decode (d unpinned, older)
@@ -812,7 +812,7 @@ TEST_SUITE("samples_service") {
     };
     f.e->svc->preload(f.song("a"), "add");
     f.e->svc->preload(f.song("b"), "add");
-    CHECK(f.e->svc->sampleStatus(f.song("c")) == R"({"loaded":[false],"failed":[false]})");
+    CHECK(f.e->svc->sampleStatus(f.song("c")) == R"({"loaded":[false],"failed":[false],"first":[false]})");
     f.decode("d");
     settle();
     CHECK(f.tick().empty());
@@ -907,25 +907,27 @@ TEST_SUITE("samples_service") {
         docs.push_back(parse(j + "]"));
         return yyjson_doc_get_root(docs.back());
       };
-      std::map<std::string, bool> shim;
+      std::map<std::string, bool> shim, shimFirst;  // NEXTSONG (D91): `first` is part of the last word
       std::string where;
       auto applyLoaded = [&](const std::string &ev, bool isTick) {
         yyjson_doc *d = parse(ev);
-        yyjson_val *ld = yyjson_obj_get(yyjson_doc_get_root(d), "loaded");
+        yyjson_val *ld = yyjson_obj_get(yyjson_doc_get_root(d), "loaded"), *fi = yyjson_obj_get(yyjson_doc_get_root(d), "first");
         std::size_t i, n;
         yyjson_val *k, *v;
         yyjson_obj_foreach(ld, i, n, k, v) {
           const std::string id = yyjson_get_str(k);
-          const bool val = yyjson_get_bool(v);
+          const bool val = yyjson_get_bool(v), first = yyjson_get_bool(yyjson_obj_get(fi, id.c_str()));
+          if (val && !first) ++failures;
           if (isTick) {
             auto it = shim.find(id);
-            if (it == shim.end() || it->second == val) {
+            if (it == shim.end() || (it->second == val && shimFirst[id] == first)) {
               ++failures;
               MESSAGE("seed " << seed << " " << where << ": tick event names " << id
                               << (it == shim.end() ? " (never reported)" : " (unchanged)"));
             }
           }
           shim[id] = val;
+          shimFirst[id] = first;
         }
         yyjson_doc_free(d);
       };
@@ -1253,7 +1255,7 @@ TEST_SUITE("samples_service") {
     CHECK(worker.load() != std::this_thread::get_id());  // decoded off the control thread
     CHECK(wakes.load() >= 11);
     CHECK(svc->cache().entryCount() == 11);
-    CHECK(svc->sampleStatus(yyjson_doc_get_root(pd)) == R"({"loaded":[true],"failed":[true]})");
+    CHECK(svc->sampleStatus(yyjson_doc_get_root(pd)) == R"({"loaded":[true],"failed":[true],"first":[true]})");
     CHECK(sink.saw("corrupt"));
     yyjson_doc_free(pd);
     std::filesystem::remove_all(dir);

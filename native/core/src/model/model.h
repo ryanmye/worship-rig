@@ -98,7 +98,7 @@ class Model {
   bool lowResource() const { return lowResource_; }
 
   // ---- 1.2 song switching and memory ----------------------------------------------------------------------------
-  std::uint32_t prepare(PatchSpec &&patch);
+  std::uint32_t prepare(PatchSpec &&patch, const SwitchOptions &o = {});
   /** False when the token is unknown (stale). `when` < 0 means now. */
   bool commit(std::uint32_t token, double when);
   std::string preload(const yyjson_val *patches, std::string_view pin);  // "cache" service

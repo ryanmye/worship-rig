@@ -1889,6 +1889,16 @@ export function mountSettings(el, ctx) {
     + 'button, Enter or a footswitch). Play it at once: the tapped song switches in. Next, Prev, footswitches and '
     + 'the keyboard’s program buttons keep their own rules.');
   songTapRow.dataset.testid = 'setting-row-song-tap';
+  // NEXTSONG (D91): settings.pressGuard is false or absent (on); controller.press reads it
+  const guard = C.toggle({ label: 'On', onChange: (v) => store.set('settings.pressGuard', !!v) });
+  guard.el.dataset.bind = 'settings.pressGuard';
+  guard.el.dataset.testid = 'setting-press-guard';
+  comps.push(guard);
+  settingBinds.push({ key: 'pressGuard', apply: (st) => guard.set(st.pressGuard !== false) });
+  guard.set(S().pressGuard !== false);
+  const guardRow = row('Ignore a double press', guard.el, 'Next, Prev or GO pressed twice within a moment counts once, so a '
+    + 'foot switch never skips a song. Prev right after Next always goes back.');
+  guardRow.dataset.testid = 'setting-row-press-guard';
   const chipsRow = row('Chips per sound', performChips.el, 'Under each fader. 2 = Room and Echo only, for a longer '
     + 'fader.');
   chipsRow.dataset.testid = 'setting-row-perform-chips';
@@ -1896,6 +1906,7 @@ export function mountSettings(el, ctx) {
     h('h2.st-h2', { text: 'Perform view' }),
     chipsRow,
     songTapRow,
+    guardRow,
     chartRow,
     // V6ONLY (D64): the "Try the new layout (preview)" row (UI6-U1 O3) is gone: v6 is the only layout from 2.0
   );
@@ -2587,7 +2598,7 @@ export function mountSettings(el, ctx) {
     store, controller, midi, engine, rig, isElectron, nativeShell, isApp, shellBackups, ctx, toast,
     showCategory, revealSection, resolveSection, syncOrientation, isOpen: () => isOpen, current: () => current,
     nodes: {
-      learnSection, perfSection, chartRow, songTapRow, chipsRow, appearance, themeCards, themeGrid, lightRow, bankBox,
+      learnSection, perfSection, chartRow, songTapRow, guardRow, chipsRow, appearance, themeCards, themeGrid, lightRow, bankBox,
       outputSelect,
     },
     renderPacks, learnName: learnNameNow, mappingText,

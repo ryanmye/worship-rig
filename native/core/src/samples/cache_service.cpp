@@ -91,6 +91,8 @@ double round1(double x) {
 
 struct CacheServiceImpl::PreloadOp {
   std::vector<rig::PatchSpec> patches;
+  std::vector<char> parts;  // NEXTSONG: empty = all, in the manifest's order; else 0 = all, 1 = the first notes
+  int priority = 1;
   std::vector<SampleJob> jobs;
   std::string pin;
   std::size_t next = 0, inflight = 0;
@@ -246,16 +248,70 @@ std::vector<rig::PatchSpec> CacheServiceImpl::parsePatches(const yyjson_val *pat
   return out;
 }
 
-CacheServiceImpl::JobList CacheServiceImpl::sampleJobs(const std::vector<rig::PatchSpec> &patches) const {
+// ---- NEXTSONG (D91): the first notes ---------------------------------------------------------------------------
+
+std::shared_ptr<PlayedNotes> CacheServiceImpl::startPlayed(const std::string &id) {
+  auto &v = played_[id];
+  auto now = std::make_shared<PlayedNotes>();
+  // the last record that says something stays under the new one
+  while (!v.empty() && v.back()->count() < kFirstMinKeys) v.pop_back();
+  if (v.size() > 1) v.erase(v.begin());
+  v.push_back(now);
+  return now;
+}
+
+const PlayedNotes *CacheServiceImpl::lastPlayed(const std::string &id) const {
+  auto it = played_.find(id);
+  if (it == played_.end()) return nullptr;
+  for (auto p = it->second.rbegin(); p != it->second.rend(); ++p)
+    if ((*p)->count() >= kFirstMinKeys) return p->get();
+  return nullptr;
+}
+
+std::vector<std::string> CacheServiceImpl::firstLoadKeys(const rig::PatchSpec &patch) const {
+  std::vector<std::string> out;
+  for (const auto &s : patch.slots) {
+    const SamplerDef *def = s.present && s.instType == "sampler" ? registry_.find(s.instId) : nullptr;
+    if (!def) continue;
+    const std::vector<char> first = firstNotes(*def, lastPlayed(def->id));
+    std::size_t k = 0;
+    for (const Layer &L : def->layers)
+      for (const SampleRef &smp : L.samples)
+        if (first[k++] && !cache_.has(smp.url)) out.push_back(cache_.keyOf(smp.url, smp.midi, def->decodeOpts.maxSec));
+  }
+  return out;
+}
+
+namespace {
+std::vector<char> partsOf(const yyjson_val *parts, std::size_t n) {
+  auto *arr = const_cast<yyjson_val *>(parts);
+  if (!arr || !yyjson_is_arr(arr)) return {};
+  std::vector<char> out(n, 0);
+  for (std::size_t i = 0; i < n; ++i) {
+    yyjson_val *v = yyjson_arr_get(arr, i);
+    out[i] = v && yyjson_is_str(v) && std::string_view(yyjson_get_str(v)) == "first";
+  }
+  return out;
+}
+}  // namespace
+
+CacheServiceImpl::JobList CacheServiceImpl::sampleJobs(const std::vector<rig::PatchSpec> &patches,
+                                                       const std::vector<char> &parts) const {
   JobList out;
   std::set<std::string, std::less<>> live;
   for (const auto &s : model_.patch().slots)
     if (s.present && s.instType == "sampler") live.insert(s.instId);
-  for (const auto &p : patches) {
-    for (const auto &s : p.slots) {
+  // NEXTSONG: with parts, a song is gone through twice: the first notes of all its places, then their other samples
+  for (std::size_t pass = 0; pass < 2 * patches.size(); ++pass) {
+    const std::size_t pi = pass / 2;
+    const bool rest = pass % 2;
+    if (rest && (parts.empty() || parts[pi])) continue;
+    for (const auto &s : patches[pi].slots) {
       if (!s.present || s.instType != "sampler") continue;
       const SamplerDef *def = registry_.find(s.instId);
       if (!def) continue;
+      const std::vector<char> first = parts.empty() ? std::vector<char>{} : firstNotes(*def, lastPlayed(def->id));
+      std::size_t fi = 0;
       // sustain (pin budget): an instrument the playing song uses is keyed at its long cap, every other at the
       // legacy 10 s / 16 s cap
       const double maxSec = live.count(def->id) ? def->decodeOpts.maxSec : 0;
@@ -263,6 +319,7 @@ CacheServiceImpl::JobList CacheServiceImpl::sampleJobs(const std::vector<rig::Pa
       if (def->decodeOpts.maxSec > 0 && !(maxSec > 0)) opts.maxSec = 0;
       for (const Layer &L : def->layers)
         for (const SampleRef &smp : L.samples) {
+          if (!parts.empty() && (first[fi++] != 0) == rest) continue;
           SampleJob job;
           job.url = smp.url;
           job.midi = smp.midi;
@@ -395,6 +452,8 @@ void CacheServiceImpl::setLowResource(bool on) {
 void CacheServiceImpl::rewarmPins() {
   if (rewarming_ || pinJobs_.empty()) return;
   rewarming_ = true;
+  rewarmShort_ = false;
+  rewarmAt_ = std::chrono::steady_clock::now();
   rewarmRequested_ = 0;
   rewarmFrom(0);
 }
@@ -407,7 +466,10 @@ void CacheServiceImpl::rewarmFrom(std::size_t i) {
     const SampleJob job = pinJobs_[i].second;
     if (!cache_.pins().count(key) && !cache_.pins().count(job.url)) continue;
     if (cache_.has(key) || cache_.has(cache_.keyOf(job.url, job.midi, job.opts.maxSec))) continue;
-    if (!cache_.roomFor(cache_.estimateBytes({key}).bytes)) break;
+    if (!cache_.roomFor(cache_.estimateBytes({key}).bytes)) {
+      rewarmShort_ = true;
+      break;
+    }
     rewarmInSync_ = true;
     ++rewarmRequested_;
     const std::size_t before = rewarmDone_;
@@ -447,7 +509,7 @@ void CacheServiceImpl::advance(const std::shared_ptr<PreloadOp> &op) {
       continue;
     }
     ++op->inflight;
-    cache_.requestJob(job, 1, false, [this, op](const SampleBuffer *) {
+    cache_.requestJob(job, op->priority, false, [this, op](const SampleBuffer *) {
       --op->inflight;
       advance(op);
     });
@@ -457,7 +519,7 @@ void CacheServiceImpl::advance(const std::shared_ptr<PreloadOp> &op) {
     op->finished = true;
     // keys are recomputed now that the natural lengths are known (a long key of a sample shorter than the legacy cap
     // collapses to the plain URL, which is where its buffer was stored)
-    doPin(sampleJobs(op->patches).keys, op->pin);
+    doPin(sampleJobs(op->patches, op->parts).keys, op->pin);
     if (op->deferred) rewarmPins();
     // O-AW-4: the per-instrument state first, so the shim's facade is filled when `preload()` resolves (a deferred
     // sampler reads false here; the rewarm pass that decodes it later sends its own `samples` event)
@@ -480,12 +542,14 @@ void CacheServiceImpl::advance(const std::shared_ptr<PreloadOp> &op) {
 }
 
 void CacheServiceImpl::preloadAsync(const yyjson_val *patches, std::string_view pin,
-                                    std::function<void(std::string)> done) {
+                                    std::function<void(std::string)> done, const yyjson_val *parts, bool now) {
   auto op = std::make_shared<PreloadOp>();
   op->patches = parsePatches(patches);
+  op->parts = partsOf(parts, op->patches.size());
+  if (now) op->priority = -1;
   op->pin = pin.empty() || pin == "auto" ? (op->patches.size() > 2 ? "replace" : "add") : std::string(pin);
   op->done = std::move(done);
-  JobList jl = sampleJobs(op->patches);
+  JobList jl = sampleJobs(op->patches, op->parts);
   if (!lowRes_) { /* reverb warm-ups belong to the reverb service (preload hook, T04) */
   }
   doPin(jl.keys, op->pin);
@@ -529,12 +593,19 @@ std::string CacheServiceImpl::preload(const yyjson_val *patches, std::string_vie
 std::size_t CacheServiceImpl::pump() {
   const std::size_t n = cache_.pump();
   cache_.collect();
+  if (rewarmShort_ && realtime(cfgOf(model_)) && std::chrono::steady_clock::now() - rewarmAt_ > std::chrono::milliseconds(200))
+    rewarmPins();
   ops_.erase(std::remove_if(ops_.begin(), ops_.end(), [](const auto &o) { return o->finished; }), ops_.end());
   return n;
 }
 
 std::string CacheServiceImpl::estimate(const yyjson_val *patches) {
-  const JobList jl = sampleJobs(parsePatches(patches));
+  return estimate(patches, nullptr);
+}
+
+std::string CacheServiceImpl::estimate(const yyjson_val *patches, const yyjson_val *parts) {
+  const std::vector<rig::PatchSpec> specs = parsePatches(patches);
+  const JobList jl = sampleJobs(specs, partsOf(parts, specs.size()));
   const BufferCache::Estimate e = cache_.estimateBytes(jl.keys);
   JsonOut j;
   j.begin()
@@ -546,8 +617,8 @@ std::string CacheServiceImpl::estimate(const yyjson_val *patches) {
   return j.take();
 }
 
-std::pair<bool, bool> CacheServiceImpl::statusOf(const rig::PatchSpec &patch) const {
-  const JobList jl = sampleJobs({patch});
+std::pair<bool, bool> CacheServiceImpl::statusOf(const rig::PatchSpec &patch, bool firstOnly) const {
+  const JobList jl = firstOnly ? sampleJobs({patch}, {1}) : sampleJobs({patch});
   bool ok = true, bad = false;
   for (std::size_t i = 0; i < jl.jobs.size(); ++i) {
     const std::string &url = jl.jobs[i].url;
@@ -560,21 +631,25 @@ std::pair<bool, bool> CacheServiceImpl::statusOf(const rig::PatchSpec &patch) co
 }
 
 std::string CacheServiceImpl::sampleStatus(const yyjson_val *patches) {
-  JsonOut loaded, failed;
+  JsonOut loaded, failed, first;
   loaded.beginArray();
   failed.beginArray();
+  first.beginArray();
   for (const auto &p : parsePatches(patches)) {
     const auto st = statusOf(p);
     loaded.elemBool(st.first);
     failed.elemBool(st.second);
+    const bool f = st.first || statusOf(p, true).first;
+    first.elemBool(f);
     // Lane F2: a one-sampler patch (the shim's request shape) tells the shim that sampler's state: it is known now
     const std::vector<std::string> ids = samplerIds({p});
-    if (ids.size() == 1) reported_[ids[0]] = st.first;
+    if (ids.size() == 1) reported_[ids[0]] = {st.first, f};
   }
   loaded.endArray();
   failed.endArray();
+  first.endArray();
   JsonOut j;
-  j.begin().kvRaw("loaded", loaded.view()).kvRaw("failed", failed.view()).end();
+  j.begin().kvRaw("loaded", loaded.view()).kvRaw("failed", failed.view()).kvRaw("first", first.view()).end();
   return j.take();
 }
 
@@ -594,26 +669,30 @@ std::vector<std::string> CacheServiceImpl::samplerIds(const std::vector<rig::Pat
   return out;
 }
 
-bool CacheServiceImpl::loadedOf(const std::string &id) const {
+std::pair<bool, bool> CacheServiceImpl::loadedOf(const std::string &id) const {
   rig::PatchSpec one;  // a one-slot patch: the shim's own `get sampleStatus` request shape
   one.slots[0].present = true;
   one.slots[0].instType = "sampler";
   one.slots[0].instId = id;
-  return statusOf(one).first;
+  const bool all = statusOf(one).first;
+  return {all, all || statusOf(one, true).first};
 }
 
 void CacheServiceImpl::emitSamples(const std::vector<std::string> &ids) {
   if (ids.empty()) return;
-  JsonOut loaded;
+  JsonOut loaded, first;
   loaded.begin();
+  first.begin();
   for (const std::string &id : ids) {
-    const bool ok = loadedOf(id);
+    const auto ok = loadedOf(id);
     reported_[id] = ok;  // Lane F2: the shim's last word for this sampler
-    loaded.kvBool(id, ok);
+    loaded.kvBool(id, ok.first);
+    first.kvBool(id, ok.second);
   }
   loaded.end();
+  first.end();
   JsonOut ev;
-  ev.begin().kv("v", 1).kv("ev", "load").kv("phase", "samples").kvRaw("loaded", loaded.view()).end();
+  ev.begin().kv("v", 1).kv("ev", "load").kv("phase", "samples").kvRaw("loaded", loaded.view()).kvRaw("first", first.view()).end();
   model_.emit(ev.take());
 }
 

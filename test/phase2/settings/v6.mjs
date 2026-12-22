@@ -349,6 +349,19 @@ export async function runV6({ browser, createServer, ROOT, SHOTS, results }) {
       await close();
     });
 
+    await T('NEXTSONG Perform layout › Perform › Ignore a double press: on (absent), off is stored, on is absent again',
+      async () => {
+        await open('layout');
+        const sec = await ev(() => document.querySelector('[data-testid="setting-row-press-guard"]').closest('.st-section')
+          .dataset.section);
+        assert.equal(sec, 'perform-layout');
+        await page.click('[data-testid="setting-press-guard"]');
+        await until(() => window.__rig.store.get().settings.pressGuard === false);
+        await page.click('[data-testid="setting-press-guard"]');
+        await until(() => !('pressGuard' in window.__rig.store.get().settings));
+        await close();
+      });
+
     await T('UIFIX UI-23: Chips per sound is in Perform layout (Look keeps no empty Perform view); the Song bank '
       + 'entry ends Sounds & Samples and hides until there is a bank', async () => {
       await open('layout');

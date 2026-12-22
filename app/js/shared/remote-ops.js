@@ -235,6 +235,7 @@ export const HELPERS = Object.freeze({
   addToSetlist: { args: ['id', 'id', 'int?'], ret: 'bool' },
   removeFromSetlist: { args: ['id', 'int'], ret: 'bool' },
   moveSong: { args: ['id', 'int', 'int'], ret: 'bool' },
+  setSkip: { args: ['id', 'int', 'bool'], ret: 'bool' }, // NEXTSONG (D91)
   moveSetlist: { args: ['int', 'int'], ret: 'scalar' },
   setCurrentSetlist: { args: ['id?'], ret: 'scalar' },
   // REVIEW-7 N7-3: 'result': a refusal is an error ack ('invalid' / 'too-large'), never ok with a null ret

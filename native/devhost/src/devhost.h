@@ -27,6 +27,7 @@ struct DevhostOptions {
   bool patchMain = true;        // serve js/main.js with the engine import swapped to boot-devhost.js
   std::string logPath;          // JSON lines of every message in both directions ("" = off)
   std::uint32_t seed = 0;       // 0 = time-derived (realtime)
+  std::uint32_t songMemoryMb = 0;  // rig_config.cache_hard_mb (0 = the core's own)
   std::vector<std::string> userSamples;  // My Samples roots (--user-samples; N1 packs, N2 sounds): empty = off
   std::string padsDir;                   // the pad folder (--pads, lane N4): empty = none
   AudioOptions audio;

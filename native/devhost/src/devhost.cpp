@@ -105,6 +105,7 @@ bool Devhost::open(std::string *err) {
   rig_config_init(&cfg);
   cfg.mode = RIG_MODE_REALTIME;
   cfg.max_block_frames = o_.audio.maxBlockFrames;
+  cfg.cache_hard_mb = o_.songMemoryMb;
   cfg.seed = o_.seed;
   cfg.app_dir = appDir_.c_str();
   cfg.recordings_dir = o_.recordingsDir.empty() ? nullptr : o_.recordingsDir.c_str();

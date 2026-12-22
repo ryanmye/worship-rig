@@ -33,6 +33,9 @@ inline constexpr unsigned kReverbSlots = 4;
 inline constexpr double kReverbFade = 0.8;     // Reverb.fade (unit crossfade, s)
 inline constexpr double kPredelayFade = 0.5;   // Reverb.pdFade (s)
 inline constexpr double kPredelayMax = 0.5;    // DelayNode maxDelayTime of the predelay lines (s)
+// NEXTSONG (D91): at a song change the old room's input closes with this time constant (it follows the new room's 0.8 s) and
+// is cut once that has settled; the room itself rings to its end
+inline constexpr double kRingTau = 0.2, kRingClosed = 2.5;
 inline constexpr double kIdleAfterFade = 0.05;  // the outgoing unit is disconnected fade + 0.05 s after the swap
 
 /** The convolver kernels of one IR key (both channels); immutable, shared (control-side refcount). */
@@ -154,6 +157,8 @@ class ReverbUnit final : public Unit {
     wa::Param delayTime[2]{wa::Param(0.02, 0.0f, 0.5f), wa::Param(0.02, 0.0f, 0.5f)};
     wa::Param pg[2]{wa::Param(1.0), wa::Param(0.0)};
     wa::Param out{wa::Param(0.0)};
+    wa::Param in{wa::Param(1.0)};  // NEXTSONG: read only while `ringing`
+    bool ringing = false, closed = false;
     unsigned cur = 0;  // the predelay line carrying the signal
     bool connected = false, skipping = true;
     std::int64_t disconnectFrame = -1;  // frame from which the input is cut (fading unit gone idle)

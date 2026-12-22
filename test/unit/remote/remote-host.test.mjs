@@ -446,7 +446,7 @@ test('ctl: on change, at most every 100 ms; carries lock, screen lock, baseline,
   assert.equal((await host.receive({ device: 'd2', tier: 'control' }, { t: 'get', id: 'gb2', what: 'baseline' }))
     .error, 'not-trusted');
   assert.deepEqual(c0.status, { audio: 'running', loading: false, ready: false, recording: false, songId: null,
-    cue: null, go: null, click: { on: false, counting: false, available: false }, lowResource: false,
+    cue: null, go: null, back: null, click: { on: false, counting: false, available: false }, lowResource: false,
     library: { readOnly: false } });
   assert.equal(c0.engineSlots, 4);
   store.set('settings.performLock', true);

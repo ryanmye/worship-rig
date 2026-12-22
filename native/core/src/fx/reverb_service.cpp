@@ -564,7 +564,7 @@ void ReverbPool::commitTo(const Stage *st, double predelay, double when) {
   if (it == pool_.end()) {
     // deferred stage, or evicted between prepare and commit: the async path swaps when it is ready
     if (st->deferred) ++deferredBuilds_;
-    request(st->size, st->damp, when - kReverbDebounce, st->deferred);
+    request(st->size, st->damp, when - kReverbDebounce, st->deferred, st->ring);
     return;
   }
   swapUnit(st->key, it->second.first, *st, when, ++reqSeq_);
@@ -597,6 +597,24 @@ void ReverbPool::swapUnit(const std::string &key, KernelPtr k, const Stage &st, 
     return;
   }
   int s = slotOf(key);
+  if (s >= 0 && isRinging(s, when)) {  // NEXTSONG: back to a room that still rings: it opens again as it is
+    const int was = active_;
+    sendRing(s, when, 1, false);
+    SlotMirror &u = slots_[s];
+    u.st = SlotState::Active;
+    u.connected = true;
+    u.ringing = false;
+    u.gen = ++tick_;
+    u.lastUse = ++tick_;
+    active_ = s;
+    pdTo(s, predelayV_, when);
+    ringOut(was, when, st.level);
+    songKeys_.insert(key);
+    cached(key);
+    size_ = st.size;
+    damp_ = st.damp;
+    return;
+  }
   if (s >= 0 && slots_[s].st == SlotState::Fading && slots_[s].idleAt > when) {
     // the unit we want is still fading out from a previous switch: swap as soon as it is idle
     at(slots_[s].idleAt + 0.001, [this, key, k, st, seq, fade](double tt) {
@@ -604,7 +622,8 @@ void ReverbPool::swapUnit(const std::string &key, KernelPtr k, const Stage &st, 
     });
     return;
   }
-  const int out = active_;
+  const bool ring = st.ring && active_ >= 0;
+  const int was = active_, out = ring ? -1 : active_;
   if (s >= 0 && slots_[s].st == SlotState::Idle) {
     Command c{};
     c.op = opOf(ReverbOp::Reactivate);
@@ -636,6 +655,8 @@ void ReverbPool::swapUnit(const std::string &key, KernelPtr k, const Stage &st, 
   u.pdBusyUntil = 0;
   u.pdPendingSet = false;
   u.lastUse = ++tick_;
+  u.ringing = false;
+  if (ring && was != s) ringOut(was, when, st.level);
   if (out >= 0 && out != s) {
     SlotMirror &o = slots_[out];
     o.st = SlotState::Fading;
@@ -659,6 +680,58 @@ void ReverbPool::swapUnit(const std::string &key, KernelPtr k, const Stage &st, 
   // then idle kernels) instead of only when the fading slot goes Idle: the crossfade itself stays within the cap
   // whenever something is evictable.
   evict();
+}
+
+// ---- NEXTSONG (D91): a song change under `carry` ------------------------------------------------------------------
+
+bool ReverbPool::isRinging(int slot, double when) const {
+  const SlotMirror &m = slots_[slot];
+  return m.st == SlotState::Fading && m.ringing && m.idleAt > when;
+}
+
+void ReverbPool::sendRing(int slot, double when, double level, bool close) {
+  Command c{};
+  c.op = opOf(ReverbOp::Ring);
+  c.aux = static_cast<std::uint32_t>(slot);
+  c.f.a = when;
+  c.f.c = level;
+  c.f.d = close ? 1 : 0;
+  m_.sendUnitOp(UnitSlot::Reverb, c, -1.0);
+}
+
+/** The room in `slot` gets nothing new and rings to its end. Two at most: an older one goes now, so that the next change
+ *  finds a free slot. */
+void ReverbPool::ringOut(int slot, double when, double level) {
+  auto idleBy = [&](int i, double at_) {
+    SlotMirror &o = slots_[i];
+    o.st = SlotState::Fading;
+    o.ringing = true;
+    o.idleAt = at_;
+    const std::uint64_t gen = o.gen = ++tick_;
+    at(at_, [this, i, gen](double) {
+      SlotMirror &m = slots_[i];
+      if (m.gen != gen || i == active_ || m.st != SlotState::Fading) return;
+      m.st = SlotState::Idle;
+      m.connected = m.ringing = false;
+      evict();
+    });
+  };
+  int oldest = -1, n = 0;
+  for (unsigned i = 0; i < kReverbSlots; ++i) {
+    const int k = static_cast<int>(i);
+    if (k == slot || k == active_ || !isRinging(k, when)) continue;
+    ++n;
+    if (oldest < 0 || slots_[k].idleAt < slots_[oldest].idleAt) oldest = k;
+  }
+  if (n >= 2) {
+    sendRing(oldest, when, 0, true);
+    idleBy(oldest, when + 0.2);
+  }
+  slots_[slot].level = level;
+  sendRing(slot, when, level, true);
+  const auto it = pool_.find(slots_[slot].key);
+  const double len = it != pool_.end() && it->second.first ? static_cast<double>(it->second.first->length) / sr_ : 8.0;
+  idleBy(slot, when + kRingClosed + kPredelayMax + len);
 }
 
 void ReverbPool::sendSetPredelay(int slot, double p, double when, bool immediate) {
@@ -708,10 +781,10 @@ void ReverbPool::pdTo(int slot, double p, double when) {
   u.pdBusyUntil = when + kPredelayFade + 0.005;
 }
 
-void ReverbPool::request(double size, double damp, double when, bool quiet) {
+void ReverbPool::request(double size, double damp, double when, bool quiet, bool ring) {
   const std::uint32_t seq = ++reqSeq_;
   target_ = irKeyFor(size, damp);
-  at(when + kReverbDebounce, [this, size, damp, seq, quiet](double tt) {
+  at(when + kReverbDebounce, [this, size, damp, seq, quiet, ring](double tt) {
     if (seq != reqSeq_) return;
     const std::string key = irKeyFor(size, damp);
     if (active_ >= 0 && slots_[active_].key == key) {
@@ -719,7 +792,8 @@ void ReverbPool::request(double size, double damp, double when, bool quiet) {
       damp_ = damp;
       return;
     }
-    const Stage st{key, size, damp, false};
+    Stage st{key, size, damp, false};
+    st.ring = ring;
     if (offline_ || pool_.count(key)) {
       swapUnit(key, unitSync(size, damp), st, tt, seq);
       return;
@@ -761,9 +835,19 @@ void ReverbPool::onCommit(const PatchSpec &patch, double when) {
   // T14 (audio.js prepare/commit): the EFFECTIVE size (lerp(size, .9, wash) under the committed routing, at the
   // current wheel values), the same space SongGraph::prepare staged; deferred while keys are held (realtime only)
   const double size = m_.perform().stageReverbSize(m_.songGraph().routing(), patch.reverb.size);
-  const Stage st = stage(size, patch.reverb.damp, m_.perform().playing() && !offline_);
+  Stage st = stage(size, patch.reverb.damp, m_.perform().playing() && !offline_);
+  double glide = 0;
+  if (m_.songGraph().carrying()) {  // NEXTSONG (D91): what rings keeps its level against the new return
+    const double k = patch.reverb.returnGain > 0.01 ? m_.songGraph().carriedReturn() / patch.reverb.returnGain : 1;
+    for (unsigned i = 0; i < kReverbSlots; ++i)
+      if (isRinging(static_cast<int>(i), tt)) sendRing(static_cast<int>(i), tt, slots_[i].level *= k, true);
+    st.ring = true;
+    const bool stays = active_ >= 0 && (st.deferred || slots_[active_].key == st.key);
+    st.level = stays ? 1 : k;
+    glide = stays ? 1.0 : 0.0;  // the same room, or the old one for as long as keys are held
+  }
   commitTo(&st, patch.reverb.predelay, tt);
-  m_.moveParam(UnitSlot::Reverb, kReverbReturnGain, patch.reverb.returnGain, when, 0.0);  // rampTo(ret.gain, …)
+  m_.moveParam(UnitSlot::Reverb, kReverbReturnGain, patch.reverb.returnGain, when, glide);  // rampTo(ret.gain, …)
   if (patch.reverb.lowCut != cut_[0]) setCut(kReverbLowCut, patch.reverb.lowCut, when);  // ATTACK (D72)
   if (patch.reverb.highCut != cut_[1]) setCut(kReverbHighCut, patch.reverb.highCut, when);
   if (patch.reverb.shimmer != shimmer_[0]) setShimmer(kReverbShimmer, patch.reverb.shimmer, when);  // SHIMMER (D77)

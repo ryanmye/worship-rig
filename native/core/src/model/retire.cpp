@@ -52,6 +52,17 @@ void SongGraph::retire(int slot, double when) {
   armRetirePoll(tOf(when));
 }
 
+void SongGraph::retireAs(int slot, double when, const SwitchOptions &o) {
+  const bool pad = o.padFade > 0 && (o.pads >> slot & 1);
+  retire(slot, when);
+  if (!pad) return;
+  // NEXTSONG (D91): what is let go from here on fades across. The channel just retired is the newest one.
+  Channel *c = nullptr;
+  for (Channel &r : retiring_)
+    if (r.live && r.slot == slot && (!c || r.id > c->id)) c = &r;
+  if (c && c->hasInst) sendRelease(*c, o.padFade, when);
+}
+
 void SongGraph::armRetirePoll(double t) {
   if (pollArmed_ || retiringCount() == 0) return;
   pollArmed_ = true;

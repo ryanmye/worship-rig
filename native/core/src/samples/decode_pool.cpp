@@ -50,23 +50,36 @@ void lowerThreadPriority() {
   setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);  // per thread on Linux; failure is harmless
 #endif
 }
+/** NEXTSONG (D91): the first notes of a song somebody waits for (priority < 0; some 30 samples) are decoded at the switch
+ *  lane's priority by every worker. (Linux can't raise a thread again: there the lane alone does.) */
+void hurry(bool on) {
+#if defined(__APPLE__)
+  pthread_set_qos_class_self_np(on ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY, 0);
+#else
+  (void)on;
+#endif
+}
 }  // namespace
 
 void ThreadPool::loop(bool switchLane) {
   if (!switchLane) lowerThreadPriority();  // E2: the switch lane keeps the default priority (BuildWorker lane 0)
   for (;;) {
     std::function<void()> job;
+    bool urgent = false;
     {
       std::unique_lock<std::mutex> l(m_);
       // q_.begin() is the lowest priority: the switch lane takes a job only when that is a switch's (priority <= 0)
       cv_.wait(l,
                [this, switchLane] { return stop_ || (!q_.empty() && (!switchLane || q_.begin()->first.first <= 0)); });
       if (stop_) return;
+      urgent = !switchLane && q_.begin()->first.first < 0;
       job = std::move(q_.begin()->second);
       q_.erase(q_.begin());
       ++running_;
     }
+    if (urgent) hurry(true);
     job();
+    if (urgent) hurry(false);
     std::lock_guard<std::mutex> l(m_);
     --running_;
   }
