@@ -3,7 +3,8 @@
 // (app/js/engine/instruments.js) into engine-api.json. Edit this file, then run the build; never edit the JSON by hand.
 
 // OUT (D42): 1.1.0 = output pairs (additive: hello minor 7, capability 'outputs'; CONTRACT_CHANGES "OUT")
-export const CONTRACT_VERSION = '1.1.0';
+// PLAYNOTES (D67): 1.2.0 = a note aimed at one place (additive: hello minor 8, capability 'noteSlot', `from.slot`)
+export const CONTRACT_VERSION = '1.2.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -179,7 +180,7 @@ export const METHODS = [
   { name: 'noteOn', kind: 'method', sync: true, returns: 'boolean', ref: 'audio.js:2113',
     args: [a('note', 'int 0..127'), a('vel', 'int 1..127 (0 = off)', { default: 100 }),
       a('o', 'object', { fields: { when: 'engine s', touch: 'compiled touch | {shape,min,max,top}',
-        from: 'NoteFrom {port, keyboard?, channel?} (KBD, native only)' } })],
+        from: 'NoteFrom {port, keyboard?, channel?, slot?} (KBD, native only; slot: PLAYNOTES D67)' } })],
     callers: ['controller.js'], bridge: { op: 'play', e: 'on' } },
   { name: 'noteOff', kind: 'method', sync: true, returns: 'boolean', ref: 'audio.js:2173', args: [a('note', 'int'),
     WHEN, a('from', 'NoteFrom', { optional: true, note: 'o.from (KBD, native only)' })],
@@ -202,6 +203,12 @@ export const METHODS = [
   { name: 'noteSources', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js', 'views/edit/panels/slot.js (through controller.keyboardRouting)'],
     effect: "true once hello has answered with the capability 'noteSource'", bridge: { local: 'hello caps' } },
+  // PLAYNOTES (D67, minor 8, capability 'noteSlot'): `from.slot` (0..15) aims a source's notes at that one place,
+  // whatever its key range and keyboard / channel filter (a plugin's play.notes `place`); each (port, slot) is its own
+  // source. Without it, a source plays as KBD says.
+  { name: 'noteSlots', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (pluginNote)'],
+    effect: "true once hello has answered with the capability 'noteSlot'", bridge: { local: 'hello caps' } },
   { name: 'pitchBend', kind: 'method', sync: true, ref: 'audio.js:2017', args: [a('x', 'number', { range: [-1, 1] }),
     WHEN],
     callers: ['controller.js'], bridge: { op: 'play', e: 'bend' } },
@@ -447,7 +454,7 @@ export const BRIDGE = {
     { op: 'play', args: { e: "'on'|'off'|'pedal'|'wheel'|'bend'|'swell'|'panic'|'fade'|'input'", n: 'int?', vel: 'int?',
       touch: 'touch?',
       down: 'bool?', src: "'mod'|'expr'|'vol'|'virtual'?", value: 'number?', glide: 's?', x: 'number?', start: 'bool?',
-        seconds: 's?', when: 'engine s?', from: '{port, keyboard?, channel?}?' },
+        seconds: 's?', when: 'engine s?', from: '{port, keyboard?, channel?, slot?}?' },
       // from: KBD (D42, minor 6): on / off / pedal from one source (port = input id, keyboard = its name, channel
       // 1..16); without it the call is source-less, as before
       reply: '{ok}', maps: ['noteOn', 'noteOff', 'sustain', 'modWheel', 'expression', 'volumeCC', 'setWheel',

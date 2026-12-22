@@ -28,10 +28,11 @@
 #if os(macOS)
 import Foundation
 
-/// The plugin API this host speaks (§3.2 Versioning: one major, every minor up to its own).
+/// The plugin API this host speaks (§3.2 Versioning: one major, every minor up to its own). Rig 2.2: 1.1 adds the
+/// `play`, `panel` and `setlist` permissions and their methods (api.md §9.5 to §9.7); a 1.0 manifest runs as before.
 enum RigPluginAPI {
     static let major = 1
-    static let minor = 0
+    static let minor = 1
     static var version: String { "\(major).\(minor)" }
 }
 
@@ -124,6 +125,8 @@ struct RigPluginManifest {
     let settings: [[String: Any]]
     /// 1 when the manifest leaves it out (PL1 NOTES decision: `settingsVersion` defaults to 1).
     let settingsVersion: Int
+    /// PANELS (API 1.1, PANEL.md): the sidebar tab's label (`panel.title`, cleaned), nil without a panel.
+    let panelTitle: String?
     /// `com.ryanmye.*` (§3.1). Ruling (k), 2.0: there is no signing and the developer switch is the only gate, so an
     /// unsigned folder install may use any id, reserved or not; this flag is only shown (PL4) and logged.
     /// TODO(2.1 signing, PL6): refuse a reserved id unless Ryan's key signed it, in
@@ -136,7 +139,7 @@ struct RigPluginManifest {
     static let kinds = ["importer", "integration", "content"]
     static let topLevel: Set<String> = ["api", "id", "name", "version", "author", "description", "kind", "minRig",
                                         "entry", "license", "permissions", "settings", "settingsVersion", "importer",
-                                        "integration", "content"]
+                                        "integration", "content", "panel"]
     static let required = ["api", "id", "name", "version", "author", "kind", "minRig", "license", "permissions"]
     static let settingTypes: Set<String> = ["text", "number", "bool", "choice", "lan-host", "secret", "map"]
     static let integrationTopics: Set<String> = ["song", "setlist", "snapshot", "transport", "lock", "library.index",
@@ -146,10 +149,13 @@ struct RigPluginManifest {
     /// Which permission each kind may declare (§3.3). Content packs run no code, so they declare none.
     static let permissionsByKind: [Kind: Set<String>] = [
         .importer: ["read", "write", "convert", "quotaGB", "notify"],
-        .integration: ["read", "actions", "net", "exports", "notify"],
+        .integration: ["read", "actions", "net", "exports", "notify", "play", "setlist"],
         .content: [],
     ]
     static let maxQuotaGB = 60.0
+    /// PANELS (API 1.1): permissions any kind that runs code may declare (importer and integration; a content pack
+    /// runs no code). Kept apart from permissionsByKind so API 1.1's other additions stay separate lines.
+    static let codeKindPermissions: Set<String> = ["panel"]
 
     // PL1 spec/manifest.schema.json $defs, verbatim
     static let apiPattern = #"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"#
@@ -254,8 +260,21 @@ struct RigPluginManifest {
         case (nil, nil): return 0
         case (nil, _): return 1
         case (_, nil): return -1
-        case let (p?, q?): return p == q ? 0 : (p < q ? -1 : 1) // lexical: enough for minRig (no pre-release there)
+        case let (p?, q?): return comparePre(p, q)
         }
+    }
+
+    /// Semver §11.4 (CATALOG, D69: the same order as `rigp catalogue add`, which writes the versions a catalogue's
+    /// `newer` is checked by): dot-separated identifiers, numbers by value and below text, a longer list last.
+    private static func comparePre(_ a: String, _ b: String) -> Int {
+        let x = a.split(separator: "."), y = b.split(separator: ".")
+        for (p, q) in zip(x, y) where p != q {
+            let pn = p.utf8.allSatisfy { $0 >= 0x30 && $0 <= 0x39 }, qn = q.utf8.allSatisfy { $0 >= 0x30 && $0 <= 0x39 }
+            if pn != qn { return pn ? -1 : 1 }
+            if pn && p.utf8.count != q.utf8.count { return p.utf8.count < q.utf8.count ? -1 : 1 } // no leading zeros
+            return p.utf8.lexicographicallyPrecedes(q.utf8) ? -1 : 1
+        }
+        return x.count == y.count ? 0 : (x.count < y.count ? -1 : 1)
     }
 
     /// A file inside the plugin folder (the schema's relPath, api.md §3 / §4.3): '/'-separated ASCII segments of
@@ -419,13 +438,23 @@ private struct RigPluginManifestChecker {
             settingsVersion = Int(d)
         }
         let settings = try checkSettings()
+        // PLAYNOTES (host rule): `play` is API 1.1's; a manifest written for 1.0 can't ask for it
+        if perms["play"] != nil, minor < 1 {
+            throw bad("permissions.play", "play needs plugin API 1.1 (set api to \"1.1\")")
+        }
+        // SETLIST (host rule): `setlist` is API 1.1's; a manifest written for 1.0 can't ask for it
+        if perms["setlist"] != nil, minor < 1 {
+            throw bad("permissions.setlist", "setlist needs plugin API 1.1 (set api to \"1.1\")")
+        }
         let (actions, notify) = try checkPermissions(perms, kind: kind, settings: settings)
         try checkBlock(kind, perms)
+        let panelTitle = try checkPanel(perms, minor: minor)
 
         return RigPluginManifest(api: api, id: id, name: name, version: version, author: author,
                                  description: description, kind: kind, minRig: minRig, entry: entry, license: license,
                                  permissions: perms, actions: actions, notify: notify, settings: settings,
-                                 settingsVersion: settingsVersion, reserved: RigPluginManifest.isReserved(id), raw: o)
+                                 settingsVersion: settingsVersion, panelTitle: panelTitle,
+                                 reserved: RigPluginManifest.isReserved(id), raw: o)
     }
 
     /// The fields each setting type may have (the schema's textField … mapField).
@@ -524,9 +553,11 @@ private struct RigPluginManifestChecker {
 
     private func checkPermissions(_ p: [String: Any], kind: RigPluginManifest.Kind,
                                   settings: [[String: Any]]) throws -> ([String], Bool) {
-        let allowed = RigPluginManifest.permissionsByKind[kind] ?? []
+        let allowed = (RigPluginManifest.permissionsByKind[kind] ?? [])
+            .union(kind == .content ? [] : RigPluginManifest.codeKindPermissions)
         for k in p.keys.sorted() where !allowed.contains(k) {
             let known = RigPluginManifest.permissionsByKind.values.contains { $0.contains(k) }
+                || RigPluginManifest.codeKindPermissions.contains(k)
             throw bad("permissions.\(k)", known ? "a \(kind.rawValue) plugin cannot ask for \(k)"
                                                 : "unknown permission \(k)")
         }
@@ -537,6 +568,18 @@ private struct RigPluginManifestChecker {
                 throw bad("permissions.notify", "notify must be true (leave it out for no toasts)")
             }
             notify = true
+        }
+        if let pl = p["play"] {
+            // PLAYNOTES (API 1.1): play notes on the user's instruments, within Rig's caps (RigPluginPlayPolicy)
+            guard Self.isBool(pl), (pl as? NSNumber)?.boolValue == true else {
+                throw bad("permissions.play", "play must be true (leave it out for no notes)")
+            }
+        }
+        if let sl = p["setlist"] {
+            // SETLIST (API 1.1): build setlists from library songs and set their keys (RigPluginSetlistPolicy)
+            guard Self.isBool(sl), (sl as? NSNumber)?.boolValue == true else {
+                throw bad("permissions.setlist", "setlist must be true (leave it out for no setlists)")
+            }
         }
         if let c = p["convert"] {
             guard Self.isBool(c), (c as? NSNumber)?.boolValue == true else {
@@ -639,6 +682,26 @@ private struct RigPluginManifestChecker {
             }
         }
         return (actions, notify)
+    }
+
+    /// PANELS (API 1.1, PANEL.md "Manifest"): `panel {title}` and `permissions.panel: true` come together, and only
+    /// in a manifest written for API 1.1 or later (a host rule). The title is plainText of 1-12 characters.
+    private func checkPanel(_ perms: [String: Any], minor: Int) throws -> String? {
+        if let pp = perms["panel"] {
+            guard Self.isBool(pp), (pp as? NSNumber)?.boolValue == true else {
+                throw bad("permissions.panel", "panel must be true (leave it out for no sidebar tab)")
+            }
+            if minor < 1 { throw bad("permissions.panel", "panel needs plugin API 1.1 (set api to \"1.1\")") }
+        }
+        guard let block = o["panel"] else {
+            if perms["panel"] != nil { throw bad("permissions.panel", "permissions.panel needs a panel block") }
+            return nil
+        }
+        guard let b = block as? [String: Any] else { throw bad("panel", "panel must be an object {title}") }
+        try only(b, ["title"], "panel")
+        let title = try text("panel", b["title"], label: "panel.title", min: 1, max: 12)
+        if perms["panel"] == nil { throw bad("panel", "panel needs permissions.panel") }
+        return title
     }
 
     private func checkBlock(_ kind: RigPluginManifest.Kind, _ perms: [String: Any]) throws {

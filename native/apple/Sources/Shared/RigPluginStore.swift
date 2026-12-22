@@ -149,6 +149,18 @@ final class RigPluginStore {
         state = s
     }
 
+    /// PLAYNOTES (2.2): "Keep playing quietly while I play" for a plugin with `play` (the user's choice in Settings ›
+    /// Plugins; off by default: the plugin's notes stop when the player plays). Forgotten with the plugin.
+    func playUnder(_ id: String) -> Bool { ((state[id] as? [String: Any])?["playUnder"] as? Bool) == true }
+
+    func setPlayUnder(_ id: String, _ on: Bool) {
+        var s = state
+        var e = s[id] as? [String: Any] ?? [:]
+        e["playUnder"] = on ? true : nil
+        s[id] = e
+        state = s
+    }
+
     func isEnabled(_ id: String) -> Bool { ((state[id] as? [String: Any])?["enabled"] as? Bool) == true }
 
     func setEnabled(_ id: String, _ on: Bool) {

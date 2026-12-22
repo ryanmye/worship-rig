@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Ryan Ye
 //
-// rig-plugin.js: the Worship Rig plugin SDK, API 1.0. One ES module, zero dependencies.
+// rig-plugin.js: the Worship Rig plugin SDK, API 1.1 (1.0 plugins work unchanged). One ES module, zero dependencies.
 //
 // It wraps the message channel described in spec/api.md: request/response calls with ids and timeouts, events,
 // typed errors (RigError), settings access, ping/pong, and the stop/bye handshake. It runs inside Rig's hidden
@@ -13,10 +13,26 @@
 //   await rig.start();                       // hello → welcome
 //   const info = await rig.call('rig.info');
 //
+// API 1.1 (Rig 2.2) adds `play` (spec/api.md §9.5): with "api": "1.1" in the manifest and `api: '1.1'` here,
+//   await rig.play.start();  await rig.play.notes([{at: rig.play.now() + 1, note: 60, vel: 50, dur: 4}]);
+// API 1.1 (Rig 2.2) adds `setlist` (spec/api.md §9.7): with "api": "1.1" in the manifest and `api: '1.1'` here,
+//   await rig.setlist.set({name: 'Sunday', items: [{song: id, key: 'G'}]});   await rig.setlist.undo();
+//
 // Copy this file into your plugin folder: the host serves only your own files.
+//
+// API 1.1 (Rig 2.2) adds `panel` (spec/api.md §9.6), a tab in Perform's sidebar: with "api": "1.1", a "panel" block
+// and the `panel` permission in the manifest, and `api: '1.1'` here,
+//   await rig.panel.set([{ type: 'toggle', id: 'on', label: 'On', value: false }]);
+//   rig.panel.onInput('on', ({ value }) => rig.panel.update('on', { value }));
+//   await rig.setSettings({ mood: 'calm' });  // the panel permission also writes the plugin's own settings
 
-/** The API version this SDK speaks. */
-export const API_VERSION = '1.0';
+/** The API version this SDK speaks (the newest minor it knows). */
+export const API_VERSION = '1.1';
+/**
+ * The `api` a plugin says in hello when it doesn't pass one: 1.0, so a 1.0 manifest keeps working with this SDK.
+ * A plugin whose manifest says "1.1" (to use `play`, `panel` or `setlist`) passes `api: '1.1'`.
+ */
+export const DEFAULT_API = '1.0';
 
 /** Message types (`t`). */
 export const MESSAGE_TYPES = Object.freeze(['hello', 'welcome', 'call', 'result', 'event', 'status', 'progress',
@@ -31,6 +47,9 @@ export const METHODS = Object.freeze({
   'storage.set': 'plugin',
   'status.set': 'plugin',
   'ui.notify': 'plugin',
+  'panel.set': 'plugin',
+  'panel.update': 'plugin',
+  'settings.set': 'plugin',
   'fs.list': 'plugin',
   'fs.stat': 'plugin',
   'fs.open': 'plugin',
@@ -51,13 +70,93 @@ export const METHODS = Object.freeze({
   'net.ws.send': 'plugin',
   'net.ws.close': 'plugin',
   'net.http': 'plugin',
+  'setlist.set': 'plugin',
+  'setlist.undo': 'plugin',
   'action.invoke': 'host',
+  'play.start': 'plugin',
+  'play.notes': 'plugin',
+  'play.stop': 'plugin',
 });
 
 /** Event names. state.<topic> events come from rig.subscribe. */
 export const EVENTS = Object.freeze(['settings.changed', 'system.sleep', 'system.wake', 'stop.warning',
+  'panel.input', 'panel.shown',
   'net.ws.message', 'net.ws.closed', 'state.song', 'state.setlist', 'state.snapshot', 'state.transport',
-  'state.lock', 'state.library.index', 'state.library.charts']);
+  'state.lock', 'state.library.index', 'state.library.charts', 'play.stopped', 'play.released', 'play.player']);
+
+/** API 1.1 `play`: Rig's caps on a plugin's notes (spec/api.md §9.5). Rig enforces them; the SDK checks the
+ * per-call ones before sending, so a mistake fails fast without a round trip. */
+export const PLAY_CAPS = Object.freeze({
+  eventsPerCall: 64, notesPerSecond: 12, maxSounding: 16, velMax: 96, aheadSec: 10, lateSec: 1, durMin: 0.05,
+  durMax: 60, noteMin: 21, noteMax: 108, pendingMax: 256, placeMax: 15,
+});
+
+const PLAY_EVENT_KEYS = ['at', 'note', 'vel', 'dur', 'place'];
+
+/**
+ * The per-call checks of `play.notes` (spec/api.md §9.5): null when `events` may be sent, else why.
+ * @param {*} events
+ * @returns {{code: string, message: string}|null}
+ */
+export function checkPlayEvents(events) {
+  const c = PLAY_CAPS;
+  if (!Array.isArray(events) || !events.length) return { code: 'invalid', message: 'events: a list of 1 or more' };
+  if (events.length > c.eventsPerCall) return { code: 'too-large', message: `at most ${c.eventsPerCall} events a call` };
+  const num = (v) => typeof v === 'number' && Number.isFinite(v);
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    const bad = (why) => ({ code: 'invalid', message: `events[${i}]: ${why}` });
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return bad('an event is {at, note, vel, dur, place?}');
+    for (const k of Object.keys(e)) if (!PLAY_EVENT_KEYS.includes(k)) return bad(`unknown field ${k}`);
+    if (!num(e.at) || e.at < 0) return bad('at is session seconds, 0 or more');
+    if (!Number.isInteger(e.note) || e.note < c.noteMin || e.note > c.noteMax) {
+      return bad(`note is a whole number from ${c.noteMin} to ${c.noteMax}`);
+    }
+    if (!Number.isInteger(e.vel) || e.vel < 1 || e.vel > c.velMax) return bad(`vel is 1 to ${c.velMax}`);
+    if (!num(e.dur) || e.dur < c.durMin || e.dur > c.durMax) return bad(`dur is ${c.durMin} to ${c.durMax} seconds`);
+    if (e.place !== undefined && (!Number.isInteger(e.place) || e.place < 0 || e.place > c.placeMax)) {
+      return bad(`place is a whole number from 0 to ${c.placeMax}`);
+    }
+  }
+  return null;
+}
+
+/** API 1.1 `setlist`: Rig's limits (spec/api.md §9.7). */
+export const SETLIST_LIMITS = Object.freeze({ items: 100, nameMax: 60, perPlugin: 20 });
+const SETLIST_KEY_RE = /^[A-G][#b]?m?$/;
+
+/**
+ * The per-call checks of `setlist.set` (spec/api.md §9.7): null when `args` may be sent, else why. Rig checks the
+ * library itself (song ids, the setlist's owner); this catches a malformed call without a round trip.
+ * @param {*} args
+ * @returns {{code: string, message: string}|null}
+ */
+export function checkSetlist(args) {
+  const L = SETLIST_LIMITS;
+  const bad = (message) => ({ code: 'invalid', message });
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return bad('setlist.set needs {name, items}');
+  for (const k of Object.keys(args)) if (!['name', 'items', 'hands'].includes(k)) return bad(`unknown field ${k}`);
+  if (typeof args.name !== 'string' || !args.name.trim()) return bad(`name: 1-${L.nameMax} characters`);
+  if (args.hands !== undefined && args.hands !== 'follow' && args.hands !== 'keep') {
+    return bad('hands: "follow" or "keep"');
+  }
+  if (!Array.isArray(args.items)) return bad('items: a list');
+  if (args.items.length > L.items) return { code: 'too-large', message: `items: at most ${L.items}` };
+  const keys = new Map();
+  for (let i = 0; i < args.items.length; i++) {
+    const it = args.items[i];
+    if (!it || typeof it !== 'object' || Array.isArray(it) || Object.keys(it).some((k) => k !== 'song' && k !== 'key')
+      || typeof it.song !== 'string' || !it.song) return bad(`items[${i}]: {song, key?}`);
+    if (it.key !== undefined) {
+      if (typeof it.key !== 'string' || !SETLIST_KEY_RE.test(it.key)) {
+        return bad(`items[${i}].key: a key name like G, Bb or F#m`);
+      }
+      if (keys.has(it.song) && keys.get(it.song) !== it.key) return bad(`items[${i}]: the same song in two keys`);
+      keys.set(it.song, it.key);
+    }
+  }
+  return null;
+}
 
 /** Error codes a result can carry. */
 export const ERROR_CODES = Object.freeze(['invalid', 'locked', 'mac-only', 'rate-limited', 'too-large', 'failed',
@@ -204,6 +303,222 @@ export function cleanText(text, max) {
   return clip(t, max);
 }
 
+/** API 1.1 `panel` (spec/api.md §9.6): Rig's limits on a panel. Rig enforces them; the SDK checks before sending. */
+export const PANEL_LIMITS = Object.freeze({
+  items: 48,        // a panel.set, the buttons and toggles inside rows counted too (too-large past it)
+  rowItems: 4,      // buttons and toggles in one row
+  idChars: 32,      // an id: 1–32 of a-z 0-9 _ -
+  optionsMin: 2,    // a choice's options
+  optionsMax: 24,
+  optionValueChars: 64,
+  // Rig cuts longer strings with "…" (not refused): characters
+  label: 40,
+  text: 200,
+  optionLabel: 24,
+  valueText: 40,
+  title: 12,        // the manifest's panel.title (refused when longer)
+  // Rig's buckets (§12), and the SDK's own at 90 %, under which panel calls wait their turn in call order
+  setPerSecond: 2,
+  setBurst: 4,
+  updatePerSecond: 20,
+  updateBurst: 40,
+  sdkSetPerSecond: 1.8,
+  sdkSetBurst: 3,
+  sdkUpdatePerSecond: 18,
+  sdkUpdateBurst: 36,
+  // settings.set (with the panel permission): 1–32 keys a call; Rig's bucket and the SDK's
+  settingsKeys: 32,
+  settingsSetPerSecond: 4,
+  settingsSetBurst: 8,
+  sdkSettingsSetPerSecond: 3.6,
+  sdkSettingsSetBurst: 7,
+});
+
+/** A panel item's type → its fields: kind, with '?' when optional (spec/api.md §9.6). `type` itself is implied. */
+const PANEL_FIELDS = Object.freeze({
+  heading: { id: 'id?', text: 'text' },
+  text: { id: 'id?', text: 'text', tone: 'tone?' },
+  button: { id: 'id', label: 'label', style: 'style?', pressed: 'bool?', disabled: 'bool?' },
+  toggle: { id: 'id', label: 'label', value: 'bool', disabled: 'bool?' },
+  choice: { id: 'id', label: 'string?', options: 'options', value: 'choiceValue', disabled: 'bool?' },
+  slider: { id: 'id', label: 'label', min: 'num', max: 'num', step: 'step?', value: 'num', valueText: 'string?',
+    disabled: 'bool?' },
+  row: { id: 'id?', items: 'row' },
+  status: { id: 'id?', text: 'text' },
+});
+/** The item types, in the spec's order. */
+export const PANEL_TYPES = Object.freeze(Object.keys(PANEL_FIELDS));
+const PANEL_ID = /^[a-z0-9_-]{1,32}$/;
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+// A required string: empty after cleaning (§4.3) is invalid. Whitespace alone counts as empty.
+const filled = (v, max) => typeof v === 'string' && cleanText(v, max).trim() !== '';
+const optionValueOk = (v) => isNum(v) ||
+  (typeof v === 'string' && v.length > 0 && [...v].length <= PANEL_LIMITS.optionValueChars);
+/** Own fields whose value isn't undefined (JSON leaves those out). */
+const definedKeys = (o) => Object.keys(o).filter((k) => o[k] !== undefined);
+
+/** Why one field's value is wrong, or null. */
+function panelFieldProblem(kind, v) {
+  const L = PANEL_LIMITS;
+  switch (kind) {
+    case 'id': return typeof v === 'string' && PANEL_ID.test(v) ? null : `is 1–${L.idChars} of a-z 0-9 _ -`;
+    case 'text': return filled(v, L.text) ? null : 'is required text (not empty)';
+    case 'label': return filled(v, L.label) ? null : 'is a required label (not empty)';
+    case 'string': return typeof v === 'string' ? null : 'is a string';
+    case 'tone': return ['plain', 'muted', 'warn'].includes(v) ? null : 'is "plain", "muted" or "warn"';
+    case 'style': return ['primary', 'plain'].includes(v) ? null : 'is "primary" or "plain"';
+    case 'bool': return typeof v === 'boolean' ? null : 'is true or false';
+    case 'num': return isNum(v) ? null : 'is a finite number';
+    case 'step': return isNum(v) && v > 0 ? null : 'is a number above 0';
+    case 'choiceValue': return v === null || optionValueOk(v) ? null : 'is one of the options\' values, or null';
+    case 'options': {
+      if (!Array.isArray(v) || v.length < L.optionsMin || v.length > L.optionsMax) {
+        return `is a list of ${L.optionsMin}–${L.optionsMax} {value, label}`;
+      }
+      for (let i = 0; i < v.length; i++) {
+        const o = v[i];
+        if (!isPlainObject(o)) return `[${i}] is {value, label}`;
+        const extra = definedKeys(o).find((k) => k !== 'value' && k !== 'label');
+        if (extra) return `[${i}] has no field ${extra}`;
+        if (!optionValueOk(o.value)) {
+          return `[${i}].value is a string of 1–${L.optionValueChars} characters or a finite number`;
+        }
+        if (!filled(o.label, L.optionLabel)) return `[${i}].label is required text (not empty)`;
+      }
+      const values = v.map((o) => o.value);
+      if (new Set(values).size !== values.length) return 'has a value twice';
+      return null;
+    }
+    default: return `has an unknown kind ${kind}`;
+  }
+}
+
+/** Why one item is wrong ('field: why'), or null. A row's items are checked here too; inRow: only buttons, toggles. */
+function panelItemProblem(it, inRow) {
+  if (!isPlainObject(it)) return 'an item is an object {type, …}';
+  if (typeof it.type !== 'string' || !Object.hasOwn(PANEL_FIELDS, it.type)) {
+    return `type: unknown type ${JSON.stringify(it.type === undefined ? null : it.type)}`;
+  }
+  if (inRow && it.type !== 'button' && it.type !== 'toggle') return 'type: a row holds only buttons and toggles';
+  const fields = PANEL_FIELDS[it.type];
+  const extra = definedKeys(it).find((k) => k !== 'type' && !Object.hasOwn(fields, k));
+  if (extra) return `${extra}: a ${it.type} has no field ${extra}`;
+  for (const [k, spec] of Object.entries(fields)) {
+    const kind = spec.replace('?', '');
+    if (it[k] === undefined) {
+      if (spec.endsWith('?')) continue;
+      return `${k}: a ${it.type} needs ${k}`;
+    }
+    if (kind === 'row') {
+      if (!Array.isArray(it.items) || !it.items.length || it.items.length > PANEL_LIMITS.rowItems) {
+        return `items: a row holds 1–${PANEL_LIMITS.rowItems} buttons or toggles`;
+      }
+      for (let j = 0; j < it.items.length; j++) {
+        const why = panelItemProblem(it.items[j], true);
+        if (why) return `items[${j}].${why}`;
+      }
+      continue;
+    }
+    const why = panelFieldProblem(kind, it[k]);
+    if (why) return `${k}: ${why}`;
+  }
+  if (it.type === 'slider' && !(it.min < it.max)) return 'min: must be below max';
+  if (it.type === 'choice' && it.value !== null && !it.options.some((o) => o.value === it.value)) {
+    return 'value: is one of the options\' values, or null';
+  }
+  return null;
+}
+
+/** Every item of a panel with its place: [{item, path, inRow}], rows' items after their row. */
+function panelEntries(items) {
+  const out = [];
+  items.forEach((item, i) => {
+    out.push({ item, path: `items[${i}]`, inRow: false });
+    if (isPlainObject(item) && item.type === 'row' && Array.isArray(item.items)) {
+      item.items.forEach((child, j) => out.push({ item: child, path: `items[${i}].items[${j}]`, inRow: true }));
+    }
+  });
+  return out;
+}
+
+/**
+ * The checks of `panel.set` (spec/api.md §9.6), all of them: null when `items` may be sent, else why
+ * (`too-large` over 48 items with the ones inside rows, else `invalid`).
+ * @param {*} items
+ * @returns {{code: string, message: string}|null}
+ */
+export function validatePanelItems(items) {
+  if (!Array.isArray(items)) return { code: 'invalid', message: 'items: a list of items' };
+  const entries = panelEntries(items);
+  if (entries.length > PANEL_LIMITS.items) {
+    return { code: 'too-large', message: `at most ${PANEL_LIMITS.items} items, the ones in rows counted too ` +
+      `(this has ${entries.length})` };
+  }
+  for (let i = 0; i < items.length; i++) {
+    const why = panelItemProblem(items[i], false);
+    if (why) return { code: 'invalid', message: `items[${i}].${why}` };
+  }
+  const ids = new Set();
+  for (const { item, path } of entries) {
+    if (item.id === undefined) continue;
+    if (ids.has(item.id)) return { code: 'invalid', message: `${path}.id: "${item.id}" is used twice` };
+    ids.add(item.id);
+  }
+  return null;
+}
+
+/**
+ * The checks of `panel.update` (spec/api.md §9.6): null when it may be sent, else why (`invalid`).
+ * @param {object[]|null} items the panel as last set (and updated); null checks only id and props' shape
+ * @param {*} id
+ * @param {*} props
+ * @returns {{code: string, message: string}|null}
+ */
+export function validatePanelUpdate(items, id, props) {
+  const bad = (message) => ({ code: 'invalid', message });
+  if (typeof id !== 'string' || !PANEL_ID.test(id)) {
+    return bad(`id: 1–${PANEL_LIMITS.idChars} characters of a-z 0-9 _ -`);
+  }
+  if (!isPlainObject(props)) return bad('props: an object of the props to change');
+  for (const k of ['type', 'id', 'items']) if (props[k] !== undefined) return bad(`props.${k}: can't be changed`);
+  if (items == null) return null;
+  const entries = Array.isArray(items) ? panelEntries(items) : [];
+  const found = entries.find((e) => isPlainObject(e.item) && e.item.id === id);
+  if (!found) return bad(`id: no item "${id}" in the panel`);
+  const merged = { ...found.item };
+  for (const k of definedKeys(props)) merged[k] = props[k];
+  const why = panelItemProblem(merged, found.inRow);
+  return why ? bad(`props.${why}`) : null;
+}
+
+const SETTING_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * The shape checks of `settings.set` (API 1.1, spec/api.md §9.6): null when `values` may be sent, else why
+ * (`invalid`). Rig also checks each key against the manifest and each value against its field; the SDK can't (it
+ * doesn't see the manifest).
+ * @param {*} values
+ * @returns {{code: string, message: string}|null}
+ */
+export function validateSettingsValues(values) {
+  const bad = (message) => ({ code: 'invalid', message });
+  if (!isPlainObject(values)) return bad('values: an object {key: value, …}');
+  const keys = definedKeys(values);
+  if (!keys.length || keys.length > PANEL_LIMITS.settingsKeys) {
+    return bad(`values: 1–${PANEL_LIMITS.settingsKeys} keys (this has ${keys.length})`);
+  }
+  for (const k of keys) {
+    if (!SETTING_KEY.test(k)) return bad(`values.${k}: not a setting key`);
+    const v = values[k];
+    const ok = v === null || typeof v === 'string' || typeof v === 'boolean' || isNum(v) || isPlainObject(v);
+    if (!ok) return bad(`values.${k}: a setting value is text, a number, true or false, a map, or null`);
+  }
+  return null;
+}
+
+const copyJson = (v) => JSON.parse(JSON.stringify(v));
+
 /**
  * The channel inside Rig's plugin view: plugin → host through window.webkit.messageHandlers.rigPlugin.postMessage
  * (one JSON text per message); host → plugin through window.__rigPlugin.receive(text), which this installs.
@@ -242,7 +557,7 @@ export function webkitChannel(g = globalThis) {
  * @param {object} opts
  * @param {string} opts.id the manifest id
  * @param {string} opts.version the manifest version
- * @param {string} [opts.api] the manifest api (default API_VERSION)
+ * @param {string} [opts.api] the manifest api (default DEFAULT_API, "1.0"; "1.1" for `play`, `panel`, `setlist`)
  * @param {{send: Function, onMessage: Function}} [opts.channel] default: webkitChannel()
  * @param {(from: number, to: number, values: object) => object|Promise<object>} [opts.migrate] settings migration
  * @param {number} [opts.callTimeoutMs] default timeout for calls (30 s; none for convert and out.commit)
@@ -253,7 +568,7 @@ export function createPlugin(opts) {
 }
 
 export class RigPlugin {
-  constructor({ id, version, api = API_VERSION, channel, migrate, callTimeoutMs = DEFAULT_CALL_TIMEOUT_MS } = {}) {
+  constructor({ id, version, api = DEFAULT_API, channel, migrate, callTimeoutMs = DEFAULT_CALL_TIMEOUT_MS } = {}) {
     if (typeof id !== 'string' || typeof version !== 'string') throw new TypeError('createPlugin needs id and version');
     this.id = id;
     this.version = version;
@@ -277,6 +592,18 @@ export class RigPlugin {
     this._queueBytes = 0;
     this._queueTimer = null;
     this._scan = null;           // the importer.scan in progress: {pages, items, keys}
+    // API 1.1 panel: the panel as last sent (for panel.update's local checks), the last panel.shown, and the buckets
+    // panel.set and panel.update wait their turn under
+    this._panel = { items: null, shown: null };
+    this._panelPace = {
+      'panel.set': { bucket: new TokenBucket(PANEL_LIMITS.sdkSetBurst, PANEL_LIMITS.sdkSetPerSecond),
+        chain: Promise.resolve(), waiting: 0 },
+      'panel.update': { bucket: new TokenBucket(PANEL_LIMITS.sdkUpdateBurst, PANEL_LIMITS.sdkUpdatePerSecond),
+        chain: Promise.resolve(), waiting: 0 },
+      'settings.set': {
+        bucket: new TokenBucket(PANEL_LIMITS.sdkSettingsSetBurst, PANEL_LIMITS.sdkSettingsSetPerSecond),
+        chain: Promise.resolve(), waiting: 0 },
+    };
     this._bucket = new TokenBucket(LIMITS.sdkMessageBurst, LIMITS.sdkMessagesPerSecond);
     this._logBucket = new TokenBucket(LIMITS.logBurst, LIMITS.logPerSecond);
     this._notifyBucket = new TokenBucket(LIMITS.notifyBurst, LIMITS.notifyPerSecond);
@@ -284,7 +611,62 @@ export class RigPlugin {
     this._storageChain = Promise.resolve(); // storage calls waiting for a token, in order
     this._storageWaiting = 0;
     this.droppedLogs = 0;
+    this._play = null;           // API 1.1: {now, at} of the last play answer (session seconds, performance ms)
     this._channel.onMessage((text) => this._receive(text));
+  }
+
+  /**
+   * API 1.1 `play` (spec/api.md §9.5; needs the `play` permission and `api: '1.1'`). The plugin says which notes
+   * when; Rig plays them on the user's instruments, within its caps.
+   *   start()        → {now, caps}   opens a session; times are session seconds from here
+   *   notes(events)  → {now, queued} [{at, note, vel, dur, place?}], 1–64 a call (checked here first: invalid / too-large)
+   *   stop()         → null          releases every note the session started
+   *   now()          → the session's time now (from the last answer and this page's clock), or null before start
+   *   on(fn)         → unsubscribe; fn(name, data) for play.stopped / play.released / play.player
+   */
+  get play() {
+    const clock = () => (globalThis.performance?.now ? globalThis.performance.now() : Date.now());
+    const mark = (v) => {
+      if (v && typeof v.now === 'number') this._play = { now: v.now, at: clock() };
+      return v;
+    };
+    return {
+      start: () => this.call('play.start').then(mark),
+      notes: (events) => {
+        const bad = checkPlayEvents(events);
+        if (bad) return Promise.reject(new RigError(bad.code, `play.notes: ${bad.message}`));
+        return this.call('play.notes', { events }).then(mark);
+      },
+      stop: () => this.call('play.stop').then((v) => {
+        this._play = null;
+        return v;
+      }),
+      now: () => (this._play ? this._play.now + (clock() - this._play.at) / 1000 : null),
+      on: (fn) => {
+        const offs = ['play.stopped', 'play.released', 'play.player'].map((n) => this.on(n, (data) => {
+          if (n === 'play.stopped') this._play = null;
+          fn(n, data);
+        }));
+        return () => offs.forEach((off) => off());
+      },
+    };
+  }
+
+  /**
+   * API 1.1 `setlist` (spec/api.md §9.7; needs the `setlist` permission and `api: '1.1'`). Builds a setlist from
+   * library songs and sets those songs' keys; Rig never touches a setlist the user made.
+   *   set({name, items, hands?}) → {id, created, songs, keys}   checked here first (invalid / too-large)
+   *   undo()                     → {undone}                     the last set, taken back
+   */
+  get setlist() {
+    return {
+      set: (args) => {
+        const bad = checkSetlist(args);
+        if (bad) return Promise.reject(new RigError(bad.code, `setlist.set: ${bad.message}`));
+        return this.call('setlist.set', args);
+      },
+      undo: () => this.call('setlist.undo', {}),
+    };
   }
 
   /** The welcome message: {api, rig, grants, settings, limits}; null before start() resolves. */
@@ -357,7 +739,33 @@ export class RigPlugin {
     if (STORAGE.has(method) && (this._storageWaiting > 0 || !this._storageBucket.take())) {
       return this._storageTurn().then(() => this._dispatch(method, args, { timeoutMs, signal }));
     }
+    // panel.set, panel.update and settings.set (API 1.1) wait their turn the same way, under their own buckets
+    const pace = Object.hasOwn(this._panelPace, method) ? this._panelPace[method] : null;
+    if (pace && (pace.waiting > 0 || !pace.bucket.take())) {
+      return this._pacedTurn(pace, method).then(() => this._dispatch(method, args, { timeoutMs, signal }));
+    }
     return this._dispatch(method, args, { timeoutMs, signal });
+  }
+
+  /** Resolves when the next call under `pace` may go, in call order; rejects (stopped) once the plugin is stopping. */
+  _pacedTurn(pace, method) {
+    pace.waiting++;
+    const turn = pace.chain.then(() => new Promise((resolve, reject) => {
+      const go = () => {
+        if (this._state !== 'running') {
+          pace.waiting--;
+          reject(new RigError('stopped', `${method}: the plugin is stopping`));
+        } else if (pace.bucket.take()) {
+          pace.waiting--;
+          resolve();
+        } else {
+          setTimeout(go, Math.max(1, pace.bucket.waitMs()));
+        }
+      };
+      go();
+    }));
+    pace.chain = turn.catch(() => {});
+    return turn;
   }
 
   /** Resolves when the next storage call may go: in call order, one token each (a stopped plugin goes at once). */
@@ -454,11 +862,79 @@ export class RigPlugin {
     return this._settings;
   }
 
+  /**
+   * API 1.1: write some of the plugin's own settings (settings.set, spec/api.md §9.6; needs the `panel` permission).
+   * `values` is {key: value} with 1–32 of the manifest's setting keys; null clears a field that isn't required. The
+   * shape is checked here (invalid, without a message); Rig checks each value against its field, all or nothing, and
+   * then sends settings.changed, which updates `settings`. Never a lan-host or secret field, or one a net entry names.
+   * @param {object} values
+   * @returns {Promise<null>}
+   */
+  setSettings(values) {
+    const bad = validateSettingsValues(values);
+    if (bad) return Promise.reject(new RigError(bad.code, `settings.set: ${bad.message}`));
+    return this.call('settings.set', { values });
+  }
+
   /** The plugin's key-value store (256 KB in all). */
   get storage() {
     return {
       get: (key) => this.call('storage.get', { key }),
       set: (key, value) => this.call('storage.set', { key, value: value === undefined ? null : value }),
+    };
+  }
+
+  /**
+   * API 1.1 `panel` (spec/api.md §9.6; needs the `panel` permission, a `panel` block and `api: '1.1'`): the plugin's
+   * tab in Perform's sidebar. Rig draws the items with its own controls and sends the user's input back.
+   *   set(items)         → null  replaces the whole panel (checked here first: invalid / too-large)
+   *   update(id, props)  → null  changes props of one item (checked here against the last set(): invalid)
+   *   onInput(fn)        → unsubscribe; fn({id, value}) for each panel.input
+   *   onInput(id, fn)    → the same, for one item's input only
+   *   onShown(fn)        → unsubscribe; fn(shown) for each panel.shown
+   *   shown              → the last panel.shown (true or false), or null before the first
+   *   items              → a copy of the panel as sent with set() and update(), or null before set()
+   * Calls through rig.call('panel.set' | 'panel.update') skip these checks and aren't in `items`.
+   */
+  get panel() {
+    const st = this._panel;
+    const refused = (method, bad) => Promise.reject(new RigError(bad.code, `${method}: ${bad.message}`));
+    // Keep `next` as the panel while the call is out; if Rig refuses it and nothing replaced it since, go back.
+    const send = (method, args, next) => {
+      const prev = st.items;
+      st.items = next;
+      return this.call(method, args).catch((e) => {
+        if (st.items === next) st.items = prev;
+        throw e;
+      });
+    };
+    return {
+      set: (items) => {
+        const bad = validatePanelItems(items);
+        return bad ? refused('panel.set', bad) : send('panel.set', { items }, copyJson(items));
+      },
+      update: (id, props) => {
+        const bad = validatePanelUpdate(st.items, id, props);
+        if (bad) return refused('panel.update', bad);
+        if (!st.items) return this.call('panel.update', { id, props });
+        const next = copyJson(st.items);
+        const item = panelEntries(next).find((e) => e.item.id === id).item;
+        for (const k of definedKeys(props)) item[k] = copyJson(props[k]);
+        return send('panel.update', { id, props }, next);
+      },
+      onInput: (id, fn) => {
+        if (typeof id === 'function') return this.on('panel.input', (data) => id(isPlainObject(data) ? data : {}));
+        return this.on('panel.input', (data) => {
+          if (isPlainObject(data) && data.id === id) fn(data);
+        });
+      },
+      onShown: (fn) => this.on('panel.shown', (data) => fn(isPlainObject(data) && data.shown === true)),
+      get shown() {
+        return st.shown;
+      },
+      get items() {
+        return st.items ? copyJson(st.items) : null;
+      },
     };
   }
 
@@ -669,6 +1145,7 @@ export class RigPlugin {
   _onEvent(m) {
     if (typeof m.name !== 'string') return;
     if (m.name === 'settings.changed' && m.data && typeof m.data === 'object') this._settings = m.data;
+    if (m.name === 'panel.shown' && m.data && typeof m.data.shown === 'boolean') this._panel.shown = m.data.shown;
     this._emit(m.name, m.data === undefined ? null : m.data);
   }
 

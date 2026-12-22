@@ -17838,3 +17838,333 @@ dropdown menu. too many sounds". With a large library (393 pads on the test Mac)
   Perform sidebar › Drone…" and `u5b.tests.mjs`'s drone writes go through the chooser; ui-v6-ipad's PORTRAIT sidebar
   test checks the chooser (on screen, covering Perform, 44 px tiles / buttons, still Perform); remote-full opens it on
   the phone and probes `v6-dc-folder`.
+
+## PLAYNOTES (2.2): plugins can play notes (plugin API 1.1 `play`, D67)
+
+Mac app only (only the Mac has a plugin host). Plugin API 1.1 is additive: Rig 2.2 accepts `"api": "1.0"` and
+`"1.1"`, and a 1.0 manifest loads unchanged. The SDK repo's branch `api-1.1-play` has the spec text (api.md §9.5,
+permissions.md `play`); `native/docs/plugin-api/*.schema.json` are its copies. `app/js/engine` is untouched.
+
+- **Permission.** `"permissions": {"play": true}` (integrations only; only `true`), needs `"api": "1.1"` (host
+  rule, RigPluginManifest) and should say minRig 2.2.0 (a rigp rule). Sheet line (shared/plugin-sheet.js
+  `PLAY_WORDS`): "Play notes on your instruments (stops when you play or press Panic)". An upgrade that adds it asks
+  again (addedPermissions / RigPluginGrants.added, unchanged).
+- **Methods** (plugin → host; RigPluginPolicy methods table, permission `play`; RigPlugins.extraMethods →
+  RigPluginPlay.swift → `__rigShell.pluginPlay(from, req)` → plugin-actions.js `createPlayHost`):
+  - `play.start {}` → `{now: 0, caps}` (caps: the numbers below, `places`). `busy` while another plugin plays, or
+    within 2 s of the player's last note unless keep-playing is on.
+  - `play.notes {events: [{at, note, vel, dur, place?}]}` → `{now, queued}`; all or nothing.
+  - `play.stop {}` → `null`.
+  - Events: `play.stopped {reason: player|panic|audio|page}`, `play.released {reason: 'song'}`,
+    `play.player {playing}`.
+- **Caps** (shared/plugin-play.js `PLAY_CAPS` = RigPluginPlayPolicy, test/unit/plugins/play-mirror.test.mjs): 64
+  events a call (`too-large`); note 21..108, vel 1..96, dur 0.05..60 s, at ≥ 0, place 0..15, no other field
+  (`invalid`, checked in Swift and again on the page); at most 10 s ahead, up to 1 s late plays at once, later
+  `invalid`; 12 note-ons in any second of session time, 16 sounding at once, 256 waiting (`rate-limited`, counts
+  toward §12's suspension). Buckets: play.notes 4/s burst 8, play.start + play.stop 2/s burst 4. One plugin plays at
+  a time. The page hands each note to `controller.pluginNote` 0.12 s before it is due (40 ms tick), with its exact
+  engine `when`, so nothing far ahead sits in the engine and a stop is immediate.
+- **Stop rules** (createPlayHost). Released and ended (play.stopped): the player's note-on (controller
+  `onPlayerNote`: every note through noteOnFrom that isn't a plugin's; the pedal doesn't count), PANIC (forgotten,
+  with a forced note-off at its onset for a note-on already queued in the engine), an audio restart, a reload of
+  Rig's window (Swift, `pageDidCommit`). Released quietly: the plugin's run ends (Stop, Pause all, disable, remove,
+  update, revocation, crash, quit: RigPluginPlay chains `runEvent` and sends `{op:'end'}`; a stopping session
+  refuses play.* with `stopped`). A song switch releases every note, drops the queue and keeps the session
+  (play.released). Perform Lock doesn't block plugin notes. Idle sessions are never closed.
+- **"Keep playing quietly while I play"** (Settings › Plugins, `pl-under-<id>`, shown for an approved `play`
+  integration; `rig.plugins.setPlayUnder` → `pluginSetPlayUnder` → RigPluginStore `playUnder`, off by default,
+  listed as `playUnder`). On: the player's notes don't end the session; a note that starts within 4 s of the
+  player's last note plays at velocity 40 at most, and the plugin gets play.player. PANIC and Pause all still stop
+  it.
+- **Notes reach the engine only through controller.pluginNote**, as their own held-note source `@plugin:<id>` (no
+  keyboard name, so on the 2.0 core a layer filtered to one of the player's keyboards or a channel never plays them;
+  the shared refcount means a plugin's note and the player's never release each other). Plugin notes count as input
+  (they keep the audio awake).
+- **Places** (`place`, Ryan's ruling 12-21). A note with `place: i` sounds on that place only: source
+  `@plugin:<id>#<i>` with `from.slot = i`. **Native core** (minor 8, capability `noteSlot`, contract 1.2.0):
+  `NoteFrom.slot` / `Src.slot` (each (port, slot) its own source); `Perform::accepts` takes only that slot, whatever
+  its keyboard / channel filter; the slot's key range doesn't apply (its octave, transpose, touch, mono, sustain
+  and level do); an aimed note, or any note meeting one with no filters on, goes the filtered path (`pressFiltered`,
+  voices held per source), so neither sounds on the other's places. bridge-engine `noteSlots` and `_fromArg` pass
+  `slot` only to such a core; mock-native has the capability. `controller.canAimPlaces()`: without it (the web
+  engine, an older core) a placed note is skipped, never stacked on every place; play.start answers
+  `caps.places`. Empty, soundless or missing places: nothing sounds (no error). A muted place is not skipped: the
+  note plays there at the place's muted level (Ryan, 12-21).
+- **`song` topic** (shared/plugin-topics.js): adds `places: [{place, name, kind, group, muted}]`, the song's filled
+  places: `name` the stage name Perform shows (stageName moved to the new pure shared/instrument-names.js,
+  re-exported by views/components/instrument-groups.js), `kind` one word (piano, keys, organ, pad, synth, lead,
+  bells, guitar, bass, strings, choir, drone, other) from the picker group or the sampler category. Names come from
+  the remote feed's snapshot `inst` list (the mirror keeps it).
+- **Tests** (each fails without its change):
+  - swift-unit `tests/plugins/play.swift` `testPlay`: manifest rules, permission, static checks (place too), 64 /
+    65 events, buckets, stopping, store flag, caps, the play.start answer. manifest-vectors: 6 PLAYNOTES cases;
+    "api 1.1 is refused" became "api 1.2 is refused"; rig.info answers RigPluginAPI.version.
+  - test/unit/plugins/play.test.mjs (21): checkEvents, the scheduler's caps, strikes per place, releaseAll /
+    forget, four simulated hours bounded, host scheduling with engine times, every stop rule, keep-playing ducking
+    and start, idle sessions, song switch dropping the queue, place forwarding and `caps.places`.
+  - play-mirror.test.mjs; topics.test.mjs `places`; settings-ui.test.mjs (sheet line, setPlayUnder member);
+    test/phase1/shell/plugin-notes.test.mjs (5: the source, `when`, sharing with the player, onPlayerNote, forced
+    note-off, places with and without an engine that aims); test/unit/engine-bridge kbd.test.mjs (noteSlots,
+    from.slot); settings suite "Plugins (PLAYNOTES)" (the toggle).
+  - core `tests/test_kbd.cpp`: 3 PLAYNOTES cases (hello minor 8 + noteSlot; aimed notes ignore range and filter,
+    empty / missing places skipped; aimed and unaimed sources of one note hold only their own voices, an aimed note
+    on an empty place doesn't swallow the player's; panic). All three fail with the core change reverted.
+  - Self-test row **plugins-play** (RigSelfTestPlay.swift, after plugins-setflow; reported, not required, on CI:
+    RigSelfTestCI.ciReportedRows, tests/plugins/selftest-ci.swift): a tiny play plugin (api 1.1, read song, play,
+    four exports fired through RigPluginIntegrations.invoke) installs and is approved; play.start answers
+    `caps.places: true`; a note aimed at the song's first filled place raises that slot's meter in the core's render
+    and no other; an unaimed note raises at least one; a long note shows in the core's held count, then the player's
+    note (through `__rig.midi`) ends the session with play.stopped {player} and the core holds nothing; the same for
+    PANIC (play.stopped {panic}) and for the plugin's stop. On the M4 (check.sh apple-mac,selftest at a957f212): the row passed in
+    9.4 s; the self-test 86 checks, every required one passed, in 132 s. The row needs 16 s of the plugin rows'
+    budget, so on a slow CI VM it may be reported "not run".
+
+## SETTINGS2 (2.2): Settings subpages; Plugins becomes a list plus one page per plugin
+
+Request (12-21): "improve the settings page, especially for plugins. consider making subpages?" Audit and plan in the
+lane notes (screenshots of every category, Sanctuary + Ember, 1440x900 and 820x1180). Plugins was the most cluttered
+category (every control of every plugin on one page, three overlays), Mac was long because the whole phone remote sat
+in it, and the Settings list had no summary for Plugins. `app/js/engine` is untouched; no new third-party code.
+
+- **Subpages** (new `app/js/views/settings-subpage.js`, `createSubpages`). A category can hold subpages: a static
+  one (`define(cat, key, {title, el, opener})`, its element moved into the panel) or a dynamic one
+  (`open(cat, key, {title, render, focus, from})`, built on open and thrown away on close). An open subpage hides the
+  rest of its panel (`.st-panel.st-in-sub`) and shows a frame: `‹ <Category>` (`settings-subpage-back`, 44 px), the
+  title (`settings-subpage-title`), the body (`settings-subpage-<cat>`, `data-sub=<key>`). Back or Esc closes it and
+  puts focus back where it came from (`from` may be a getter, so a redrawn list row still gets focus). Changing
+  category, closing Settings, or searching leaves the subpage. `provide(cat, fn)` lets a category open dynamic pages
+  by key (deep links). One instance per Settings mount; `destroy()` releases everything.
+- **Esc rule.** While a subpage is open `<html data-settings-subpage>` is set. main.js and Settings' own Esc
+  listener stand down on it (like `data-gb-import`, `data-hotkey-capture`, `data-settings-search`); the subpage's
+  capture listener takes one Esc and goes back one level. An overlay on top (remove confirmation, permission sheet)
+  still takes the first Esc. The next Esc after leaving the subpage closes Settings as before.
+- **Deep links.** `settings.open({section: 'plugins/<id>'})`, `open({section: 'plugins', page: '<id>'})` and
+  `open({section: 'remote'})` open the subpage; an unknown plugin id shows the list. The Settings API adds
+  `subpage` (the open one, `{cat, key, dynamic}` or null) and `back()`; the v6 API adds `subpages` and
+  `pluginsSummary()`. Existing callers (`open('plugins')`, `revealSection`) are unchanged.
+- **Plugins list** (`mountPlugins`): per installed plugin one row `pl-row-<id>` with a button `pl-open-<id>` (name,
+  version, Signed / From a folder / Unsigned badge, state, one plain line `pl-line-<id>`, chevron) and an On/Off
+  switch `pl-switch-<id>` (44 px; turning a never-approved plugin on still shows the sheet). The line says the most
+  useful thing first: blocked, needs settings, last error, the plugin's status light, update available, paused, not
+  approved, description. Then Pause all, Available (with Check again), Add from folder, the developer line.
+  Category summary (`pluginsSummary`, pure, in the new shared/plugin-summary.js): "none installed" / "3 installed ·
+  1 running · 1 needs settings". Settings asks `rig.plugins.list()` once when it opens, so the summary is there
+  before Plugins was first shown; the module itself and the change pushes stay lazy (PL4).
+- **Plugin page** (`openPage(id)`, sections `pl-sec-*`): header (version, kind, badge, author and id, description,
+  origin line with the folder / unsigned warning); Status with Run / Stop and Enable / Disable, the status light,
+  net and blocked lines; Settings as an inline form (Save `pl-form-save`, Undo changes `pl-form-cancel`; live
+  `settings.set` refresh keeps a box being typed in, PANELS' rule); MIDI Learn exports; Permissions (the sheet lines
+  from `permissionLines`, still the one place for sheet words, plus "Keep playing quietly while I play"); Sidebar
+  tab; Log (Refresh); Manage (Update, Update from folder, Remove…). Removing or uninstalling while the page is open
+  goes back to the list ("X is no longer installed."). The old settings, permissions and logs overlays are gone; the
+  overlay is now only the sheet and the remove confirmation.
+- **Sidebar tab seam** (for PANELS). `panelModuleOf(id)` = `plugin:<id>`; `sidebarTabOf(layout)` over
+  `sidebarLayout()` gives `has / shown / set`, which only edits `prefs.hidden`. The page shows the Shown / Hidden
+  toggle (`pl-tab-<id>`) for a plugin with `permissions.panel === true` once the sidebar lists its module; until
+  then a hint (`pl-tab-later-<id>`). Test hook: `ctx.pluginSidebarTab`.
+- **Mac › Phone remote** is a static subpage (`remote`, "Phone remote"). Mac shows one line
+  `settings-open-remote` with `remote-summary` (`remoteSummary`: "Off" / "On · 2 phones paired · Full remote · 1
+  asking for access"). `mountRemote` takes `onRender(info)`.
+- **Testids changed** (settings suite updated on purpose, not deleted): `pl-enable/disable/run/stop/settings/logs/
+  remove-<id>` are on the page, not the list; the list has `pl-open-<id>` and `pl-switch-<id>`; the settings form,
+  log and permissions are page sections instead of overlays (`pl-form`, `pl-log`, `pl-page-perms`).
+- **Merging with PANELS and PCO.** shared/plugin-sheet.js is untouched here, so `PANEL_LINE` and the `setlist` line
+  merge cleanly and show on the page through `permissionLines`. PANELS' `formRows` / `syncForm` / `fieldRow`
+  put/sync hunks in settings-plugins.js: keep this side (the inline form already uses the same rule). PCO's
+  settings-plugins.js diff only drops `playRow` because of its older base: keep `playRow`.
+- **Tests** (each fails without its change): test/unit/plugins/settings-pages.test.mjs (pluginsSummary,
+  sidebarTabOf over the real normalizePrefs, remoteSummary, the view holds no permission words); settings suite
+  plugins.mjs (row opens page, Back and Esc with focus, Esc over the remove overlay, category change and close
+  leave the page, deep links, unknown id, switch without sheet, summary and search, summary before the module
+  loads, page follows live changes, sidebar tab); native-shell "SETTINGS2: Mac › Phone remote is a subpage" plus
+  the remote lane tests opening it.
+
+## PANELS (2.2): a plugin's own tab in Perform's sidebar (plugin API 1.1, D68)
+
+The project owner, about Perform's sidebar tabs: "allow plugins to have their own panel here too". The contract is PANEL.md (the
+PANELS lane owns it; the SDK branch `api-1.1-panel` carries the same rules as spec §9.6, schemas, rigp rules and the
+`rig.panel` / `rig.setSettings` helpers). Mac app only. A plugin never draws: it sends a list of items and Rig draws
+them with its own sidebar parts.
+
+- **Plugin API 1.1.** `RigPluginAPI.minor = 1` (the same hunk as PLAYNOTES: "1.0" and "1.1" accepted, "1.2" refused;
+  the "api 1.1 is refused" manifest vector became "api 1.2 …", rig.info's test reads `RigPluginAPI.version`).
+- **Manifest** (RigPluginManifest.swift). Top-level `panel: {title}` (title text 1–12, only `title`) and
+  `permissions.panel` (literal `true`) for a kind that runs code (importer, integration: `codeKindPermissions`, so
+  the `.integration` line is untouched). Refusals: `permissions.panel` "panel must be true (leave it out for no
+  sidebar tab)", "panel needs plugin API 1.1 (set api to "1.1")", "permissions.panel needs a panel block"; `panel`
+  "panel needs permissions.panel"; the title as any text field. `RigPluginManifest.panelTitle`. Vectors: 11 cases at
+  the end of manifest-vectors.json (the pairing and API-version rules are `host: true`: the JSON Schema can't say
+  them). The schema copies in native/docs/plugin-api are the SDK branch's (manifest-schema.test.mjs pins new hashes).
+- **Sheet line** (shared/plugin-sheet.js `PANEL_LINE`): "Add a tab to Perform’s sidebar", after the notify line.
+- **Methods** (RigPluginPolicy.swift, `Method(kind: nil, permission: "panel")`, handed to `extraMethods`):
+  - `panel.set {items}` (2/s burst 4), `panel.update {id, props}` (20/s burst 40), `settings.set {values}` (4/s
+    burst 8), each its own §12 bucket; `rate-limited` counts toward the 100-a-minute suspension. `panelGate` checks
+    the bucket, then the items (RigPluginPanel.swift, pure), and refuses with the exact code before the call reaches
+    the WebKit side: `invalid`, `too-large` (over 48 items, rows counted), `no-permission`, `stopped`.
+  - Items (`RigPluginPanelModel`, mirrored by app/js/shared/plugin-panel.js): heading, text (tone plain / muted /
+    warn), status, button (style, pressed, disabled), toggle, choice (2–24 options, value string 1–64 or number, or
+    null), slider (min < max, step, value clamped, valueText), row (≤ 4 buttons / toggles). Text cleaned and cut
+    with "…" (title 12, label 40, text 200, option label 24, valueText 40); a required text empty after cleaning, an
+    unknown field, a bad id (`[a-z0-9_-]{1,32}`, unique across rows) → `invalid`. `panel.update` can't change
+    type / id / items and is `invalid` before a set; a refused set or update leaves the panel as it was.
+  - Input (`panelInput`): the page's tap → `{v:1,t:'event',name:'panel.input',data:{id,value}}` (button: no value;
+    toggle bool; choice an option's value; slider clamped), 30/s, nothing for a disabled item or while stopping.
+    `panel.shown {shown}` when the tab opens / closes and once at each run's start.
+  - `settings.set` (`checkSettings`): only declared keys, 1–32, each checked like the Settings form (type, choices,
+    min / max, `null` clears a field that isn't required; a number with `off` stores null); all-or-nothing. Refused
+    with `invalid` and the reason: a `secret` field ("is a secret, typed by the user in Settings"), a `lan-host`
+    field or one a `net` entry names as `$setting:<key>` ("would move the plugin's network grant"). Stored through
+    `RigPlugins.saveSettings` (which sends `settings.changed` and tells Settings › Plugins).
+- **Glue** (RigPluginPanels.swift, a RigShellFeature registered in RigHost.attachPlugins): methods `pluginPanels`
+  (the tabs and the running panels' items), `pluginPanelInput {id, item, value}`, `pluginPanelShown {id, shown}`,
+  `pluginPanelStart {id}` (only for a listed tab: the same start as Settings › Plugins'); pushes
+  `__rigShell.pluginPanels(list)` (coalesced 0.1 s, only when it changed; `RigPlugins.onChanged` is new) and
+  `__rigShell.pluginPanel(id, {op:'set', items} | {op:'update', item})`. The tab entry is `{id, title, name, state
+  (running / starting / stopped), canStart, why}` (`RigPluginPanelTab.info`: "Stopping…", "Suspended until Worship
+  Rig restarts: it sent too many messages", the blocked reason, "Needs approval in Settings › Plugins", "Pause all
+  plugins is on (Settings › Plugins)", "Fill in its settings first (Settings › Plugins)").
+- **Page** (app/js/plugin-panels.js, loaded by main.js only in the Mac app and only once `pluginPanels` lists a
+  panel, so a Mac without one requests no plugin code; app/js/views/v6/sidebar/plugin-panel.js draws). Each tab is
+  a late sidebar module `plugin:<id>` (sidebar.js `PLUGIN_MODULE_RE`): added at the end, shown, the first time;
+  removed when the plugin is disabled or removed, its place and shown / hidden choice kept. The header says
+  "<Name> · plugin". Choice: segmented for ≤ 5 options, the components' select for more (UI-26 `SEG_MAX`). Slider:
+  the relative fader, ≤ 20 inputs a second while it moves, the last value always sent. Input is drawn at once;
+  the plugin confirms or corrects it with panel.update. Perform Lock: buttons, toggles, segments and Start need the
+  600 ms hold (holdGate, the drone key grid's), the slider and the long list are frozen. A pointer never leaves a
+  control focused; nothing listens for Space or Esc. Not running: "<Name> isn’t running", why, Start.
+  `__rig.pluginPanels` (a promise or null) for tests.
+- **Tab row.** From 6 tabs the header gets `data-many` (sidebar.js `TABS_WRAP`): the tabs take their own row and
+  wrap, 44 px each. The UI-19 `data-tabs` rules stop at 7; 8 or more ran out of the 280 px sidebar before.
+- **Hidden** on the iPad app (plugin-panels.js and main.js need platform `macos`) and on the remote
+  (`MAC_ONLY_HIDDEN` adds the tab, the rail button and the panel).
+- **Settings › Plugins** (views/settings-plugins.js): an open settings form takes the stored values again when the
+  list changes (a panel's settings.set), except a box the user changed since it was drawn; secrets are never filled.
+- **Tests.**
+  - swift-unit (tests/plugins/panel.swift, panel-vectors.json shared with node): the vectors, the manifest rules,
+    the session (permission, set / update / refusals keep the old panel, input and shown events, the three buckets
+    and the input rate, a 1.0 manifest with panel refused), settings.set (each field type, all-or-nothing, the
+    refused kinds, burst 8), the tab states. New code: they don't build without it.
+  - node test/unit/plugins/panel.test.mjs: the same vectors through shared/plugin-panel.js, the tab entries, the
+    sheet line (fails on the old plugin-sheet.js).
+  - ui-v6 panels.tests.mjs (fake `__rigShell` through plugin-panels.js): the tab at the end and shown, the header,
+    panel.shown; every type as plain text, 44 px, inside the sidebar; input from each control, Space sends nothing,
+    no focus left; the slider's rate and last value; update in place, refused sets; Lock taps vs holds, frozen
+    slider and list; not running / Start / why / a new run empty; removal keeps place and hidden choice; 9 tabs
+    (fails without the `data-many` rules); remount; screenshots panels-*.png (PANELS_SHOTS).
+  - native-shell: main.js loads plugin-panels.js only when a panel is listed (none requested without one), the
+    tab, a push, input / Start back to the fake rigShell; the iPad app never loads it.
+  - ui-v6-ipad: plugin-panels.js refuses platform `ipados`. remote-full: a plugin module put on the laptop's
+    sidebar shows no tab, rail button or panel (fails without the layout.js lines; on the phone the sidebar's tabs
+    never show, so the phone's selector probe only proves the selectors exist). Settings: the sheet line (NEW_PERMS
+    has `panel`), the open form following settings.set (fails on the old view).
+- **Results.** swift-unit ok 2054 (net escapes 56 of 56); node test/unit/plugins 155/155; ui-v6 128/128; ui-v6-ipad
+  48/48 (1 skipped: WebKit not installed); native-shell 56/56; remote-full 52/52; remote 30/30; settings 166/166;
+  SDK branch npm test 235/235. Not checked: a real plugin's panel in the real Mac app (RigPluginPanels.swift is
+  built by check.sh's apple-mac stage and runs only under the self-test's plugin steps, which have no panel plugin).
+
+## SETLIST (2.2, plugin API 1.1): plugins build setlists and set those songs' keys
+
+- **Why.** A Planning Center integration (and later others) needs Rig's setlist to match a service plan: the plan's
+  songs in order, in the plan's keys. Before this, a plugin could read `setlist` / `library.index` and act
+  (`transposeBy` on the current song only), but not make a setlist. Spec: rigbuild SETLIST.md; SDK spec/api.md §9.7.
+- **Manifest.** `permissions.setlist: true` (integrations; needs `api: "1.1"`, host refusal on `permissions.setlist`).
+  `RigPluginAPI.minor` = 1 (Rig 2.2 accepts 1.0 and 1.1; the same edit PLAYNOTES / PANELS make). Sheet line
+  (`plugin-sheet.js` `SETLIST_WORDS`): "Build setlists from your library and set those songs' keys (never deletes
+  songs or changes their sounds)".
+- **Methods.** `setlist.set {name, items:[{song, key?}] (≤ 100), hands?: follow|keep}` → `{id, created, songs, keys}`
+  and `setlist.undo {}` → `{undone}`. RigPluginSession: kind integration, permission `setlist`, one bucket (1/s,
+  burst 3), `RigPluginSetlistPolicy` shape check; `RigPluginSetlist` (extraMethods) → `__rigShell.pluginSetlist(from,
+  req)` (main.js) → `app/js/plugin-setlist.js`.
+- **Library rules.** A setlist the plugin made carries `plugin: <id>` (normalizeSetlist keeps it); a same-named one
+  the user or another plugin made → `busy`, never touched. ≤ 20 per plugin. Never selected. Refused under Perform
+  Lock (`locked`) and in a read-only library (`failed`). Keys reuse the song's `hearIn` / `playIn` /
+  `transposeOctave` (follow = Perform's key grid, keep = Perform's transpose); a key of the other mode is the
+  relative. Nothing else on a song is written. Toast "<Plugin> built “<name>”" with Undo (8 s); Undo / setlist.undo
+  restores the setlist and each key, except what the user changed since.
+- **Store.** `replaceSetlistSongs(id, songIds)`: a setlist's whole list, Perform's position following the current
+  entry (same place, else its first new place, else a gap).
+- Tests: `test/unit/plugins/setlist.test.mjs` (11), `native/apple/tests/plugins/main.swift` `testSetlist`, 5
+  manifest vectors (the old "api 1.1 is refused" vector now says 1.2), settings `plugins.mjs` "Plugins (SETLIST)";
+  schema copies re-pinned to the SDK's api-1.1-setlist.
+
+## CATALOG (2.2): releases for later Rigs in a catalogue entry (D69)
+
+- **Why.** One entry per plugin id meant that SetFlow 1.1.0 (minRig 2.2.0) would take 1.0.1 (minRig 2.1.0) away from
+  everyone on Rig 2.1.
+- **Format** (SDK spec/api.md §19.1). A `plugins[]` entry may have `newer: [{version, minRig, description?, zip,
+  permissionsSummary?}]`. The entry's own fields are the release for the earliest Rig, the only one Rig 2.1 sees. In
+  `newer`: at most 8 releases, each checked by the entry's own rules, each version above the entry's (semver) and
+  listed once; no `description` = the entry's, no `permissionsSummary` = none shown. `id`, `name` and `kind` are the
+  entry's. A malformed `newer` refuses the catalogue, as a malformed entry does. It is signed and in the digest like
+  every field; `seq`, the rollback rule and `revoked` are unchanged.
+- **RigPluginCatalog.** `pick(id, rigVersion:)` replaces `entry(id)`: the highest version, not withdrawn, whose minRig
+  this Rig meets; when none fits, the release with the lowest minRig (`needs-rig`). `offers`, `installCheck` and the
+  new `update(id, installed:, rigVersion:)` go by it, and so do RigPluginCatalogHost's Update, install and background
+  update. `plugins` holds the entries' own releases, `newer` the rest by id.
+- **The page's shape is the same**: `available` has one row per plugin (`version`, `minRig`, `description`, `size`,
+  `permissionsSummary`, `state`), now the picked release's. No change in app/js.
+- **A withdrawn newer release** leaves the older one picked. With the withdrawn one installed, that is `older`, never an
+  update; the background update asks again before each download, as the catalogue may have changed since it was planned.
+- **RigPluginManifest.compareVersions** orders pre-releases as semver does (`rc.2` < `rc.10`; numbers below text). It
+  compared them as text, and so could have refused a list `rigp` had put in the right order.
+- **SDK** (worship-rig-plugin-sdk). `rigp catalogue add` adds a release for a later Rig to `newer`, puts one with the
+  same or a lower minRig in the place of the older releases it covers, and refuses one that no Rig would pick.
+  `catalogue revoke` takes a release out of the list; the next one becomes the entry when the entry's own goes. Both,
+  and `catalogue verify`, say which release each Rig gets. `release-plugin.sh` calls `catalogue add` and needs no new
+  option. An SDK checkout from before this change would replace the entry: release with this one.
+- **Rig 2.1 accepts it, checked with the shipped code.** RigPluginCatalog.swift, RigPluginSigning.swift and the rest of
+  the plugin host were taken from the tags v2.1.0, v2.1.1 and v2.1.2 and built with each tag's own swift-unit.sh. The
+  catalogue came from `release-plugin.sh --dry-run` on the live index.json with SetFlow 1.1.0 and a throwaway key (seq
+  3, the entry 1.0.1, `newer` 1.1.0). Each tag's `plugin-unit --catalog-e2e` verified the signature, offered SetFlow as
+  `install`, downloaded the published 1.0.1 zip from GitHub and installed it, signed by `rig-2026-a`. With one digit in
+  `newer` changed, v2.1.2 refuses the catalogue ("the signature doesn't match").
+- **Tests.**
+  - swift-unit `testCatalogNewer`: the pick, state, row and zip per Rig version, updates, revocations, folder installs,
+    21 malformed lists, the signature and digest; `testPublishedVectors` reads the SDK's index-newer.json and the
+    release each Rig picks from it.
+  - swift-unit.test.mjs "CATALOG e2e": two signed packages from a local server; as Rig 2.1.2 it installs 1.0.1, as
+    2.2.0 it installs 1.1.0.
+  - SDK `npm test`: add, replace, refuse, revoke and the bound; each bad field; release-plugin.sh over three releases.
+
+## REAL22 (2.2): real plugins in the real Mac app (WKWebView, native core)
+
+Lane REAL22 ran four real plugins (a private play plugin, SetFlow 1.1.0, Planning Center, ProPresenter) in the built
+Mac app over the self-test's null output, installed and used by real mouse and key events. No interface changed.
+
+- **Lost first panel** (plugin-panels.js). `pluginPanel` (a panel.set) reaches the page at once, the list that names
+  its tab at most every 0.1 s. A plugin that drew before that list came had its panel dropped, and its tab said
+  "Waiting for …" until its next run. A `set` for a tab the page doesn't know now asks `pluginPanels` again (tabs and
+  items, as at load). Tests: panels-page.test.mjs; the self-test row below found it.
+- **Self-test row `plugins-panel`** (RigSelfTestPanel.swift, after plugins-play; required on a Mac, reported on CI):
+  a tiny panel plugin's tab in the real sidebar, a click to the plugin, settings.set stored, Settings' save back to
+  the tab, stopped + Start, removed. 0.4 s on the M4; it needs 8 s of the plugin rows' budget.
+- **Panel layout** (styles-v6-sidebar.css): segments are as wide as their words (equal shares cut "Evening" beside
+  "Low"); a panel's items never shrink (the status line was squeezed to 22 px under its text, whenever the panel was
+  taller than the sidebar); with `data-many` a tab is never narrower than its word (64 px columns cut "ProPresenter",
+  a 12-letter title, which is the most a manifest may have). ui-v6 PANELS "five segments …" and "9 tabs …".
+- **Slider values** (shared/plugin-panel.js `acceptPanelInput`, plugin-panels.js): 12 significant digits, and the page
+  sends the accepted value, not the raw one (1.45, not 1.4500000000000002, which settings.set then stored).
+- **Settings › Plugins**: a `map` field's lines have one order (numbers in order, then words by name): the Mac's
+  answer follows a Swift dictionary, whose order changes from launch to launch. "Starting X…" goes once X runs.
+- **Presses and focus in Settings › Plugins** (settings-plugins.js). Any plugin's status change redrew the open page;
+  one landing between a press and its release replaced the button and the click was lost (Stop did nothing: seen with
+  ProPresenter retrying every second). Redraws wait while a press is down (1.5 s at most) and follow it. A redraw keeps
+  the focus on the page's button too (as on the list); Stop / Run and Enable / Disable hand it to each other.
+- **Connection errors in words** (RigPluginNetPolicy.swift `RigNetWords`): net.http / net.ws.open failures that are a
+  POSIX error say "connection refused: nothing answers on that port", "timed out: no answer" and so on, where a
+  plugin's status line read "net.http: POSIXErrorCode(rawValue: 61): Connection refused". Codes are unchanged.
+- **Tab stays in Settings in WebKit** (settings.js `fence`, settings-plugins.js). macOS's "Keyboard navigation" is off
+  by default, and WebKit's Tab then skips buttons: it never stood on the dialog's last button, where the Tab rule
+  turned it round, and went on into Perform behind Settings. An undrawn stop before and after the dialog sends it back
+  in; the plugin sheet and Remove's question step through their buttons themselves.
+- **Lists in WebKit** (styles-v6-sidebar.css, styles-settings.css): WebKit's own menu button ignores min-height, so a
+  panel's list was 22 px high in the Mac app (44 px in Chromium, where the tests ran). A panel's and a plugin form's
+  `<select>` draw their own look (`appearance: none`, a small arrow); the opened list is still the system's. The
+  app's other selects (Settings › Sound, Keyboards, Mac; Edit's time signature) are 23-25 px high there: not changed.
+
+## Turning a plugin on starts it (2.2, REAL22 follow-up)
+
+Settings › Plugins: "Allow and enable", the row's switch and Enable now start an integration at once, as Rig does at
+launch (`startIfReady` in views/settings-plugins.js). Before, it said On but stayed Stopped until Run. Not started: one
+that still needs a setting, a blocked one, anything while all plugins are paused, and importers (they run when asked).
+Saving the last missing setting uses the same helper.

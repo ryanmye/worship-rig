@@ -115,7 +115,9 @@ void opHello(Engine &e, const Req &r) {
   // keyboard / channel filters), capability "noteSource"
   // INTERFACE-CHANGE(OUT) D42: minor 7 = output pairs (`song {outputs}`, slots[i].output in a patch, `click {output:
   // n}`, channels up to 16), capability "outputs"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 7).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(PLAYNOTES) D67: minor 8 = `play {from: {slot}}` (a note aimed at one place), capability
+  // "noteSlot"
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 8).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -124,6 +126,7 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("getParam");  // INTERFACE-CHANGE(CORE2B) (additive, minor 5)
   j.elemStr("noteSource");  // INTERFACE-CHANGE(KBD, D42) (additive, minor 6)
   j.elemStr("outputs");     // INTERFACE-CHANGE(OUT) D42 (additive, minor 7)
+  j.elemStr("noteSlot");    // INTERFACE-CHANGE(PLAYNOTES) D67 (additive, minor 8)
   if (e.model().service(RecService::kName)) j.elemStr("rec");
   j.endArray();
   j.kv("sampleRate", e.sampleRate()).kv("seed", e.seed()).end();
@@ -270,6 +273,9 @@ bool getFrom(yyjson_val *o, NoteFrom &f) {
   f.keyboard = kb ? kb : "";
   const double ch = getNum(v, "channel", 0);
   f.channel = ch >= 1 && ch <= 16 && ch == std::floor(ch) ? static_cast<int>(ch) : 0;
+  // INTERFACE-CHANGE(PLAYNOTES, D67): `from.slot` aims the note at one place (minor 8, capability "noteSlot")
+  const double sl = getNum(v, "slot", -1);
+  f.slot = sl >= 0 && sl < kMaxSlots && sl == std::floor(sl) ? static_cast<int>(sl) : -1;
   return true;
 }
 

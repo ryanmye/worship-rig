@@ -55,6 +55,16 @@ struct RigPluginLimits {
     /// cheap now (RigPluginStore keeps the parsed store in memory), the bucket keeps it so.
     var storageRate = 10.0
     var storageBurst = 20.0
+    /// PANELS (API 1.1, PANEL.md): panel.set 2 a second, burst 4; panel.update 20, burst 40; settings.set 4, burst 8.
+    /// The page's input to a plugin (panel.input) is the user's, dropped past 30 a second (a slider sends 20 at most).
+    var panelSetRate = 2.0
+    var panelSetBurst = 4.0
+    var panelUpdateRate = 20.0
+    var panelUpdateBurst = 40.0
+    var settingsSetRate = 4.0
+    var settingsSetBurst = 8.0
+    var panelInputRate = 30.0
+    var panelInputBurst = 30.0
     /// PL2 review S3: requests to the plugin's own rig-plugin:// origin (its files), counted per view; past the
     /// bucket a request is answered 503 and counts toward the rate-limited suspension.
     var schemeRate = 20.0
@@ -73,6 +83,16 @@ struct RigPluginLimits {
     var wsCallBurst = 50.0
     var httpRate = 1.0
     var httpBurst = 1.0
+    /// PLAYNOTES (API 1.1, api.md §9.5/§12): play.notes 4 calls a second, burst 8 (each carries up to 64 events
+    /// scheduled up to 10 s ahead, so a plugin needs about one a second); play.start / play.stop 2 a second, burst 4.
+    var playNotesRate = 4.0
+    var playNotesBurst = 8.0
+    var playStartRate = 2.0
+    var playStartBurst = 4.0
+    /// SETLIST (API 1.1, SETLIST.md): setlist.set + setlist.undo share one bucket, 1 a second, burst 3 (a build is a
+    /// before-the-service action; the page answers each with a toast).
+    var setlistRate = 1.0
+    var setlistBurst = 3.0
     /// PL3, api.md §8.1 / §12: an importer's `out.write` call may carry one chunk of at most `chunkBytes` decoded bytes
     /// (base64) on top of the 64 KiB (`limits.chunk` in welcome). 0: no message may pass 64 KiB (the runner sets it
     /// for every kind but importers). Such big messages also take their size from a bytes bucket of their own, in the
@@ -658,6 +678,10 @@ final class RigPluginSession {
         "storage.set": Method(kind: nil, permission: nil),
         "status.set": Method(kind: nil, permission: nil),
         "ui.notify": Method(kind: nil, permission: "notify"),
+        // PANELS (API 1.1): a sidebar tab (RigPluginPanel checks the items here; RigPluginPanels draws them)
+        "panel.set": Method(kind: nil, permission: "panel"),
+        "panel.update": Method(kind: nil, permission: "panel"),
+        "settings.set": Method(kind: nil, permission: "panel"),
         "fs.list": Method(kind: .importer, permission: "read"),
         "fs.stat": Method(kind: .importer, permission: "read"),
         "fs.open": Method(kind: .importer, permission: "read"),
@@ -675,6 +699,13 @@ final class RigPluginSession {
         "net.ws.send": Method(kind: .integration, permission: "net"),
         "net.ws.close": Method(kind: .integration, permission: "net"),
         "net.http": Method(kind: .integration, permission: "net"),
+        // PLAYNOTES (API 1.1): answered by RigPluginPlay (extraMethods) after integrationGate
+        "play.start": Method(kind: .integration, permission: "play"),
+        "play.notes": Method(kind: .integration, permission: "play"),
+        "play.stop": Method(kind: .integration, permission: "play"),
+        // SETLIST (API 1.1): answered by RigPluginSetlist (extraMethods) after integrationGate
+        "setlist.set": Method(kind: .integration, permission: "setlist"),
+        "setlist.undo": Method(kind: .integration, permission: "setlist"),
     ]
     /// Answered here, in this file or by the runner (storage): PL2's own methods.
     static let builtIn: Set<String> = ["rig.info", "settings.get", "storage.get", "storage.set", "status.set",
@@ -718,6 +749,13 @@ final class RigPluginSession {
     private var progressBucket: RigTokenBucket
     private var logBucket: RigTokenBucket
     private var storageBucket: RigTokenBucket
+    /// PANELS: panel.set, panel.update, settings.set, and the page's panel.input.
+    private var panelSetBucket: RigTokenBucket
+    private var panelUpdateBucket: RigTokenBucket
+    private var settingsSetBucket: RigTokenBucket
+    private var panelInputBucket: RigTokenBucket
+    /// PANELS: this run's panel (none until its first panel.set: a restarted plugin sends it again).
+    private(set) var panel = RigPluginPanelModel()
     /// PL3: bytes of messages over 64 KiB (an importer's out.write chunks).
     private var bigBucket: RigTokenBucket
     /// Lane PL7: rig.get, rig.subscribe, net.ws.*, net.http (api.md §12).
@@ -725,6 +763,11 @@ final class RigPluginSession {
     private var subscribeBucket: RigTokenBucket
     private var wsBucket: RigTokenBucket
     private var httpBucket: RigTokenBucket
+    /// PLAYNOTES: play.notes, and play.start / play.stop.
+    private var playNotesBucket: RigTokenBucket
+    private var playStartBucket: RigTokenBucket
+    /// SETLIST: setlist.set and setlist.undo.
+    private var setlistBucket: RigTokenBucket
     private var lastNotify: TimeInterval?
     private var badWindow: RigEventWindow
     private var deniedWindow: RigEventWindow
@@ -783,12 +826,19 @@ final class RigPluginSession {
         progressBucket = RigTokenBucket(rate: limits.progressRate, burst: limits.progressRate)
         logBucket = RigTokenBucket(rate: limits.logRate, burst: limits.logRate)
         storageBucket = RigTokenBucket(rate: limits.storageRate, burst: limits.storageBurst)
+        panelSetBucket = RigTokenBucket(rate: limits.panelSetRate, burst: limits.panelSetBurst)
+        panelUpdateBucket = RigTokenBucket(rate: limits.panelUpdateRate, burst: limits.panelUpdateBurst)
+        settingsSetBucket = RigTokenBucket(rate: limits.settingsSetRate, burst: limits.settingsSetBurst)
+        panelInputBucket = RigTokenBucket(rate: limits.panelInputRate, burst: limits.panelInputBurst)
         bigBucket = RigTokenBucket(rate: limits.bigBytesRate,
                                    burst: max(limits.bigBytesBurst, Double(limits.bigMessageBytes)))
         getBucket = RigTokenBucket(rate: limits.getRate, burst: limits.getBurst)
         subscribeBucket = RigTokenBucket(rate: limits.subscribeRate, burst: limits.subscribeBurst)
         wsBucket = RigTokenBucket(rate: limits.wsCallRate, burst: limits.wsCallBurst)
         httpBucket = RigTokenBucket(rate: limits.httpRate, burst: limits.httpBurst)
+        playNotesBucket = RigTokenBucket(rate: limits.playNotesRate, burst: limits.playNotesBurst)
+        playStartBucket = RigTokenBucket(rate: limits.playStartRate, burst: limits.playStartBurst)
+        setlistBucket = RigTokenBucket(rate: limits.setlistRate, burst: limits.setlistBurst)
         badWindow = RigEventWindow(window: limits.misbehaviourWindow)
         deniedWindow = RigEventWindow(window: limits.misbehaviourWindow)
         limitedWindow = RigEventWindow(window: limits.misbehaviourWindow)
@@ -1050,6 +1100,7 @@ final class RigPluginSession {
         if !Self.builtIn.contains(method) {
             // lane PL7: an integration's topics and rates are checked here, before the main page or the broker sees
             // the call (so a refusal counts toward probing or the suspension like any other)
+            if let out = panelGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = integrationGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if extraMethods.contains(method) {
                 if pluginCalls.count >= Self.maxPendingCalls {
@@ -1171,10 +1222,69 @@ final class RigPluginSession {
         case "rig.subscribe": ok = subscribeBucket.take(now)
         case "net.ws.open", "net.ws.send", "net.ws.close": ok = wsBucket.take(now)
         case "net.http": ok = httpBucket.take(now)
+        case "play.notes": ok = playNotesBucket.take(now)
+        case "play.start", "play.stop": ok = playStartBucket.take(now)
+        case "setlist.set", "setlist.undo": ok = setlistBucket.take(now)
         default: return nil
         }
         if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
+        // PLAYNOTES: the events' shape and ranges (RigPluginPlayPolicy), before the main page sees them; a refusal
+        // is the plugin's mistake, counted like any other bad call (invalid / too-large answer, no suspension)
+        if let why = RigPluginPlayPolicy.check(method, a) {
+            bump("playRefused")
+            return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
+        }
+        // SETLIST: the call's shape (RigPluginSetlistPolicy) before the main page sees it; the page checks the
+        // library (song ids, names, keys) and is the authority on what it writes
+        if let why = RigPluginSetlistPolicy.check(method, a) {
+            bump("setlistRefused")
+            return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
+        }
         return nil
+    }
+
+    /// PANELS (PANEL.md): panel.set / panel.update / settings.set take their §12 bucket (else `rate-limited`, counted
+    /// toward the suspension), then their items or values are checked here (RigPluginPanel), so a refused call
+    /// changes nothing and never reaches the main page. nil: go on to the method's handler (RigPluginPanels).
+    private func panelGate(_ id: Any, _ method: String, _ a: [String: Any], _ now: TimeInterval) -> [Output]? {
+        let ok: Bool
+        switch method {
+        case "panel.set": ok = panelSetBucket.take(now)
+        case "panel.update": ok = panelUpdateBucket.take(now)
+        case "settings.set": ok = settingsSetBucket.take(now)
+        default: return nil
+        }
+        if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
+        let why: RigPanelError?
+        switch method {
+        case "panel.set":
+            if case .failure(let e) = panel.set(a) { why = e } else { why = nil }
+        case "panel.update":
+            if case .failure(let e) = panel.update(a) { why = e } else { why = nil }
+        default:
+            if case .failure(let e) = RigPluginPanelModel.checkSettings(a, manifest) { why = e } else { why = nil }
+        }
+        if let why {
+            bump("panelRefused")
+            return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
+        }
+        bump(method == "settings.set" ? "settingsSet" : "panelCalls")
+        return nil
+    }
+
+    /// PANELS: the user's input on panel item `itemId` (from the main page): the `panel.input` event to send, or nil
+    /// (no panel, an item that doesn't take this input, over 30 a second, or the run isn't up / is stopping).
+    func panelInput(_ itemId: String, _ value: Any?, now: TimeInterval) -> [String: Any]? {
+        guard welcomed, !stopping, !ended, panel.items != nil else { return nil }
+        guard panelInputBucket.take(now) else { bump("panelInputDropped"); return nil }
+        guard let data = panel.input(itemId, value) else { bump("panelInputRefused"); return nil }
+        return ["v": 1, "t": "event", "name": "panel.input", "data": data]
+    }
+
+    /// PANELS: the panel shows or hides (or the run has just started): the `panel.shown` event, or nil.
+    func panelShown(_ shown: Bool) -> [String: Any]? {
+        guard welcomed, !stopping, !ended, has("panel") else { return nil }
+        return ["v": 1, "t": "event", "name": "panel.shown", "data": ["shown": shown]]
     }
 
     /// Lane PL7: a later lane's handler refused a call with `no-permission` (a URL outside the `net` entries) or
@@ -1426,6 +1536,51 @@ final class RigPluginSession {
         guard let n = v as? NSNumber, !isBool(n) else { return false }
         let d = n.doubleValue
         return d.isFinite && d == d.rounded()
+    }
+}
+#endif
+
+#if os(macOS)
+/// SETLIST (API 1.1, rigbuild SETLIST.md, SDK api.md §9.7): the shape of setlist.set / setlist.undo, checked in the
+/// session before the main page sees a call. Pure (unit-tested by tests/plugins/main.swift). The page
+/// (app/js/plugin-setlist.js) checks the library: song ids, key names, the setlist's owner.
+enum RigPluginSetlistPolicy {
+    static let maxItems = 100
+    static let nameMax = 60
+    static let hands: Set<String> = ["follow", "keep"]
+
+    /// nil = fine; else the api.md §11.1 code and the words.
+    static func check(_ method: String, _ a: [String: Any]) -> (code: String, message: String)? {
+        switch method {
+        case "setlist.undo":
+            return a.isEmpty ? nil : ("invalid", "setlist.undo takes no arguments")
+        case "setlist.set":
+            if let k = a.keys.sorted().first(where: { !["name", "items", "hands"].contains($0) }) {
+                return ("invalid", "setlist.set: unknown field \(k)")
+            }
+            guard let name = a["name"] as? String, !name.isEmpty, name.count <= 4 * nameMax else {
+                return ("invalid", "setlist.set name: 1-\(nameMax) characters")
+            }
+            if let h = a["hands"] {
+                guard let hs = h as? String, hands.contains(hs) else {
+                    return ("invalid", "setlist.set hands: \"follow\" or \"keep\"")
+                }
+            }
+            guard let items = a["items"] as? [Any] else { return ("invalid", "setlist.set items: an array") }
+            if items.count > maxItems { return ("too-large", "setlist.set items: at most \(maxItems)") }
+            for (i, it) in items.enumerated() {
+                guard let o = it as? [String: Any], o.keys.allSatisfy({ $0 == "song" || $0 == "key" }),
+                      let song = o["song"] as? String, !song.isEmpty, song.count <= 128 else {
+                    return ("invalid", "setlist.set items[\(i)]: {song, key?}")
+                }
+                if let k = o["key"], !((k as? String).map { $0.count >= 1 && $0.count <= 4 } ?? false) {
+                    return ("invalid", "setlist.set items[\(i)].key: a key name like G, Bb or F#m")
+                }
+            }
+            return nil
+        default:
+            return nil
+        }
     }
 }
 #endif

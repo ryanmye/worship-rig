@@ -374,6 +374,23 @@ try {
     await sleep(200);
     await probe(MAC_ONLY_HIDDEN);
     await page.evaluate(() => window.__remote.views.perform.closeQuick());
+    // PANELS (2.2): plugin-panels.js never runs on the remote, so no plugin tab reaches it; one put on the remote's
+    // sidebar by hand (the module plugin-panels.js would add, its panel's root) stands in, so the three selectors are
+    // checked against the real sidebar and shown hidden
+    const PLUGIN_MOD = 'plugin:com.example.hello';
+    await page.evaluate((id) => {
+      const sb = window.__remote.views.perform.sidebar;
+      sb.addModule({ id, label: 'Hello', blurb: 'Hello: a plugin’s panel', icon: '<path d="M4 4h16v16H4z"/>',
+        badge: () => null, mount: (el) => {
+          const d = Object.assign(document.createElement('div'), { textContent: 'Hello' });
+          d.dataset.testid = 'v6-plp-panel';
+          el.append(d);
+          return { destroy: () => d.remove() };
+        } });
+      sb.open(id, true);
+    }, PLUGIN_MOD);
+    await sleep(200);
+    await probe(MAC_ONLY_HIDDEN);
     const missing = [...FRIENDLY_HIDDEN, ...MAC_ONLY_HIDDEN, ...PHONE_HIDDEN].filter((s) => !found.has(s));
     assert.deepEqual(missing, []);
     // and each is hidden where it is listed
@@ -381,6 +398,13 @@ try {
       const shown = await page.locator(sel).evaluateAll((els) => els.filter((e) => e.getClientRects().length).length);
       assert.equal(shown, 0, `${sel} hidden`);
     }
+    // named here too, so a list that lost them fails: the plugin's tab, rail icon and panel are all out of sight
+    const pluginShown = await page.evaluate((id) => [`[data-testid="v6-sb-tab-${id}"]`, `[data-testid="v6-rb-${id}"]`,
+      '[data-testid="v6-plp-panel"]'].map((q) => [q, document.querySelectorAll(q).length,
+      [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length).length]), PLUGIN_MOD);
+    assert.deepEqual(pluginShown.map(([q, n, shown]) => [q, n > 0, shown]), pluginShown.map(([q]) => [q, true, 0]));
+    await page.evaluate((id) => window.__remote.views.perform.sidebar.removeModule(id), PLUGIN_MOD);
+    await select(page, 'play');
   });
 
   await T('phone Chart: a chart file picked on the phone is imported through the chart’s own path (store.setChart)',
@@ -573,6 +597,35 @@ try {
     const n = mac.actions.filter((a) => a === 'panic').length;
     await laptop.keyboard.press(`${MOD}+.`);
     await until(() => mac.actions.filter((a) => a === 'panic').length > n, 3000, '⌘. = PANIC on the Mac');
+  });
+
+  // PANELS (2.2): on the laptop the v6 sidebar's tabs and rail show, so a plugin's tab would too without
+  // MAC_ONLY_HIDDEN: one put on the sidebar by hand (as plugin-panels.js would on the Mac) shows nothing here
+  await T('laptop: a plugin’s sidebar tab, rail button and panel stay hidden (PANELS, MAC_ONLY_HIDDEN)', async () => {
+    const id = 'plugin:com.example.hello';
+    await laptop.click(tid('rf-rail-play'));
+    await laptop.evaluate((m) => {
+      const sb = window.__remote.views.perform.sidebar;
+      sb.addModule({ id: m, label: 'Hello', blurb: 'Hello: a plugin’s panel', icon: '<path d="M4 4h16v16H4z"/>',
+        badge: () => null, mount: (el) => {
+          const d = Object.assign(document.createElement('div'), { textContent: 'Hello' });
+          d.dataset.testid = 'v6-plp-panel';
+          el.append(d);
+          return { destroy: () => d.remove() };
+        } });
+      sb.open(m, true);
+    }, id);
+    try {
+      await sleep(200);
+      const seen = await laptop.evaluate((m) => [`[data-testid="v6-sb-tab-${m}"]`, `[data-testid="v6-rb-${m}"]`,
+        '[data-testid="v6-plp-panel"]'].map((q) => [q, document.querySelectorAll(q).length > 0,
+        [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length).length]), id);
+      assert.deepEqual(seen, seen.map(([q]) => [q, true, 0]), 'there, and out of sight');
+      // Rig's own tabs still show beside it
+      assert.equal(await visible(laptop, tid('v6-sb-tab-setlist')), true);
+    } finally {
+      await laptop.evaluate((m) => window.__remote.views.perform.sidebar.removeModule(m), id);
+    }
   });
 
   await T('laptop Settings: Chord charts off takes the chart away and on brings it back (this device’s); a panel’s ✕ '

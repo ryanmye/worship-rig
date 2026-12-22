@@ -7,6 +7,7 @@
 // side checks them (`--sign-vectors`: the same canonical bytes, valid signatures, a SIGNATURE.json and a catalogue);
 // then the real plugins/setflow is signed, zipped and served with a signed catalogue from a local HTTP server, and
 // `--catalog-e2e` runs the app's whole pipeline against it (and against a wrong zip and a redirect off the origin).
+// Lane CATALOG (2.2, D69): the same pipeline on a catalogue whose entry has `newer`, as Rig 2.1.2 and as Rig 2.2.0.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -185,11 +186,16 @@ test('PLUGINS21 e2e: the real plugins/setflow, signed with a throwaway key, inst
         zip: { url: `http://127.0.0.1:${port}/dl/${path.basename(zip)}`, sha256: sha256(zipBytes),
           size: zipBytes.length },
         permissionsSummary: ['Connect to SetFlow on your local network'] }], revoked: [] }, key);
+    // the Rig version the install runs as: the one the plugin needs (SetFlow 1.1: 2.2.0, API 1.1 with a panel), at
+    // least 2.1.0 (catalogue installs came in 2.1)
+    const newer = (a, b) => (a.split('.').map(Number).reduce((d, x, i) => d || x - b.split('.').map(Number)[i], 0) > 0
+      ? a : b);
+    const rigVersion = newer(manifest.minRig, '2.1.0');
     const run = (name) => new Promise((resolve) => {
       const scratch = path.join(work, name);
       fs.mkdirSync(scratch);
       execFile(path.join(out, 'plugin-unit'), ['--catalog-e2e', `http://127.0.0.1:${port}/plugins/index.json`,
-        `test-e2e:${key.pub}`, `http://127.0.0.1:${port}/dl`, scratch, '2.1.0', manifest.id], { encoding: 'utf8' },
+        `test-e2e:${key.pub}`, `http://127.0.0.1:${port}/dl`, scratch, rigVersion, manifest.id], { encoding: 'utf8' },
       (err, stdout, stderr) => resolve({ err, stdout, stderr }));
     });
     try {
@@ -204,7 +210,7 @@ test('PLUGINS21 e2e: the real plugins/setflow, signed with a throwaway key, inst
       assert.equal(r.enabled, false, 'installed disabled: the permission sheet enables it');
       assert.equal(r.entryServes, true, 'main.js served (its hash checked)');
       assert.deepEqual(r.files, Object.keys(files).sort());
-      assert.deepEqual(r.offers202, ['needs-rig'], 'minRig 2.1.0 is greyed out in 2.0.2');
+      assert.deepEqual(r.offers202, ['needs-rig'], `minRig ${manifest.minRig} is greyed out in 2.0.2`);
       assert.deepEqual(r.offers, ['install']);
       mode = 'wrong';
       const wrong = JSON.parse((await run('wrong')).stdout);
@@ -218,3 +224,56 @@ test('PLUGINS21 e2e: the real plugins/setflow, signed with a throwaway key, inst
       server.close();
     }
   });
+
+test('CATALOG e2e: an entry with `newer` installs each Rig its own release', { skip, timeout: 180000 }, async () => {
+  assert.ok(out && fs.existsSync(path.join(out, 'plugin-unit')), 'the unit binary (first test)');
+  const work = fs.mkdtempSync(path.join(out, 'newer-'));
+  const key = throwawayKey();
+  const id = 'org.example.two';
+  const zips = {};
+  const release = (version, minRig) => {
+    const dir = path.join(work, version);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ api: '1.0', id, name: 'Two', version, minRig,
+      author: 'a', kind: 'integration', entry: 'main.js', license: 'MIT', permissions: { notify: true },
+      integration: {} }));
+    fs.writeFileSync(path.join(dir, 'main.js'), `export const v = '${version}';\n`);
+    signFolder(dir, id, version, key, 'test-newer');
+    const zip = path.join(work, `${id}-${version}.zip`);
+    const z = spawnSync('/usr/bin/ditto', ['-c', '-k', '--norsrc', '--noextattr', dir, zip]);
+    assert.equal(z.status, 0, String(z.stderr));
+    zips[`/dl/${path.basename(zip)}`] = fs.readFileSync(zip);
+    return { version, minRig, zip: { url: `http://127.0.0.1:${port}/dl/${path.basename(zip)}`,
+      sha256: sha256(fs.readFileSync(zip)), size: fs.statSync(zip).size } };
+  };
+  let catalogue = '';
+  const server = http.createServer((req, res) => {
+    const body = req.url === '/index.json' ? catalogue : zips[req.url];
+    res.statusCode = body ? 200 : 404;
+    res.end(body || '');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  try {
+    const top = release('1.0.1', '2.1.0');
+    const newer = [release('1.1.0', '2.2.0')];
+    catalogue = signCatalogue({ seq: 3, generated: new Date(0).toISOString(), keyId: 'test-newer',
+      plugins: [{ id, name: 'Two', description: '', kind: 'integration', ...top, newer }], revoked: [] }, key);
+    for (const [rig, want] of [['2.1.2', '1.0.1'], ['2.2.0', '1.1.0']]) {
+      const scratch = path.join(work, `rig-${rig}`);
+      fs.mkdirSync(scratch);
+      const stdout = await new Promise((resolve, reject) => {
+        execFile(path.join(out, 'plugin-unit'), ['--catalog-e2e', `http://127.0.0.1:${port}/index.json`,
+          `test-newer:${key.pub}`, `http://127.0.0.1:${port}/dl`, scratch, rig, id], { encoding: 'utf8' },
+        (err, so, se) => (err ? reject(new Error(se)) : resolve(so)));
+      });
+      const r = JSON.parse(stdout);
+      assert.equal(r.ok, true, r.error);
+      assert.equal(r.version, want, `Rig ${rig} installs ${want}`);
+      assert.deepEqual(r.offers, ['install']);
+      assert.deepEqual(r.offers202, ['needs-rig']);
+    }
+  } finally {
+    server.close();
+  }
+});

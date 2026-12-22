@@ -1205,3 +1205,64 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   withdrew stays refused (now also at a folder install); the network rules are unchanged. A folder plugin and a
   catalogue plugin never replace each other: the installed one has to be removed first.
 - The developer switch now turns on only the Web Inspector for plugin pages.
+
+## D67: Plugins can play notes (plugin API 1.1 `play`, Rig 2.2; coordinator rulings for Ryan, 2026-12-21)
+
+- An integration with the new `play` permission (manifest `"permissions": {"play": true}`, `"api": "1.1"`, minRig
+  2.2.0) decides which notes when; Rig plays them on the user's own instruments with its own engine. The sheet says
+  "Play notes on your instruments (stops when you play or press Panic)". API 1.0 manifests load unchanged.
+- **Rig's caps, not the plugin's**: 64 events a call, 12 note-ons in any second, 16 notes at once, 256 waiting,
+  velocity 96 at most, at most 10 s ahead (1 s late plays at once), notes 0.05 to 60 s, notes 21 to 108. One plugin
+  plays at a time.
+- **It stops by itself**: when the player plays a note (default), on PANIC, an audio restart, a reload of Rig's
+  window, and with the plugin's run (Stop, Pause all, disable, remove, update, revocation, crash, quit). Safe start
+  starts no plugin. A song switch releases every note and keeps the session. Per plugin, the user may turn on
+  "Keep playing quietly while I play" (Rig keeps it): the plugin then goes on under the player at velocity 40 at most;
+  PANIC and Pause all always stop it.
+- **Places** (the coordinator's ruling): a note may name one place of the current song (`place` 0..15); it
+  then sounds there only, whatever that place's key range or keyboard filter. Without `place` a note plays as a
+  keyboard would. The native core aims it (capability `noteSlot`, bridge minor 8); the web engine can't, so there a
+  placed note is skipped, never stacked on every place. The `song` topic lists the filled places
+  (`places: [{place, name, kind, group, muted}]`) under `read: song`.
+- **Agreed**: the sustain pedal doesn't count as the player playing; Perform Lock doesn't stop or block plugin notes;
+  no `player` topic (play.player in keep-playing mode is enough).
+
+## D68: Plugins can have their own tab in Perform's sidebar (plugin API 1.1 `panel`, Rig 2.2; owner's ask, 2026-12-21)
+
+- The owner, about Perform's sidebar tabs (Drone · Setlist · Notes · Click · Chart): "allow plugins to have their own
+  panel here too". The contract is PANEL.md (coordinator rulings for 2.2, kept by the PANELS lane); details are in
+  CONTRACT_CHANGES "## PANELS (2.2)". (D67 is PLAYNOTES' `play`; the two share the API 1.1 bump.)
+- **Declarative, drawn by Rig.** A plugin sends a list of items (heading, text, status, button, toggle, choice,
+  slider, row) and Rig draws them with its own sidebar parts. A plugin never puts its own page on screen, so a panel
+  follows every theme, keeps 44 px targets and the Perform Lock rules, can't look like Rig's own controls (the
+  header names the plugin) and can't cover PANIC.
+- **Who may ask.** Importers and integrations (a content pack runs no code), with `"api": "1.1"`, a `panel: {title}`
+  block and `permissions.panel: true`. The permission sheet says "Add a tab to Perform’s sidebar".
+- **Where.** The Mac app, where plugins run. Not on the iPad app or the remote in 2.2. A new tab is added at the end,
+  shown; the customize list hides or orders it like Rig's own. Disabled or removed: the tab goes, and its place and
+  hidden choice are kept for a reinstall. Not running: the tab stays and says so, with Start when Settings › Plugins
+  could start it.
+- **Lock.** Under Perform Lock a panel's buttons, toggles, segments and Start need the same 600 ms hold as the
+  drone's key grid; its sliders and long lists are frozen.
+- **`settings.set`** (coordinator, 12-21): a panel's toggles and choices write the plugin's own declared settings,
+  checked like the Settings form, so the panel and Settings › Plugins stay one source of truth. A plugin can never
+  write a secret, a `lan-host` field or a field a `net` entry names: that would let it move its own network grant.
+
+## D69: The catalogue keeps the release an older Rig can run (Rig 2.2; coordinator's brief, 2026-12-21)
+
+- **Problem.** The signed catalogue has one entry per plugin. SetFlow 1.1.0 needs Rig 2.2.0; in the place of 1.0.1 it
+  would leave Rig 2.1 with "Needs Worship Rig 2.2.0" and no SetFlow to install at all.
+- **An entry's own fields stay what Rig 2.1 reads** (SetFlow 1.0.1, minRig 2.1.0). Later releases that need a later
+  Rig go in a new optional `newer` list in the entry (at most 8, each version above the entry's).
+- **Rig 2.2 picks, per plugin**, the highest version not withdrawn whose minRig it meets, among the entry's release and
+  `newer`. Available, updates, installs and the download checks use that one. When none fits, "needs Worship Rig"
+  names the lowest minRig listed.
+- **One catalogue file, not two.** Rig 2.1.0, 2.1.1 and 2.1.2 ignore fields they don't know and check the signature
+  over all of them, so they accept this catalogue as it is (checked against the shipped code: CONTRACT_CHANGES
+  "## CATALOG (2.2)"). A second index only 2.2 reads would have meant two `seq` floors and two revocation lists.
+- **A bad `newer` refuses the whole catalogue**, as any bad entry does (D65): it is signed, so it is a publishing bug.
+- **Unchanged**: `seq` and the digest, revoked versions, and D66's rule that folder and catalogue installs never
+  replace each other.
+- **Publishing**: `release-plugin.sh` needs no new option. A release with a higher minRig goes beside the listed one;
+  one with the same or a lower minRig takes the place of the older releases it covers. Revoking the entry's own
+  release makes the next one the entry.

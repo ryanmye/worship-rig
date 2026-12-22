@@ -37,6 +37,9 @@ export const FOLDER_SIGNED_LINE = 'Added from a folder, signed by Worship Rig: u
  */
 export const RIG_OWN_PORTS = Object.freeze({ from: 8437, to: 8459 });
 
+/** PANELS (API 1.1, PANEL.md "Manifest"): the sheet's line for `panel`. */
+export const PANEL_LINE = 'Add a tab to Perform’s sidebar';
+
 /** permissions.md `quotaGB`: the default for an importer that writes. */
 export const DEFAULT_QUOTA_GB = 2;
 
@@ -70,6 +73,12 @@ export const ACTION_WORDS = Object.freeze({
   transposeUp: 'Raise the key a semitone', transposeDown: 'Lower the key a semitone', transposeBy: 'Change the key',
   toggleClick: 'Turn the click on or off', startClick: 'Start the click', stopClick: 'Stop the click',
 });
+
+/** PLAYNOTES: the `play` permission's sheet line (spec/permissions.md). */
+export const PLAY_WORDS = 'Play notes on your instruments (stops when you play or press Panic)';
+/** SETLIST (API 1.1, Rig 2.2): the `setlist` permission's sheet line (spec/permissions.md, SETLIST.md). */
+export const SETLIST_WORDS = 'Build setlists from your library and set those songs\' keys (never deletes songs or '
+  + 'changes their sounds)';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -142,7 +151,13 @@ export function permissionLines(perms, kind, full, fields) {
   for (const e of list(p.exports)) {
     if (isObj(e)) add('exports', `Add ${quoted(clean(e.label))} to MIDI Learn and pedals`);
   }
+  // PLAYNOTES (API 1.1, Rig 2.2): spec/permissions.md's sheet wording, word for word
+  if (p.play === true) add('play', PLAY_WORDS);
+  // SETLIST (API 1.1): spec/permissions.md's sheet wording, word for word
+  if (p.setlist === true) add('setlist', SETLIST_WORDS);
   if (p.notify === true) add('notify', 'Show short messages in Rig (at most one every 10 seconds)');
+  // PANELS (API 1.1, PANEL.md): its own tab in Perform's sidebar (Rig draws it; the plugin fills it)
+  if (p.panel === true) add('panel', PANEL_LINE);
   if (!out.length && kind !== undefined) add('none', 'Nothing: it asks for no permissions.');
   return out;
 }
@@ -229,7 +244,12 @@ export function lastErrorOf(p) {
 export function fieldInput(f, v) {
   if (v === undefined || v === null) return '';
   if (f.type === 'map') {
-    return isObj(v) ? Object.entries(v).map(([k, x]) => `${k} = ${x}`).join('\n') : '';
+    // REAL22: the Mac's own order changes from launch to launch (a Swift dictionary): numbers in order (verse = 1,
+    // chorus = 2, bridge = 3), then the words by name
+    const num = (x) => (typeof x === 'number' ? x : Infinity);
+    const order = ([a, x], [b, y]) => (num(x) === num(y) ? (a < b ? -1 : 1) : num(x) - num(y));
+    return isObj(v) ? Object.entries(v).sort(order)
+      .map(([k, x]) => `${k} = ${x}`).join('\n') : '';
   }
   return String(v);
 }

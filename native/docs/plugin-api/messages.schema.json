@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:worship-rig:plugin-api:1.0:messages",
-  "title": "Worship Rig plugin messages, API 1.0",
+  "title": "Worship Rig plugin messages, API 1.0 and 1.1",
   "$comment": "MIT, Copyright (c) 2026 Ryan Ye. Every message in either direction (PLUGINS-PROPOSAL §3.2, with the §3.3/§3.4 limits a schema can hold, and review round 1). The root accepts a well-formed message going either way; #/$defs/fromPlugin and #/$defs/fromHost add the direction rules, and #/$defs/value.* check the results a plugin returns to the host's calls. Readers ignore fields they don't know, so no message object sets additionalProperties. The host checks a call's method name before this schema (an unknown or wrong-direction method answers unknown-method), and readers must not enforce the event-name and error-code enums: they are 1.0's sets. Size limits (64 KiB per message) are checked on the JSON text, outside the schema; see spec/api.md §8.1. A pattern must match the whole value; no identifier may contain a line terminator.",
   "type": "object",
   "required": [
@@ -228,6 +228,9 @@
                   "storage.set",
                   "status.set",
                   "ui.notify",
+                  "panel.set",
+                  "panel.update",
+                  "settings.set",
                   "fs.list",
                   "fs.stat",
                   "fs.open",
@@ -244,7 +247,12 @@
                   "net.ws.open",
                   "net.ws.send",
                   "net.ws.close",
-                  "net.http"
+                  "net.http",
+                  "play.start",
+                  "play.notes",
+                  "play.stop",
+                  "setlist.set",
+                  "setlist.undo"
                 ]
               }
             }
@@ -544,6 +552,9 @@
             "storage.set",
             "status.set",
             "ui.notify",
+            "panel.set",
+            "panel.update",
+            "settings.set",
             "fs.list",
             "fs.stat",
             "fs.open",
@@ -564,7 +575,12 @@
             "net.ws.send",
             "net.ws.close",
             "net.http",
-            "action.invoke"
+            "play.start",
+            "play.notes",
+            "play.stop",
+            "action.invoke",
+            "setlist.set",
+            "setlist.undo"
           ]
         },
         "args": {
@@ -678,6 +694,72 @@
             "properties": {
               "args": {
                 "$ref": "#/$defs/args.ui.notify"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "panel.set"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.panel.set"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "panel.update"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.panel.update"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "settings.set"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.settings.set"
               }
             }
           }
@@ -1080,6 +1162,69 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "play.notes"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.play.notes"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "setlist.set"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.setlist.set"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "setlist.undo"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.setlist.undo"
+              }
+            }
+          }
         }
       ]
     },
@@ -1164,8 +1309,13 @@
                 "system.sleep",
                 "system.wake",
                 "stop.warning",
+                "panel.input",
+                "panel.shown",
                 "net.ws.message",
-                "net.ws.closed"
+                "net.ws.closed",
+                "play.stopped",
+                "play.released",
+                "play.player"
               ]
             },
             {
@@ -1173,7 +1323,7 @@
               "pattern": "^state\\.(song|setlist|snapshot|transport|lock|library\\.index|library\\.charts)$"
             }
           ],
-          "$comment": "1.0's set: a reader must ignore an event name it doesn't know."
+          "$comment": "1.0's set, and 1.1's play.* and panel.* events: a reader must ignore an event name it doesn't know."
         }
       },
       "allOf": [
@@ -1225,6 +1375,50 @@
           "if": {
             "properties": {
               "name": {
+                "const": "panel.input"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.panel.input"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "panel.shown"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.panel.shown"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
                 "const": "net.ws.message"
               }
             },
@@ -1261,6 +1455,72 @@
             "properties": {
               "data": {
                 "$ref": "#/$defs/data.net.ws.closed"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "play.stopped"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.play.stopped"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "play.released"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.play.stopped"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "play.player"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.play.player"
               }
             }
           }
@@ -1457,6 +1717,518 @@
           "$ref": "#/$defs/plainText",
           "minLength": 1,
           "maxLength": 80
+        }
+      }
+    },
+    "args.panel.set": {
+      "description": "API 1.1 (Rig 2.2): the whole panel, in order (api.md §9.6). Rig also checks what a schema can't: at most 48 items with the ones inside rows (too-large past it), ids unique in the whole panel, a choice's option values unique and its value one of them.",
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/panelItem"
+          }
+        }
+      }
+    },
+    "args.panel.update": {
+      "description": "API 1.1: new values for some props of the item with this id. Any prop of that item's type except type, id and items; the changed item must still be valid (Rig checks it against the item's type), or nothing changes.",
+      "type": "object",
+      "required": [
+        "id",
+        "props"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/panelId"
+        },
+        "props": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": false,
+            "id": false,
+            "items": false,
+            "text": {
+              "$ref": "#/$defs/panelString"
+            },
+            "tone": {
+              "$ref": "#/$defs/panelItem.text/properties/tone"
+            },
+            "label": {
+              "type": "string"
+            },
+            "style": {
+              "$ref": "#/$defs/panelItem.button/properties/style"
+            },
+            "pressed": {
+              "type": "boolean"
+            },
+            "disabled": {
+              "type": "boolean"
+            },
+            "value": {
+              "type": [
+                "boolean",
+                "number",
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "options": {
+              "$ref": "#/$defs/panelItem.choice/properties/options"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "step": {
+              "$ref": "#/$defs/panelItem.slider/properties/step"
+            },
+            "valueText": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "args.settings.set": {
+      "description": "API 1.1 (Rig 2.2, needs the panel permission): new values for some of the plugin's own settings, keyed by the manifest's setting keys (api.md §9.6). Rig checks each value against its field like the Settings form (null clears a field that isn't required), and refuses a key the manifest doesn't declare, a lan-host or secret field and a field a net entry names; all or nothing.",
+      "type": "object",
+      "required": [
+        "values"
+      ],
+      "properties": {
+        "values": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null",
+              "object"
+            ]
+          }
+        }
+      }
+    },
+    "panelId": {
+      "description": "A panel item's id: unique in the whole panel, rows included.",
+      "type": "string",
+      "pattern": "^[a-z0-9_-]{1,32}$"
+    },
+    "panelString": {
+      "description": "A required string in a panel: plain text (never HTML). Rig cleans it like other display text and cuts a long one with \"…\" (label 40, text 200, option label 24 characters) instead of refusing it; empty after cleaning is invalid.",
+      "type": "string",
+      "minLength": 1
+    },
+    "panelItem": {
+      "description": "One item of a panel (api.md §9.6). A field that isn't in the table for its type is invalid.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "heading",
+            "text",
+            "button",
+            "toggle",
+            "choice",
+            "slider",
+            "row",
+            "status"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/panelId"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "heading"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/panelItem.heading"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "text"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/panelItem.text"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "button"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/panelItem.button"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "toggle"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/panelItem.toggle"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "choice"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/panelItem.choice"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "slider"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/panelItem.slider"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "row"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/panelItem.row"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "status"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/panelItem.status"
+          }
+        }
+      ]
+    },
+    "panelItem.heading": {
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": true,
+        "id": true,
+        "text": {
+          "$ref": "#/$defs/panelString"
+        }
+      }
+    },
+    "panelItem.text": {
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": true,
+        "id": true,
+        "text": {
+          "$ref": "#/$defs/panelString"
+        },
+        "tone": {
+          "enum": [
+            "plain",
+            "muted",
+            "warn"
+          ]
+        }
+      }
+    },
+    "panelItem.button": {
+      "required": [
+        "id",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": true,
+        "id": true,
+        "label": {
+          "$ref": "#/$defs/panelString"
+        },
+        "style": {
+          "enum": [
+            "primary",
+            "plain"
+          ]
+        },
+        "pressed": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "panelItem.toggle": {
+      "required": [
+        "id",
+        "label",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": true,
+        "id": true,
+        "label": {
+          "$ref": "#/$defs/panelString"
+        },
+        "value": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "panelItem.choice": {
+      "description": "Up to 5 options draw as segmented buttons, more as the sidebar's own list. value is one of the options' values, or null (nothing picked).",
+      "required": [
+        "id",
+        "options",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": true,
+        "id": true,
+        "label": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 24,
+          "items": {
+            "$ref": "#/$defs/panelOption"
+          }
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "panelOption": {
+      "type": "object",
+      "required": [
+        "value",
+        "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": [
+            "string",
+            "number"
+          ],
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "label": {
+          "$ref": "#/$defs/panelString"
+        }
+      }
+    },
+    "panelItem.slider": {
+      "description": "min must be below max; a value outside min…max is clamped. Without a step, any value.",
+      "required": [
+        "id",
+        "label",
+        "min",
+        "max",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": true,
+        "id": true,
+        "label": {
+          "$ref": "#/$defs/panelString"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "value": {
+          "type": "number"
+        },
+        "valueText": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "panelItem.row": {
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": true,
+        "id": true,
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/panelItem"
+              },
+              {
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "button",
+                      "toggle"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "panelItem.status": {
+      "description": "One live line, announced politely.",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": true,
+        "id": true,
+        "text": {
+          "$ref": "#/$defs/panelString"
+        }
+      }
+    },
+    "data.panel.input": {
+      "description": "A button sends {id}; a toggle {id, value: boolean}; a choice {id, value: an option's value}; a slider {id, value: number}.",
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/panelId"
+        },
+        "value": {
+          "type": [
+            "boolean",
+            "number",
+            "string"
+          ]
+        }
+      }
+    },
+    "data.panel.shown": {
+      "type": "object",
+      "required": [
+        "shown"
+      ],
+      "properties": {
+        "shown": {
+          "type": "boolean"
         }
       }
     },
@@ -1958,6 +2730,165 @@
         "values": {
           "type": "object",
           "maxProperties": 32
+        }
+      }
+    },
+    "args.play.notes": {
+      "type": "object",
+      "required": [
+        "events"
+      ],
+      "properties": {
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/playEvent"
+          }
+        }
+      }
+    },
+    "playEvent": {
+      "description": "API 1.1: one note. at = session seconds (0 = when play.start was answered), note = a physical note (Easy Transpose applies), vel = velocity, dur = seconds, place = one place of the song (optional). Rig's other caps (density, notes at once, how far ahead) are in api.md §9.5.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at",
+        "note",
+        "vel",
+        "dur"
+      ],
+      "properties": {
+        "at": {
+          "type": "number",
+          "minimum": 0
+        },
+        "note": {
+          "type": "integer",
+          "minimum": 21,
+          "maximum": 108
+        },
+        "vel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 96
+        },
+        "dur": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 60
+        },
+        "place": {
+          "description": "Optional: one of the current song's places (0-based, the song topic's places[].place); the note sounds there only. Absent: every place whose key range covers the note.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        }
+      }
+    },
+    "data.play.stopped": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "$comment": "player, panic, audio, page (play.stopped); song (play.released). A reader treats an unknown reason the same way."
+        }
+      }
+    },
+    "data.play.player": {
+      "type": "object",
+      "required": [
+        "playing"
+      ],
+      "properties": {
+        "playing": {
+          "type": "boolean"
+        }
+      }
+    },
+    "args.setlist.set": {
+      "type": "object",
+      "required": [
+        "name",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Rig cleans it and cuts it to 60 characters; a setlist this plugin made with this name is replaced."
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/setlistItem"
+          }
+        },
+        "hands": {
+          "enum": [
+            "follow",
+            "keep"
+          ],
+          "description": "follow (default): the hands move with the key (Perform's key grid); keep: Easy Transpose takes the difference (Perform's transpose)."
+        }
+      }
+    },
+    "setlistItem": {
+      "type": "object",
+      "required": [
+        "song"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "song": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "A library song id (library.index)."
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-G][#b]?m?$",
+          "description": "The key the band hears, e.g. G, Bb, F#m."
+        }
+      }
+    },
+    "args.setlist.undo": {
+      "type": "object",
+      "maxProperties": 0
+    },
+    "value.setlist.set": {
+      "type": "object",
+      "required": [
+        "id",
+        "created",
+        "songs",
+        "keys"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "created": {
+          "type": "boolean"
+        },
+        "songs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "keys": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         }
       }
     }

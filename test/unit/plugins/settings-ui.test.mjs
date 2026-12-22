@@ -54,6 +54,11 @@ test('sheet: every permission kind in plain words; the spec\'s own wording where
   assert.equal(texts({ net: [...both.net, { proto: 'http', host: '$setting:host', port: 80, scope: 'lan' }] },
     'integration').length, 4, 'another port is its own line (and its own this-Mac line)');
   assert.deepEqual(texts({}, 'integration'), ['Nothing: it asks for no permissions.']);
+  // PLAYNOTES (API 1.1): spec/permissions.md's `play` row, word for word; an upgrade that adds it asks again
+  assert.deepEqual(texts({ read: ['song'], play: true }, 'integration'), ['See the current song',
+    'Play notes on your instruments (stops when you play or press Panic)']);
+  assert.deepEqual(texts({ play: false }, 'integration'), ['Nothing: it asks for no permissions.']);
+  assert.deepEqual(addedPermissions({ read: ['song'] }, { read: ['song'], play: true }), { play: true });
   assert.equal(UNSIGNED_LINE, 'Not signed: nobody has reviewed this plugin.');
   // PLUGFOLDER (D66): a plugin added from a folder (for everyone) says plainly that Worship Rig didn't check it
   assert.equal(FOLDER_LINE, 'Added from a folder: not checked by Worship Rig. Only add plugins you trust.');
@@ -168,6 +173,11 @@ test('form: typed text → values; the host checks again', () => {
   assert.deepEqual(parseField(map, 'a = 1\n b = two \n\n'), { value: { a: 1, b: 'two' } });
   assert.ok(parseField(map, 'no equals').error);
   assert.equal(fieldInput(map, { a: 1, b: 'two' }), 'a = 1\nb = two');
+  // REAL22: whatever order the Mac answers in, the same lines: numbers in order, then words by name
+  for (const m of [{ bridge: 3, verse: 1, x: 'b', chorus: 2, c: 'z' },
+    { c: 'z', chorus: 2, x: 'b', verse: 1, bridge: 3 }]) {
+    assert.equal(fieldInput(map, m), 'verse = 1\nchorus = 2\nbridge = 3\nc = z\nx = b');
+  }
   assert.ok(parseField({ type: 'text' }, 'x'.repeat(1025)).error);
   assert.equal(fieldInput({ type: 'secret' }, undefined), '');
 });
@@ -205,7 +215,7 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
   };
   const methods = ['pluginList', 'pluginInstallFromFolder', 'pluginReload', 'pluginApprove', 'pluginSetEnabled',
     'pluginStart', 'pluginStop', 'pluginRemove', 'pluginSettings', 'pluginSetSettings', 'pluginLogs', 'pluginWatch',
-    'pluginInvoke', 'pluginPauseAll', 'pluginCatalog', 'pluginInstallAvailable'];
+    'pluginInvoke', 'pluginPauseAll', 'pluginCatalog', 'pluginInstallAvailable', 'pluginSetPlayUnder'];
   const { win } = loadShell({ handlers: Object.fromEntries(methods.map((m) => [m, answer])) });
   assert.equal(win.rig.plugins, undefined, 'the shell alone has no rig.plugins');
   vm.runInContext(API, win);
@@ -232,6 +242,8 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
   await P.catalog('yes');
   await P.installAvailable('com.ryanmye.setflow');
   await P.installAvailable({ evil: 1 });
+  await P.setPlayUnder('a.b', true); // PLAYNOTES
+  await P.setPlayUnder(7, 'yes');
   assert.deepEqual(calls, [
     { m: 'pluginList' }, { m: 'pluginInstallFromFolder' }, { id: 'a.b', m: 'pluginReload' },
     { id: 'a.b', version: '1.0.0', permissions: { notify: true }, m: 'pluginApprove' },
@@ -245,6 +257,7 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
     { on: true, m: 'pluginPauseAll' }, { on: false, m: 'pluginPauseAll' },
     { refresh: true, m: 'pluginCatalog' }, { refresh: false, m: 'pluginCatalog' },
     { id: 'com.ryanmye.setflow', m: 'pluginInstallAvailable' }, { id: '', m: 'pluginInstallAvailable' },
+    { id: 'a.b', on: true, m: 'pluginSetPlayUnder' }, { id: '', on: false, m: 'pluginSetPlayUnder' },
   ]);
   let n = 0;
   const off = P.onChange(() => { n += 1; });

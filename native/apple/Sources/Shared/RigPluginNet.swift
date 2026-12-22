@@ -378,7 +378,7 @@ final class RigPluginNet {
                 c.cancel()
                 // still opening: the open fails; already open: the plugin hears it closed (drop decides, on main)
                 DispatchQueue.main.async {
-                    answer(.failure(RigPluginCallError(code: "failed", message: "\(e)")))
+                    answer(.failure(RigPluginCallError(code: "failed", message: Self.words(e))))
                     self?.drop(s, notify: true, code: 1006)
                 }
             case .cancelled:
@@ -737,12 +737,18 @@ final class RigPluginNet {
                 c.send(content: req, completion: .contentProcessed { _ in })
                 read()
             case .failed(let e), .waiting(let e):
-                finish(.failure(RigNetRefusal("failed", "net.http: \(e)")))
+                finish(.failure(RigNetRefusal("failed", Self.words(e))))
             default:
                 break
             }
         }
         c.start(queue: queue)
+    }
+
+    /// REAL22: a connection's failure in plain words (RigNetWords); the system's own text for the rest.
+    static func words(_ e: NWError) -> String {
+        if case .posix(let c) = e, let w = RigNetWords.posix(c.rawValue) { return w }
+        return "\(e)"
     }
 
     // MARK: end

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { FakeHost } from './fake-host.mjs';
 import { fakeRig } from './fake-rig.mjs';
 import { fakeSetFlow, song } from './fake-setflow.mjs';
+import { fakePanel } from './fake-panel.mjs';
 import { createPlugin } from '../../../../../plugins/setflow/rig-plugin.js';
 import { run } from '../../../../../plugins/setflow/lib/plugin.js';
 
@@ -39,21 +40,27 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * @param {boolean} [o.extra] unknown fields in every SetFlow message
  * @param {number} [o.loadMs] Rig's song load time
  * @param {number} [o.topicMs] how late Rig's state.* events come (fakeRig)
+ * @param {object} [o.panel] fakePanel options (settingsSet: how Rig answers settings.set)
+ * @param {object} [o.runOpts] more run() options (setTimer, now)
  */
-export async function world({ songs, rigSongs, current, settings = {}, extra = false, loadMs = 15, topicMs = 0 }) {
+export async function world({ songs, rigSongs, current, settings = {}, extra = false, loadMs = 15, topicMs = 0,
+  panel: panelOpts, runOpts = {} }) {
   const rig = fakeRig({ songs: rigSongs, current, loadMs, granted: MANIFEST.permissions.actions, topicMs });
   const sf = fakeSetFlow({ songs, extra });
   const grants = { ...MANIFEST.permissions, read: MANIFEST.permissions.read };
-  const host = new FakeHost({ methods: { ...rig.methods, ...sf.methods }, bucket: true,
+  const panel = fakePanel(panelOpts);
+  const host = new FakeHost({ methods: { ...rig.methods, ...sf.methods, ...panel.methods }, bucket: true,
+    checkCall: panel.checkCall,
     autoWelcome: { rig: '2.1.0', grants, settings: { host: 'setflow.local', ...defaults(), ...settings },
       limits: {} } });
   rig.attach(host);
   sf.attach(host);
-  const plugin = createPlugin({ id: MANIFEST.id, version: MANIFEST.version, channel: host.channel });
-  const parts = await run(plugin, { backoff: [20, 40, 80] });
+  const plugin = createPlugin({ id: MANIFEST.id, version: MANIFEST.version, api: MANIFEST.api, channel: host.channel });
+  panel.attach(host, plugin);
+  const parts = await run(plugin, { backoff: [20, 40, 80], ...runOpts });
   const statuses = () => host.sent.filter((m) => m.t === 'status');
   const lastStatus = () => statuses().pop();
-  return { rig, sf, host, plugin, ...parts, statuses, lastStatus,
+  return { rig, sf, host, plugin, ...parts, rigPanel: panel, statuses, lastStatus,
     /** Change settings as Rig's form would (settings.changed with the whole object). */
     settings(more) {
       const all = { ...plugin.settings, ...more };

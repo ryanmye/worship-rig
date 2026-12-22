@@ -13,7 +13,7 @@ const KS = { port: 'in-2', keyboard: 'Keystation 49', channel: 3 };
 test('contract: play takes from, song takes inputs (minor 6), setLayerInputs / noteSources are native-only', () => {
   const play = api.messages.ops.find((o) => o.op === 'play');
   const song = api.messages.ops.find((o) => o.op === 'song');
-  assert.equal(play.args.from, '{port, keyboard?, channel?}?');
+  assert.equal(play.args.from, '{port, keyboard?, channel?, slot?}?'); // slot: PLAYNOTES (D67, minor 8)
   assert.equal(song.args.inputs, '[{keyboard?, channel?}|null]?');
   assert.ok(song.maps.includes('setLayerInputs'));
   assert.ok(song.order.includes('inputs'));
@@ -32,6 +32,28 @@ test('noteSources follows hello; without it setLayerInputs sends nothing', async
   assert.equal(r.engine.setLayerInputs([{ keyboard: 'FP-10' }]), false);
   await flush();
   assert.deepEqual(sent(r.log, 'song').filter((m) => 'inputs' in m), []);
+  r.mock.close();
+});
+
+test('PLAYNOTES (D67): noteSlots follows hello capability noteSlot; from.slot goes only to such a core', async () => {
+  const r = rig();
+  assert.equal(r.engine.noteSlots, false, 'before hello answers');
+  await r.engine.start();
+  assert.equal(r.engine.noteSlots, true, 'the mock advertises noteSlot');
+  const P = { port: '@plugin:local.x#2', keyboard: '', slot: 2 };
+  r.engine.noteOn(60, 50, { from: P });
+  r.engine.noteOff(60, { from: P });
+  r.engine.noteOn(61, 50, { from: { ...P, slot: 16 } }); // not a place: left out
+  await flush();
+  const plays = sent(r.log, 'play').filter((m) => m.from && m.from.port.startsWith('@plugin:'));
+  assert.deepEqual(plays.map((m) => m.from), [{ port: P.port, slot: 2 }, { port: P.port, slot: 2 }, { port: P.port }]);
+  const by = new Map(api.methods.map((m) => [m.name, m]));
+  assert.equal(by.get('noteSlots').nativeOnly, true);
+  r.engine._info = { ...r.engine._info, caps: r.engine._info.caps.filter((c) => c !== 'noteSlot') };
+  assert.equal(r.engine.noteSlots, false, 'an older core');
+  r.engine.noteOn(62, 50, { from: P });
+  await flush();
+  assert.deepEqual(sent(r.log, 'play').filter((m) => m.n === 62).map((m) => m.from), [{ port: P.port }]);
   r.mock.close();
 });
 

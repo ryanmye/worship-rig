@@ -60,7 +60,7 @@ after(async () => {
 
 /** The fake rigShell handler (page side): records calls; getInfo / backupNow / latestBackup as RigInfo / RigLibrary. */
 function fakeShell(info) {
-  window.__shell = { calls: [], backups: [], saves: [], opened: [], rescans: 0, mb: [],
+  window.__shell = { calls: [], backups: [], saves: [], opened: [], rescans: 0, mb: [], panelSent: [],
     hk: { swaps: [], held: [], doc: null, taken: ['Control+Alt+Command+P'] },
     menuBar: { on: false, popoverOpen: false, loginItem: true, windowVisible: true, tray: false },
     remote: { on: false, port: 0, code: '123456', paired: 0, pausedSec: 0, addresses: [], url: null, pairUrl: null,
@@ -72,6 +72,12 @@ function fakeShell(info) {
       return { path: `${info.backupsDir}/rig-20261127-120000.json` };
     },
     latestBackup: () => ({ error: 'no backup found' }),
+    // PANELS (2.2): RigPluginPanels.swift: the tabs and running panels (window.__shell.panels; none by default), and
+    // what the page sends back (window.__shell.panelSent)
+    pluginPanels: () => window.__shell.panels || { panels: [], items: {} },
+    pluginPanelInput: (b) => (window.__shell.panelSent.push(['input', b.id, b.item, b.value]), null),
+    pluginPanelShown: (b) => (window.__shell.panelSent.push(['shown', b.id, b.shown]), null),
+    pluginPanelStart: (b) => (window.__shell.panelSent.push(['start', b.id]), true),
     // remote lane (D45): RigBus (the command bus + the browser remote), as rig_remote_info_json answers
     busPublish: (b) => {
       window.__shell.states = (window.__shell.states || 0) + 1;
@@ -293,6 +299,12 @@ async function cat(a, id) {
   await a.page.click(`#view-settings [role=tab][data-cat="${id}"]`);
   await a.until((c) => !document.querySelector(`#view-settings [role=tabpanel][data-cat="${c}"]`).hidden, id);
 }
+/** SETTINGS2: Settings › Mac › Phone remote (a subpage of Mac). */
+async function openRemote(a) {
+  await a.page.click('#view-settings [data-testid="settings-open-remote"]');
+  await a.until(() => document.querySelector('#view-settings [data-testid="settings-subpage-mac"]')?.dataset.sub
+    === 'remote');
+}
 const panelText = (a, id) => a.ev((c) => document.querySelector(`#view-settings [role=tabpanel][data-cat="${c}"]`)
   .textContent.replace(/\s+/g, ' '), id);
 /** An export's JSON without its `exportedAt` stamp (two exports a few ms apart differ only there). */
@@ -391,6 +403,9 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
       await t.test('remote lane: Settings › Mac › Remote: off by default, on shows address, QR and code, live info',
         async () => {
           await cat(a, 'mac');
+          // SETTINGS2: Mac shows one line for it; the Phone remote subpage holds the rest
+          assert.equal(await a.page.textContent('#view-settings [data-testid="remote-summary"]'), 'Off');
+          await openRemote(a);
           const q = (sel) => a.ev((x) => {
             const el = document.querySelector(`#view-settings [data-testid="${x}"]`);
             return el ? { hidden: !!el.closest('[hidden]'), text: el.textContent, pressed: el.getAttribute('aria-pressed'),
@@ -433,10 +448,17 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
           await a.page.click('#view-settings [data-testid="remote-new-code"]');
           await a.until(() => /654321/.test(document.querySelector('#view-settings [data-testid="remote-code"]')
             .textContent));
+          await a.ev(() => window.__rigShell.remoteInfo(JSON.stringify({ ...window.__shell.remote, paired: 2 })));
+          await a.page.click('#view-settings [data-testid="settings-subpage-back"]');
+          await a.until(() => /^On · 2 phones paired/.test(document.querySelector(
+            '#view-settings [data-testid="remote-summary"]').textContent));
+          await openRemote(a);
           await a.page.click('#view-settings [data-testid="setting-remote"]');
           await a.until(() => document.querySelector('#view-settings [data-testid="setting-remote"]')
             .getAttribute('aria-pressed') === 'false');
           assert.equal((await q('remote-details')).hidden, true);
+          assert.equal(await a.ev(() => document.querySelector('#view-settings [data-testid="remote-summary"]')
+            .textContent), 'Off');
           // remoteInfo: Settings' and (full remote, step 8) remote-mac.js's at boot
           const remoteCalls = (await a.ev(() => window.__shell.calls)).filter((m) => /^remote/.test(m));
           assert.ok(remoteCalls.includes('remoteInfo'));
@@ -444,6 +466,32 @@ test('native Mac app: flags, merged __rigShell, Settings without Chrome wording,
             ['remoteSetEnabled', 'remoteNewCode', 'remoteSetEnabled']);
           assert.ok((await a.ev(() => window.__shell.states)) > 0, 'the controller publishes through rig.busPublish');
         });
+
+      await t.test('SETTINGS2: Mac › Phone remote is a subpage: the "remote" deep link and a search hit open it, Esc '
+        + 'goes back', async () => {
+        const sub = () => a.ev(() => window.__rig.views.settings.subpage);
+        await a.ev(() => window.__rig.ctx.closeSettings());
+        await a.until(() => !window.__rig.views.settings.isOpen);
+        await a.ev(() => window.__rig.ctx.openSettings({ section: 'remote' })); // the request banner's link
+        await a.until(() => window.__rig.views.settings.subpage?.key === 'remote');
+        assert.deepEqual(await sub(), { cat: 'mac', key: 'remote', dynamic: false });
+        assert.equal(await a.page.textContent('#view-settings [data-testid="settings-subpage-title"]'), 'Phone remote');
+        assert.equal(await a.page.isVisible('#view-settings [data-testid="setting-remote"]'), true);
+        assert.equal(await a.page.isVisible('#view-settings [data-section="menubar"]'), false, 'Mac makes way');
+        await a.page.keyboard.press('Escape');
+        await a.until(() => !window.__rig.views.settings.subpage);
+        assert.equal(await a.ev(() => window.__rig.views.settings.isOpen), true, 'Esc went back, Settings stays');
+        assert.equal(await a.page.isVisible('#view-settings [data-section="menubar"]'), true);
+        // a search hit inside it opens it; clearing the search leaves it where it is
+        const n = await a.ev(() => window.__rig.views.settings.v6.search('Full remote'));
+        assert.ok(n >= 1, `hits: ${n}`);
+        assert.equal((await sub())?.key, 'remote');
+        await a.ev(() => window.__rig.views.settings.v6.search(''));
+        await a.page.click('#view-settings [data-testid="settings-subpage-back"]');
+        await a.until(() => !window.__rig.views.settings.subpage);
+        assert.equal(await a.ev(() => document.activeElement?.dataset.testid), 'settings-open-remote',
+          'the focus back on the row that opened it');
+      });
 
       await t.test('About: version and build from getInfo, the folders; no Chrome / Electron / local server', async () => {
         await cat(a, 'about');
@@ -566,6 +614,7 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
         assert.equal(a.requests.filter((p) => p.endsWith('/remote-host.js')).length, 0);
         await openSettings(a);
         await cat(a, 'mac');
+        await openRemote(a); // SETTINGS2: Settings › Mac › Phone remote
         assert.equal((await q('setting-remote-full')).pressed, 'false', 'Full remote is off by default (D49)');
         assert.equal((await q('remote-full')).hidden, true);
       });
@@ -769,6 +818,7 @@ test('full remote (step 8): Full remote switch, request card, devices, a v2 op e
       await t.test('Full remote off: remote-host disposed; zero console errors, no HTTP >= 400', async () => {
         await openSettings(a);
         await cat(a, 'mac');
+        if (!(await a.ev(() => window.__rig.views.settings.subpage))) await openRemote(a);
         await a.page.click('#view-settings [data-testid="setting-remote-full"]');
         await a.until(() => window.__rig.remoteMac.host === null);
         assert.equal((await q('remote-full')).hidden, true);
@@ -987,6 +1037,78 @@ test('native iPad app: About says iPad app; no Mac category; Start here offers n
   } finally {
     await a.context.close();
   }
+});
+
+// PANELS (2.2, PANEL.md): main.js's side of plugin panels in the shell: plugin-panels.js loads only when Swift's
+// `pluginPanels` answer has a panel, the tab joins Perform's sidebar, pushes from Swift (__rigShell.pluginPanels /
+// pluginPanel) draw, and the input goes back through rigShell. The iPad app never loads it, whatever Swift says.
+test('PANELS (2.2): a plugin panel through __rigShell in the Mac app; none without one, none in the iPad app',
+  { timeout: 180000 }, async (t) => {
+  const ID = 'com.example.hello';
+  const tab = { id: ID, title: 'Hello', name: 'Hello Panel', state: 'running', canStart: false, why: '' };
+  const withPanel = (context) => context.addInitScript((a) => { window.__shell.panels = a; },
+    { panels: [tab], items: { [ID]: [{ type: 'button', id: 'go', label: 'Go' }] } });
+  await t.test('the Mac app with no panel: plugin-panels.js is never requested', async () => {
+    const a = await openApp({ platform: 'macos' });
+    try {
+      await a.until(() => window.__shell.calls.includes('pluginPanels'));
+      await a.page.waitForTimeout(300);
+      assert.equal(a.requests.filter((p) => /plugin-panel/.test(p)).length, 0);
+      assert.equal(await a.ev(() => window.__rig.pluginPanels), null);
+      assert.equal(await a.ev(() => !!document.querySelector('[data-testid^="v6-sb-tab-plugin:"]')), false);
+      // a push that lists a panel later loads it
+      await a.ev((x) => {
+        window.__shell.panels = { panels: [x], items: {} };
+        window.__rigShell.pluginPanels([x]);
+      }, tab);
+      await a.until((s) => document.querySelector(s), `[data-testid="v6-sb-tab-plugin:${ID}"]`);
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  });
+  await t.test('the Mac app with a panel: the tab, a push from Swift, input back to Swift', async () => {
+    const a = await openApp({ platform: 'macos', setup: withPanel });
+    try {
+      await a.until((s) => document.querySelector(s), `[data-testid="v6-sb-tab-plugin:${ID}"]`);
+      assert.equal(a.requests.filter((p) => p.endsWith('/js/plugin-panels.js')).length, 1);
+      await a.page.click(`[data-testid="v6-sb-tab-plugin:${ID}"]`);
+      await a.until(() => document.querySelector('[data-testid="v6-plp-i-go"]'));
+      await a.until(() => window.__shell.panelSent.some((x) => x[0] === 'shown' && x[2] === true));
+      await a.page.click('[data-testid="v6-plp-i-go"]');
+      await a.until((id) => window.__shell.panelSent.some((x) => x[0] === 'input' && x[1] === id && x[2] === 'go'), ID);
+      await a.ev((id) => window.__rigShell.pluginPanel(id, { op: 'set', items: [
+        { type: 'toggle', id: 'rain', label: 'Rain', value: false }] }), ID);
+      await a.until(() => document.querySelector('[data-testid="v6-plp-i-rain"]'));
+      await a.page.click('[data-testid="v6-plp-i-rain"]');
+      await a.until(() => window.__shell.panelSent.some((x) => x[0] === 'input' && x[2] === 'rain' && x[3] === true));
+      // the plugin stopped: Start goes to Swift
+      await a.ev((x) => window.__rigShell.pluginPanels([{ ...x, state: 'stopped', canStart: true }]), tab);
+      await a.page.click('[data-testid="v6-plp-start"]');
+      await a.until((id) => window.__shell.panelSent.some((x) => x[0] === 'start' && x[1] === id), ID);
+      // disabled: the tab goes
+      await a.ev(() => window.__rigShell.pluginPanels([]));
+      await a.until((s) => !document.querySelector(s), `[data-testid="v6-sb-tab-plugin:${ID}"]`);
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  });
+  await t.test('the iPad app: never loaded, never a tab, even when told of a panel', async () => {
+    const a = await openApp({ platform: 'ipados', setup: withPanel });
+    try {
+      await a.page.waitForTimeout(500);
+      await a.ev((x) => window.__rigShell.pluginPanels?.([x]), tab);
+      await a.page.waitForTimeout(300);
+      assert.equal(a.requests.filter((p) => /plugin-panel/.test(p)).length, 0);
+      assert.equal(await a.ev(() => window.__rig.pluginPanels), null);
+      assert.equal(await a.ev(() => window.__shell.calls.includes('pluginPanels')), false);
+      assert.equal(await a.ev(() => !!document.querySelector('[data-testid^="v6-sb-tab-plugin:"]')), false);
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  });
 });
 
 // UIFIX UI-21: the Quick sheet's device section named the Mac in the iPad app too (a hard-coded "This Mac")

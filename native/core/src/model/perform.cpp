@@ -494,9 +494,14 @@ bool Perform::pedalKnown(const std::string &name) const {
 
 std::uint16_t Perform::srcId(const NoteFrom &f, double when) {
   const int ch = f.channel >= 1 && f.channel <= 16 ? f.channel : 0;
+  const int slot = f.slot >= 0 && f.slot < kMaxSlots ? f.slot : -1;
   std::string key = f.port;
   key += '\x1f';
   key += std::to_string(ch);
+  if (slot >= 0) {  // PLAYNOTES (D67): each aimed place is its own source
+    key += '\x1f';
+    key += std::to_string(slot);
+  }
   auto it = srcIndex_.find(key);
   if (it != srcIndex_.end()) {
     Src &s = srcs_[it->second - 1u];
@@ -510,7 +515,7 @@ std::uint16_t Perform::srcId(const NoteFrom &f, double when) {
   const std::uint16_t port = portId(f.port);
   if (!port) return 0;
   nameKeyboard(port, f, when);
-  srcs_.push_back(Src{port, f.keyboard, ch, f.port == "@kb" || f.port == "@ui"});
+  srcs_.push_back(Src{port, f.keyboard, ch, f.port == "@kb" || f.port == "@ui", slot});
   const auto id = static_cast<std::uint16_t>(srcs_.size());
   srcIndex_.emplace(std::move(key), id);
   return id;
@@ -531,9 +536,16 @@ bool Perform::anyPortDown() const {
   return std::any_of(portPedal_.begin(), portPedal_.end(), [](char d) { return d != 0; });
 }
 
-bool Perform::accepts(const LayerInput &in, const Src &s) const {
+bool Perform::accepts(int slot, const LayerInput &in, const Src &s) const {
+  if (s.slot >= 0) return slot == s.slot;  // PLAYNOTES (D67): a plugin note aimed at one place, whatever its filter
   if (s.every) return true;  // KBD2 (D50): the on-screen / computer keys preview every layer
   return (in.keyboard.empty() || in.keyboard == s.keyboard) && (in.channel == 0 || in.channel == s.channel);
+}
+
+bool Perform::ownVoices(int note) const {
+  auto it = sounding_.find(note);
+  return it != sounding_.end() &&
+         std::any_of(it->second.begin(), it->second.end(), [](const Entry &e) { return e.own; });
 }
 
 std::size_t Perform::sourcesHolding(int note) const {
@@ -548,13 +560,19 @@ bool Perform::noteOnSrc(const NoteFrom &from, int note, int vel, double when, co
   const int n = std::clamp(note, 0, 127);
   std::vector<std::uint16_t> &ns = noteSrc_[n];
   const Touch kbd = keyboardTouch(touch);
+  // PLAYNOTES (D67): a note aimed at one place, or any note that meets one (its voices, or an aimed source holding the
+  // note on an empty place) while no filters are on, goes the filtered way: per layer, held by its sources, so neither sounds on the other's places
+  const bool aimed = srcs_[s - 1u].slot >= 0 ||
+                     (!routed_ && (ownVoices(n) || std::any_of(ns.begin(), ns.end(), [&](std::uint16_t x) {
+                                     return srcs_[x - 1u].slot >= 0;  // an aimed note holds it (maybe silently)
+                                   })));
   if (has(ns, s)) {
     // the controller drops a duplicate note-on from the same source, so one here means the two lost step (the
     // controller cleared its notes at a restart): strike again, as a source-less duplicate does (audio.js noteOn)
-    if (!routed_) return ns.size() == 1 ? noteOnTouch(n, vel, when, touch ? &kbd : nullptr) : true;
+    if (!routed_ && !aimed) return ns.size() == 1 ? noteOnTouch(n, vel, when, touch ? &kbd : nullptr) : true;
     releaseSrc(s, n, when);
   }
-  if (routed_) return pressFiltered(s, n, vel, when, touch ? &kbd : nullptr);
+  if (routed_ || aimed) return pressFiltered(s, n, vel, when, touch ? &kbd : nullptr);
   const bool first = ns.empty();
   ns.push_back(s);
   if (!first) {  // controller.js heldCount > 0: the note already sounds for another source; this one joins it
@@ -594,9 +612,10 @@ bool Perform::pressFiltered(std::uint16_t s, int n, int vel, double when, const 
   for (int i = 0; i < kMaxSlots; ++i) {
     const Channel *ch = sg.liveChannel(i);
     if (!ch || !ch->hasInst) continue;
-    if (!accepts(inputs_[i], src)) continue;  // this layer listens to another keyboard / channel
+    if (!accepts(i, inputs_[i], src)) continue;  // this layer listens to another keyboard / channel
     const SlotPatch &c = m_.patch().slots[i];
-    if (n < c.spec.lowNote || n > c.spec.highNote) continue;
+    // PLAYNOTES (D67): a note aimed at this place plays whatever its key range (the plugin chose the place)
+    if (src.slot < 0 && (n < c.spec.lowNote || n > c.spec.highNote)) continue;
     auto same = std::find_if(entries.begin(), entries.end(), [&](const Entry &e) { return e.ch == ch->id; });
     if (same != entries.end()) {  // another source holds this note on this layer: one voice, held by both
       same->holders.push_back(s);

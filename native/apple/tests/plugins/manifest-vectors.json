@@ -198,16 +198,83 @@
    }
   },
   {
-   "name": "api 1.1 is refused (newer minor)",
+   "name": "api 1.2 is refused (newer minor)",
    "base": "importer",
    "set": {
-    "api": "1.1"
+    "api": "1.2"
    },
    "expect": {
     "code": "api-version",
     "field": "api"
    },
    "host": true
+  },
+  {
+   "name": "PLAYNOTES: api 1.1 is accepted",
+   "base": "integration",
+   "set": {
+    "api": "1.1"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PLAYNOTES: play true on an API 1.1 integration",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.play": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PLAYNOTES: play needs API 1.1",
+   "base": "integration",
+   "set": {
+    "permissions.play": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.play"
+   },
+   "host": true
+  },
+  {
+   "name": "PLAYNOTES: play false is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.play": false
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.play"
+   }
+  },
+  {
+   "name": "PLAYNOTES: play as a list is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.play": [
+     "song"
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.play"
+   }
+  },
+  {
+   "name": "PLAYNOTES: an importer can't ask for play",
+   "base": "importer",
+   "set": {
+    "api": "1.1",
+    "permissions.play": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.play"
+   }
   },
   {
    "name": "api 2.0 is refused",
@@ -1520,7 +1587,7 @@
    "name": "a bidi / newline name is refused (review round 1 N8: plainText)",
    "base": "integration",
    "set": {
-    "name": "\u202eOfficial\nRig"
+    "name": "‮Official\nRig"
    },
    "expect": {
     "code": "invalid",
@@ -1561,7 +1628,7 @@
    "name": "a description with an isolate (N8)",
    "base": "integration",
    "set": {
-    "description": "a\u2067b"
+    "description": "a⁧b"
    },
    "expect": {
     "code": "invalid",
@@ -1572,7 +1639,7 @@
    "name": "a name with a zero-width space (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a\u200bb"
+    "name": "a​b"
    },
    "expect": {
     "code": "invalid",
@@ -1583,7 +1650,7 @@
    "name": "a name with a BOM (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a\ufeffb"
+    "name": "a﻿b"
    },
    "expect": {
     "code": "invalid",
@@ -1594,7 +1661,7 @@
    "name": "a name with an invisible times (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a\u2062b"
+    "name": "a⁢b"
    },
    "expect": {
     "code": "invalid",
@@ -1605,7 +1672,7 @@
    "name": "a name with interlinear annotation (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a\ufffab"
+    "name": "a￺b"
    },
    "expect": {
     "code": "invalid",
@@ -1616,7 +1683,7 @@
    "name": "a name with a tag character (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "a\udb40\udc41b"
+    "name": "a󠁁b"
    },
    "expect": {
     "code": "invalid",
@@ -1627,7 +1694,7 @@
    "name": "an author with 5 combining marks in a row (R2-N2)",
    "base": "integration",
    "set": {
-    "author": "e\u0301\u0301\u0301\u0301\u0301"
+    "author": "é́́́́"
    },
    "expect": {
     "code": "invalid",
@@ -1638,7 +1705,7 @@
    "name": "a name with 4 combining marks in a row is fine (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "e\u0301\u0301\u0301\u0301"
+    "name": "é́́́"
    },
    "expect": "ok"
   },
@@ -1646,7 +1713,7 @@
    "name": "a name with a ZWJ emoji sequence is fine (R2-N2)",
    "base": "integration",
    "set": {
-    "name": "👩\u200d💻 Keys"
+    "name": "👩‍💻 Keys"
    },
    "expect": "ok"
   },
@@ -2669,6 +2736,212 @@
     "permissions.net.0.scope": "internet"
    },
    "expect": "ok"
+  },
+  {
+   "name": "PANELS: an API 1.1 integration with a panel",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": "Ambient"
+    },
+    "permissions.panel": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PANELS: an API 1.1 importer with a panel",
+   "base": "importer",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": "Ambient"
+    },
+    "permissions.panel": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PANELS: panel needs API 1.1",
+   "base": "integration",
+   "set": {
+    "panel": {
+     "title": "Ambient"
+    },
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.panel"
+   },
+   "host": true
+  },
+  {
+   "name": "PANELS: permissions.panel needs a panel block",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.panel"
+   },
+   "host": true
+  },
+  {
+   "name": "PANELS: a panel block needs permissions.panel",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "panel": {
+     "title": "Ambient"
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "panel"
+   },
+   "host": true
+  },
+  {
+   "name": "PANELS: panel false is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "panel": {
+     "title": "Ambient"
+    },
+    "permissions.panel": false
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.panel"
+   }
+  },
+  {
+   "name": "PANELS: a title over 12 characters is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": "Thirteen char"
+    },
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "panel"
+   }
+  },
+  {
+   "name": "PANELS: an empty title is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": ""
+    },
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "panel"
+   }
+  },
+  {
+   "name": "PANELS: a title with a control character is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": "Am\nbient"
+    },
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "panel"
+   }
+  },
+  {
+   "name": "PANELS: an unknown field in the panel block is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "minRig": "2.0.0",
+    "panel": {
+     "title": "Ambient",
+     "icon": "x"
+    },
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "panel.icon"
+   }
+  },
+  {
+   "name": "PANELS: a content pack can't ask for panel",
+   "base": "content",
+   "set": {
+    "api": "1.1",
+    "permissions.panel": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.panel"
+   }
+  },
+  {
+   "name": "SETLIST: setlist true on an API 1.1 integration",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.setlist": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "SETLIST: setlist needs API 1.1",
+   "base": "integration",
+   "set": {
+    "permissions.setlist": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.setlist"
+   },
+   "host": true
+  },
+  {
+   "name": "SETLIST: setlist false is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.setlist": false
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.setlist"
+   }
+  },
+  {
+   "name": "SETLIST: an importer can't ask for setlist",
+   "base": "importer",
+   "set": {
+    "api": "1.1",
+    "permissions.setlist": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.setlist"
+   }
   }
  ],
  "raw": [

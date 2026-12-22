@@ -720,7 +720,13 @@ test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names 
   });
   const gate = /static let gateRow = "([^"]+)"/.exec(src('RigSelfTestSetFlow.swift'));
   assert.ok(gate, 'RigSelfTestSetFlow.gateRow not found');
-  assert.deepEqual(listed, [...rows, gate[1]].sort());
+  // 2.2 (PLAYNOTES, REAL22): the play and panel rows, new on macos-15
+  const added = ['RigSelfTestPlay.swift', 'RigSelfTestPanel.swift'].map((f) => {
+    const m = /static let row = "([^"]+)"/.exec(src(f));
+    assert.ok(m, `${f}: row not found`);
+    return m[1];
+  });
+  assert.deepEqual(listed, [...rows, gate[1], ...added].sort());
   const hold = /static let holdRow = "([^"]+)"/.exec(page);
   assert.ok(hold && !listed.includes(hold[1]), 'page-hold-plugins must stay required on CI (R2-3)');
   // PL8B (skeptic R1-3): the page step skipped for time reports its five rows with notRun, so on CI the hold row is

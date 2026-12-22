@@ -1216,8 +1216,9 @@ window.addEventListener(
     // v11-importer: Esc in the GarageBand import dialog closes that dialog only (views/settings-import.js)
     const html = document.documentElement;
     // UI v6 U6: while the v6 Settings search box holds text, Esc clears it first (views/v6/settings.js)
+    // SETTINGS2: on a Settings subpage (Plugins › <plugin>), Esc goes back one level (views/settings-subpage.js)
     const owned = html.hasAttribute('data-hotkey-capture') || html.hasAttribute('data-gb-import')
-      || html.hasAttribute('data-settings-search');
+      || html.hasAttribute('data-settings-search') || html.hasAttribute('data-settings-subpage');
     // skeptic UI6-U7c F3: an Esc while Settings is open is Settings' alone; overlay.js lets the Perform modes that
     // stay open under Settings (v6 MIDI Learn, Arrange: `underModal`) keep it (only an expando, nothing else reads it)
     if (settingsOpen && e.key === 'Escape') e.rigSettingsEsc = true;
@@ -1388,10 +1389,13 @@ function mountPerformView() {
     }
     ctx.onBaselineChange(); // R5: the v6 Perform holds the Revert snapshot now (Edit's changed dots)
     applyChartView();
+    pluginPanels?.then((p) => p?.attach()); // PANELS: the plugin tabs onto the new sidebar
     return true;
   });
 }
 let carriedSnapshot = null; // the Revert snapshot between __rig.unmountViews and __rig.mountViews
+/** PANELS: plugin-panels.js's API once loaded (the Mac app with a plugin panel only), as a promise; else null. */
+let pluginPanels = null;
 mountPerformView();
 
 function placeholder(el, text) {
@@ -1743,7 +1747,8 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function') {
 
 // Plugins (lane PL2, native/apple/Sources/Shared/RigPlugins.swift): a plugin's granted `rig.act` arrives here from
 // Swift as __rigShell.pluginAct(from, msg), its `ui.notify` as __rigShell.pluginNotify(name, text), and (lane PL7)
-// an integration's rig.get / rig.subscribe as __rigShell.pluginState(from, req). Native Mac only; Swift calls them
+// an integration's rig.get / rig.subscribe as __rigShell.pluginState(from, req), and (PLAYNOTES, 2.2) a plugin's
+// play.* as __rigShell.pluginPlay(from, req). Native Mac only; Swift calls them
 // only while a plugin runs, so plugin-actions.js (and its remote-host instance) is never requested otherwise. `from`
 // is Swift's stamp of the installed plugin, never the plugin's own words. PLUGINS21 (2.1): __rigShell.pluginQuiet()
 // answers RigPluginCatalogHost's "is now a quiet moment?" before it installs a staged plugin update.
@@ -1756,6 +1761,11 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
       // lane PL7: a watched topic's new value, to Swift (RigPluginIntegrations), which fans it out to subscribers
       emit: (topic, value) => {
         Promise.resolve(globalThis.__rigShell?.call?.('pluginStateEvent', { topic, value })).catch(() => {});
+      },
+      // PLAYNOTES (2.2): an event for a playing plugin (play.stopped / .released / .player), to Swift (RigPluginPlay)
+      emitPlay: (id, session, name, data) => {
+        Promise.resolve(globalThis.__rigShell?.call?.('pluginPlayEvent', { id, session, name, data }))
+          .catch(() => {});
       },
     }));
     return pluginActions;
@@ -1772,6 +1782,25 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
       pluginActions = null;
       return { ok: false, error: 'failed' };
     });
+  // PLAYNOTES (2.2): a plugin's play.start / .notes / .stop, and Swift's end / config (RigPluginPlay checked the
+  // `play` permission, the rates and the events first; plugin-actions.js createPlayHost applies Rig's caps again)
+  globalThis.__rigShell.pluginPlay = (from, req) => loadPluginActions().then((pa) => pa.play(from, req),
+    (err) => {
+      console.warn('[plugins] plugin-actions.js could not load', err);
+      pluginActions = null;
+      return { ok: false, error: 'failed' };
+    });
+  // SETLIST (API 1.1): an integration's setlist.set / setlist.undo (Swift checked the permission, rate and shape;
+  // `from` is its stamp). plugin-setlist.js is loaded on the first call only.
+  let pluginSetlist = null;
+  globalThis.__rigShell.pluginSetlist = (from, req) => {
+    pluginSetlist ||= import('./plugin-setlist.js').then((m) => m.createPluginSetlist({ store, toast }));
+    return pluginSetlist.then((ps) => ps.call(from, req), (err) => {
+      console.warn('[plugins] plugin-setlist.js could not load', err);
+      pluginSetlist = null;
+      return { ok: false, error: 'failed' };
+    });
+  };
   // lane PL8 (midway review M4): the plugin instance's lag governor, read-only, for the self-test (null: none yet)
   globalThis.__rigShell.pluginLag = () => (pluginActions ? pluginActions.then((pa) => pa.lag(), () => null) : null);
   // PLUGINS21: a plugin update installs only at a quiet moment, never mid-song: no input (notes, keys, pedals, the
@@ -1791,6 +1820,31 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
     import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${m.cleanPluginText(text, 80)}`))
       .catch(() => {});
   };
+  // PANELS (2.2, PANEL.md): plugin tabs in Perform's sidebar (plugin-panels.js, RigPluginPanels.swift). The Mac app
+  // only (plugins run there; never the iPad app or the remote). plugin-panels.js is loaded only once a plugin has a
+  // panel: these two stand in for its hooks until then, and the first answer to `pluginPanels` says whether one has.
+  if (rig.platform === 'macos') {
+    const shell = globalThis.__rigShell;
+    const loadPanels = () => {
+      pluginPanels ||= import('./plugin-panels.js').then((m) => m.installPluginPanels({
+        rig, shell, sidebar: () => performView?.sidebar || null,
+      })).catch((err) => {
+        console.warn('[plugins] plugin-panels.js could not load', err);
+        pluginPanels = null;
+        return null;
+      });
+      return pluginPanels;
+    };
+    shell.pluginPanels = (list) => {
+      if (Array.isArray(list) && list.length) loadPanels();
+    };
+    shell.pluginPanel = () => loadPanels(); // it asks for every panel itself once loaded
+    try {
+      Promise.resolve(shell.call('pluginPanels')).then((r) => {
+        if (r && Array.isArray(r.panels) && r.panels.length) loadPanels();
+      }, () => {});
+    } catch { /* an older host: no panels */ }
+  }
 }
 
 // test / debugging handle (not an API)
@@ -1806,5 +1860,7 @@ globalThis.__rig.unmountViews = unmountViews;
 globalThis.__rig.mountViews = mountViews;
 globalThis.__rig.meters = { stats: meterClockStats, wake: wakeMeters }; // idle-cpu-ui test hook
 globalThis.__rig.theme = { apply: applyTheme, get current() { return themeApplied; }, get pending() { return themePending; } };
+// PANELS: plugin-panels.js's API (a promise; null until a plugin has a panel, and outside the native Mac app)
+Object.defineProperty(globalThis.__rig, 'pluginPanels', { get: () => pluginPanels, enumerable: true });
 // full remote (step 8): the Mac side (null outside the native Mac app, or until remote-mac.js loaded)
 Object.defineProperty(globalThis.__rig, 'remoteMac', { get: () => remoteMac, enumerable: true });

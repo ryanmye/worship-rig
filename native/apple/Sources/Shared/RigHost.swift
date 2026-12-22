@@ -48,6 +48,10 @@ final class RigHost: NSObject, ObservableObject {
     private(set) var pluginImports: RigPluginImports?
     /// Lane PL7: the integration kind (rig.get / rig.subscribe, the net broker); with the switch on only.
     private(set) var pluginIntegrations: RigPluginIntegrations?
+    /// PLAYNOTES (2.2): a plugin's notes (`play`, plugin API 1.1), made with `plugins`.
+    private(set) var pluginPlay: RigPluginPlay?
+    private(set) var pluginPanels: RigPluginPanels?
+    private(set) var pluginSetlist: RigPluginSetlist?
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
@@ -261,6 +265,13 @@ final class RigHost: NSObject, ObservableObject {
         let integ = RigPluginIntegrations(plugins: p) // lane PL7 (after PL3: it chains PL3's grantsFor / runEvent)
         shellRouter.register(integ)
         pluginIntegrations = integ
+        let play = RigPluginPlay(plugins: p) // PLAYNOTES (after PL7: it chains runEvent too)
+        shellRouter.register(play)
+        pluginPlay = play
+        let panels = RigPluginPanels(plugins: p) // PANELS (2.2): plugin tabs in Perform's sidebar (chains runEvent)
+        shellRouter.register(panels)
+        pluginPanels = panels
+        pluginSetlist = RigPluginSetlist(plugins: p) // SETLIST (API 1.1): setlist.set / setlist.undo
     }
 
     /// The self-test's `plugins-*` step (RigSelfTestPlugins.swift): plugins on, mid-run, over a temporary store that
@@ -321,6 +332,7 @@ final class RigHost: NSObject, ObservableObject {
         #if os(macOS)
         hotkeys.pageCommitted() // lane N8: another document's hot keys go (the new page mirrors its own)
         pluginIntegrations?.pageReloaded() // SETFLOWTEST: the new document watches nothing for integrations yet
+        pluginPlay?.pageReloaded() // PLAYNOTES: the new document has no play session; the core released the notes
         #endif
     }
 
