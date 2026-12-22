@@ -6855,7 +6855,7 @@
           "fade": "s?",
           "slot": "int?",
           "level": "number?",
-          "cut": "Hz?"
+          "cut": "number?"
         },
         "reply": "{ok}",
         "maps": [

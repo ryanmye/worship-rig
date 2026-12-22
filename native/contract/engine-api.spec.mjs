@@ -490,7 +490,7 @@ export const BRIDGE = {
       touch: 'touch?',
       down: 'bool?', src: "'mod'|'expr'|'vol'|'virtual'?", value: 'number?', glide: 's?', x: 'number?', start: 'bool?',
         seconds: 's?', when: 'engine s?', from: '{port, keyboard?, channel?, slot?}?', fade: 's?',
-        slot: 'int?', level: 'number?', cut: 'Hz?' },
+        slot: 'int?', level: 'number?', cut: 'number?' },
       // from: KBD (D42, minor 6): on / off / pedal from one source (port = input id, keyboard = its name, channel
       // 1..16); without it the call is source-less, as before
       // fade: ATTACK (D72, minor 10, capability 'noteFade'): e 'on': this note's fade-in, 0..8 s
