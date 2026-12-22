@@ -18536,3 +18536,35 @@ untouched; no new third-party code; no bridge change.
   access the folder panel gave.
 - **Self-test**: `plugins-update` (10 s; plugin budget 131 to 141 s, check.sh's outer limit 341 s).
 - **Tests**: swift-unit `autoupdate.swift`; settings suite "Update automatically (D80)"; settings-ui unit.
+
+## PLUGCARD (2.6): the menu-bar popover's card for a plugin that plays (D81, plugin API 1.5 `mini`)
+
+- **What.** While a plugin has a play session or a sound, the popover opens on that plugin's card in place of the header and the
+  modes, and a row at the top switches between **Songs** and the plugin (its panel title; a dot while it plays, two bars while the
+  player has paused it). Master, Drone, Fade, PANIC, Open, Rec, Eco and the status line stay where they are. The Mac app only: no
+  cards, no switch (Electron, a browser). The bus contract and the remote are untouched: none of it is in `state`.
+- **The card** is drawn by Rig from the plugin's panel: the items marked `mini` (API 1.5), else the first `status`, `choice` and
+  `slider` and the first `primary` button (else the first button or toggle), so Ambient 1.0 and 1.1 have one as they are. Choices
+  first (previous / name / next, round the end), words (always two lines' room), buttons and toggles in a row, sliders. No panel:
+  its state and Stop (the plugin's run). Not running: "… isn't running", why, Start.
+- **Plugin API 1.5** (`RigPluginAPI.minor` 5): `mini?: boolean` on `text`, `status`, `button`, `toggle`, `choice`, `slider`, in rows
+  too, at most 4 (`invalid`), also by `panel.update`; from an older `api` it is `invalid`. `native/docs/plugin-api/messages.schema.json`
+  is the SDK's with `mini` (rigbuild/26/menubar-sdk.patch).
+- **Swift.** `RigPluginCard.pick`, `RigPluginCards` (RigPluginPanel.swift, pure): what plays, the one that started last first; paused
+  = ended by the player's note and nothing started since; while the popover is open a stopped one stays. `RigPluginPlay.sounding` /
+  `RigPluginSounds.sounding(id, why)` → `RigPluginPanels.sounding`. `RigMenuBar.miniBecameVisible` → `RigPluginPanels.popover(open)`.
+  The popover's router gets `miniPlugins` (→ `{json}`) and `miniPlugin`; pushes go by `__rigShell.miniPlugins(json)`, at most one per
+  50 ms, only when something changed and only while the popover is open.
+- **Messages** (`window.rig` of the popover: `miniPluginSubscribe(cb)`, `miniPlugin(m)`; `app/js/shared/plugin-card.js` cleans them):
+  - to the page `{open, ack, list: [{id, title, name, state, canStart, why, window, play: playing|paused|stopped, items?}]}`, at most
+    three plugins. `open` counts the popover's openings (a new one: the page picks its view); `ack` is the last input's `n`, so an
+    echo older than the user's last press or drag leaves the control alone.
+  - from it `{do: 'input', id, item, value?, n}`, `{do: 'start' | 'stop' | 'shown', id}`. Taken only while the popover is open, for a
+    listed plugin and an item on its card, then the same way as `pluginPanelInput` (the session's checks, its 30 a second, and it
+    counts as the user's input for `window.open` and `sounds.import`). The sidebar tab in Rig's window gets the new value too.
+- `plugin-card.js` loads with the first card: with plugins off the popover loads none of the plugins' files (`plugins-off`).
+- **`panel.shown`** is `true` while the tab or the card shows (Ambient sends no updates to a hidden panel).
+- **Also.** The drone's key is under the word, as PANIC's "hold" is: beside it, "Bm" ran over the button's edge. A song name over 24
+  characters is smaller, so two lines of it no longer push the fourth mode onto Master.
+- **Tests.** test/phase2/mini/cards.mjs (run.mjs runs it), tests/plugins/panel.swift `testPanelCard`, panel-vectors.json, unit
+  plugins/panel and native-shell/menubar, the self-test's plugins-play row (the card in the popover's own web view).

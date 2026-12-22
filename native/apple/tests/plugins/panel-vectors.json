@@ -1170,6 +1170,151 @@
    "expect": {
     "code": "invalid"
    }
+  },
+  {
+   "name": "mini on up to four items, in a row too",
+   "items": [
+    {
+     "type": "status",
+     "id": "s",
+     "text": "Playing",
+     "mini": true
+    },
+    {
+     "type": "button",
+     "id": "a",
+     "label": "a",
+     "mini": true
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "c",
+       "label": "c",
+       "mini": true
+      },
+      {
+       "type": "button",
+       "id": "d",
+       "label": "d",
+       "mini": true
+      },
+      {
+       "type": "button",
+       "id": "e",
+       "label": "e",
+       "mini": false
+      }
+     ]
+    }
+   ],
+   "expect": "ok",
+   "clean": [
+    {
+     "id": "s",
+     "mini": true
+    },
+    {
+     "id": "d",
+     "mini": true
+    },
+    {
+     "id": "e",
+     "mini": false
+    }
+   ]
+  },
+  {
+   "name": "mini on a fifth",
+   "items": [
+    {
+     "type": "button",
+     "id": "a",
+     "label": "a",
+     "mini": true
+    },
+    {
+     "type": "button",
+     "id": "c",
+     "label": "c",
+     "mini": true
+    },
+    {
+     "type": "button",
+     "id": "d",
+     "label": "d",
+     "mini": true
+    },
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "e",
+       "label": "e",
+       "mini": true
+      },
+      {
+       "type": "button",
+       "id": "f",
+       "label": "f",
+       "mini": true
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "mini on a heading",
+   "items": [
+    {
+     "type": "heading",
+     "text": "x",
+     "mini": true
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "mini on a row",
+   "items": [
+    {
+     "type": "row",
+     "items": [
+      {
+       "type": "button",
+       "id": "a",
+       "label": "a",
+       "mini": true
+      }
+     ],
+     "mini": true
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
+   "name": "mini is a boolean",
+   "items": [
+    {
+     "type": "button",
+     "id": "a",
+     "label": "a",
+     "mini": 1
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
   }
  ],
  "updateBase": [

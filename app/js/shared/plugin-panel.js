@@ -12,6 +12,8 @@ export const PANEL_LIMITS = Object.freeze({
   optionsMin: 2, optionsMax: 24, rowMax: 4,
   /** ≤ this many options draw as segmented buttons, more as a list (UI-26, views/v6/edit/choice.js SEG_MAX). */
   segMax: 5,
+  /** PLUGCARD (2.6, API 1.5): items with `mini: true`, on the menu-bar popover's card. */
+  miniMax: 4,
   /** A slider sends at most this many inputs a second while it moves (the last one always). */
   sliderPerSecond: 20,
 });
@@ -29,6 +31,7 @@ const REQUIRED = Object.freeze({
   slider: ['label', 'min', 'max', 'value'], row: ['items'], status: ['text'], surround: [],
 });
 export const PANEL_TYPES = Object.freeze(Object.keys(FIELDS));
+const MINI_TYPES = new Set(['text', 'button', 'toggle', 'choice', 'slider', 'status']);
 const INPUT_TYPES = new Set(['button', 'toggle', 'choice', 'slider']);
 // Swift's RigPluginText.isPlain: no control, bidi or invisible character (option values are refused, not cleaned)
 const NOT_PLAIN = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u061c\\u200b\\u200e\\u200f'
@@ -76,6 +79,7 @@ function clean(raw, at, inRow = false) {
   if (typeof type !== 'string' || !has(FIELDS, type)) throw bad(`${at}.type is not an item type`);
   if (inRow && type !== 'button' && type !== 'toggle') throw bad(`${at}: a row holds buttons and toggles only`);
   for (const k of Object.keys(raw).sort()) {
+    if (k === 'mini' && MINI_TYPES.has(type)) continue;
     if (k !== 'type' && k !== 'id' && !FIELDS[type].includes(k)) throw bad(`${at}: a ${type} has no field ${k}`);
   }
   for (const k of REQUIRED[type]) {
@@ -88,7 +92,7 @@ function clean(raw, at, inRow = false) {
   } else if (INPUT_TYPES.has(type)) {
     throw bad(`${at}: a ${type} needs an id (it sends input)`);
   }
-  for (const k of ['disabled', 'pressed']) {
+  for (const k of ['disabled', 'pressed', 'mini']) {
     if (!has(raw, k)) continue;
     if (typeof raw[k] !== 'boolean') throw bad(`${at}.${k} must be true or false`);
     out[k] = raw[k];
@@ -178,6 +182,9 @@ function clean(raw, at, inRow = false) {
 export const flatItems = (items) => (Array.isArray(items) ? items : [])
   .flatMap((it) => [it, ...(Array.isArray(it?.items) ? it.items : [])]);
 
+const tooManyMini = (items) => flatItems(items).filter((it) => it.mini === true).length > PANEL_LIMITS.miniMax;
+const MINI_WORDS = `at most ${PANEL_LIMITS.miniMax} items may have mini`;
+
 /**
  * panel.set's items checked and cleaned, all or nothing.
  * @param {*} items
@@ -197,6 +204,7 @@ export function checkPanelItems(items) {
       if (seen.has(it.id)) return { ok: false, code: 'invalid', message: `id ${it.id} is used twice` };
       seen.add(it.id);
     }
+    if (tooManyMini(out)) return { ok: false, code: 'invalid', message: MINI_WORDS };
     return { ok: true, items: out };
   } catch (e) {
     return { ok: false, code: e.code || 'invalid', message: e.message };
@@ -228,7 +236,7 @@ export function updatePanelItem(items, id, props) {
       const cleaned = clean(merged, id, inRow);
       if (inRow) list[i].items = members.map((m, k) => (k === j ? cleaned : m));
       else list[i] = cleaned;
-      return { ok: true, items: list, item: cleaned };
+      return tooManyMini(list) ? no(MINI_WORDS) : { ok: true, items: list, item: cleaned };
     } catch (e) {
       return no(e.message);
     }

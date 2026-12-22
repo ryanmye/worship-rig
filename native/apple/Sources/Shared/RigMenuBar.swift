@@ -38,7 +38,7 @@
 // item, holding a SECOND WKWebView on rig://app/mini.html with the main view's website data store (localStorage:
 // the theme mirror) and scheme handler, inactiveSchedulingPolicy .throttle (n7-skeptic N7: 1.x let the hidden
 // popover throttle; a shown one is never inactive), and a user content controller of its own: the native-mini
-// script and a `rigShell` router that answers only the popover's four methods, only to rig://app (N9). It has no
+// script and a `rigShell` router that answers only the popover's six methods, only to rig://app (N9). It has no
 // `rig` handler, so it cannot reach the core. Created on first use, then kept (hidden) until the mode goes off; one
 // opened with the mode off (Rig › Open menu-bar panel) is dropped when it closes (N6). The status menu is rebuilt
 // only while the mode is on and never while it is open (N5: a change waits for menuDidClose).
@@ -60,7 +60,8 @@ import WebKit
 final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDelegate {
     let methods: [String] = ["setMenuBarMode", "getMenuBarState", "setLoginItem", "getLoginItem"]
     /// What the popover's own router answers (RigMiniRouter); app/js/native-mini/00-mini.js calls exactly these.
-    static let popoverMethods: [String] = ["miniCommand", "miniLastState", "getMenuBarState", "miniClose"]
+    static let popoverMethods: [String] = ["miniCommand", "miniLastState", "miniPlugins", "miniPlugin",
+                                           "getMenuBarState", "miniClose"]
     weak var host: RigHost?
 
     /// UserDefaults key of the mode (1.x rig-shell.json `menuBarMode`). The page's setMenuBarMode is the truth.
@@ -349,6 +350,13 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         pushes += 1
         wv.evaluateJavaScript("window.__rigShell && window.__rigShell.miniState && window.__rigShell.miniState("
             + "\(RigBus.jsString(json)), \(bus.seq))", completionHandler: nil)
+    }
+
+    /// PLUGCARD (D81): the plugin cards (RigPluginPanels), to a popover on screen.
+    func pushCards(_ json: String) {
+        guard miniShown, let wv = miniView else { return }
+        wv.evaluateJavaScript("window.__rigShell && window.__rigShell.miniPlugins && window.__rigShell.miniPlugins("
+            + "\(RigBus.jsString(json)))", completionHandler: nil)
     }
 
     /// One pump: the main page publishes now whatever bus.js still holds back (90-menubar.js busPump).
@@ -763,8 +771,8 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         if popover?.isShown == true { popover?.performClose(nil) }
     }
 
-    /// The mode went off: the popover and its page go (1.x popover.destroy()).
-    private func dropPopover() {
+    /// The mode went off: the popover and its page go (1.x popover.destroy()). Also the self-test's, after its card step.
+    func dropPopover() {
         closePopover()
         if miniShown { miniBecameVisible(false) }
         popover = nil
@@ -792,6 +800,7 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         guard v != miniShown else { return }
         miniShown = v
         if v { pushToMini() }
+        host?.pluginPanels?.popover(v) // PLUGCARD (D81): the cards of plugins that play go to it while it is open
         updatePumpTimer()
         updatePower()
         host?.library.emitMenu(v ? "popoverShown" : "popoverHidden") // lowres2-critic R2: status only
@@ -822,6 +831,12 @@ final class RigMenuBar: NSObject, RigShellFeature, NSPopoverDelegate, NSMenuDele
         case "miniLastState":
             guard let bus = host?.bus, let json = bus.lastState else { return reply(NSNull(), nil) }
             reply(["json": json, "seq": bus.seq], nil)
+        case "miniPlugins":
+            guard let json = host?.pluginPanels?.cardsJSON() else { return reply(NSNull(), nil) }
+            reply(["json": json], nil)
+        case "miniPlugin":
+            let ok = miniShown && host?.pluginPanels?.card(body) == true
+            reply(ok ? ["ok": true] : ["ok": false, "error": "refused"], nil)
         case "getMenuBarState":
             reply(snapshot(), nil)
         case "miniClose":

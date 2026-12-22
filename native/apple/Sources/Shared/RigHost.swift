@@ -285,6 +285,9 @@ final class RigHost: NSObject, ObservableObject {
             play?.playing.isEmpty == false || sounds?.playing.values.contains { !$0.ids.isEmpty } == true
                 || windows?.windows[id] != nil || imp?.runs[id].map { !$0.ended } == true
         }
+        // PLUGCARD (D81): the popover's cards follow what plays
+        play.sounding = { [weak panels] id, why in panels?.sounding(id, why) }
+        sounds.sounding = { [weak panels] id, why in panels?.sounding(id, why) }
         play.underChanged = { [weak sounds] id, on in sounds?.underChanged(id, on) }
         let around = RigPluginSurround(plugins: p) // SURROUND (API 1.4): surround.set, surround.changed
         shellRouter.register(around)
