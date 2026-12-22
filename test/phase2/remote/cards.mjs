@@ -16,7 +16,9 @@ import { fakePlugin, ID } from './fake-plugin.mjs';
 const SHOTS = process.env.SHOTS || '';
 const results = [];
 let browser = null;
+const ONLY = process.env.RIG_ONLY || ''; // a part of a test's name: only that one
 const T = async (name, fn) => {
+  if (!name.includes(ONLY)) return;
   try {
     for (const c of browser.contexts()) await c.close(); // a failed test's phones: the server takes four at a time
     await fn();
@@ -293,18 +295,20 @@ try {
   });
 
   await T('hidden, a page closes its card at the Mac; seen again, it opens it', async () => {
-    const { ctx, page } = await phone(m);
-    await until(() => m.plug.open.length === 1, 2000, 'open');
+    const x = await mac({ plugin: { play: 'playing' } }); // its own: the phones above keep their cards open for 30 s
+    const { ctx, page } = await phone(x, { offline: true });
+    await until(() => x.plug.open.length === 1, 2000, 'open');
     const hide = (v) => page.evaluate((s) => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
       document.dispatchEvent(new Event('visibilitychange'));
     }, v);
     await hide('hidden');
-    await until(() => m.plug.open.length === 0, 2000, 'closed');
+    await until(() => x.plug.open.length === 0, 2000, 'closed');
     await hide('visible');
-    await until(() => m.plug.open.length === 1, 2000, 'open again');
+    await until(() => x.plug.open.length === 1, 2000, 'open again');
     await waitCard(page, /^Rain/);
     await ctx.close();
+    await x.stop();
   });
 
   await T('a Mac before 2.7: its “bad-command” is taken in silence, no switch', async () => {

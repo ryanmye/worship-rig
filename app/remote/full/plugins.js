@@ -319,6 +319,7 @@ export function mountPlugins(o) {
   transport.addEventListener('state', onState);
   d.add(() => transport.removeEventListener('state', onState));
   d.add(shell.onRender(render));
+  d.add(layout.onModule(render));
 
   return {
     can(list) {

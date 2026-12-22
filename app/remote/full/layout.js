@@ -207,6 +207,7 @@ export function mountLayout(o) {
   let layout = measure();
   let orient = orientOf();
   let depth = 'friendly';
+  const onModules = new Set(); // PHONECARD: told after every change of module or layout
   let plug = null; // PHONECARD: {title, play}, or null: no tab
   let plugWanted = module === 'plugins'; // this device was last on it: back to it once the Mac has said there is one
 
@@ -326,6 +327,7 @@ export function mountLayout(o) {
       b.classList.toggle('needs-trust', !!(mm && mm.trusted && !trusted()));
     }
     depthBtn.hidden = !(layout === 'phone' && module === 'edit' && views);
+    for (const fn of onModules) fn();
   }
 
   // ---- resize: the layout follows the width (an iPad rotation, a laptop window)
@@ -441,6 +443,11 @@ export function mountLayout(o) {
       if (wanted) select('plugins');
       else if (!p && module === 'plugins') select('play');
       else render();
+    },
+    /** Run `fn` when another module shows. @param {Function} fn @returns {Function} off */
+    onModule(fn) {
+      onModules.add(fn);
+      return () => onModules.delete(fn);
     },
     /** The views mounted (views.js): go to the remembered module. */
     attach(v) {
