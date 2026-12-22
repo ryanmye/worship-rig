@@ -1,6 +1,6 @@
 {
-  "seq": 2,
-  "generated": "2026-12-20T19:43:17.649Z",
+  "seq": 3,
+  "generated": "2026-12-22T01:51:02.268Z",
   "keyId": "rig-2026-a",
   "plugins": [
     {
@@ -21,9 +21,29 @@
         "Connects to a device on your local network",
         "Adds 8 controls to MIDI Learn and pedals",
         "Shows short messages in Rig"
+      ],
+      "newer": [
+        {
+          "version": "1.1.0",
+          "minRig": "2.2.0",
+          "description": "Follows SetFlow on your network (song, key, sections, vamp, end, next song); a Perform tab; pedals.",
+          "zip": {
+            "url": "https://github.com/ryanmye/worship-rig-setflow/releases/download/v1.1.0/com.ryanmye.setflow-1.1.0.zip",
+            "sha256": "93662b08b588b58660412c091d0e620d34e730a4106af5bebbb4e04477e4bbd5",
+            "size": 157049
+          },
+          "permissionsSummary": [
+            "Sees the current song, the playing snapshot, the set list and your library's song list",
+            "Controls Rig (6 actions)",
+            "Connects to a device on your local network",
+            "Adds 8 controls to MIDI Learn and pedals",
+            "Adds a tab to Perform's sidebar",
+            "Shows short messages in Rig"
+          ]
+        }
       ]
     }
   ],
   "revoked": [],
-  "sig": "VJm8gKM67NmHiLRk7YRO/zDd486cqMryJTJmo8AnaCfsYPQLbtTWXZ4VLS/DAic4Qtuvd9n91Hux90+Hzu5TCw=="
+  "sig": "/Kn3UHLfMkyvp4/Pn5VIiF+RsuNOPafsrW0I1ym92fWbQQsgg1JHwdP99BblnijR0jaL7aMDc+ejs1GL9dgqDg=="
 }

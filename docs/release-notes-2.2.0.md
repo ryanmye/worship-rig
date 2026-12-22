@@ -24,6 +24,7 @@ Each of these is a permission you see and allow first:
 
 - **Settings › Plugins** is a short list with a switch for each plugin. Open one for its settings, permissions, pedal
   and MIDI controls, log, updates and Remove.
+- Turning a plugin on now starts it straight away.
 - **Phone remote** has its own page under Settings › Mac.
 - Esc or the back button goes up one level.
 
