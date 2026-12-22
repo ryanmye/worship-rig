@@ -720,8 +720,9 @@ test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names 
   });
   const gate = /static let gateRow = "([^"]+)"/.exec(src('RigSelfTestSetFlow.swift'));
   assert.ok(gate, 'RigSelfTestSetFlow.gateRow not found');
-  // 2.2 (PLAYNOTES, REAL22): the play and panel rows, 2.3 (WINDOW): the window row, new on macos-15
-  const added = ['RigSelfTestPlay.swift', 'RigSelfTestPanel.swift', 'RigSelfTestWindow.swift'].map((f) => {
+  // 2.2 (PLAYNOTES, REAL22): the play and panel rows, 2.3 (WINDOW, SOUNDS): the window and sounds rows, new on macos-15
+  const added = ['RigSelfTestPlay.swift', 'RigSelfTestPanel.swift', 'RigSelfTestWindow.swift',
+    'RigSelfTestSounds.swift'].map((f) => {
     const m = /static let row = "([^"]+)"/.exec(src(f));
     assert.ok(m, `${f}: row not found`);
     return m[1];

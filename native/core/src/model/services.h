@@ -121,4 +121,15 @@ class RecService : public Service {
   virtual std::string stop() = 0;                         // {path, seconds, bytes}
 };
 
+/** "sound" (SOUNDS D71): the plugins' recordings (`sound` op). */
+class SoundService : public Service {
+ public:
+  static constexpr const char *kName = "sound";
+  virtual std::string op(const yyjson_val *msg) = 0;  // result JSON, or {"error":{code,message}}
+  /** PANIC and the end of a Fade out: every sound stops; the `sound` event says why. */
+  virtual void stopAll(const char *reason, double fade) = 0;
+  /** Sounds playing or fading out (the audio must not sleep). */
+  virtual bool sounding() const = 0;
+};
+
 }  // namespace rig

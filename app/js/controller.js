@@ -1971,6 +1971,22 @@ export function createController(o) {
     return () => playerNoteCbs.delete(cb);
   }
 
+  // ---- SOUNDS (2.3, plugin API 1.2 `sounds`, D71): a plugin's recordings, played by the Mac's core beside the song
+  /** Whether this engine plays them (the 2.0 core's capability 'sounds'; never the web engine). */
+  function canPlaySounds() {
+    return !secondary && !!(engine && engine.sounds === true && typeof engine.pluginSound === 'function');
+  }
+  /**
+   * Play, change or stop one by its ref (plugin-actions.js createSoundHost, the only caller).
+   * @param {'play'|'set'|'stop'} action
+   * @param {object} o BridgeEngine.pluginSound's
+   * @returns {Promise<object>} rejects with the engine's error (code busy, not-started, …)
+   */
+  function pluginSound(action, o) {
+    if (!canPlaySounds()) return Promise.reject(Object.assign(new Error('no sounds here'), { code: 'unsupported' }));
+    return engine.pluginSound(action, o);
+  }
+
   function updatePedal() {
     const sm = sourceMode();
     const down = [...pedalBySrc.values()].some(Boolean);
@@ -4736,7 +4752,7 @@ export function createController(o) {
       listen(engine, 'sleep', (e) => onEngineSleep(e.detail || {})); // lowres2
       listen(engine, 'click', (e) => onEngineClick(e.detail)); // v11-metronome
       listen(engine, 'audioconfig', (e) => takeAudioConfig(e.detail)); // 2.0 Sound: granted buffer, Auto's limit
-      for (const type of ['wheel', 'notes', 'chord', 'loading', 'ready']) listen(engine, type, (e) => emit(type, e.detail));
+      for (const type of ['wheel', 'notes', 'chord', 'loading', 'ready', 'sound']) listen(engine, type, (e) => emit(type, e.detail));
       listen(engine, 'warn', (e) => emit('warn', { message: (e.detail && e.detail.message) || String(e.detail), source: 'engine' }));
     }
     if (recorder) {
@@ -5407,6 +5423,8 @@ export function createController(o) {
     pluginNote, // PLAYNOTES (2.2)
     onPlayerNote, // PLAYNOTES (2.2)
     canAimPlaces, // PLAYNOTES (2.2, play.notes `place`)
+    canPlaySounds, // SOUNDS (2.3)
+    pluginSound, // SOUNDS (2.3)
     /** PANIC2: the id of the song whose drone a double PANIC stopped (transient; null = none). */
     droneStopped: () => panicDroneId,
     fadeOutAll,

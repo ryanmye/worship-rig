@@ -41,6 +41,8 @@ struct RigInstalledPlugin {
     var enabled: Bool
     /// PLUGINS21: the key that signed it (verified at load), nil when unsigned.
     var keyId: String? = nil
+    /// SOUNDS (D71): what the install's check found in each of the manifest's sounds (installed.json `sounds`).
+    var sounds: [String: RigSoundInfo] = [:]
 
     var id: String { manifest.id }
 }
@@ -404,7 +406,9 @@ final class RigPluginStore {
             }
             return .success(RigInstalledPlugin(manifest: m, dir: dir, files: files, signed: keyId != nil,
                                                installedAt: rec["installedAt"] as? Double ?? 0,
-                                               enabled: isEnabled(id), keyId: keyId))
+                                               enabled: isEnabled(id), keyId: keyId,
+                                               sounds: (rec["sounds"] as? [String: [String: Any]] ?? [:])
+                                                   .compactMapValues { RigSoundInfo($0) }))
         }
     }
 
@@ -428,6 +432,17 @@ final class RigPluginStore {
         let source: URL
         /// PLUGINS21: the key that signed it, nil when unsigned.
         var keyId: String? = nil
+        var sounds: [String: RigSoundInfo] = [:]
+    }
+
+    /// SOUNDS (D71): the files the folder's manifest declares as sounds, read before the folder is listed (they may be
+    /// larger). The manifest is checked after.
+    static func declaredSounds(_ src: URL) -> Set<String> {
+        guard let d = RigPluginFiles.readSmall(src, "manifest.json", max: RigPluginManifest.maxBytes),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+              (o["permissions"] as? [String: Any])?["sounds"] as? Bool == true else { return [] }
+        return Set((o["sounds"] as? [[String: Any]] ?? []).compactMap { $0["file"] as? String }
+            .filter(RigPluginSoundPolicy.validFile))
     }
 
     /// The slow half of an install (PL4, PL2 review N7): list, validate, copy and hash, into a staging folder. Touches
@@ -438,7 +453,8 @@ final class RigPluginStore {
     /// api.md §16), and a pinned key must have signed {id, version, files}. `requireSigned` (the catalogue) refuses a
     /// folder without one.
     func stage(from src: URL, rigVersion: String, requireSigned: Bool = false) throws -> Staged {
-        let listing = try RigPluginFiles.list(src)
+        let declared = Self.declaredSounds(src)
+        let listing = try RigPluginFiles.list(src, sounds: declared)
         let signedFolder = listing.files.contains(RigPluginSignature.fileName)
         if requireSigned && !signedFolder {
             throw RigPluginFilesError(code: "bad-signature", message: "the package is not signed (no SIGNATURE.json)")
@@ -486,6 +502,9 @@ final class RigPluginStore {
         if let e = m.window?.entry, !listing.files.contains(e) { // WINDOW (API 1.2)
             throw RigPluginFilesError(code: "invalid", message: "window.entry \(e) is not in the folder")
         }
+        if let s = m.sounds.first(where: { !listing.files.contains($0.file) }) { // SOUNDS (API 1.2)
+            throw RigPluginFilesError(code: "invalid", message: "sounds: \(s.file) is not in the folder")
+        }
         try ensureRoot()
         let base = root.appendingPathComponent(m.id, isDirectory: true)
         let fm = FileManager.default
@@ -497,7 +516,7 @@ final class RigPluginStore {
         }
         let staging = base.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
         do {
-            var hashes = try RigPluginFiles.copy(src, listing.files, to: staging)
+            var hashes = try RigPluginFiles.copy(src, listing.files, to: staging, sounds: declared)
             // the manifest that was validated is the one copied (re-read from the copy: no TOCTOU on the source)
             let msha = hashes["manifest.json"] ?? ""
             guard let copied = RigPluginFiles.readVerified(staging, "manifest.json", sha: msha),
@@ -529,7 +548,16 @@ final class RigPluginStore {
                 }
                 keyId = sig.keyId
             }
-            return Staged(manifest: cm, staging: staging, hashes: hashes, source: src, keyId: keyId)
+            var sounds: [String: RigSoundInfo] = [:]
+            for s in cm.sounds { // SOUNDS (D71): each is decoded once here, so it can't fail on stage
+                switch RigSoundCheck.check(staging.appendingPathComponent(s.file),
+                                           maxBytes: RigPluginSoundPolicy.packageFileMax) {
+                case .failure(let e):
+                    throw RigPluginFilesError(code: "invalid", message: "the sound \(s.file) can’t be used: \(e.message)")
+                case .success(let i): sounds[s.id] = i
+                }
+            }
+            return Staged(manifest: cm, staging: staging, hashes: hashes, source: src, keyId: keyId, sounds: sounds)
         } catch {
             try? fm.removeItem(at: staging)
             if let e = error as? RigPluginFilesError { throw e }
@@ -594,6 +622,7 @@ final class RigPluginStore {
             var rec: [String: Any] = ["id": m.id, "version": m.version, "files": s.hashes, "signed": s.keyId != nil,
                                       "installedAt": Date().timeIntervalSince1970, "api": m.api]
             if let k = s.keyId { rec["keyId"] = k }
+            if !s.sounds.isEmpty { rec["sounds"] = s.sounds.mapValues(\.record) }
             let data = try JSONSerialization.data(withJSONObject: rec, options: [.sortedKeys])
             try data.write(to: base.appendingPathComponent("installed.json"), options: [.atomic])
             // what goes is moved aside here and deleted on the install queue (a big old version is not deleted on the
@@ -620,7 +649,7 @@ final class RigPluginStore {
             setOrigin(m.id, origin)
             return RigInstalledPlugin(manifest: m, dir: dir, files: s.hashes, signed: s.keyId != nil,
                                       installedAt: rec["installedAt"] as? Double ?? 0, enabled: false,
-                                      keyId: s.keyId)
+                                      keyId: s.keyId, sounds: s.sounds)
         } catch {
             discard(s)
             if let e = error as? RigPluginFilesError { throw e }

@@ -255,7 +255,13 @@
                   "setlist.undo",
                   "window.open",
                   "window.close",
-                  "window.send"
+                  "window.send",
+                  "sounds.list",
+                  "sounds.play",
+                  "sounds.set",
+                  "sounds.stop",
+                  "sounds.import",
+                  "sounds.remove"
                 ]
               }
             }
@@ -587,7 +593,13 @@
             "setlist.undo",
             "window.open",
             "window.close",
-            "window.send"
+            "window.send",
+            "sounds.list",
+            "sounds.play",
+            "sounds.set",
+            "sounds.stop",
+            "sounds.import",
+            "sounds.remove"
           ]
         },
         "args": {
@@ -1254,6 +1266,91 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sounds.play"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.sounds.play"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sounds.set"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.sounds.set"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sounds.stop"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.sounds.stop"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "sounds.remove"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.sounds.remove"
+              }
+            }
+          }
         }
       ]
     },
@@ -1347,7 +1444,10 @@
                 "play.player",
                 "window.opened",
                 "window.closed",
-                "window.message"
+                "window.message",
+                "sounds.changed",
+                "sounds.ended",
+                "sounds.stopped"
               ]
             },
             {
@@ -1355,7 +1455,7 @@
               "pattern": "^state\\.(song|setlist|snapshot|transport|lock|library\\.index|library\\.charts)$"
             }
           ],
-          "$comment": "1.0's set, 1.1's play.* and panel.* events and 1.2's window.*: a reader must ignore an event name it doesn't know."
+          "$comment": "1.0's set, 1.1's play.* and panel.* events and 1.2's window.* and sounds.*: a reader must ignore an event name it doesn't know."
         }
       },
       "allOf": [
@@ -1597,6 +1697,50 @@
             "properties": {
               "data": {
                 "$ref": "#/$defs/data.window.message"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "sounds.ended"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.sounds.ended"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "sounds.stopped"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.sounds.stopped"
               }
             }
           }
@@ -3013,6 +3157,136 @@
             "boolean",
             "null"
           ]
+        }
+      }
+    },
+    "args.sounds.play": {
+      "description": "API 1.2 (Rig 2.3, needs the sounds permission): play a sound of sounds.list (api.md §9.9).",
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+        },
+        "gain": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fade": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 30
+        },
+        "offset": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 900
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "room": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "args.sounds.set": {
+      "description": "API 1.2: a playing sound's gain and/or Room share.",
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+        },
+        "gain": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "room": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "fade": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 30
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "gain"
+          ]
+        },
+        {
+          "required": [
+            "room"
+          ]
+        }
+      ]
+    },
+    "args.sounds.stop": {
+      "description": "API 1.2: one sound, or (without id) all of the plugin's.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+        },
+        "fade": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 30
+        }
+      }
+    },
+    "args.sounds.remove": {
+      "description": "API 1.2: one of the user's own sounds.",
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+        }
+      }
+    },
+    "data.sounds.ended": {
+      "type": "object",
+      "required": [
+        "id",
+        "reason"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "data.sounds.stopped": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string"
         }
       }
     }

@@ -142,7 +142,7 @@ class Graph final : private EventSink {
   std::uint64_t rendered_ = 0;
   Unit *units_[kUnitSlots] = {};
   // buses (one quantum each)
-  Bus instBus_, stripBus_, sends_[kSendBuses], sum_, fxBus_, eqIn_, outBus_, clickBus_, tapBus_;
+  Bus instBus_, stripBus_, sends_[kSendBuses], sum_, fxBus_, eqIn_, outBus_, clickBus_, tapBus_, bedBus_;
   Command heap_[kHeap];
   std::size_t heapN_ = 0;
   int tap_ = 0;  // index into kTapPoints (0 = out)

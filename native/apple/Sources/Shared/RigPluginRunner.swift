@@ -377,6 +377,9 @@ final class RigPluginRunner: NSObject, RigPluginPage {
     /// WINDOW: the user used the plugin's panel (RigPluginPanels): its window.open works for a moment.
     func userInput() { session?.userInput(now: now) }
 
+    /// SOUNDS: the user clicked or typed in the plugin's own window: its sounds.import works for a moment.
+    func windowInput() { session?.windowInput(now: now) }
+
     /// WINDOW: the plugin's window crashed `n` times within the crash rule's window: stopped, as its own page's third
     /// crash would (§4.5), until the user starts it again.
     func windowCrashLoop(_ n: Int) {

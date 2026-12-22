@@ -9,10 +9,11 @@
 //     strip -> stripOut, += sends[Reverb|Delay|Chorus] [tap "slot0.pan"/"slot1.pan" = Strip0/1 out]
 //     sum += stripOut
 //   Drone -> droneOut, += sends[Reverb]; sum += droneOut
+//   Bed -> bedOut, += sends[Reverb]                 (absent: nothing)   [SOUNDS D71]
 //   [inject fx.reverb.input / fx.delay.input / fx.chorus.input into the send buses]
 //   Reverb(sendReverb) -> sum += out; Delay(sendDelay) -> sum += out; Chorus(sendChorus) -> sum += out
 //   [inject/tap fx.sum]
-//   Lofi(sum) -> eqIn                (absent: pass-through)       [inject fx.eqIn, tap fx.lofi.output]
+//   Lofi(sum) -> eqIn; eqIn += bedOut (absent: pass-through)      [inject fx.eqIn, tap fx.lofi.output]
 //   MasterChain(eqIn) -> out         (absent: pass-through)       [unit-local: tap fx.eqOut/fx.master, inject preComp]
 //   Click -> clickBus (mono); main: out += click, aux: device channels 3-4 (record flag: Recorder sees it)
 //   Meter(in = out), Recorder(in = out [+ click]) are sinks (io.out = null)
@@ -91,7 +92,11 @@ enum class UnitSlot : std::uint16_t {
   // Reverb, Delay, Chorus, Lofi and MasterChain (in that order, the order of the primaries 97..101) in
   // bankSlot(p, fx) = Bank0 + 5 (p - 1) + (fx - Reverb). Empty unless a layer or the drone plays on that pair.
   Bank0 = 105,
-  Count = 140
+  // SOUNDS (D71): the plugins' recordings (src/sound). Rendered before the send FX; its out joins eqIn (after lofi,
+  // before the master chain, so master level, Fade out, mono, the catcher, meter and recorder apply), its Room share the
+  // reverb send. Attached with the first sound: without one the graph renders exactly what it did.
+  Bed = 140,
+  Count = 141
 };
 inline constexpr std::size_t kUnitSlots = static_cast<std::size_t>(UnitSlot::Count);
 /** kChannels = sound slots per song (1..16 used; rig_engine.h RIG_MAX_SLOTS). kRetiring = retiring channels: two per
@@ -108,7 +113,7 @@ inline constexpr unsigned kOutputPairs = RIG_MAX_OUTPUT_CHANNELS / 2;
 inline constexpr unsigned kBankFx = 5;  // Reverb, Delay, Chorus, Lofi, MasterChain
 static_assert(static_cast<std::size_t>(UnitSlot::MasterChain) - static_cast<std::size_t>(UnitSlot::Reverb) + 1 ==
                   kBankFx, "the five bank FX primaries are contiguous");
-static_assert(static_cast<std::size_t>(UnitSlot::Count) ==
+static_assert(static_cast<std::size_t>(UnitSlot::Bed) ==
                   static_cast<std::size_t>(UnitSlot::Bank0) + kBankFx * (kOutputPairs - 1), "one bank per extra pair");
 /** True for the primaries a bank copies (Reverb .. MasterChain). */
 constexpr bool isBankFx(UnitSlot s) {
@@ -120,7 +125,7 @@ constexpr UnitSlot bankSlot(unsigned pair, UnitSlot fx) {
                                (static_cast<std::uint16_t>(fx) - static_cast<std::uint16_t>(UnitSlot::Reverb)));
 }
 constexpr bool isBankSlot(UnitSlot s) {
-  return s >= UnitSlot::Bank0 && s < UnitSlot::Count;
+  return s >= UnitSlot::Bank0 && s < UnitSlot::Bed;
 }
 /** Pair of a bank slot (1..7), 0 for any other slot. */
 constexpr unsigned bankPairOf(UnitSlot s) {

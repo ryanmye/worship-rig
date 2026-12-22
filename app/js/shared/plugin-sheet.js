@@ -41,6 +41,8 @@ export const RIG_OWN_PORTS = Object.freeze({ from: 8437, to: 8459 });
 export const PANEL_LINE = 'Add a tab to Perform’s sidebar';
 /** WINDOW (API 1.2, Rig 2.3): the sheet's line for `window` (spec/permissions.md). */
 export const WINDOW_LINE = 'Open its own window';
+/** SOUNDS (API 1.2, Rig 2.3): the sheet's line for `sounds` (spec/permissions.md). */
+export const SOUNDS_LINE = 'Play its own sounds, and sounds you add to it';
 
 /** permissions.md `quotaGB`: the default for an importer that writes. */
 export const DEFAULT_QUOTA_GB = 2;
@@ -161,6 +163,7 @@ export function permissionLines(perms, kind, full, fields) {
   // PANELS (API 1.1, PANEL.md): its own tab in Perform's sidebar (Rig draws it; the plugin fills it)
   if (p.panel === true) add('panel', PANEL_LINE);
   if (p.window === true) add('window', WINDOW_LINE);
+  if (p.sounds === true) add('sounds', SOUNDS_LINE);
   if (!out.length && kind !== undefined) add('none', 'Nothing: it asks for no permissions.');
   return out;
 }

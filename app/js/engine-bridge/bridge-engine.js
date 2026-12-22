@@ -409,6 +409,7 @@ export class BridgeEngine extends EventTarget {
       case 'warn': return this._warn(String(m.message ?? ''));
       case 'midi': return this._emit('midi', m);
       case 'rec': return this._emit('rec', m);
+      case 'sound': return this._emit('sound', m); // SOUNDS (D71)
       default: return undefined; // unknown events are ignored (contract 6.2)
     }
   }
@@ -1197,6 +1198,30 @@ export class BridgeEngine extends EventTarget {
    */
   get noteSlots() {
     return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('noteSlot'));
+  }
+
+  /**
+   * SOUNDS (D71): true once the core said it plays plugins' recordings (op `sound`): hello capability 'sounds'
+   * (minor 9).
+   * @returns {boolean}
+   */
+  get sounds() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('sounds'));
+  }
+
+  /**
+   * SOUNDS (D71): play, change or stop a plugin's recording by its ref.
+   * @param {'play'|'set'|'stop'} action
+   * @param {{ref?:string, owner?:string, loop?:boolean, gain?:number, room?:number, fade?:number, offset?:number}} [o]
+   * @returns {Promise<object>} the core's answer; rejects with a BridgeError (busy, not-started, bad-request, …)
+   */
+  pluginSound(action, o = {}) {
+    if (!this.sounds) return Promise.reject(new BridgeError('unsupported', 'this engine cannot play sounds'));
+    const m = { action };
+    for (const k of ['ref', 'owner']) if (typeof o[k] === 'string') m[k] = o[k];
+    for (const k of ['gain', 'room', 'fade', 'offset']) if (Number.isFinite(o[k])) m[k] = o[k];
+    if (typeof o.loop === 'boolean') m.loop = o.loop;
+    return this._link.request('sound', m);
   }
 
   /**

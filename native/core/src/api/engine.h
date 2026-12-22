@@ -28,6 +28,9 @@ namespace rig {
 class Bridge;
 class MeterServiceImpl;
 class RecServiceImpl;
+namespace sound {
+class SoundServiceImpl;
+}
 namespace samples {
 class CacheServiceImpl;
 }
@@ -234,6 +237,7 @@ class Engine final : public CommandSink {
   ClockMap clock_;
   MeterServiceImpl *meterSvc_ = nullptr;  // resolved once (services never change after Model construction)
   RecServiceImpl *recSvc_ = nullptr;
+  sound::SoundServiceImpl *soundSvc_ = nullptr;  // SOUNDS (D71)
   samples::CacheServiceImpl *cacheSvc_ = nullptr;
   /** mackit O1: the decode workers' wake (BufferCache::Config::wake) reaches wakeControl() through this link. The
    *  workers belong to the cache service, which dies with model_, after wake_ / wakePending_ (declared later, destroyed

@@ -4,7 +4,8 @@
 
 // OUT (D42): 1.1.0 = output pairs (additive: hello minor 7, capability 'outputs'; CONTRACT_CHANGES "OUT")
 // PLAYNOTES (D67): 1.2.0 = a note aimed at one place (additive: hello minor 8, capability 'noteSlot', `from.slot`)
-export const CONTRACT_VERSION = '1.2.0';
+// SOUNDS (D71): 1.3.0 = plugins' recordings (additive: hello minor 9, capability 'sounds', op and event `sound`)
+export const CONTRACT_VERSION = '1.3.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -209,6 +210,15 @@ export const METHODS = [
   { name: 'noteSlots', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (pluginNote)'],
     effect: "true once hello has answered with the capability 'noteSlot'", bridge: { local: 'hello caps' } },
+  // SOUNDS (D71, minor 9, capability 'sounds'): a plugin's recordings, played by the native core. The page names one by
+  // the ref Swift gave the core with `sound {action:'file'}`; it never sees a path. Events: `sound`.
+  { name: 'sounds', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (pluginSound)'],
+    effect: "true once hello has answered with the capability 'sounds'", bridge: { local: 'hello caps' } },
+  { name: 'pluginSound', kind: 'method', nativeOnly: true, returns: 'Promise', ref: 'engine-bridge/bridge-engine.js',
+    args: [a('action', "'play'|'set'|'stop'"), a('o', 'object', { optional: true, fields: { ref: 'string',
+      owner: 'string', loop: 'bool', gain: '0..1', room: '0..1', fade: 's', offset: 's' } })],
+    callers: ['controller.js (pluginSound)'], bridge: { op: 'sound' } },
   { name: 'pitchBend', kind: 'method', sync: true, ref: 'audio.js:2017', args: [a('x', 'number', { range: [-1, 1] }),
     WHEN],
     callers: ['controller.js'], bridge: { op: 'play', e: 'bend' } },
@@ -498,6 +508,11 @@ export const BRIDGE = {
       reply: '{ports?}', maps: ['Web MIDI access (midi.js adapter)', 'direct perform path', 'MIDI out'] },
     { op: 'rec', args: { action: "'start'|'stop'", dir: 'string?', filename: 'string?', bits: '16?' },
       reply: 'start {path}; stop {path, seconds, bytes}', maps: ['recordTap', 'recorder.js'] },
+    // SOUNDS (D71, minor 9, capability 'sounds'). file (from Swift only): what a ref plays, and whose it is; play / set:
+    // one ref; stop: one ref, one owner's, or all; forget: an owner's run is over (its sounds stop, its files go)
+    { op: 'sound', args: { action: "'file'|'play'|'set'|'stop'|'forget'", ref: 'string?', owner: 'string?',
+      path: 'string?', frames: 'int?', loop: 'bool?', gain: 'number?', room: 'number?', fade: 's?', offset: 's?' },
+      reply: '{}; set {playing}', maps: ['pluginSound'] },
   ],
   events: [
     { ev: 'state', data: '{state, sleep, latencyMs, sampleRate, deviceId, channels, bufferFrames, restarted?, ' +
@@ -518,6 +533,8 @@ export const BRIDGE = {
     { ev: 'midi', data: "{type:'ports'|'msg'|'learned', ...}", maps: ['Web MIDI MIDIAccess (adapter)',
       'direct-path diversions'] },
     { ev: 'rec', data: "{state:'recording'|'stopped'|'error', path?, level?, message?}", maps: ['recorder events'] },
+    { ev: 'sound', data: "{state:'ended'|'error', ref, message?} | {state:'stopped', reason:'panic'|'fade'}",
+      maps: ['sound'] },
   ],
   rta: 'base64 of Uint8[1024 x 2] (L then R), value = clamp(round(-dB*2), 0, 255) (0.5 dB steps), Blackman window ' +
       'fftSize 2048, smoothing 0.8 at the stream rate',

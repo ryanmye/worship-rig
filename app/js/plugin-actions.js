@@ -227,10 +227,30 @@ export function createPluginActions(o) {
     return playHost.handle(from, req);
   }
 
+  // SOUNDS (2.3): the plugins' recordings (`sounds.*`), made on the first call
+  let soundHost = null;
+  /**
+   * SOUNDS: Swift's sounds.play / .set / .stop for a plugin, its {op:'end'} when the run ends, {op:'config'} when "Keep
+   * playing quietly while I play" changes. Never throws.
+   * @param {{plugin:string, session:number, under?:boolean}} from stamped by Swift
+   * @param {{op:string, id?:string, ref?:string, under?:boolean}} req
+   * @returns {Promise<object>}
+   */
+  async function sound(from, req) {
+    if (!isObj(from) || !isObj(req) || !pluginDevice(from.plugin)) return { ok: false, error: 'invalid' };
+    if (!soundHost) {
+      if (req.op === 'end' || req.op === 'config') return { ok: true, value: null };
+      soundHost = createSoundHost({ controller: o.controller, emit: o.emitSound,
+        timers: typeof o.timers?.setInterval === 'function' ? o.timers : undefined });
+    }
+    return soundHost.handle(from, req);
+  }
+
   return {
     act,
     state,
     play,
+    sound,
     /** Lane PL8 (M4): the instance's lag governor now (remote-host `lag()`), or null when there is none. */
     lag: () => (host ? host.lag() : null),
     dispose: () => {
@@ -238,6 +258,8 @@ export function createPluginActions(o) {
       stop();
       playHost?.dispose();
       playHost = null;
+      soundHost?.dispose();
+      soundHost = null;
     },
     get live() {
       return host !== null;
@@ -419,6 +441,205 @@ export function createPlayHost(o) {
     get session() {
       return s ? { id: s.id, session: s.session, under: s.under, pending: s.sched.pending,
         sounding: s.sched.sounding } : null;
+    },
+  };
+}
+
+/** SOUNDS: how a plugin's sounds give way to the player. */
+export const SOUND_RULES = Object.freeze({
+  /** the player played: everything fades out over this (unless "Keep playing quietly while I play" is on) */
+  playerFadeSec: 2,
+  /** ... and with it on: this share of each sound's gain while the player plays */
+  duckGain: 0.5,
+  duckInSec: 0.5,
+  duckOutSec: 3,
+});
+
+/**
+ * SOUNDS (Rig 2.3, plugin API 1.2 `sounds`, D71): the stop rules of the plugins' recordings, on the main page. The core
+ * plays them (controller.pluginSound, by ref; Swift told it the files) and stops them by itself on PANIC and at the end
+ * of a Fade out; this keeps which plugin plays what, and:
+ *   - 'player': the player plays a note (as createPlayHost): all fade out, or with from.under go on at half gain until
+ *     PLAY_CAPS.underHoldSec after the last note;
+ *   - 'panic', 'fade': the core's word (its `sound` event, in order with its answers);
+ *   - 'audio': the audio restarted;
+ *   - Swift's {op:'end'}: the run ended (Swift tells the core itself too). No event then.
+ * A song switch changes nothing.
+ * @param {object} o
+ * @param {object} o.controller controller.js (canPlaySounds, pluginSound, onPlayerNote, events 'sound', 'statechange')
+ * @param {{setInterval:Function, clearInterval:Function}} [o.timers]
+ * @param {() => number} [o.now] ms
+ * @param {(id:string, session:number, name:string, data:object) => void} [o.emit] an event for the plugin (to Swift)
+ * @returns {{handle:(from:object, req:object) => Promise<object>, dispose:() => void, readonly playing:object}}
+ */
+export function createSoundHost(o) {
+  const c = o.controller;
+  const timers = o.timers || {
+    setInterval: (...a) => globalThis.setInterval(...a),
+    clearInterval: (t) => globalThis.clearInterval(t),
+  };
+  const nowMs = o.now || (() => (globalThis.performance?.now ? globalThis.performance.now() : Date.now()));
+  const R = SOUND_RULES;
+  /** plugin id → {session, under, sounds: sound id → {ref, gain}} */
+  const runs = new Map();
+  let lastPlayer = -Infinity;
+  let duckTimer = null;
+
+  const tell = (id, run, name, data) => {
+    try {
+      o.emit?.(id, run.session, name, data);
+    } catch (err) {
+      console.warn('[plugins] a sound event could not be sent', err);
+    }
+  };
+  const quiet = (p) => Promise.resolve(p).catch(() => {});
+  const ducked = () => duckTimer !== null;
+  const gainOf = (run, gain) => (run.under && ducked() ? gain * R.duckGain : gain);
+  const regain = (run, fade) => {
+    for (const s of run.sounds.values()) quiet(c.pluginSound('set', { ref: s.ref, gain: gainOf(run, s.gain), fade }));
+  };
+  const stopAll = (id, run, reason, fade) => {
+    if (!run.sounds.size) return;
+    run.sounds.clear();
+    if (fade !== null) quiet(c.pluginSound('stop', { owner: id, fade }));
+    if (reason) tell(id, run, 'sounds.stopped', { reason });
+  };
+  const unduck = () => {
+    if (duckTimer === null) return;
+    timers.clearInterval(duckTimer);
+    duckTimer = null;
+    for (const run of runs.values()) if (run.under) regain(run, R.duckOutSec);
+  };
+  const duck = () => {
+    if (ducked()) return;
+    duckTimer = timers.setInterval(() => {
+      if (nowMs() - lastPlayer >= PLAY_CAPS.underHoldSec * 1000) unduck();
+    }, 250);
+    duckTimer?.unref?.();
+    for (const run of runs.values()) if (run.under) regain(run, R.duckInSec);
+  };
+
+  const offPlayer = typeof c?.onPlayerNote === 'function' ? c.onPlayerNote(() => {
+    lastPlayer = nowMs();
+    let under = false;
+    for (const [id, run] of runs) {
+      if (!run.sounds.size) continue;
+      if (run.under) under = true;
+      else stopAll(id, run, 'player', R.playerFadeSec);
+    }
+    if (under) duck();
+  }) : () => {};
+  const onSound = (e) => {
+    const d = e?.detail || {};
+    if (d.state === 'stopped') {
+      for (const [id, run] of runs) stopAll(id, run, d.reason === 'fade' ? 'fade' : 'panic', null);
+      return;
+    }
+    for (const [id, run] of runs) {
+      for (const [sid, s] of run.sounds) {
+        if (s.ref !== d.ref) continue;
+        run.sounds.delete(sid);
+        return tell(id, run, 'sounds.ended', { id: sid, reason: d.state === 'ended' ? 'end' : 'error' });
+      }
+    }
+  };
+  const onState = (e) => {
+    if (e?.detail?.state !== 'restarted') return;
+    for (const [id, run] of runs) stopAll(id, run, 'audio', 0);
+  };
+  c?.addEventListener?.('sound', onSound);
+  c?.addEventListener?.('statechange', onState);
+
+  const fail = (error, message, more = {}) => ({ ok: false, error, message, ...more });
+
+  /**
+   * @param {{plugin:string, session:number, under?:boolean}} from
+   * @param {{op:string, id?:string, ref?:string, loop?:boolean, gain?:number, room?:number, fade?:number,
+   *   offset?:number, under?:boolean}} req
+   */
+  async function handle(from, req) {
+    const id = from.plugin;
+    let run = runs.get(id);
+    switch (req.op) {
+      case 'play': {
+        if (c?.canPlaySounds?.() !== true) return fail('failed', 'this Worship Rig can’t play sounds');
+        if (run && run.session !== from.session) { // the same plugin's older run
+          stopAll(id, run, null, 0);
+          run = null;
+        }
+        const was = !!run?.sounds.has(req.id);
+        if (from.under !== true && nowMs() - lastPlayer < PLAY_CAPS.quietSec * 1000) {
+          return fail('busy', 'the player is playing', { was });
+        }
+        if (!run) runs.set(id, (run = { session: from.session, under: false, sounds: new Map() }));
+        run.under = from.under === true;
+        if (run.under && nowMs() - lastPlayer < PLAY_CAPS.underHoldSec * 1000) duck();
+        const before = run.sounds.get(req.id);
+        const mine = { ref: req.ref, gain: req.gain };
+        run.sounds.set(req.id, mine);
+        try {
+          await c.pluginSound('play', { ref: req.ref, loop: req.loop, gain: gainOf(run, req.gain), room: req.room,
+            fade: req.fade, offset: req.offset });
+        } catch (err) {
+          if (run.sounds.get(req.id) === mine) {
+            if (before) run.sounds.set(req.id, before);
+            else run.sounds.delete(req.id);
+          }
+          return fail(err?.code === 'busy' ? 'busy' : 'failed', String(err?.message || 'it can’t be played'), { was });
+        }
+        return { ok: true, value: null };
+      }
+      case 'set': {
+        const s = run && run.session === from.session ? run.sounds.get(req.id) : null;
+        if (!s) return { ok: true, value: { playing: false } };
+        if (Number.isFinite(req.gain)) s.gain = req.gain;
+        try {
+          const r = await c.pluginSound('set', { ref: s.ref, room: req.room, fade: req.fade,
+            ...(Number.isFinite(req.gain) ? { gain: gainOf(run, req.gain) } : {}) });
+          return { ok: true, value: { playing: r?.playing === true } };
+        } catch (err) {
+          return fail('failed', String(err?.message || 'it failed'));
+        }
+      }
+      case 'stop':
+        if (!run || run.session !== from.session) return { ok: true, value: null };
+        if (req.id === undefined) stopAll(id, run, null, req.fade);
+        else {
+          const s = run.sounds.get(req.id);
+          run.sounds.delete(req.id);
+          if (s) quiet(c.pluginSound('stop', { ref: s.ref, fade: req.fade }));
+        }
+        return { ok: true, value: null };
+      case 'end':
+        if (run) {
+          stopAll(id, run, null, 0);
+          runs.delete(id);
+        }
+        return { ok: true, value: null };
+      case 'config':
+        if (run) {
+          run.under = req.under === true;
+          if (ducked()) regain(run, R.duckInSec);
+        }
+        return { ok: true, value: null };
+      default:
+        return fail('invalid', 'unknown sound op');
+    }
+  }
+
+  return {
+    handle,
+    dispose() {
+      if (duckTimer !== null) timers.clearInterval(duckTimer);
+      duckTimer = null;
+      for (const [id, run] of runs) stopAll(id, run, null, 0);
+      runs.clear();
+      offPlayer();
+      c?.removeEventListener?.('sound', onSound);
+      c?.removeEventListener?.('statechange', onState);
+    },
+    get playing() {
+      return Object.fromEntries([...runs].map(([id, r]) => [id, [...r.sounds.keys()]]));
     },
   };
 }

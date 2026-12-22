@@ -269,6 +269,7 @@ final class RigPluginWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler,
         w.contentView = wv
         w.delegate = self
         w.onEsc = { [weak self] in self?.owner?.panic() }
+        w.onInput = { [weak self] in self?.runner?.windowInput() }
         window = w
         // a saved frame is the user's own; screens: Rig's window's first
         let mine = owner?.plugins?.host?.webView.window?.screen ?? NSScreen.main
@@ -422,6 +423,7 @@ final class RigPluginWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler,
         if let w = window {
             w.delegate = nil
             w.onEsc = nil
+            w.onInput = nil
             w.contentView = nil
             if w.isVisible || w.isMiniaturized { w.close() }
         }
@@ -438,6 +440,8 @@ final class RigPluginWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler,
 /// shortcuts come before the page, which could otherwise keep ⌘. for itself.
 final class RigPluginNSWindow: NSWindow {
     var onEsc: (() -> Void)?
+    /// SOUNDS: a click or a key meant for the page.
+    var onInput: (() -> Void)?
     private var lastEsc: TimeInterval = -1
     private var arrow: (by: Int, at: Date)?
     private static let esc: UInt16 = 53
@@ -464,6 +468,11 @@ final class RigPluginNSWindow: NSWindow {
         if event.type == .keyDown || event.type == .keyUp {
             if takeEsc(event) { return }
             noteArrow(event)
+        }
+        // SOUNDS: the user's own act on the page (not the title bar, not a shortcut), so sounds.import may ask for files
+        if (event.type == .leftMouseUp && contentLayoutRect.contains(event.locationInWindow))
+            || (event.type == .keyDown && !event.isARepeat && Self.mods(event).isDisjoint(with: [.command, .control])) {
+            onInput?()
         }
         super.sendEvent(event)
     }
