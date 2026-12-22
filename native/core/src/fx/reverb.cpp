@@ -23,7 +23,8 @@ namespace {
 
 constexpr std::size_t Q = kQ;
 // SHIMMER (D77)
-constexpr double kShimmerMax = 0.65;    // the loop's gain at 1, over the whole spectrum
+constexpr double kShimmerMax = 0.68;    // the loop's gain at 1, over the whole spectrum
+constexpr double kShimmerCurve = 0.75;  // so that a third of the slider is heard
 constexpr double kShimmerGlide = 0.08;  // s
 
 /** audio_utilities::TimeToSampleFrame(time, rate, kRoundUp). */
@@ -196,7 +197,7 @@ double ReverbUnit::shimmerGain(double amount) {
   // every response has the same energy (kIrEnergy a channel), so one number does for every room. What goes round climbs an
   // octave each time, into a high end that lets less and less through: it can't build up on one note
   const double a = std::clamp(amount, 0.0, 1.0);
-  return a * kShimmerMax / std::sqrt(kIrEnergy);
+  return a <= 0 ? 0 : js::pow(a, kShimmerCurve) * kShimmerMax / std::sqrt(kIrEnergy);
 }
 
 void ReverbUnit::shimmer(const RenderContext &ctx, const float *const wet[2]) {

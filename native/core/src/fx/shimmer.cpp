@@ -15,7 +15,7 @@ constexpr std::size_t Q = kQ;
 constexpr float kSilence = 3e-7f;      // -130 dBFS: below it the loop is let go
 constexpr double kLow = 220;           // Hz: what comes out lower is left out (the Room's own feed starts at 180)
 constexpr double kHigh = 4200;         // Hz: 12 dB an octave above, each time round
-constexpr double kTilt = 2200;         // Hz: and 6 dB an octave above this, so that each octave is softer than the last
+constexpr double kTilt = 1500;         // Hz: and 6 dB an octave above this, so that each octave is softer than the last
 constexpr double kEnd = 11000;
 
 /** Created once on first use (control side), read-only afterwards, as the convolver's. */

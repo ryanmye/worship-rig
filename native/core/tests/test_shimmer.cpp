@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "drone/drone_core.h"
+#include "dsp/biquad.h"
 #include "fx/reverb_service.h"
 #include "fx/reverb_unit.h"
 #include "fx/shimmer.h"
@@ -60,10 +61,17 @@ std::vector<float> shift(const std::vector<float> &x, float fifth, double sr) {
   return y;
 }
 
-double kink(const std::vector<float> &d, double a, double b) {
+/** The largest sample above 13 kHz in d[a, b) s: nothing that goes through the shimmer reaches that far, a step does. */
+double ticks(const std::vector<float> &d, double a, double b) {
+  std::vector<float> y(d);
+  for (int k = 0; k < 4; ++k) {
+    rig::wa::Biquad f;
+    f.set(rig::wa::BiquadType::Highpass, 13000, -3.01, 0, kSR);
+    f.process(y.data(), y.data(), y.size());
+  }
   double m = 0;
-  for (auto i = static_cast<std::size_t>(a * kSR) + 2; i < static_cast<std::size_t>(b * kSR); ++i)
-    m = std::max(m, std::fabs(static_cast<double>(d[i]) - 2.0 * d[i - 1] + d[i - 2]));
+  for (auto i = static_cast<std::size_t>(a * kSR); i < static_cast<std::size_t>(b * kSR); ++i)
+    m = std::max(m, std::fabs(static_cast<double>(y[i])));
   return m;
 }
 
@@ -186,8 +194,8 @@ TEST_SUITE("reverb") {
       moved.set("fx.reverb.shimmerFifth", k < 2 ? "1" : "0");
     }
     for (Rig *e : {&still, &moved}) e->until(8);
-    INFO("moved ", kink(moved.L, 1, 7.9), " still ", kink(still.L, 1, 7.9));
-    CHECK(kink(moved.L, 1, 7.9) < 1.2 * kink(still.L, 1, 7.9));
+    INFO("moved ", ticks(moved.L, 0.9, 7.9), " still ", ticks(still.L, 0.9, 7.9), " level ", t13::rms(moved.L, 1, 7.9));
+    CHECK(ticks(moved.L, 0.9, 7.9) < 1e-4 * t13::rms(moved.L, 1, 7.9));
 
     rig::fx::ReverbUnit u(kSR, 1.0);
     u.initShimmer(1, 1);
