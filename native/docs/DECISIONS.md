@@ -1592,7 +1592,7 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **The Intel files never touch the arm64 release**: built after it is out (release-intel.yml), with a checksum file of their own
   (`SHA256SUMS-x64`). An Intel Mac is not told about a release that has no Intel files. The Intel app on an Apple Silicon Mac
   (Rosetta) is offered the arm64 one.
-- **macOS 14.5, as on Apple Silicon.** The Swift side would run on 13 with nine small `#available`s. The page would not: the six
+- **macOS 14.5, as on Apple Silicon.** The Swift side would run on 13 with a dozen small `#available`s. The page would not: the six
   themes are written in CSS nesting (macOS 14.2) and `light-dark()` (14.5); on 13 none of their rules apply and the app has no
   colours or layout worth the name. Both could be compiled away at build time, but there is no macOS 13 machine to check it on,
   here or at GitHub. On 12 container queries, `color-mix()`, the login item and `std::to_chars` are missing too. Those Macs keep 1.1.2.
