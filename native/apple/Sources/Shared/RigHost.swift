@@ -281,6 +281,10 @@ final class RigHost: NSObject, ObservableObject {
         let sounds = RigPluginSounds(plugins: p) // SOUNDS (API 1.2): a plugin's recordings (chains runEvent)
         shellRouter.register(sounds)
         pluginSounds = sounds
+        p.updateBusy = { [weak play, weak sounds, weak windows, weak imp] id in // PLUGAUTO (D80)
+            play?.playing.isEmpty == false || sounds?.playing.values.contains { !$0.ids.isEmpty } == true
+                || windows?.windows[id] != nil || imp?.runs[id].map { !$0.ended } == true
+        }
         play.underChanged = { [weak sounds] id, on in sounds?.underChanged(id, on) }
         let around = RigPluginSurround(plugins: p) // SURROUND (API 1.4): surround.set, surround.changed
         shellRouter.register(around)

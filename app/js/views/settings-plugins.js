@@ -433,6 +433,36 @@ export function mountPlugins(d) {
       box, h('label', { for: id, text: 'Keep playing quietly while I play' }));
   }
 
+  /**
+   * PLUGAUTO (2.6, D80): "Update automatically" (on by default for a plugin that follows the catalogue, off for an
+   * unsigned one with a folder), what it means here in one line, and the last update.
+   */
+  function autoRow(p) {
+    const last = isObj(p.lastUpdate) && Number.isFinite(p.lastUpdate.at)
+      ? h('p.st-hint', { 'data-testid': `pl-updated-${p.id}`, text: `Updated to ${cleanPluginText(p.lastUpdate.version, 32)} `
+        + `on ${new Date(p.lastUpdate.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.` })
+      : null;
+    if (typeof p.autoUpdate !== 'boolean' || !api.setAutoUpdate) {
+      return [p.folderChanged === true ? h('p.st-hint', { 'data-testid': `pl-auto-changed-${p.id}`,
+        text: 'Its folder has changed since you added it, so new versions come only from there.' }) : null, last];
+    }
+    const on = p.autoUpdate;
+    const id = `st-pl-auto-${p.id}`;
+    const folder = p.updatesFrom === 'folder';
+    const hint = folder ? 'When on, Worship Rig installs and runs any newer version put into its folder. Nobody checks it.'
+      : cat.off && on ? 'Update checks are off (Settings › Mac › Updates), so nothing new is found.'
+        : on ? 'New versions install at a quiet moment. One that asks for more waits for you.'
+          : 'New versions wait for you to press Update.';
+    return [h('div.st-row', {},
+      h('div.st-label', {}, h('span', { id, text: 'Update automatically' }),
+        h('span.st-hint', { 'data-testid': `pl-auto-hint-${p.id}`, text: hint })),
+      h('div.st-control', {}, h('button.toggle', { type: 'button', 'aria-pressed': String(on), 'aria-labelledby': id,
+        class: on ? 'on' : null, 'data-testid': `pl-auto-${p.id}`, on: { click: () => !busy
+          && act(() => api.setAutoUpdate(p.id, !on), (r) => say(!r.ok ? `Not changed: ${errText(r)}.` : on
+            ? `${nameOf(p)} no longer updates by itself.` : `${nameOf(p)} updates by itself.`)) } },
+      h('span.toggle-led', { 'aria-hidden': 'true' }), h('span.toggle-text', { text: on ? 'On' : 'Off' })))), last];
+  }
+
   /** pl7-skeptic S3: closing Settings or leaving the category ends a pending export Learn (the next key would
    *  otherwise be taken with nothing on screen). */
   function cancelLearn() {
@@ -906,6 +936,7 @@ export function mountPlugins(d) {
     pg.tabSec = section('sidebar', 'Perform’s sidebar', pg.tabBox);
     pg.permBox = h('div');
     pg.logBox = h('div');
+    pg.auto = h('div');
     pg.manage = h('div.st-inline.st-pl-buttons');
     body.append(
       pg.head,
@@ -918,7 +949,7 @@ export function mountPlugins(d) {
       pg.tabSec,
       section('log', 'Log', h('div.st-inline.st-pl-buttons', {},
         btn('Refresh', () => loadLog(pg), { 'data-testid': 'pl-logs-refresh' })), pg.logBox),
-      section('manage', 'Update or remove', pg.manage));
+      section('manage', 'Update or remove', pg.auto, pg.manage));
     pg.formSec.hidden = true;
     return pg;
   }
@@ -977,7 +1008,8 @@ export function mountPlugins(d) {
         text: `Needs settings before it can run: ${missing.join(', ')}.` }) : null,
       upd ? h('div.st-pl-desc', { 'data-testid': `pl-update-line-${p.id}`, text: upd.pending
         ? `Version ${cleanPluginText(upd.version, 32)} is ready: it installs at a quiet moment (never mid-song).`
-        : upd.needsApproval ? `Version ${cleanPluginText(upd.version, 32)} asks for more: Update shows what.`
+        : upd.needsApproval ? `Version ${cleanPluginText(upd.version, 32)} asks for more: ${upd.folder === true
+          ? 'Update from folder' : 'Update'} shows what.`
           : `Version ${cleanPluginText(upd.version, 32)} is available.` }) : null,
       h('div.st-inline.st-pl-buttons', {},
         !codeKind || (blocked && !run.running) ? null : run.running
@@ -1008,8 +1040,9 @@ export function mountPlugins(d) {
     pg.tabBox.replaceChildren(...(tab ? [tab] : []));
     pg.tabSec.hidden = !tab;
     // update, update from folder, remove
+    fill(pg.auto, ...autoRow(p));
     fill(pg.manage, 
-      upd && hasCatalog ? b('Update', () => install(null, { id: p.id, name: p.name, version: upd.version,
+      upd && hasCatalog && upd.folder !== true ? b('Update', () => install(null, { id: p.id, name: p.name, version: upd.version,
         update: true }), 'update', { class: 'st-pl-primary', title: `Install version ${upd.version}` }) : null,
       // PLUGFOLDER (D66): for everyone (was the developer's Reload)
       p.canReload && fromFolder(p) ? b('Update from folder', () => install(p.id), 'reload',
@@ -1188,7 +1221,7 @@ export function mountPlugins(d) {
       off: !!(r && r.off), fetching: false, installing: r && Array.isArray(r.installing) ? r.installing : [],
       error: r && isObj(r.error) ? r.error : r && r.ok === false ? { message: String(r.error || 'no answer') } : null,
     };
-    renderAvailable();
+    render(); // the open page's line about updates too (PLUGAUTO)
   }
 
   function availRow(a) {

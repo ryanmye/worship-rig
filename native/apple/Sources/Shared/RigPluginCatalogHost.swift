@@ -19,6 +19,17 @@
 //                Asking for no more than was approved, it is installed at a quiet moment (main.js
 //                __rigShell.pluginQuiet: no input for 2 minutes, no drone, not recording; never mid-song), then
 //                enabled and restarted as it was. Asking for more, it waits for the user's Update (the sheet again).
+//   PLUGAUTO (Rig 2.6, D80; RigPluginAutoUpdate.swift has the rules):
+//     from a folder, signed   a plugin added from a folder that a pinned key signed, listed in the catalogue and
+//                unchanged since, follows the catalogue like one installed from there (`route`, `examine`); its first
+//                catalogue update makes it one
+//     from a folder, unsigned   only with "Update automatically" on for it: its folder is looked at at launch, when
+//                Settings › Plugins opens and every 15 minutes (one lstat unless its manifest changed), never fetching a
+//                file from the cloud; a newer version that has settled is staged and installed at the same quiet moment
+//     the switch  "Update automatically" (RigPluginStore.autoUpdate): off, a catalogue plugin is only offered Update
+//     last check  RigPluginAutoUpdate.check when an update is staged and again right before it is installed. Not while a
+//                plugin plays or this one has a window or an import open (RigPlugins.updateBusy)
+//     notice      "X updated to version 1.2.0.", not while Perform is locked (main.js __rigShell.pluginUpdated)
 // Tests only, gated like RIG_UPDATE_FEED (RigUpdate.feedAllowed: a Debug build, the self-test, or the
 // RigUpdateFeedAllowed default): RIG_PLUGIN_CATALOG (a file path / file URL, or an http://127.0.0.1 or https URL),
 // RIG_PLUGIN_DOWNLOAD_BASE (packages from that origin instead of GitHub) and RIG_PLUGIN_TEST_KEY ("test-…:base64",
@@ -56,11 +67,29 @@ final class RigPluginCatalogHost {
     private var waiters: [() -> Void] = []
     private var lastNetwork: Date?
     private var installing: [String: RigUpdateDownloader] = [:]
-    /// Updates staged for a quiet moment (id → staged folder).
-    private(set) var pending: [String: RigPluginStore.Staged] = [:]
+    /// An update staged for a quiet moment.
+    struct Pending {
+        let staged: RigPluginStore.Staged
+        let route: RigPluginAutoUpdate.Route
+    }
+    /// id → its update.
+    private(set) var pending: [String: Pending] = [:]
     /// Updates that ask for more than was approved (id → version): Update shows the sheet.
     private(set) var needsOK: [String: String] = [:]
     private var quietTimer: Timer?
+    /// PLUGAUTO: a signed plugin from a folder → is it still what was added? By `examineKey`; absent: not known yet.
+    private var untouched: [String: (key: String, ok: Bool)] = [:]
+    /// PLUGAUTO: the folders of the unsigned plugins that update from theirs.
+    private var watches: [String: RigPluginFolderWatch] = [:]
+    /// The manifest stamp a folder had when nothing newer was in it.
+    private var stamps: [String: String] = [:]
+    private var looking = Set<String>()
+    private var lookAgain: [String: DispatchWorkItem] = [:]
+    private var folderTimer: Timer?
+    static var folderPoll: TimeInterval = 15 * 60
+    private static let lookQueue = DispatchQueue(label: "rig.plugins.folders", qos: .utility)
+    /// The self-test: asked instead of the page whether now is a quiet moment.
+    var quietForTest: (() -> Bool)?
     private var quitObserver: NSObjectProtocol?
 
     init(plugins: RigPlugins, persist: Bool, env: [String: String] = ProcessInfo.processInfo.environment,
@@ -113,6 +142,7 @@ final class RigPluginCatalogHost {
     deinit {
         if let o = quitObserver { NotificationCenter.default.removeObserver(o) }
         quietTimer?.invalidate()
+        folderTimer?.invalidate()
     }
 
     private var store: RigPluginStore? { plugins?.store }
@@ -150,6 +180,8 @@ final class RigPluginCatalogHost {
     /// RigPlugins.launch: the kept catalogue's revocations, before any plugin starts.
     func launch() {
         applyRevocations()
+        examine()
+        checkFolders()
     }
 
     /// Fetch, check and keep the catalogue (see the header); `done` on the main thread either way.
@@ -175,6 +207,7 @@ final class RigPluginCatalogHost {
         c.fetch(userAgent: userAgent) { [weak self] r in
             guard let self else { return }
             self.client = nil
+            var fresh = false
             switch r {
             case .failure(let e):
                 self.lastError = e
@@ -192,11 +225,15 @@ final class RigPluginCatalogHost {
                         self.fetchedAt = Date()
                         self.keep(cat)
                         self.applyRevocations()
-                        self.planUpdates()
+                        fresh = true
                     }
                 }
             }
-            self.settle()
+            guard fresh else { return self.settle() }
+            self.examine { [weak self] in
+                self?.planUpdates()
+                self?.settle()
+            }
         }
     }
 
@@ -213,10 +250,213 @@ final class RigPluginCatalogHost {
         return out
     }
 
-    /// PLUGFOLDER (D66): the installed ids that came from a folder (never offered, updated or replaced from here).
+    /// PLUGFOLDER (D66): the installed ids that came from a folder and don't follow the catalogue (PLUGAUTO): never
+    /// offered, updated or replaced from here.
     private func folderIds() -> Set<String> {
         guard let store else { return [] }
-        return Set(store.list(rigVersion: rigVersion).map(\.id).filter { !store.fromCatalogue($0) })
+        return Set(store.list(rigVersion: rigVersion).filter { !store.fromCatalogue($0.id) && route($0) != .catalogue }
+            .map(\.id))
+    }
+
+    // MARK: what updates by itself (PLUGAUTO, D80)
+
+    func route(_ p: RigInstalledPlugin) -> RigPluginAutoUpdate.Route? {
+        guard let store else { return nil }
+        let known = untouched[p.id].map { $0.key == Self.examineKey(p) && $0.ok } ?? false
+        return RigPluginAutoUpdate.route(signed: p.signed, fromCatalogue: store.fromCatalogue(p.id), listed: listed(p.id),
+                                         untouched: known, hasFolder: store.source(p.id) != nil)
+    }
+
+    private func listed(_ id: String) -> Bool { current?.plugins.contains { $0.id == id } == true }
+
+    /// The switch as it stands, or nil when `p` can't update by itself.
+    func autoUpdate(_ p: RigInstalledPlugin) -> Bool? {
+        route(p).map { RigPluginAutoUpdate.on($0, choice: store?.autoUpdate(p.id)) }
+    }
+
+    /// Signed and listed, but being worked on in its folder: it stays with that folder.
+    func folderChanged(_ p: RigInstalledPlugin) -> Bool {
+        guard p.signed, listed(p.id), store?.fromCatalogue(p.id) == false, let u = untouched[p.id] else { return false }
+        return u.key == Self.examineKey(p) && !u.ok
+    }
+
+    private static func examineKey(_ p: RigInstalledPlugin) -> String { "\(p.manifest.version) \(p.installedAt)" }
+
+    /// Every signed plugin from a folder that the catalogue lists, checked again (RigPluginFolderLook.untouched; off the
+    /// main thread), then `done` on it.
+    private func examine(_ done: @escaping () -> Void = {}) {
+        guard let store else { return done() }
+        let todo = store.list(rigVersion: rigVersion).filter { $0.signed && !store.fromCatalogue($0.id) && listed($0.id) }
+            .map { ($0, store.source($0.id)) }
+        guard !todo.isEmpty else { return done() }
+        Self.lookQueue.async { [weak self] in
+            let found = todo.map { ($0.0, RigPluginFolderLook.untouched($0.0, source: $0.1)) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for (p, ok) in found { self.untouched[p.id] = (Self.examineKey(p), ok) }
+                self.plugins?.changed()
+                done()
+            }
+        }
+    }
+
+    /// The switch on a plugin's page. false: this one can't update by itself.
+    func setAutoUpdate(_ id: String, _ on: Bool) -> Bool {
+        guard let store, case .success(let p) = store.load(id, rigVersion: rigVersion), let r = route(p) else { return false }
+        store.setAutoUpdate(id, on)
+        dropPending(id)
+        guard on else { return true }
+        if r == .folder { checkFolders() } else if networkAllowed, updatesEnabled() { planUpdates() }
+        return true
+    }
+
+    /// RigPlugins: another version of `id` was installed, whoever asked.
+    func installed(_ id: String) {
+        dropPending(id)
+        examine { [weak self] in
+            guard let self, self.networkAllowed, self.updatesEnabled() else { return }
+            self.planUpdates()
+        }
+    }
+
+    /// What was staged or known about an update of `id` goes.
+    func dropPending(_ id: String) {
+        if let u = pending.removeValue(forKey: id) { store?.discard(u.staged) }
+        needsOK.removeValue(forKey: id)
+        watches.removeValue(forKey: id)
+        stamps.removeValue(forKey: id)
+        lookAgain.removeValue(forKey: id)?.cancel()
+    }
+
+    private func verdict(_ staged: RigPluginStore.Staged, _ route: RigPluginAutoUpdate.Route)
+        -> RigPluginAutoUpdate.Verdict {
+        let id = staged.manifest.id
+        guard let store, case .success(let p) = store.load(id, rigVersion: rigVersion) else { return .no("not installed") }
+        guard self.route(p) == route, autoUpdate(p) == true else { return .no("it no longer updates by itself") }
+        return RigPluginAutoUpdate.check(p, staged, route: route, approved: store.approved(id),
+                                         approvedKind: store.approvedKind(id),
+                                         withdrawn: current?.isRevoked(id, staged.manifest.version) == true)
+    }
+
+    /// A staged update: installed at a quiet moment, or it waits for the user's Update, or it goes.
+    private func offer(_ staged: RigPluginStore.Staged, _ route: RigPluginAutoUpdate.Route) {
+        let id = staged.manifest.id, version = staged.manifest.version
+        if let old = pending.removeValue(forKey: id) { store?.discard(old.staged) }
+        needsOK.removeValue(forKey: id)
+        switch verdict(staged, route) {
+        case .install:
+            pending[id] = Pending(staged: staged, route: route)
+            scheduleQuiet()
+        case .ask:
+            store?.discard(staged)
+            needsOK[id] = version
+            NSLog("rig plugins: %@ %@ asks for more: it waits for the user", id, version)
+        case .no(let why):
+            store?.discard(staged)
+            NSLog("rig plugins: %@ %@ not taken: %@", id, version, why)
+        }
+        plugins?.changed()
+    }
+
+    // MARK: an unsigned plugin's own folder (PLUGAUTO)
+
+    /// Every unsigned plugin whose switch is on: is something newer in its folder? Quiet about everything else: a folder
+    /// that is gone, not readable or not all here yet is looked at again next time.
+    func checkFolders() {
+        guard let store else { return }
+        let ids = store.autoUpdateIds()
+        var any = false
+        for id in ids {
+            guard case .success(let p) = store.load(id, rigVersion: rigVersion), route(p) == .folder,
+                  let dir = store.source(id) else { continue }
+            any = true
+            look(p, dir)
+        }
+        if any, folderTimer == nil {
+            let t = Timer(timeInterval: Self.folderPoll, repeats: true) { [weak self] _ in self?.checkFolders() }
+            t.tolerance = Self.folderPoll / 10
+            RunLoop.main.add(t, forMode: .common)
+            folderTimer = t
+        } else if !any {
+            folderTimer?.invalidate()
+            folderTimer = nil
+        }
+    }
+
+    private func look(_ p: RigInstalledPlugin, _ dir: URL) {
+        guard looking.insert(p.id).inserted else { return }
+        lookAgain.removeValue(forKey: p.id)?.cancel()
+        let known = stamps[p.id]
+        Self.lookQueue.async { [weak self] in
+            let stamp = RigPluginFolderLook.manifestStamp(dir)
+            let same = stamp != nil && stamp == known
+            let now = same ? nil : RigPluginFolderLook.at(dir)
+            let names = now?.waiting == nil && now != nil ? RigPluginFolderLook.names(dir) : nil
+            let sizes = names == nil ? [:] : RigPluginFolderWatch.sizes(p)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.looking.remove(p.id)
+                guard !same, let store = self.store, case .success(let q) = store.load(p.id, rigVersion: self.rigVersion),
+                      Self.examineKey(q) == Self.examineKey(p), self.autoUpdate(q) == true else { return }
+                var w = self.watches[p.id] ?? RigPluginFolderWatch()
+                let step = w.look(now, names: names, id: p.id, version: p.manifest.version, installed: sizes,
+                                  at: ProcessInfo.processInfo.systemUptime)
+                self.watches[p.id] = w
+                switch step {
+                case .nothing: self.stamps[p.id] = stamp
+                case .later: break
+                case .again(let s): self.lookLater(p.id, s)
+                case .take:
+                    if let now, let names { self.take(q, dir, now, names.version) }
+                }
+            }
+        }
+    }
+
+    private func lookLater(_ id: String, _ s: TimeInterval) {
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, let store = self.store, let dir = store.source(id),
+                  case .success(let p) = store.load(id, rigVersion: self.rigVersion), self.route(p) == .folder,
+                  self.autoUpdate(p) == true else { return }
+            self.lookAgain.removeValue(forKey: id)
+            self.look(p, dir)
+        }
+        lookAgain[id]?.cancel()
+        lookAgain[id] = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + s + 0.05, execute: w)
+    }
+
+    /// The folder settled: copied and checked as an install is, and only if nothing in it moved meanwhile.
+    private func take(_ p: RigInstalledPlugin, _ dir: URL, _ seen: RigPluginFolderLook, _ version: String) {
+        guard let store, looking.insert(p.id).inserted else { return }
+        let rig = rigVersion
+        RigPluginStore.installQueue.async { [weak self] in
+            var r: Result<RigPluginStore.Staged, RigPluginFilesError>
+            do {
+                r = .success(try RigPluginFolderLook.withoutFetching { try store.stage(from: dir, rigVersion: rig) })
+            } catch let e as RigPluginFilesError { r = .failure(e) } catch {
+                r = .failure(RigPluginFilesError(code: "failed", message: "\(error)"))
+            }
+            let still = RigPluginFolderLook.at(dir) == seen
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.looking.remove(p.id)
+                var w = self.watches[p.id] ?? RigPluginFolderWatch()
+                guard still else { // it moved while it was copied: once more from the start
+                    if case .success(let s) = r { store.discard(s) }
+                    w.forget()
+                    self.watches[p.id] = w
+                    return self.lookLater(p.id, RigPluginFolderWatch.settle)
+                }
+                w.settled = seen
+                self.watches[p.id] = w
+                switch r {
+                case .failure(let e):
+                    NSLog("rig plugins: %@ %@ in its folder not taken: %@", p.id, version, e.message)
+                case .success(let s): self.offer(s, .folder)
+                }
+            }
+        }
     }
 
     /// `pluginCatalog`: Available and the state of the catalogue.
@@ -237,8 +477,13 @@ final class RigPluginCatalogHost {
 
     /// Installed's Update: a newer catalogue version of `p`, or nil.
     func updateInfo(_ p: RigInstalledPlugin) -> [String: Any]? {
-        // PLUGFOLDER (D66): a plugin from a folder is updated from its folder only
-        guard let c = current, store?.fromCatalogue(p.id) == true,
+        let r = route(p)
+        if r == .folder { // PLUGAUTO: only what waits (its page has Update from folder)
+            guard let v = pending[p.id]?.staged.manifest.version ?? needsOK[p.id] else { return nil }
+            return ["version": v, "pending": pending[p.id] != nil, "needsApproval": needsOK[p.id] == v, "folder": true]
+        }
+        // PLUGFOLDER (D66): else a plugin from a folder is updated from its folder only
+        guard let c = current, r == .catalogue,
               let e = c.update(p.id, installed: p.manifest.version, rigVersion: rigVersion) else { return nil }
         return ["version": e.version, "pending": pending[p.id] != nil, "needsApproval": needsOK[p.id] == e.version]
     }
@@ -279,11 +524,11 @@ final class RigPluginCatalogHost {
             return done(.failure(RigPluginFilesError(code: "not-found", message: "the catalogue isn't loaded yet")))
         }
         let have = installedVersions()[id]
-        if let e = c.installCheck(id, installed: have, fromFolder: have != nil && !store.fromCatalogue(id),
+        if let e = c.installCheck(id, installed: have, fromFolder: have != nil && folderIds().contains(id),
                                   rigVersion: rigVersion) {
             return done(.failure(RigPluginFilesError(code: e.code, message: e.message)))
         }
-        if let s = pending.removeValue(forKey: id) { store.discard(s) } // the user's install replaces it
+        if let u = pending.removeValue(forKey: id) { store.discard(u.staged) } // the user's install replaces it
         guard installing[id] == nil, let entry = c.pick(id, rigVersion: rigVersion) else {
             return done(.failure(RigPluginFilesError(code: "busy", message: "it is being installed already")))
         }
@@ -318,11 +563,12 @@ final class RigPluginCatalogHost {
 
     // MARK: updates
 
-    /// After each accepted catalogue: every signed installed plugin with a newer version is fetched, one at a time.
+    /// After each accepted catalogue: every plugin that follows it, with a newer version and "Update automatically" on, is
+    /// fetched, one at a time.
     private func planUpdates() {
         guard let c = current, let store else { return }
         let todo = store.list(rigVersion: rigVersion).filter { p in
-            guard p.signed, store.fromCatalogue(p.id), // PLUGFOLDER: a folder plugin updates from its folder
+            guard route(p) == .catalogue, autoUpdate(p) == true,
                   installing[p.id] == nil, pending[p.id] == nil,
                   let e = c.update(p.id, installed: p.manifest.version, rigVersion: rigVersion) else { return false }
             return needsOK[p.id] != e.version
@@ -331,7 +577,7 @@ final class RigPluginCatalogHost {
     }
 
     private func next(_ todo: ArraySlice<RigInstalledPlugin>) {
-        guard let p = todo.first, let store else { return }
+        guard let p = todo.first else { return }
         // asked again: the catalogue may have changed since planUpdates (CATALOG, D69: a withdrawn newer release leaves
         // an older one picked, which must never be staged as an update)
         guard let e = current?.update(p.id, installed: p.manifest.version, rigVersion: rigVersion) else {
@@ -339,20 +585,7 @@ final class RigPluginCatalogHost {
         }
         fetch(e) { [weak self] r in
             guard let self else { return }
-            if case .success(let staged) = r {
-                let approved = store.approved(p.id)
-                let sameKind = store.approvedKind(p.id) == nil || store.approvedKind(p.id) == staged.manifest.kind.rawValue
-                if approved == nil || (sameKind && RigPluginGrants.covers(approved: approved,
-                                                                          requested: staged.manifest.permissions)) {
-                    self.pending[p.id] = staged
-                    self.scheduleQuiet()
-                } else {
-                    store.discard(staged)
-                    self.needsOK[p.id] = e.version
-                    NSLog("rig plugins: %@ %@ asks for more: it waits for Update", p.id, e.version)
-                }
-                self.plugins?.changed()
-            }
+            if case .success(let staged) = r { self.offer(staged, .catalogue) }
             self.next(todo.dropFirst())
         }
     }
@@ -372,37 +605,74 @@ final class RigPluginCatalogHost {
             quietTimer = nil
             return
         }
+        if let q = quietForTest {
+            if q() { applyAtQuiet() }
+            return
+        }
         guard let wv = host?.webView else { return }
         wv.callAsyncJavaScript(
             "const s = window.__rigShell; return !!(s && typeof s.pluginQuiet === 'function' && s.pluginQuiet());",
             arguments: [:], in: nil, in: .page) { [weak self] r in
-            if case .success(let v) = r, (v as? Bool) == true { self?.applyPending() }
+            if case .success(let v) = r, (v as? Bool) == true { self?.applyAtQuiet() }
         }
+    }
+
+    /// The folders of the ones that came from one are looked at once more first (nothing to do for the rest).
+    private func applyAtQuiet() {
+        examine { [weak self] in self?.applyPending() }
     }
 
     private func applyPending() {
         guard let plugins, let store else { return }
-        let all = pending
-        pending = [:]
-        quietTimer?.invalidate()
-        quietTimer = nil
-        for (id, staged) in all {
-            let wasEnabled = store.isEnabled(id)
+        for (id, u) in pending {
+            // PLUGAUTO: not while a plugin plays, or this one has a window or an import open; it stays for the next time
+            if plugins.updateBusy?(id) == true { continue }
+            if let s = plugins.runner(id)?.state, [.starting, .stopping, .restarting].contains(s) { continue }
+            pending.removeValue(forKey: id)
             let wasRunning = plugins.runner(id).map { RigPlugins.live($0.state) } ?? false
-            plugins.commitStaged(staged, origin: "catalogue") { [weak plugins] r in
-                guard let plugins, case .success(let p) = r else { return }
-                NSLog("rig plugins: %@ updated to %@ at a quiet moment", id, p.manifest.version)
-                if wasEnabled, plugins.notApproved(p) == nil, plugins.blocked(p) == nil {
-                    plugins.setEnabled(id, true)
-                    if wasRunning { _ = plugins.start(id, user: false) }
+            var wasEnabled = store.isEnabled(id)
+            plugins.commitStaged(u.staged, origin: u.route.rawValue, refuse: { [weak self] in
+                wasEnabled = store.isEnabled(id) // the user may have turned it off while it stopped
+                guard let v = self?.verdict(u.staged, u.route) else { return .init(code: "failed", message: "closing") }
+                switch v {
+                case .install: return nil
+                case .ask:
+                    self?.needsOK[id] = u.staged.manifest.version
+                    return .init(code: "ask", message: "it asks for more")
+                case .no(let why): return .init(code: "refused", message: why)
+                }
+            }, done: { [weak self, weak plugins] r in
+                guard let plugins else { return }
+                switch r {
+                case .success(let p):
+                    NSLog("rig plugins: %@ updated to %@ at a quiet moment", id, p.manifest.version)
+                    if wasEnabled, plugins.notApproved(p) == nil, plugins.blocked(p) == nil {
+                        plugins.setEnabled(id, true)
+                        if wasRunning { _ = plugins.start(id, user: false) }
+                    }
+                    self?.tellUpdated(p)
+                case .failure(let e):
+                    NSLog("rig plugins: %@ not updated: %@", id, e.message)
+                    if wasEnabled, wasRunning { _ = plugins.start(id, user: false) } // as it was
                 }
                 plugins.changed()
-            }
+            })
+        }
+        if pending.isEmpty {
+            quietTimer?.invalidate()
+            quietTimer = nil
         }
     }
 
+    private func tellUpdated(_ p: RigInstalledPlugin) {
+        host?.webView.callAsyncJavaScript(
+            "const s = window.__rigShell; if (s && typeof s.pluginUpdated === 'function') s.pluginUpdated(name, version);",
+            arguments: ["name": RigPluginText.display(p.manifest.name, max: RigPluginText.nameMax),
+                        "version": p.manifest.version], in: nil, in: .page, completionHandler: nil)
+    }
+
     private func discardPending() {
-        for s in pending.values { store?.discard(s) }
+        for u in pending.values { store?.discard(u.staged) }
         pending = [:]
     }
 }

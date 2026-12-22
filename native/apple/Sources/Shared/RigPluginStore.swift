@@ -120,8 +120,13 @@ final class RigPluginStore {
     /// second: a catalogue update must not overwrite someone's own folder plugin that happens to share its id (nor
     /// its approval and settings), and a folder must not quietly take the place of a signed catalogue install. The
     /// user removes the installed one first. Same origin (an update, Update from folder): nil.
-    static func originClash(id: String, installed: String?, incoming: String) -> RigPluginFilesError? {
+    /// PLUGAUTO (2.6, D80): `adopts`: the installed copy and the incoming one are both signed by a pinned key, so a
+    /// plugin added from a folder may go on from the catalogue (RigPluginCatalogHost asks for it only while the plugin
+    /// follows the catalogue).
+    static func originClash(id: String, installed: String?, incoming: String,
+                            adopts: Bool = false) -> RigPluginFilesError? {
         guard let installed, installed != incoming else { return nil }
+        if installed == "folder" && adopts { return nil }
         if installed == "catalogue" {
             return RigPluginFilesError(code: "origin", message: "\(id) is already installed from Worship Rig’s "
                 + "catalogue. Remove it first to add it from a folder")
@@ -175,6 +180,26 @@ final class RigPluginStore {
         var s = state
         var e = s[id] as? [String: Any] ?? [:]
         e["window"] = f
+        s[id] = e
+        state = s
+    }
+
+    /// PLUGAUTO (2.6, D80): the user's "Update automatically" for `id`; nil: never touched (RigPluginAutoUpdate.on has
+    /// the default). It goes when the plugin becomes signed or unsigned: a yes to the one isn't a yes to the other.
+    func autoUpdate(_ id: String) -> Bool? { (state[id] as? [String: Any])?["auto"] as? Bool }
+
+    func setAutoUpdate(_ id: String, _ on: Bool?) { set(id, "auto", on) }
+
+    /// PLUGAUTO: the ids whose switch was turned on.
+    func autoUpdateIds() -> [String] { state.keys.filter { autoUpdate($0) == true }.sorted() }
+
+    /// PLUGAUTO: the last time another version took the place of the installed one: {version, at (ms since 1970)}.
+    func lastUpdate(_ id: String) -> [String: Any]? { (state[id] as? [String: Any])?["updated"] as? [String: Any] }
+
+    private func set(_ id: String, _ key: String, _ value: Any?) {
+        var s = state
+        var e = s[id] as? [String: Any] ?? [:]
+        e[key] = value
         s[id] = e
         state = s
     }
@@ -383,14 +408,10 @@ final class RigPluginStore {
         var keyId: String?
         if rec["signed"] as? Bool == true {
             // PLUGINS21: the signature again, every load (installed.json is only a record)
-            guard let sd = RigPluginFiles.readSmall(dir, RigPluginSignature.fileName, max: RigPluginSignature.maxBytes),
-                  case .success(let sig) = RigPluginSignature.parse(sd), sig.files == files else {
-                return .failure(.init(code: "bad-signature", message: "its signature no longer matches its files"))
+            switch Self.signer(dir, id: id, version: version, files: files) {
+            case .failure(let e): return .failure(e)
+            case .success(let k): keyId = k
             }
-            if let why = sig.verify(id: id, version: version) {
-                return .failure(.init(code: "bad-signature", message: why))
-            }
-            keyId = sig.keyId
         }
         guard let sha = files["manifest.json"],
               let mdata = RigPluginFiles.readVerified(dir, "manifest.json", sha: sha, max: RigPluginManifest.maxBytes)
@@ -410,6 +431,33 @@ final class RigPluginStore {
                                                sounds: (rec["sounds"] as? [String: [String: Any]] ?? [:])
                                                    .compactMapValues { RigSoundInfo($0) }))
         }
+    }
+
+    /// The key that signed the installed files, checked now.
+    private static func signer(_ dir: URL, id: String, version: String,
+                               files: [String: String]) -> Result<String, RigPluginFilesError> {
+        guard let sd = RigPluginFiles.readSmall(dir, RigPluginSignature.fileName, max: RigPluginSignature.maxBytes),
+              case .success(let sig) = RigPluginSignature.parse(sd), sig.files == files else {
+            return .failure(.init(code: "bad-signature", message: "its signature no longer matches its files"))
+        }
+        if let why = sig.verify(id: id, version: version) {
+            return .failure(.init(code: "bad-signature", message: why))
+        }
+        return .success(sig.keyId)
+    }
+
+    /// PLUGAUTO: the installed copy as its record has it: its version, whether it was signed when it was installed, and
+    /// whether that signature holds now. nil: nothing installed, or a record that can't be read.
+    private func installedCopy(_ id: String) -> (version: String, wasSigned: Bool, signed: Bool)? {
+        let base = root.appendingPathComponent(id, isDirectory: true)
+        guard let d = RigPluginFiles.readSmall(base, "installed.json", max: 1 << 20),
+              let rec = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+              let version = rec["version"] as? String, RigPluginManifest.semver(version) != nil,
+              let files = rec["files"] as? [String: String] else { return nil }
+        guard rec["signed"] as? Bool == true else { return (version, false, false) }
+        let dir = base.appendingPathComponent(version, isDirectory: true)
+        if case .success = Self.signer(dir, id: id, version: version, files: files) { return (version, true, true) }
+        return (version, true, false)
     }
 
     // MARK: install / remove
@@ -599,7 +647,9 @@ final class RigPluginStore {
             throw RigPluginFilesError(code: "failed", message: "the copy went away before it was installed")
         }
         // PLUGFOLDER (D66): here, where every install path ends (a folder, Update from folder, Available, an update)
-        if let e = Self.originClash(id: m.id, installed: installedOrigin(m.id), incoming: origin) {
+        let before = installedCopy(m.id)
+        if let e = Self.originClash(id: m.id, installed: installedOrigin(m.id), incoming: origin,
+                                    adopts: s.keyId != nil && before?.signed == true) {
             discard(s)
             throw e
         }
@@ -636,7 +686,14 @@ final class RigPluginStore {
                 Self.installQueue.async { trash.forEach { try? FileManager.default.removeItem(at: $0) } }
             }
             removed.remove(m.id)
-            if let k = approvedKind(m.id), k != m.kind.rawValue {
+            // PLUGAUTO (D80): signed before, not now (only by the user's own Update from folder): the approval was for a
+            // plugin Worship Rig had signed, so the sheet asks for everything again
+            let unsigned = before?.wasSigned == true && s.keyId == nil
+            if before != nil, before?.wasSigned != (s.keyId != nil) { setAutoUpdate(m.id, nil) }
+            if let v = before?.version, v != m.version {
+                set(m.id, "updated", ["version": m.version, "at": (Date().timeIntervalSince1970 * 1000).rounded()])
+            }
+            if unsigned || approvedKind(m.id).map({ $0 != m.kind.rawValue }) == true {
                 // PL4 review N5: another kind (content that now runs code) is a new plugin to the sheet
                 setApproval(m.id, nil, kind: nil, enable: false)
             } else if let a = approved(m.id), RigPluginGrants.covers(approved: a, requested: m.permissions) {
