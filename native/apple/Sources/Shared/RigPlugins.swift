@@ -15,8 +15,9 @@
 // and "Update from folder" (pluginReload) are for everyone, and an unsigned plugin from a folder runs once the user
 // allowed it on the permission sheet; a com.ryanmye.* id still needs Worship Rig's signature
 // (RigPluginStore.reservedRule), a withdrawn version stays blocked, and a folder plugin and a catalogue plugin never
-// replace each other (RigPluginStore.originClash), but for one: PLUGAUTO (2.6, D80) a signed plugin from a folder goes on
-// from the catalogue (RigPluginAutoUpdate.swift: what updates by itself, and when). Safe start (⌥ held at launch, or `RigPluginsOff`): listed,
+// replace each other (RigPluginStore.originClash), but for one: PLUGAUTO (2.6, D80) a signed plugin
+// from a folder goes on from the catalogue (RigPluginAutoUpdate.swift: what updates by itself, and when).
+// Safe start (⌥ held at launch, or `RigPluginsOff`): listed,
 // nothing starts by itself. Pause all works as before.
 //
 // Seams for the next lanes (LANE.md "Seams"):
@@ -385,7 +386,8 @@ final class RigPlugins: NSObject, RigShellFeature {
                     "fromFolder": !store.fromCatalogue(p.id),
                     "update": catalog?.updateInfo(p) ?? NSNull(),
                     // PLUGAUTO (D80): "Update automatically" (null: it can't), where from, and the last update
-                    "autoUpdate": catalog?.autoUpdate(p) ?? NSNull(), "updatesFrom": catalog?.route(p)?.rawValue ?? NSNull(),
+                    "autoUpdate": catalog?.autoUpdate(p) ?? NSNull(),
+                    "updatesFrom": catalog?.route(p)?.rawValue ?? NSNull(),
                     "folderChanged": catalog?.folderChanged(p) ?? false, "lastUpdate": store.lastUpdate(p.id) ?? NSNull(),
                     "enabled": p.enabled, "state": (r?.state ?? .stopped).rawValue, "reason": r?.reason ?? NSNull(),
                     "permissions": m.permissions, "settings": m.settings,

@@ -125,7 +125,8 @@ private func testAutoStore(_ root: URL) {
     } else { failures.append("the updated plugin did not load") }
     expect(store.approved(id)?["notify"] as? Bool == true && !store.isEnabled(id), "its approval stays; the host enables it")
     expect(store.settings(id)?.values["n"] as? Int == 3 && store.playUnder(id), "its settings stay")
-    expect(store.storage(id)["k"] as? String == "kept" && fm.fileExists(atPath: plugins.appendingPathComponent("\(id)/data.json").path),
+    expect(store.storage(id)["k"] as? String == "kept"
+           && fm.fileExists(atPath: plugins.appendingPathComponent("\(id)/data.json").path),
            "its storage stays")
     expect((try? Data(contentsOf: sounds.appendingPathComponent("rain.wav"))) == Data("rain".utf8), "the user's sounds stay")
     expect(store.lastUpdate(id)?["version"] as? String == "1.1.0" && (store.lastUpdate(id)?["at"] as? Double ?? 0) > 1e12,
@@ -237,7 +238,8 @@ private func testFolderWatch() {
     _ = step(&w, full, 0)
     let later = look(["manifest.json": 10, "main.js": 25, "lib/x.js": 31], t: 2)
     expect(step(&w, later, 29) == .again(30), "a file came in: from the start")
-    expect(step(&w, look(["manifest.json": 10, "main.js": 25, "lib/x.js": 31], waiting: "main.js is not on this Mac"), 60) == .later
+    let away = look(["manifest.json": 10, "main.js": 25, "lib/x.js": 31], waiting: "main.js is not on this Mac")
+    expect(step(&w, away, 60) == .later
            && step(&w, later, 70) == .again(30), "one was evicted: wait, then from the start")
     expect(step(&w, nil, 80) == .later, "the folder is gone: nothing")
     // half synced
