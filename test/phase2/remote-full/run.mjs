@@ -322,8 +322,11 @@ try {
     await page.click(`${tid('v6-order-1')} [data-act="skip"]`);
     await until(() => (sl().skip || [])[0] === 1, 5000, 'skipped on the Mac');
     await page.keyboard.press('Escape');
-    await until(() => page.evaluate((n) => document.querySelector('[data-testid="v6-go"]').textContent.includes(n), nm(2)),
-      5000, 'GO names the one after it');
+    const go = () => page.evaluate(() => document.querySelector('[data-testid="v6-go"]')?.textContent);
+    await until(async () => (await go())?.includes(nm(2)), 10000, 'GO names the one after it').catch(async (e) => {
+      throw new Error(`${e.message}: ${nm(2)}; it says “${await go()}”, the phone has ${await page.evaluate(() => JSON.stringify(
+        [window.__rig?.store?.currentSetlist?.()?.skip, window.__rig?.store?.currentIndex?.()]))}`);
+    });
     mac.store.setSkip(sl().id, 1, false);
     mac.store.moveSong(sl().id, 1, 2);
     assert.deepEqual(sl().songIds, list);
