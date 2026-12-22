@@ -583,3 +583,18 @@ test('STEMS (D78): parts only when chosen and the engine can; the names follow t
   assert.equal('recordParts' in store.get().settings, false);
   assert.equal(rec.partsNames(), null);
 });
+
+test('STEMS (D78): an audio restart waits three seconds at most for the files of a take with parts', async () => {
+  const rec = new EventTarget();
+  Object.assign(rec, { isRecording: true, recordingParts: true, stop: () => new Promise(() => {}),
+    start: async () => ({ ok: false, error: 'busy (stopping)' }) });
+  const { ctl, engine, timers, warns } = await setup({ recorder: rec });
+  const n = engine.of('restart').length;
+  const done = ctl.restartAudio();
+  await tick();
+  assert.equal(engine.of('restart').length, n, 'it gives the files a moment');
+  timers.runTimeouts();
+  await done;
+  assert.equal(engine.of('restart').length, n + 1);
+  assert.match(warns.at(-1), /Press Record to start a new take/);
+});

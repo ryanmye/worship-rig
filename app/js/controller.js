@@ -59,6 +59,8 @@ import {
   absorbEdits, unitWithOffs, sceneFieldOf, keyShiftOf, keyShiftBetween,
 } from './shared/scenes.js';
 
+/** STEMS (D78): the longest an audio restart waits for a take's files to be closed (ms). */
+const RESTART_SAVE_MS = 3000;
 /** Menu-bar modes (docs/menubar-mode.md): the popover shows at most this many. */
 export const MENU_BAR_MAX_MODES = 6;
 /** Menu-bar modes when no menu-bar setlist is chosen: the first songs of the current setlist. */
@@ -3256,7 +3258,10 @@ export function createController(o) {
   async function stopForRestart() {
     if (!recorder || !recorder.isRecording) return null;
     try {
-      return await recorder.stop();
+      // STEMS (D78): a take with parts ends when its files are closed; a slow disk must not hold up the sound
+      if (recorder.recordingParts !== true) return await recorder.stop();
+      return await Promise.race([recorder.stop(),
+        new Promise((res) => timers.setTimeout(() => res({}), RESTART_SAVE_MS))]);
     } catch (err) {
       warn(`could not finish the recording before restarting audio: ${err && err.message}`);
       return {};

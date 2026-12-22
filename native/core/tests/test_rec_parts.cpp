@@ -151,6 +151,9 @@ void service(t13::Eng &e, const fs::path &tmp, const std::function<void(double)>
   e.on(60, 5.7);
   e.until(6.5);
   e.call(R"({"v":1,"op":"play","e":"off","n":60})");
+  e.on(64, 6.6);
+  e.until(7);
+  e.call(R"({"v":1,"op":"play","e":"fade","seconds":0.5})");
   e.until(8);
 }
 
