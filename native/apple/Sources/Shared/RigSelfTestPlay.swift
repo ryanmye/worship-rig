@@ -213,8 +213,11 @@ final class RigSelfTestPlay {
             section["card"] = seen
             section["cardMs"] = ms(since: t)
             if seen != "plugin | Rain | Still | Stop" { bad.append("card: the popover shows “\(seen)”") }
-            let input = "event panel.input {\"id\":\"mood\",\"value\":\"still\"}"
-            poll(2, { [self] in logs().contains(input) }) { [self] ok in
+            let heard = { [self] in // the fields come in any order
+                logs().contains { $0.hasPrefix("event panel.input ") && $0.contains("\"id\":\"mood\"")
+                    && $0.contains("\"value\":\"still\"") }
+            }
+            poll(2, heard) { [self] ok in
                 if !ok { bad.append("card: its click did not reach the plugin: \(logs().suffix(4))") }
                 if !logs().contains("event panel.shown {\"shown\":true}") { bad.append("card: no panel.shown") }
                 bar.miniBecameVisible(false)
