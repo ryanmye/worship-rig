@@ -18216,7 +18216,7 @@ its copies). `app/js/engine` is untouched; no new third-party code.
   this code.
 - **Self-test.** Row **plugins-window** (RigSelfTestWindow.swift, after plugins-panel; required on a Mac, reported on CI): a
   tiny window plugin, opened by a click on the sidebar's Open window; 39 probes of its page and 15 more behind a real
-  click, against the loopback listener; keys, close, crash, a hung page, Stop. It needs 16 s, and the rows before it left
+  click, against the loopback listener; keys, close, crash, a hung page, Stop, the third crash. It needs 16 s, and the rows before it left
   12 of 75: `pluginBudget` is 95 s, the app's watchdog 260 s, check.sh's outer timeout 295 s. With RIG_SELFTEST_WINDOW (a
   window plugin's folder) and RIG_SELFTEST_SHOTS it also writes pictures of that plugin's window. plugins-panel compared a
   JSON text whose key order follows Swift's per-launch hashing, and so failed at random: fixed.
@@ -18225,7 +18225,7 @@ its copies). `app/js/engine` is untouched; no new third-party code.
   settings "Plugins (WINDOW)". The self-test row was also run on a tree with the protections taken out (rule list, CSP,
   the window's feature switches and check, Esc, menu order, drag and drop, menu trimming, the 2 s rule): it named each
   one, with 43 connections at the listener.
-- **Results.** swift-unit ok 2295; node test/unit/plugins 223/223; ui-v6 130/130; settings 177/177; native-shell pass;
+- **Results.** swift-unit ok 2307; node test/unit/plugins 223/223; ui-v6 130/130; settings 177/177; native-shell pass;
   remote-full 52/52; ui-v6-ipad 48/48 (1 skipped: WebKit not installed); SDK npm test 260/260; self-test 88 checks, every
   required one passed, plugins-window 7.4 s on the M4.
 - **Not checked.** A person at the keyboard: the row sends its key events to the window as NSApplication does, since a

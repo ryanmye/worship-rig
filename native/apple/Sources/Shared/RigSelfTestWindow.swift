@@ -19,6 +19,7 @@
 //                    crash: the window's process ends: closed, told, and the plugin runs on
 //                    hung: a page that never yields: window.send answers `busy`, the plugin runs on; Stop closes the window and
 //                      its process goes
+//                    crash loop: run again, its window crashes twice more: the third stops the plugin
 // With RIG_SELFTEST_WINDOW=<a window plugin's folder> and RIG_SELFTEST_SHOTS=<folder>, that plugin is then installed too,
 // its window opened as the user would, and pictures of the window and of its sidebar tab are written there (no check).
 // The `pluginWindow` section of the JSON has the verdicts and the plugin's log.
@@ -41,7 +42,7 @@ final class RigSelfTestWindow {
     private var menuWas: NSMenu?
     static let id = "org.selftest.window"
     static let row = "plugins-window"
-    /// The row's budget: four windows of about 0.3 s each, the probes (2 s) and the navigations.
+    /// The row's budget: six windows of about 0.3 s each, the probes (2 s) and the navigations.
     static let need: TimeInterval = 16
 
     init(host: RigHost, report: RigSelfTestReport, plugins: RigPlugins, net: RigSelfTestNet, tempRoot: URL,
@@ -84,7 +85,7 @@ final class RigSelfTestWindow {
             plugins.setEnabled(Self.id, true)
             if let why = plugins.start(Self.id, user: true) { bad.append("start: \(why)") }
             let steps: [(@escaping () -> Void) -> Void] = [stepAlone, stepUser, stepEscapes, stepClick, stepFlood, stepKeys,
-                                                           stepClose, stepCrash, stepHung]
+                                                           stepClose, stepCrash, stepHung, stepCrashLoop, stepRemove]
             func go(_ i: Int) {
                 if i == steps.count { return finish(t, done) }
                 steps[i]({ go(i + 1) })
@@ -386,19 +387,52 @@ final class RigSelfTestWindow {
             if plugins.runner(Self.id)?.state != .running { bad.append("hung: the plugin isn't running") }
             plugins.stop(Self.id, reason: RigPluginStopReason.user)
             if win != nil || w.isVisible { bad.append("stop: the window stayed") }
-            want("stop: the window's process", { !RigPluginSandbox.isWebContent(pid) }) { [self] in
-                section["logs"] = Array(logs().filter { !$0.hasPrefix("probe ") && !$0.hasPrefix("click ") }.suffix(60))
-                plugins.remove(Self.id) { [self] e in
-                    if let e { bad.append("remove: \(e)") }
-                    page("""
-                        if (window.__panelBefore) {
-                          window.__rig.views.perform.sidebar.open(window.__panelBefore.tab);
-                          delete window.__panelBefore;
-                        }
-                        return true;
-                        """) { _ in next() }
+            want("stop: the window's process", { !RigPluginSandbox.isWebContent(pid) }, next)
+        }
+    }
+
+    /// Run again: the second and the third crash of its window (stepCrash was the first). The third stops the plugin.
+    private func stepCrashLoop(_ next: @escaping () -> Void) {
+        poll(2, { [self] in plugins.runner(Self.id)?.state == .stopped }) { [self] _ in
+            if let why = plugins.start(Self.id, user: true) { bad.append("start again: \(why)") }
+            let r = plugins.runner(Self.id)
+            func crash(_ opened: Int, _ then: @escaping () -> Void) {
+                reopen(opened) { [self] in
+                    if let pid = win?.pid, pid > 0 { Darwin.kill(pid, SIGKILL) }
+                    want("crash loop: \(opened)", { [self] in win == nil }, then)
                 }
             }
+            want("start again", { [self] in count("alone refused") == 2 && r?.session?.panel.items != nil }) { [self] in
+                // its tab draws again with the new run's panel
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in
+                    crash(4) { [self] in
+                        if count("closed crash") != 2 || r?.state != .running {
+                            bad.append("crash loop: the second crash: \(r?.state.rawValue ?? "gone")")
+                        }
+                        crash(5) { [self] in
+                            if r?.state != .stopped || r?.crashStopped != true {
+                                bad.append("crash loop: the third crash left it \(r?.state.rawValue ?? "gone")")
+                            }
+                            section["crashLoop"] = r?.reason ?? "no reason"
+                            next()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func stepRemove(_ next: @escaping () -> Void) {
+        section["logs"] = Array(logs().filter { !$0.hasPrefix("probe ") && !$0.hasPrefix("click ") }.suffix(60))
+        plugins.remove(Self.id) { [self] e in
+            if let e { bad.append("remove: \(e)") }
+            page("""
+                if (window.__panelBefore) {
+                  window.__rig.views.perform.sidebar.open(window.__panelBefore.tab);
+                  delete window.__panelBefore;
+                }
+                return true;
+                """) { _ in next() }
         }
     }
 
