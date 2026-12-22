@@ -18,6 +18,7 @@ Both are permissions you see and allow before a plugin can use them. Plugin wind
 
 ### Also in this version
 
+- **Fade out** now also stops a plugin that is playing notes. In 2.2 the plugin's next note brought the volume back.
 - Drop-down lists in Settings and Edit are full height in the Mac and iPad apps, so they're easier to tap.
 
 ### For plugin makers
