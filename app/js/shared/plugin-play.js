@@ -64,7 +64,8 @@ const byNoteKey = (a, b) => (a.place ?? -1) - (b.place ?? -1) || a.note - b.note
 
 /**
  * The static checks of one play.notes call (what Swift also checks): a list of 1..eventsPerCall events, each
- * {at ≥ 0, note noteMin..noteMax (whole), vel 1..velMax (whole), dur durMin..durMax, place? 0..placeMax (whole), fade? 0..fadeMax},
+ * {at ≥ 0, note noteMin..noteMax (whole), vel 1..velMax (whole), dur durMin..durMax,
+ * place? 0..placeMax (whole), fade? 0..fadeMax},
  * nothing else in them.
  * @param {*} events
  * @param {object} [caps]
@@ -224,7 +225,8 @@ export function createPlayScheduler(caps = PLAY_CAPS) {
       if (c > 0) ops.push({ op: 'off', ...fromKey(k), at: on.at }); // strike again: release, then the new note-on
       held.set(k, c + 1);
       lastOn.set(k, on.at);
-      ops.push({ op: 'on', ...fromKey(k), vel: on.vel, at: on.at, ...(on.fade === undefined ? {} : { fade: on.fade }) });
+      ops.push({ op: 'on', ...fromKey(k), vel: on.vel, at: on.at,
+        ...(on.fade === undefined ? {} : { fade: on.fade }) });
       offs.push({ at: on.at + on.dur, note: on.note, place: on.place });
       offs.sort(byAt);
     }

@@ -1,5 +1,6 @@
 // rig_register_fx_reverb: kind "reverb" (fx/reverb.h), the "reverb" service (fx/reverb_service.h) and the set
-// handler for the PARAMS rows fx.reverb.{size,damp,predelay,returnGain,lowCut,highCut} (contract 2.3; audio.js setParam 'reverb').
+// handler for the PARAMS rows fx.reverb.{size,damp,predelay,returnGain,lowCut,highCut} (contract 2.3;
+// audio.js setParam 'reverb').
 #include "api/registry.h"
 #include "fx/reverb.h"
 #include "fx/reverb_service.h"

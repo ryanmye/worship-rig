@@ -3,7 +3,8 @@
 // "fx.reverb.".
 //
 // Chain (contract 3.4): io.in (send bus) -> HPF 180 -> LPF 9k -> predelay (2 lines, 0.5 s xfade) -> convolver unit
-// (0.8 s equal-power unit crossfade) -> [low cut] -> [high cut] (D72) -> returnGain -> wheel -> io.out. Tap "fx.reverb.output" = io.out, inject
+// (0.8 s equal-power unit crossfade) -> [low cut] -> [high cut] (D72) -> returnGain -> wheel ->
+// io.out. Tap "fx.reverb.output" = io.out, inject
 // "fx.reverb.input" = io.in (graph buses, graph/test_points.h).
 // Construction: from UnitSpec::patch->reverb (ReverbPatch: size, damp, predelay, returnGain); the IR kernel is built
 // on the IR worker (inline offline) and attached with ReverbOp::AttachKernel.

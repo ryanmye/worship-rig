@@ -5,7 +5,8 @@
 // Render chain per quantum (contract 3.4; fx.js:579-1122):
 //   io.in -> HPF 180 Hz -> LPF 9 kHz (Butterworth, Q = 20 log10(SQRT1_2) dB) -> for each occupied slot:
 //     [connected ? input : silence] -> predelay line A x pg[0] + line B x pg[1] -> convolver -> x out gain
-//   sum of the slots -> low cut -> high cut (ReturnCut; off = the samples pass untouched) -> x returnGain (param 0) -> x wheel (param 1) -> io.out
+//   sum of the slots -> low cut -> high cut (ReturnCut; off = the samples pass untouched) -> x returnGain
+//   (param 0) -> x wheel (param 1) -> io.out
 // Up to kSlots units render at once (the active one and up to three still fading out after quick size changes;
 // JS keeps every fading unit connected too). A slot whose input has been silent for longer than its predelay buffer
 // plus its convolver tail is skipped (its state is all zeros then; output unchanged), which is the native form of
