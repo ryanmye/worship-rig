@@ -253,6 +253,7 @@ body {
     & .v6-sl-title { display: flex; max-width: none; }
     & .v6-slist.v6-slist { display: flex; flex-direction: column; flex: 1 1 auto; max-height: none; min-height: 140px; }
     & .v6-sl { flex: none; }
+    & > :is(.v6-sl-head, .v6-prow) { align-self: stretch; align-items: center; }
     & .v6-go { min-height: 52px; }
   }
   /* the tab bar chooses the module: the sidebar's own tabs, fold and resize grip are not repeated */

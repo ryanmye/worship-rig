@@ -2588,7 +2588,7 @@ export function mountSettings(el, ctx) {
     store, controller, midi, engine, rig, isElectron, nativeShell, isApp, shellBackups, ctx, toast,
     showCategory, revealSection, resolveSection, syncOrientation, isOpen: () => isOpen, current: () => current,
     nodes: {
-      learnSection, perfSection, chartRow, songTapRow, chipsRow, appearance, themeCards, themeGrid, lightRow, bankBox,
+      learnSection, perfSection, chartRow, songTapRow, guardRow, chipsRow, appearance, themeCards, themeGrid, lightRow, bankBox,
       outputSelect,
     },
     renderPacks, learnName: learnNameNow, mappingText,
