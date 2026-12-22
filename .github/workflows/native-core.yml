@@ -201,8 +201,8 @@ jobs:
       - name: tools/mac/check.sh --stage selftest (app first launch)
         id: selftest
         if: ${{ !cancelled() }}
-        # PLCI: 8, was 5: the app's watchdog is 260 s (90 + 95 for the plugin rows + 75 for PL8's page rows),
-        # check.sh's outer timeout 295 s, and a failed run adds up to 90 s of `log show` (webkit.log)
+        # PLCI: 8, was 5: the app's watchdog is 276 s (90 + 111 for the plugin rows + 75 for PL8's page rows),
+        # check.sh's outer timeout 311 s, and a failed run adds up to 90 s of `log show` (webkit.log)
         # PL8 (skeptic S1, as E4 above): the page rows and plugins-setflow-gate were made on a Mac (run here only twice,
         # run 47885093956 and its re-run, both reported), so here
         # (check.sh sees GITHUB_ACTIONS=true and passes RIG_SELFTEST_CI=1) the five that time WebKit are reported, not
