@@ -18629,3 +18629,15 @@ untouched; no new third-party code; no bridge change.
   `window.rig.audioUnits` (Mac app only). **Chooser**: `o.audioUnits`.
 - **Remote**: the feed leaves `instrument.state` out; `set songs.*.instrument.state` is refused; a slot written by a remote keeps the Mac's.
 
+## INTEL (2.6): the Mac app for x86_64 (D93)
+
+- `package-release.sh --arch arm64|x64` (default arm64, output unchanged) and `build-core.sh --arch arm64|x86_64` (own build folder).
+  x64 writes `Worship-Rig-x64.dmg`, `.zip` and `SHA256SUMS-x64`. `tools/mac/check.sh` is unchanged: `--app` takes either.
+- `.github/workflows/release-intel.yml`: build on macos-15, self-test and core tests on macos-15-intel, then (publish only) three
+  files added to an existing v2 release. Called by release-native.yml's job `intel` after `release`; also by hand for a given tag,
+  whose version the source must have.
+- `RigUpdateArch` {arm64, x64} (RigUpdateInstall.swift): file names, CPU type, `current` (x64 under Rosetta = arm64).
+  `RigUpdateRelease.pick(…, arch:)` and 70-update.js `pickRelease` skip releases without Intel files on x64;
+  `RigUpdateBundle.validate(…, arch:)`, `hasSlice(_, _)` (was `hasARM64`). `updateInfo.arch` is "arm64" or "x64".
+- Denormals (MXCSR FTZ and DAZ) and the no-FMA maths were already there for Linux x86; nothing in native/core changed.
+- Tests: swift-unit `testIntel` and bundle checks, unit update / release-workflows, the self-test's `update` row by arch, test/site.

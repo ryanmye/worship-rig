@@ -2438,7 +2438,8 @@ final class RigSelfTestRunner {
     /// One release of the fake feed (the API's fields the page reads), with N10's two asset names.
     private static func feedRelease(_ tag: String, prerelease: Bool) -> [String: Any] {
         let base: String = RigUpdate.releasesPage
-        let names: [String] = ["Worship-Rig-arm64.dmg", "Worship-Rig-arm64.zip"]
+        let names: [String] = ["Worship-Rig-arm64.dmg", "Worship-Rig-arm64.zip",
+                               "Worship-Rig-x64.dmg", "Worship-Rig-x64.zip"]
         let assets: [[String: Any]] = names.map { (name: String) -> [String: Any] in
             ["name": name, "browser_download_url": "\(base)/download/\(tag)/\(name)"]
         }
@@ -2479,7 +2480,7 @@ final class RigSelfTestRunner {
             }
             report.set("update", d)
             let latest: String = Self.updateFeedLatest
-            let dmg: String = RigUpdate.releasesPage + "/download/v" + latest + "/Worship-Rig-arm64.dmg"
+            let dmg: String = RigUpdate.releasesPage + "/download/v" + latest + "/Worship-Rig-\(RigUpdate.arch).dmg"
             let st: [String: Any] = (d["status"] as? [String: Any]) ?? [:]
             let state: String = (st["state"] as? String) ?? "?"
             let stateOK: Bool = state == "update"

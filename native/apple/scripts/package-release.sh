@@ -3,9 +3,12 @@
 # UNRUN as written: no Mac on the box it was written on; its first run is release-native.yml's first dispatch.
 #
 #   bash native/apple/scripts/package-release.sh [--out <dir>] [--expect-version X.Y.Z] [--clean] [--app <path>]
+#                                                 [--arch arm64|x64]
 #
 #   (default)              build-core.sh --mac-only, xcodegen, xcodebuild WorshipRig-macOS -configuration Release
-#                          (arm64, ad-hoc), then package
+#                          (ad-hoc), then package
+#   --arch <a>             arm64 (default) or x64, the Intel build (D93, release-intel.yml): Worship-Rig-x64.* and
+#                          SHA256SUMS-x64
 #   --app <path>           package an already built "Worship Rig.app" instead of building (it is re-signed ad hoc)
 #   --out <dir>            where the files go (default native/apple/build/release-dist)
 #   --expect-version <v>   fail unless the bundle's CFBundleShortVersionString is <v> (release-native.yml passes the
@@ -17,7 +20,7 @@
 # identifier, signature, sizes, sha256), release-summary.md (a table for $GITHUB_STEP_SUMMARY) and app-path.txt (the
 # built app, for `tools/mac/check.sh --stage selftest --app`).
 # Signing is 1.x's: ad hoc (`codesign --force --deep --sign -`, build/afterPack.js), no hardened runtime, not
-# notarized. Gates: arm64 only, Signature=adhoc, identifier com.ryanmye.worshiprig.native, the web app is in the
+# notarized. Gates: the one architecture, Signature=adhoc, identifier com.ryanmye.worshiprig.native, the web app is in the
 # bundle, so are the licence notices (Resources/Licenses = stage-licenses.sh --list, LIC-F1), nothing from My
 # Samples / sound packs is (no Apple/pack audio types; every file of Resources/app and Resources/docs tracked in
 # git), app size <= 480 MB (CLAUDE.md "Size budget": 500 MB rule, the
@@ -34,14 +37,16 @@ out=""
 expect=""
 clean=0
 app_in=""
+arch=arm64
 while [ $# -gt 0 ]; do
   case "$1" in
-    --out|--expect-version|--app)
+    --out|--expect-version|--app|--arch)
       [ $# -ge 2 ] && [ -n "$2" ] || die_usage "$1 needs a value"
       case "$1" in
         --out) out="$2" ;;
         --expect-version) expect="$2" ;;
         --app) app_in="$2" ;;
+        --arch) arch="$2" ;;
       esac
       shift 2 ;;
     --clean) clean=1; shift ;;
@@ -52,7 +57,14 @@ done
 [ "$(uname -s)" = Darwin ] || die "needs macOS (Xcode, codesign, hdiutil)"
 case "$expect" in ""|[0-9]*) ;; *) die_usage "--expect-version '$expect' is not X.Y.Z (no leading v)" ;; esac
 
-NAME="Worship-Rig-arm64"
+# INTEL (D93): one switch. arm64 keeps the file names every installed 2.x and the site ask for; the Intel files are
+# named x64 (1.x's names, which 1.1's update check on an Intel Mac looks for) and carry their own checksum file, so they
+# can join a release later without touching the arm64 ones.
+case "$arch" in
+  arm64) NAME="Worship-Rig-arm64"; cpu=arm64; SUMS=SHA256SUMS; dest='platform=macOS'; kind="arm64" ;;
+  x64) NAME="Worship-Rig-x64"; cpu=x86_64; SUMS=SHA256SUMS-x64; dest='generic/platform=macOS'; kind="Intel (x86_64)" ;;
+  *) die_usage "--arch '$arch' is not arm64 or x64" ;;
+esac
 BUNDLE_ID="com.ryanmye.worshiprig.native"
 MAX_MB=480
 COMFORT_MB=400
@@ -70,7 +82,7 @@ out="$(cd "$out" && pwd -P)"
 work="$here/build/release-work"
 rm -rf "$work"
 mkdir -p "$work"
-rm -f "$out/$NAME.zip" "$out/$NAME.dmg" "$out/SHA256SUMS" "$out/release.json" "$out/release-summary.md" \
+rm -f "$out/$NAME.zip" "$out/$NAME.dmg" "$out/$SUMS" "$out/release.json" "$out/release-summary.md" \
   "$out/app-path.txt"
 
 # ---- build -------------------------------------------------------------------------------------------------------
@@ -79,8 +91,8 @@ if [ -n "$app_in" ]; then
   app="$(cd "$app_in" && pwd -P)"
 else
   command -v xcodegen >/dev/null || die "xcodegen not found (brew install xcodegen)"
-  say "build-core.sh --mac-only (Release core, arm64)"
-  (cd "$here" && RIG_CMAKE_GENERATOR="${RIG_CMAKE_GENERATOR:-Ninja}" bash scripts/build-core.sh --mac-only)
+  say "build-core.sh --mac-only (Release core, $cpu)"
+  (cd "$here" && RIG_CMAKE_GENERATOR="${RIG_CMAKE_GENERATOR:-Ninja}" bash scripts/build-core.sh --mac-only --arch "$cpu")
   say "xcodegen"
   (cd "$here" && xcodegen generate --spec project.yml)
   dd="$here/build/dd-release"
@@ -88,9 +100,9 @@ else
   log="$work/xcodebuild.log"
   say "xcodebuild WorshipRig-macOS -configuration Release (log: $log)"
   rc=0
-  # ARCHS=arm64: the xcframework has arm64 slices only (build-core.sh), so an x86_64 half could never link
+  # one architecture: the xcframework has that slice only (build-core.sh --arch), so another half could never link
   (cd "$here" && xcodebuild -project WorshipRig.xcodeproj -scheme WorshipRig-macOS -configuration Release \
-    -destination 'platform=macOS' -derivedDataPath "$dd" CODE_SIGN_IDENTITY=- ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+    -destination "$dest" -derivedDataPath "$dd" CODE_SIGN_IDENTITY=- ARCHS="$cpu" ONLY_ACTIVE_ARCH=NO \
     COMPILER_INDEX_STORE_ENABLE=NO build) > "$log" 2>&1 || rc=$?
   app="$dd/Build/Products/Release/Worship Rig.app"
   if [ "$rc" -ne 0 ] && grep -q 'does not contain a scheme named' "$log"; then
@@ -98,7 +110,7 @@ else
     say "no scheme WorshipRig-macOS: building the target instead"
     rc=0
     (cd "$here" && xcodebuild -project WorshipRig.xcodeproj -target WorshipRig-macOS -configuration Release \
-      -sdk macosx -arch arm64 SYMROOT="$here/build/sym-release" OBJROOT="$here/build/obj-release" \
+      -sdk macosx -arch "$cpu" SYMROOT="$here/build/sym-release" OBJROOT="$here/build/obj-release" \
       CODE_SIGN_IDENTITY=- ONLY_ACTIVE_ARCH=NO COMPILER_INDEX_STORE_ENABLE=NO build) >> "$log" 2>&1 || rc=$?
     app="$here/build/sym-release/Release/Worship Rig.app"
   fi
@@ -136,7 +148,7 @@ if [ "$version" != "$native_version" ]; then
 fi
 
 archs="$(lipo -archs "$exe")"
-[ "$archs" = arm64 ] || die "executable architectures are '$archs', expected arm64 only"
+[ "$archs" = "$cpu" ] || die "executable architectures are '$archs', expected $cpu only"
 [ -f "$app/Contents/Resources/app/index.html" ] || die "the web app is not in the bundle (Resources/app/index.html)"
 # CLAUDE.md: My Samples, GarageBand/Logic conversions, pack songs and sound-pack audio never ship in the app.
 # (N10 skeptic F3: the check was names only, user-samples / sound-packs / *.exs.) Two checks:
@@ -229,9 +241,9 @@ hdiutil detach "$mnt" > /dev/null 2>&1 || hdiutil detach -force "$mnt" > /dev/nu
 [ "$dmg_ok" -eq 1 ] || die "the dmg's app does not verify, or its Applications link is missing"
 
 # ---- sizes, sha256, summary --------------------------------------------------------------------------------------
-(cd "$out" && shasum -a 256 "$NAME.dmg" "$NAME.zip" > SHA256SUMS)
+(cd "$out" && shasum -a 256 "$NAME.dmg" "$NAME.zip" > "$SUMS")
 bytes() { wc -c < "$1" | tr -d ' '; }
-sha() { awk -v n="$1" '$2 == n { print $1 }' "$out/SHA256SUMS"; }
+sha() { awk -v n="$1" '$2 == n { print $1 }' "$out/$SUMS"; }
 dmg_b="$(bytes "$dmg")"
 zip_b="$(bytes "$zip")"
 commit="$(git -C "$here" rev-parse HEAD 2>/dev/null || echo unknown)"
@@ -245,7 +257,7 @@ cat > "$out/release.json" <<EOF
 EOF
 mb() { awk -v b="$1" 'BEGIN { printf "%.1f", b / 1048576 }'; }
 {
-  echo "### Worship Rig $version ($build), macOS arm64, ad-hoc signed"
+  echo "### Worship Rig $version ($build), macOS $kind, ad-hoc signed"
   echo
   echo "| file | size | sha256 |"
   echo "|---|---|---|"

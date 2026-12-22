@@ -1,0 +1,214 @@
+name: release-intel
+
+# The Intel (x86_64) build of the 2.x Mac app (INTEL, D93): the same source as release-native.yml's, packaged by the
+# same script with --arch x64, self-tested on a real Intel machine of GitHub's, and attached to a release that is
+# already out. It never makes a release, never marks one latest, and never touches the Apple Silicon files or their
+# SHA256SUMS (the Intel files have SHA256SUMS-x64), so nothing here can hold up or break the arm64 release.
+#
+# - release-native.yml calls it after its own release is published (job `intel`, with that tag).
+# - Actions → release-intel → Run (once this file is on main): pick the branch or tag to build from; `tag` names the
+#   release the files belong to, `publish` attaches them. Off = build and test only. The source's native/VERSION must
+#   equal the tag's. A release older than this file (v2.6.0) is built from a branch that has it, still at that version:
+#   the tag's own updater knows only the arm64 files. The run's summary lists what differs from the tag.
+# - push to lane-intel or v2-native touching the files below → build and test, nothing published.
+#
+# Built on an Apple Silicon runner (quick, the arm64 release's Xcode and tools), run on macos-15-intel. When GitHub
+# retires its Intel machines, the `test` job is what goes.
+
+on:
+  push:
+    branches: [lane-intel, v2-native]
+    paths:
+      - '.github/workflows/release-intel.yml'
+      - 'native/apple/scripts/package-release.sh'
+      - 'native/apple/scripts/build-core.sh'
+      - 'native/apple/Sources/Shared/RigUpdate*.swift'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The release the files belong to, e.g. v2.6.0 (needed to publish)'
+        type: string
+        default: ''
+      publish:
+        description: 'Attach the Intel files to that release. Off = build and test only'
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-intel-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Intel app (Release, x86_64)
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      TAG: ${{ inputs.tag }}
+      PUBLISH: ${{ inputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version
+        id: version
+        run: |
+          v="$(tr -d '[:space:]' < native/VERSION)"
+          if [ -n "$TAG" ]; then
+            if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error title=tag::'$TAG' is not vX.Y.Z[-pre]"; exit 1
+            fi
+            if [ "${BASH_REMATCH[1]}" != "$v" ]; then
+              echo "::error title=version::$TAG wants ${BASH_REMATCH[1]}, this source is $v"; exit 1
+            fi
+            { echo "### Source: \`$(git rev-parse --short HEAD)\` for $TAG"; echo '```'
+              git diff --stat "$TAG" HEAD -- app native/apple/Sources native/core/src native/core/include; echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$PUBLISH" = true ]; then echo "::error title=tag::publish needs a tag"; exit 1; fi
+          echo "expect=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Install xcodegen and ninja (cmake is on the image)
+        run: |
+          brew install xcodegen ninja
+          command -v cmake >/dev/null || brew install cmake
+
+      - name: Build, sign and package (package-release.sh --arch x64)
+        env:
+          EXPECT: ${{ steps.version.outputs.expect }}
+        run: |
+          bash native/apple/scripts/package-release.sh --arch x64 --clean --out "$GITHUB_WORKSPACE/dist" \
+            --expect-version "$EXPECT"
+          cat dist/release-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Core tests for x86_64 (run by the next job)
+        run: |
+          cmake -S native/core -B core-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DRIG_BUILD_TESTS=ON \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.5
+          cmake --build core-x64 --target rig_tests
+          mkdir -p tests-x64 && tar -czf tests-x64/rig_tests.tgz -C "$(dirname "$(find core-x64 -name rig_tests -type f)")" rig_tests
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intel-files
+          path: |
+            dist/Worship-Rig-x64.dmg
+            dist/Worship-Rig-x64.zip
+            dist/SHA256SUMS-x64
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intel-tests
+          path: tests-x64
+          if-no-files-found: error
+          retention-days: 3
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: intel-build-logs
+          path: dist/xcodebuild-release.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  test:
+    name: Self-test on an Intel Mac
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: intel-files
+          path: files
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: intel-tests
+          path: tests-x64
+
+      - name: This Mac
+        run: |
+          test "$(uname -m)" = x86_64
+          { echo "### Tested on"; sysctl -n machdep.cpu.brand_string hw.ncpu; sw_vers; } | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd files && shasum -a 256 -c SHA256SUMS-x64)
+          ditto -x -k files/Worship-Rig-x64.zip app
+          tar -xzf tests-x64/rig_tests.tgz -C tests-x64
+
+      - name: Self-test the Release app
+        timeout-minutes: 10
+        run: bash tools/mac/check.sh --rev HEAD --stage selftest --app "$PWD/app/Worship Rig.app" --out check-out/selftest
+
+      - name: Core tests (all but real time and CPU)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          ./tests-x64/rig_tests -tse='realtime,*cpu*' | tail -n 40
+
+      # numbers for ARCHITECTURE 7.1, not a gate: a virtual machine shared with others says little about one Mac. The
+      # voice limit's own suite fails when Auto (128 voices) needs more than its budget here (D93: then x64 gets 64)
+      - name: What the engine costs here (not a gate)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          ./tests-x64/rig_tests -ts='*cpu*' > cpu.txt 2>&1 || echo "a CPU suite is over its limit on this machine"
+          { echo "### CPU"; echo '```'; grep -E 'MESSAGE|ERROR|voices|per quantum|us a quantum|%' cpu.txt | cut -c1-300; echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: intel-test-logs
+          path: |
+            check-out
+            cpu.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  attach:
+    name: Attach to the release (publish only)
+    needs: test
+    # only when asked, and only to a v2.* release; a push never gets here (no inputs)
+    if: ${{ inputs.publish == true && startsWith(inputs.tag, 'v2.') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: intel-files
+          path: files
+
+      - name: Add the three Intel files, nothing else
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          cd files
+          sha256sum -c SHA256SUMS-x64
+          # the .dmg last: the app and 1.1 offer the release once it is there, and by then the rest is too
+          for f in SHA256SUMS-x64 Worship-Rig-x64.zip Worship-Rig-x64.dmg; do
+            gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY" --clobber
+          done
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | join(", ")'

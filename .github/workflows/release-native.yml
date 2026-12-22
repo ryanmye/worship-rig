@@ -20,8 +20,8 @@ name: release-native
 # A push (tag or branch) or a branch run never publishes. Publishing a 2.x release from the web UI attaches nothing (this workflow
 # has no `release` trigger, and release.yml ignores non-v1 tags): tag, then dispatch with publish (MAC_CHECK step 8).
 #
-# Asset names: update-check.js pickAsset offers `Worship-Rig-<arch>.dmg`, else `.zip`. 2.0 has arm64 only, so an
-# Intel 1.1 install sees the release page, not a file. Releases stay non-draft (the API's "latest" skips drafts).
+# Asset names: update-check.js pickAsset offers `Worship-Rig-<arch>.dmg`, else `.zip`. The Intel files join the release
+# later (job `intel` → release-intel.yml, D93); until then an Intel 1.1 install sees the release page, not a file. Releases stay non-draft (the API's "latest" skips drafts).
 
 on:
   push:
@@ -378,3 +378,18 @@ jobs:
           fi
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json name,isPrerelease,assets \
             --jq '"\(.name) prerelease=\(.isPrerelease) assets=\([.assets[].name] | join(", "))"'
+
+  # INTEL (D93): the Intel files, built and tested after the release above is out, then attached to it. Nothing waits
+  # for this job; if it fails, the release simply has no Intel files (Intel Macs are then not offered it).
+  intel:
+    name: Intel
+    needs: release
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.publish == true &&
+      startsWith(github.ref, 'refs/tags/v2.')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-intel.yml
+    with:
+      tag: ${{ github.ref_name }}
+      publish: true

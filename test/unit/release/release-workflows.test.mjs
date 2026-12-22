@@ -202,7 +202,7 @@ test('release-native.yml: builds on v2.* tags and dispatch; publishes only on di
     assert.deepEqual(runningJobs(w, dispatch('refs/heads/main', { publish: true, latest: true })), ['mac', 'ipad']);
     assert.deepEqual(runningJobs(w, dispatch(tag('v1.1.2'), on)), ['mac', 'ipad'], 'publish on a 1.x tag');
     assert.deepEqual(runningJobs(w, dispatch(tag('v2.0.0'), off)), ['mac', 'ipad'], 'tag, publish off');
-    assert.deepEqual(runningJobs(w, dispatch(tag('v2.0.0'), on)), ['mac', 'ipad', 'release'], 'the one way');
+    assert.deepEqual(runningJobs(w, dispatch(tag('v2.0.0'), on)), ['mac', 'ipad', 'release', 'intel'], 'the one way');
     // defaults are off
     assert.equal(w.on.workflow_dispatch.inputs.publish.default, false);
     assert.equal(w.on.workflow_dispatch.inputs.latest.default, false);
@@ -211,8 +211,11 @@ test('release-native.yml: builds on v2.* tags and dispatch; publishes only on di
     assert.equal(w.jobs.ipad['continue-on-error'], true);
     // least privilege: only the release job can write
     assert.deepEqual(w.permissions, { contents: 'read' });
+    // INTEL (D93): the Intel files come after the release and nothing waits for them
+    assert.deepEqual([].concat(w.jobs.intel.needs), ['release']);
+    for (const j of Object.values(w.jobs)) assert.ok(![].concat(j.needs || []).includes('intel'));
     for (const [n, j] of Object.entries(w.jobs)) {
-      if (n !== 'release') assert.equal(j.permissions, undefined, `${n} has no extra permissions`);
+      if (n !== 'release' && n !== 'intel') assert.equal(j.permissions, undefined, `${n} has no extra permissions`);
     }
   });
 
@@ -223,18 +226,40 @@ test('release-native.yml: asset names are the ones 1.1 update-check.js pickAsset
     .map((s) => s.with.name);
   assert.ok(uploads.includes('Worship-Rig-arm64.dmg') && uploads.includes('Worship-Rig-arm64.zip'), uploads.join());
   const script = read('native/apple/scripts/package-release.sh');
-  assert.match(script, /^NAME="Worship-Rig-arm64"$/m);
+  assert.match(script, /^arch=arm64$/m);
+  assert.match(script, /^ {2}arm64\) NAME="Worship-Rig-arm64"; cpu=arm64; SUMS=SHA256SUMS;/m);
+  assert.match(script, /^ {2}x64\) NAME="Worship-Rig-x64"; cpu=x86_64; SUMS=SHA256SUMS-x64;/m);
   const url = (n) => `https://github.com/${U.REPO}/releases/download/v2.0.0/${n}`;
   const assets = ['Worship-Rig-arm64.dmg', 'Worship-Rig-arm64.zip', 'SHA256SUMS', 'worship-rig-starter-library.json']
     .map((name) => ({ name, browser_download_url: url(name) }));
   assert.deepEqual(U.pickAsset(assets, 'arm64'), { name: 'Worship-Rig-arm64.dmg', url: url('Worship-Rig-arm64.dmg') });
-  assert.equal(U.pickAsset(assets, 'x64'), null, 'no Intel build in 2.x: Intel 1.1 installs get the release page');
+  assert.equal(U.pickAsset(assets, 'x64'), null, 'before the Intel files are there, Intel 1.1 installs get the release page');
   const create = w.jobs.release.steps.find((s) => s.name === 'Create the release').run;
   for (const f of ['assets/Worship-Rig-arm64.dmg', 'assets/Worship-Rig-arm64.zip',
     'docs/starter/worship-rig-starter-library.json']) assert.ok(create.includes(f), f);
   assert.match(create, /--verify-tag/);
   assert.match(create, /else kind=\(--prerelease\); fi/, 'pre-release for -rc / -beta tags');
 });
+
+test('release-intel.yml: builds and tests anywhere, attaches only when asked, to a v2 release, after the Intel self-test',
+  { skip: noYaml }, () => {
+    const w = wf('release-intel.yml');
+    const attach = (inputs) => evalExpr(w.jobs.attach.if, { inputs });
+    assert.equal(attach({ publish: true, tag: 'v2.6.0' }), true);
+    for (const i of [{}, { publish: false, tag: 'v2.6.0' }, { publish: true, tag: '' }, { publish: true, tag: 'v1.1.2' }]) {
+      assert.equal(attach(i), false, JSON.stringify(i));
+    }
+    assert.deepEqual([].concat(w.jobs.attach.needs), ['test']);
+    assert.equal(w.jobs.test['runs-on'], 'macos-15-intel');
+    assert.equal(w.on.workflow_dispatch.inputs.publish.default, false);
+    assert.equal(w.on.workflow_call.inputs.publish.default, false);
+    assert.deepEqual(w.permissions, { contents: 'read' });
+    const run = w.jobs.attach.steps.map((s) => s.run || '').join('\n');
+    assert.ok(!/release (create|edit|delete)|--latest|arm64|SHA256SUMS(?!-x64)/.test(run), 'adds files, nothing else');
+    for (const [n, j] of Object.entries(w.jobs)) {
+      if (n !== 'attach') assert.ok(!j.permissions && !/gh release/.test(JSON.stringify(j.steps)), n);
+    }
+  });
 
 test('project.yml: the bundle versions come from MARKETING_VERSION / CURRENT_PROJECT_VERSION', { skip: noYaml }, () => {
   const p = yaml.load(read('native/apple/project.yml'));
@@ -371,7 +396,7 @@ test('package-release.sh: personal-content gate and the 480 MB line as build-lin
 
 // N10 skeptic: no secret but GITHUB_TOKEN, and `latest` reaches gh only through the input
 test('release workflows: GITHUB_TOKEN only; --latest only when the latest input is ticked', { skip: noYaml }, () => {
-  for (const f of ['release.yml', 'release-native.yml']) {
+  for (const f of ['release.yml', 'release-native.yml', 'release-intel.yml']) {
     const src = read(`.github/workflows/${f}`);
     const used = [...src.matchAll(/secrets\.([A-Za-z_][\w]*)/g)].map((m) => m[1]);
     assert.deepEqual([...new Set(used)], ['GITHUB_TOKEN'], f);
@@ -415,7 +440,7 @@ test('release workflows: GITHUB_TOKEN only; --latest only when the latest input 
   for (const t of ['v2.0.0', 'v2.10.3']) assert.ok(guardOk(t), t);
   for (const t of ['v2.1.0-rc.1', 'v2.0.0-beta.2']) assert.ok(!guardOk(t), t);
   for (const [n, j] of Object.entries(w.jobs)) {
-    if (n === 'release') continue;
+    if (n === 'release' || n === 'intel') continue;
     for (const s of j.steps) assert.ok(!/gh release|--latest/.test(s.run || ''), `${n}: ${s.name} touches no release`);
   }
 });
