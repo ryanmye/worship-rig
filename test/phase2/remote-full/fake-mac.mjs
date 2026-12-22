@@ -6,6 +6,7 @@
 // song (what main.js's macBaseline is on a Mac whose Perform took it at the switch); its Revert is revertSong().
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
+import net from 'node:net';
 import fs from 'node:fs';
 import readline from 'node:readline';
 import assert from 'node:assert/strict';
@@ -186,11 +187,71 @@ export async function realInstruments() {
   }
 }
 
+/**
+ * A way in to a Mac that drops sockets, as a busy Mac or a Wi-Fi blink does: until the page is loaded a second time,
+ * every request for a file whose path ends in `file` has its socket reset (every one: a browser asks once more by itself
+ * when a socket it had used before is reset). Nothing is changed in the browser. (Until 2026-12-22 these tests failed
+ * the file with page.route and took the route away in its handler: the page reloads at that very moment, and a request
+ * that Playwright holds just then is never answered. When that was the page itself, page.evaluate waited for ever and the
+ * suite hung without a word.)
+ * One socket to the Mac for each of the page's; only the port in what the page sends is the Mac's (as many digits).
+ * @param {number} port  the Mac's
+ * @param {{file:string}} o
+ * @returns {Promise<{port:number, dropped:() => number, close:() => void}>}
+ */
+export async function startDropper(port, { file }) {
+  let dropped = 0;
+  let loads = 0;
+  const open = new Set();
+  const srv = net.createServer((page) => {
+    const mac = net.connect(port, '127.0.0.1');
+    open.add(page);
+    page.on('data', (d) => {
+      const t = d.toString('latin1');
+      const get = /^(?:GET|POST) (\S+) /.exec(t);
+      if (get && get[1].split('?')[0] === '/full/') loads += 1;
+      if (get && get[1].split('?')[0].endsWith(file) && loads < 2) {
+        dropped += 1;
+        page.resetAndDestroy();
+        return;
+      }
+      mac.write(get ? Buffer.from(t.replaceAll(`127.0.0.1:${srv.address().port}`, `127.0.0.1:${port}`), 'latin1') : d);
+    });
+    mac.on('data', (d) => page.write(d));
+    page.on('end', () => mac.end());
+    mac.on('end', () => page.end());
+    page.on('error', () => {});
+    mac.on('error', () => page.destroy());
+    page.on('close', () => {
+      open.delete(page);
+      mac.destroy();
+    });
+    mac.on('close', () => page.destroy());
+  });
+  // the same number of digits as the Mac's port, so no length changes
+  for (let n = 0; ; n += 1) {
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    if (String(srv.address().port).length === String(port).length) break;
+    assert.ok(n < 50, 'no port of the same length');
+    await new Promise((r) => srv.close(r));
+  }
+  return { port: srv.address().port, dropped: () => dropped, close: () => {
+    srv.close();
+    for (const s of open) s.destroy();
+  } };
+}
+
 const busState = (locked) => ({
   v: 1, current: { id: 'a', name: 'A', key: 'D' }, modes: [], master: 1, masterDb: 0, droneOn: false, droneKey: 'D',
   audio: 'running', latencyMs: 5, midi: { connected: false, name: null }, lowResource: false, recording: false,
   windowVisible: true, memoryMB: null, locked,
 });
+
+const running = new Set();
+/** Stop every server started here at once (the watchdog's end of a run). */
+export function killMacs() {
+  for (const c of running) c.kill('SIGKILL');
+}
 
 /**
  * Start the fake Mac.
@@ -203,6 +264,8 @@ export async function startMac(bin, o = {}) {
   const full = o.v2 === false ? [] : ['--v2', '--static', APP, '--build', o.build || 'e2e1'];
   const child = spawn(bin, [...(o.port ? ['--port', String(o.port)] : ['--any-port']), ...full, '--page', BASIC],
     { stdio: ['pipe', 'pipe', 'inherit'] });
+  running.add(child);
+  child.once('exit', () => running.delete(child));
   // switch-on review N8: the Mac's screen lock reaches remote-host as remote-mac.js passes it (screenLocked()) and
   // the server as `screenlock 0|1` (rig_remote_set_screen_locked); host.flush() sends the ctl that says so
   let screenLock = false;

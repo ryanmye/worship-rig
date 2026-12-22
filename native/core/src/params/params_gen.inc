@@ -106,7 +106,7 @@ static const ParamRow kParamRows[RIG_PARAM_COUNT] = {
   {"master.volume", 0, 0.5011872336272722, 0.0, 2.0, NAN, false,
     "", "master.volume", 1},
   {"slots.<i>.arp", 2, 0.0, NAN, NAN, NAN, false,
-    "off|up|down|updown|played|random", nullptr, 8},
+    "off|up|down|updown|played|random|piano", nullptr, 8},
   {"slots.<i>.arpFeel", 0, 0.5, 0.0, 1.0, NAN, false,
     "", nullptr, 8},
   {"slots.<i>.arpLength", 0, 0.8, 0.1, 1.0, NAN, false,

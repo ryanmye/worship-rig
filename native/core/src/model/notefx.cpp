@@ -2,6 +2,7 @@
 #include "model/notefx.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 #include "click/click_service.h"
@@ -87,9 +88,10 @@ void NoteFx::addKey(std::uint32_t ch, Key k, double t) {
   L.keys.erase(std::remove_if(L.keys.begin(), L.keys.end(),
                               [&](const Key &x) { return !x.down && (fresh || x.phys == k.phys); }),
                L.keys.end());
+  k.at = t;
   L.keys.push_back(k);
   if (c->arp == kArpOff) sound(ch, L, *c, t);
-  else if (L.running) requeue(ch, L, t, fresh || c->chord != kChordOff, false);
+  else if (L.running) requeue(ch, L, t, fresh || c->chord != kChordOff || (c->arp == kArpPiano && turns(L, *c, t)), false);
   else start(ch, L, *c, t);
 }
 
@@ -115,7 +117,7 @@ void NoteFx::keyUp(std::uint32_t ch, std::uint32_t id, double t, double fade) {
     const SlotPatch *c = cfg(ch);
     release(ch, L, id, tt, fade);
     if (L.keys.empty() || !c) {
-      if (L.running) stop(ch, L, tt, c == nullptr || c->arpFeel <= 0);  // else the hand lifts: kRing
+      if (L.running) stop(ch, L, tt, c == nullptr || (c->arpFeel <= 0 && c->arp != kArpPiano));  // else the hand lifts: kRing
       if (L.voices.empty()) lines_.erase(it);
       return;
     }
@@ -154,6 +156,47 @@ std::vector<NoteFx::Tone> NoteFx::tones(const Line &L, const SlotPatch &c) const
   }
   for (const Key &k : L.keys) add(k.note + k.shift, k);
   return out;
+}
+
+bool NoteFx::turns(const Line &L, const SlotPatch &c, double t) const {
+  if (std::count_if(L.keys.begin(), L.keys.end(), [t](const Key &k) { return k.down && k.at >= t - kTogether; }) > 1)
+    return true;
+  std::vector<int> sn;
+  for (const Tone &x : hand(L, c, t)) sn.push_back(x.sn);
+  int root = 0;
+  return pianoChord(sn.data(), static_cast<int>(sn.size()), root) >= 2 && root != L.mind.root;
+}
+
+std::vector<NoteFx::Tone> NoteFx::hand(const Line &L, const SlotPatch &c, double t) const {
+  std::vector<Tone> all = tones(L, c);
+  if (all.empty() || c.chord != kChordOff || c.mono != 0) return all;
+  const double newest = L.keys.back().at;
+  double from = newest;
+  for (const Key &k : L.keys)
+    if (k.at >= newest - kTogether) from = std::min(from, k.at);
+  std::vector<Tone> now, old;
+  int low = 999;
+  for (const Tone &x : all)
+    if (x.key->at >= from) now.push_back(x), low = std::min(low, x.sn);
+  for (const Tone &x : all)
+    if (x.key->at < from && x.key->down) (t >= from + 0.25 || x.sn <= low - 7 ? now : old).push_back(x);
+  // an older key still down is a finger that stays or one that is leaving: whichever makes the plainer chord
+  std::vector<Tone> best = now;
+  int score = -1;
+  const std::size_t n = std::min<std::size_t>(old.size(), 5);
+  for (std::size_t few = 0; few <= n; ++few)
+    for (unsigned set = 0; set < 1u << n; ++set) {
+      if (static_cast<std::size_t>(std::popcount(set)) != few) continue;
+      std::vector<Tone> with = now;
+      for (std::size_t i = 0; i < n; ++i)
+        if (set >> i & 1u) with.push_back(old[i]);
+      std::vector<int> sn;
+      for (const Tone &x : with) sn.push_back(x.sn);
+      int root = 0;
+      const int fit = pianoChord(sn.data(), static_cast<int>(sn.size()), root);
+      if (fit > score) score = fit, best = with;
+    }
+  return best;
 }
 
 // ---- sustained notes (Easy Chord alone; keys still held when the arpeggiator is turned off) -------------------------
@@ -299,6 +342,9 @@ void NoteFx::start(std::uint32_t ch, Line &L, const SlotPatch &c, double t) {
   const Channel *C = m_.songGraph().channelById(ch);
   const Touch *was = C ? &touched_[C->slot] : nullptr;
   L.touch = was && t - was->at < 2 ? was->level : 0;  // 0: the first step's own
+  L.mind = was && t - was->at < 6 ? was->mind : PianoMind{};
+  L.figure.reset();
+  L.again = 0;
   pump(ch);
 }
 
@@ -314,6 +360,7 @@ void NoteFx::requeue(std::uint32_t ch, Line &L, double t, bool restart, bool reg
   if (!c) return;
   cut(ch, t, false);
   const std::int64_t f = frameAt(t);
+  bool popped = false;
   while (!L.sent.empty() && frameAt(L.sent.back().t) > f) {  // the cut comes after the notes of its own frame
     const Step &x = L.sent.back();
     L.next = x.grid;
@@ -322,7 +369,11 @@ void NoteFx::requeue(std::uint32_t ch, Line &L, double t, bool restart, bool reg
     L.last = x.last;
     L.touch = x.touch;
     L.fresh = x.fresh;
+    L.mind = x.mind;
+    L.figure = x.figure;
+    L.figure0 = x.figure0;
     L.sent.pop_back();
+    popped = true;
   }
   L.lastOn = L.sent.empty() ? -1e300 : L.sent.back().grid;
   if (restart) {
@@ -330,6 +381,18 @@ void NoteFx::requeue(std::uint32_t ch, Line &L, double t, bool restart, bool reg
     L.fresh = true;
   }
   // on the grid as it is now, and never two steps closer than half a step
+  L.again = 0;
+  if (restart && !regrid && c->arp == kArpPiano) {
+    // a hand that comes a moment after the beat: its chord is that beat's, now, not the next step's
+    const double soon = t + (c->chord != kChordOff ? 0 : kGather);  // the rest of its fingers
+    const bool same = popped && L.next < soon;
+    if (same || (t >= L.lastOn && t - L.lastOn < std::min(0.12, 0.35 * stepSec(c->arpRate)))) {
+      if (!same) L.next = L.lastOn;
+      L.again = soon;
+    }
+  } else if (!regrid && c->arp == kArpPiano && popped && c->chord == kChordOff && L.next < t + kGather) {
+    L.again = t + kGather;  // a key just before a step may be the first of a new chord: the step waits for it
+  }
   if (regrid) L.next = nextStep(c->arpRate, std::max(t, L.lastOn + 0.5 * stepSec(c->arpRate)));
   pump(ch);
 }
@@ -343,7 +406,7 @@ void NoteFx::pump(std::uint32_t ch) {
   ++pumps_;
   const double now = m_.now();
   while (L.sent.size() > 1 && L.sent[1].t < now) L.sent.pop_front();  // the last one played stays (lastOn)
-  if (L.next < now - kLate) L.next = nextStep(c->arpRate, now);
+  if (L.next < now - kLate && !(L.again > 0)) L.next = nextStep(c->arpRate, now);
   // a timer runs at the quantum it falls in, give or take a rounding error: a step within one quantum of the horizon
   // goes now, and the next look is never at this quantum again (it would be due at once, for ever)
   const double quantum = 128 / m_.sink().timeBase().sampleRate;
@@ -393,8 +456,77 @@ void NoteFx::sendOne(std::uint32_t ch, int sn, const Key &k, double v01, double 
   post(ch, y, std::max(f + 1, frameAt(off)));
 }
 
+void NoteFx::sendPiano(std::uint32_t ch, Line &L, const SlotPatch &c, const std::vector<Tone> &tones, const Place &at,
+                       double until, Step &s) {
+  const double grid = L.next, step = until - grid, unit = stepSec(c.arpRate), k = 2 * std::clamp(c.arpFeel, 0.0, 1.0);
+  const bool first = L.fresh, now = L.again > 0;
+  double want = 0;
+  for (const Tone &x : tones) want += x.key->v01 / static_cast<double>(tones.size());
+  if (!(L.touch > 0)) L.touch = want;
+  L.touch += (want - L.touch) * (first ? 0.7 : 0.2);
+  // a figure fills a bar, or half of one written in small steps; a new chord starts a new one where it comes
+  const double perBar = beats_.bar * beats_.quarters / kQuarters[c.arpRate], here = perBar * at.inBar / beats_.bar;
+  const double span = perBar > 9 ? perBar / 2 : perBar;
+  const double into = here - span * std::floor((here + 1e-3) / span);
+  double place = L.figure ? std::round((grid - L.figure0) / unit) : 0, wait = 0;
+  if (first || !L.figure || into < 1e-2 || place > 8.5) {
+    std::vector<int> sn;
+    for (const Tone &x : tones) sn.push_back(x.sn);
+    PianoAsk ask;
+    ask.tones = sn.data();
+    ask.count = static_cast<int>(sn.size());
+    ask.steps = std::max(1, static_cast<int>(std::ceil(span - into - 1e-3)));
+    ask.octaves = c.arpOctaves;
+    ask.force = L.touch;
+    ask.feel = k / 2;
+    ask.brisk = unit < 0.24;
+    ask.keyPc = tones.front().key->keyPc;
+    ask.minor = tones.front().key->minor;
+    ask.seed = 0x5049414eu;
+    if (first) L.mind.held = 0;
+    // a bar on the same chord begins a moment late: a hand that is late with the next one is still in time
+    if (!first && k > 0 && at.down) wait = 0.025;
+    L.figure = std::make_shared<const PianoFigure>(pianoFigure(ask, L.mind));
+    L.figure0 = grid;
+    place = 0;
+  }
+  const double start = now ? L.again : grid + wait;
+  s.t = start;
+  L.sent.push_back(s);
+  bool keep = false;
+  if (first && stepId_) {  // the pedal comes up with the new chord and takes it
+    Command e{};
+    e.op = Op::StepCut;
+    e.aux = 1;
+    e.f.a = static_cast<double>(stepId_);
+    // the same bass, struck a moment ago for the old chord: it is this chord's as well
+    if (now && start - L.lowAt < 0.08 && L.figure->notes[0].sn == L.low) e.f.c = L.low + 1;
+    keep = e.f.c > 0;
+    post(ch, e, frameAt(start));
+  }
+  // one pedal: everything rings until the chord changes, or a bar and a quarter; a short Note length takes it off sooner
+  const double ring = std::clamp((c.arpLength - 0.1) / 0.5, 0.05, 1.0) * 1.25 * beats_.bar * beats_.spb;
+  const int most = L.figure->count;
+  for (int i = 0; i < most; ++i) {
+    const PianoNote &n = L.figure->notes[i];
+    const double at0 = n.at - place;
+    if (at0 < -1e-3 || at0 >= 1 - 1e-3) continue;
+    if (keep && i == 0) continue;
+    if (n.at == 0 && i == 0) L.low = n.sn, L.lowAt = start;
+    const double on = std::max(start, (place == 0 ? start : grid) + at0 * step + (n.at > 0 || n.late > 0.01f ? k * n.late : 0));
+    const double v = std::clamp(1.12 * L.touch * (1 + std::min(1.0, 0.4 + k) * (n.level - 1)), 0.03, 1.0);
+    const Key &key = *tones.front().key;
+    sendOne(ch, std::clamp(n.sn, 0, 127), key, v, std::pow(10, std::min(1.0, k) * 4 * (n.level - 0.8) / 20), c, on, on + ring);
+  }
+  L.again = 0;
+  L.fresh = false;
+  ++L.pos;
+  ++L.serial;
+  if (const Channel *C = m_.songGraph().channelById(ch)) touched_[C->slot] = {L.touch, start, L.mind};
+}
+
 void NoteFx::sendStep(std::uint32_t ch, Line &L, const SlotPatch &c, const Place &at, double until) {
-  std::vector<Tone> one = tones(L, c), seq;
+  std::vector<Tone> one = c.arp == kArpPiano ? hand(L, c, std::max(L.next, L.again)) : tones(L, c), seq;
   if (c.arp != kArpPlayed)
     std::sort(one.begin(), one.end(), [](const Tone &a, const Tone &b) { return a.sn < b.sn; });
   for (int o = 0; o < c.arpOctaves; ++o)
@@ -404,7 +536,7 @@ void NoteFx::sendStep(std::uint32_t ch, Line &L, const SlotPatch &c, const Place
   const double grid = L.next, step = until - grid;
   Mulberry32 r(L.seed + 104729u * static_cast<std::uint32_t>(L.serial));
   Mulberry32 before(L.seed + 104729u * static_cast<std::uint32_t>(L.serial - 1));
-  Step s{grid, grid, L.pos, L.serial, L.last, L.touch, L.fresh};
+  Step s{grid, grid, L.pos, L.serial, L.last, L.touch, L.fresh, L.mind, L.figure, L.figure0};
   L.lastOn = grid;
   const bool first = L.fresh, strong = first || at.down;
   const int n = static_cast<int>(seq.size());
@@ -412,6 +544,11 @@ void NoteFx::sendStep(std::uint32_t ch, Line &L, const SlotPatch &c, const Place
     L.sent.push_back(s);
     ++L.pos;
     ++L.serial;
+    return;
+  }
+  if (c.arp == kArpPiano) {
+    std::sort(one.begin(), one.end(), [](const Tone &a, const Tone &b) { return a.sn < b.sn; });
+    sendPiano(ch, L, c, one, at, until, s);
     return;
   }
   const double perBar = beats_.bar * beats_.quarters / kQuarters[c.arpRate];  // steps
@@ -500,7 +637,7 @@ void NoteFx::sendStep(std::uint32_t ch, Line &L, const SlotPatch &c, const Place
   L.fresh = false;
   ++L.pos;
   ++L.serial;
-  if (const Channel *C = m_.songGraph().channelById(ch)) touched_[C->slot] = {feel > 0 ? L.touch : 0, on};
+  if (const Channel *C = m_.songGraph().channelById(ch)) touched_[C->slot] = {feel > 0 ? L.touch : 0, on, L.mind};
 }
 
 // ---- changes under held keys --------------------------------------------------------------------------------------
