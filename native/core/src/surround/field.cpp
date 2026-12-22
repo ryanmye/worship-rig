@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "num/js_math.h"
+#include "surround/fir.h"
 
 namespace rig::surround {
 
@@ -124,8 +125,47 @@ float *const *Field::bus(int pair) {
   return p.ch;
 }
 
+Field::ToRoom Field::toRoom(double metres) const {
+  const RoomShare s = roomShare(metres);
+  const float speak = head_ + speak_ > 0 ? speak_ / (head_ + speak_) : 0;
+  return {s.early / s.direct * (1 - 0.292f * speak), s.late / s.direct};  // speakers: reflections 3 dB down
+}
+
+void Field::feed(const float *const ear[2], ToRoom &at, const ToRoom &to) {
+  if (!mix_.on()) return;
+  if (at.early == 0 && at.late == 0) at = to;  // its first sound: the attack has its reflections
+  const ToRoom was = at;
+  const float c = std::min(1.0f, static_cast<float>(static_cast<double>(kQ) / (0.05 * sr_)));
+  at.early += c * (to.early - at.early);
+  at.late += c * (to.late - at.late);
+  table_->room.feed(ear, was.early, at.early, was.late, at.late);
+}
+
+float Field::aroundSends(bool end) const {
+  const float h = end ? mix_.head1 : mix_.head0, s = end ? mix_.speak1 : mix_.speak0;
+  return h + s > 0 ? h / (h + s) : mix_.head() ? 1.0f : 0.0f;
+}
+
+void Field::finish(const Bus *reverb, const Bus *delay, Bus &out) {
+  Room &room = table_->room;
+  if (!mix_.on()) {
+    roomUsed_ = false;
+    return;
+  }
+  if (!roomUsed_) room.clear();  // what rang when Surround went off is over
+  roomUsed_ = true;
+  if (reverb) room.spread(*reverb, false);
+  if (delay) room.spread(*delay, true);
+  Bus y;
+  y.clear(2);
+  float *const to[2] = {y.ch[0], y.ch[1]};
+  room.render(mix_, table(), to);
+  out.add(y);
+}
+
 bool Field::render(const void *owner, float width, Bus &out) {
   bool any = false;
+  double in = 1e-20, direct = 1e-20, early = 0, late = 0;
   for (Pair &p : pairs_) {
     if (!p.live || p.owner != owner) continue;
     if (!p.used) std::memset(p.in, 0, sizeof p.in);
@@ -136,8 +176,17 @@ bool Field::render(const void *owner, float width, Bus &out) {
       p.placer.refresh();
     }
     float *const to[2] = {out.ch[0], out.ch[1]};
-    p.placer.process(p.ch, spots_[p.spot].at(now_), width, mix_, table(), sr_, to);
+    const Pos at = spots_[p.spot].at(now_);
+    const RoomShare s = roomShare(at.dist);
+    const ToRoom r = toRoom(at.dist);
+    p.loud += 0.05 * (static_cast<double>(energy(p.ch[0]) + energy(p.ch[1])) - p.loud);
+    in += p.loud;
+    direct += p.loud * static_cast<double>(s.direct * s.direct);
+    early += p.loud * static_cast<double>(s.direct * s.direct * r.early * r.early);
+    late += p.loud * static_cast<double>(s.direct * s.direct * r.late * r.late);
+    p.placer.process(p.ch, at, width, s.direct, mix_, table(), sr_, to);
   }
+  if (any && in > 1e-19) toRoom_ = {static_cast<float>(std::sqrt(early / direct)), static_cast<float>(std::sqrt(late / direct))};
   return any;
 }
 

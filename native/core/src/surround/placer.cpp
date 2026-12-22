@@ -5,6 +5,8 @@
 #include <cstring>
 
 #include "num/js_math.h"
+#include "surround/fir.h"
+#include "surround/room.h"
 
 namespace rig::surround {
 namespace {
@@ -15,37 +17,6 @@ constexpr double kSplitHz = 160;
 double wrap180(double a) {
   a = std::fmod(a + 180, 360.0);
   return (a < 0 ? a + 360 : a) - 180;
-}
-
-/** out += x * h, x[0] the first frame of this quantum with its past before it. Four taps a pass, so compilers make it
- *  SIMD without fast-math (no sums across a vector). */
-void fir(const float *x, const float *h, int taps, float *out) {
-  for (int k = 0; k < taps; k += 4) {
-    const float a = h[k], b = h[k + 1], c = h[k + 2], d = h[k + 3];
-    const float *const p = x - k - 3;
-    for (std::size_t i = 0; i < kQ; ++i) out[i] += a * p[i + 3] + b * p[i + 2] + c * p[i + 1] + d * p[i];
-  }
-}
-
-/** One quantum's gain ramp from g0 to g1 on x, added to y. */
-void addRamp(const float *x, float g0, float g1, float *y) {
-  const float s = (g1 - g0) / static_cast<float>(kQ);
-  if (s == 0) {
-    for (std::size_t i = 0; i < kQ; ++i) y[i] += x[i] * g0;
-    return;
-  }
-  for (std::size_t i = 0; i < kQ; ++i) y[i] += x[i] * (g0 + s * static_cast<float>(i + 1));
-}
-
-float energy(const float *x) {
-  float s[4] = {};
-  for (std::size_t i = 0; i < kQ; i += 4)
-    for (std::size_t k = 0; k < 4; ++k) s[k] += x[i + k] * x[i + k];
-  return s[0] + s[1] + s[2] + s[3];
-}
-
-float onePole(double hz, double sr) {
-  return hz >= 0.45 * sr ? 1.0f : static_cast<float>(1 - std::exp(-2 * js::kPi * hz / sr));
 }
 
 /** Air: three times nature's loss, as in films, -0.036 dB x metres x kHz^1.3. Two one-pole low-passes meet it where it
@@ -91,34 +62,18 @@ Pos Glide::at(double t) const {
   return p;
 }
 
-// ---- the level ----------------------------------------------------------------------------------------------------------
-
-void Placer::Level::start(double prior) {
-  in = 1e-6;  // about -80 dBFS for a tenth of a second: gone with the first real sound
-  out = in / (prior * prior);
-  gain = static_cast<float>(prior);
-}
-
-float Placer::Level::next(double eIn, double eOut, double lo, double hi, double sr) {
-  const double keep = 1 - static_cast<double>(kQ) / (2.0 * sr);  // 2 s
-  if (eIn + eOut > 1e-9) {
-    in = in * keep + eIn;
-    out = out * keep + eOut;
-  }
-  const double want = std::clamp(std::sqrt(in / std::max(out, 1e-30)), lo, hi);
-  gain += static_cast<float>((want - static_cast<double>(gain)) * std::min(1.0, static_cast<double>(kQ) / (0.06 * sr)));
-  return gain;
-}
-
 // ---- one place ----------------------------------------------------------------------------------------------------------
 
 void Placer::reset(const Pos &p) {
   heard_ = p;
+  direct_ = roomShare(p.dist).direct;
   ready_ = panned_ = false;
   step_ = 0;
   std::memset(low_, 0, sizeof low_);
   std::memset(air_, 0, sizeof air_);
   std::memset(hist_, 0, sizeof hist_);
+  std::memset(mid_, 0, sizeof mid_);
+  std::memset(zLoud_, 0, sizeof zLoud_);
   std::memset(zFar_, 0, sizeof zFar_);
   std::memset(zDark_, 0, sizeof zDark_);
   if (!levelled_) {
@@ -134,7 +89,7 @@ void Placer::aim(const HeadTable &table, const Pos &p, EarFilter set[2][2]) cons
     table.filters(p.az + (side ? 0.5 : -0.5) * p.width, p.el, set[side][0], set[side][1]);
 }
 
-void Placer::head(const HeadTable &table, const Pos &p, float *const ear[2]) {
+void Placer::head(const HeadTable &table, const Pos &p, float *const ear[2], float *const low[2]) {
   if (!ready_) {
     aim(table, p, set_[cur_]);
     heard_ = p;
@@ -149,7 +104,10 @@ void Placer::head(const HeadTable &table, const Pos &p, float *const ear[2]) {
   }
   const int taps = table.taps() + 4;
   const float *const now[2] = {hist_[0] + kHist - kQ, hist_[1] + kHist - kQ};
+  // the lows come to the farther ear as late as the rest does (or the two would cancel round 160 Hz), but no quieter
+  const auto lows = [&](int set, int e) { return mid_ + kMaxDelay - (set_[set][0][e].delay + set_[set][1][e].delay) / 2; };
   if (!step_) {
+    for (int e = 0; e < 2; ++e) std::memcpy(low[e], lows(cur_, e), kQ * sizeof(float));
     for (int e = 0; e < 2; ++e)
       for (int s = 0; s < 2; ++s) fir(now[s] - set_[cur_][s][e].delay, set_[cur_][s][e].h, taps, ear[e]);
     return;
@@ -164,6 +122,9 @@ void Placer::head(const HeadTable &table, const Pos &p, float *const ear[2]) {
       }
     addRamp(y[0], 1 - x0, 1 - x1, ear[e]);
     addRamp(y[1], x0, x1, ear[e]);
+    std::memset(low[e], 0, kQ * sizeof(float));
+    addRamp(lows(cur_, e), 1 - x0, 1 - x1, low[e]);
+    addRamp(lows(1 - cur_, e), x0, x1, low[e]);
   }
   if (++step_ > kMove) {
     step_ = 0;
@@ -185,88 +146,106 @@ void Placer::speakers(const Pos &p, double sr, float *const ear[2]) {
     const float dk0 = panned_ ? dark_[s] : dark, dkS = (dark - dk0) / n;
     dark_[s] = dark;
     const float *const x = hist_[s] + kHist - kQ;
-    // the darkening is a one-pole beside the sound itself; its own past is short, so it runs on this quantum only
-    alignas(16) float low[kQ];
-    float z = zDark_[s];
-    for (std::size_t i = 0; i < kQ; ++i) {
-      z += cDark * (x[i] - z);
-      low[i] = (z - x[i]) * (dk0 + dkS * static_cast<float>(i + 1));
-    }
-    zDark_[s] = z;
+    float g0[2], gS[2], f0[2], fS[2], l0[2], lS[2], w[2] = {zFar_[s][0], zFar_[s][1]}, z = zDark_[s];
+    bool moves = false;
     for (int e = 0; e < 2; ++e) {
       const double out = std::max(0.0, e ? -pan : pan);  // how far out on the other side
       const float far = static_cast<float>(0.35 * out), late = static_cast<float>(0.00012 * out * sr);
-      const float g0 = panned_ ? gain_[s][e] : g[e], f0 = panned_ ? far_[s][e] : far, l0 = panned_ ? late_[s][e] : late;
-      const float gS = (g[e] - g0) / n, fS = (far - f0) / n, lS = (late - l0) / n;
+      g0[e] = panned_ ? gain_[s][e] : g[e], f0[e] = panned_ ? far_[s][e] : far, l0[e] = panned_ ? late_[s][e] : late;
+      gS[e] = (g[e] - g0[e]) / n, fS[e] = (far - f0[e]) / n, lS[e] = (late - l0[e]) / n;
       gain_[s][e] = g[e];
       far_[s][e] = far;
       late_[s][e] = late;
-      float w = zFar_[s][e];
-      for (std::size_t i = 0; i < kQ; ++i) {
-        const float k = static_cast<float>(i + 1), d = l0 + lS * k;
-        const int whole = static_cast<int>(d);
-        const float frac = d - static_cast<float>(whole);
-        const float *const at = x + static_cast<std::ptrdiff_t>(i) - whole;
-        const float v = at[0] + frac * (at[-1] - at[0]) + low[i];
-        w += cFar * (v - w);
-        ear[e][i] += (g0 + gS * k) * (v + (f0 + fS * k) * (w - v));
-      }
-      zFar_[s][e] = w;
+      moves = moves || lS[e] != 0;
     }
+    alignas(16) float at[2][kQ];  // the sound at each side's delay (a line between two frames)
+    for (int e = 0; e < 2; ++e) {
+      if (!moves) {
+        const int whole = static_cast<int>(l0[e]);
+        const float frac = l0[e] - static_cast<float>(whole);
+        const float *const p0 = x - whole;
+        for (std::size_t i = 0; i < kQ; ++i) at[e][i] = p0[i] + frac * (p0[static_cast<std::ptrdiff_t>(i) - 1] - p0[i]);
+        continue;
+      }
+      for (std::size_t i = 0; i < kQ; ++i) {
+        const float d = l0[e] + lS[e] * static_cast<float>(i + 1);
+        const int whole = static_cast<int>(d);
+        const float *const p0 = x + static_cast<std::ptrdiff_t>(i) - whole;
+        at[e][i] = p0[0] + (d - static_cast<float>(whole)) * (p0[-1] - p0[0]);
+      }
+    }
+    for (std::size_t i = 0; i < kQ; ++i) {
+      const float k = static_cast<float>(i + 1);
+      z += cDark * (x[i] - z);
+      const float low = (z - x[i]) * (dk0 + dkS * k);  // the darker half, beside the sound itself
+      const float a = at[0][i] + low, b = at[1][i] + low;
+      w[0] += cFar * (a - w[0]);
+      w[1] += cFar * (b - w[1]);
+      ear[0][i] += (g0[0] + gS[0] * k) * (a + (f0[0] + fS[0] * k) * (w[0] - a));
+      ear[1][i] += (g0[1] + gS[1] * k) * (b + (f0[1] + fS[1] * k) * (w[1] - b));
+    }
+    zDark_[s] = z;
+    zFar_[s][0] = w[0];
+    zFar_[s][1] = w[1];
   }
   panned_ = true;
 }
 
-void Placer::process(const float *const in[2], const Pos &p, float width, const Mix &mix, const HeadTable &table,
-                     double sr, float *const out[2]) {
-  alignas(16) float mid[kQ], low[kQ];  // the lows, in the middle
+void Placer::process(const float *const in[2], const Pos &p, float width, float direct, const Mix &mix,
+                     const HeadTable &table, double sr, float *const out[2]) {
+  const float cLoud = loudnessStep(sr);
+  std::memmove(mid_, mid_ + kQ, kMaxDelay * sizeof(float));
+  float *const mid = mid_ + kMaxDelay;
   const float cLow = onePole(kSplitHz, sr), cAir = onePole(airHz(p.dist), sr);
   const float w0 = width_, wS = (width - w0) / static_cast<float>(kQ);
   width_ = width;
-  double eIn = 0, eLow = 0;
+  const float d0 = direct_, d1 = direct_ = direct;
   for (int s = 0; s < 2; ++s) std::memmove(hist_[s], hist_[s] + kQ, (kHist - kQ) * sizeof(float));
   float *const x[2] = {hist_[0] + kHist - kQ, hist_[1] + kHist - kQ};
+  float a[2] = {low_[0][0], low_[1][0]}, b[2] = {low_[0][1], low_[1][1]}, w[2] = {zLoud_[0][0], zLoud_[0][1]};
+  float u[2] = {air_[0][0], air_[1][0]}, v[2] = {air_[0][1], air_[1][1]}, sLow[2] = {}, sIn[2] = {};
   for (std::size_t i = 0; i < kQ; ++i) {
     const float m = 0.5f * (in[0][i] + in[1][i]), d = 0.5f * (in[0][i] - in[1][i]) * (w0 + wS * static_cast<float>(i + 1));
-    x[0][i] = m + d;
-    x[1][i] = m - d;
-  }
-  std::memset(mid, 0, sizeof mid);
-  for (int s = 0; s < 2; ++s) {
-    float a = low_[s][0], b = low_[s][1];
-    for (std::size_t i = 0; i < kQ; ++i) {
-      a += cLow * (x[s][i] - a);
-      b += cLow * (a - b);
-      low[i] = b;
-      mid[i] += 0.5f * b;
-      x[s][i] -= b;
+    const float y[2] = {m + d, m - d};
+    for (int s = 0; s < 2; ++s) {
+      a[s] += cLow * (y[s] - a[s]);
+      b[s] += cLow * (a[s] - b[s]);
+      sLow[s] += b[s] * b[s];
+      const float t = y[s] - b[s];
+      w[s] += cLoud * (t - w[s]);
+      const float l = t + 0.585f * (t - w[s]);
+      sIn[s] += l * l;
+      u[s] += cAir * (t - u[s]);
+      v[s] += cAir * (u[s] - v[s]);
+      x[s][i] = v[s];
     }
-    eLow += static_cast<double>(energy(low));
-    low_[s][0] = a;
-    low_[s][1] = b;
-    eIn += static_cast<double>(energy(x[s]));
-    a = air_[s][0];
-    b = air_[s][1];
-    if (cAir < 1)
-      for (std::size_t i = 0; i < kQ; ++i) {
-        a += cAir * (x[s][i] - a);
-        b += cAir * (a - b);
-        x[s][i] = b;
-      }
-    else
-      a = b = x[s][kQ - 1];
-    air_[s][0] = a;
-    air_[s][1] = b;
+    mid[i] = 0.5f * (b[0] + b[1]);
   }
-  const auto add = [&](Level &l, float m0, float m1, float *const ear[2]) {
-    const float g0 = l.gain, g1 = l.next(eIn, static_cast<double>(energy(ear[0]) + energy(ear[1])), 0.4, 3, sr);
-    for (int e = 0; e < 2; ++e) addRamp(ear[e], g0 * m0, g1 * m1, out[e]);
+  for (int s = 0; s < 2; ++s) {
+    low_[s][0] = a[s];
+    low_[s][1] = b[s];
+    zLoud_[0][s] = w[s];
+    air_[s][0] = u[s];
+    air_[s][1] = v[s];
+  }
+  const double eIn = static_cast<double>(sIn[0]) + static_cast<double>(sIn[1]);
+  const double eLow = static_cast<double>(sLow[0]) + static_cast<double>(sLow[1]);
+  // lows that differ left and right lose level in the middle (never more than 3 dB); the room has none, so they stay whole
+  const float b0 = lLow_.gain, b1 = lLow_.next(eLow, 2 * static_cast<double>(energy(mid)), 1, 1.4142, sr);
+  const auto add = [&](Level &l, float (&z)[2], float m0, float m1, float *const ear[2], const float *const lows[2]) {
+    const float g0 = l.gain, g1 = l.next(eIn, loudness(ear, z, cLoud), 0.4, 3, sr);
+    for (int e = 0; e < 2; ++e) {
+      addRamp(ear[e], g0 * m0 * d0, g1 * m1 * d1, out[e]);
+      addRamp(lows[e], b0 * m0, b1 * m1, out[e]);
+    }
   };
   if (mix.head()) {
     alignas(16) float y[2][kQ] = {};
     float *const ear[2] = {y[0], y[1]};
-    head(table, p, ear);
-    add(lHead_, mix.head0, mix.head1, ear);
+    alignas(16) float lowEar[2][kQ];
+    float *const lows[2] = {lowEar[0], lowEar[1]};
+    head(table, p, ear, lows);
+    add(lHead_, zLoud_[1], mix.head0, mix.head1, ear, lows);
   } else {
     ready_ = false;
   }
@@ -274,13 +253,11 @@ void Placer::process(const float *const in[2], const Pos &p, float width, const 
     alignas(16) float y[2][kQ] = {};
     float *const ear[2] = {y[0], y[1]};
     speakers(p, sr, ear);
-    add(lSpeak_, mix.speak0, mix.speak1, ear);
+    const float *const lows[2] = {mid, mid};
+    add(lSpeak_, zLoud_[2], mix.speak0, mix.speak1, ear, lows);
   } else {
     panned_ = false;
   }
-  // lows that differ left and right lose level in the middle (never more than 3 dB)
-  const float g0 = lLow_.gain, g1 = lLow_.next(eLow, 2 * static_cast<double>(energy(mid)), 1, 1.4142, sr);
-  for (int e = 0; e < 2; ++e) addRamp(mid, g0 * (mix.head0 + mix.speak0), g1 * (mix.head1 + mix.speak1), out[e]);
 }
 
 }  // namespace rig::surround

@@ -14,6 +14,7 @@
 #include "mix/slot_eq.h"
 #include "mix/width.h"
 #include "model/patch.h"
+#include "surround/fir.h"
 #include "time/automation.h"
 
 namespace rig {
@@ -226,7 +227,20 @@ void SlotChannel::processPlaced(const Gains &g, const RenderContext &ctx, UnitIO
     float s[2][kQ];
     float *sp[2] = {s[0], s[1]};
     wa::Gain::apply(g.g[2 + k], g.constant[2 + k], ch, sp, 2, kQ);
+    if (io.placedSends[k] && ctx.field) {  // in headphones the Room and Echo of what is placed come from all around
+      const float a = ctx.field->aroundSends(false), b = ctx.field->aroundSends(true);
+      Bus &to = *io.placedSends[k];
+      for (unsigned c = 0; c < 2; ++c) {
+        surround::addRamp(s[c], a, b, to.ch[c]);
+        const float st = (b - a) / static_cast<float>(kQ);
+        for (std::size_t i = 0; i < kQ; ++i) s[c][i] *= 1 - a - st * static_cast<float>(i + 1);
+      }
+    }
     addToSend(io.sends[k], s);
+  }
+  if (ctx.field) {
+    const float *const ear[2] = {ch[0], ch[1]};
+    ctx.field->feed(ear, p.room, io.placed ? ctx.field->toRoom() : p.room);
   }
 }
 

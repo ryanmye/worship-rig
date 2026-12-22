@@ -144,7 +144,7 @@ bool Model::attachUnit(UnitSlot slot, std::string_view kind, double when, int ch
   if (isBankFx(slot)) {  // INTERFACE-CHANGE(OUT) D42: a rebuilt FX primary (rate change) gets fresh bank copies too
     for (auto it = fxParamLast_.begin(); it != fxParamLast_.end();)
       it = paramUnit(it->first) == slot ? fxParamLast_.erase(it) : std::next(it);
-    for (unsigned p = 1; p < kOutputPairs; ++p)
+    for (unsigned p = 1; p <= kAroundBank; ++p)
       if (bankOn_[p]) attachBankCopy(p, slot, when, true);
   }
   return true;

@@ -8,6 +8,7 @@
 
 #include "graph/unit.h"
 #include "surround/placer.h"
+#include "surround/room.h"
 
 namespace rig::surround {
 
@@ -22,12 +23,13 @@ enum class Mode : std::uint8_t { Off, Headphones, Speakers };
 enum class FieldOp : std::uint16_t {
   SetMode = 0x2300,  // aux = Mode
   Spot,              // aux = spot, a = az, b = el, c = dist, d = width, e = seconds: a silent spot jumps
-  Table,             // Owned payload TableRef: the head table at another sample rate
+  Table,             // Owned payload TableRef: the head table and the room at another sample rate
 };
 
 struct TableRef final : Owned {
-  explicit TableRef(double sampleRate) : table(sampleRate) {}
+  explicit TableRef(double sampleRate) : table(sampleRate), room(sampleRate) {}
   HeadTable table;
+  Room room;
 };
 
 class Field final : public Unit {
@@ -55,6 +57,20 @@ class Field final : public Unit {
    *  narrowing. False = nothing of this owner is placed. */
   bool render(const void *owner, float width, Bus &out);
 
+  /** What the room gets of a placed sound: the last `render`'s (its spots' distances, by how loud each is), or a sound's
+   *  own. Kept by whoever feeds it, so it moves smoothly. */
+  struct ToRoom {
+    float early = 0, late = 0;
+  };
+  ToRoom toRoom() const { return toRoom_; }
+  ToRoom toRoom(double metres) const;
+  /** The room hears `ear` (after its place's fader and EQ), `at` moving to `to`. */
+  void feed(const float *const ear[2], ToRoom &at, const ToRoom &to);
+  /** Of the placed share of the song's Room and Echo sends: how much goes to the copies round the listener. */
+  float aroundSends(bool end) const;
+  /** Last in the quantum: the room, with the copies' returns (null: none), added to `out`. */
+  void finish(const Bus *reverb, const Bus *delay, Bus &out);
+
  private:
   struct Pair {
     const void *owner = nullptr;
@@ -62,6 +78,7 @@ class Field final : public Unit {
     bool live = false, used = false;
     int idle = 0;
     std::uint32_t table = 0;
+    double loud = 0;  // its energy now
     Placer placer;
     alignas(16) float in[2][kQ];
     float *ch[2] = {in[0], in[1]};
@@ -74,6 +91,8 @@ class Field final : public Unit {
   Mode mode_ = Mode::Off;
   float head_ = 0, speak_ = 0;
   Mix mix_;
+  ToRoom toRoom_;
+  bool roomUsed_ = false;
   Glide spots_[kSpots];
   Pair pairs_[kPairs];
 };

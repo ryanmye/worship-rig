@@ -58,12 +58,15 @@ class SoundServiceImpl final : public SoundService {
     std::shared_ptr<Job> job;
     double gain = 1, room = 0, offset = 0, rate = 48000;
     bool loop = false, stopping = false;
-    bool placed = false;  // SURROUND (D75): it has a position; then:
+    bool placed = false, around = false;  // SURROUND (D75): it has a position (`pos`), or comes from all around
     surround::Pos pos;
+    std::vector<std::shared_ptr<Job>> more;  // around: the other readers
   };
-  /** `pos` of a play or a set: false = there is none. */
-  static bool readPos(const yyjson_val *m, surround::Pos &out);
-  void sendPlace(const Playing &p, double secs, bool fresh);
+  /** `pos` of a play or a set into p.placed / around / pos; false = there is none. */
+  static bool readPos(const yyjson_val *m, Playing &p);
+  /** The voice's place as `p` has it; `was` = what it had. */
+  void sendPlace(Playing &p, const Playing &was, double secs);
+  bool aroundFull(const Playing *but) const;
   std::string play(const yyjson_val *m);
   std::string set(const yyjson_val *m);
   bool begin(Playing p, const File &f, double fade);

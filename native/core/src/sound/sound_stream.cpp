@@ -216,6 +216,7 @@ bool SoundStream::open(const SoundSpec &spec, const rig_host *host, std::string 
   if (!loop_) period_ = frames_;
   const double o = std::isfinite(spec.offset) && spec.offset > 0 ? spec.offset * rate_ : 0;
   pos_ = o >= 1e15 ? frames_ : static_cast<std::uint64_t>(o);
+  if (loop_ && spec.part > 0) pos_ += static_cast<std::uint64_t>(spec.part * static_cast<double>(period_));
   if (loop_) {
     wrapped_ = pos_ >= period_;  // an offset inside the last frames lands in the seam that plays them
     pos_ %= period_;

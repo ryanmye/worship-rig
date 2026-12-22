@@ -104,7 +104,11 @@ enum class UnitSlot : std::uint16_t {
   // of its own. Attached with the first use of Surround or of a plugin's spots; without it the graph renders exactly
   // what it did.
   Surround = 141,
-  Count = 142
+  // ... and copies of the song's Reverb and Delay for what is placed, in headphones: their returns come from all around
+  // the listener instead of between the ears (model/outputs.cpp keeps them like the originals)
+  SurroundReverb = 142,
+  SurroundDelay = 143,
+  Count = 144
 };
 inline constexpr std::size_t kUnitSlots = static_cast<std::size_t>(UnitSlot::Count);
 /** kChannels = sound slots per song (1..16 used; rig_engine.h RIG_MAX_SLOTS). kRetiring = retiring channels: two per
@@ -131,6 +135,15 @@ constexpr bool isBankFx(UnitSlot s) {
 constexpr UnitSlot bankSlot(unsigned pair, UnitSlot fx) {
   return static_cast<UnitSlot>(static_cast<std::uint16_t>(UnitSlot::Bank0) + kBankFx * (pair - 1) +
                                (static_cast<std::uint16_t>(fx) - static_cast<std::uint16_t>(UnitSlot::Reverb)));
+}
+/** SURROUND (D75): the pair index the Model keeps the copies round the listener under (Reverb and Delay only). */
+inline constexpr unsigned kAroundBank = kOutputPairs;
+/** The copy of primary `fx` in bank `pair` (1..kOutputPairs-1, or kAroundBank); Count = that bank has none. */
+constexpr UnitSlot copySlot(unsigned pair, UnitSlot fx) {
+  if (pair != kAroundBank) return bankSlot(pair, fx);
+  return fx == UnitSlot::Reverb  ? UnitSlot::SurroundReverb
+         : fx == UnitSlot::Delay ? UnitSlot::SurroundDelay
+                                 : UnitSlot::Count;
 }
 constexpr bool isBankSlot(UnitSlot s) {
   return s >= UnitSlot::Bank0 && s < UnitSlot::Bed;
@@ -218,6 +231,7 @@ struct UnitIO {
   // strip's own narrowing (0..1), which the instrument applies before it places.
   Bus *placed = nullptr;
   float placedWidth = 1;
+  Bus *placedSends[kSendBuses] = {};  // ACCUMULATED by strips and the bed player: the sends of what is placed (or null)
 };
 
 /**

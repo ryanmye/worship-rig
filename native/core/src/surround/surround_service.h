@@ -25,6 +25,7 @@ class SurroundServiceImpl final : public SurroundService {
   bool spot(int index, const double (&pos)[4], double secs, double when) override;
   void placedNote(std::uint32_t channelId, double when) override;
   void channelGone(std::uint32_t channelId) override { channels_.erase(channelId); }
+  void placedSound() override;
   void onSongState(const SongState &) override { update(); }
   void onRateChanged(double sampleRate) override;
 
@@ -43,6 +44,7 @@ class SurroundServiceImpl final : public SurroundService {
   std::array<Spot, kSpots> spots_;
   /** The channels a plugin's placed note has played on; true = its strip has the placed half. */
   std::map<std::uint32_t, bool> channels_;
+  bool sounds_ = false;
 };
 
 }  // namespace rig::surround

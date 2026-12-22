@@ -154,7 +154,7 @@ std::string SoundServiceImpl::play(const yyjson_val *m) {
   p.room = num(m, "room", 0, 0, 1);
   p.offset = num(m, "offset", 0, 0, kMaxSec);
   const double fade = num(m, "fade", 0, 0, 30);
-  p.placed = readPos(m, p.pos);
+  readPos(m, p);
   unsigned all = 0, mine = 0;
   for (Playing &o : playing_) {
     if (o.stopping) continue;
@@ -163,11 +163,11 @@ std::string SoundServiceImpl::play(const yyjson_val *m) {
         o.gain = p.gain;
         o.room = p.room;
         sendSet(o.id, o.gain, o.room, fade);
-        if (p.placed) {
-          const bool fresh = !o.placed;
-          o.placed = true;
-          o.pos = p.pos;
-          sendPlace(o, num(m, "secs", 0, 0, 120), fresh);
+        if (p.placed || p.around) {
+          if (p.around && !o.around && aroundFull(nullptr)) return errorJson("busy", "too many sounds from all around");
+          const Playing was = o;
+          readPos(m, o);
+          sendPlace(o, was, num(m, "secs", 0, 0, 120));
         }
         return "{}";
       }
@@ -179,6 +179,7 @@ std::string SoundServiceImpl::play(const yyjson_val *m) {
   }
   if (mine >= kPerOwner || all >= kPlayingMax || playing_.size() >= kVoicesMax)
     return errorJson("busy", "too many sounds at once");
+  if (p.around && aroundFull(nullptr)) return errorJson("busy", "too many sounds from all around");
   if (!begin(std::move(p), f->second, fade)) return errorJson("busy", "the audio queue is full");
   m_.wake(kNan);           // as the click: a no-op when awake
   m_.perform().endFade();  // after a Fade out: as the next note
@@ -196,7 +197,7 @@ bool SoundServiceImpl::begin(Playing p, const File &f, double fade) {
   auto *ref = new VoiceRef();
   ref->v = p.job->voice;
   if (!m_.sendOwned(UnitSlot::Bed, opOf(SoundOp::Start), ref, -1.0, p.id)) return false;
-  if (p.placed) sendPlace(p, 0, true);
+  if (p.placed || p.around) sendPlace(p, Playing{}, 0);
   sendSet(p.id, p.gain, p.room, fade);
   post(p.job);
   playing_.push_back(std::move(p));
@@ -212,29 +213,55 @@ std::string SoundServiceImpl::set(const yyjson_val *m) {
     p.gain = num(m, "gain", p.gain, 0, 1);
     p.room = num(m, "room", p.room, 0, 1);
     sendSet(p.id, p.gain, p.room, fade);
-    if (surround::Pos to; readPos(m, to)) {  // SURROUND (D75)
-      const bool fresh = !p.placed;
-      p.placed = true;
-      p.pos = to;
-      sendPlace(p, num(m, "secs", 0, 0, 120), fresh);
+    const Playing was = p;
+    if (readPos(m, p)) {  // SURROUND (D75)
+      if (p.around && !was.around && aroundFull(&p)) {
+        p = was;
+        return errorJson("busy", "too many sounds from all around");
+      }
+      sendPlace(p, was, num(m, "secs", 0, 0, 120));
     }
     any = true;
   }
   return any ? "{\"playing\":true}" : "{\"playing\":false}";
 }
 
-bool SoundServiceImpl::readPos(const yyjson_val *m, surround::Pos &out) {
+bool SoundServiceImpl::readPos(const yyjson_val *m, Playing &p) {
   yyjson_val *v = yyjson_obj_get(const_cast<yyjson_val *>(m), "pos");
+  if (v && yyjson_is_str(v) && std::string_view(yyjson_get_str(v)) == "around") {
+    p.around = p.loop;  // for beds: a one-shot has no other places to be read from
+    p.placed = false;
+    return p.loop;
+  }
   if (!v || !yyjson_is_obj(v)) return false;
-  out = surround::clampPos(surround::Pos{num(v, "az", 0, -360, 360), num(v, "el", kNan, -90, 90),
-                                         num(v, "dist", kNan, 0, 1000), num(v, "width", kNan, 0, 360)});
+  p.placed = true;
+  p.around = false;
+  p.pos = surround::clampPos(surround::Pos{num(v, "az", 0, -360, 360), num(v, "el", kNan, -90, 90),
+                                           num(v, "dist", kNan, 0, 1000), num(v, "width", kNan, 0, 360)});
   return true;
 }
 
-void SoundServiceImpl::sendPlace(const Playing &p, double secs, bool fresh) {
-  if (fresh) {
+void SoundServiceImpl::sendPlace(Playing &p, const Playing &was, double secs) {
+  if (auto *s = m_.service<SurroundService>()) s->placedSound();
+  if (p.around && was.around) return;
+  if (p.around || !was.placed) {  // another kind of place than it had: the unit crosses over to it
+    for (auto &j : p.more) j->voice->done.store(true, std::memory_order_release);  // these readers are done
+    p.more.clear();
     auto *ref = new PlaceRef();
-    ref->where.jump(p.pos);
+    if (p.around) {
+      ref->around = std::make_unique<PlaceRef::Around>();
+      for (int k = 0; k < PlaceRef::Around::kMore; ++k) {
+        auto j = std::make_shared<Job>();
+        j->voice = std::make_shared<Voice>();
+        j->spec = p.job->spec;
+        j->spec.part = 0.25 * (k + 1) + 0.013 * k;
+        ref->around->more[k] = j->voice;
+        p.more.push_back(j);
+        post(std::move(j));
+      }
+    } else {
+      ref->where.jump(p.pos);
+    }
     m_.sendOwned(UnitSlot::Bed, opOf(SoundOp::Place), ref, -1.0, p.id);
     return;
   }
@@ -247,6 +274,12 @@ void SoundServiceImpl::sendPlace(const Playing &p, double secs, bool fresh) {
   c.f.d = p.pos.width;
   c.f.e = secs;
   m_.sendUnitOp(UnitSlot::Bed, c, -1.0);
+}
+
+bool SoundServiceImpl::aroundFull(const Playing *but) const {
+  unsigned n = 0;
+  for (const Playing &p : playing_) n += p.around && !p.stopping && &p != but ? 1u : 0u;
+  return n >= kAroundMax;
 }
 
 void SoundServiceImpl::sendSet(std::uint32_t id, double gain, double room, double fade) {
@@ -332,6 +365,7 @@ void SoundServiceImpl::pump(bool offline) {
     }
     if (!p.stopping && v.natural.load(std::memory_order_relaxed)) event(p, "ended", "");
     underruns_ += v.underruns.load(std::memory_order_relaxed);
+    for (auto &j : p.more) j->voice->done.store(true, std::memory_order_release);  // SURROUND (D75)
     playing_.erase(playing_.begin() + static_cast<std::ptrdiff_t>(i));
   }
 }

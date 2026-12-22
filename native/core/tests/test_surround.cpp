@@ -91,7 +91,7 @@ std::vector<std::vector<float>> place(const std::vector<float> &l, const std::ve
   for (std::size_t i = 0; i + rig::kQ <= l.size(); i += rig::kQ) {
     const float *const in[2] = {l.data() + i, r.data() + i};
     float *const o[2] = {out[0].data() + i, out[1].data() + i};
-    p->process(in, clampPos(at(double(i) / sr)), 1, mix(i / rig::kQ), *t, sr, o);
+    p->process(in, clampPos(at(double(i) / sr)), 1, 1, mix(i / rig::kQ), *t, sr, o);
   }
   return out;
 }
@@ -268,8 +268,9 @@ TEST_SUITE("surround") {
            level(dry, 0.8, 1.5));
       CHECK(tilt(its, 0.8, 1.5) > 2);
       CHECK(tilt(its, 3, 4) < -2);
-      CHECK(tilt(its, 0.8, 1.5) == doctest::Approx(-tilt(its, 3, 4)).epsilon(0.05));
-      CHECK(std::fabs(level(its, 0.8, 1.5) - level(dry, 0.8, 1.5)) < 1);  // a lone sine near the crossover
+      CHECK(tilt(its, 0.8, 1.5) == doctest::Approx(-tilt(its, 3, 4)).epsilon(0.3));
+      // a lone sine and its own reflections beat; "a place and its room" below has the real figure
+      CHECK(std::fabs(level(its, 0.8, 1.5) - level(dry, 0.8, 1.5)) < 5);
       double w = 0;
       for (std::size_t i = 0; i < both.L.size(); ++i)
         w = std::max({w, std::fabs(double(both.L[i]) - double(its.L[i]) - double(mine.L[i])),
@@ -333,11 +334,120 @@ TEST_SUITE("surround") {
       });
       placed = std::max(placed, kink(e, t0, t0 + 0.25));
       unplaced = std::max(unplaced, kink(plain, t0, t0 + 0.25));
-      CHECK(level(e, t0 + 0.2, t0 + 0.3) < -100);
+      CHECK(level(e, t0 + 0.2, t0 + 0.3) < level(e, t0 - 0.2, t0) - 15);  // the room rings out, as the song's own does
     }
     INFO("PANIC ", placed / unplaced);
     CHECK(placed < 1.7 * unplaced);
     MESSAGE("sharpest moment ", worst, " times the same unplaced");
+  }
+
+  TEST_CASE("the room: as strong as the distance says, 2.6 s, unlike in the two ears, gone when it has rung out") {
+    for (double m : {2.0, 2.5, 6.0, 10.0, 16.0, 45.0, 60.0}) {
+      const RoomShare s = roomShare(m);
+      const double all = db(double(s.direct * s.direct + s.early * s.early + s.late * s.late));
+      CHECK(all > 0);
+      CHECK(all < 1.2);
+    }
+    CHECK(20 * std::log10(roomShare(6).early / roomShare(6).direct) == doctest::Approx(-10));
+    CHECK(20 * std::log10(roomShare(45).late / roomShare(45).direct) == doctest::Approx(-4));
+    const HeadTable t(48000);
+    for (Mode mode : {Mode::Headphones, Mode::Speakers}) {
+      Room room(48000);
+      const Mix mix = only(mode);
+      const std::size_t on = 48000 * 4 / rig::kQ, all = 48000 * 8 / rig::kQ;
+      const auto l = pink(on * rig::kQ, 5), r = pink(on * rig::kQ, 6);
+      std::vector<std::vector<float>> o(2, std::vector<float>(all * rig::kQ));
+      const long before = rigtest::g_rtAllocs;
+      for (std::size_t q = 0; q < all; ++q) {
+        const float *const ear[2] = {l.data() + (q % on) * rig::kQ, r.data() + (q % on) * rig::kQ};
+        if (q < on) room.feed(ear, 0, 0, 0.5f, 0.5f);  // the tail alone, at -6 dB
+        float *const out[2] = {o[0].data() + q * rig::kQ, o[1].data() + q * rig::kQ};
+        room.render(mix, t, out);
+      }
+      CHECK(rigtest::g_rtAllocs == before);
+      const auto at = [&](double a, double b) {
+        return db(power(o[0], std::size_t(a * 48000), std::size_t(b * 48000)) +
+                  power(o[1], std::size_t(a * 48000), std::size_t(b * 48000)));
+      };
+      const double steady = at(3, 4), in = db(power(l) + power(r));
+      double lr = 0;
+      for (std::size_t i = 48000 * 3; i < 48000 * 4; ++i) lr += double(o[0][i]) * double(o[1][i]);
+      lr /= 48000 * std::sqrt(power(o[0], 48000 * 3, 48000 * 4) * power(o[1], 48000 * 3, 48000 * 4));
+      const double fall = (at(4.2, 4.4) - at(5.2, 5.4));  // dB in a second
+      MESSAGE((mode == Mode::Headphones ? "headphones" : "speakers"), ": the tail ", steady - in, " dB, ears alike ", lr,
+              ", falls ", fall, " dB a second");
+      CHECK(steady - in == doctest::Approx(-7.5).epsilon(0.3));  // of the noise's part above 160 Hz
+      CHECK(fall > 60 / 2.9);
+      CHECK(fall < 60 / 2.0);
+      CHECK(std::fabs(lr) < 0.6);
+      CHECK(at(7.8, 8) < steady - 70);
+    }
+  }
+
+  TEST_CASE("a place and its room together are as loud as the sound, near or far, in both modes") {
+    const std::size_t quanta = 48000 * 7 / rig::kQ;
+    const auto l = pink(quanta * rig::kQ, 9), r = pink(quanta * rig::kQ, 10);
+    const HeadTable t(48000);
+    for (Mode mode : {Mode::Headphones, Mode::Speakers})
+      for (double m : {2.5, 6.0, 16.0, 45.0}) {
+        const Mix mix = only(mode);
+        auto p = std::make_unique<Placer>();
+        Room room(48000);
+        const Pos pos{62, 5, m, 30};
+        const RoomShare s = roomShare(m);
+        p->reset(pos);
+        double in = 0, out = 0;
+        for (std::size_t q = 0; q < quanta; ++q) {
+          const float *const x[2] = {l.data() + q * rig::kQ, r.data() + q * rig::kQ};
+          float y[2][rig::kQ] = {};
+          float *const o[2] = {y[0], y[1]};
+          p->process(x, pos, 1, s.direct, mix, t, 48000, o);
+          const float *const ear[2] = {y[0], y[1]};
+          const float e = s.early / s.direct, v = s.late / s.direct;
+          room.feed(ear, e, e, v, v);
+          room.render(mix, t, o);
+          if (q < quanta / 2) continue;
+          for (int c = 0; c < 2; ++c)
+            for (std::size_t i = 0; i < rig::kQ; ++i) in += double(x[c][i]) * x[c][i], out += double(y[c][i]) * y[c][i];
+        }
+        INFO(m, " m: ", db(out / in));
+        CHECK(std::fabs(db(out / in)) < 1.8);  // by energy; by ear within 0.5
+      }
+  }
+
+  TEST_CASE("the plugin's share of the Room and Echo comes from all around; the player's stays where it was") {
+    PadApp app;
+    const std::string wet = t13::slot("sampler", "test-pad", 1, R"("sends":{"reverb":1,"delay":0.5,"chorus":0})");
+    const std::string song = R"({"slots":[)" + wet.substr(0, wet.find(R"("sends":{"reverb":0)")) +
+                             R"("sends":{"reverb":1,"delay":0.5,"chorus":0}}]})";
+    E both(app, {pad()}), its(app, {pad()}), mine(app, {pad()});
+    for (E *e : {&both, &its, &mine}) REQUIRE(e->use(song));
+    for (E *e : {&both, &its}) {
+      e->mode("headphones");
+      e->spot(0, 0, 0, 10);
+      e->plug("on", 60, 0.1, 0);
+      e->plug("off", 60, 1.5);
+      CHECK(rigtest::contains(e->model().attachedKind(rig::UnitSlot::SurroundReverb), "reverb"));
+    }
+    for (E *e : {&both, &mine}) {
+      e->player("on", 67, 0.3);
+      e->player("off", 67, 1.2);
+    }
+    const long before = rigtest::g_rtAllocs;
+    for (E *e : {&both, &its, &mine}) e->until(4);
+    CHECK(rigtest::g_rtAllocs == before);
+    double w = 0;
+    for (std::size_t i = 0; i < both.L.size(); ++i)
+      w = std::max(w, std::fabs(double(both.L[i]) - double(its.L[i]) - double(mine.L[i])));
+    CHECK(w < 2e-6);
+    CHECK(level(its, 2.2, 3) > -60);
+    // Off again: the copies go once their tail is over
+    its.mode("off");
+    its.until(5);
+    CHECK(level(its, 4.2, 5) < level(its, 3, 4));
+    its.until(18);
+    CHECK(its.model().attachedKind(rig::UnitSlot::SurroundReverb).empty());
+    CHECK(level(its, 17.5, 18) < -100);
   }
 
   TEST_CASE("Mono output turns it off and on again; low-resource mode plays headphones as speakers; no iPad") {

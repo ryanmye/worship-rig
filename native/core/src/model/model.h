@@ -263,6 +263,8 @@ class Model {
    *  Present only while outputsInUse() (a > 2-channel device or a request), so the default state is unchanged. */
   std::string outputsJson() const;
   bool outputsInUse() const;
+  /** SURROUND (D75): copies of the song's Reverb and Delay for what is placed (headphones), or no longer. */
+  void setAround(bool on);
 
  private:
   bool send(Command c);
@@ -271,6 +273,7 @@ class Model {
   void provisionBank(unsigned pair, double when);              // INTERFACE-CHANGE(OUT)
   bool attachBankCopy(unsigned pair, UnitSlot fx, double when, bool withPrimary = false);  // INTERFACE-CHANGE(OUT)
   void scheduleBankCheck(unsigned pair);                       // INTERFACE-CHANGE(OUT)
+  void dropAround();                                           // SURROUND (D75)
   void ensureGlobalUnits(double when);
   bool builtinSet(const ParamRow &row, std::string_view path, int slot, double v, double glide, double when);
   void forEachService(const std::function<void(Service &)> &fn) const;
@@ -303,10 +306,11 @@ class Model {
   // sends to alone (0 = none: fan out to every live bank), each bank's check generation, the last fallback warning.
   unsigned outChannels_ = 2;
   int dronePair_ = 0;
-  bool bankOn_[kOutputPairs] = {};
+  bool bankOn_[kOutputPairs + 1] = {};  // SURROUND (D75): + kAroundBank
   unsigned bankOnly_ = 0;
-  std::uint64_t bankGen_[kOutputPairs] = {};
-  bool bankCheckArmed_[kOutputPairs] = {};
+  std::uint64_t bankGen_[kOutputPairs + 1] = {};
+  bool bankCheckArmed_[kOutputPairs + 1] = {}, aroundWanted_ = false;
+  double aroundOff_ = 0;
   bool preparedWant_[kOutputPairs] = {};  // out-skeptic N1: pairs a prepared (not yet committed) song plays on
   std::string outWarned_;
   std::map<std::uint32_t, double> fxParamLast_;  // FX primaries' params: the value last sent (paramTarget key)

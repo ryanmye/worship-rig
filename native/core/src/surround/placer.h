@@ -1,7 +1,7 @@
 // SURROUND (2.5, D75): one place around the listener. A stereo sound goes in; out come the two ears (headphones) or the
 // two speakers. Its left and right are two directions, `width` degrees apart. Audio thread only, fixed storage.
 //
-//   in -> narrowed by the place's own width -> below 160 Hz: the middle ------------------------------------> +
+//   in -> narrowed by the place's own width -> below 160 Hz: the middle (an ear later, no quieter) -----------> +
 //                                           -> the rest -> air (what distance takes from the highs) -> ears -> level -> +
 //
 // - Headphones: 2 directions x 2 ears, each a short filter after a delay (head_table.h). While the place moves, two sets
@@ -14,6 +14,7 @@
 #include <cstdint>
 
 #include "graph/unit.h"
+#include "surround/fir.h"
 #include "surround/head_table.h"
 
 namespace rig::surround {
@@ -59,9 +60,10 @@ class Placer {
  public:
   /** A sound starts here: no memory of the last one but its level. */
   void reset(const Pos &p);
-  /** One quantum. `width` = the place's own narrowing 0..1 (1 = as it is); adds to `out`. */
-  void process(const float *const in[2], const Pos &p, float width, const Mix &mix, const HeadTable &table,
-               double sampleRate, float *const out[2]);
+  /** One quantum. `width` = the place's own narrowing 0..1 (1 = as it is); `direct` = its level beside its room
+   *  (room.h roomShare); adds to `out`. */
+  void process(const float *const in[2], const Pos &p, float width, float direct, const Mix &mix,
+               const HeadTable &table, double sampleRate, float *const out[2]);
   /** The table changed (another sample rate). */
   void refresh() { ready_ = false; }
   /** The next sound is another one: its level is not known. */
@@ -70,27 +72,23 @@ class Placer {
  private:
   static constexpr int kMove = 8;  // quanta a move's crossing takes
   static constexpr std::size_t kHist = kMaxDelay + kFirTaps + kQ;
-  struct Level {  // the slow measure
-    double in = 0, out = 0;
-    float gain = 1;
-    void start(double prior);
-    float next(double eIn, double eOut, double lo, double hi, double sampleRate);
-  };
   void aim(const HeadTable &table, const Pos &p, EarFilter set[2][2]) const;
-  void head(const HeadTable &table, const Pos &p, float *const ear[2]);
+  void head(const HeadTable &table, const Pos &p, float *const ear[2], float *const low[2]);
   void speakers(const Pos &p, double sampleRate, float *const ear[2]);
 
   Pos heard_;  // the position of set cur_
   EarFilter set_[2][2][2];  // [set][side][ear]
   int cur_ = 0, step_ = 0;  // step_ > 0: crossing to set 1 - cur_
   bool ready_ = false, panned_ = false;
-  float width_ = 1;
+  float width_ = 1, direct_ = 1;
   float low_[2][2] = {}, air_[2][2] = {};
   alignas(16) float hist_[2][kHist] = {};
+  alignas(16) float mid_[kMaxDelay + kQ] = {};  // the lows, both sides together
   // speakers, [side][ear]: gain, share and memory of the farther ear's darker half, its delay; per side: behind
   float gain_[2][2] = {}, far_[2][2] = {}, late_[2][2] = {}, dark_[2] = {}, zFar_[2][2] = {}, zDark_[2] = {};
   Level lHead_, lSpeak_, lLow_;
   bool levelled_ = false;
+  float zLoud_[3][2] = {};  // in; ears, speakers
 };
 
 }  // namespace rig::surround

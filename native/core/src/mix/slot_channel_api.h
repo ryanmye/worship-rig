@@ -6,6 +6,7 @@
 #include "graph/unit.h"
 #include "mix/slot_eq.h"
 #include "model/services.h"
+#include "surround/field.h"
 #include "time/coalescer.h"
 
 namespace rig {
@@ -36,6 +37,7 @@ struct PlacedStrip : Owned {
   explicit PlacedStrip(const SlotEqSpec &spec) : eq(spec) {}
   SlotEqChains eq;
   int tail = 0;
+  surround::Field::ToRoom room;  // what the room round the listener gets of it now
 };
 
 /** Send Placed to the strip unit `strip` (Strip* or RetireStrip*), whose stored EQ is `eq`. */

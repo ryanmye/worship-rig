@@ -143,6 +143,8 @@ class Graph final : private EventSink {
   Unit *units_[kUnitSlots] = {};
   // buses (one quantum each)
   Bus instBus_, stripBus_, sends_[kSendBuses], sum_, fxBus_, eqIn_, outBus_, clickBus_, tapBus_, bedBus_, placedBus_;
+  Bus aroundSends_[2], aroundOut_[2];  // SURROUND (D75): Reverb, Delay of what is placed, in headphones
+  Bus *around_[kSendBuses] = {};
   Command heap_[kHeap];
   std::size_t heapN_ = 0;
   int tap_ = 0;  // index into kTapPoints (0 = out)

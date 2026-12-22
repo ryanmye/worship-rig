@@ -147,6 +147,8 @@ class SurroundService : public Service {
   /** A plugin's note with a spot starts on this channel (before its note-on): the strip gets its placed half. */
   virtual void placedNote(std::uint32_t channelId, double when) = 0;
   virtual void channelGone(std::uint32_t channelId) = 0;
+  /** A plugin's sound has a position from here on. */
+  virtual void placedSound() = 0;
 };
 
 }  // namespace rig

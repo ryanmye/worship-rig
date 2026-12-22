@@ -64,6 +64,7 @@ struct SoundSpec {
   double offset = 0;             // seconds of the file's own time
   std::uint64_t maxFrames = 0;   // 0 = the file's own length; else what the host counted (some MP3 headers lie)
   double outRate = 48000;
+  double part = 0;  // SURROUND (D75): a loop read this share of its length further on (another reader of the same bed)
 };
 
 class SoundStream {

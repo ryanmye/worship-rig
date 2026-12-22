@@ -586,4 +586,111 @@ TEST_SUITE("sound") {
                                                           << " MiB");
     CHECK(aud / secs < 0.3);  // generous: sanitizers and slow runners
   }
+
+  // ---- SURROUND (2.5, D75): where a sound sits -----------------------------------------------------------------------
+
+  TEST_CASE("surround: a sound with a position is on its side and moves; a bed is all around; Off is as before") {
+    Tmp t;
+    const std::string bed = t.wav("bed.wav", {noise(40, 48000, 21), noise(40, 48000, 22)}, 48000);
+    const auto mode = [](OfflineEngine &e, const char *m) {
+      e.call(std::string(R"({"v":1,"op":"config","id":3,"surround":")") + m + "\"}");
+    };
+    const auto tilt = [](const std::vector<std::vector<float>> &o, std::size_t a, std::size_t b) {
+      return 20 * std::log10(rms(o[1], a, b) / rms(o[0], a, b));
+    };
+    const auto alike = [](const std::vector<std::vector<float>> &o, std::size_t a, std::size_t b) {
+      double s = 0;
+      for (std::size_t i = a; i < b; ++i) s += double(o[0][i]) * double(o[1][i]);
+      return s / double(b - a) / rms(o[0], a, b) / rms(o[1], a, b);
+    };
+    const auto ready = [&](OfflineEngine &e, const char *m) {
+      start(e);
+      if (m) mode(e, m);
+      e.call(file("a", "a/rain", bed));
+    };
+
+    // Off, and no word of it: the same samples
+    OfflineEngine plain, off, never;
+    ready(plain, nullptr), ready(off, "off"), ready(never, nullptr);
+    CHECK(contains(play(plain, "a/rain", R"(,"loop":true,"room":0.3)"), "\"ok\":true"));
+    CHECK(contains(play(off, "a/rain", R"(,"loop":true,"room":0.3,"pos":{"az":90})"), "\"ok\":true"));
+    CHECK(contains(play(never, "a/rain", R"(,"loop":true,"room":0.3,"pos":"around")"), "\"ok\":true"));
+    const auto p = plain.render(48000 * 4), o = off.render(48000 * 4), n = never.render(48000 * 4);
+    CHECK(rms(p[0], 48000, 96000) > 0.01);
+    CHECK(maxAbsDiff(p[0], o[0]) + maxAbsDiff(p[1], o[1]) == 0);
+    CHECK(maxAbsDiff(p[0], n[0]) + maxAbsDiff(p[1], n[1]) == 0);
+
+    for (const char *m : {"headphones", "speakers"}) {
+      const std::string which(m);
+      OfflineEngine e;
+      ready(e, m);
+      const long before = g_rtAllocs;
+      play(e, "a/rain", R"(,"loop":true,"pos":{"az":-90,"dist":2.5})");
+      auto x = e.render(48000 * 3);
+      INFO(which, " left ", tilt(x, 48000, 96000));
+      CHECK(tilt(x, 48000, 48000 * 3) < -1.5);
+      // it glides: 60 degrees at 10 a second at most
+      const auto r = e.call(R"({"v":1,"op":"sound","action":"set","id":5,"ref":"a/rain","pos":{"az":-30,"dist":2.5},"secs":1})");
+      CHECK(contains(r, "\"playing\":true"));
+      x = e.render(48000 * 12);
+      const double steady = maxStep(x[0], 48000 * 10, 48000 * 12), moving = maxStep(x[0], 0, 48000 * 9);
+      CHECK(tilt(x, 48000 * 10, 48000 * 12) > tilt(x, 0, 48000));
+      CHECK(moving < steady * 1.8);
+      CHECK(g_rtAllocs == before);
+
+      // all around: as loud as it was, the two ears no longer alike, no step when it comes, goes or changes
+      OfflineEngine a;
+      ready(a, m);
+      play(a, "a/rain", R"(,"loop":true,"pos":"around")");
+      const auto y = a.render(48000 * 6);
+      const double loud = 20 * std::log10(std::hypot(rms(y[0], 96000, 288000), rms(y[1], 96000, 288000)) /
+                                          std::hypot(rms(p[0], 96000, 192000), rms(p[1], 96000, 192000)));
+      INFO(which, " around: ", loud, " dB, alike ", alike(y, 96000, 288000), " tilt ", tilt(y, 96000, 288000));
+      CHECK(std::fabs(loud) < 2);
+      CHECK(std::fabs(alike(y, 96000, 288000)) < 0.75);
+      CHECK(std::fabs(tilt(y, 96000, 288000)) < 1);
+      double worst = 0, calm = 0;  // while something changes; the steadiest of each mode's own, before and after
+      const auto step = [&](const std::string &msg) {
+        a.call(msg);
+        const auto z = a.render(48000 * 3);
+        worst = std::max({worst, maxStep(z[0], 0, 24000), maxStep(z[1], 0, 24000)});
+        calm = std::max({calm, maxStep(z[0], 48000, 48000 * 3), maxStep(z[1], 48000, 48000 * 3)});
+      };
+      for (const char *k : {"off", "headphones", "speakers", "headphones"})
+        step(std::string(R"({"v":1,"op":"config","surround":")") + k + "\"}");
+      step(R"({"v":1,"op":"sound","action":"set","ref":"a/rain","pos":{"az":100}})");
+      step(R"({"v":1,"op":"sound","action":"set","ref":"a/rain","pos":"around"})");
+      step(R"({"v":1,"op":"sound","action":"stop","ref":"a/rain","fade":0.3})");
+      INFO(which, " calm ", calm, " worst ", worst);
+      CHECK(worst < calm * 1.3);
+      a.render(48000 * 4);
+      CHECK(contains(a.call(R"({"v":1,"op":"get","what":"stats","id":6})"), "\"sounds\":0"));
+    }
+  }
+
+  TEST_CASE("surround: around is for a loop, four at once; a restart at another rate keeps it") {
+    Tmp t;
+    OfflineEngine e;
+    start(e);
+    e.call(R"({"v":1,"op":"config","surround":"headphones"})");
+    for (int i = 0; i < 5; ++i) {
+      const std::string ref = "a/bed" + std::to_string(i);
+      e.call(file(i < 3 ? "a" : "b", ref.c_str(), t.wav(("b" + std::to_string(i) + ".wav").c_str(), {noise(9, 48000, 30 + i)}, 48000)));
+      const bool ok = contains(play(e, ref.c_str(), R"(,"loop":true,"gain":0.3,"pos":"around")"), "\"ok\":true");
+      CHECK(ok == (i < 4));
+    }
+    const long before = g_rtAllocs;
+    auto x = e.render(48000 * 3);
+    CHECK(rms(x[0], 48000, 48000 * 3) > 0.001);
+    rig_device_info di{};
+    di.struct_size = sizeof di;
+    di.sample_rate = 44100;
+    di.channels = 2;
+    rig_host_audio_started(e.e, &di);
+    x = e.render(44100 * 4);
+    CHECK(g_rtAllocs == before);
+    CHECK(rms(x[0], 44100 * 2, 44100 * 4) > 0.001);
+    INFO(joined(e));
+    CHECK_FALSE(contains(joined(e), "\"state\":\"error\""));
+  }
 }

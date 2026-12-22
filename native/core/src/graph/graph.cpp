@@ -457,7 +457,10 @@ void Graph::renderChannel(UnitSlot inst, UnitSlot strip, bool injectHere, const 
   io.out = &stripBus_;
   io.placed = placed && placed->channels ? placed : nullptr;
   Bus *sends = pair ? bSends_[pair] : sends_;
-  for (unsigned k = 0; k < kSendBuses; ++k) io.sends[k] = &sends[k];
+  for (unsigned k = 0; k < kSendBuses; ++k) {
+    io.sends[k] = &sends[k];
+    io.placedSends[k] = around_[k];
+  }
   runUnit(strip, base, io);
   (pair ? bSum_[pair] : sum_).add(stripBus_);
   if (tapBus) *tapBus = stripBus_;
@@ -553,6 +556,11 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     runUnit(UnitSlot::Surround, base, io);
     base.field = f->asField();
   }
+  static constexpr UnitSlot kAround[2] = {UnitSlot::SurroundReverb, UnitSlot::SurroundDelay};
+  for (std::size_t k = 0; k < 2; ++k) {
+    around_[k] = base.field && units_[idx(kAround[k])] ? &aroundSends_[k] : nullptr;
+    if (around_[k]) aroundSends_[k].clear(2);
+  }
   // 1. slot channels (+ retiring) into sum and the send buses
   sum_.clear(2);
   for (auto &s : sends_) s.clear(2);
@@ -587,6 +595,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     UnitIO io;
     io.out = &bedBus_;
     io.sends[kSendReverb] = &sends_[kSendReverb];
+    io.placedSends[kSendReverb] = around_[kSendReverb];
     runUnit(UnitSlot::Bed, base, io);
   }
   // 3. send effects
@@ -615,6 +624,18 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
       tapBus_ = fxBus_;
       tapped = true;
     }
+  }
+  if (base.field) {  // 3b. SURROUND (D75): the room round the listener, with the placed share of Room and Echo
+    const Bus *back[2] = {};
+    for (std::size_t k = 0; k < 2; ++k) {
+      if (!around_[k]) continue;
+      UnitIO io;
+      io.in = &aroundSends_[k];
+      io.out = &aroundOut_[k];
+      runUnit(kAround[k], base, io);
+      back[k] = &aroundOut_[k];
+    }
+    base.field->finish(back[0], back[1], sum_);
   }
   // 4. sum -> lofi -> eqIn
   addInject(static_cast<std::uint32_t>(injectIndex("fx.sum")), sum_);

@@ -53,6 +53,12 @@ void SurroundServiceImpl::update() {
   c.op = opOf(FieldOp::SetMode);
   c.aux = static_cast<std::uint32_t>(want);
   m_.sendUnitOp(UnitSlot::Surround, c, -1.0);
+  m_.setAround(want == Mode::Headphones && (sounds_ || !channels_.empty()));
+}
+
+void SurroundServiceImpl::placedSound() {
+  sounds_ = true;
+  if (now_ == Mode::Headphones) m_.setAround(true);
 }
 
 bool SurroundServiceImpl::spot(int index, const double (&pos)[4], double secs, double when) {
@@ -75,6 +81,7 @@ bool SurroundServiceImpl::spot(int index, const double (&pos)[4], double secs, d
 void SurroundServiceImpl::placedNote(std::uint32_t id, double when) {
   bool &has = channels_[id];
   if (now_ != Mode::Off) placedStrip(id, has, when);
+  if (now_ == Mode::Headphones) m_.setAround(true);
 }
 
 void SurroundServiceImpl::placedStrip(std::uint32_t id, bool &has, double when) {
