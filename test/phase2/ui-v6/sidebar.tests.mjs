@@ -466,6 +466,10 @@ export async function sidebarTests(x) {
     const small = await ev(() => [...document.querySelectorAll('.v6-order-row .btn')].map((b) => b.getBoundingClientRect())
       .filter((b) => b.width < 44 || b.height < 44).length);
     assert.equal(small, 0, 'every button is 44 px');
+    assert.equal(await ev(() => {
+      const r = document.querySelector('[data-testid="v6-order"]').getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth;
+    }), true, 'the whole list is on the screen');
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/nextsong-order.png` });
     await page.keyboard.press('Escape');
     assert.equal(await ev(() => !!document.querySelector('[data-testid="v6-order"]')), false);

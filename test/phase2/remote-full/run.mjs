@@ -296,9 +296,14 @@ try {
     const says = () => page.evaluate(() => document.querySelector('[data-testid="rf-play-at"]').textContent);
     await until(async () => (await says()).includes(`next: ${nm(1)}`), 5000, 'the next song');
     assert.ok(await page.evaluate(() => !!document.querySelector('[data-testid="rf-play-next"]').dataset.load));
-    await page.click(tid('rf-tab-more'));
-    await page.click(tid('rf-more-setlist'));
+    if (await visible(page, tid('rf-tab-setlist'))) await page.click(tid('rf-tab-setlist'));
+    else {
+      await page.click(tid('rf-tab-more'));
+      await page.click(tid('rf-more-setlist'));
+    }
+    await until(() => visible(page, tid('v6-setlist-mod')), 3000, 'the Setlist module');
     await page.click(tid('v6-sl-title'));
+    await page.screenshot({ path: `${SHOTS}/nextsong-phone.png` });
     await page.click(`${tid('v6-order-1')} [data-act="down"]`);
     await until(() => sl().songIds[1] === list[2], 5000, 'moved on the Mac');
     await page.click(`${tid('v6-order-1')} [data-act="skip"]`);

@@ -21,8 +21,8 @@ export const keyAndTempo = (s) => (s
  */
 export function setOrder(m, anchor, onClose) {
   const { store } = m;
-  return popover({
-    host: m.host, anchor, label: 'Change the order', className: 'v6-addsong', testid: 'v6-order', align: 'end', onClose,
+  const pop = popover({
+    host: m.host, anchor, label: 'Change the order', className: 'v6-addsong', testid: 'v6-order', onClose,
     build: (body, d) => {
       const rows = h('div.v6-add-rows.v6-order', { role: 'list' });
       const fade = select({
@@ -83,4 +83,13 @@ export function setOrder(m, anchor, onClose) {
       return render;
     },
   });
+  // the whole of it on the screen: up over its anchor where there is no room below (the upright iPads, a phone)
+  const place = () => {
+    const top = Math.min(pop.el.offsetTop, m.host.clientHeight - pop.el.offsetHeight - 8);
+    pop.el.style.top = `${Math.round(Math.max(8, top))}px`;
+  };
+  return { ...pop, render() {
+    pop.render();
+    place();
+  } };
 }

@@ -179,7 +179,8 @@ const scenarios = {
         await wait(40);
         const b = await r.stats();
         out.notes += 1;
-        if (!(b.voices > a.voices)) out.silent += 1;
+        // (voices that end meanwhile are counted back)
+        if (!(b.voices + (b.voicesEnded - a.voicesEnded) > a.voices)) out.silent += 1;
         if (b.samplesComing > 0) out.early += 1;
         r.engine.noteOff(note);
         out.maxDecodedMB = Math.max(out.maxDecodedMB, b.decodedMB);
@@ -189,7 +190,7 @@ const scenarios = {
     }
     await wait(4000);
     out.lackingEnd = (await r.stats()).samplesLacking;
-    out.warns = [...new Set(r.warns)];
+    out.warns = [...new Set(r.warns.map((w) => w.replace(/\S*\/packs\/\S*/, 'a sample')))];
     const s = [...out.ms].sort((x, y) => x - y);
     out.changes = s.length;
     Object.assign(out, { median: s[s.length >> 1], p90: s[Math.floor(s.length * 0.9)], max: s.at(-1) });

@@ -273,9 +273,9 @@
 .v6 .v6-order-name b { font: 700 14px var(--v6-book); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v6 .v6-order-name small { font-size: 11px; color: var(--muted); }
 .v6 .v6-order-row.skipped b { text-decoration: line-through; color: var(--faint); }
-.v6 .v6-order-row .btn { flex: none; min-width: 44px; min-height: 44px; padding: 0; }
+.v6 .v6-order-row .btn { flex: none; min-width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; }
 .v6 .v6-order-row .v6-order-skip { min-width: 52px; font-size: 13px; }
-.v6 .v6-order { max-height: min(50vh, 440px); overflow: hidden auto; margin: 8px 0; }
+.v6 .v6-order { max-height: min(42vh, 440px); overflow: hidden auto; margin: 8px 0; }
 .v6 .v6-sl-add { flex: none; padding: 0 10px; font-size: 13px; }
 .v6 .v6-side .v6-slist { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; }
 .v6 .v6-setlist .v6-prow { flex: none; }
