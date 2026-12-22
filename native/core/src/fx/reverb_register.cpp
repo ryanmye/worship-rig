@@ -1,5 +1,6 @@
 // rig_register_fx_reverb: kind "reverb" (fx/reverb.h), the "reverb" service (fx/reverb_service.h) and the set
-// handler for the PARAMS rows fx.reverb.{size,damp,predelay,returnGain} (contract 2.3; audio.js setParam 'reverb').
+// handler for the PARAMS rows fx.reverb.{size,damp,predelay,returnGain,lowCut,highCut} (contract 2.3;
+// audio.js setParam 'reverb').
 #include "api/registry.h"
 #include "fx/reverb.h"
 #include "fx/reverb_service.h"
@@ -21,6 +22,12 @@ bool onSet(rig::Model &m, const rig::SetRequest &req) {
   if (path == "fx.reverb.returnGain") {
     // T13 coalesces song writes for 10 ms (Coalescer); the move itself is rampTo(ret.gain, v) (tau 15 ms)
     m.moveParam(rig::UnitSlot::Reverb, rig::kReverbReturnGain, req.value, req.when, req.glide);
+    return true;
+  }
+  if (path == "fx.reverb.lowCut" || path == "fx.reverb.highCut") {  // ATTACK (D72)
+    const std::uint32_t k = path == "fx.reverb.lowCut" ? rig::kReverbLowCut : rig::kReverbHighCut;
+    if (pool) pool->setCut(k, req.value, req.when);
+    else m.setParamAt(rig::UnitSlot::Reverb, k, req.value, req.when);
     return true;
   }
   if (!pool) return false;

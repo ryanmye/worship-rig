@@ -657,6 +657,12 @@ export function sliderScale(min, max, curve = 'lin') {
       toVal: (p) => Math.exp(a + (p / POS_MAX) * (b - a)),
     };
   }
+  if (curve === 'square') { // ATTACK (D72): a time from 0 up, finer at the short end
+    return {
+      toPos: (v) => Math.round(Math.sqrt((Math.max(min, Math.min(max, v)) - min) / (max - min)) * POS_MAX),
+      toVal: (p) => min + (p / POS_MAX) ** 2 * (max - min),
+    };
+  }
   return {
     toPos: (v) => Math.round(((Math.max(min, Math.min(max, v)) - min) / (max - min)) * POS_MAX),
     toVal: (p) => min + (p / POS_MAX) * (max - min),
@@ -670,7 +676,7 @@ export function sliderScale(min, max, curve = 'lin') {
  * @param {string} o.label
  * @param {number} [o.min=0]
  * @param {number} [o.max=1]
- * @param {'lin'|'log'|'taper'} [o.curve='lin']
+ * @param {'lin'|'log'|'taper'|'square'} [o.curve='lin']
  * @param {number} [o.step]              value quantum (1 = integers)
  * @param {number} [o.default]
  * @param {(v:number) => string} [o.word]    'Bright' / 'Neutral' …

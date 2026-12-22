@@ -207,6 +207,8 @@ Count = fixtures that set the row away from its default or automate it; "new" = 
 
 **0 PARAMS rows** are never moved by any fixture.
 
+Not counted, native only (the web engine that renders the goldens can't play them; core unit tests): `slots.<i>.attack`, `fx.reverb.lowCut`, `fx.reverb.highCut`.
+
 ### Not renderable offline / not audio
 
 | area | reason and where it is tested instead |

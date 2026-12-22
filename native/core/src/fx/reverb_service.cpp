@@ -447,6 +447,7 @@ void ReverbPool::quietTick() {
 Unit *ReverbPool::buildReplica() const {  // INTERFACE-CHANGE(OUT) D42
   if (!unitBuilt_) return nullptr;
   auto *u = new ReverbUnit(sr_, m_.patch().reverb.returnGain);
+  u->initCuts(cut_[0], cut_[1]);  // ATTACK (D72)
   // out-skeptic F1: every render slot that holds a space gets it, not only the active one. The pool reuses an idle
   // slot with Reactivate (no kernel in the command); a copy that lacked that slot ignored it and kept playing the old
   // space on its pair (song A's space, then B's, then A's again with a layer on Out 3-4: the pair played B's).
@@ -481,6 +482,9 @@ Unit *ReverbPool::buildUnit(const UnitEnv &env, const UnitSpec &spec) {
   target_.clear();
   unitBuilt_ = true;
   auto *u = new ReverbUnit(sr_, rp.returnGain);
+  cut_[0] = rp.lowCut;  // ATTACK (D72)
+  cut_[1] = rp.highCut;
+  u->initCuts(cut_[0], cut_[1]);
   const std::string key = irKeyFor(size_, damp_);
   auto activate0 = [this, key](double p) {
     SlotMirror &m = slots_[0];
@@ -756,6 +760,13 @@ void ReverbPool::onCommit(const PatchSpec &patch, double when) {
   const Stage st = stage(size, patch.reverb.damp, m_.perform().playing() && !offline_);
   commitTo(&st, patch.reverb.predelay, tt);
   m_.moveParam(UnitSlot::Reverb, kReverbReturnGain, patch.reverb.returnGain, when, 0.0);  // rampTo(ret.gain, …)
+  if (patch.reverb.lowCut != cut_[0]) setCut(kReverbLowCut, patch.reverb.lowCut, when);  // ATTACK (D72)
+  if (patch.reverb.highCut != cut_[1]) setCut(kReverbHighCut, patch.reverb.highCut, when);
+}
+
+void ReverbPool::setCut(std::uint32_t param, double hz, double when) {
+  cut_[param == kReverbHighCut ? 1 : 0] = hz;
+  m_.setParamAt(UnitSlot::Reverb, param, hz, when);  // the unit glides and crosses over itself (ReturnCut)
 }
 
 void ReverbPool::onRateChanged(double sampleRate) {

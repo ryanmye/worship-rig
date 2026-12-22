@@ -20,8 +20,9 @@ import WebKit
 final class RigPluginPlay: NSObject, RigShellFeature {
     let methods: [String] = ["pluginPlayEvent", "pluginSetPlayUnder"]
     weak var plugins: RigPlugins?
-    /// The runs that have a play session open on the page: plugin id → its run's session number.
-    private(set) var playing: [String: Int] = [:]
+    /// The runs that have a play session open on the page, or have had one.
+    private var runs = RigPluginPlayRuns()
+    var playing: [String: Int] { runs.playing }
     /// SOUNDS (D71): the same choice holds for a plugin's recordings (RigPluginSounds).
     var underChanged: ((String, Bool) -> Void)?
     /// For the self-test and LANE.md.
@@ -55,8 +56,9 @@ final class RigPluginPlay: NSObject, RigShellFeature {
         guard r.state == .running else {
             return done(.failure(RigPluginCallError(code: "stopped", message: "the plugin is not running")))
         }
-        var req: [String: Any] = ["op": String(method.dropFirst(5))] // start | notes | stop
+        var req: [String: Any] = ["op": String(method.dropFirst(5))] // start | notes | stop | level
         if method == "play.notes" { req["events"] = a["events"] ?? [] }
+        if method == "play.level" { for k in ["place", "level", "secs", "cut"] { if let v = a[k] { req[k] = v } } }
         bump(method)
         let session = r.runSession
         let id = r.id
@@ -72,11 +74,11 @@ final class RigPluginPlay: NSObject, RigShellFeature {
             }
             switch method {
             case "play.start":
-                self.playing[id] = session
+                self.runs.started(id, session)
                 let page = v["value"] as? [String: Any] ?? [:]
                 done(.success(RigPluginPlayPolicy.startAnswer(page)))
             case "play.stop":
-                self.playing.removeValue(forKey: id)
+                self.runs.closed(id)
                 done(.success(NSNull()))
             default:
                 done(.success(v["value"] ?? NSNull()))
@@ -88,7 +90,7 @@ final class RigPluginPlay: NSObject, RigShellFeature {
         switch name {
         case "stopping", "stopped", "failed", "suspended", "restarting":
             // the run is going: release every note it started now (Pause all plugins and the rest come this way)
-            guard playing.removeValue(forKey: r.id) != nil else { return }
+            guard runs.ended(r.id) else { return }
             bump("ended")
             page(["plugin": r.id, "session": r.runSession], ["op": "end"]) { _ in }
         default:
@@ -97,15 +99,14 @@ final class RigPluginPlay: NSObject, RigShellFeature {
     }
 
     /// The main page reloaded (RigHost.pageDidCommit): its play sessions are gone with it, and the core released
-    /// every note (`play panic`). Each playing plugin is told.
+    /// every note (`play panic`). Each plugin that plays, or waits to play again, is told.
     func pageReloaded() {
         guard let pl = plugins else { return }
-        for (id, session) in playing {
+        for (id, session) in runs.reloaded() {
             if let r = pl.runner(id), r.runSession == session, r.state == .running {
                 r.deliver(["v": 1, "t": "event", "name": "play.stopped", "data": ["reason": "page"]])
             }
         }
-        playing.removeAll()
     }
 
     private func page(_ from: [String: Any], _ req: [String: Any], _ done: @escaping ([String: Any]?) -> Void) {
@@ -130,13 +131,24 @@ final class RigPluginPlay: NSObject, RigShellFeature {
     func handle(_ m: String, _ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
         switch m {
         case "pluginPlayEvent":
+            // ATTACK (2.4): PANIC or Fade out, for every run that has played, also with no session open
+            if body["all"] as? Bool == true {
+                let why = (body["data"] as? [String: Any])?["reason"] as? String
+                guard body["name"] as? String == "play.stopped", let pl = plugins else { return reply(["ok": false], nil) }
+                for (id, session) in runs.everyone(reason: why, except: body["except"] as? String) {
+                    guard let r = pl.runner(id), r.runSession == session, r.state == .running else { continue }
+                    bump("told")
+                    r.deliver(["v": 1, "t": "event", "name": "play.stopped", "data": ["reason": why ?? ""]])
+                }
+                return reply(["ok": true], nil)
+            }
             // the page's own event for a playing plugin: only to the run that is playing, only the known names
             guard let id = body["id"] as? String, let name = body["name"] as? String, Self.events.contains(name),
                   let session = (body["session"] as? NSNumber)?.intValue, playing[id] == session,
                   let r = plugins?.runner(id), r.runSession == session, r.state == .running else {
                 return reply(["ok": false], nil)
             }
-            if name == "play.stopped" { playing.removeValue(forKey: id) }
+            if name == "play.stopped" { runs.closed(id) }
             var data: [String: Any] = [:]
             if let d = body["data"] as? [String: Any] {
                 if let why = d["reason"] as? String, ["player", "panic", "fade", "audio", "song", "page"].contains(why) {

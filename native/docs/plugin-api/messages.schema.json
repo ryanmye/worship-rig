@@ -251,6 +251,7 @@
                   "play.start",
                   "play.notes",
                   "play.stop",
+                  "play.level",
                   "setlist.set",
                   "setlist.undo",
                   "window.open",
@@ -588,6 +589,7 @@
             "play.start",
             "play.notes",
             "play.stop",
+            "play.level",
             "action.invoke",
             "setlist.set",
             "setlist.undo",
@@ -1200,6 +1202,28 @@
             "properties": {
               "args": {
                 "$ref": "#/$defs/args.play.notes"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "play.level"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.play.level"
               }
             }
           }
@@ -2969,8 +2993,38 @@
         }
       }
     },
+    "args.play.level": {
+      "description": "API 1.3 (Rig 2.4): the level of the plugin's own notes on one place (absent: every place), from where it is now to level (1 = as played) over secs; cut = a low-pass on the same notes in Hz, 20000 = open, absent = as it is (api.md §9.5).",
+      "type": "object",
+      "required": [
+        "level",
+        "secs"
+      ],
+      "properties": {
+        "place": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15
+        },
+        "level": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1.5
+        },
+        "secs": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 60
+        },
+        "cut": {
+          "type": "number",
+          "minimum": 1000,
+          "maximum": 20000
+        }
+      }
+    },
     "playEvent": {
-      "description": "API 1.1: one note. at = session seconds (0 = when play.start was answered), note = a physical note (Easy Transpose applies), vel = velocity, dur = seconds, place = one place of the song (optional). Rig's other caps (density, notes at once, how far ahead) are in api.md §9.5.",
+      "description": "API 1.1: one note. at = session seconds (0 = when play.start was answered), note = a physical note (Easy Transpose applies), vel = velocity, dur = seconds, place = one place of the song (optional), fade = its own fade-in (optional, API 1.3). Rig's other caps (density, notes at once, how far ahead) are in api.md §9.5.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3004,6 +3058,12 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 15
+        },
+        "fade": {
+          "description": "API 1.3 (Rig 2.4), optional: the note fades in over this many seconds, in place of the place's own Fade in. Sampled instruments only.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 8
         }
       }
     },

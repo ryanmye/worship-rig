@@ -78,7 +78,7 @@ function paramRows(PARAMS, BEHAVIOUR, INSTRUMENT_PARAM_ENTRY) {
       r.min = e.min;
       r.max = e.max;
     }
-    for (const k of ['step', 'optional', 'words', 'dynamic', 'curve', 'label']) if (e[k] !== undefined) r[k] = e[k];
+    for (const k of ['step', 'optional', 'words', 'dynamic', 'curve', 'label', 'offAbsent', 'native']) if (e[k] !== undefined) r[k] = e[k];
     const dyn = e.dynamic ? 'number|boolean|string' : 'number';
     r.type = e.unit === 'bool' ? 'boolean' : e.unit === 'enum' ? 'enum' : dyn;
     if (b) {

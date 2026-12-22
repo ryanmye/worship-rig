@@ -1633,7 +1633,7 @@ func setlistManifest(_ perms: String, api: String = "1.1") -> Result<RigPluginMa
 }
 
 func testSetlist() {
-    expect(RigPluginAPI.version == "1.2", "Rig 2.3 speaks plugin API 1.2")
+    expect(RigPluginAPI.version == "1.3", "Rig 2.4 speaks plugin API 1.3")
     guard case .success(let m) = setlistManifest(#"{"setlist":true,"read":["library.index"]}"#) else {
         return expect(false, "an API 1.1 integration may ask for setlist")
     }

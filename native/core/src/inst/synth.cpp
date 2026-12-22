@@ -738,7 +738,15 @@ void SynthInstrument::process(const RenderContext &ctx, UnitIO &io) {
       break;
   }
   alignas(16) float busL[kQuantum] = {}, busR[kQuantum] = {};
-  pool_.forEach([&](int, SynthVoice &v) { v.render(in, busL, stereo_ ? busR : nullptr); });
+  beginLevel(ctx);  // ATTACK (D73)
+  const float cross = static_cast<float>(static_cast<double>(n) / (SourceLevel::kCross * sr));
+  float *const busR2 = stereo_ ? busR : nullptr;
+  pool_.forEach([&](int slot, SynthVoice &v) {
+    float m1 = 0;
+    const float m0 = pool_.share(slot, cross, m1);
+    level_.voice(m0, m1, n, busL, busR2, nullptr, [&](float *l, float *r, float *) { v.render(in, l, r); });
+  });
+  level_.end(n, busL, busR2, nullptr);
   pool_.forEach([&](int slot, SynthVoice &v) {
     if (v.tick()) {
       emitEnded(ctx, slot);

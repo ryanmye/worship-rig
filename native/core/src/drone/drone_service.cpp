@@ -381,6 +381,8 @@ FreezeEnv DroneServiceImpl::freezeEnv() {
   e.damp = r.damp;
   e.irKey = fx::irKey(r.size, r.damp, sampleRate());
   e.predelay = r.predelay;
+  e.lowCut = r.lowCut;  // ATTACK (D72)
+  e.highCut = r.highCut;
   e.wet = r.returnGain * m_.songGraph().factorFor("fx.reverb.returnGain");
   return e;
 }

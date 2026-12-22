@@ -179,8 +179,16 @@ function createCore(root, appCtx) {
     return ownBase && ownBase.id === core.songId ? ownBase.song : null;
   };
   let changesKey = '';
+  let lastBase = editState.baseline;
   core.recomputeChanges = () => {
-    const set = changedPaths(core.song, editState.baseline);
+    const base = editState.baseline;
+    const set = changedPaths(core.song, base);
+    // 2.4: a new baseline (Perform took a fresh Revert snapshot) with the same watched set told nobody, so a dot that
+    // compares paths outside that set (Wheels & pedal) stayed on. Sent once the song and the set are current
+    if (base !== lastBase) {
+      lastBase = base;
+      queueMicrotask(() => editState.dispatchEvent(new CustomEvent('baseline')));
+    }
     const key = [...set].join('|');
     editState.changes = set;
     if (key === changesKey) return;

@@ -15,9 +15,10 @@ const lets = Object.fromEntries([...swift.matchAll(/static let (\w+) = (-?[0-9.]
 
 test('Swift and the page agree on every play cap they both check', () => {
   const both = ['eventsPerCall', 'notesPerSecond', 'maxSounding', 'velMax', 'underVelMax', 'aheadSec', 'durMin',
-    'durMax', 'noteMin', 'noteMax', 'pendingMax', 'placeMax'];
+    'durMax', 'noteMin', 'noteMax', 'pendingMax', 'placeMax', 'fadeMax', 'levelMax',
+    'levelSecMin', 'levelSecMax', 'cutMin', 'cutMax'];
   for (const k of both) assert.equal(lets[k], PLAY_CAPS[k], k);
   const keys = /static let eventKeys: Set<String> = \[([^\]]*)\]/.exec(swift)[1].match(/"(\w+)"/g)
     .map((s) => s.slice(1, -1)).sort();
-  assert.deepEqual(keys, ['at', 'dur', 'note', 'place', 'vel']);
+  assert.deepEqual(keys, ['at', 'dur', 'fade', 'note', 'place', 'vel']);
 });

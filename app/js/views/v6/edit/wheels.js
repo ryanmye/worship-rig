@@ -118,6 +118,7 @@ export function mountWheels(host, ctx, env) {
   };
   binder.fn(WHEEL_RELS, renderDot);
   ctx.listen?.(ctx.editState, 'changes', renderDot);
+  ctx.listen?.(ctx.editState, 'baseline', renderDot);
   renderDot();
 
   const el = h('section.ev2-song-wheels.v6e-wheels', { dataset: { sec: 'song-wheels' },

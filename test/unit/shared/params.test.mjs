@@ -14,7 +14,7 @@ test('table entries are well-formed', () => {
     assert.ok(!seen.has(e.path), `duplicate ${e.path}`);
     seen.add(e.path);
     assert.ok(UNITS.includes(e.unit), e.path);
-    assert.ok(['lin', 'log'].includes(e.curve), e.path);
+    assert.ok(['lin', 'log', 'square'].includes(e.curve), e.path); // square: ATTACK (D72), a time from 0 up
     assert.equal(typeof e.label, 'string');
     assert.ok(Object.isFrozen(e));
     if (e.unit === 'enum') {
@@ -45,6 +45,8 @@ test('table covers the SPEC §4 grammar', () => {
     ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((k) => ['on', 'type', 'hz', 'db', 'q'].map((f) => `slots.<i>.eq.b${k}.${f}`)),
     // sustain: release (s to −60 dB, optional) and pedalHold ('natural' | 2–30 s)
     'slots.<i>.release', 'slots.<i>.pedalHold',
+    // ATTACK (2.4, D72): fade-in, the Room's cuts
+    'slots.<i>.attack', 'fx.reverb.lowCut', 'fx.reverb.highCut',
     // v11-touch: the slot's own touch curve (velocityCurve 'custom')
     ...['shape', 'min', 'max', 'top'].map((k) => `slots.<i>.touch.${k}`),
     'fx.reverb.size', 'fx.reverb.damp', 'fx.reverb.predelay', 'fx.reverb.returnGain',

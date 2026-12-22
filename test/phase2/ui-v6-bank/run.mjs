@@ -358,14 +358,14 @@ try {
     assert.deepEqual(det.facts, [['Key', 'Eb'], ['Tempo', '68'], ['Time', '6/8'], ['Snapshots', '2']]);
     assert.equal(det.inst.length, 3);
     assert.ok(det.inst.every((n) => n && !/^(Keys|Pad|Extra|Bass)$/.test(n)), det.inst.join());
-    assert.equal(det.also, 'Drone on Eb · Space: Cathedral · Echo: Dotted Eighth · chart ✓');
+    assert.equal(det.also, 'Drone on Eb · Room: Cathedral · Echo: Dotted Eighth · chart ✓');
     assert.deepEqual(det.tags, ['hymn', 'gentle']);
     assert.equal(det.dots, 3);
-    // a song with none of them: no "also" line; a reverb only: Space alone
+    // a song with none of them: no "also" line; a reverb only: the Room alone
     await ev((id) => window.__rig.views.v6.bank.select(id), QUIET);
     assert.equal(await page.$(tid('v6-bank-also')), null);
     await ev((id) => window.__rig.views.v6.bank.select(id), GATE);
-    assert.equal(await page.textContent(tid('v6-bank-also')), 'Space: Hall');
+    assert.equal(await page.textContent(tid('v6-bank-also')), 'Room: Hall');
     assert.match(await page.textContent(tid('v6-bank-detail')), /original Bb/, 'the bank key, where it differs');
   });
 

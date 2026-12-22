@@ -57,6 +57,7 @@ enum class Op : std::uint16_t {
   AttachSlot = 6,  // legacy T00 skeleton: target = slot 0..3, ptr = SlotSpec* (builtin strip + test instrument)
   // Perform. target = unit slot of an instrument (UnitSlot::Inst0..15, RetireInst*) or kAllSlots.
   NoteOn = 7,       // aux = note | vel << 8, f.c = velocity gain (0..1, after the touch curve; 0 = derive from vel)
+                    // ATTACK (D72): sub & kNoteFade: f.d = this note's fade-in in seconds (Instrument::nextNoteFade)
   NoteOff = 8,      // aux = note; sub = 1: forced release (ignore pedal)
   AllNotesOff = 9,  // 30 ms fade of every voice (panic of instruments)
   // Test hooks.
@@ -95,11 +96,26 @@ enum class Op : std::uint16_t {
   // slot, aux = pair (0 = Main, p = device channels 2p+1..2p+2; graph/unit.h kOutputPairs). The pair belongs to the
   // slot: a MoveUnit takes it along (the source slot goes back to Main), an AttachUnit into a RetireStrip slot resets
   // it to Main. A pair whose FX bank has no units plays on Main.
-  OutputPair = 27
+  OutputPair = 27,
+  // INTERFACE-CHANGE(ATTACK) D73: the level of a plugin's own notes on an instrument (inst/source_level.h). target =
+  // instrument slot, f.a = level, f.b = seconds, f.c = cut Hz (0 = leave it). sub kLevelFrom: from f.d (level) and f.e
+  // (cut) instead of where it is. sub kLevelSettle: the session is over (nothing else read).
+  PluginLevel = 28,
+  // INTERFACE-CHANGE(ATTACK) D73: target = instrument slot, aux = sounding note: its held voices are a plugin's (sub 1)
+  // or the player's (sub 0) from now on.
+  NoteSource = 29
 };
 
 /** RESTRIKE (2.0.2): Op::FadeNote aux flag, see FadeNote. */
 inline constexpr std::uint32_t kFadeNoteKilled = 0x100;
+
+/** ATTACK (D72): Command::sub flags of an Op::NoteOn. kNoteFade: the note fades in over f.d seconds. kNoteCarry (with
+ *  it): the note carries a mono line on, so its fade-in starts at the level the line's last voice had reached. */
+inline constexpr std::uint16_t kNoteFade = 1, kNoteCarry = 2;
+/** ATTACK (D73): the note is a plugin's (its voices follow Op::PluginLevel). Op::LegatoTo carries it in f.b (1 / 0). */
+inline constexpr std::uint16_t kNotePlugin = 4;
+/** Command::sub of an Op::PluginLevel. */
+inline constexpr std::uint16_t kLevelSettle = 1, kLevelFrom = 2;
 
 /** A module opcode from its own enum (see the range table). */
 template <class E>

@@ -30,10 +30,11 @@ import Foundation
 
 /// The plugin API this host speaks (§3.2 Versioning: one major, every minor up to its own). Rig 2.2: 1.1 adds the
 /// `play`, `panel` and `setlist` permissions and their methods (api.md §9.5 to §9.7). Rig 2.3: 1.2 adds `window`
-/// (§9.8) and `sounds` (§9.9). A 1.0 or 1.1 manifest runs as before.
+/// (§9.8) and `sounds` (§9.9). Rig 2.4: 1.3 adds a note's own fade-in, play.notes `fade` (§9.5). Older manifests run as
+/// before.
 enum RigPluginAPI {
     static let major = 1
-    static let minor = 2
+    static let minor = 3
     static var version: String { "\(major).\(minor)" }
 }
 
@@ -755,7 +756,7 @@ private struct RigPluginManifestChecker {
         return spec
     }
 
-    /// SOUNDS (API 1.2, D71): `permissions.sounds: true`, and optionally `sounds`: 1 to 32 recordings of the package. A
+    /// SOUNDS (API 1.2, D71): `permissions.sounds: true`, and optionally `sounds`: 1 to 32 recordings of the package (64 from API 1.3). A
     /// plugin without the list plays only what the user adds.
     private func checkSounds(_ perms: [String: Any], kind: RigPluginManifest.Kind,
                              minor: Int) throws -> [RigPluginSoundSpec] {
@@ -769,7 +770,8 @@ private struct RigPluginManifestChecker {
         if kind != .integration { throw bad("sounds", "sounds is not allowed when kind is \(kind.rawValue)") }
         var ids = Set<String>()
         var out: [RigPluginSoundSpec] = []
-        for (i, x) in try list("sounds", block, unique: false, max: RigPluginSoundPolicy.bundledMax).enumerated() {
+        let most = minor >= 3 ? RigPluginSoundPolicy.bundledMax13 : RigPluginSoundPolicy.bundledMax
+        for (i, x) in try list("sounds", block, unique: false, max: most).enumerated() {
             let f = "sounds[\(i)]"
             guard let d = x as? [String: Any] else { throw bad("sounds", "\(f) must be {id, file, label, …}") }
             try only(d, ["id", "file", "label", "loop", "gain", "credit"], "sounds")

@@ -123,6 +123,47 @@ std::size_t ConvUnit::bytes() const {
   return conv[0]->bytes() + conv[1]->bytes() + 4 * line[0].length() * sizeof(float);
 }
 
+// ---- the return's cuts (ATTACK, D72) --------------------------------------------------------------------------------
+
+void ReturnCut::init(double hz) {
+  hz_.setValue(hz);
+  mix_ = on(hz) ? 1 : 0;
+}
+
+void ReturnCut::process(float *const ch[2], std::int64_t frame0, double sampleRate) {
+  const double hz = hz_.processKRate(frame0, sampleRate);  // advances also while off
+  const bool want = on(hz);
+  if (!want && mix_ == 0) {
+    at_ = 0;
+    return;
+  }
+  double to = at_;  // going off: it fades out where it is
+  if (at_ == 0) {
+    for (wa::Biquad &f : f_) f.reset();
+    to = hz;
+  } else if (want && at_ != hz) {
+    to = hz * js::pow(at_ / hz, js::exp(-static_cast<double>(Q) / (kGlideTau * sampleRate)));
+    if (std::fabs(to / hz - 1) < 1e-3) to = hz;
+  }
+  if (to != at_ || sampleRate != setSr_) {
+    for (wa::Biquad &f : f_) f.set(type_, to, butterQ(), 0.0, sampleRate);
+    at_ = to;
+    setSr_ = sampleRate;
+  }
+  const double step = (want ? 1 : -1) / (kXfade * sampleRate);
+  double mix = mix_;
+  for (int c = 0; c < 2; ++c) {
+    alignas(16) float w[Q];
+    f_[c].process(ch[c], w, Q);
+    mix = mix_;
+    for (std::size_t i = 0; i < Q; ++i) {
+      mix = std::clamp(mix + step, 0.0, 1.0);
+      ch[c][i] = mix >= 1 ? w[i] : static_cast<float>(ch[c][i] + (w[i] - ch[c][i]) * mix);
+    }
+  }
+  mix_ = mix;
+}
+
 // ---- the render unit ----------------------------------------------------------------------------------------------
 
 ReverbUnit::ReverbUnit(double sampleRate, double returnGain) : sr_(sampleRate), ret_(1.0) {
@@ -134,6 +175,11 @@ ReverbUnit::ReverbUnit(double sampleRate, double returnGain) : sr_(sampleRate), 
 ReverbUnit::~ReverbUnit() {
   for (Slot &s : slots_) delete s.unit;
   for (unsigned i = 0; i < garbageN_; ++i) delete garbage_[i];
+}
+
+void ReverbUnit::initCuts(double lowCut, double highCut) {
+  lowCut_.init(lowCut);
+  highCut_.init(highCut);
 }
 
 void ReverbUnit::setSampleRate(double sr) {
@@ -148,6 +194,8 @@ void ReverbUnit::setSampleRate(double sr) {
 wa::Param *ReverbUnit::param(std::uint32_t index) {
   if (index == kReverbReturnGain) return &ret_;
   if (index == kReverbWheel) return &wheel_;
+  if (index == kReverbLowCut) return &lowCut_.hz();
+  if (index == kReverbHighCut) return &highCut_.hz();
   return nullptr;
 }
 
@@ -320,6 +368,8 @@ void ReverbUnit::process(const RenderContext &ctx, UnitIO &io) {
   const float *const feed[2] = {x[0], x[1]};
   for (Slot &sl : slots_)
     if (sl.unit) renderSlot(ctx, sl, feed, acc);
+  lowCut_.process(acc, ctx.frame0, ctx.sampleRate);  // ATTACK (D72)
+  highCut_.process(acc, ctx.frame0, ctx.sampleRate);
   alignas(16) float rg[Q], wg[Q];
   ret_.processARate(ctx.frame0, ctx.sampleRate, rg, Q);
   wheel_.processARate(ctx.frame0, ctx.sampleRate, wg, Q);
@@ -334,6 +384,7 @@ Unit *makeStandaloneReverb(const UnitEnv &env, const UnitSpec &spec) {
   ReverbPatch rp;
   if (spec.patch) rp = spec.patch->reverb;
   auto *u = new ReverbUnit(env.sampleRate, rp.returnGain);
+  u->initCuts(rp.lowCut, rp.highCut);
   auto *cu = new ConvUnit(ReverbKernel::build(env.sampleRate, env.seed, rp.size, rp.damp), env.sampleRate);
   cu->predelay = std::clamp(rp.predelay, 0.0, kPredelayMax);
   u->installInitial(cu);

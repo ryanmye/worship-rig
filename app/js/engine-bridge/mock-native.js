@@ -17,12 +17,15 @@ import { validDynRange } from '../shared/touch-curve.js';
  * (polyphony, bufferFrames, slots16), 2 = voiceLimit (D4), 3 = droneFreeze (D5 / T16), 4 = dynamicRange (T12 O1 /
  * UIB), 5 = getParam (`get {what:'param'}`, CORE2B), 6 = noteSource (`play {from}` + `song {inputs}`,
  * KBD D42), 7 = outputs (`song {outputs}`, patch slots[i].output, click pairs; OUT D42), 8 = noteSlot (`play {from:
- * {slot}}`, a plugin note aimed at one place; PLAYNOTES D67). T11 O7 / UI wave item 7:
+ * {slot}}`, a plugin note aimed at one place; PLAYNOTES D67), 9 = sounds (SOUNDS D71),
+ * 10 = noteFade and roomCut (`play {fade}`, slots.<i>.attack, fx.reverb.lowCut / highCut; ATTACK D72) and noteLevel
+ * (`play {e:'level'}`, D73). T11 O7 / UI wave item 7:
  * the mock used to answer 0; the shim reads it only to skip `get param` on a core older than minor 5.
  */
-export const MOCK_MINOR = 9;
+export const MOCK_MINOR = 10;
 export const MOCK_CAPS = Object.freeze(['when', 'testVoice', 'meters', 'rta', 'polyphony', 'bufferFrames', 'slots16',
-  'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'noteSource', 'outputs', 'noteSlot', 'sounds', 'mock']);
+  'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'noteSource', 'outputs', 'noteSlot', 'sounds',
+  'noteFade', 'roomCut', 'noteLevel', 'mock']);
 /** DECISIONS D4 'auto' per resource profile: mirrors native/core/src/inst/voice_alloc.h kAutoVoiceLimitDesktop/Ipad
  *  (provisional numbers from the Linux bench, ARCHITECTURE 7.1). */
 export const AUTO_VOICE_LIMIT = Object.freeze({ desktop: 128, ipad: 64 });

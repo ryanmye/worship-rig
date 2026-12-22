@@ -1147,13 +1147,14 @@ export class BridgeEngine extends EventTarget {
   }
 
   // ----------------------------------------------------------------------------------------------- perform input
-  noteOn(note, vel = 100, { when, touch, from } = {}) {
+  noteOn(note, vel = 100, { when, touch, from, fade } = {}) {
     if (!this._started) return false;
     if (!(Number(vel) > 0)) return this.noteOff(note, { when, from });
     if (this._runtime.faded && !Number.isFinite(when)) this._runtimeNow({ faded: false }); // audio.js: a note un-fades
     this._send('play', {
       e: 'on', n: clampMidi(note), vel: clamp(Math.round(Number(vel)), 1, 127),
       ...(touch ? { touch } : {}), ...this._whenArg(when), ...this._fromArg(from),
+      ...(Number.isFinite(fade) && this.noteFades ? { fade: clamp(fade, 0, 8) } : {}), // ATTACK (D72)
     });
     return true;
   }
@@ -1198,6 +1199,42 @@ export class BridgeEngine extends EventTarget {
    */
   get noteSlots() {
     return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('noteSlot'));
+  }
+
+  /**
+   * ATTACK (D72): true once the core said it takes a note's own fade-in (`play {fade}`) and plays slots.<i>.attack:
+   * hello capability 'noteFade' (minor 10).
+   * @returns {boolean}
+   */
+  get noteFades() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('noteFade'));
+  }
+
+  /**
+   * ATTACK (D73): true once the core said it moves the level of a plugin's own notes (`play {e:'level'}`): hello
+   * capability 'noteLevel' (minor 10).
+   * @returns {boolean}
+   */
+  get noteLevels() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('noteLevel'));
+  }
+
+  /**
+   * ATTACK (D73): move that level from where it is now; null = the session is over (back to 1).
+   * @param {{level:number, secs:number, slot?:number, cut?:number}|null} l  slot: one place (absent = every one)
+   * @param {{when?:number}} [o]
+   * @returns {boolean} false when the core does not take it
+   */
+  pluginLevel(l, { when } = {}) {
+    if (!this.noteLevels || !this._started) return false;
+    const m = { e: 'level', ...this._whenArg(when) };
+    if (l) {
+      Object.assign(m, { level: l.level, seconds: l.secs });
+      if (Number.isInteger(l.slot)) m.slot = l.slot;
+      if (Number.isFinite(l.cut)) m.cut = l.cut;
+    }
+    this._send('play', m);
+    return true;
   }
 
   /**

@@ -10,7 +10,14 @@ void Instrument::apply(const Command &c) {
     case Op::NoteOn: {
       const int note = static_cast<int>(c.aux & 0xff), vel = static_cast<int>((c.aux >> 8) & 0xff);
       const double g = c.f.c > 0.0 ? c.f.c : std::clamp(vel, 0, 127) / 127.0;
+      if (c.sub & kNoteFade) nextNoteFade(c.f.d, (c.sub & kNoteCarry) != 0);  // INTERFACE-CHANGE(ATTACK) D72
+      inst::VoiceTags *const tags = (c.sub & kNotePlugin) ? voiceTags() : nullptr;  // INTERFACE-CHANGE(ATTACK) D73
+      if (tags) {
+        level_.onNote(levelTime(c.frame));
+        tags->tagNext(true);
+      }
       noteOn(note, vel, static_cast<float>(g), c.frame);
+      if (tags) tags->tagNext(false);
       break;
     }
     case Op::NoteOff:
@@ -30,6 +37,7 @@ void Instrument::apply(const Command &c) {
       break;
     case Op::LegatoTo:
       legatoTo(static_cast<int>(c.aux & 0xff), static_cast<int>((c.aux >> 8) & 0xff), c.frame, c.f.c);
+      if (inst::VoiceTags *t = voiceTags()) t->retag(static_cast<int>((c.aux >> 8) & 0xff), c.f.b != 0);  // D73
       break;
     case Op::InstParam:
       setParam(c.aux, c.f.a, c.f.b, c.f.c);
@@ -40,6 +48,21 @@ void Instrument::apply(const Command &c) {
     case Op::VoiceCap:  // INTERFACE-CHANGE(T00c) D1
       setVoiceCap(c.aux);
       break;
+    case Op::NoteSource:  // INTERFACE-CHANGE(ATTACK) D73
+      if (inst::VoiceTags *t = voiceTags()) t->retag(static_cast<int>(c.aux & 0xff), c.sub != 0);
+      break;
+    case Op::PluginLevel: {
+      if (!voiceTags()) break;
+      const double t = levelTime(c.frame);
+      if (c.sub & kLevelSettle) {
+        level_.settle(t);
+      } else if (c.sub & kLevelFrom) {
+        level_.move({c.f.d, c.f.a, c.f.e, c.f.c, t, c.f.b});
+      } else {
+        level_.moveFromNow(c.f.a, c.f.b, c.f.c > 0 ? c.f.c : level_.cutTarget(), t);
+      }
+      break;
+    }
     case Op::FadeNote:  // INTERFACE-CHANGE(T14) O-W3-1
       if (c.aux & kFadeNoteKilled)  // INTERFACE-CHANGE(RESTRIKE)
         refadeNote(static_cast<int>(c.aux & 0xff), c.frame, static_cast<std::int64_t>(c.f.b), c.f.a);

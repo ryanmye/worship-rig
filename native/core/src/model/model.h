@@ -146,11 +146,15 @@ class Model {
   int droneAttachFiles(const yyjson_val *files);                    // "drone" service; -1 unsupported
 
   // ---- 1.4 perform input ------------------------------------------------------------------------------------------
-  bool noteOn(int note, int vel, double when, const yyjson_val *touch = nullptr);
+  // ATTACK (D72): `fade` = this note's fade-in in seconds (0..8) in place of its slots' own (NaN = theirs)
+  bool noteOn(int note, int vel, double when, const yyjson_val *touch = nullptr, double fade = NAN);
+  /** ATTACK (D73): Perform::pluginLevel (`play {e:'level'}`). */
+  void pluginLevel(int slot, double level, double secs, double cut, double when);
   bool noteOff(int note, double when);
   bool sustain(bool down, double when);
   // INTERFACE-CHANGE(KBD, D42): `play {from}` (a note's / pedal's source) and `song {inputs}` (layer filters)
-  bool noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch = nullptr);
+  bool noteOnSrc(const NoteFrom &from, int note, int vel, double when, const yyjson_val *touch = nullptr,
+                 double fade = NAN);
   bool noteOffSrc(const NoteFrom &from, int note, double when);
   bool sustainSrc(const NoteFrom &from, bool down, double when);
   void setLayerInputs(const yyjson_val *inputs, double when);

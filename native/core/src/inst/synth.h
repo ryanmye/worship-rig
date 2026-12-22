@@ -66,6 +66,7 @@ class SynthInstrument final : public Instrument {
   void fadeNote(int note, std::int64_t frame, double seconds) override;  // INTERFACE-CHANGE(T14) O-W3-1
   void refadeNote(int note, std::int64_t frame, std::int64_t killedFrame, double seconds) override;  // RESTRIKE
   bool holdsVoice(int note) const override { return pool_.holdsNote(note); }  // INTERFACE-CHANGE(MONO)
+  inst::VoiceTags *voiceTags() override { return &pool_; }  // INTERFACE-CHANGE(ATTACK) D73
   unsigned outputChannels() const override { return stereo_ ? 2u : 1u; }
   void setVoiceCap(unsigned cap) override { pool_.setCap(clampVoiceCap(cap)); }
 

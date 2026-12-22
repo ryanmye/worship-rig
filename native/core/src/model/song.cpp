@@ -619,10 +619,11 @@ bool SongGraph::setSlotRow(const ParamRow &row, int slot, double v, double glide
     if (c.live && c.hasInst) sendRelease(c, v, when);
     return true;
   }
-  // octave / transpose / lowNote / highNote / sustain / mono / velocityCurve / touch.* / pedalHold: read at the next
-  // noteOn / noteOff
+  // octave / transpose / lowNote / highNote / sustain / mono / velocityCurve / touch.* / pedalHold / attack: read at
+  // the next noteOn / noteOff
   return key == "octave" || key == "transpose" || key == "lowNote" || key == "highNote" || key == "sustain" ||
-         key == "mono" || key == "velocityCurve" || key.rfind("touch.", 0) == 0 || key == "pedalHold";
+         key == "mono" || key == "velocityCurve" || key.rfind("touch.", 0) == 0 || key == "pedalHold" ||
+         key == "attack";
 }
 
 bool SongGraph::eqAudition(int slot, std::string_view mode, double when) {
