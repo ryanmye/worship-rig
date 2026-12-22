@@ -115,6 +115,13 @@ test('click event carries the metronome state and updates clickState()', async (
   assert.deepEqual(r.engine.clickState(), s);
 });
 
+test('NEXTSONG: no room for a sample just now is no warning for the player (D83 asks for it again)', () => {
+  const r = rig();
+  r.native.post({ v: 1, ev: 'warn', code: 'memory', message: 'sample cache full (1638 MB cap): C5.mp3 …' });
+  r.native.post({ v: 1, ev: 'warn', code: 'decode', message: 'broken' });
+  assert.deepEqual(names(r), ['warn']);
+});
+
 test('warn events are deduplicated per message, like the JS engine', () => {
   const r = rig();
   r.native.post({ v: 1, ev: 'warn', message: 'engine.noteOn failed: x' });

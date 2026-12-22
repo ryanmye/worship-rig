@@ -1583,8 +1583,9 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 
 ## D91: The next song is there when you press Next (Rig 2.7; owner's ask, 2026-12-22)
 
-- Measured first: a song that isn't loaded made Next wait 2 to 14 s, because Rig loaded all of its samples before it played any.
-  A set of big songs never had the next one ready: two of them don't fit the 600 MB that songs may keep.
+- Measured first (M4, songs of 362 and 619 MB): a song that isn't loaded made Next wait 0.3 to 0.9 s on a quiet Mac and 1.5 to 14 s
+  on a busy one, because Rig loaded all of its samples, at low priority, before it played any. A set of big songs never had the
+  next one ready: two of them don't fit the 600 MB that songs may keep. Now: 2 to 6 ms when ready, else 0.07 to 0.3 s.
 - **A song plays from its first notes on.** First: what was played on that sound the last time since Rig started, else C3 to G5,
   in the soft and medium layers, and enough of the medium layer that no key is more than half an octave from a sample. About a
   third of a piano. The others follow at once and join the sound every 0.1 s, as D83's tables do. The playing song still gets

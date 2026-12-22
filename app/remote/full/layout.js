@@ -95,6 +95,7 @@ export const CONTROL_ONLY_HIDDEN = Object.freeze(['[data-testid="v6-chart-add"]'
  * O1), and the Drone module but its ON tile (D34's drone on / off stays, remote-store controlWrite).
  */
 export const CONTROL_INERT = Object.freeze(['.v6-strip *', '.v6-snaps .v6-snap',
+  '[data-testid="v6-sl-title"]', // NEXTSONG (D91): the set's name stays, its order is a store write
   '[data-testid="v6-drone"] :is(button, input, select, [role="slider"]):not([data-testid="v6-drone-on"])']);
 const BELOW_FULL = '.rf:is([data-tier="control"], [data-tier="charts"])';
 /** The stylesheet for the lists (inline <style>: the CSP has style-src 'unsafe-inline'). */

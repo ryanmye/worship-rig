@@ -407,7 +407,11 @@ export class BridgeEngine extends EventTarget {
         this._click = state;
         return this._emit('click', state);
       }
-      case 'warn': return this._warn(String(m.message ?? ''));
+      case 'warn':
+        // NEXTSONG (D91): no room for a sample just now: D83 asks for it again, and Edit says so if it lasts. A toast with a
+        // file's name in the middle of a song helps nobody
+        if (m.code === 'memory') return void console.info(`[engine] ${m.message}`);
+        return this._warn(String(m.message ?? ''));
       case 'midi': return this._emit('midi', m);
       case 'rec': return this._emit('rec', m);
       case 'sound': return this._emit('sound', m); // SOUNDS (D71)

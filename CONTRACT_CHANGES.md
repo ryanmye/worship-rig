@@ -18617,6 +18617,9 @@ untouched; no new third-party code; no bridge change.
 - `stats.samplesComing` (samples of the playing song still being decoded), `stats.samplerPartialTables`.
 - A sampler with a long cap (`maxSec`) plays a neighbour's shorter decode of the same sample until its own is there.
 - In realtime a sampler's samples are asked for from the middle outward (they came in the manifest's order, last first).
+- The decode pool runs jobs of priority < 0 (first notes somebody waits for) at the switch lane's priority on every worker (Mac).
+- Pinned samples left out for want of room are tried again every 0.2 s; they waited for the next change (the song before gives its
+  samples back a moment after its channels are gone).
 - rig-devhost `--song-memory MB` = `rig_config.cache_hard_mb`.
 
 ### App
@@ -18629,5 +18632,7 @@ untouched; no new third-party code; no bridge change.
   `nextSong` / `prevSong` / `go` stay unguarded for plugins. `status.back` {id, index} for `BACK_MS` (15 s) after a change.
   `songState` adds `partial: true` when only the first notes are loaded (its `load` is then 'ready').
 - The loading window is filled by `fillWindow` on a core with `firstNotes`; the web engine keeps `planWindow`.
-- Remote: `status.back`, `partial`, helper `setSkip` (Full access). The phone's play bar names the next song and shows the dot.
+- The shim no longer passes on engine warnings with the code `memory` ("sample cache full … C5.mp3"): they were toasts.
+- Remote: `status.back`, `partial`, helper `setSkip` (Full access). The phone's play bar names the next song and shows the dot; its
+  Setlist uses the whole screen (it had the upright iPad's low band: one song in view).
 - Tests: phase1/shell/nextsong, ctest `next_song`; the measuring tool is test/unit/engine-bridge/next-song-bench.mjs.

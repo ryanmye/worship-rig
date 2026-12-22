@@ -302,7 +302,18 @@ try {
       await page.click(tid('rf-more-setlist'));
     }
     await until(() => visible(page, tid('v6-setlist-mod')), 3000, 'the Setlist module');
-    await page.click(tid('v6-sl-title'));
+    const seen = await page.evaluate(() => {
+      const l = document.querySelector('.v6-slist').getBoundingClientRect();
+      return [...document.querySelectorAll('.v6-sl')].filter((x) => x.getBoundingClientRect().bottom <= l.bottom + 1).length;
+    });
+    assert.ok(seen >= 3, `the song and the next two are seen on a phone (${seen})`);
+    await page.screenshot({ path: `${SHOTS}/nextsong-phone-list.png` });
+    await page.click(tid('v6-sl-add'));
+    await page.click(tid('v6-add-order'));
+    await until(() => page.evaluate(() => {
+      const r = document.querySelector('[data-testid="v6-order"]')?.getBoundingClientRect();
+      return !!r && r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth;
+    }), 3000, 'the list, whole, on the phone');
     await page.screenshot({ path: `${SHOTS}/nextsong-phone.png` });
     await page.click(`${tid('v6-order-1')} [data-act="down"]`);
     await until(() => sl().songIds[1] === list[2], 5000, 'moved on the Mac');

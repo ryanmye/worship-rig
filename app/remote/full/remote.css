@@ -244,6 +244,17 @@ body {
     height: 100%; border-radius: 0; }
   &[data-place="side"] .v6-side .v6-sb-body { flex: 1 1 auto; min-height: 0; overflow: hidden auto; }
   &[data-place="side"] .v6-side .v6-slist { max-height: none; }
+  /* NEXTSONG (D91): the upright iPad's low band (one row for the list, Prev, Next and + Add song) is not for a phone, that
+     has the whole screen: the set's name and + Add song, the list, Prev and Next under it */
+  &[data-place="side"] .v6.v6-perform .v6-board > .v6-side.v6-side.v6-side { max-height: none; }
+  &[data-place="side"] .v6.v6-perform .v6-side .v6-setlist.v6-setlist.v6-setlist { display: flex; flex-direction: column;
+    height: 100%;
+    & .v6-sl-head { display: flex; }
+    & .v6-sl-title { display: flex; max-width: none; }
+    & .v6-slist.v6-slist { display: flex; flex-direction: column; flex: 1 1 auto; max-height: none; min-height: 140px; }
+    & .v6-sl { flex: none; }
+    & .v6-go { min-height: 52px; }
+  }
   /* the tab bar chooses the module: the sidebar's own tabs, fold and resize grip are not repeated */
   &[data-place="side"] .v6-side :is(.v6-sb-tabs, .v6-sb-grip),
   &[data-place="side"] .v6-side .v6-sb-h > button { display: none; }
