@@ -100,9 +100,57 @@ button { font: inherit; color: inherit; }
   font-size: 18px; font-weight: 700; letter-spacing: -.01em; line-height: 1.15;
   overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word;
 }
+.cur-name.long { font-size: 15px; line-height: 1.1; }
 .cur-sub { margin-top: 2px; color: var(--m-muted); font-size: 12px; display: flex; gap: 8px; justify-content: center; }
 .cur-key { color: var(--m-accent-text); font-weight: 650; }
 .cur-key:empty, .cur-pos:empty { display: none; }
+
+/* PLUGCARD (D81): Songs / the plugin's name. The targets are 44 px; what is drawn is 36 */
+.view-bar { flex: none; height: var(--tap); display: flex; position: relative; }
+.view-bar[hidden], .mini-head[hidden], .modes[hidden], .mini-card[hidden] { display: none; }
+.view-bar::before {
+  content: ''; position: absolute; inset: 4px 0; border-radius: var(--r); background: var(--m-surface);
+  border: 1px solid var(--m-line);
+}
+.view-btn { flex: 1 1 0; min-width: 0; height: 100%; padding: 6px 2px; border: 0; background: none; position: relative; cursor: pointer; }
+.view-c {
+  height: 100%; padding: 0 8px; border-radius: 8px; border: 1px solid transparent; display: flex; align-items: center;
+  justify-content: center; gap: 6px; font-weight: 600; color: var(--m-muted);
+}
+.view-btn:hover .view-c { color: var(--m-text); }
+.view-btn[aria-pressed="true"] .view-c { background: var(--m-raised-hi); border-color: var(--m-line); color: var(--m-text); }
+.view-btn:focus-visible { outline: none; }
+.view-btn:focus-visible .view-c { outline: 2px solid var(--m-focus); outline-offset: 1px; }
+.view-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-mark { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--m-accent); }
+/* paused: two bars */
+.view-mark[data-play="paused"] { border-radius: 0; background: none; border: solid var(--m-muted); border-width: 0 3px; }
+.view-mark[data-play="stopped"] { display: none; }
+
+/* the card, where the header and the modes are */
+.mini-card {
+  height: 100%; display: flex; flex-direction: column; justify-content: center; gap: var(--gap); padding: 5px;
+  background: var(--m-surface); border: 1px solid var(--m-line); border-radius: var(--r);
+}
+.mini-card > * { flex: none; }
+.card-choice { display: flex; align-items: center; min-height: var(--tap); }
+.card-choice .cur-name, .has-plug .mini-head .cur-name { -webkit-line-clamp: 1; word-break: break-all; }
+.card-choice .cur-sub { margin-top: 1px; }
+.card-choice .cur-sub:empty { display: none; }
+.card-text {
+  margin: 0; padding: 0 8px; text-align: center; color: var(--m-muted); overflow: hidden; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; text-wrap: balance;
+  min-height: 2lh; -webkit-box-pack: center; /* always two lines' room: the button below never moves under a finger */
+}
+.card-text[data-tone="warn"] { color: var(--m-text); font-weight: 600; }
+.card-btn { font-weight: 600; }
+.card-bt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-btn.primary { background: var(--m-accent); border-color: var(--m-accent); color: var(--m-accent-ink); }
+.card-btn.on:not(.eco) { background: var(--m-accent-soft); border-color: var(--m-accent); color: var(--m-text); }
+.mini-card .mf { border-color: transparent; }
+.mini-card .mf[aria-disabled="true"] { opacity: .4; cursor: default; }
+.mini-card .mf-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-card .mf-db { flex: none; max-width: 50%; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* modes */
 .modes-wrap { flex: 1; min-height: 0; position: relative; }
@@ -135,6 +183,8 @@ button { font: inherit; color: inherit; }
   position: absolute; inset: 0; background: var(--m-surface); border: 1px solid var(--m-line); border-radius: var(--r);
   padding: 6px; display: flex; flex-direction: column; gap: var(--gap);
 }
+/* with the switch there, the modes alone are too low for the keys: over the header too */
+.has-plug[data-view="songs"] .drone-sheet { top: calc(-52px - var(--gap)); }
 .drone-sheet[hidden] { display: none; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; padding-left: 6px; color: var(--m-muted); font-weight: 600; }
 .sheet-done { min-height: 36px; }
@@ -164,7 +214,9 @@ button { font: inherit; color: inherit; }
 .row > .sq { flex: none; width: var(--tap); padding: 0; }
 .pill { border-radius: 999px; font-weight: 600; }
 .pill-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--m-faint); flex: none; }
-.pill-k { color: var(--m-muted); }
+.pill-c { display: flex; flex-direction: column; align-items: center; line-height: 1.1; min-width: 0; }
+.pill-k { color: var(--m-muted); font-size: 11px; }
+.pill-k:empty { display: none; }
 .drone.on { background: var(--m-accent-soft); border-color: var(--m-accent); }
 .drone.on .pill-dot { background: var(--m-accent); box-shadow: 0 0 6px var(--m-accent); }
 .drone.on .pill-k { color: var(--m-accent-on-soft); }

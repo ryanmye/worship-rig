@@ -26,6 +26,8 @@ final class RigPluginSounds: NSObject, RigShellFeature {
     private(set) var playing: [String: (session: Int, ids: Set<String>)] = [:]
     /// The self-test: the files "picked" instead of the open panel (nil = cancelled).
     var pick: ((@escaping ([URL]?) -> Void) -> Void)?
+    /// PLUGCARD (D81): what it plays changed (why: the page's reason, nil = the plugin's own call).
+    var sounding: ((String, String?) -> Void)?
     private(set) var stats: [String: Int] = [:]
     private func bump(_ k: String) { stats[k, default: 0] += 1 }
     private let work = DispatchQueue(label: "rig.plugins.sounds", qos: .userInitiated)
@@ -84,6 +86,7 @@ final class RigPluginSounds: NSObject, RigShellFeature {
             guard !p.ids.isEmpty, let r = plugins?.runner(id), r.runSession == p.session else { continue }
             deliver(r, "sounds.stopped", ["reason": "page"])
             playing[id]?.ids = []
+            sounding?(id, "page")
         }
     }
 
@@ -224,8 +227,10 @@ final class RigPluginSounds: NSObject, RigShellFeature {
             [weak self] v in
             guard let v, (v["ok"] as? Bool) == true else {
                 if v?["was"] as? Bool != true { self?.playing[r.id]?.ids.remove(id) }
+                self?.sounding?(r.id, nil)
                 return fail(RigPluginError.code(v?["error"] as? String), v?["message"] as? String ?? "it can’t be played")
             }
+            self?.sounding?(r.id, nil)
             done(.success(["duration": s.info.seconds, "loop": loop] as [String: Any]))
         }
     }
@@ -241,6 +246,7 @@ final class RigPluginSounds: NSObject, RigShellFeature {
         req["fade"] = RigPluginPlayPolicy.number(a["fade"]) ?? (method == "sounds.set" ? 0.2 : 2)
         if method == "sounds.stop" {
             if id.isEmpty { playing[r.id]?.ids = [] } else { playing[r.id]?.ids.remove(id) }
+            sounding?(r.id, nil)
         }
         page(from(r), req) { v in
             guard let v, (v["ok"] as? Bool) == true else {
@@ -352,6 +358,7 @@ final class RigPluginSounds: NSObject, RigShellFeature {
                     if self.playing[plugin]?.ids.remove(sound) != nil, let r = self.plugins?.runner(plugin) {
                         self.page(self.from(r), ["op": "stop", "id": sound, "fade": 0.3]) { _ in }
                         self.deliver(r, "sounds.ended", ["id": sound, "reason": "removed"])
+                        self.sounding?(plugin, nil)
                     }
                     self.changed(plugin)
                 }
@@ -382,10 +389,12 @@ final class RigPluginSounds: NSObject, RigShellFeature {
             case "sounds.ended":
                 guard let s = d["id"] as? String, playing[id]?.ids.remove(s) != nil, ["end", "error"].contains(why)
                 else { return reply(["ok": false], nil) }
+                sounding?(id, nil)
                 deliver(r, name, ["id": s, "reason": why])
             case "sounds.stopped":
                 guard ["player", "panic", "fade", "audio"].contains(why) else { return reply(["ok": false], nil) }
                 playing[id]?.ids = []
+                sounding?(id, why)
                 deliver(r, name, ["reason": why])
             default:
                 return reply(["ok": false], nil)

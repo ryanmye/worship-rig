@@ -1488,3 +1488,23 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   arpeggio going.
 - **Snapshots hold which order and which chord, off included**; speed, octaves, length and the bass note stay the song's.
 - **Bridge**: minor 12, capability `noteFx`, contract 1.6.0. The web engine is never sent the rows (as D72's).
+
+## D81: The menu-bar popover shows the plugin that plays (Rig 2.6, plugin API 1.5; owner's ask, 2026-12-22)
+
+- The owner, with Ambient playing: "when ambient is on and playing, modify the menu bar so that it shows separate controls for
+  ambient". The popover showed a song he wasn't playing and three he might play next.
+- **A card in place of the songs, one tap between the two.** It opens on the plugin while one plays and on the songs otherwise,
+  also when his own note has paused the plugin: then he is playing, and the songs are what he needs. The switch says it is
+  paused. Nothing changes the view while the popover is open, and nothing is remembered.
+- **Master, Fade and PANIC never move**, so the hand finds them in either view.
+- **Rig draws it from the panel the plugin already sends** (D68), so it works for every plugin and with Ambient as it is out
+  today. Without marks Rig takes the first status, choice, slider and main button. `mini` (API 1.5, at most four) is for a plugin
+  whose best four are others. Four, because that is what fits above Master with 44 px targets.
+- **The slider isn't a volume Rig adds.** Ambient's first one is its pads' level. A level for a whole plugin would be a new thing
+  in the mixer; Master is right below. Ambient can mark a better one.
+- **Rig says "Paused while you play" only for a plugin whose card has no words**: Ambient's own line also says when it comes back.
+- **Straight from the Mac to the popover**, not over the bus: the bus's state goes to the phone remote too, where plugins don't
+  show (D68), and Rig's window may be hidden and throttled.
+- **Perform Lock doesn't hold the card**, as it doesn't hold the popover's songs, drone or Master.
+- **A stopped plugin's card stays until the popover closes**, with Start, so PANIC or a wrong tap can be undone there. After that
+  the plugin is started in Rig's window or by its shortcut.

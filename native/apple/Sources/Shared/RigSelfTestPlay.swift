@@ -11,10 +11,14 @@
 //                   unplaced: a note without a place sounds on at least one place
 //                   player: a long note held (the core's held count > 0), then a note the player plays (through
 //                     __rig.midi): play.stopped {player} reaches the plugin and the core lets go of the note
+//                   card (PLUGCARD, D81): with a session open the menu-bar popover's page opens on the plugin's card, its
+//                     panel hears it is shown, a click on the next mood reaches the plugin and Rig's own tab; the
+//                     player's note leaves it paused; the popover closed, the panel is hidden again
 //                   panic: a new session, a long note, the controller's PANIC: play.stopped {panic}, nothing held
 //                   run end: a new session, a long note, the plugin stopped: nothing held
 // The `pluginPlay` section of the JSON has each step's slot peaks, the held counts and the plugin's log.
 #if os(macOS)
+import AppKit
 import Foundation
 import WebKit
 
@@ -33,7 +37,8 @@ final class RigSelfTestPlay {
     static let floor = 1e-4
     /// The row's budget: about 12 s of steps (2 x 2.4 s of meter windows, the 2.3 s quiet rule, three stops); 9.4 s
     /// measured on the M4. It was 25, and there the row was "not run" with 21 s left after the other plugin rows.
-    static let need: TimeInterval = 16
+    /// The card step: 0.6 s more.
+    static let need: TimeInterval = 17
 
     init(host: RigHost, report: RigSelfTestReport, plugins: RigPlugins, tempRoot: URL, deadline: Date,
          allow: @escaping (String) -> Void) {
@@ -154,6 +159,8 @@ final class RigSelfTestPlay {
                 [self] _ in
                 poll(2, { [self] in has("event play.stopped {\"reason\":\"player\"}") }) { [self] stopped in
                     if !stopped { bad.append("player: no play.stopped {player}: \(logs().suffix(4))") }
+                    let cards = host.pluginPanels?.cards.list ?? []
+                    if cards != [.init(id: Self.id, play: .paused)] { bad.append("player: the cards are \(cards)") }
                     heldZero(2) { [self] zero, n in
                         if !zero { bad.append("player: the core still holds \(n) note(s)") }
                         stepWaiting { [self] in after(2.3, next) } // the 2 s quiet rule after the player's note
@@ -181,20 +188,83 @@ final class RigSelfTestPlay {
         press(integ, "start")
         poll(3, { [self] in logs().filter { $0.hasPrefix("start ok ") }.count > before }) { [self] started in
             if !started { bad.append("panic: the second play.start: \(logs().last { $0.hasPrefix("start ") } ?? "-")") }
-            press(integ, "long")
-            heldAbove(0, 2) { [self] held in
-                if !held { bad.append("panic: the long note never showed in the core's held count") }
-                if !has("level ok {\"level\":0.5}") { // ATTACK (API 1.3): play.level, sent with the long note
-                    bad.append("play.level: \(logs().last { $0.hasPrefix("level ") } ?? "no answer")")
+            stepCard { [self] in stepPanicNow(integ, next) }
+        }
+    }
+
+    /// PLUGCARD (D81): the popover's own page (no NSPopover here, as the menubar rows) while the plugin has a session.
+    private func stepCard(_ next: @escaping () -> Void) {
+        let bar = host.menuBar
+        guard let wv = bar.ensureMiniView() else {
+            bad.append("card: no popover page")
+            return next()
+        }
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: RigMenuBar.popoverSize), styleMask: [.borderless],
+                         backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.isRestorable = false
+        w.contentView = wv
+        w.alphaValue = 0
+        w.ignoresMouseEvents = true
+        w.orderFrontRegardless()
+        bar.miniBecameVisible(true)
+        let t = Date()
+        cardProbe(wv, 5) { [self] seen in
+            section["card"] = seen
+            section["cardMs"] = ms(since: t)
+            if seen != "plugin | Rain | Still | Stop" { bad.append("card: the popover shows “\(seen)”") }
+            let input = "event panel.input {\"id\":\"mood\",\"value\":\"still\"}"
+            poll(2, { [self] in logs().contains(input) }) { [self] ok in
+                if !ok { bad.append("card: its click did not reach the plugin: \(logs().suffix(4))") }
+                if !logs().contains("event panel.shown {\"shown\":true}") { bad.append("card: no panel.shown") }
+                bar.miniBecameVisible(false)
+                w.contentView = nil
+                w.orderOut(nil)
+                bar.dropPopover()
+                poll(1, { [self] in logs().last { $0.hasPrefix("event panel.shown") }?.contains("false") == true }) {
+                    [self] hidden in
+                    if !hidden { bad.append("card: the panel is still shown with the popover closed") }
+                    next()
                 }
-                let panicsBefore = panics
-                page("window.__rig.controller.panic(); return 'ok';") { [self] _ in
-                    poll(2, { [self] in panics > panicsBefore }) { [self] stopped in
-                        if !stopped { bad.append("panic: no play.stopped {panic}: \(logs().suffix(4))") }
-                        heldZero(2) { [self] zero, n in
-                            if !zero { bad.append("panic: the core still holds \(n) note(s)") }
-                            next()
-                        }
+            }
+        }
+    }
+
+    /// Waits for the card, clicks to the next mood: "<view> | <mood> | <mood after> | <button>".
+    private func cardProbe(_ wv: WKWebView, _ timeout: TimeInterval, _ done: @escaping (String) -> Void) {
+        let end = Date().addingTimeInterval(min(timeout, max(0, left)))
+        let body = """
+            const q = (id) => document.querySelector(`[data-testid="mini-card-${id}"]`);
+            if (!q('mood') || !q('go')) return '';
+            const was = q('mood').textContent;
+            q('mood-next').click();
+            return [document.getElementById('mini').dataset.view, was, q('mood').textContent, q('go').textContent]
+              .join(' | ');
+            """
+        func tick() {
+            wv.callAsyncJavaScript(body, arguments: [:], in: nil, in: .page) { [self] r in
+                if case .success(let v) = r, let s = v as? String, !s.isEmpty { return done(s) }
+                if Date() >= end { return done("nothing: \(r)") }
+                after(0.05, tick)
+            }
+        }
+        tick()
+    }
+
+    private func stepPanicNow(_ integ: RigPluginIntegrations, _ next: @escaping () -> Void) {
+        press(integ, "long")
+        heldAbove(0, 2) { [self] held in
+            if !held { bad.append("panic: the long note never showed in the core's held count") }
+            if !has("level ok {\"level\":0.5}") { // ATTACK (API 1.3): play.level, sent with the long note
+                bad.append("play.level: \(logs().last { $0.hasPrefix("level ") } ?? "no answer")")
+            }
+            let panicsBefore = panics
+            page("window.__rig.controller.panic(); return 'ok';") { [self] _ in
+                poll(2, { [self] in panics > panicsBefore }) { [self] stopped in
+                    if !stopped { bad.append("panic: no play.stopped {panic}: \(logs().suffix(4))") }
+                    heldZero(2) { [self] zero, n in
+                        if !zero { bad.append("panic: the core still holds \(n) note(s)") }
+                        next()
                     }
                 }
             }
@@ -328,10 +398,11 @@ final class RigSelfTestPlay {
         let exports = ["start", "placed", "unplaced", "long"].map { ["name": $0, "label": "Play test: \($0)"] }
         // minRig: this app's own version (like plugins-setflow), as the lane builds before MARKETING_VERSION is 2.2.0;
         // api 1.1 is what gates `play`
-        let m: [String: Any] = ["api": "1.3", "id": Self.id, "name": "Selftest Play", "version": "1.0.0",
+        let m: [String: Any] = ["api": "1.5", "id": Self.id, "name": "Selftest Play", "version": "1.0.0",
                                 "kind": "integration", "minRig": plugins.rigVersion, "entry": "main.js",
                                 "author": "Worship Rig self-test", "license": "MIT",
-                                "permissions": ["read": ["song"], "play": true, "exports": exports],
+                                "permissions": ["read": ["song"], "play": true, "panel": true, "exports": exports],
+                                "panel": ["title": "Play test"],
                                 "integration": [String: Any]()]
         let js = (RigSelfTestPlugins.prelude + Self.body)
             .replacingOccurrences(of: "@ID@", with: Self.id).replacingOccurrences(of: "@VERSION@", with: "1.0.0")
@@ -348,7 +419,7 @@ final class RigSelfTestPlay {
         }
     }
 
-    /// The plugin's main.js (after the prelude, whose hello says API 1.0: this one says 1.3). Each export is one step;
+    /// The plugin's main.js (after the prelude, whose hello says API 1.0: this one says 1.5). Each export is one step;
     /// every answer and play.* event is logged.
     static let body = #"""
         const show = (r) => (r.ok ? 'ok ' + JSON.stringify(r.value) : 'refused ' + r.error.code);
@@ -391,9 +462,13 @@ final class RigSelfTestPlay {
           const s = await call('rig.get', { what: 'song' });
           const places = s.ok && s.value && Array.isArray(s.value.places) ? s.value.places : [];
           if (places.length) place = places[0].place;
+          await call('panel.set', { items: [{ type: 'button', id: 'other', label: 'Other', style: 'primary' },
+            { type: 'choice', id: 'mood', label: 'Mood', value: 'rain', mini: true,
+              options: [{ value: 'rain', label: 'Rain' }, { value: 'still', label: 'Still' }] },
+            { type: 'button', id: 'go', label: 'Stop', mini: true }] });
           log('places ' + JSON.stringify(places));
         };
-        send({ t: 'hello', api: '1.3', id: '@ID@', version: '@VERSION@' });
+        send({ t: 'hello', api: '1.5', id: '@ID@', version: '@VERSION@' });
 
         """#
 }

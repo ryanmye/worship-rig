@@ -1331,6 +1331,13 @@ final class RigPluginSession {
         return nil
     }
 
+    private static func hasMini(_ items: Any?) -> Bool {
+        (items as? [Any] ?? []).contains { x in
+            guard let o = x as? [String: Any] else { return false }
+            return o["mini"] != nil || hasMini(o["items"])
+        }
+    }
+
     /// PANELS (PANEL.md): panel.set / panel.update / settings.set take their §12 bucket (else `rate-limited`, counted
     /// toward the suspension), then their items or values are checked here (RigPluginPanel), so a refused call
     /// changes nothing and never reaches the main page. nil: go on to the method's handler (RigPluginPanels).
@@ -1350,6 +1357,11 @@ final class RigPluginSession {
             ($0 as? [String: Any])?["type"] as? String == "surround"
         } ?? false):
             why = .invalid("a surround item needs plugin API 1.4 (set api to \"1.4\")")
+        // PLUGCARD: the mark is API 1.5's
+        case "panel.set" where RigPluginSurroundPolicy.minor(manifest) < 5 && Self.hasMini(a["items"]),
+             "panel.update" where RigPluginSurroundPolicy.minor(manifest) < 5
+                && (a["props"] as? [String: Any])?["mini"] != nil:
+            why = .invalid("mini needs plugin API 1.5 (set api to \"1.5\")")
         case "panel.set":
             if case .failure(let e) = panel.set(a) { why = e } else { why = nil }
         case "panel.update":

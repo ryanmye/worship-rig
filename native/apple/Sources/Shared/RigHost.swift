@@ -281,6 +281,9 @@ final class RigHost: NSObject, ObservableObject {
         let sounds = RigPluginSounds(plugins: p) // SOUNDS (API 1.2): a plugin's recordings (chains runEvent)
         shellRouter.register(sounds)
         pluginSounds = sounds
+        // PLUGCARD (D81): the popover's cards follow what plays
+        play.sounding = { [weak panels] id, why in panels?.sounding(id, why) }
+        sounds.sounding = { [weak panels] id, why in panels?.sounding(id, why) }
         play.underChanged = { [weak sounds] id, on in sounds?.underChanged(id, on) }
         let around = RigPluginSurround(plugins: p) // SURROUND (API 1.4): surround.set, surround.changed
         shellRouter.register(around)

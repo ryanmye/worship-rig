@@ -422,6 +422,8 @@ let themeFailed = false;
 if (!process.argv.includes('--only') || process.argv[process.argv.indexOf('--only') + 1] !== 'base') {
   const r = spawnSync(process.execPath, [path.join(HERE, 'theme.mjs'), '--only', 'bus,classic,light,live,bus-theme,themes'],
     { stdio: 'inherit', timeout: 480000 });
-  themeFailed = r.status !== 0;
+  // PLUGCARD (D81): the card of a plugin that plays, and the drone key inside its button
+  const c = spawnSync(process.execPath, [path.join(HERE, 'cards.mjs')], { stdio: 'inherit', timeout: 240000 });
+  themeFailed = r.status !== 0 || c.status !== 0;
 }
 process.exit(failed.length || themeFailed ? 1 : 0);

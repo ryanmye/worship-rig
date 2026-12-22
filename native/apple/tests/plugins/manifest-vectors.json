@@ -198,10 +198,10 @@
    }
   },
   {
-   "name": "api 1.5 is refused (newer minor)",
+   "name": "api 1.6 is refused (newer minor)",
    "base": "importer",
    "set": {
-    "api": "1.5"
+    "api": "1.6"
    },
    "expect": {
     "code": "api-version",
@@ -214,6 +214,14 @@
    "base": "integration",
    "set": {
     "api": "1.4"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PLUGCARD: api 1.5 is accepted",
+   "base": "integration",
+   "set": {
+    "api": "1.5"
    },
    "expect": "ok"
   },
