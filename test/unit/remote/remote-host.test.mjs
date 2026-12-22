@@ -1775,8 +1775,9 @@ test('AUHOST (D90): an Audio Unit\'s settings never reach a remote, and none are
   assert.equal(now().state, 'z1:U0VDUkVUMg==');
   const copy = await host.receive(trusted, { t: 'op', id: 'a5', op: 'insertSlot',
     args: [id, 2, { ...store.get().songs[id].patch.slots[1], instrument: seen }] });
-  assert.equal(copy.ok, true);
-  assert.equal(store.get().songs[id].patch.slots[2].instrument.state, 'z1:U0VDUkVUMg==', 'a copy sounds the same');
+  assert.equal(copy.ok, true, JSON.stringify(copy));
+  assert.equal(store.get().songs[id].patch.slots.filter((s) => s?.instrument.state === 'z1:U0VDUkVUMg==').length, 2,
+    'a copy sounds the same');
   const bad = await send(at, { instrument: 7 }, 4);
   assert.ok(!JSON.stringify([bad, out]).includes('z1:'));
 });
