@@ -24,20 +24,27 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {
   APP, BASIC, sleep, until, findDevHost, realInstruments, startMac, watchPage, pairPage, paceNav, setTest,
-  diagnosticsFor, tapPage,
+  diagnosticsFor, tapPage, killMacs,
 } from './fake-mac.mjs';
 import {
   FRIENDLY_HIDDEN, MAC_ONLY_HIDDEN, PHONE_HIDDEN, CONTROL_HIDDEN, CONTROL_ONLY_HIDDEN,
 } from '../../../app/remote/full/layout.js';
 import { ENGINE_DETECTED, CONTROLLER_DETECTED } from '../../../app/remote/full/views.js';
-import { launch, skip, skippedNote, IS_CHROMIUM, IS_WEBKIT, BROWSER } from '../pw-browser.mjs';
+import { createWatchdog } from '../watchdog.mjs';
+import { launch as launchBrowser, skip, skippedNote, IS_CHROMIUM, IS_WEBKIT, BROWSER } from '../pw-browser.mjs';
 import { authorName } from '../../../app/js/store.js';
 
 const VERBOSE = !!process.env.VERBOSE;
 const results = [];
+// a wait that never ends says where it waits, and the run fails (watchdog.mjs)
+const dog = createWatchdog({ suite: 'remote-full', more: () => diagnosticsFor(testNow), kill: () => killMacs() });
+const launch = async (p, o) => dog.browser(await launchBrowser(p, o));
+let testNow = '';
 const T = async (name, fn) => {
   const t0 = Date.now();
   setTest(name);
+  testNow = name;
+  dog.step(name);
   try {
     await fn();
     results.push({ name, ok: true });
@@ -48,6 +55,8 @@ const T = async (name, fn) => {
     console.log(`  ✗ ${name}\n      ${stack.join('\n      ')}`);
     // REDPL8 (skeptic R1-5): what the pages and the fake Mac saw during this test (fake-mac.mjs diagnosticsFor)
     console.log(`      ${diagnosticsFor(name).join('\n      ')}`);
+  } finally {
+    dog.step(null);
   }
 };
 
@@ -1748,6 +1757,7 @@ if (IS_WEBKIT) {
   }
 }
 
+dog.stop();
 const failed = results.filter((r) => !r.ok);
 if (VERBOSE && failed.length) console.log(failed.map((f) => f.name).join('\n'));
 console.log(`\nremote-full: ${results.length - failed.length}/${results.length} passed${skippedNote()}`);

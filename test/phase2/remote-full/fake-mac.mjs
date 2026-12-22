@@ -192,6 +192,12 @@ const busState = (locked) => ({
   windowVisible: true, memoryMB: null, locked,
 });
 
+const running = new Set();
+/** Stop every server started here at once (the watchdog's end of a run). */
+export function killMacs() {
+  for (const c of running) c.kill('SIGKILL');
+}
+
 /**
  * Start the fake Mac.
  * @param {string} bin rig-remote-dev
@@ -203,6 +209,8 @@ export async function startMac(bin, o = {}) {
   const full = o.v2 === false ? [] : ['--v2', '--static', APP, '--build', o.build || 'e2e1'];
   const child = spawn(bin, [...(o.port ? ['--port', String(o.port)] : ['--any-port']), ...full, '--page', BASIC],
     { stdio: ['pipe', 'pipe', 'inherit'] });
+  running.add(child);
+  child.once('exit', () => running.delete(child));
   // switch-on review N8: the Mac's screen lock reaches remote-host as remote-mac.js passes it (screenLocked()) and
   // the server as `screenlock 0|1` (rig_remote_set_screen_locked); host.flush() sends the ctl that says so
   let screenLock = false;
