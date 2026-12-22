@@ -2,6 +2,7 @@
 // offline engine, observed by the probe instrument (test_perform_probe.h), which logs each note with its frame.
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <random>
@@ -12,6 +13,7 @@
 #include "click/click_service.h"
 #include "model/notefx.h"
 #include "model/perform.h"
+#include "model/piano_figure.h"
 #include "test_model_util.h"
 #include "test_perform_probe.h"
 
@@ -713,6 +715,130 @@ TEST_SUITE("notefx") {
     CHECK(p.e.model().perform().noteFx().idle());
   }
 
+  TEST_CASE("piano: the figures: room, a singing top, wide touch, no bar twice; in the chord and the key") {
+    const std::vector<std::vector<int>> prog = {{55, 59, 62}, {54, 57, 62}, {55, 59, 64}, {55, 60, 64},
+                                                {55, 59, 62}, {57, 62, 66}, {59, 64, 67}, {60, 64, 67}};
+    double busy[3] = {};
+    for (int f = 0; f < 3; ++f) {
+      rig::PianoMind mind;
+      std::set<std::string> bars;
+      std::map<int, int> gaps;
+      double last = -1, soft = 9, loud = 0;
+      int onsets = 0, steps = 0, moves = 0, top = -1;
+      const int n = 64;
+      for (int b = 0; b < n; ++b) {
+        const std::vector<int> &ch = prog[static_cast<std::size_t>(b % 8)];
+        rig::PianoAsk a;
+        a.tones = ch.data();
+        a.count = 3;
+        a.octaves = 2;
+        a.force = 0.35 + 0.2 * f;
+        a.keyPc = 7;
+        const rig::PianoFigure x = rig::pianoFigure(a, mind);
+        std::string bar;
+        REQUIRE(x.count >= 3);
+        CHECK(x.notes[0].at == 0);
+        for (int i = 0; i < x.count; ++i) {
+          const rig::PianoNote &y = x.notes[i];
+          CHECK(rig::NoteFx::chordRoot(y.sn, 7, false) == y.sn);
+          CHECK(y.sn >= 34);
+          CHECK(std::fabs(y.late) <= 0.045f);
+          bar += std::to_string(y.at) + ":" + std::to_string(y.sn) + " ";
+          soft = std::min<double>(soft, y.level), loud = std::max<double>(loud, y.level);
+          const double t = 8.0 * b + y.at;
+          if (last < 0 || t > last + 0.01) ++onsets;
+          if (last >= 0 && t > last + 0.01) ++gaps[static_cast<int>(std::lround(2 * (t - last)))];
+          last = t;
+        }
+        bars.insert(bar);
+        if (top >= 0) ++moves, steps += std::abs(mind.top - top) <= 2;
+        top = mind.top;
+      }
+      busy[f] = static_cast<double>(onsets) / n;
+      int most = 0, all = 0;
+      for (const auto &[g, c] : gaps) most = std::max(most, c), all += c;
+      MESSAGE("force " << 0.35 + 0.2 * f << ": " << busy[f] << " onsets a bar, " << bars.size() << " different bars of " << n
+                       << ", commonest gap " << 100 * most / all << " %, top line by step or still "
+                       << 100 * steps / moves << " %, softest / strongest " << soft / loud);
+      CHECK(bars.size() >= 56);
+      CHECK(100 * steps / moves >= 50);
+      CHECK(soft / loud < 0.55);
+      CHECK(most < 0.75 * all);
+    }
+    CHECK(busy[0] >= 3);
+    CHECK(busy[0] <= 4.8);
+    CHECK(busy[1] <= 6.5);
+    CHECK(busy[2] <= 7.8);
+    CHECK(busy[0] < busy[1]);
+    CHECK(busy[1] < busy[2]);
+  }
+
+  TEST_CASE("piano: one pedal: it rings until the chord changes, which is on the beat; the hand lifts; the same again") {
+    std::vector<std::string> logs;
+    for (int run = 0; run < 2; ++run) {
+      P p({probe(R"("arp":"piano","arpOctaves":2,"arpFeel":0.5)")}, R"("tempo":72)");
+      p.key(7);
+      p.click("start", 0.1);
+      const std::vector<std::vector<int>> prog = {{55, 59, 62}, {54, 57, 62}, {55, 59, 64}, {55, 60, 64}};
+      const double bar = 240.0 / 72;
+      const auto in = [&](int b, int n) {
+        const std::vector<int> &ch = prog[static_cast<std::size_t>(b % 4)];
+        return b < 8 && std::find(ch.begin(), ch.end(), n) != ch.end();
+      };
+      std::vector<std::pair<double, int>> hand;  // time, note (negative: up)
+      for (int b = 0; b < 8; ++b) {  // each chord a little early or late, before the last is let go; shared notes stay down
+        const double t = 0.1 + b * bar + (b % 3 - 1) * 0.02 + (b ? 0 : 0.02);
+        double finger = 0;
+        for (int n : prog[static_cast<std::size_t>(b % 4)]) {
+          if (!b || !in(b - 1, n)) hand.push_back({t + finger, n}), finger += 0.006;
+          if (!in(b + 1, n)) hand.push_back({0.13 + (b + 1) * bar + ((b + 1) % 3 - 1) * 0.02, -n});
+        }
+      }
+      std::stable_sort(hand.begin(), hand.end(), [](const auto &x, const auto &y) { return x.first < y.first; });
+      for (const auto &[t, n] : hand) {
+        p.e.until(t - 0.004);
+        if (n > 0) p.e.on(n, t, 70);
+        else p.e.off(-n, t);
+      }
+      p.e.until(0.1 + 9 * bar);
+      std::string s;
+      std::set<int> ring;
+      std::size_t most = 0;
+      int early = 0;
+      for (const auto &c : t14::calls()) {
+        const double t = (static_cast<double>(c.frame) / kSR - 0.1) / bar;
+        s += c.op + std::to_string(c.note) + "@" + std::to_string(c.frame) + " ";
+        if (std::getenv("RIG_ROLL") && c.op == 'N') std::printf("%6.3f %3d %.2f\n", t * 8, c.note, c.a);
+        if (c.op == 'N') {
+          const std::vector<int> &ch = prog[static_cast<std::size_t>(std::floor(t + 0.03)) % 4];
+          bool of = false;
+          for (int x : ch) of = of || (c.note - x) % 12 == 0;
+          if (!of && (c.note - 9) % 12 != 0) {  // (a ninth)
+            ++early;
+            if (std::getenv("RIG_ROLL")) std::printf("not in the chord: %.3f %d\n", t * 8, c.note);
+          }
+          ring.insert(c.note);
+        } else if (c.op == 'F') {
+          ring.erase(c.note);
+        }
+        most = std::max(most, ring.size());
+      }
+      logs.push_back(s);
+      CHECK(early <= 3);  // the old chord isn't played into the new one
+      CHECK(most >= 4);
+      CHECK(ringing().empty());
+      CHECK(p.e.model().perform().noteFx().idle());
+      // the bass is on the click, or with the hand when it is a moment late
+      const auto f = frames();
+      for (int b = 0; b < 8; ++b) {
+        const std::int64_t at = fr(0.1 + b * bar);
+        CHECK(std::any_of(f.begin(), f.end(), [&](std::int64_t x) { return x >= at - 1 && x <= at + fr(0.05); }));
+      }
+    }
+    CHECK(logs[0] == logs[1]);
+    CHECK(logs[0].size() > 300);
+  }
+
   TEST_CASE("the work is bounded: about one look per step at any rate, tempo and start, with the click and without") {
     // a step whose send time lies a rounding error after a quantum's start made its timer due at once, for ever
     // (found by the 72 BPM demo at 48 kHz)
@@ -741,7 +867,7 @@ TEST_SUITE("notefx") {
   TEST_CASE("fuzz: nothing hangs, nothing plays on, steps stay ahead of the audio thread") {
     std::mt19937 rng(76);
     auto pick = [&](int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); };
-    const char *arps[] = {"off", "up", "down", "updown", "played", "random"};
+    const char *arps[] = {"off", "up", "down", "updown", "piano", "random"};
     const char *rates[] = {"1/4", "1/8", "1/8t", "1/16", "1/8d"};
     const char *chords[] = {"off", "triad", "sus2", "add9", "open"};
     for (int round = 0; round < 12; ++round) {

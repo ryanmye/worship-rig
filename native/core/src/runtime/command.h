@@ -108,8 +108,8 @@ enum class Op : std::uint16_t {
   NoteSource = 29,
   // INTERFACE-CHANGE(ARP) D76: takes back the arpeggiator steps of an instrument that have not sounded yet. target =
   // instrument slot; the pending NoteOns with kNoteStep and a number (f.e) up to f.a go, each with its NoteOff (the same
-  // number). aux bit 0: the NoteOffs that are left (steps that sound now) come at once; bit 1: within f.b frames. A
-  // MoveUnit takes pending steps along.
+  // number). aux bit 0: the NoteOffs that are left (steps that sound now) come at once (f.c > 0: but not
+  // note f.c - 1); bit 1: within f.b frames. A MoveUnit takes pending steps along.
   StepCut = 30
 };
 

@@ -18482,7 +18482,7 @@ untouched; no new third-party code; no bridge change.
 
 ## ARP (2.6): Easy Chord and an arpeggiator per place (D76)
 
-- **PARAMS** (7 more rows): `slots.<i>.arp` (off, up, down, updown, played, random), `arpRate` (1/4, 1/8, 1/8t, 1/16, 1/8d;
+- **PARAMS** (7 more rows): `slots.<i>.arp` (off, up, down, updown, played, random, piano), `arpRate` (1/4, 1/8, 1/8t, 1/16, 1/8d;
   1/8), `arpOctaves` 1..3, `arpLength` 0.1..1 of a step (0.8), `arpFeel` 0..1 (0.5; 0 = exact), `chord` (off, triad, sus2, add9, open), `chordBass`. All
   `offAbsent` and `native`; `isOffValue` and the store's `strictParam` take enum and bool rows now.
 - **Core.** `model/notefx.{h,cpp}` (NoteFx, owned by Perform; control thread). `Perform::startSlot` hands a key of a slot
@@ -18492,6 +18492,9 @@ untouched; no new third-party code; no bridge change.
   commit.
 - **Feel** (`NoteFx::sendStep`; the header says what it does). A step's chance hangs on (the line's seed, the step's
   number), so one taken back and sent again is the same step.
+- **Order `piano`** (`model/piano_figure.{h,cpp}`, pure; `NoteFx::sendPiano`, `hand`, `turns`). One figure a bar, chosen
+  from a table by how hard the keys were struck; notes ring until the next chord's `StepCut` (`f.c` spares its bass).
+  Edit turns it on for `kindOf` piano.
 - **A note's own gain.** NoteOn sub `kNoteGain`, `f.a`: `VoiceTags::gainNext`, applied where every instrument mixes a voice
   (`SourceLevel::voice`); 1 draws as before. Easy Chord: 1/sqrt(notes).
 - **Audio thread.** A step's NoteOn first ends an earlier step of the same note (`Graph::endSameStep`). `Op::StepCut` and the NoteOn / NoteOff flag `kNoteStep` (number in `f.e`): takes back pending steps up

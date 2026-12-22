@@ -16,6 +16,7 @@ import {
   sentence, spaceNoun,
 } from '../../edit/lib.js';
 import { defaultSlot, describe, formatValue } from '../../../shared/params.js';
+import { kindOf } from '../../../shared/instrument-names.js'; // ARP (D76)
 import { noteName, keyName } from '../../../shared/music.js';
 import { SPACE_PRESETS, ECHO_PRESETS, matchPreset } from '../../../shared/fx-presets.js';
 import {
@@ -100,6 +101,7 @@ const ARP_OPTS = [
   { value: 'up', label: 'Up' }, { value: 'down', label: 'Down' },
   { value: 'updown', label: 'Up & down' }, { value: 'played', label: 'As played', title: 'In the order you pressed them' },
   { value: 'random', label: 'Random' },
+  { value: 'piano', label: 'Piano', title: 'As a pianist plays a held chord: a rolled bass, a few notes above, room' },
 ];
 const RATE_OPTS = [
   { value: '1/4', label: '1/4' }, { value: '1/8d', label: '1/8 dotted' }, { value: '1/8', label: '1/8' },
@@ -935,7 +937,7 @@ export function mountInstrument(host, ctx, opts, env) {
     }));
     bass.el.dataset.testid = 'v6e-chord-bass';
     const chordSay = h('p.v6e-hint', { 'aria-live': 'polite', 'data-testid': 'v6e-chord-say' });
-    let order = 'up'; // what the switch turns on: the order it had
+    let order = kindOf(metaOf(curSlot())) === 'piano' ? 'piano' : 'up'; // what the switch turns on: the order it had
     const arp = binder.ctl(P('arp'), (onChange) => C.toggle({
       label: 'Arpeggiator', title: 'The keys you hold play one after another', onChange,
     }), {
@@ -980,7 +982,7 @@ export function mountInstrument(host, ctx, opts, env) {
       const bpm = Number(s.tempo) > 0 ? `at the song’s ${Math.round(s.tempo * 10) / 10} BPM`
         : `at ${ARP_NO_TEMPO} BPM, as the song has no tempo`;
       setText(arpSay, !sl.arp ? 'The keys you hold play one after another, in time with the song.'
-        : `Hold ${sl.chord ? 'a key' : 'a few keys'}: they play in turn ${bpm}.${
+        : `Hold ${sl.chord ? 'a key' : 'a few keys'}: ${sl.arp === 'piano' ? 'the piano plays around them' : 'they play in turn'} ${bpm}.${
           sl.sustain === false ? '' : ' The sustain pedal keeps them going.'}${web}`);
     });
     box.append(chord.el, bass.el, chordSay, h('div.v6e-row', {}, arp.el), arpBox, arpSay);
