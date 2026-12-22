@@ -405,6 +405,8 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
   alignas(16) float buf[2][kQ];
   alignas(16) float g[kQ];
   float *bp[2] = {buf[0], buf[1]};
+  beginLevel(ctx);  // ATTACK (D73)
+  const float cross = static_cast<float>(static_cast<double>(n) / (inst::SourceLevel::kCross * sr_));
   pool_.forEach([&](int slot, Voice &v) {
     v.src.process(ctx.frame0, sr_, bp, n);
     const unsigned nch = v.src.channels();
@@ -414,19 +416,24 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
     v.env.values(g, &constant, n, ctx.frame0, sr_);
     if (v.fadeLen > 0) applyFadeIn(v, g, constant, n);  // ATTACK (D72)
     // env GainNode, channelCount 2 explicit ('speakers'): a mono source is up-mixed to both channels first
-    if (constant) {
-      const float k = g[0];
-      if (k != 0.0f)
+    float m1 = 0;
+    const float m0 = pool_.share(slot, cross, m1);
+    level_.voice(m0, m1, n, mix[0], mix[1], nullptr, [&](float *l, float *r, float *) {
+      float *const to[2] = {l, r};
+      if (constant) {
+        const float k = g[0];
+        if (k != 0.0f)
+          for (unsigned c = 0; c < 2; ++c) {
+            const float *x = buf[nch == 1 ? 0 : c];
+            for (std::size_t i = 0; i < n; ++i) to[c][i] += x[i] * k;
+          }
+      } else {
         for (unsigned c = 0; c < 2; ++c) {
           const float *x = buf[nch == 1 ? 0 : c];
-          for (std::size_t i = 0; i < n; ++i) mix[c][i] += x[i] * k;
+          for (std::size_t i = 0; i < n; ++i) to[c][i] += x[i] * g[i];
         }
-    } else {
-      for (unsigned c = 0; c < 2; ++c) {
-        const float *x = buf[nch == 1 ? 0 : c];
-        for (std::size_t i = 0; i < n; ++i) mix[c][i] += x[i] * g[i];
       }
-    }
+    });
     if (v.src.ended()) {  // BasicVoice: the source's onended tears the voice down
       AudioEvent e{};
       e.frame = ctx.frame0;
@@ -437,6 +444,7 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
       pool_.destroy(slot);
     }
   });
+  level_.end(n, mix[0], mix[1], nullptr);
   toneLp_.process(mix, 2, n, ctx.frame0, sr_);
   if (trim_ != 1.0f)
     for (unsigned c = 0; c < 2; ++c)

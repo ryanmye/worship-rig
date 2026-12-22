@@ -100,7 +100,8 @@ final class RigSelfTestPlay {
         poll(3, { [self] in has("start ") }) { [self] _ in
             let line = logs().last { $0.hasPrefix("start ") } ?? "(none)"
             section["start"] = line
-            if !line.hasPrefix("start ok ") || !line.contains("\"places\":true") || !line.contains("\"velMax\":96") {
+            if !line.hasPrefix("start ok ") || !line.contains("\"places\":true") || !line.contains("\"velMax\":96")
+                || !line.contains("\"level\":true") {
                 bad.append("play.start: \(line)")
             }
             next()
@@ -155,9 +156,22 @@ final class RigSelfTestPlay {
                     if !stopped { bad.append("player: no play.stopped {player}: \(logs().suffix(4))") }
                     heldZero(2) { [self] zero, n in
                         if !zero { bad.append("player: the core still holds \(n) note(s)") }
-                        after(2.3, next) // the 2 s quiet rule after the player's note
+                        stepWaiting { [self] in after(2.3, next) } // the 2 s quiet rule after the player's note
                     }
                 }
+            }
+        }
+    }
+
+    private var panics: Int { logs().filter { $0 == "event play.stopped {\"reason\":\"panic\"}" }.count }
+
+    /// ATTACK (2.4): no session is open now; the plugin hears about PANIC all the same (it has played in this run).
+    private func stepWaiting(_ next: @escaping () -> Void) {
+        let before = panics
+        page("window.__rig.controller.panic(); return 'ok';") { [self] _ in
+            poll(2, { [self] in panics > before }) { [self] told in
+                if !told { bad.append("waiting: no play.stopped {panic} without a session: \(logs().suffix(4))") }
+                next()
             }
         }
     }
@@ -170,8 +184,12 @@ final class RigSelfTestPlay {
             press(integ, "long")
             heldAbove(0, 2) { [self] held in
                 if !held { bad.append("panic: the long note never showed in the core's held count") }
+                if !has("level ok {\"level\":0.5}") { // ATTACK (API 1.3): play.level, sent with the long note
+                    bad.append("play.level: \(logs().last { $0.hasPrefix("level ") } ?? "no answer")")
+                }
+                let panicsBefore = panics
                 page("window.__rig.controller.panic(); return 'ok';") { [self] _ in
-                    poll(2, { [self] in has("event play.stopped {\"reason\":\"panic\"}") }) { [self] stopped in
+                    poll(2, { [self] in panics > panicsBefore }) { [self] stopped in
                         if !stopped { bad.append("panic: no play.stopped {panic}: \(logs().suffix(4))") }
                         heldZero(2) { [self] zero, n in
                             if !zero { bad.append("panic: the core still holds \(n) note(s)") }
@@ -310,7 +328,7 @@ final class RigSelfTestPlay {
         let exports = ["start", "placed", "unplaced", "long"].map { ["name": $0, "label": "Play test: \($0)"] }
         // minRig: this app's own version (like plugins-setflow), as the lane builds before MARKETING_VERSION is 2.2.0;
         // api 1.1 is what gates `play`
-        let m: [String: Any] = ["api": "1.1", "id": Self.id, "name": "Selftest Play", "version": "1.0.0",
+        let m: [String: Any] = ["api": "1.3", "id": Self.id, "name": "Selftest Play", "version": "1.0.0",
                                 "kind": "integration", "minRig": plugins.rigVersion, "entry": "main.js",
                                 "author": "Worship Rig self-test", "license": "MIT",
                                 "permissions": ["read": ["song"], "play": true, "exports": exports],
@@ -330,7 +348,7 @@ final class RigSelfTestPlay {
         }
     }
 
-    /// The plugin's main.js (after the prelude, whose hello says API 1.0: this one says 1.1). Each export is one step;
+    /// The plugin's main.js (after the prelude, whose hello says API 1.0: this one says 1.3). Each export is one step;
     /// every answer and play.* event is logged.
     static let body = #"""
         const show = (r) => (r.ok ? 'ok ' + JSON.stringify(r.value) : 'refused ' + r.error.code);
@@ -351,8 +369,11 @@ final class RigSelfTestPlay {
             { events: [{ at: at(0.1), note: 60, vel: 90, dur: 1.2, place }] })))),
           unplaced: async () => log('unplaced ' + show(mark(await call('play.notes',
             { events: [{ at: at(0.1), note: 64, vel: 90, dur: 1.2 }] })))),
-          long: async () => log('long ' + show(mark(await call('play.notes',
-            { events: [{ at: at(0.05), note: 67, vel: 60, dur: 20, place }] })))),
+          long: async () => {
+            log('level ' + show(await call('play.level', { level: 0.5, secs: 0.1 })));
+            log('long ' + show(mark(await call('play.notes',
+              { events: [{ at: at(0.05), note: 67, vel: 60, dur: 20, place, fade: 0.05 }] }))));
+          },
         };
         const base = window.__rigPlugin.receive;
         window.__rigPlugin.receive = (text) => {
@@ -372,7 +393,7 @@ final class RigSelfTestPlay {
           if (places.length) place = places[0].place;
           log('places ' + JSON.stringify(places));
         };
-        send({ t: 'hello', api: '1.1', id: '@ID@', version: '@VERSION@' });
+        send({ t: 'hello', api: '1.3', id: '@ID@', version: '@VERSION@' });
 
         """#
 }

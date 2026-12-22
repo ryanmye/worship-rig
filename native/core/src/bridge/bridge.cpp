@@ -119,7 +119,7 @@ void opHello(Engine &e, const Req &r) {
   // "noteSlot"
   // INTERFACE-CHANGE(SOUNDS) D71: minor 9 = op `sound` and event `sound` (plugins' recordings), capability "sounds"
   // INTERFACE-CHANGE(ATTACK) D72: minor 10 = `play {fade}` and the row slots.<i>.attack (capability "noteFade"), the
-  // rows fx.reverb.lowCut / highCut (capability "roomCut")
+  // rows fx.reverb.lowCut / highCut (capability "roomCut"); D73: `play {e:'level'}` (capability "noteLevel")
   j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 10).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
@@ -131,7 +131,7 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("outputs");     // INTERFACE-CHANGE(OUT) D42 (additive, minor 7)
   j.elemStr("noteSlot");    // INTERFACE-CHANGE(PLAYNOTES) D67 (additive, minor 8)
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
-  j.elemStr("noteFade").elemStr("roomCut");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
+  j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
   if (e.model().service(RecService::kName)) j.elemStr("rec");
   j.endArray();
   j.kv("sampleRate", e.sampleRate()).kv("seed", e.seed()).end();
@@ -319,6 +319,12 @@ void opPlay(Engine &e, const Req &r) {
   } else if (k == "fade") {
     m.fadeOutAll(getNum(r.m, "seconds", 6.0), when);
     done = true;
+  } else if (k == "level") {  // INTERFACE-CHANGE(ATTACK) D73: a plugin's own notes; without `level` back to 1
+    const double sl = getNum(r.m, "slot", -1);
+    done = sl < kMaxSlots;  // a place no song has: nothing, not every place
+    if (done)
+      m.pluginLevel(sl >= 0 ? static_cast<int>(sl) : -1, getNum(r.m, "level", NAN), getNum(r.m, "seconds", 1.0),
+                    getNum(r.m, "cut", NAN), when);
   } else if (k == "input") {
     m.noteInput(when);
     done = true;

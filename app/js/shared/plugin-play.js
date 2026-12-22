@@ -49,6 +49,12 @@ export const PLAY_CAPS = Object.freeze({
   placeMax: 15,
   /** ATTACK (Rig 2.4, API 1.3): the longest `fade` (seconds; a note's own fade-in) */
   fadeMax: 8,
+  /** play.level (Rig 2.4, API 1.3): the level of the plugin's own notes, 1 = as played; its cut, 20 kHz = open */
+  levelMax: 1.5,
+  levelSecMin: 0.05,
+  levelSecMax: 60,
+  cutMin: 1000,
+  cutMax: 20000,
 });
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -106,6 +112,32 @@ export function checkEvents(events, caps = PLAY_CAPS) {
       ...(e.fade === undefined ? {} : { fade: e.fade }) });
   }
   return { ok: true, events: out };
+}
+
+/**
+ * ATTACK (Rig 2.4, API 1.3): the checks of one play.level call (what Swift also checks): {level 0..levelMax, secs
+ * levelSecMin..levelSecMax, place? 0..placeMax (whole), cut? cutMin..cutMax Hz}.
+ * @param {*} a
+ * @param {object} [caps]
+ * @returns {{ok:true, value:{level:number, secs:number, place?:number, cut?:number}} |
+ *   {ok:false, code:string, message:string}}
+ */
+export function checkLevel(a, caps = PLAY_CAPS) {
+  const bad = (why) => ({ ok: false, code: 'invalid', message: `play.level: ${why}` });
+  const within = (v, lo, hi) => isNum(v) && v >= lo && v <= hi;
+  if (!isObj(a)) return bad('{place?, level, secs, cut?}');
+  if (!within(a.level, 0, caps.levelMax)) return bad(`level is 0 to ${caps.levelMax}`);
+  if (!within(a.secs, caps.levelSecMin, caps.levelSecMax)) {
+    return bad(`secs is ${caps.levelSecMin} to ${caps.levelSecMax}`);
+  }
+  if (a.place !== undefined && !(Number.isInteger(a.place) && within(a.place, 0, caps.placeMax))) {
+    return bad(`place is a whole number from 0 to ${caps.placeMax}`);
+  }
+  if (a.cut !== undefined && !within(a.cut, caps.cutMin, caps.cutMax)) {
+    return bad(`cut is ${caps.cutMin} to ${caps.cutMax} Hz`);
+  }
+  return { ok: true, value: { level: a.level, secs: a.secs, ...(a.place === undefined ? {} : { place: a.place }),
+    ...(a.cut === undefined ? {} : { cut: a.cut }) } };
 }
 
 /**

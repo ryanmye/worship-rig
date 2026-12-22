@@ -1211,6 +1211,33 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * ATTACK (D73): true once the core said it moves the level of a plugin's own notes (`play {e:'level'}`): hello
+   * capability 'noteLevel' (minor 10).
+   * @returns {boolean}
+   */
+  get noteLevels() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('noteLevel'));
+  }
+
+  /**
+   * ATTACK (D73): move that level from where it is now; null = the session is over (back to 1).
+   * @param {{level:number, secs:number, slot?:number, cut?:number}|null} l  slot: one place (absent = every one)
+   * @param {{when?:number}} [o]
+   * @returns {boolean} false when the core does not take it
+   */
+  pluginLevel(l, { when } = {}) {
+    if (!this.noteLevels || !this._started) return false;
+    const m = { e: 'level', ...this._whenArg(when) };
+    if (l) {
+      Object.assign(m, { level: l.level, seconds: l.secs });
+      if (Number.isInteger(l.slot)) m.slot = l.slot;
+      if (Number.isFinite(l.cut)) m.cut = l.cut;
+    }
+    this._send('play', m);
+    return true;
+  }
+
+  /**
    * SOUNDS (D71): true once the core said it plays plugins' recordings (op `sound`): hello capability 'sounds'
    * (minor 9).
    * @returns {boolean}

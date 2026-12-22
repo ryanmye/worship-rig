@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include "graph/unit.h"
+#include "inst/source_level.h"
 
 namespace rig {
 
@@ -122,7 +123,25 @@ class Instrument : public Unit {
   /** The Graph's view of an instrument slot's unit (graph/unit.h Unit::asInstrument). */
   Instrument *asInstrument() final { return this; }
 
+  // INTERFACE-CHANGE(ATTACK) D73: the instrument's voice pool, so Instrument::apply can tag a plugin's voices. Null (the
+  // default): an instrument whose voices `play.level` can't reach. The instrument renders them through `level_`.
+  virtual inst::VoiceTags *voiceTags() { return nullptr; }
+
  protected:
+  /** Seconds of a command's frame (a past one, or "now", = the quantum about to render). */
+  double levelTime(std::int64_t frame) const {
+    return static_cast<double>(frame == kFrameNow || frame < levelNext_ ? levelNext_ : frame) / levelSr_;
+  }
+  /** process(): once, before the voices. */
+  bool beginLevel(const RenderContext &ctx) {
+    levelSr_ = ctx.sampleRate;
+    levelNext_ = ctx.frame0 + static_cast<std::int64_t>(kQ);
+    return level_.begin(static_cast<double>(ctx.frame0) / ctx.sampleRate, ctx.sampleRate, kQ, voiceTags());
+  }
+  inst::SourceLevel level_;
+  std::int64_t levelNext_ = 0;
+  double levelSr_ = 48000;
+
   virtual void applyModule(const Command &c) { (void)c; }
 };
 

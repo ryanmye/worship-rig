@@ -75,6 +75,23 @@ test('ATTACK (D72): a note\'s own fade goes only to a core with noteFade, clampe
   r.mock.close();
 });
 
+test('ATTACK (D73): pluginLevel goes only to a core with noteLevel; null = the session is over', async () => {
+  const r = rig();
+  assert.equal(r.engine.pluginLevel({ level: 1, secs: 1 }), false, 'before hello answers');
+  await r.engine.start();
+  assert.equal(r.engine.noteLevels, true);
+  assert.equal(r.engine.pluginLevel({ level: 0.3, secs: 12, slot: 2, cut: 1500 }), true);
+  assert.equal(r.engine.pluginLevel({ level: 0, secs: 1, slot: undefined, cut: undefined }), true);
+  assert.equal(r.engine.pluginLevel(null), true);
+  await flush();
+  const got = sent(r.log, 'play').filter((m) => m.e === 'level').map(({ v: _v, op: _o, id: _i, ...m }) => m);
+  assert.deepEqual(got, [{ e: 'level', level: 0.3, seconds: 12, slot: 2, cut: 1500 }, { e: 'level', level: 0, seconds: 1 },
+    { e: 'level' }]);
+  r.engine._info = { ...r.engine._info, caps: r.engine._info.caps.filter((c) => c !== 'noteLevel') };
+  assert.equal(r.engine.pluginLevel(null), false, 'an older core');
+  r.mock.close();
+});
+
 test('noteOn / noteOff / sustain carry from (cleaned); without it the message is as before', async () => {
   const r = rig();
   await r.engine.start();

@@ -24,7 +24,7 @@ import { lateBaseline } from './remote-mac.js';
 import { pluginDevice, pluginGate, pluginMessage } from './shared/plugin-ops.js';
 import { cleanPluginText, cleanPluginName } from './shared/plugin-text.js';
 import { TOPICS, applyFeed, createMirror, topicValue, topicsFor } from './shared/plugin-topics.js';
-import { PLAY_CAPS, checkEvents, createPlayScheduler } from './shared/plugin-play.js';
+import { PLAY_CAPS, checkEvents, checkLevel, createPlayScheduler } from './shared/plugin-play.js';
 
 // lane PL4: the cleaning moved to shared/plugin-text.js (Settings › Plugins draws the same text); main.js's toast
 // still imports it from here
@@ -222,7 +222,8 @@ export function createPluginActions(o) {
     if (!playHost) {
       if (req.op === 'end' || req.op === 'config') return { ok: true, value: null };
       playHost = createPlayHost({ controller: o.controller, engine: o.engine,
-        timers: typeof o.timers?.setInterval === 'function' ? o.timers : undefined, emit: o.emitPlay });
+        timers: typeof o.timers?.setInterval === 'function' ? o.timers : undefined, emit: o.emitPlay,
+        emitAll: o.emitPlayAll });
     }
     return playHost.handle(from, req);
   }
@@ -292,7 +293,14 @@ export function createPluginActions(o) {
  * @param {object} [o.engine] for engine time (ctx.currentTime)
  * @param {{setInterval:Function, clearInterval:Function}} [o.timers]
  * @param {() => number} [o.now] ms
+ * ATTACK (Rig 2.4, API 1.3): play.level moves the level of the session's own notes (controller.pluginLevel; the core
+ * never touches the player's). It goes back to 1 with every way out above and at a song switch: notes that are leaving
+ * keep the level they have, new ones are at 1. PANIC and Fade out are also told (play.stopped) to every plugin that has
+ * played in this run and has no session open now (o.emitAll), so one that waits for the player to finish doesn't start
+ * again after them.
  * @param {(id:string, session:number, name:string, data:object) => void} [o.emit] an event for the plugin (to Swift)
+ * @param {(reason:'panic'|'fade', except:string|null) => void} [o.emitAll] play.stopped {reason} for every plugin that
+ *   has played in its run, but for `except` (to Swift, which knows the runs)
  * @param {object} [o.caps]
  * @returns {{handle:(from:object, req:object) => object, dispose:() => void, readonly session:object|null}}
  */
@@ -324,6 +332,18 @@ export function createPlayHost(o) {
     } catch (err) {
       console.warn('[plugins] a play event could not be sent', err);
     }
+  };
+  const tellAll = (reason) => {
+    try {
+      o.emitAll?.(reason, s ? s.id : null); // the open session has its own event
+    } catch (err) {
+      console.warn('[plugins] a play event could not be sent', err);
+    }
+  };
+  /** The level this session moved goes back to 1 (nothing is sent for a session that never moved it). */
+  const levelBack = () => {
+    if (s?.leveled) c.pluginLevel?.(null);
+    if (s) s.leveled = false;
   };
   /** Hand ops (session times) to the controller with engine times. */
   const send = (ops, force = false) => {
@@ -358,6 +378,7 @@ export function createPlayHost(o) {
     if (!s) return;
     const t = sec();
     send(release ? s.sched.releaseAll(t) : s.sched.forget(t), !release);
+    levelBack();
     if (!quiet) tell('play.stopped', { reason });
     timers.clearInterval(s.timer);
     s = null;
@@ -383,12 +404,15 @@ export function createPlayHost(o) {
     s.fading = true;
   };
   const onAction = (e) => {
+    if (e?.detail?.type === 'panic') tellAll('panic');
     if (e?.detail?.type === 'panic') end('panic', { release: false, quiet: s?.fading === true });
+    if (e?.detail?.type === 'fadeOutAll') tellAll('fade');
     if (e?.detail?.type === 'fadeOutAll') fade(Number(e.detail.seconds) || 6);
   };
   const onSong = () => {
     if (!s) return;
     send(s.sched.releaseAll(sec()));
+    levelBack();
     if (!s.fading) tell('play.released', { reason: 'song' });
   };
   const onState = (e) => {
@@ -419,11 +443,13 @@ export function createPlayHost(o) {
           return fail('busy', 'the player is playing');
         }
         s = { id, session: from.session, t0: nowMs(), under: from.under === true, sched: createPlayScheduler(caps),
-          timer: null, ducking: false, fading: false };
+          timer: null, ducking: false, fading: false, leveled: false };
         s.timer = timers.setInterval(tick, TICK_MS);
         s.timer?.unref?.();
-        // places: whether notes can be aimed at one place (Swift adds the rest of `caps`)
-        return { ok: true, value: { now: 0, places: c.canAimPlaces?.() === true } };
+        // places: whether notes can be aimed at one place; level: whether play.level works (Swift adds the rest of
+        // `caps`)
+        return { ok: true, value: { now: 0, places: c.canAimPlaces?.() === true,
+          level: c.canLevelPlugins?.() === true } };
       }
       case 'notes': {
         if (!mine) return fail('stopped', 'no play session: call play.start');
@@ -433,6 +459,16 @@ export function createPlayHost(o) {
         if (!r.ok) return fail(r.code, r.message);
         tick();
         return { ok: true, value: { now: sec(), queued: r.queued } };
+      }
+      case 'level': {
+        if (!mine) return fail('stopped', 'no play session: call play.start');
+        const chk = checkLevel(req, caps);
+        if (!chk.ok) return fail(chk.code, chk.message);
+        if (c.canLevelPlugins?.() !== true || c.pluginLevel(chk.value) === false) {
+          return fail('failed', 'this engine cannot move the level of plugin notes');
+        }
+        s.leveled = true;
+        return { ok: true, value: { level: chk.value.level } };
       }
       case 'stop':
         if (mine) end('plugin', { quiet: true });

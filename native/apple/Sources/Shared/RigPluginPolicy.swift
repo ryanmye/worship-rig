@@ -89,6 +89,9 @@ struct RigPluginLimits {
     var playNotesBurst = 8.0
     var playStartRate = 2.0
     var playStartBurst = 4.0
+    /// ATTACK (API 1.3): play.level
+    var playLevelRate = 2.0
+    var playLevelBurst = 4.0
     /// SETLIST (API 1.1, SETLIST.md): setlist.set + setlist.undo share one bucket, 1 a second, burst 3 (a build is a
     /// before-the-service action; the page answers each with a toast).
     var setlistRate = 1.0
@@ -723,6 +726,7 @@ final class RigPluginSession {
         "play.start": Method(kind: .integration, permission: "play"),
         "play.notes": Method(kind: .integration, permission: "play"),
         "play.stop": Method(kind: .integration, permission: "play"),
+        "play.level": Method(kind: .integration, permission: "play"), // ATTACK (API 1.3)
         // SETLIST (API 1.1): answered by RigPluginSetlist (extraMethods) after integrationGate
         "setlist.set": Method(kind: .integration, permission: "setlist"),
         "setlist.undo": Method(kind: .integration, permission: "setlist"),
@@ -796,6 +800,7 @@ final class RigPluginSession {
     private var httpBucket: RigTokenBucket
     /// PLAYNOTES: play.notes, and play.start / play.stop.
     private var playNotesBucket: RigTokenBucket
+    private var playLevelBucket: RigTokenBucket
     private var playStartBucket: RigTokenBucket
     /// SETLIST: setlist.set and setlist.undo.
     private var setlistBucket: RigTokenBucket
@@ -878,6 +883,7 @@ final class RigPluginSession {
         wsBucket = RigTokenBucket(rate: limits.wsCallRate, burst: limits.wsCallBurst)
         httpBucket = RigTokenBucket(rate: limits.httpRate, burst: limits.httpBurst)
         playNotesBucket = RigTokenBucket(rate: limits.playNotesRate, burst: limits.playNotesBurst)
+        playLevelBucket = RigTokenBucket(rate: limits.playLevelRate, burst: limits.playLevelBurst)
         playStartBucket = RigTokenBucket(rate: limits.playStartRate, burst: limits.playStartBurst)
         setlistBucket = RigTokenBucket(rate: limits.setlistRate, burst: limits.setlistBurst)
         windowSendBucket = RigTokenBucket(rate: limits.windowSendRate, burst: limits.windowSendBurst)
@@ -1272,6 +1278,7 @@ final class RigPluginSession {
         case "net.http": ok = httpBucket.take(now)
         case "play.notes": ok = playNotesBucket.take(now)
         case "play.start", "play.stop": ok = playStartBucket.take(now)
+        case "play.level": ok = playLevelBucket.take(now)
         case "setlist.set", "setlist.undo": ok = setlistBucket.take(now)
         default: return nil
         }

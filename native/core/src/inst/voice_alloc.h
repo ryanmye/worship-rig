@@ -38,6 +38,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "inst/source_level.h"
+
 namespace rig::inst {
 
 inline constexpr unsigned kVoicePoolSize = 128;    // D1: the largest cap
@@ -82,7 +84,7 @@ constexpr unsigned clampVoiceCap(unsigned cap) {
 }
 
 template <class V, unsigned Capacity = kVoicePoolSize + kVoiceSpare, std::size_t SlotBytes = sizeof(V)>
-class VoicePool {
+class VoicePool final : public VoiceTags {
   static_assert(Capacity >= 2 && Capacity <= 256, "voice ids keep the slot in 8 bits");
 
  public:
@@ -92,6 +94,9 @@ class VoicePool {
     double startedAt = 0, releasedAt = std::numeric_limits<double>::infinity();
     std::uint64_t seq = 0;  // construction order (JS Set insertion order, tie-breaks)
     std::uint32_t gen = 0;
+    // ATTACK (D73): a plugin's voice (inst/source_level.h) and its share on the plugin's bus, 0..1 (30 ms a change)
+    bool tagged = false;
+    float share = 0;
   };
 
   explicit VoicePool(StealPolicy policy = StealPolicy::ReleasedByWhen, unsigned prefaultSlots = kPrefaultVoices)
@@ -103,7 +108,7 @@ class VoicePool {
   void prefault(unsigned slots) {
     std::memset(storage_, 0, kStride * (slots < Capacity ? slots : Capacity));
   }
-  ~VoicePool() {
+  ~VoicePool() override {
     for (unsigned i = 0; i < Capacity; ++i)
       if (meta_[i].state != VoiceState::Free) ptr(i)->~V();
     ::operator delete(storage_, std::align_val_t(kAlign));
@@ -158,6 +163,9 @@ class VoicePool {
     m.releasedAt = std::numeric_limits<double>::infinity();
     m.seq = ++seq_;
     m.gen = (m.gen + 1) & 0xffffffu;
+    m.tagged = next_;
+    m.share = next_ ? 1.0f : 0.0f;
+    if (next_) ++tagged_;
     ++live_;
     ++playing_;
     ::new (static_cast<void *>(storage_ + kStride * static_cast<std::size_t>(s))) T(std::forward<A>(args)...);
@@ -222,10 +230,30 @@ class VoicePool {
     if (m.state == VoiceState::Free) return;
     ptr(s)->~V();
     if (counts(m)) --playing_;
+    if (m.tagged) --tagged_;
     m.state = VoiceState::Free;
     m.note = -1;
     --live_;
   }
+  // ---- ATTACK (D73): a plugin's own notes (VoiceTags) ----
+  void retag(int note, bool plugin) override {
+    for (unsigned i = 0; i < Capacity; ++i)
+      if (meta_[i].state == VoiceState::Held && meta_[i].note == note) tag(static_cast<int>(i), plugin);
+  }
+  void tag(int s, bool plugin) {
+    if (meta_[s].tagged == plugin) return;
+    meta_[s].tagged = plugin;
+    tagged_ += plugin ? 1u : ~0u;
+  }
+  bool anyTagged() const override { return tagged_ > 0; }
+  /** The voice's share on the plugin's bus now; moves it `step` toward its tag (`next` = where it is after). */
+  float share(int s, float step, float &next) {
+    Meta &m = meta_[s];
+    const float was = m.share, want = m.tagged ? 1.0f : 0.0f;
+    next = m.share = was < want ? std::min(want, was + step) : std::max(want, was - step);
+    return was;
+  }
+
   void destroyAll() {
     for (unsigned i = 0; i < Capacity; ++i) destroy(static_cast<int>(i));
   }
@@ -318,6 +346,7 @@ class VoicePool {
   unsigned cap_ = kDefaultVoiceCap;
   unsigned live_ = 0;
   unsigned playing_ = 0;  // Held + Released (D4: kept by emplace / markKilled / destroy)
+  unsigned tagged_ = 0;   // voices tagged as a plugin's (ATTACK, D73)
   std::uint64_t seq_ = 0, steals_ = 0;
   StealPolicy policy_;
 };

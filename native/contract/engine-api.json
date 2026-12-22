@@ -1169,6 +1169,53 @@
       }
     },
     {
+      "name": "noteLevels",
+      "kind": "property",
+      "nativeOnly": true,
+      "ref": "engine-bridge/bridge-engine.js",
+      "callers": [
+        "controller.js (canLevelPlugins)"
+      ],
+      "effect": "true once hello has answered with the capability 'noteLevel'",
+      "bridge": {
+        "local": "hello caps"
+      }
+    },
+    {
+      "name": "pluginLevel",
+      "kind": "method",
+      "sync": true,
+      "returns": "boolean",
+      "nativeOnly": true,
+      "ref": "engine-bridge/bridge-engine.js",
+      "args": [
+        {
+          "name": "l",
+          "type": "object | null",
+          "fields": {
+            "level": "0..1.5",
+            "secs": "s 0.05..60",
+            "slot": "int 0..15 (absent = every place)",
+            "cut": "Hz 1000..20000 (absent = as it is)"
+          }
+        },
+        {
+          "name": "when",
+          "type": "number",
+          "units": "engine s",
+          "optional": true,
+          "note": "absent/past = now"
+        }
+      ],
+      "callers": [
+        "controller.js (pluginLevel)"
+      ],
+      "bridge": {
+        "op": "play",
+        "e": "level"
+      }
+    },
+    {
       "name": "sounds",
       "kind": "property",
       "nativeOnly": true,
@@ -6792,7 +6839,7 @@
       {
         "op": "play",
         "args": {
-          "e": "'on'|'off'|'pedal'|'wheel'|'bend'|'swell'|'panic'|'fade'|'input'",
+          "e": "'on'|'off'|'pedal'|'wheel'|'bend'|'swell'|'panic'|'fade'|'input'|'level'",
           "n": "int?",
           "vel": "int?",
           "touch": "touch?",
@@ -6805,7 +6852,10 @@
           "seconds": "s?",
           "when": "engine s?",
           "from": "{port, keyboard?, channel?, slot?}?",
-          "fade": "s?"
+          "fade": "s?",
+          "slot": "int?",
+          "level": "number?",
+          "cut": "Hz?"
         },
         "reply": "{ok}",
         "maps": [
@@ -6820,7 +6870,8 @@
           "swell",
           "allNotesOff",
           "fadeOutAll",
-          "noteInput"
+          "noteInput",
+          "pluginLevel"
         ]
       },
       {

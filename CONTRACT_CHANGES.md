@@ -18319,3 +18319,21 @@ note still brings the level back at once, and releases the plugin's notes. `soun
   | 8 s | -47.7 | -32.1 | -26.0 | -20.1 | -14.1 | -8.3 | -3.0 | 0 |
 
   A 3 s re-strike of a full pad under the pedal dips to -5.1 dB on the way.
+
+### `play.level`, and PANIC without a session (2.4, D73, plugin API 1.3)
+
+- **Core.** `NoteOn` sub kNotePlugin (from a `@plugin:` source) tags the voice (`VoicePool` is a `VoiceTags`);
+  `Op::PluginLevel` moves an instrument's `SourceLevel` (inst/source_level.h): level and cut on a raised cosine, computed per
+  sample. Not at rest, tagged voices render into their own bus (the organ's key click too), which is filtered, scaled and
+  added; at rest nothing is split and renders are bit-identical. `Op::NoteSource` and `LegatoTo` `f.b` pass a voice between
+  plugin and player (30 ms). Perform keeps each place's ramp, so an instrument changed in between starts at the level of now.
+  Settling: leaving notes keep their level.
+- **Bridge** (minor 10, capability `noteLevel`): `play {e:'level', slot?, level, seconds, cut?}`; without `level` the session is
+  over. bridge-engine `noteLevels`, `pluginLevel`; controller `canLevelPlugins`, `pluginLevel`.
+- **Plugin API.** `play.level {place?, level 0..1.5, secs 0.05..60, cut? 1000..20000}` → `{level}`, 2 a second burst 4, from
+  `"api": "1.3"`; `caps.level`, `caps.levelMax`. `failed` on an engine without it.
+- **PANIC, Fade out, reload.** createPlayHost `emitAll` → rigShell `pluginPlayEvent {all, name, data, except}` →
+  RigPluginPlayRuns (pure, in RigPluginPlayPolicy.swift): every run that has had a session gets `play.stopped`.
+- **Tests.** core tests/test_plugin_level.cpp (10; every synth and organ patch at level 0), tests/test_fade_in.cpp,
+  tests/test_reverb_cut.cpp; unit play, play-mirror, kbd; shell attack, scene-snap; swift-unit play; ui-v6-edit and
+  remote-full "ATTACK"; the self-test's plugins-play row (play.level, fade, PANIC with no session).

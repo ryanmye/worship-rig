@@ -1338,3 +1338,20 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **The web engine stays frozen** and is never sent the three rows: its `setParam` takes an unknown reverb row for the
   return level. Edit says so there, as it does for the pad drone (D62).
 - **Bridge**: minor 10, capabilities `noteFade` and `roomCut`, contract 1.4.0.
+
+## D73: A plugin moves the level of its own notes (`play.level`, plugin API 1.3, Rig 2.4; coordinator's brief, 2026-12-21)
+
+- **Why.** Music that plays by itself needs to swell and thin out under held notes, and a plugin could only send more
+  notes or fewer.
+- **Only its own notes.** A plugin's voices are tagged when they start and rendered into a bus of their own while the
+  level is anywhere but at rest. The player's notes on the same place, and the place's own level, are never touched: a
+  gain on the place was not an option. Nothing about it is saved in a song, a snapshot or a setting.
+- **A key the player presses while a plugin holds it is the player's**: the voice comes up to its full level in 30 ms and
+  stays out of the plugin's reach. A plugin that joins the player's note gets no hold of it.
+- **When the session ends the level is 1 again, but the notes that are leaving keep the level they have.** The brief said
+  back to 1 over a second; with the notes still ringing, a plugin that had thinned itself out would swell up just when
+  the player started. A new session's note that comes while they ring takes the second. PANIC, the end of a Fade out and
+  a song switch do the same.
+- **The cut** (1 to 20 kHz) is on the same bus: a state-variable low-pass, so it can sweep at any speed without ticks.
+- **PANIC and Fade out are told to every plugin that has played in its run**, with a session open or not. A plugin that
+  waited for the player to finish used to start again by itself after a PANIC.

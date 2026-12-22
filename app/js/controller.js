@@ -1977,6 +1977,24 @@ export function createController(o) {
     return !!(engine && engine.noteSources === true && engine.noteSlots === true);
   }
   /**
+   * ATTACK (2.4, D73): whether the engine can move the level of a plugin's own notes (the 2.0 core's capability
+   * 'noteLevel'). The web engine (app/js/engine, frozen) can't.
+   * @returns {boolean}
+   */
+  function canLevelPlugins() {
+    return !!(engine && engine.noteSources === true && engine.noteLevels === true);
+  }
+  /**
+   * ATTACK (D73): the level of the playing plugin's own notes (never the player's, never the place's own level), from
+   * where it is now. Not kept anywhere: no song, snapshot or setting holds it.
+   * @param {{level:number, secs:number, place?:number, cut?:number}|null} l  null = back to 1
+   * @returns {boolean}
+   */
+  function pluginLevel(l) {
+    if (secondary || !canLevelPlugins()) return false;
+    return call('pluginLevel', l ? { level: l.level, secs: l.secs, slot: l.place, cut: l.cut } : null) === true;
+  }
+  /**
    * PLAYNOTES: `cb(note)` on every note-on the player plays (not a plugin's).
    * @param {(note:number) => void} cb
    * @returns {() => void} unsubscribe
@@ -5439,6 +5457,8 @@ export function createController(o) {
     pluginNote, // PLAYNOTES (2.2)
     onPlayerNote, // PLAYNOTES (2.2)
     canAimPlaces, // PLAYNOTES (2.2, play.notes `place`)
+    canLevelPlugins, // ATTACK (2.4, play.level)
+    pluginLevel,
     canPlaySounds, // SOUNDS (2.3)
     pluginSound, // SOUNDS (2.3)
     /** PANIC2: the id of the song whose drone a double PANIC stopped (transient; null = none). */

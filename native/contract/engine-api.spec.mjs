@@ -5,7 +5,8 @@
 // OUT (D42): 1.1.0 = output pairs (additive: hello minor 7, capability 'outputs'; CONTRACT_CHANGES "OUT")
 // PLAYNOTES (D67): 1.2.0 = a note aimed at one place (additive: hello minor 8, capability 'noteSlot', `from.slot`)
 // SOUNDS (D71): 1.3.0 = plugins' recordings (additive: hello minor 9, capability 'sounds', op and event `sound`)
-// ATTACK (D72): 1.4.0 = fade-in and the Room's cuts (additive: hello minor 10, capabilities 'noteFade' (`play {fade}`,
+// ATTACK (D72, D73): 1.4.0 = fade-in, the Room's cuts and the level of a plugin's own notes (additive: hello minor 10,
+// capabilities 'noteLevel' (`play {e:'level'}`), 'noteFade' (`play {fade}`,
 // slots.<i>.attack) and 'roomCut' (fx.reverb.lowCut / highCut))
 export const CONTRACT_VERSION = '1.4.0';
 export const PROTOCOL = 1;
@@ -218,6 +219,16 @@ export const METHODS = [
   { name: 'noteFades', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (pluginNote)'],
     effect: "true once hello has answered with the capability 'noteFade'", bridge: { local: 'hello caps' } },
+  // ATTACK (D73, minor 10, capability 'noteLevel'): the level of a plugin's own notes ('@plugin:' sources), held ones
+  // included, from where it is now; null = back to 1 (leaving notes keep theirs). Never the player's notes.
+  { name: 'noteLevels', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (canLevelPlugins)'],
+    effect: "true once hello has answered with the capability 'noteLevel'", bridge: { local: 'hello caps' } },
+  { name: 'pluginLevel', kind: 'method', sync: true, returns: 'boolean', nativeOnly: true,
+    ref: 'engine-bridge/bridge-engine.js', args: [a('l', 'object | null', { fields: { level: '0..1.5',
+      secs: 's 0.05..60', slot: 'int 0..15 (absent = every place)', cut: 'Hz 1000..20000 (absent = as it is)' } }),
+      WHEN],
+    callers: ['controller.js (pluginLevel)'], bridge: { op: 'play', e: 'level' } },
   // SOUNDS (D71, minor 9, capability 'sounds'): a plugin's recordings, played by the native core. The page names one by
   // the ref Swift gave the core with `sound {action:'file'}`; it never sees a path. Events: `sound`.
   { name: 'sounds', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
@@ -474,16 +485,19 @@ export const BRIDGE = {
       when: 'engine s?' },
       reply: '{files?, changed?}',
       order: ['key', 'files', 'config'], maps: ['drone.setKey', 'drone.configure', 'drone.attachFiles'] },
-    { op: 'play', args: { e: "'on'|'off'|'pedal'|'wheel'|'bend'|'swell'|'panic'|'fade'|'input'", n: 'int?', vel: 'int?',
+    { op: 'play', args: { e: "'on'|'off'|'pedal'|'wheel'|'bend'|'swell'|'panic'|'fade'|'input'|'level'", n: 'int?',
+      vel: 'int?',
       touch: 'touch?',
       down: 'bool?', src: "'mod'|'expr'|'vol'|'virtual'?", value: 'number?', glide: 's?', x: 'number?', start: 'bool?',
-        seconds: 's?', when: 'engine s?', from: '{port, keyboard?, channel?, slot?}?', fade: 's?' },
+        seconds: 's?', when: 'engine s?', from: '{port, keyboard?, channel?, slot?}?', fade: 's?',
+        slot: 'int?', level: 'number?', cut: 'Hz?' },
       // from: KBD (D42, minor 6): on / off / pedal from one source (port = input id, keyboard = its name, channel
       // 1..16); without it the call is source-less, as before
       // fade: ATTACK (D72, minor 10, capability 'noteFade'): e 'on': this note's fade-in, 0..8 s
+      // level, slot, cut, seconds: ATTACK (D73, 'noteLevel'): e 'level'; without `level` the session is over
       reply: '{ok}', maps: ['noteOn', 'noteOff', 'sustain', 'modWheel', 'expression', 'volumeCC', 'setWheel',
         'pitchBend', 'swell',
-        'allNotesOff', 'fadeOutAll', 'noteInput'] },
+        'allNotesOff', 'fadeOutAll', 'noteInput', 'pluginLevel'] },
     { op: 'click', args: { action: "'start'|'stop'|'config'", countIn: 'int?', quietAfter: 'bool?', level: '0..1?',
       record: 'bool?',
       output: "'main'|'aux'|2|3|4|5|6|7|8?", when: 'engine s?' },  // OUT: a pair number

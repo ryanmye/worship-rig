@@ -116,6 +116,43 @@ func testPlay(_ scratch: String) {
         expect(errCode(out) == "invalid" && hostCalls(out).isEmpty, "play: fade \(f) is refused")
     }
 
+    // ATTACK (API 1.3): play.level, its shape, its bucket (2 a second, burst 4)
+    let lv = #"{"level":0.4,"secs":20,"place":1,"cut":2500}"#
+    expect(errCode(playSession().receive(call(1, "play.level", lv), now: 1)) == "invalid", "play.level needs API 1.3")
+    let l3 = playSession(api: "1.3")
+    expect(hostCalls(l3.receive(call(1, "play.level", lv), now: 1)) == ["play.level"], "play.level goes on")
+    l3.answered(1)
+    for (i, a) in [#"{"level":1.51,"secs":1}"#, #"{"level":-0.1,"secs":1}"#, #"{"level":true,"secs":1}"#, #"{"secs":1}"#,
+                   #"{"level":1}"#, #"{"level":1,"secs":0.04}"#, #"{"level":1,"secs":61}"#,
+                   #"{"level":1,"secs":1,"place":16}"#, #"{"level":1,"secs":1,"place":1.5}"#,
+                   #"{"level":1,"secs":1,"cut":999}"#, #"{"level":1,"secs":1,"cut":"2000"}"#].enumerated() {
+        let out = l3.receive(call(2 + i, "play.level", a), now: 3 + Double(i))
+        expect(errCode(out) == "invalid" && hostCalls(out).isEmpty, "play.level \(a) is refused")
+    }
+    var levels = 0
+    for i in 0..<6 {
+        if hostCalls(l3.receive(call(50 + i, "play.level", lv), now: 40)) == ["play.level"] { levels += 1 }
+        l3.answered(50 + i)
+    }
+    expect(levels == 4, "play.level burst 4 (\(levels))")
+
+    // ATTACK (2.4): which runs hear about PANIC and Fade out (RigPluginPlayRuns)
+    var runs = RigPluginPlayRuns()
+    expect(runs.everyone(reason: "panic", except: nil).isEmpty, "runs: nobody has played")
+    runs.started("a", 1)
+    runs.started("b", 7)
+    runs.closed("b") // it waits: play.stop, or the player played
+    expect(runs.playing == ["a": 1] && runs.heard == ["a": 1, "b": 7], "runs: b waits")
+    expect(runs.everyone(reason: "panic", except: "a") == ["b": 7], "runs: PANIC also reaches the one that waits")
+    expect(runs.everyone(reason: "fade", except: nil) == ["a": 1, "b": 7], "runs: Fade out too")
+    expect(runs.everyone(reason: "player", except: nil).isEmpty && runs.everyone(reason: nil, except: nil).isEmpty,
+           "runs: the player's notes are for the session only")
+    expect(runs.ended("b") == false && runs.everyone(reason: "panic", except: nil) == ["a": 1], "runs: b's run is over")
+    expect(runs.ended("a") && runs.heard.isEmpty, "runs: a had a session to end")
+    runs.started("c", 2)
+    runs.closed("c")
+    expect(runs.reloaded() == ["c": 2] && runs.heard.isEmpty && runs.playing.isEmpty, "runs: a reload tells all, once")
+
     // the buckets: play.notes 4 a second, burst 8; play.start / stop 2 a second, burst 4
     let b = playSession()
     var passedNotes = 0
@@ -153,5 +190,8 @@ func testPlay(_ scratch: String) {
     expect(Set(a1.keys) == ["now", "caps"] && (a1["caps"] as? [String: Any])?["places"] as? Bool == true
            && (a1["caps"] as? [String: Any])?["placeMax"] as? Int == 15, "play: start answer with places")
     let a2 = RigPluginPlayPolicy.startAnswer(["now": 0])
+    let a3 = RigPluginPlayPolicy.startAnswer(["now": 0, "level": true])
+    expect((a1["caps"] as? [String: Any])?["level"] as? Bool == false
+           && (a3["caps"] as? [String: Any])?["level"] as? Bool == true, "play: caps.level from the page")
     expect((a2["caps"] as? [String: Any])?["places"] as? Bool == false, "play: places false when the page can't aim")
 }

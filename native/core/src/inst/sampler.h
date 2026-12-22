@@ -117,6 +117,7 @@ class SamplerInstrument final : public Instrument {
   void releaseVoice(VoiceId id, std::int64_t frame, double fadeSec) override;
   void fadeNote(int note, std::int64_t frame, double seconds) override;  // INTERFACE-CHANGE(T14) O-W3-1
   void refadeNote(int note, std::int64_t frame, std::int64_t killedFrame, double seconds) override;  // RESTRIKE
+  inst::VoiceTags *voiceTags() override { return &pool_; }  // INTERFACE-CHANGE(ATTACK) D73
   unsigned outputChannels() const override { return 2; }
   void setVoiceCap(unsigned cap) override;
   /** D4: voices counted against the caps (held + released). */

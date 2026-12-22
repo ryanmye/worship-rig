@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "graph/unit.h"
+#include "inst/source_level.h"
 #include "model/patch.h"
 #include "runtime/command.h"
 
@@ -94,6 +95,13 @@ struct NoteFrom {
   int slot = -1;
 };
 
+/** ATTACK (D72 / D73): what a note brings beside its key: its own fade-in (s, NaN = each slot's `attack`) and whether it
+ *  is a plugin's (its level is Perform::pluginLevel's). */
+struct NoteOwn {
+  double fade = NAN;
+  bool plugin = false;
+};
+
 /** KBD (D42): a layer's input filter (`song {inputs}`), as the controller sends it: an empty keyboard = any keyboard
  *  (also a named one that is not connected: the controller's fallback), channel 0 = any channel. */
 struct LayerInput {
@@ -122,7 +130,7 @@ class Perform {
   bool noteOnFrom(std::uint8_t src, int note, int vel, double when, const yyjson_val *touch, double fade = NAN);
   bool noteOffFrom(std::uint8_t src, int note, double when);
   /** noteOn with the keyboard's curve already compiled (null = linear): the sleep queue's replay. */
-  bool noteOnTouch(int note, int vel, double when, const Touch *kbd, double fade = NAN);
+  bool noteOnTouch(int note, int vel, double when, const Touch *kbd, NoteOwn own = {});
   bool noteOff(int note, double when);
   bool sustain(bool down, double when);
 
@@ -151,6 +159,10 @@ class Perform {
    *  message since launch, so its pedal holds its own notes only. */
   bool pedalKnown(const std::string &name) const;
 
+  /** ATTACK (D73, `play {e:'level'}`): the level of a plugin's own notes on a place (-1 = every one), held ones
+   *  included, from where it is to `level` (0..1.5) over `secs`; `cut` Hz (1000..20000 = open; NaN = leave it). Never
+   *  the player's notes, never the slot's own level. A NaN level: the session is over, back to 1 (settle). */
+  void pluginLevel(int slot, double level, double secs, double cut, double when);
   void allNotesOff(double when);
   void fadeOutAll(double seconds, double when);
   void noteInput(double when);
@@ -218,6 +230,7 @@ class Perform {
     // pedaled_ it goes when the last of them is up. KBD3 (D50 amendment): in sounding_, the pedals of the keyboards
     // that let go of the voice while their pedal was down and another source still held it; they keep holding it.
     bool own = false;
+    bool plugin = false;  // ATTACK (D73): the voice is a plugin's (it follows pluginLevel)
     std::vector<std::uint16_t> pedals;
     std::vector<std::uint16_t> holders;
   };
@@ -227,12 +240,14 @@ class Perform {
     int channel;
     bool every = false;  // KBD2 (D50): '@kb' / '@ui', the computer and on-screen keys: every layer accepts it
     int slot = -1;       // PLAYNOTES (D67): aimed at this one place only (its range and filter don't apply)
+    bool plugin = false;  // ATTACK (D73): a plugin's ('@plugin:…')
   };
   struct MonoNote {
     int phys, sn;
     double v;
     int vel;  // raw velocity (the instrument's velocity layers)
-    double fade = 0;  // ATTACK (D72): its fade-in (s)
+    double fade = 0;      // ATTACK (D72): its fade-in (s)
+    bool plugin = false;  // ATTACK (D73)
   };
   struct Mono {  // audio.js sc.mono
     std::vector<MonoNote> notes;  // Map insertion order
@@ -261,7 +276,8 @@ class Perform {
   bool send(const Command &c);
   double tOf(double when) const;
   std::int64_t frameOf(double t) const;
-  void sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel = 0, double fade = 0, bool carry = false);
+  void sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel = 0, double fade = 0, bool carry = false,
+                bool plugin = false);
   /** ATTACK (D72): a note's fade-in on a channel: its own, else the slot's `attack`; 0 on anything but a sampler. */
   static double fadeIn(const Channel &ch, const SlotPatch &c, double own);
   void sendFade(UnitSlot u, int sn, double t, double seconds);
@@ -273,7 +289,7 @@ class Perform {
   void release(const Entry &e, double t);
   /** One slot of a note-on (audio.js noteOn's loop body after the split check): false = skipped (out of range). */
   bool startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int vel, const Touch &kbd, double t, Entry &e,
-                 double fade);
+                 NoteOwn own);
   /** One entry of a note-off (audio.js noteOff's loop body): mono, under the pedal, or released. `by` joins e.pedals
    *  when `pedalDown`; the entry is held while e.pedals is not empty (KBD3: also by earlier releasers' pedals). */
   void releaseEntry(Entry &e, int n, double t, bool pedalDown, std::uint16_t by);
@@ -289,7 +305,7 @@ class Perform {
   bool accepts(int slot, const LayerInput &in, const Src &s) const;
   /** PLAYNOTES (D67): `note` has voices started the filtered way (held per source). */
   bool ownVoices(int note) const;
-  bool pressFiltered(std::uint16_t src, int note, int vel, double when, const Touch *kbd, double fade = NAN);
+  bool pressFiltered(std::uint16_t src, int note, int vel, double when, const Touch *kbd, NoteOwn own = {});
   bool releaseSrc(std::uint16_t src, int note, double when);
   bool sustainPort(std::uint16_t port, bool down, double when);
   /** KBD3: `group`'s pedal (and with `sustainUp` the sustain as a whole, 0) is up: off every still-held voice. */
@@ -302,7 +318,7 @@ class Perform {
   void unpedal(std::size_t i);
   void unpedalAll();
   Mono &mono(std::uint32_t ch);
-  void monoOn(const Channel &c, int phys, int sn, double v, int vel, double t, double fade);
+  void monoOn(const Channel &c, int phys, int sn, double v, int vel, double t, NoteOwn own);
   void monoOff(std::uint32_t ch, int phys, double t, const std::vector<std::uint16_t> &pedals);
   void monoSwitch(std::uint32_t ch, const MonoNote &target, double t);
   bool monoTarget(std::uint32_t ch, const SlotPatch &cfg, MonoNote &out);
@@ -336,6 +352,17 @@ class Perform {
     double killedAt, until;
   };
   std::vector<Restruck> restruck_;
+  // ATTACK (D73): the plugin's level per place as sent, so a unit that comes later (a changed instrument) starts there
+  struct PlaceLevel {
+    inst::LevelRamp ramp;
+    std::uint32_t ch = 0;  // the channel that has it
+  };
+  PlaceLevel levels_[kMaxSlots];
+  void sendLevel(UnitSlot u, std::uint16_t sub, const inst::LevelRamp &r, double secs, double cut, double t);
+  /** Before a plugin's note on a channel: the level it has not heard of yet. */
+  void syncLevel(int slot, std::uint32_t ch, double t);
+  /** The player joins a note a plugin started: the voice is the player's from here. */
+  void takeOver(Entry &e, int n, double t);
   std::map<std::uint32_t, Mono> mono_;
   bool pedal_ = false;
   double pedalDownAt_ = 0, inputAt_ = -1e300;

@@ -178,3 +178,23 @@ test('pluginNote passes a note’s own fade, on the note-on only', async () => {
   assert.deepEqual(notes.map((c) => c.at(-1).fade), [3, 0, undefined, undefined]);
   assert.equal(notes[0][3].from.slot, 0);
 });
+
+test('pluginLevel: to the 2.0 core only, never into the song; the web engine says no', async () => {
+  const { ctl, engine, store } = await setup();
+  engine.pluginLevel = (l) => {
+    engine.calls.push(['pluginLevel', l]);
+    return true;
+  };
+  assert.equal(ctl.canLevelPlugins(), false, 'a core without noteLevel');
+  engine.noteLevels = true;
+  const before = JSON.stringify(store.currentSong());
+  assert.equal(ctl.canLevelPlugins(), true);
+  assert.equal(ctl.pluginLevel({ level: 0.4, secs: 3, place: 1 }), true);
+  assert.equal(ctl.pluginLevel(null), true);
+  assert.deepEqual(engine.calls.filter((c) => c[0] === 'pluginLevel').map((c) => c[1]),
+    [{ level: 0.4, secs: 3, slot: 1, cut: undefined }, null]);
+  assert.equal(JSON.stringify(store.currentSong()), before);
+  const web = await setup({ native: false });
+  assert.equal(web.ctl.canLevelPlugins(), false);
+  assert.equal(web.ctl.pluginLevel({ level: 0.4, secs: 3 }), false);
+});
