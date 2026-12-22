@@ -259,6 +259,7 @@ void NoteFx::cut(std::uint32_t ch, double t, bool end) {
   Command c{};
   c.op = Op::StepCut;
   c.aux = end ? 1 : 0;
+  c.f.a = static_cast<double>(stepId_);  // not the steps sent again after it
   post(ch, c, frameAt(t));
 }
 

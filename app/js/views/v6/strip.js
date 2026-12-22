@@ -15,7 +15,7 @@ import {
 } from '../components/stepChip.js';
 import { hasChange } from '../../shared/song-diff.js';
 import { MAX_SLOTS } from '../../shared/params.js';
-import { slotMuteState, stepPanelNeed, SILENT_NOTE } from './perform-lib.js';
+import { slotMuteState, stepPanelNeed, SILENT_NOTE, noteFxWord } from './perform-lib.js';
 import { slotColor, button, popover, HOLD_MS } from './lib.js';
 
 
@@ -34,7 +34,9 @@ export function createStrip(v, i) {
   let info = null;
 
   const nm = h('span.v6-nm', { 'data-testid': `v6-name-${i}`, text: '—' });
-  const who = h('div.v6-who', { 'data-testid': `v6-who-${i}` }, h('span.v6-ico', { 'aria-hidden': 'true' }), nm);
+  // ARP (D76): a note effect is on (Edit › Chord & Arp)
+  const fxFlag = h('span.v6-nfx', { hidden: true, 'data-testid': `v6-nfx-${i}` });
+  const who = h('div.v6-who', { 'data-testid': `v6-who-${i}` }, h('span.v6-ico', { 'aria-hidden': 'true' }), nm, fxFlag);
   // U2 (D18 "On iPad, tap the instrument first"; D24.3: on every pointer): the name picks this instrument's range bar
   // on the keyboard; its strip shows an outline and "changing range" while it is picked
   const pickFlag = h('div.v6-pickflag', { text: 'changing range', hidden: true, 'data-testid': `v6-pickflag-${i}` });
@@ -261,6 +263,9 @@ export function createStrip(v, i) {
     else el.removeAttribute('title');
     name = empty ? 'Empty' : x.name;
     setText(nm, name);
+    const word = noteFxWord(slot);
+    setText(fxFlag, word);
+    fxFlag.hidden = !word;
     nm.title = empty ? 'No instrument yet: Change picks one' : x.title;
     tile.setLabel(name);
     f.setLabel(`${name} level`);

@@ -18415,3 +18415,27 @@ untouched; no new third-party code; no bridge change.
 
 - **Tests.** core tests/test_surround.cpp, test_surround_cpu.cpp, test_sound.cpp; unit plugins/surround; swift-unit surround;
   settings "SURROUND"; ui-v6 panels "SURROUND"; the self-test's `plugins-surround` row.
+
+## ARP (2.6): Easy Chord and an arpeggiator per place (D76)
+
+- **PARAMS** (111 rows): `slots.<i>.arp` (off, up, down, updown, played, random), `arpRate` (1/4, 1/8, 1/8t, 1/16, 1/8d;
+  1/8), `arpOctaves` 1..3, `arpLength` 0.1..1 of a step (0.8), `chord` (off, triad, sus2, add9, open), `chordBass`. All
+  `offAbsent` and `native`; `isOffValue` and the store's `strictParam` take enum and bool rows now.
+- **Core.** `model/notefx.{h,cpp}` (NoteFx, owned by Perform; control thread). `Perform::startSlot` hands a key of a slot
+  that `NoteFx::takes()` to `keyDown`; its Entry has `fx` (the key's id), and `release` / the pedal / the pedal-hold timer
+  end in `keyUp` / `keyPedal`. A line is kept by channel id, so a song change leaves a held one on its instrument.
+  `NoteFx::clockChanged` after `setTempo`, `setTimeSig`, `clickStart`, `clickStop`; `slotChanged` for a set row and a
+  commit.
+- **Audio thread.** `Op::StepCut` and the NoteOn / NoteOff flag `kNoteStep` (number in `f.e`): takes back pending steps up
+  to a number, and with aux bit 0 ends the sounding ones. `Op::MoveUnit` takes a unit's pending steps along. No
+  allocation.
+- **A plugin's note under the player's key**: on a slot with an effect the plugin's voice goes and the player's plays
+  through the effect (`Perform::retake`); the effect stops with the last key that isn't a plugin's.
+- **Snapshots** (`SCENE_NOTEFX`): each filled slot's `arp` and `chord`, 'off' included; a snapshot saved before 2.6 has
+  neither and leaves the song's. `noteFxOf(song)` for the controller's scene move.
+- **Edit.** An eighth category, Chord & Arp, between Room & Echo and Advanced: Easy Chord, Bass note, Arpeggiator, Order,
+  Speed, Octaves, Note length. **Perform**: "Chord", "Arp" or "Chord + Arp" beside the instrument's name (`v6-nfx-<i>`).
+- **Bridge** minor 12, capability `noteFx`; contract 1.6.0.
+- **Not in it.** The plugin API's song format (`songs.make`) has no names for the rows; the held-chord readout shows the
+  keys pressed, not Easy Chord's notes.
+- **Tests.** core tests/test_notefx.cpp; shell notefx; ui-v6-edit "ARP (D76)".

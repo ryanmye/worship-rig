@@ -259,14 +259,14 @@ void Graph::cutSteps(const Command &c) {
   if (c.target >= kUnitSlots) return;
   for (std::size_t i = 0; i < heapN_; ++i) {
     Command &on = heap_[i];
-    if (!isStep(on) || on.target != c.target || on.op != Op::NoteOn) continue;
+    if (!isStep(on) || on.target != c.target || on.op != Op::NoteOn || on.f.e > c.f.a) continue;
     for (std::size_t k = 0; k < heapN_; ++k)
       if (isStep(heap_[k]) && heap_[k].op == Op::NoteOff && heap_[k].f.e == on.f.e) heap_[k].op = Op::None;
     on.op = Op::None;
   }
   if (!(c.aux & 1u)) return;
   for (std::size_t i = 0; i < heapN_; ++i) {
-    if (!isStep(heap_[i]) || heap_[i].target != c.target) continue;
+    if (!isStep(heap_[i]) || heap_[i].target != c.target || heap_[i].f.e > c.f.a) continue;
     Command off = heap_[i];
     heap_[i].op = Op::None;
     off.frame = c.frame;

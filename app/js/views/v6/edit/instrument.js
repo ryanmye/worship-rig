@@ -16,7 +16,7 @@ import {
   sentence, spaceNoun,
 } from '../../edit/lib.js';
 import { defaultSlot, describe, formatValue } from '../../../shared/params.js';
-import { noteName } from '../../../shared/music.js';
+import { noteName, keyName } from '../../../shared/music.js';
 import { SPACE_PRESETS, ECHO_PRESETS, matchPreset } from '../../../shared/fx-presets.js';
 import {
   smartSlidersFor, slotPath, wordFor, formatSmart, describeSlot, sendWords,
@@ -53,6 +53,8 @@ export const CATEGORIES = Object.freeze([
   { id: 'sustain', label: 'Sustain', blurb: 'what the sustain pedal does to it', dot: ['sustain', 'release',
     'pedalHold'] },
   { id: 'sends', label: 'Room & Echo', blurb: 'how much of it goes into the shared effects', dot: ['sends'] },
+  { id: 'notes', label: 'Chord & Arp', blurb: 'one key plays a chord; held keys play in turn', // ARP (D76)
+    dot: ['chord', 'chordBass', 'arp', 'arpRate', 'arpOctaves', 'arpLength'] },
   { id: 'adv', label: 'Advanced', blurb: 'pan, width, fade in, transpose, voices and its own settings',
     dot: ['pan', 'width', 'attack', 'transpose', 'mono', 'bendEnabled'] }, // ATTACK (D72): + Fade in
 ]);
@@ -86,6 +88,26 @@ const MONO_OPTS = [
   { value: 'lowest', label: 'Lowest note', title: 'Single note: only the lowest note you hold plays' },
   { value: 'highest', label: 'Highest note', title: 'Single note: only the highest note you hold plays' },
 ];
+// ARP (D76): the note effects, in the PARAMS enums' values
+const CHORD_OPTS = [
+  { value: 'off', label: 'Off', title: 'A key plays its own note' },
+  { value: 'triad', label: 'Simple', title: 'The plain three-note chord' },
+  { value: 'sus2', label: 'Sus2', title: 'Open and floating: the second in place of the third' },
+  { value: 'add9', label: 'Add9', title: 'The chord with a ninth on top' },
+  { value: 'open', label: 'Wide', title: 'The plain chord, spread out' },
+];
+const ARP_OPTS = [
+  { value: 'up', label: 'Up' }, { value: 'down', label: 'Down' },
+  { value: 'updown', label: 'Up & down' }, { value: 'played', label: 'As played', title: 'In the order you pressed them' },
+  { value: 'random', label: 'Random' },
+];
+const RATE_OPTS = [
+  { value: '1/4', label: '1/4' }, { value: '1/8d', label: '1/8 dotted' }, { value: '1/8', label: '1/8' },
+  { value: '1/8t', label: '1/8 triplet' }, { value: '1/16', label: '1/16' },
+];
+const ARP_OCTAVES = [1, 2, 3].map((v) => ({ value: v, label: String(v) }));
+/** ARP (D76): the core's tempo for a song without one (model/notefx.h kNoTempo). */
+const ARP_NO_TEMPO = 90;
 const OCTAVE_TEXT = { 1: 'an octave up', 2: 'two octaves up', '-1': 'an octave down', '-2': 'two octaves down' };
 const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea, button:not([disabled]), [tabindex]';
 const refKey = (ref) => (ref ? `${ref.type}:${ref.id}` : '');
@@ -221,6 +243,13 @@ export function categorySummary(cat, slot, meta, i) {
       const ch = Number(s.chorus) || 0;
       const chorus = ch > 0.0005 ? ` · chorus ${pct(ch)}` : '';
       return `${pct(Number(s.reverb) || 0)} · ${pct(Number(s.delay) || 0)}${chorus}`;
+    }
+    case 'notes': { // ARP (D76)
+      const on = (opts, v) => opts.find((o) => o.value === v)?.label;
+      const parts = [];
+      if (slot.chord) parts.push(`Chord ${on(CHORD_OPTS, slot.chord)}`);
+      if (slot.arp) parts.push(`Arp ${on(ARP_OPTS, slot.arp)} ${slot.arpRate || '1/8'}`);
+      return parts.join(' · ') || 'Off';
     }
     case 'adv': {
       const parts = [];
@@ -440,6 +469,7 @@ export function mountInstrument(host, ctx, opts, env) {
       case 'touch': body = buildTouch(binder); break;
       case 'sustain': body = buildSustain(binder, slot, meta); break;
       case 'sends': body = buildSends(binder); break;
+      case 'notes': body = buildNotes(binder); break;
       default: body = buildAdvanced(binder, slot, meta);
     }
     paneHost.replaceChildren(body);
@@ -892,6 +922,64 @@ export function mountInstrument(host, ctx, opts, env) {
     return h('div.v6e-sends', {}, space.el, echo.el, chorus.el, what, h('div.v6e-row', {}, toFx));
   }
 
+  // ---- ARP (2.6, D76): Easy Chord and the arpeggiator (slots.<i>.chord* / arp*; a snapshot holds both on / off) ----
+  function buildNotes(binder) {
+    const box = h('div.v6e-notes', { 'data-testid': 'v6e-notes' });
+    if (!hasParam(P('arp'))) return box;
+    const heard = () => slotOf(ctx.view?.() || ctx.song()) || {};
+    const seg = (addr, label, options, testid, how) => binder.ctl(P(addr),
+      (onChange) => choice(C, { label, options, onChange, testid }), how);
+    const chord = seg('chord', 'Easy Chord', CHORD_OPTS, 'v6e-chord');
+    const bass = binder.ctl(P('chordBass'), (onChange) => C.toggle({
+      label: 'Bass note', title: 'Adds the chord’s root below it', onChange,
+    }));
+    bass.el.dataset.testid = 'v6e-chord-bass';
+    const chordSay = h('p.v6e-hint', { 'aria-live': 'polite', 'data-testid': 'v6e-chord-say' });
+    let order = 'up'; // what the switch turns on: the order it had
+    const arp = binder.ctl(P('arp'), (onChange) => C.toggle({
+      label: 'Arpeggiator', title: 'The keys you hold play one after another', onChange,
+    }), {
+      read: () => (heard().arp || 'off') !== 'off',
+      write: (on) => ctx.set(P('arp'), on ? order : 'off'),
+    });
+    arp.el.dataset.testid = 'v6e-arp';
+    const how = seg('arp', 'Order', ARP_OPTS, 'v6e-arp-order', { read: () => heard().arp || order });
+    const rate = seg('arpRate', 'Speed', RATE_OPTS, 'v6e-arp-rate');
+    const octaves = seg('arpOctaves', 'Octaves', ARP_OCTAVES, 'v6e-arp-octaves');
+    const e = describe(P('arpLength'));
+    const length = binder.ctl(P('arpLength'), (onChange) => wordSlider({
+      label: 'Note length', min: e.min, max: e.max, default: e.default, ends: ['short', 'joined'], format: pct,
+      word: (v) => (v < 0.35 ? 'Short' : v < 0.95 ? 'Medium' : 'Joined'), onChange,
+    }), { write: (v) => ctx.set(P('arpLength'), Math.round(v * 100) / 100) });
+    length.el.classList.add('v6e-tall');
+    length.el.dataset.testid = 'v6e-arp-length';
+    const arpSay = h('p.v6e-hint', { 'aria-live': 'polite', 'data-testid': 'v6e-arp-say' });
+    const arpBox = h('div.v6e-arpbox', {}, how.el, rate.el, octaves.el, length.el);
+    Object.assign(pane.ctl, { chord, bass, arp, arpOrder: how, arpRate: rate, arpOctaves: octaves, arpLength: length });
+    const web = browserEngine(ctx.engine) ? ' In this browser you hear your own notes; it plays in the Worship Rig app.'
+      : '';
+    binder.fn([`${REL()}.chord`, `${REL()}.arp`, `${REL()}.mono`, `${REL()}.sustain`, 'tempo', 'hearIn', 'minor'], () => {
+      const s = ctx.view?.() || ctx.song();
+      const sl = slotOf(s);
+      if (!sl) return;
+      const key = keyName(s.hearIn, !!s.minor);
+      const single = !!sl.mono && sl.mono !== 'off';
+      bass.el.hidden = !sl.chord || (single && !sl.arp);
+      setText(chordSay, !sl.chord ? 'One key plays a whole chord that fits the song’s key.'
+        : `${single && !sl.arp ? 'Voices is set to a single note, so a key plays the chord’s root.'
+          : `One key plays a chord in ${key}.`} A key outside ${key} plays the chord just below it.${web}`);
+      if (sl.arp) order = sl.arp;
+      arpBox.hidden = !sl.arp;
+      const bpm = Number(s.tempo) > 0 ? `at the song’s ${Math.round(s.tempo * 10) / 10} BPM`
+        : `at ${ARP_NO_TEMPO} BPM, as the song has no tempo`;
+      setText(arpSay, !sl.arp ? 'The keys you hold play one after another, in time with the song.'
+        : `Hold ${sl.chord ? 'a key' : 'a few keys'}: they play in turn ${bpm}.${
+          sl.sustain === false ? '' : ' The sustain pedal keeps them going.'}${web}`);
+    });
+    box.append(chord.el, bass.el, chordSay, h('div.v6e-row', {}, arp.el), arpBox, arpSay);
+    return box;
+  }
+
   // ATTACK (2.4, D72): Fade in (slots.<i>.attack), in Advanced after Width: every note of a sampled sound swells in over
   // this long. A synth has no slider here: most have their own Fade-in (their attack) under Sound.
   function buildFadeIn(binder, slot, specs, row) {
@@ -1269,7 +1357,7 @@ export function mountInstrument(host, ctx, opts, env) {
       r.el.classList.toggle('on', sel);
       r.el.tabIndex = sel ? 0 : -1;
       r.el.disabled = !slot;
-      setText(r.sum, slot ? categorySummary(c.id, c.id === 'sends' ? heard : slot, meta, i) : '');
+      setText(r.sum, slot ? categorySummary(c.id, c.id === 'sends' || c.id === 'notes' ? heard : slot, meta, i) : '');
       r.dot.hidden = !slot || !dots.has(c.id);
     }
     const orient = navIsRow() ? 'horizontal' : 'vertical';

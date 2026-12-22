@@ -25,6 +25,8 @@ test('constants: at most 3 scenes, a glide inside the agreed 300–800 ms', () =
   assert.ok(SCENE_GLIDE_SEC >= 0.3 && SCENE_GLIDE_SEC <= 0.8);
 });
 
+const OFF = { arp: 'off', chord: 'off' }; // ARP (D76)
+
 test('normalizeScene / normalizeScenes: clamps, drops junk, absent when empty, idempotent', () => {
   assert.equal(normalizeScene(null), null);
   assert.equal(normalizeScene({ slots: [] }), null, 'nothing usable → null');
@@ -46,7 +48,8 @@ test('captureScene: each filled slot’s level (pre-mute) and ON, the drone leve
   // D26.1: also the drone's mode and the Space / Echo rows the song has (this fixture: reverb size only; no sends);
   // the drone key only with `own`
   assert.deepEqual(sc, {
-    slots: [{ gain: 0.8 }, { gain: 0.6, muted: true }, null, { gain: 0.5 }], drone: { gain: 0.5, mode: 'synth' },
+    // ARP (D76): and each slot's note effects, off included
+    slots: [{ gain: 0.8, ...OFF }, { gain: 0.6, muted: true, ...OFF }, null, { gain: 0.5, ...OFF }], drone: { gain: 0.5, mode: 'synth' },
     // ATTACK (D72): an off cut is absent in the song and held as its number here, so a scene that has one goes off again
     fx: { reverb: { size: 0.5, lowCut: 20, highCut: 20000 } }, wheel: 0.25,
   });
@@ -57,7 +60,7 @@ test('captureScene: each filled slot’s level (pre-mute) and ON, the drone leve
   // the legacy mute convention (gain 0 + mutedGain, no `muted`) reads the same
   const legacy = song();
   legacy.patch.slots[1] = slot(0, { mutedGain: 0.6 });
-  assert.deepEqual(captureScene(legacy).slots[1], { gain: 0.6, muted: true });
+  assert.deepEqual(captureScene(legacy).slots[1], { gain: 0.6, muted: true, ...OFF });
 });
 
 test('applyScene: overlays levels and mutes in the store convention, keeps everything else (fx by reference)', () => {
@@ -75,7 +78,7 @@ test('applyScene: overlays levels and mutes in the store convention, keeps every
   assert.equal(out.drone.mode, 'synth');
   assert.equal(s.patch.slots[0].gain, 0.8, 'the song itself is not changed');
   // capture(apply(s, sc)) gives back sc for the slots it holds
-  assert.deepEqual(captureScene(out).slots.slice(0, 2), sc.slots.slice(0, 2));
+  assert.deepEqual(captureScene(out).slots.slice(0, 2), sc.slots.slice(0, 2).map((e) => ({ ...e, ...OFF })));
 });
 
 test('levelsOf / levelDiff: engine levels (0 while muted) and the writes between two states', () => {
@@ -132,7 +135,7 @@ test('tweakScene: live moves on top of a scene (fader, ON tile, drone level); a 
   assert.equal(tweakScene(null, live, 'slots.0.gain', NaN), null);
   // what you hear after the moves = scene + tweak, and Save keeps exactly that
   const heard = applyScene(live, t);
-  assert.deepEqual(captureScene(heard).slots.slice(0, 2), [{ gain: 0.4 }, { gain: 0.6 }]);
+  assert.deepEqual(captureScene(heard).slots.slice(0, 2), [{ gain: 0.4, ...OFF }, { gain: 0.6, ...OFF }]);
   assert.equal(captureScene(heard).drone.gain, 0.1);
 });
 

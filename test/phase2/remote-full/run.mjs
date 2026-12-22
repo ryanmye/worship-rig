@@ -943,7 +943,7 @@ try {
         }
         if (await visible(p, tid('rf-edit-more'))) await p.click(tid('rf-edit-more'));
         await p.click(tid(`v6e-tab-slot-${firstSlot()}`));
-        for (const c of ['sound', 'eq', 'range', 'touch', 'sustain', 'sends', 'adv']) {
+        for (const c of ['sound', 'eq', 'range', 'touch', 'sustain', 'sends', 'notes', 'adv']) {
           await p.click(tid(`v6e-cat-${c}`));
           await sleep(100);
         }

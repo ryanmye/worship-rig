@@ -209,6 +209,12 @@
 /* ATTACK (D72): the track's box is 28 px; these take a 44 px touch without moving anything (nothing beside is tappable) */
 .v6.v6-edit .v6e-tall .ev2-ws-track { height: 44px; margin: -8px 0; }
 .v6.v6-edit .v6e-tall .ev2-ws-input { height: 44px; }
+/* ARP (D76): Chord & Arp */
+.v6.v6-edit .v6e-notes :is(.v6e-arpbox, .toggle)[hidden] { display: none; }
+.v6.v6-edit .v6e-notes > .toggle { align-self: flex-start; }
+.v6.v6-edit .v6e-notes .toggle { min-height: 44px; }
+.v6.v6-edit .v6e-arpbox { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
+.v6.v6-edit .v6e-arpbox > .ev2-ws { flex: 1 1 200px; max-width: 420px; }
 .v6.v6-edit .v6e-advrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-tonehost { min-height: 0; }
