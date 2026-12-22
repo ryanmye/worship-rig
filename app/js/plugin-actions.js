@@ -308,6 +308,9 @@ export function createPlayHost(o) {
   const TICK_MS = 40;
   let s = null; // {id, session, t0, under, sched, timer, ducking}
   let lastPlayer = -Infinity; // ms of the player's last note-on (kept while the host lives)
+  // Fade out (2.3): the core restores the master at the next note-on, a plugin's too. So nothing new plays from here
+  // on, the notes that sound fade with the master, and no session opens until it is over (ms).
+  let fadeUntil = -Infinity;
 
   const sec = () => (s ? (nowMs() - s.t0) / 1000 : 0);
   const ctxNow = () => {
@@ -343,7 +346,8 @@ export function createPlayHost(o) {
   };
   const tick = () => {
     if (!s) return;
-    if (s.ducking && nowMs() - lastPlayer >= caps.underHoldSec * 1000) {
+    if (s.fading && nowMs() >= fadeUntil) return end('fade', { quiet: true });
+    if (s.ducking && !s.fading && nowMs() - lastPlayer >= caps.underHoldSec * 1000) {
       s.ducking = false;
       tell('play.player', { playing: false });
     }
@@ -361,23 +365,34 @@ export function createPlayHost(o) {
 
   const offPlayer = typeof c?.onPlayerNote === 'function' ? c.onPlayerNote(() => {
     lastPlayer = nowMs();
+    fadeUntil = -Infinity; // the player's note ends a Fade out (the core's rule)
     if (!s) return;
+    if (s.fading) return end('player', { quiet: true });
     if (!s.under) return end('player');
     if (!s.ducking) {
       s.ducking = true;
       tell('play.player', { playing: true });
     }
   }) : () => {};
+  /** Fade out: like PANIC for the plugin (it stays stopped until it is started again), but its notes fade away. */
+  const fade = (seconds) => {
+    fadeUntil = nowMs() + seconds * 1000;
+    if (!s || s.fading) return;
+    s.sched.dropPending(sec());
+    tell('play.stopped', { reason: 'fade' });
+    s.fading = true;
+  };
   const onAction = (e) => {
-    if (e?.detail?.type === 'panic') end('panic', { release: false });
+    if (e?.detail?.type === 'panic') end('panic', { release: false, quiet: s?.fading === true });
+    if (e?.detail?.type === 'fadeOutAll') fade(Number(e.detail.seconds) || 6);
   };
   const onSong = () => {
     if (!s) return;
     send(s.sched.releaseAll(sec()));
-    tell('play.released', { reason: 'song' });
+    if (!s.fading) tell('play.released', { reason: 'song' });
   };
   const onState = (e) => {
-    if (e?.detail?.state === 'restarted') end('audio', { release: false });
+    if (e?.detail?.state === 'restarted') end('audio', { release: false, quiet: s?.fading === true });
   };
   c?.addEventListener?.('action', onAction);
   c?.addEventListener?.('song', onSong);
@@ -391,9 +406,11 @@ export function createPlayHost(o) {
    */
   function handle(from, req) {
     const id = from.plugin;
-    const mine = s && s.id === id && s.session === from.session;
+    const mine = s && !s.fading && s.id === id && s.session === from.session;
     switch (req.op) {
       case 'start': {
+        if (nowMs() < fadeUntil) return fail('busy', 'Worship Rig is fading out');
+        if (s?.fading) end('fade', { quiet: true });
         if (typeof c?.pluginNote !== 'function') return fail('failed', 'this Worship Rig cannot play plugin notes');
         if (mine) return { ok: true, value: { now: sec() } };
         if (s && s.id !== id) return fail('busy', 'another plugin is playing');
@@ -402,7 +419,7 @@ export function createPlayHost(o) {
           return fail('busy', 'the player is playing');
         }
         s = { id, session: from.session, t0: nowMs(), under: from.under === true, sched: createPlayScheduler(caps),
-          timer: null, ducking: false };
+          timer: null, ducking: false, fading: false };
         s.timer = timers.setInterval(tick, TICK_MS);
         s.timer?.unref?.();
         // places: whether notes can be aimed at one place (Swift adds the rest of `caps`)

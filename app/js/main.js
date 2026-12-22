@@ -1824,7 +1824,8 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
       const d = typeof controller._sleepDebug === 'function' ? controller._sleepDebug() : null;
       const m = typeof controller.menuBarState === 'function' ? controller.menuBarState() : null;
       const st = controller.status || {};
-      return !!(d && Number.isFinite(d.idleMs) && d.idleMs >= PLUGIN_QUIET_MS && m && !m.droneOn && !st.recording);
+      return !!(d && Number.isFinite(d.idleMs) && d.idleMs >= PLUGIN_QUIET_MS && m && !m.droneOn && !st.recording
+        && !engine.sleepBlockers?.().includes('sounds')); // SOUNDS (2.3): nor while a plugin's recording plays
     } catch (e) {
       return false;
     }

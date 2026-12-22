@@ -77,6 +77,8 @@ function fakeShell(info) {
     pluginPanels: () => window.__shell.panels || { panels: [], items: {} },
     pluginPanelInput: (b) => (window.__shell.panelSent.push(['input', b.id, b.item, b.value]), null),
     pluginPanelShown: (b) => (window.__shell.panelSent.push(['shown', b.id, b.shown]), null),
+    // SOUNDS (2.3): RigPluginSounds.swift's end of the page's sound events
+    pluginSoundEvent: (b) => (window.__shell.panelSent.push(['sound', b.id, b.session, b.name, b.data.reason]), null),
     pluginPanelStart: (b) => (window.__shell.panelSent.push(['start', b.id]), true),
     // remote lane (D45): RigBus (the command bus + the browser remote), as rig_remote_info_json answers
     busPublish: (b) => {
@@ -1033,6 +1035,40 @@ test('native iPad app: About says iPad app; no Mac category; Start here offers n
     await a.until(() => document.body.dataset.view === 'edit' && !!document.querySelector('[data-testid="v6e-piano"]'));
     noLetters(await letters('[data-testid="v6e-piano"] .pkey-letter'), 'v6 Edit');
     await a.ev(() => window.__rig.ctx.setView('perform'));
+    assert.deepEqual(a.errors, []);
+  } finally {
+    await a.context.close();
+  }
+});
+
+// SOUNDS (2.3, D71): Swift's __rigShell.pluginSound through main.js, plugin-actions.js, the real controller and
+// BridgeEngine to the core (MockNative), and back: the player's note and PANIC stop a plugin's recording.
+test('SOUNDS (2.3): a plugin\'s recording through __rigShell in the Mac app; the player and PANIC stop it',
+  { timeout: 120000 }, async () => {
+  const a = await openApp({ platform: 'macos' });
+  try {
+    const from = { plugin: 'org.example.weather', session: 7, under: false };
+    const ref = 'org.example.weather/rain';
+    const sound = (req) => a.ev(([f, r]) => window.__rigShell.pluginSound(f, r), [from, req]);
+    const play = () => sound({ op: 'play', id: 'rain', ref, loop: true, gain: 0.5, room: 0, fade: 2, offset: 0 });
+    const said = (n) => a.until((k) => window.__shell.panelSent.filter((x) => x[0] === 'sound').length === k, n);
+    await a.until(() => window.__rig.controller.canPlaySounds() && window.__rig.engine.ctx.state === 'running');
+    // Swift tells the core which file the ref is; the page never sees the path
+    await a.ev((r) => window.__rig.engine._link.request('sound', { action: 'file', owner: 'org.example.weather', ref: r,
+      path: '/x/rain.wav' }), ref);
+    assert.deepEqual(await play(), { ok: true, value: null });
+    assert.deepEqual(await sound({ op: 'set', id: 'rain', gain: 0.2, fade: 1 }), { ok: true, value: { playing: true } });
+    await a.ev(() => { const m = window.__rig.midi; m._inject([0x90, 60, 90]); m._inject([0x80, 60, 0]); });
+    await said(1);
+    assert.deepEqual(await sound({ op: 'set', id: 'rain', gain: 0.2 }), { ok: true, value: { playing: false } });
+    assert.equal((await play()).error, 'busy', 'not at once after the player');
+    await a.page.waitForTimeout(2200);
+    assert.equal((await play()).ok, true);
+    await a.ev(() => window.__rig.controller.panic());
+    await said(2);
+    assert.deepEqual(await a.ev(() => window.__shell.panelSent.filter((x) => x[0] === 'sound')), [
+      ['sound', 'org.example.weather', 7, 'sounds.stopped', 'player'],
+      ['sound', 'org.example.weather', 7, 'sounds.stopped', 'panic']]);
     assert.deepEqual(a.errors, []);
   } finally {
     await a.context.close();
