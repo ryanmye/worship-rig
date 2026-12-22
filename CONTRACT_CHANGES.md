@@ -18611,6 +18611,11 @@ untouched; no new third-party code; no bridge change.
   `bad-command` / `invalid`: no switch, no word.
 - **The basic page is 53 KB** (34 before; its limit in the suite is 56 now, from 40). The full page loads `plugins.js` only once the
   Mac has a plugin that could play.
+- **Measured** in the real app (self-test mode, null output) with Ambient 1.1.0, both pages in Chromium on the same Mac: the
+  card 70 ms after the tap, a mood back from the Mac in 73 to 156 ms, Start shows Stop in 0.6 s, Stop in 8 s (Ambient fades
+  out). Nothing plays and no card is open: no message about plugins in 3 s.
+- **Seen on the way, not changed:** Ambient 1.1.0 pressed Start within half a second of its own launch stays at "Getting …
+  ready" (a call over Rig's rate isn't caught there); a press after that is fine, from the Mac or a phone.
 - **Tests.** hostkit `hostkit-remote-plugins`; swift-unit `testPhoneCards`; test/phase2/remote/cards.mjs and
   test/phase2/remote-full/cards.mjs (their run.mjs run them) over `test/phase2/remote/fake-plugin.mjs`; the self-test's
-  plugins-play row has a phone step.
+  plugins-play row has a phone step; `RIG_PHONECARD_DIR` (a plugin's folder) makes it hold the remote open for a real page.
