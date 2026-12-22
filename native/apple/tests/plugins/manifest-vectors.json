@@ -3313,7 +3313,7 @@
    }
   },
   {
-   "name": "SOUNDS: 33 sounds are too many",
+   "name": "SOUNDS: 33 sounds are too many below API 1.3",
    "base": "integration",
    "set": {
     "api": "1.2",
@@ -3513,6 +3513,806 @@
      },
      {
       "id": "s32",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   },
+   "host": true
+  },
+  {
+   "name": "SOUNDS: 64 sounds are fine from API 1.3",
+   "base": "integration",
+   "set": {
+    "api": "1.3",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "s0",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s1",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s2",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s3",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s4",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s5",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s6",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s7",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s8",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s9",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s10",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s11",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s12",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s13",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s14",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s15",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s16",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s17",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s18",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s19",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s20",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s21",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s22",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s23",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s24",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s25",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s26",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s27",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s28",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s29",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s30",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s31",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s32",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s33",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s34",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s35",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s36",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s37",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s38",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s39",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s40",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s41",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s42",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s43",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s44",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s45",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s46",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s47",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s48",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s49",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s50",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s51",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s52",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s53",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s54",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s55",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s56",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s57",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s58",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s59",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s60",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s61",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s62",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s63",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     }
+    ]
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "SOUNDS: 65 sounds are too many",
+   "base": "integration",
+   "set": {
+    "api": "1.3",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "s0",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s1",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s2",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s3",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s4",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s5",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s6",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s7",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s8",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s9",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s10",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s11",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s12",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s13",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s14",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s15",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s16",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s17",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s18",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s19",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s20",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s21",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s22",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s23",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s24",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s25",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s26",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s27",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s28",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s29",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s30",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s31",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s32",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s33",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s34",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s35",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s36",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s37",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s38",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s39",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s40",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s41",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s42",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s43",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s44",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s45",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s46",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s47",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s48",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s49",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s50",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s51",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s52",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s53",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s54",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s55",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s56",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s57",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s58",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s59",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s60",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s61",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s62",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s63",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s64",
       "file": "sounds/rain.m4a",
       "label": "Rain",
       "loop": true
