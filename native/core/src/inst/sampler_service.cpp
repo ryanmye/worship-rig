@@ -53,6 +53,8 @@ struct SamplerService::Load {
   std::vector<Entry> entries;
   std::shared_ptr<std::atomic<int>> lastNote;  // FULLER: SamplerSetup::lastNote
   bool asking = false;                         // FULLER: a refill's decodes are on their way
+  bool attached = false;                       // NEXTSONG: its unit plays while samples are still on their way
+  int tabled = 0;                              // NEXTSONG: `pending` when the last partial table was made
 };
 
 SamplerService::SamplerService(Model &m) : m_(m), leases_(std::make_shared<SamplerLeases>(nullptr)) {
@@ -106,8 +108,15 @@ SamplerZones *SamplerService::makeTable(Load &ld, bool final) {
     L.lo = ld.layers[li].first;
     L.hi = ld.layers[li].second;
     for (auto &e : ld.entries) {
-      if (e.layer != li || !e.buf) continue;
+      if (e.layer != li) continue;
       const SampleBuffer *b = e.buf;
+      if (!final && !b && cs && e.key != e.job.url) {
+        // NEXTSONG: the same sample decoded shorter (as a neighbour's are) plays until the long one is there
+        b = cs->cache().acquire(e.job.url);
+        if (b) L.samples.push_back({e.midi, b});
+        continue;
+      }
+      if (!b) continue;
       if (!final) {  // a partial table holds references of its own (the load keeps its ones for the final table)
         b = cs ? cs->cache().acquire(e.key) : nullptr;
         if (b != e.buf) {
@@ -175,6 +184,10 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
   // channels that no longer hold a sampler.
   auto ld = std::make_shared<Load>();
   s.lastNote = ld->lastNote = std::make_shared<std::atomic<int>>(-1);
+  const bool rt = m_.env().config && m_.env().config->mode == RIG_MODE_REALTIME;
+  // NEXTSONG: the first notes before the others (offline all are decoded here, in the manifest's order)
+  const std::vector<char> first = rt ? samples::firstNotes(*d, cs->lastPlayed(d->id)) : std::vector<char>{};
+  s.played = cs->startPlayed(d->id);
   ld->commitsAtBuild = commits_;
   ld->instSeq = spec.instSeq;
   ld->channel = spec.channel;
@@ -195,27 +208,29 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
     }
   }
   loads_.push_back(ld);
-  std::size_t k = 0;
-  for (std::size_t li = 0; li < d->layers.size(); ++li) {
-    for (const auto &smp : d->layers[li].samples) {
-      (void)smp;
-      const samples::SampleJob job = ld->entries[k].job;
-      ++ld->pending;
-      std::weak_ptr<Load> w = ld;
-      auto leases = leases_;
-      const std::size_t idx = k++;
-      // inline (offline) the callback runs before requestJob returns; realtime on a later pump()
-      bc.requestJob(job, 0, true, [this, w, leases, idx](const SampleBuffer *b) {
-        std::shared_ptr<Load> l = w.lock();
-        if (!l || l->cancelled) {
-          leases->release(b);
-          if (l && --l->pending == 0 && l->issued) finish(l);
-          return;
-        }
-        l->entries[idx].buf = b;
-        if (--l->pending == 0 && l->issued) finish(l);
-      });
-    }
+  std::vector<std::size_t> order(ld->entries.size());
+  for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+  if (rt)  // the pool takes the newest request first: the farthest from the middle goes in first
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+      if (first[a] != first[b]) return first[a] < first[b];
+      return std::abs(ld->entries[a].midi - 64) > std::abs(ld->entries[b].midi - 64);
+    });
+  for (const std::size_t idx : order) {
+    const samples::SampleJob job = ld->entries[idx].job;
+    ++ld->pending;
+    std::weak_ptr<Load> w = ld;
+    auto leases = leases_;
+    // inline (offline) the callback runs before requestJob returns; realtime on a later pump()
+    bc.requestJob(job, rt && first[idx] ? -1 : 0, true, [this, w, leases, idx](const SampleBuffer *b) {
+      std::shared_ptr<Load> l = w.lock();
+      if (!l || l->cancelled) {
+        leases->release(b);
+        if (l && --l->pending == 0 && l->issued) finish(l);
+        return;
+      }
+      l->entries[idx].buf = b;
+      if (--l->pending == 0 && l->issued) finish(l);
+    });
   }
   ld->issued = true;
   SamplerZones *z;
@@ -224,10 +239,34 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
     loads_.erase(std::remove(loads_.begin(), loads_.end(), ld), loads_.end());
     keepShort(ld);
   } else {
+    ld->tabled = ld->pending;
     z = makeTable(*ld, false);  // what is decoded already plays now; the rest follows (SamplerOp::Zones)
   }
   ++built_;
   return new SamplerInstrument(s, z, env.sampleRate);
+}
+
+// ---- NEXTSONG (D91): a sampler that plays while its samples still come -----------------------------------------------
+
+void SamplerService::sendPartial(Load &ld, double when) {
+  if (ld.tabled == ld.pending) return;  // nothing new
+  ld.tabled = ld.pending;
+  ++grown_;
+  m_.sendOwned(instSlot(static_cast<std::size_t>(ld.channel)), opOf(SamplerOp::Zones), makeTable(ld, false), when,
+               ld.instSeq);
+}
+
+void SamplerService::armGrow(double t) {
+  if (growArmed_ || std::none_of(loads_.begin(), loads_.end(), [](const auto &l) { return l->attached; })) return;
+  growArmed_ = true;
+  m_.sink().at(t + 0.1, [this](double tt) { grow(tt); });
+}
+
+void SamplerService::grow(double t) {
+  growArmed_ = false;
+  for (auto &ld : loads_)
+    if (ld->attached && !ld->cancelled) sendPartial(*ld, -1.0);
+  armGrow(t);
 }
 
 // ---- FULLER (D83): samples refused for room ---------------------------------------------------------------------
@@ -342,6 +381,19 @@ void SamplerService::onCommit(const PatchSpec &patch, double when) {
     const auto ch = static_cast<std::size_t>(ld->channel);
     if (ch >= slots || !patch.slots[ch].present || patch.slots[ch].instId != ld->instId) ld->cancelled = true;
   }
+  // NEXTSONG: a unit whose samples are still coming starts with those that are there. (Of two prepares since the last
+  // commit the newer one's unit is the one attached; a table for the other is refused by instSeq.)
+  for (auto &ld : loads_) {
+    if (ld->commitsAtBuild != commits_) {
+      if (patch.slots[ld->channel].instId != ld->instId) ld->attached = false;
+      continue;
+    }
+    ld->attached = !ld->cancelled && std::none_of(loads_.begin(), loads_.end(), [&](const auto &o) {
+      return o->channel == ld->channel && o->instSeq > ld->instSeq && o->commitsAtBuild == commits_;
+    });
+    if (ld->attached) sendPartial(*ld, when);
+  }
+  armGrow(std::max(when, m_.now()));
   ++commits_;
   std::vector<std::shared_ptr<Load>> done;
   done.swap(unattached_);
@@ -366,10 +418,13 @@ void SamplerService::onCommit(const PatchSpec &patch, double when) {
 }
 
 std::string SamplerService::statsFields() {
+  int coming = 0;  // NEXTSONG: samples of the playing song still being decoded
+  for (const auto &ld : loads_) coming += ld->attached && !ld->cancelled ? ld->pending : 0;
   int lacks = 0;  // FULLER: samples the playing song waits for
   for (const auto &ld : short_) lacks += lacking(*ld);
   return "\"samplersBuilt\":" + std::to_string(built_) + ",\"samplerLateTables\":" + std::to_string(lateTables_) +
-         ",\"samplesLacking\":" + std::to_string(lacks) + ",\"samplesRefilled\":" + std::to_string(refilled_);
+         ",\"samplesLacking\":" + std::to_string(lacks) + ",\"samplesRefilled\":" + std::to_string(refilled_) +
+         ",\"samplesComing\":" + std::to_string(coming) + ",\"samplerPartialTables\":" + std::to_string(grown_);
 }
 
 }  // namespace rig

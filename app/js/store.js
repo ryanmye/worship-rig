@@ -1339,12 +1339,44 @@ export function normalizeSong(raw, id, { legacy = false } = {}) {
   return out;
 }
 
+/** NEXTSONG (D91): the longest "Fade the pads across" of a set, seconds. */
+export const PAD_FADE_MAX = 30;
+/**
+ * NEXTSONG: the places of a setlist Next and Prev pass over (setlists.<id>.skip; absent = none).
+ * @param {object|null} sl
+ * @returns {number[]}
+ */
+export function skipOf(sl) {
+  return sl && Array.isArray(sl.skip) ? sl.skip.filter((i) => Number.isInteger(i) && i >= 0 && i < sl.songIds.length) : [];
+}
+/** NEXTSONG: a set's "Fade the pads across" in seconds; 0 = off (setlists.<id>.padFade absent). */
+export function padFadeOf(sl) {
+  const v = sl ? Number(sl.padFade) : 0;
+  return v > 0 ? Math.min(PAD_FADE_MAX, v) : 0;
+}
+
 function normalizeSetlist(raw, id, songs) {
   if (!isObj(raw)) return null;
   // U7a: never a trial song (Song bank Try it) in a setlist
-  const ids = Array.isArray(raw.songIds) ? raw.songIds.filter((s) => typeof s === 'string' && songs[s] && !isTrialId(s))
-    : [];
-  return { ...raw, id, name: str(raw.name, 'Setlist', 120), songIds: ids };
+  const keep = (s) => typeof s === 'string' && songs[s] && !isTrialId(s);
+  const all = Array.isArray(raw.songIds) ? raw.songIds : [];
+  const out = { ...raw, id, name: str(raw.name, 'Setlist', 120), songIds: all.filter(keep) };
+  if ('skip' in out) { // NEXTSONG: the places move up where a song before them is gone
+    const at = [];
+    let j = 0;
+    all.forEach((s, i) => {
+      if (!keep(s)) return;
+      if (Array.isArray(raw.skip) && raw.skip.includes(i)) at.push(j);
+      j++;
+    });
+    if (at.length) out.skip = at;
+    else delete out.skip;
+  }
+  if ('padFade' in out) {
+    if (typeof raw.padFade === 'number' && padFadeOf(raw)) out.padFade = padFadeOf(raw);
+    else delete out.padFade;
+  }
+  return out;
 }
 
 function normalizeMidiLearn(raw) {
@@ -1557,6 +1589,7 @@ function normalizeSettings(raw, songs, setlists) {
     && (!SONG_TAP_ACTIONS.includes(out.songTapAction) || out.songTapAction === SONG_TAP_DEFAULT)) {
     delete out.songTapAction;
   }
+  if (hasOwn(out, 'pressGuard') && out.pressGuard !== false) delete out.pressGuard; // NEXTSONG (D91)
   // 2.0 Sound (D1, D2, D4): optional, absent = the default (no SCHEMA bump); a value off the list is dropped
   for (const k of Object.keys(SOUND_2_CHOICES)) {
     if (!hasOwn(out, k)) continue;
@@ -2782,6 +2815,8 @@ export function createStore(opts = {}) {
         if (rest.length || !Array.isArray(value)) return null;
         return { segs, value: value.filter((s) => typeof s === 'string' && state.songs[s] && !isTrialId(s)) };
       }
+      if (field === 'padFade') return rest.length ? null : { segs, value: padFadeOf({ padFade: value }) || undefined };
+      if (field === 'skip') return null; // NEXTSONG: setSkip
       return { segs, value: clone(value) };
     }
     if (root === 'settings') {
@@ -2802,7 +2837,7 @@ export function createStore(opts = {}) {
           || k === 'recordParts'
           || k === 'outputNames' || k === 'surround' || k === 'favoriteInstruments'
           || k === 'programChangeChannel' || k === 'touchCurves'
-          || k === 'programChangeAction' || k === 'songTapAction' || hasOwn(SOUND_2_CHOICES, k);
+          || k === 'programChangeAction' || k === 'songTapAction' || k === 'pressGuard' || hasOwn(SOUND_2_CHOICES, k);
         return hasOwn(SETTINGS_VALIDATORS, k) || whole ? null : { segs, value: clone(value) };
       }
       // themes-setup: an unknown theme id is stored as the default (never an error, never a dead id)
@@ -2874,6 +2909,7 @@ export function createStore(opts = {}) {
         if (value === null || value === undefined || value === SONG_TAP_DEFAULT) return { segs, value: undefined };
         return SONG_TAP_ACTIONS.includes(value) ? { segs, value } : null;
       }
+      if (k === 'pressGuard') return { segs, value: value === false ? false : undefined }; // NEXTSONG: on = absent
       if (k === 'dynamicRange') {
         if (value === null || value === undefined) return { segs, value: undefined };
         const v = validDynRange(value); // a number, clamped to 1..6 (TOUCH, D43); 1 = absent (today's sound)
@@ -3186,6 +3222,22 @@ export function createStore(opts = {}) {
     if (before.pos < 0) return before.gap ? [] : putNavPos(-1, false);
     const r = fn(before.pos, before.gap);
     return putNavPos(r.pos, r.gap);
+  }
+  /**
+   * NEXTSONG (D91): write a setlist's songs; its skipped places follow the songs, as Perform's position does.
+   * @param {string} slId
+   * @param {string[]} ids
+   * @param {((pos:number, gap:boolean) => {pos:number, gap:boolean})|null} fn  null = the list is another one: none
+   * @returns {string[]} changed paths
+   */
+  function putSongs(slId, ids, fn) {
+    const was = skipOf(state.setlists[slId]);
+    const had = 'skip' in state.setlists[slId];
+    const paths = [put(['setlists', slId, 'songIds'], ids)];
+    if (!had) return paths;
+    const now = fn ? was.map((i) => fn(i, false)).filter((r) => !r.gap).map((r) => r.pos).sort((a, b) => a - b) : [];
+    paths.push(put(['setlists', slId, 'skip'], now.length ? now : undefined));
+    return paths;
   }
   const insertAtPos = (at) => (pos, gap) => ({ pos: (gap ? at < pos : at <= pos) ? pos + 1 : pos, gap });
   const removeAtPos = (idx) => (pos, gap) => {
@@ -3620,7 +3672,7 @@ export function createStore(opts = {}) {
         const ids = state.setlists[slId].songIds.slice();
         const at = Number.isInteger(o.index) ? Math.max(0, Math.min(ids.length, o.index)) : ids.length;
         ids.splice(at, 0, id);
-        paths.push(put(['setlists', slId, 'songIds'], ids));
+        paths.push(...putSongs(slId, ids, insertAtPos(at)));
       }
       if (o.select || !state.settings.currentSongId) paths.push(put(['settings', 'currentSongId'], id));
       changed(paths);
@@ -3649,7 +3701,7 @@ export function createStore(opts = {}) {
         // after the current entry when the original is the current song (reprise-safe), else after the first copy
         slAt = (before.listId === slId && !before.gap && ids[before.pos] === id ? before.pos : ids.indexOf(id)) + 1;
         ids.splice(slAt, 0, newId);
-        paths.push(put(['setlists', slId, 'songIds'], ids));
+        paths.push(...putSongs(slId, ids, insertAtPos(slAt)));
       }
       if (before.listId === null) paths.push(...reposition(before, null, insertAtPos(libAt)));
       else if (slAt >= 0) paths.push(...reposition(before, slId, insertAtPos(slAt)));
@@ -3666,7 +3718,10 @@ export function createStore(opts = {}) {
       const paths = [put(['songs', id], undefined), put(['songOrder'], state.songOrder.filter((s) => s !== id))];
       for (const slId of state.setlistOrder) {
         const sl = state.setlists[slId];
-        if (sl.songIds.includes(id)) paths.push(put(['setlists', slId, 'songIds'], sl.songIds.filter((s) => s !== id)));
+        if (!sl.songIds.includes(id)) continue;
+        paths.push(...putSongs(slId, sl.songIds.filter((s) => s !== id), (pos) => ({
+          pos: pos - sl.songIds.slice(0, pos).filter((s) => s === id).length, gap: sl.songIds[pos] === id,
+        })));
       }
       const after = navState(navBase());
       if (wasCurrent) {
@@ -3878,7 +3933,7 @@ export function createStore(opts = {}) {
       const ids = sl.songIds.slice();
       const at = Number.isInteger(index) ? Math.max(0, Math.min(ids.length, index)) : ids.length;
       ids.splice(at, 0, songId);
-      const paths = [put(['setlists', setlistId, 'songIds'], ids)];
+      const paths = putSongs(setlistId, ids, insertAtPos(at));
       paths.push(...reposition(before, setlistId, insertAtPos(at)));
       changed(paths);
       return true;
@@ -3889,7 +3944,7 @@ export function createStore(opts = {}) {
       const before = navState(navBase()); // U7a skeptic F1
       const ids = sl.songIds.slice();
       ids.splice(index, 1);
-      const paths = [put(['setlists', setlistId, 'songIds'], ids)];
+      const paths = putSongs(setlistId, ids, removeAtPos(index));
       paths.push(...reposition(before, setlistId, removeAtPos(index)));
       changed(paths);
       return true;
@@ -3904,7 +3959,7 @@ export function createStore(opts = {}) {
       ids.splice(at, 0, x);
       if (deepEqual(ids, list)) return false;
       const before = navState(navBase()); // U7a skeptic F1
-      const paths = [put(setlistId ? ['setlists', setlistId, 'songIds'] : ['songOrder'], ids)];
+      const paths = setlistId ? putSongs(setlistId, ids, moveAtPos(from, at)) : [put(['songOrder'], ids)];
       paths.push(...reposition(before, setlistId || null, moveAtPos(from, at)));
       changed(paths);
       return true;
@@ -3921,7 +3976,7 @@ export function createStore(opts = {}) {
       if (deepEqual(ids, sl.songIds)) return false;
       const old = sl.songIds;
       const before = navState(navBase());
-      const paths = [put(['setlists', setlistId, 'songIds'], ids)];
+      const paths = putSongs(setlistId, ids, null);
       paths.push(...reposition(before, setlistId, (pos, gap) => {
         if (gap) return { pos: Math.min(pos, ids.length), gap };
         const cur = old[pos];
@@ -3930,6 +3985,22 @@ export function createStore(opts = {}) {
         return at >= 0 ? { pos: at, gap: false } : { pos: Math.min(pos, ids.length), gap: true };
       }));
       changed(paths);
+      return true;
+    },
+    /**
+     * NEXTSONG (D91): Next and Prev pass over this place of the setlist, or play it again.
+     * @param {string} setlistId
+     * @param {number} index
+     * @param {boolean} on
+     * @returns {boolean} true when something changed
+     */
+    setSkip(setlistId, index, on) {
+      const sl = state.setlists[setlistId];
+      if (!sl || !Number.isInteger(index) || index < 0 || index >= sl.songIds.length) return false;
+      const was = skipOf(sl);
+      if (was.includes(index) === !!on) return false;
+      const now = on ? [...was, index].sort((a, b) => a - b) : was.filter((i) => i !== index);
+      changed([put(['setlists', setlistId, 'skip'], now.length ? now : undefined)]);
       return true;
     },
     moveSetlist(from, to) {
@@ -3957,17 +4028,28 @@ export function createStore(opts = {}) {
     navIds: () => navList().ids,
     /** Position of the current song in navIds() (−1 if absent). */
     currentIndex: () => currentIndex(),
+    /**
+     * NEXTSONG (D91): the entry `dir` steps from place `pos`, skipped places passed over.
+     * @param {number} pos  -1 = before the first
+     * @param {1|-1} dir
+     * @returns {{id:string, index:number}|null}
+     */
+    step(pos, dir) {
+      const { ids, setlist } = navList();
+      const skip = setlist ? skipOf(api.currentSetlist()) : [];
+      let j = pos + dir;
+      while (skip.includes(j)) j += dir;
+      return j >= 0 && j < ids.length ? { id: ids[j], index: j } : null;
+    },
     /** @returns {{index:number, prev:{id,index}|null, next:{id,index}|null}} */
     neighbors() {
       // UI6-U7a skeptic F4: from a trial song, Next / Prev / GO step from the entry it replaced (navBase), not from
       // the top of the list: a trial song is in no list, so Next during a trial went back to the first song
       const nav = navState(navBase());
-      const { ids } = nav;
-      const at = (j) => (j >= 0 && j < ids.length ? { id: ids[j], index: j } : null);
-      if (nav.gap) return { index: -1, gap: nav.pos, prev: at(nav.pos - 1), next: at(nav.pos) };
+      if (nav.gap) return { index: -1, gap: nav.pos, prev: api.step(nav.pos, -1), next: api.step(nav.pos - 1, 1) };
       const i = nav.pos;
-      if (i < 0) return { index: -1, prev: null, next: at(0) };
-      return { index: i, prev: at(i - 1), next: at(i + 1) };
+      if (i < 0) return { index: -1, prev: null, next: api.step(-1, 1) };
+      return { index: i, prev: api.step(i, -1), next: api.step(i, 1) };
     },
     next: () => api.neighbors().next?.id ?? null,
     prev: () => api.neighbors().prev?.id ?? null,

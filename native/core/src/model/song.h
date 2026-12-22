@@ -85,7 +85,10 @@ class SongGraph {
 
   // ---- 1.2 song switching --------------------------------------------------------------------------------------
   /** Builds the plan (instruments + strips of fresh slots, reuse of matching ones); only the latest token commits. */
-  std::uint32_t prepare(PatchSpec &&patch, std::uint32_t token);
+  std::uint32_t prepare(PatchSpec &&patch, std::uint32_t token, const SwitchOptions &o = {});
+  /** NEXTSONG (D91): inside a commit that lets the old song ring out as it was (prepare {carry}). */
+  bool carrying() const { return carrying_; }
+  double carriedReturn() const { return carriedReturn_; }  // the old song's fx.reverb.returnGain
   bool commit(std::uint32_t token, double when);
 
   // ---- 1.3 rows the Model owns ---------------------------------------------------------------------------------
@@ -195,6 +198,7 @@ class SongGraph {
     PatchSpec patch;
     PlanSlot slots[kMaxSlots];
     Routing routing;
+    SwitchOptions opts;  // NEXTSONG (D91)
     std::vector<std::function<void()>> onBuilt;  // CORE3: whenBuilt callbacks
   };
   struct Prebuilt {  // CORE3: a neighbour's instrument, built (or being built) ahead of its song switch
@@ -224,6 +228,7 @@ class SongGraph {
   void evictPrebuilt(std::size_t capBytes);
   // retire.cpp
   void retire(int slot, double when);
+  void retireAs(int slot, double when, const SwitchOptions &o);
   int pickRetireIndex();
   void armRetirePoll(double t);
   void pollRetiring(double t);
@@ -251,6 +256,8 @@ class SongGraph {
   WheelValues wheel_;
   Coalescer co_;
   std::int64_t slotFrame_[kUnitSlots];  // frame from which the Model's current occupant of each unit slot plays
+  bool carrying_ = false;     // NEXTSONG
+  double carriedReturn_ = 1;
   std::uint32_t bypass_ = 0;  // eqAudition 'bypass' per slot (audio.js _eqBypass)
   double dynRange_ = 1;
   std::function<void(std::uint32_t)> onDispose_;

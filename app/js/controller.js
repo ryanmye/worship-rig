@@ -35,7 +35,7 @@
 import {
   transposeSemisOf, audioSleepSecOf, COMPUTER_KEYBOARD, sound2Of, programChangeOf, songTapOf, DEVICE_LOCAL_SETTINGS,
   SCHEMA, SURROUND_MODES,
-  readDeviceSettings, deviceSettingUnset, DEVICE_SELECTIONS, isTrialId, normalizeSlot,
+  readDeviceSettings, deviceSettingUnset, DEVICE_SELECTIONS, isTrialId, normalizeSlot, padFadeOf,
 } from './store.js';
 import { compileTouch } from './shared/touch-curve.js';
 import {
@@ -153,6 +153,10 @@ export const LIBRARY_PIN_RADIUS = 1;
 export const LARGE_SET_PIN_RADIUS = 2;
 /** Unpinned warming of a large setlist stops at this share of the engine cache cap (it evicts down to 85 %). */
 const WARM_SHARE_OF_CAP = 0.8;
+/** NEXTSONG (D91): a second Next / Prev / GO press the same way within this long is a foot that slipped. */
+export const PRESS_GUARD_MS = 700;
+/** NEXTSONG: for this long after a change, Prev is Back: exactly where one was. */
+export const BACK_MS = 15000;
 export const LARGE_SET_NOTE = 'Large set: loading songs as you go';
 /** status.memory.note when the current song alone passes PIN_BUDGET_MB (L-8): it is pinned alone. */
 export const songAloneNote = (mb) => `This song alone is ${Math.round(mb)} MB`;
@@ -437,6 +441,7 @@ export function createController(o) {
     // its samples, before the switch starts). Both null when idle.
     cue: null,
     go: null,
+    back: null, // NEXTSONG: {id, index} Prev goes back to, for BACK_MS after a change
     wakeLock: false,
     pedal: false, // effective sustain (MIDI CC64 after pedalInvert, Space, on-screen) for the UI indicator
     instance: 'primary', // 'primary' | 'secondary' (H2)
@@ -484,12 +489,12 @@ export function createController(o) {
   let panicDroneId = null;
   let panicAt = null; // PANIC2: the time (o.now) of the last counted PANIC press, null after a double
 
-  function applySongLevel(song, prev, force, { drone = true } = {}) {
+  function applySongLevel(song, prev, force, { drone = true, change = false } = {}) {
     const semis = transposeSemisOf(song);
     if (force || !prev || semis !== transposeSemisOf(prev)) call('setTranspose', semis);
     const r = routingOf({ patch: enginePatch(song.patch) }); // UIA: a target past the engine's slots = 'none'
     if (force || !prev || !same(r, routingOf({ patch: enginePatch(prev.patch) }))) call('setRouting', r);
-    if (drone) applyDrone(song, prev, force);
+    if (drone) applyDrone(song, prev, force, change);
     applyOutputs(song, force); // OUT (D42): live edits of the layers' / drone's output pair (native only)
     if (force || !prev || song.tempo !== prev.tempo) call('setTempo', song.tempo ?? null);
     // v11-metronome: the time signature; a new song starts a new bar on the click's next free beat (never delays the
@@ -701,14 +706,19 @@ export function createController(o) {
     }
   }
 
-  function applyDrone(song, prev, force) {
+  /** NEXTSONG (D91): the current set's "Fade the pads across" in seconds; 0 = as the songs say. */
+  const setPadFade = () => (inSetlist() ? padFadeOf(store.currentSetlist()) : 0);
+  /** `change`: another song (NEXTSONG): a drone that sounds goes over with its level, in the set's fade if it has one. */
+  function applyDrone(song, prev, force, change = false) {
     const d = song.drone;
     const pd = prev && prev.drone;
     const key = { pc: song.hearIn, minor: !!song.minor };
+    const across = change ? setPadFade() : 0;
+    const sounds = change && pd && droneSent !== null && droneSent !== 'off';
     if (force || !lastDroneKey || lastDroneKey.pc !== key.pc || lastDroneKey.minor !== key.minor) {
       optional('setKeyContext', key.pc, key.minor);
       if (!lastDroneKey || lastDroneKey.pc !== key.pc || lastDroneKey.minor !== key.minor) {
-        droneCall('setKey', key.pc, { minor: key.minor }); // key first, so a mode change starts in the right key
+        droneCall('setKey', key.pc, { minor: key.minor, ...(across ? { fade: across } : {}) }); // key first, so a mode change starts in the right key
         lastDroneKey = key;
       }
     }
@@ -718,7 +728,11 @@ export function createController(o) {
       // with it, null = the synth drone (the native core keeps an absent one; the web engine ignores the field and
       // plays the synth drone). DRONESPEED (D63): so does the pad Speed, 1 when absent (the native core re-bakes a
       // playing pad at a new one; the web engine ignores it)
-      droneCall('configure', { ...d, instrument: d.instrument || null, padSpeed: dronePadSpeedOf(d) });
+      const glides = sounds && Number.isFinite(pd.gain) && Number.isFinite(d.gain) && pd.gain !== d.gain;
+      droneCall('configure', { ...d, ...(glides ? { gain: pd.gain } : {}), ...(across ? { fade: across } : {}),
+        instrument: d.instrument || null, padSpeed: dronePadSpeedOf(d) });
+      if (glides) call('setParam', 'drone.gain', d.gain, { glide: across || Math.max(0.1, Number(d.fade) || 0) });
+      if (across && Number.isFinite(d.fade)) call('setParam', 'drone.fade', d.fade); // the song's own from here on
     } else {
       for (const k of DRONE_NUM) if (d[k] !== pd[k]) call('setParam', `drone.${k}`, d[k]);
     }
@@ -982,8 +996,31 @@ export function createController(o) {
     liftedNotice();
   }
 
-  async function preparePatch(song) {
-    const r = call('prepare', enginePatch(song.patch)); // UIA: the web engine gets the first 4 slots
+  /**
+   * NEXTSONG (D91): how a song change is asked for, on a core that plays a song from its first notes on. The held notes
+   * and the room keep the old song's sound; with the set's fade, so do its pads for that long once let go.
+   */
+  function changeOptions() {
+    if (!firstNotes()) return undefined;
+    if (!applied) return { first: true };
+    const padFade = setPadFade();
+    const pads = padFade ? padPlaces(applied) : [];
+    return { first: true, carry: true, ...(pads.length ? { padFade, pads } : {}) };
+  }
+  /** The places of a song that hold a pad: the instrument's group or name says so. */
+  function padPlaces(song) {
+    const list = optional('listInstruments') || [];
+    return enginePatch(song.patch).slots.map((sl, i) => {
+      if (!sl || !sl.instrument) return -1;
+      const { type, id } = sl.instrument;
+      const e = Array.isArray(list) ? list.find((x) => x && x.ref && x.ref.type === type && x.ref.id === id) : null;
+      return /pad|string|choir/i.test(`${id} ${e ? `${e.group} ${e.name}` : ''}`) ? i : -1;
+    }).filter((i) => i >= 0);
+  }
+
+  async function preparePatch(song, o) {
+    const r = o ? call('prepare', enginePatch(song.patch), o)
+      : call('prepare', enginePatch(song.patch)); // UIA: the web engine gets the first 4 slots
     return r && typeof r.then === 'function' ? await r : r;
   }
 
@@ -1091,7 +1128,7 @@ export function createController(o) {
     emit('song-loading', { id });
     let token;
     try {
-      token = await preparePatch(song);
+      token = await preparePatch(song, changeOptions());
     } catch (err) {
       if (my === seq) {
         warn(`could not load "${song.name}": ${err && err.message}`);
@@ -1126,6 +1163,8 @@ export function createController(o) {
       return false;
     }
     const prev = applied;
+    const was = prev && selected ? { id: appliedId, index: appliedIndex, scene: sceneState, at: now(),
+      baseline: selected } : null;
     applied = song;
     appliedId = id;
     appliedIndex = store.currentIndex();
@@ -1137,7 +1176,7 @@ export function createController(o) {
     panicDroneId = null; // PANIC2: the song switch applies the new song's drone with force (applySongLevel below)
     mixGlides.clear(); // D26.1: the committed song set every send / return
     slotOrder = null;
-    applySongLevel(song, prev, true);
+    applySongLevel(song, prev, true, { change: !!prev });
     catchUp(song);
     setStatus({ loading: false, songId: id });
     // round2-shell #4: snapshot the song as committed (catchUp just sent edits made while it loaded), not as requested
@@ -1146,6 +1185,8 @@ export function createController(o) {
     const base = opts._baseline && opts._baseline.id === id ? opts._baseline.song : committed;
     selected = { id, song: base };
     trialCommitted(id);
+    if (opts._back) backAgain(opts._back);
+    else noteBack(was && !sameEntry(was, id, appliedIndex) && !isTrialId(was.id) && !isTrialId(id) ? was : null);
     // Lane S: the cue is spent once its entry plays (a cue on another song stays: GO is still to come)
     if (cue && sameEntry(cue, id, appliedIndex)) cue = null;
     publishCue();
@@ -1463,6 +1504,8 @@ export function createController(o) {
   let probing = false; // round4-controller C2: a setlist being sized (memMode 'large-set', reported as 'setlist')
   let memSetMB = null;
   const hasPreload = () => !secondary && !!engine && typeof engine.preload === 'function';
+  /** NEXTSONG (D91): the core loads and plays a song's first notes ahead of the rest. */
+  const firstNotes = () => !secondary && !!engine && engine.firstNotes === true;
   const patchesOf = (ids) => ids.map((id) => store.getSong(id)).filter(Boolean).map((s) => enginePatch(s.patch));
   /** True when a non-empty setlist drives navigation (store.navIds() is the setlist, not the library). */
   function inSetlist() {
@@ -1476,18 +1519,20 @@ export function createController(o) {
    * @returns {{ids: string[], cur: string|null}}
    */
   function windowCandidates(radius) {
-    const ids = store.navIds();
-    const n = store.neighbors();
     const cur = store.get().settings.currentSongId;
-    const pick = (d) => {
-      if (n.index >= 0) return [n.index + d, n.index - d];
-      if (Number.isInteger(n.gap)) return [n.gap + d - 1, n.gap - d];
-      return [d - 1]; // current song not in the list: its first songs are the next ones
-    };
     const hasCur = !!(cur && store.getSong(cur));
     const out = hasCur ? [cur] : [];
+    const add = (e) => e && store.getSong(e.id) && !out.includes(e.id) && out.push(e.id);
+    if (firstNotes()) { // NEXTSONG: what GO plays and where Back goes come before their neighbours
+      add(cue);
+      add(back);
+    }
+    let { next, prev } = store.neighbors(); // (current song not in the list: its first songs are the next ones)
     for (let d = 1; d <= radius; d++) {
-      for (const j of pick(d)) if (j >= 0 && j < ids.length && !out.includes(ids[j])) out.push(ids[j]);
+      add(next);
+      add(prev);
+      next = next && store.step(next.index, 1); // NEXTSONG: a skipped song is no neighbour
+      prev = prev && store.step(prev.index, -1);
     }
     return { ids: out, cur: hasCur ? cur : null };
   }
@@ -1495,9 +1540,10 @@ export function createController(o) {
     const r = call(name, ...args);
     return r && typeof r.then === 'function' ? await r : r;
   }
-  async function estimateMB(ids) {
+  async function estimateMB(ids, parts) {
     try {
-      const r = await optional('estimatePreloadMB', patchesOf(ids));
+      const r = await (parts ? optional('estimatePreloadMB', patchesOf(ids), { parts })
+        : optional('estimatePreloadMB', patchesOf(ids)));
       return r && Number.isFinite(r.mb) ? r : null;
     } catch {
       return null;
@@ -1563,13 +1609,59 @@ export function createController(o) {
    * call that finishes after a newer 'replace' would bring its own pins back (e.g. a whole-setlist pin undone by a
    * slower neighbour window): when that happens, the newest replace set is applied again (all decoded, so quick).
    */
-  async function pinSongs(ids, pin) {
+  async function pinSongs(ids, pin, parts) {
     if (!hasPreload()) return;
     const my = ++pinSeq;
-    if (pin === 'replace') lastPin = ids;
-    await engineCall('preload', patchesOf(ids), { pin });
+    const mine = { ids, parts };
+    const send = (x, p) => engineCall('preload', patchesOf(x.ids), { pin: p, ...(x.parts ? { parts: x.parts } : {}) });
+    if (pin === 'replace') lastPin = mine;
+    await send(mine, pin);
     const newest = lastPin;
-    if (my !== pinSeq && newest && newest !== ids) await engineCall('preload', patchesOf(newest), { pin: 'replace' });
+    if (my !== pinSeq && newest && newest !== mine) await send(newest, 'replace');
+  }
+  /**
+   * NEXTSONG (D91): fill the budget round the song that plays, step by step, each part kept as soon as it is decoded: the
+   * song itself; the first notes of the one that comes next and of the one before; the whole next; the whole one before; then
+   * the farther ones. What doesn't fit is left out: a song with its first notes in still plays at once.
+   */
+  async function fillWindow(radius, my) {
+    const { ids, cur } = windowCandidates(radius);
+    const [a, b, ...far] = ids.filter((id) => id !== cur);
+    const steps = [[a, 'first'], [b, 'first'], [a, 'all'], [b, 'all'],
+      ...far.flatMap((id) => [[id, 'first'], [id, 'all']])].filter(([id]) => id);
+    const kept = new Map(cur ? [[cur, 'all']] : []);
+    const plan = { ids: [...kept.keys()], mb: 0, oversizeMB: null, guessed: [] };
+    const price = (m) => estimateMB([...m.keys()], [...m.values()]);
+    const stale = () => my !== winSeq;
+    if (cur) {
+      await pinSongs([cur], 'replace', ['all']);
+      const e = await price(kept);
+      if (stale() || !e) return;
+      plan.mb = e.mb;
+      plan.oversizeMB = e.mb > PIN_BUDGET_MB ? e.mb : null;
+      pinPlan = plan;
+      if (plan.oversizeMB) return;
+    }
+    for (const [id, part] of steps) {
+      const more = new Map(kept).set(id, part);
+      let e = await price(more);
+      if (stale() || !e) return;
+      const budget = () => (e.capMB < PIN_BUDGET_MB ? e.capMB * 0.85 : PIN_BUDGET_MB); // the iPad's cache is smaller
+      if (e.mb > budget()) continue;
+      if (e.exact === false) { // never decoded: its size is a guess until it is
+        await engineCall('preload', patchesOf([id]), { pin: 'none', parts: [part] });
+        e = stale() ? null : await price(more);
+        if (stale() || !e) return;
+        if (e.mb > budget()) continue;
+      }
+      kept.set(id, part);
+      plan.ids = [...kept.keys()];
+      plan.mb = e.mb;
+      pinPlan = plan;
+      await pinSongs([...kept.keys()], 'replace', [...kept.values()]);
+      if (stale()) return;
+      publishCue(true); // the sign on Next
+    }
   }
   /**
    * L-8: the byte-budget window. The current song is always in (even alone over the budget: it is playing, and its
@@ -1630,6 +1722,7 @@ export function createController(o) {
   async function pinWindow(radius) {
     const my = ++winSeq;
     try {
+      if (firstNotes()) return void await fillWindow(radius, my);
       let plan = await planWindow(radius, { onlyExact: true });
       if (my !== winSeq) return;
       if (!plan) {
@@ -1702,7 +1795,8 @@ export function createController(o) {
         memSetMB = null;
         await pinWindow(LIBRARY_PIN_RADIUS);
       } else {
-        const ids = [...new Set(store.navIds())];
+        let ids = [...new Set(store.navIds())];
+        if (firstNotes()) ids = [...new Set([...windowCandidates(ids.length).ids, ...ids])]; // the nearest first
         const est = await estimateMB(ids);
         if (my !== preloadSeq) return;
         memSetMB = est ? est.mb : null;
@@ -2232,9 +2326,9 @@ export function createController(o) {
     }
     if (!pressed || prev) return;
     if (isPluginControl(id)) invokePlugin(id);
-    else if (id === 'nextSong') nextSong();
-    else if (id === 'prevSong') prevSong();
-    else if (id === 'go') go(); // Lane S (D6): a footswitch
+    else if (id === 'nextSong') press('next');
+    else if (id === 'prevSong') press('prev');
+    else if (id === 'go') press('go'); // Lane S (D6): a footswitch
     else if (id === 'cueNext') cueStep(1);
     else if (id === 'cuePrev') cueStep(-1);
     else if (id === 'panic') panic();
@@ -2518,8 +2612,7 @@ export function createController(o) {
     if (mod && !e.altKey) {
       if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && !inText && !onButton && !e.repeat) {
         e.preventDefault();
-        if (e.code === 'ArrowLeft') prevSong();
-        else nextSong();
+        press(e.code === 'ArrowLeft' ? 'prev' : 'next');
         return;
       }
       // the app menu owns ⌘. ⌘E ⌘R ⌘⇧F (Electron; the native Mac app's RigMenus since lane N5; not the iPad's)
@@ -2551,8 +2644,7 @@ export function createController(o) {
         if (!e.repeat) {
           // Lane S: Shift+←/→ walks the cue; ←/→ stay Prev / Next (1.x)
           if (e.shiftKey) cueStep(e.code === 'ArrowLeft' ? -1 : 1);
-          else if (e.code === 'ArrowLeft') prevSong();
-          else nextSong();
+          else press(e.code === 'ArrowLeft' ? 'prev' : 'next');
         }
         return;
       case 'Enter':
@@ -2761,10 +2853,20 @@ export function createController(o) {
     const cued = !playing && sameEntry(cue, id, index);
     const isGoing = !playing && !!going && sameEntry(going, id, index);
     let load;
+    const all = playing ? true : songReady(id);
+    const first = !playing && all === false && firstNotesIn(id); // NEXTSONG: Next plays at once, the rest follows
     if (playing) load = 'playing';
-    else if (warming.has(id) || isGoing || (status.loading && targetId === id)) load = 'loading';
-    else load = songReady(id) === false ? 'cold' : 'ready';
-    return { state: playing ? 'playing' : cued ? 'cued' : load, load, cued, going: isGoing };
+    else if (first && !(status.loading && targetId === id)) load = 'ready';
+    else if (warming.has(id) || warming.has(`${id}|first`) || isGoing || (status.loading && targetId === id)) load = 'loading';
+    else load = all === false ? 'cold' : 'ready';
+    return { state: playing ? 'playing' : cued ? 'cued' : load, load, cued, going: isGoing,
+      ...(first && load === 'ready' ? { partial: true } : {}) };
+  }
+  /** NEXTSONG (D91): are a song's first notes decoded? False too on an engine that has no first notes. */
+  function firstNotesIn(id) {
+    const song = store.getSong(id);
+    if (!song || !firstNotes() || typeof engine.firstNotesReady !== 'function') return false;
+    return engine.firstNotesReady(enginePatch(song.patch)) === true;
   }
 
   /**
@@ -2773,8 +2875,12 @@ export function createController(o) {
    * good, and a later cue or GO asks again instead of waiting on the stuck promise.
    * @returns {Promise|null} null when there is nothing to wait for
    */
-  function warm(id) {
-    if (warming.has(id)) return warming.get(id);
+  function warm(id, go = false) {
+    // NEXTSONG: a GO waits for the first notes alone, and in front of everything else
+    const first = go && firstNotes();
+    if (first && firstNotesIn(id)) return null;
+    const key = first ? `${id}|first` : id;
+    if (warming.has(key)) return warming.get(key);
     if (songReady(id) !== false || !hasPreload()) return null;
     const w = { timer: null };
     const cap = new Promise((r) => {
@@ -2783,21 +2889,22 @@ export function createController(o) {
         r();
       }, WARM_MAX_MS);
     });
-    const pre = engineCall('preload', patchesOf([id]), { pin: 'none' })
+    const pre = engineCall('preload', patchesOf([id]), first ? { pin: 'none', parts: ['first'], now: true }
+      : { pin: 'none', ...(firstNotes() ? { parts: ['all'] } : {}) })
       .catch((err) => warn(`could not load the cued song: ${err && err.message}`));
     const p = Promise.race([pre, cap]).then(() => {
       if (w.timer !== null) timers.clearTimeout(w.timer);
       w.timer = null;
       warmTimers.delete(w);
-      if (warming.get(id) === p) warming.delete(id);
+      if (warming.get(key) === p) warming.delete(key);
       if (!cueDisposed) publishCue(true); // S re-check R2: a warm-up settling after dispose() emits nothing
     });
     // a preload that settles after the cap: the chips re-read (its samples may be decoded now)
     pre.then(() => {
-      if (!cueDisposed && !warming.has(id)) publishCue(true);
+      if (!cueDisposed && !warming.has(key)) publishCue(true);
     });
     warmTimers.add(w);
-    warming.set(id, p);
+    warming.set(key, p);
     return p;
   }
 
@@ -2848,6 +2955,7 @@ export function createController(o) {
     cue = e;
     warm(id);
     publishCue();
+    if (firstNotes() && started && !lowResEff && memMode !== 'setlist') preloadNeighbors(); // it stays while it is cued
     return true;
   }
   /** Forget the cue (and a GO still waiting for it). */
@@ -2916,7 +3024,7 @@ export function createController(o) {
   }
 
   /** Switch to an entry, waiting for its samples first when they are known not to be decoded. */
-  function goTo(t, dir = 0) {
+  function goTo(t, dir = 0, extra = null) {
     if (going && sameEntry(going, t.id, t.index)) return going.promise; // second press while it waits / loads
     if (inflight && switching() && sameEntry(inflight, t.id, t.index)) return inflight.promise;
     dropPendingGo();
@@ -2929,7 +3037,7 @@ export function createController(o) {
       if (my !== goSeq || going !== g) return false;
       g.started = true;
       publishCue();
-      const p = trackSelect(t.id, { index: t.index }, dir);
+      const p = trackSelect(t.id, { index: t.index, ...extra }, dir);
       const done = () => {
         if (going === g) {
           going = null;
@@ -2939,7 +3047,7 @@ export function createController(o) {
       p.then(done, done);
       return p;
     };
-    const w = warm(t.id);
+    const w = warm(t.id, true);
     if (!w) {
       g.promise = run(); // nothing to wait for: switch now, as 1.x did
       return g.promise;
@@ -2969,8 +3077,55 @@ export function createController(o) {
       const n = store.neighbors();
       return dir > 0 ? n.next : n.prev;
     }
-    const j = pos + dir;
-    return j >= 0 && j < ids.length ? { id: ids[j], index: j } : null;
+    return store.step(pos, dir); // NEXTSONG: a skipped song is passed over
+  }
+
+  // ---- NEXTSONG (D91): Back, and a press that came twice
+  let back = null; // {id, index, scene, baseline, at}: where the last change came from
+  let backTimer = null;
+  function noteBack(b) {
+    if (backTimer !== null) timers.clearTimeout(backTimer);
+    backTimer = null;
+    back = b;
+    if (b) {
+      backTimer = timers.setTimeout(() => {
+        backTimer = null;
+        back = null;
+        setStatus({ back: null });
+      }, BACK_MS);
+    }
+    setStatus({ back: b ? { id: b.id, index: b.index } : null });
+  }
+  /** The place Prev goes back to now, or null (too long ago, or the set was changed there). */
+  function backTarget() {
+    if (!back || now() - back.at > BACK_MS || !store.getSong(back.id)) return null;
+    const e = entryOf(back.id, back.index);
+    return e.index === back.index && !isPlaying(e.id, e.index) ? e : null;
+  }
+  /** Back has landed: the snapshot that played there, with the moves made on it. */
+  function backAgain(b) {
+    noteBack(null);
+    const { n, tweak } = b.scene;
+    if (n === null || !goScene(n) || !tweak) return;
+    const from = live(applied);
+    sceneState = { ...sceneState, tweak };
+    sceneMove(from, live(applied));
+  }
+  let lastPress = null; // {dir, at}
+  /**
+   * A press on Next / Prev / GO by a foot, a key or a finger: the same way twice within PRESS_GUARD_MS is one press
+   * (settings.pressGuard false: every press counts). The other way is never held off.
+   * @param {'next'|'prev'|'go'} what
+   * @returns {Promise<boolean>}
+   */
+  function press(what) {
+    const dir = what === 'prev' ? -1 : 1;
+    const at = now();
+    if (settings().pressGuard !== false && lastPress && lastPress.dir === dir && at - lastPress.at < PRESS_GUARD_MS) {
+      return Promise.resolve(false);
+    }
+    lastPress = { dir, at };
+    return what === 'prev' ? prevSong() : what === 'go' ? go() : nextSong();
   }
   /**
    * Next / Prev (a cue is replaced). S1 audit risk 1: while a step is on its way (a GO waiting for its samples, or its
@@ -3004,10 +3159,8 @@ export function createController(o) {
     const base = cue || going;
     let t;
     if (base) {
-      const ids = store.navIds();
       const pos = entryOf(base.id, base.index).index;
-      const j = pos < 0 ? (dir > 0 ? 0 : -1) : pos + dir;
-      t = j >= 0 && j < ids.length ? { id: ids[j], index: j } : null;
+      t = pos < 0 && dir < 0 ? null : store.step(pos, dir);
     } else {
       const n = store.neighbors(); // during a switch the store is at the song on its way
       t = dir > 0 ? n.next : n.prev;
@@ -3029,7 +3182,13 @@ export function createController(o) {
   }
   /** Prev: clears a cue (stepSong) and steps back from the song you hear, or from the one on its way (O-AW-2). */
   function prevSong() {
-    return stepSong(-1);
+    const b = !going && !switching() ? backTarget() : null; // NEXTSONG: a wrong Next is taken back
+    if (!b) return stepSong(-1);
+    if (cue) {
+      cue = null;
+      publishCue();
+    }
+    return goTo(b, -1, { _back: back, _baseline: back.baseline });
   }
   /**
    * PANIC: every voice off (engine allNotesOff: 30 ms, pedal up, swell and bend dropped), the controller's held / pedal
@@ -4692,9 +4851,9 @@ export function createController(o) {
       case 'fadeOutAll':
         return fadeOutAll();
       case 'nextSong':
-        return nextSong();
+        return press('next');
       case 'prevSong':
-        return prevSong();
+        return press('prev');
       case 'toggleView':
         return toggleView();
       case 'record':
@@ -5505,10 +5664,10 @@ export function createController(o) {
       // v11-decisions (Ryan, checklist Q3): the global next / previous hotkeys = Perform's → / ← and the footswitch
       // (gapless switch, the setlist's end stops: no wrap); the popover / Tray keep stepping modes
       case 'nextSong':
-        nextSong();
+        press('next');
         break;
       case 'prevSong':
-        prevSong();
+        press('prev');
         break;
       default:
         break;
@@ -5562,6 +5721,7 @@ export function createController(o) {
     selectSong,
     nextSong,
     prevSong,
+    press, // NEXTSONG (D91)
     // Lane S (D6): Cue, then Go
     cueSong,
     clearCue,

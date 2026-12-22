@@ -32,6 +32,7 @@ struct EqBand {
   bool on = false;
   int type = EqPeak;
   double hz = 1000, db = 0, q = 0.707;
+  bool operator==(const EqBand &) const = default;
 };
 
 struct SlotEqSpec {

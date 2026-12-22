@@ -81,6 +81,13 @@ class SamplerService final : public Service {
   void armRefill(double t);
   void refill(double t);
   void refillDone(const std::shared_ptr<Load> &ld);
+  // NEXTSONG (D91): a song may play before all of its samples are decoded. While they land, its units get a new table
+  // every 0.1 s with what is there.
+  bool growArmed_ = false;
+  std::uint64_t grown_ = 0;
+  void sendPartial(Load &ld, double when);
+  void armGrow(double t);
+  void grow(double t);
   std::uint64_t built_ = 0, lateTables_ = 0;
 };
 

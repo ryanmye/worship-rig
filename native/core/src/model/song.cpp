@@ -276,7 +276,17 @@ bool SongGraph::paramsMatch(const SlotPatch &have, const SlotPatch &want) const 
   return true;
 }
 
-std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token) {
+/** NEXTSONG (D91): a note held in `a`'s channel would sound the same with `b`'s settings. (Octave, touch, range and the
+ *  like only matter to the next note.) */
+static bool sameSound(const SlotPatch &a, const SlotPatch &b) {
+  const bool rel = std::isfinite(a.release) == std::isfinite(b.release) &&
+                   (!std::isfinite(a.release) || a.release == b.release);
+  return a.gain == b.gain && a.pan == b.pan && a.width == b.width && std::equal(a.sends, a.sends + 3, b.sends) && rel &&
+         a.bendEnabled == b.bendEnabled && std::equal(a.spec.eq.bands, a.spec.eq.bands + kEqBands, b.spec.eq.bands) &&
+         a.spec.eq.cutHz == b.spec.eq.cutHz && a.spec.eq.hiCutHz == b.spec.eq.hiCutHz;
+}
+
+std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token, const SwitchOptions &o) {
   latestToken_ = token;  // a new token supersedes every older one (only the latest can commit)
   // core3f: the prebuild lane starts nothing new until every slot has taken its unit, so a prebuilt job of this song
   // is adopted unless lane 1 was building it when the switch began (at most one); per-slot promotes let it pop the
@@ -290,6 +300,7 @@ std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token) {
   }
   auto plan = std::make_unique<Plan>();
   plan->token = token;
+  plan->opts = o;
   plan->patch = std::move(patch);
   parseRouting(plan->patch.routingJson, plan->routing);
   // v11-memory switch headroom: while the new song decodes next to the playing one, these two songs' buffers stay
@@ -316,7 +327,9 @@ std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token) {
     // different instrument does. Everything on Main: always equal, so the reuse (and the render) is as before.
     if (cur.live && cur.cfg.instType == s.instType && cur.cfg.instId == s.instId &&
         paramsMatch(m_.active_.slots[i], s) &&
-        m_.effectivePair(m_.active_.slots[i].output) == m_.effectivePair(s.output)) {
+        m_.effectivePair(m_.active_.slots[i].output) == m_.effectivePair(s.output) &&
+        !(o.carry && cur.shell && cur.shell->publishedVoices() > 0 &&
+          (!sameSound(m_.active_.slots[i], s) || (o.padFade > 0 && (o.pads >> i & 1))))) {
       ps.kind = PlanSlot::Reuse;
       ps.reuseId = cur.id;
       continue;
@@ -527,6 +540,8 @@ bool SongGraph::commit(std::uint32_t token, double when) {
   takeBuilt(*plan_);  // CORE3: every off-thread instrument now (inline if its build has not started)
   std::unique_ptr<Plan> plan = std::move(plan_);
   const double t = tOf(when);
+  carrying_ = plan->opts.carry;
+  carriedReturn_ = m_.active_.reverb.returnGain;
   // round3-eq M1: pending coalesced song writes captured the old song's values and channels
   co_.cancelAll(isSongKey);
   routing_ = plan->routing;  // the new routing first (state only): fresh strips start at their real wheel factor
@@ -536,7 +551,7 @@ bool SongGraph::commit(std::uint32_t token, double when) {
     Channel &cur = slots_[i];
     PlanSlot &ps = plan->slots[i];
     if (ps.kind == PlanSlot::None) {
-      if (cur.live) retire(i, when);
+      if (cur.live) retireAs(i, when, plan->opts);
       continue;
     }
     if (ps.kind == PlanSlot::Reuse) {
@@ -549,7 +564,7 @@ bool SongGraph::commit(std::uint32_t token, double when) {
       }
       continue;
     }
-    if (cur.live) retire(i, when);
+    if (cur.live) retireAs(i, when, plan->opts);
     BuiltChannel b = ps.built;
     ps.built = BuiltChannel{};
     const auto ui = static_cast<std::size_t>(i);
@@ -585,6 +600,7 @@ bool SongGraph::commit(std::uint32_t token, double when) {
     m_.sendUnitOp(stripSlot(static_cast<std::size_t>(i)), w, when);
   }
   applyWheels(t, 0.03);
+  carrying_ = false;
   return true;
 }
 
