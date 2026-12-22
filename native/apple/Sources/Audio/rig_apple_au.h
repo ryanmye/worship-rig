@@ -18,6 +18,15 @@ typedef struct rig_apple_au rig_apple_au;
 /** One per source, for its whole life: holds the semaphore the core's audio thread signals. Never NULL. */
 rig_apple_au *rig_apple_au_create(rig_ext_source *src);
 
+/** Before `au` allocates its render resources: it can ask for the song's tempo and beat. */
+void rig_apple_au_follow(rig_apple_au *a, AUAudioUnit *au);
+
+/** After it has: a few silent blocks, so the first note doesn't wait for memory to be touched. On the caller's thread. */
+OSStatus rig_apple_au_warm(AUAudioUnit *au, uint32_t channels);
+
+/** How long the unit has been at one block, ms (0 = it isn't rendering): more than a second is a hang. [any] */
+double rig_apple_au_busy_ms(rig_apple_au *a);
+
 /**
  * Say "ready" to the core and start rendering `au` (render resources allocated, output `channels` 1 or 2, planar
  * float). `buffer_frames`: the device's, for the thread's deadline. `failed` is called once on the render thread if the

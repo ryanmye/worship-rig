@@ -8,6 +8,7 @@ import {
 import { createAudioUnits } from '../../../app/js/audio-units.js';
 import { normalizeSlot, isInstrumentRef } from '../../../app/js/store.js';
 import { defaultSlot } from '../../../app/js/shared/params.js';
+import { auSilentNote } from '../../../app/js/views/v6/audio-unit.js';
 
 const ID = '646c7320-6170706c';
 const ref = (x = {}) => ({ type: 'au', id: ID, name: 'DLS', maker: 'Apple', ...x });
@@ -126,4 +127,14 @@ test('settings changed in its window go into the song and load nothing; Undo of 
   const n = calls.length;
   au.onExt({ slot: 1, source: 7, instrument: ID, song: 's1', saved: 'z1:TkVX' }); // another sound sits there now
   assert.equal(calls.length, n);
+});
+
+test('a strip is only dimmed where the player can know it is silent', () => {
+  const slot = { instrument: ref() };
+  const c = (st) => ({ audioUnits: { status: () => st } });
+  assert.equal(auSilentNote({}, slot, 0), ''); // a phone: the Mac plays it
+  assert.equal(auSilentNote(c({ here: true, on: true, state: 'ready' }), slot, 0), '');
+  assert.equal(auSilentNote(c({ here: true, on: true, state: 'loading' }), slot, 0), '');
+  assert.match(auSilentNote(c({ here: true, on: true, state: 'failed', reason: 'crashed' }), slot, 0), /stopped working/);
+  assert.match(auSilentNote(c({ here: false, on: false }), slot, 0), /on the Mac/); // Chrome: it plays nothing here
 });

@@ -25,6 +25,7 @@ struct rig_apple_au {
   void *au;     /* AUAudioUnit, retained for the thread */
   void *failed; /* the block, retained */
   atomic_uint_fast64_t ticks, blocks, worst;
+  atomic_uint_fast64_t since; /* host time the block in hand began, 0 = none */
   _Atomic double beat; /* since it began, at the tempos it had */
 };
 
@@ -49,6 +50,40 @@ static void set_deadline(double sample_rate, uint32_t frames) {
                     THREAD_TIME_CONSTRAINT_POLICY_COUNT);
 }
 
+typedef union {
+  AudioBufferList list;
+  uint8_t bytes[sizeof(AudioBufferList) + sizeof(AudioBuffer)];
+} Planes;
+
+static void aim(Planes *p, uint32_t channels, uint32_t frames, float buf[2][RIG_EXT_MAX_FRAMES]) {
+  p->list.mNumberBuffers = channels;
+  for (uint32_t c = 0; c < channels; c++) {
+    p->list.mBuffers[c].mNumberChannels = 1;
+    p->list.mBuffers[c].mDataByteSize = frames * (uint32_t)sizeof(float);
+    p->list.mBuffers[c].mData = buf[c];
+  }
+}
+
+enum { kWarmBlocks = 16 };
+static const uint32_t kWarmFrames = 128;
+
+OSStatus rig_apple_au_warm(AUAudioUnit *au, uint32_t channels) {
+  AURenderBlock render = au.renderBlock;
+  float (*buf)[RIG_EXT_MAX_FRAMES] = calloc(2, sizeof *buf);
+  AudioTimeStamp ts;
+  memset(&ts, 0, sizeof ts);
+  ts.mFlags = kAudioTimeStampSampleTimeValid;
+  OSStatus st = buf ? noErr : kAudio_MemFullError;
+  for (int i = 0; i < kWarmBlocks && st == noErr; i++, ts.mSampleTime += kWarmFrames) {
+    Planes out;
+    aim(&out, channels, kWarmFrames, buf);
+    AudioUnitRenderActionFlags flags = 0;
+    st = render(&flags, &ts, kWarmFrames, 0, &out.list, nil);
+  }
+  free(buf);
+  return st;
+}
+
 static void *run(void *arg) {
   rig_apple_au *a = (rig_apple_au *)arg;
   pthread_setname_np("rig.au.render");
@@ -61,22 +96,28 @@ static void *run(void *arg) {
     AUScheduleMIDIEventBlock midi = au.scheduleMIDIEventBlock;
     static _Thread_local float buf[2][RIG_EXT_MAX_FRAMES];
     rig_ext_block *b = (rig_ext_block *)calloc(1, sizeof *b);
-    union {
-      AudioBufferList list;
-      uint8_t bytes[sizeof(AudioBufferList) + sizeof(AudioBuffer)];
-    } out;
+    Planes out;
     AudioTimeStamp ts;
     memset(&ts, 0, sizeof ts);
     ts.mFlags = kAudioTimeStampSampleTimeValid;
+    ts.mSampleTime = kWarmBlocks * kWarmFrames; /* on from the warm-up */
     int bad = 0;
     while (b && !atomic_load_explicit(&a->stop, memory_order_acquire)) {
       const int r = rig_ext_next(a->src, a->epoch, b);
       if (r < 0) break;
+      int alone = 0;
       if (r == 0) {
-        semaphore_wait(a->wake);
-        continue;
+        /* nothing wanted. Once a second a block for nobody: a plugin that died at rest is found (and loaded again)
+           before the next note, not by it */
+        const mach_timespec_t second = {1, 0};
+        if (semaphore_timedwait(a->wake, second) != KERN_OPERATION_TIMED_OUT) continue;
+        if (atomic_load_explicit(&a->stop, memory_order_acquire)) break;
+        alone = 1;
+        b->frames = kWarmFrames;
+        b->event_count = 0;
       }
       const uint64_t t0 = mach_absolute_time();
+      atomic_store_explicit(&a->since, t0, memory_order_relaxed);
       for (uint32_t i = 0; i < b->event_count; i++) {
         const rig_ext_event *e = &b->events[i];
         if (e->reset) {
@@ -86,12 +127,7 @@ static void *run(void *arg) {
         const uint8_t st = e->bytes[0] & 0xf0;
         if (midi) midi((AUEventSampleTime)ts.mSampleTime + e->offset, 0, st == 0xc0 || st == 0xd0 ? 2 : 3, e->bytes);
       }
-      out.list.mNumberBuffers = a->channels;
-      for (uint32_t c = 0; c < a->channels; c++) {
-        out.list.mBuffers[c].mNumberChannels = 1;
-        out.list.mBuffers[c].mDataByteSize = b->frames * (uint32_t)sizeof(float);
-        out.list.mBuffers[c].mData = buf[c];
-      }
+      aim(&out, a->channels, b->frames, buf);
       AudioUnitRenderActionFlags flags = 0;
       const OSStatus st = render(&flags, &ts, b->frames, 0, &out.list, nil);
       ts.mSampleTime += b->frames;
@@ -107,7 +143,8 @@ static void *run(void *arg) {
         l = buf[0];
         q = buf[1];
       }
-      rig_ext_push(a->src, a->epoch, l, q);
+      atomic_store_explicit(&a->since, 0, memory_order_relaxed);
+      if (!alone) rig_ext_push(a->src, a->epoch, l, q);
       const uint64_t dt = mach_absolute_time() - t0;
       atomic_fetch_add_explicit(&a->ticks, dt, memory_order_relaxed);
       atomic_fetch_add_explicit(&a->blocks, 1, memory_order_relaxed);
@@ -126,6 +163,21 @@ static void *run(void *arg) {
   return NULL;
 }
 
+void rig_apple_au_follow(rig_apple_au *a, AUAudioUnit *au) {
+  /* asked by the unit while it renders, on this thread: beats run on from its start, there is no transport to follow */
+  au.musicalContextBlock = ^BOOL(double *tempo, double *num, NSInteger *den, double *beat, NSInteger *next, double *bar) {
+    const double bpm = atomic_load_explicit(&tempo_bpm, memory_order_relaxed);
+    const double at = atomic_load_explicit(&a->beat, memory_order_relaxed);
+    if (tempo) *tempo = bpm > 0 ? bpm : 120;
+    if (num) *num = 4;
+    if (den) *den = 4;
+    if (beat) *beat = at;
+    if (next) *next = 0;
+    if (bar) *bar = (double)((int64_t)at / 4 * 4);
+    return YES;
+  };
+}
+
 rig_apple_au *rig_apple_au_create(rig_ext_source *src) {
   rig_apple_au *a = (rig_apple_au *)calloc(1, sizeof *a);
   if (!a) abort();
@@ -139,24 +191,13 @@ int rig_apple_au_start(rig_apple_au *a, AUAudioUnit *au, uint32_t channels, doub
                        void (^failed)(OSStatus err)) {
   if (a->running && !rig_apple_au_stop(a)) return 0;
   atomic_store(&a->stop, 0);
+  atomic_store(&a->since, 0);
   a->channels = channels < 2 ? 1 : 2;
   a->sample_rate = sample_rate;
   a->buffer_frames = buffer_frames;
   const double own = au.latency * sample_rate;
   a->epoch = rig_ext_ready(a->src, on_wake, a, own > 0 && own < 1e6 ? (uint32_t)own : 0);
   if (!a->epoch) return 0;
-  /* asked by the unit while it renders, on this thread: beats run on from its start, there is no transport to follow */
-  au.musicalContextBlock = ^BOOL(double *tempo, double *num, NSInteger *den, double *beat, NSInteger *next, double *bar) {
-    const double bpm = atomic_load_explicit(&tempo_bpm, memory_order_relaxed);
-    const double at = atomic_load_explicit(&a->beat, memory_order_relaxed);
-    if (tempo) *tempo = bpm > 0 ? bpm : 120;
-    if (num) *num = 4;
-    if (den) *den = 4;
-    if (beat) *beat = at;
-    if (next) *next = 0;
-    if (bar) *bar = (double)((int64_t)at / 4 * 4);
-    return YES;
-  };
   a->au = (__bridge_retained void *)au;
   a->failed = (__bridge_retained void *)[failed copy];
   pthread_t t;
@@ -184,6 +225,11 @@ int rig_apple_au_stop(rig_apple_au *a) {
   if (semaphore_timedwait(a->ended, wait) != KERN_SUCCESS) return 0;
   a->running = 0;
   return 1;
+}
+
+double rig_apple_au_busy_ms(rig_apple_au *a) {
+  const uint64_t t = atomic_load_explicit(&a->since, memory_order_relaxed), now = mach_absolute_time();
+  return t && now > t ? (double)rig_apple_host_to_ns(now - t) / 1e6 : 0;
 }
 
 void rig_apple_au_free(rig_apple_au *a) {

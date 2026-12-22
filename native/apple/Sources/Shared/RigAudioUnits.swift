@@ -162,7 +162,10 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
                 try bus.setFormat(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!)
             }
             au.maximumFramesToRender = AUAudioFrameCount(RIG_EXT_MAX_FRAMES)
+            rig_apple_au_follow(inst.thread, au)
             try au.allocateRenderResources()
+            let st = rig_apple_au_warm(au, channels)
+            if st != noErr { throw NSError(domain: NSOSStatusErrorDomain, code: Int(st)) }
         } catch {
             NSLog("rig au: %@ can't play at %.0f Hz: %@", inst.name, rate, error.localizedDescription)
             return DispatchQueue.main.async { [weak self] in
@@ -268,8 +271,8 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
     private func tick() {
         ticks += 1
         for inst in instances.values where inst.loadedAt != nil && !inst.hung {
-            if Double(Self.stats(inst).behind) > 1.5 * inst.rate { isHung(inst) }
-            if inst.window != nil, ticks % 10 == 0 { take(inst) }
+            if rig_apple_au_busy_ms(inst.thread) > 1500 { isHung(inst) }
+            if inst.window != nil, ticks % 6 == 0 { take(inst) }
         }
     }
 

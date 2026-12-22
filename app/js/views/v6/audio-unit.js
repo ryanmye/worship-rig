@@ -12,7 +12,8 @@ export function pickedRef(controller, value) {
 
 /** Why the place `i` is silent ('' = it isn't, or it is no Audio Unit, or it is still loading). */
 export function auSilentNote(controller, slot, i) {
-  if (!slot || !isAu(slot.instrument)) return '';
+  // (a phone's controller has no audioUnits: the Mac plays it, and the phone can't tell how it is doing)
+  if (!slot || !isAu(slot.instrument) || !controller?.audioUnits) return '';
   const say = auSentence(slot.instrument, status(controller, i));
   return say.tone === 'bad' && !say.window ? say.text : '';
 }
