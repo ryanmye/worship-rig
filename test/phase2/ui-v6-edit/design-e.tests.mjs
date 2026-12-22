@@ -92,6 +92,22 @@ export async function designEEditTests(x) {
       .textContent), / level$/);
   });
 
+  await T('2.4: the Wheels & pedal dot goes when Perform takes a fresh baseline, though nothing else in the song '
+    + 'changed', async () => {
+    await toEdit();
+    await freshBaseline();
+    await select('song', { focus: 'wheels' });
+    const hidden = () => ev((w) => document.querySelector(`${w} .ev2-cap .ev2-cdi`).hidden, W);
+    await until((w) => document.querySelector(`${w} .ev2-cap .ev2-cdi`)?.hidden === true, W);
+    // a path outside shared/song-diff.js DIFF_WATCH: `changes` says nothing about it
+    const to = await ev(() => (window.__rig.store.currentSong().patch.bend?.range === 5 ? 7 : 5));
+    await setSong([['patch.bend.range', to]]);
+    await until((w) => document.querySelector(`${w} .ev2-cap .ev2-cdi`).hidden === false, W);
+    await freshBaseline();
+    await until((w) => document.querySelector(`${w} .ev2-cap .ev2-cdi`).hidden === true, W, 3000);
+    assert.equal(await hidden(), true);
+  });
+
   await T('DESIGN-E UI-8: the Song panel scrolls to Wheels & pedal with a foot fade, and its last line is never cut '
     + '(1440×900, 1024×700, iPad portrait)', async () => {
     await toEdit();
