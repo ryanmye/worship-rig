@@ -57,6 +57,24 @@ test('PLAYNOTES (D67): noteSlots follows hello capability noteSlot; from.slot go
   r.mock.close();
 });
 
+test('ATTACK (D72): a note\'s own fade goes only to a core with noteFade, clamped to 0..8 s', async () => {
+  const r = rig();
+  assert.equal(r.engine.noteFades, false, 'before hello answers');
+  await r.engine.start();
+  assert.equal(r.engine.noteFades, true, 'the mock advertises noteFade');
+  r.engine.noteOn(60, 50, { fade: 3 });
+  r.engine.noteOn(61, 50, { fade: 0 });
+  r.engine.noteOn(62, 50, { fade: 99 });
+  r.engine.noteOn(63, 50, {});
+  r.engine._info = { ...r.engine._info, caps: r.engine._info.caps.filter((c) => c !== 'noteFade') };
+  r.engine.noteOn(64, 50, { fade: 3 });
+  await flush();
+  const plays = sent(r.log, 'play').filter((m) => m.e === 'on' && m.n >= 60 && m.n <= 64);
+  assert.deepEqual(plays.map((m) => m.fade), [3, 0, 8, undefined, undefined]);
+  assert.equal('fade' in plays[3], false);
+  r.mock.close();
+});
+
 test('noteOn / noteOff / sustain carry from (cleaned); without it the message is as before', async () => {
   const r = rig();
   await r.engine.start();

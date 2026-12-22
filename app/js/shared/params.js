@@ -133,8 +133,8 @@ export const PARAMS = Object.freeze([
   num('fx.reverb.predelay', 0, 0.2, 0.02, 's', 'lin', 'Pre-delay'),
   num('fx.reverb.returnGain', 0, 2, 1, 'dB-display', 'lin', 'Room level'), // UI-4: was 'Space level'
   // ATTACK (2.4, D72): 12 dB/octave cuts on the room's return; 20 Hz / 20 kHz = off = absent (no filter at all)
-  num('fx.reverb.lowCut', 20, 1000, 20, 'Hz', 'log', 'Room low cut', { offAbsent: true, native: true }),
-  num('fx.reverb.highCut', 500, 20000, 20000, 'Hz', 'log', 'Room high cut', { offAbsent: true, native: true }),
+  num('fx.reverb.lowCut', 20, 1000, 20, 'Hz', 'log', 'Low cut', { offAbsent: true, native: true }),
+  num('fx.reverb.highCut', 500, 20000, 20000, 'Hz', 'log', 'High cut', { offAbsent: true, native: true }),
   // delay
   num('fx.delay.time', 0.05, 1.5, 0.375, 's', 'log', 'Delay time'),
   num('fx.delay.feedback', 0, 0.9, 0.35, 'lin', 'lin', 'Feedback'),
