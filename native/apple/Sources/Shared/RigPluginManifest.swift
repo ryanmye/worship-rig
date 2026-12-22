@@ -728,7 +728,9 @@ private struct RigPluginManifestChecker {
             throw bad("window", "window must be an object {entry, title, width, height}")
         }
         try only(b, ["entry", "title", "width", "height", "minWidth", "minHeight"], "window")
-        for k in ["entry", "title", "width", "height"] where b[k] == nil { throw bad("window", "window.\(k) is missing") }
+        for k in ["entry", "title", "width", "height"] where b[k] == nil {
+            throw bad("window", "window.\(k) is missing")
+        }
         let entry = try string("window", b["entry"], label: "window.entry")
         guard RigPluginManifest.validRelativePath(entry), entry.hasSuffix(".html") else {
             throw bad("window", "window.entry is not valid: a .html file inside the plugin folder (ASCII, no '..', no "

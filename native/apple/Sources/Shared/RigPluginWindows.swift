@@ -90,9 +90,8 @@ final class RigPluginWindows: NSObject, RigShellFeature {
         case "window.send":
             guard let w = windows[r.id], w.loaded else { return fail("failed", "no window is open") }
             w.send(args["data"] ?? NSNull()) { why in
-                if let why { fail(why, why == "busy" ? "the window isn't keeping up" : "the data can't be sent") } else {
-                    done(.success(NSNull()))
-                }
+                guard let why else { return done(.success(NSNull())) }
+                fail(why, why == "busy" ? "the window isn't keeping up" : "the data can't be sent")
             }
         default:
             fail("unknown-method", "no such method")
@@ -274,7 +273,8 @@ final class RigPluginWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler,
         // a saved frame is the user's own; screens: Rig's window's first
         let mine = owner?.plugins?.host?.webView.window?.screen ?? NSScreen.main
         let screens = NSScreen.screens.sorted { a, _ in a === mine }.map(\.visibleFrame)
-        let saved = owner?.plugins?.store.windowFrame(id).map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
+        let saved = owner?.plugins?.store.windowFrame(id)
+            .map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
         let size = w.frameRect(forContentRect: CGRect(origin: .zero, size: spec.size)).size
         let least = w.frameRect(forContentRect: CGRect(origin: .zero, size: spec.minSize)).size
         w.setFrame(RigPluginWindowPlace.frame(saved: saved, size: size, least: least, screens: screens), display: false)
@@ -299,7 +299,8 @@ final class RigPluginWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler,
     /// The plugin's `window.send`: `done(nil)` once it is on its way, else `busy` / `failed`.
     fileprivate func send(_ data: Any, _ done: @escaping (String?) -> Void) {
         work.async { [weak self] in
-            let d = try? JSONSerialization.data(withJSONObject: data, options: [.fragmentsAllowed, .withoutEscapingSlashes])
+            let opts: JSONSerialization.WritingOptions = [.fragmentsAllowed, .withoutEscapingSlashes]
+            let d = try? JSONSerialization.data(withJSONObject: data, options: opts)
             DispatchQueue.main.async {
                 guard let self, !self.closed, let wv = self.view, let d else { return done("failed") }
                 guard self.outbox.add(d.count) else { return done("busy") }
@@ -448,7 +449,8 @@ final class RigPluginNSWindow: NSWindow {
     }
 
     private func takeEsc(_ e: NSEvent) -> Bool {
-        guard e.type == .keyDown || e.type == .keyUp, e.keyCode == Self.esc,
+        // a key of this window only: AppKit may offer another window's key equivalents round
+        guard e.window === self, e.type == .keyDown || e.type == .keyUp, e.keyCode == Self.esc,
               Self.mods(e).isDisjoint(with: [.command, .control, .option]) else { return false }
         // one press may come by both ways below
         if e.type == .keyDown, !e.isARepeat, e.timestamp != lastEsc {
@@ -469,14 +471,15 @@ final class RigPluginNSWindow: NSWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if takeEsc(event) { return true }
         noteArrow(event)
-        if event.type == .keyDown, Self.mods(event).contains(.command),
+        if event.window === self, event.type == .keyDown, Self.mods(event).contains(.command),
            !Self.editing.contains(event.charactersIgnoringModifiers?.lowercased() ?? ""),
            NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
         return super.performKeyEquivalent(with: event)
     }
 
     private func noteArrow(_ e: NSEvent) {
-        guard e.type == .keyDown, !e.isARepeat, Self.mods(e) == .command, e.keyCode == 124 || e.keyCode == 123 else {
+        guard e.window === self, e.type == .keyDown, !e.isARepeat, Self.mods(e) == .command,
+              e.keyCode == 124 || e.keyCode == 123 else {
             return
         }
         arrow = (e.keyCode == 124 ? 1 : -1, Date())
@@ -503,7 +506,8 @@ final class RigPluginWindowView: WKWebView {
     static func trim(_ menu: NSMenu, inspect: Bool) {
         for i in menu.items {
             let name = i.identifier?.rawValue ?? ""
-            if !menuItems.contains(name), !(inspect && name == "WKMenuItemIdentifierInspectElement") { menu.removeItem(i) }
+            let keep = menuItems.contains(name) || (inspect && name == "WKMenuItemIdentifierInspectElement")
+            if !keep { menu.removeItem(i) }
         }
     }
 

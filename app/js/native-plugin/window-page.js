@@ -1,6 +1,6 @@
 // Plugin API 1.2 (WINDOW, D70): the bridge in the page of a plugin's own window. A classic script RigPluginWindow
-// injects at document start, main frame only, in the PAGE world, after `var __rigWindowChannelConfig = {…};`, before any
-// of the page's own code. Nothing in the main app, Chrome or Electron loads it.
+// injects at document start, main frame only, in the PAGE world, after `var __rigWindowChannelConfig = {…};`, before
+// any of the page's own code. Nothing in the main app, Chrome or Electron loads it.
 //
 //   window.rigWindow.send(data)      data (anything JSON) to the plugin's main page, as its `window.message` event.
 //                                    True when it went out; false: not JSON, over the size, or over the rate

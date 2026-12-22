@@ -16,7 +16,8 @@
 // nothing here listens for Space or Esc. The header line names the plugin, so the tab is never taken for Rig's own.
 // While the plugin isn't running the tab stays: "<Name> isn't running", why, and Start when Settings › Plugins could
 // start it. WINDOW (API 1.2): a running plugin with a window of its own has Open window beside its name (the Mac opens
-// it, never the plugin). Only the open tab is mounted (sidebar.js): mounting tells the plugin the panel shows (panel.shown).
+// it, never the plugin). Only the open tab is mounted (sidebar.js): mounting tells the plugin the panel shows
+// (panel.shown).
 import { h, setText, disposer } from '../../components/util.js';
 import { segmented, select } from '../../components/buttons.js';
 import { fader } from '../../components/fader.js';

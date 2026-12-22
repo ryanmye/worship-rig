@@ -80,8 +80,8 @@
 //   plugins-play      (PLAYNOTES, RigSelfTestPlay.swift) a play plugin's notes reach the core, and stop
 //   plugins-panel     (REAL22, RigSelfTestPanel.swift) a panel plugin's tab in Perform's sidebar: its items, a click to
 //                     the plugin, settings.set, Settings' save back to the tab, stop, Start, remove
-//   plugins-window    (WINDOW, RigSelfTestWindow.swift) a plugin's own window: opened by the user only, messages both ways,
-//                     its page's escape attempts, Esc, close, crash, a hung page, stop
+//   plugins-window    (WINDOW, RigSelfTestWindow.swift) a plugin's own window: opened by the user only, messages both
+//                     ways, its page's escape attempts, Esc, close, crash, a hung page, stop
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -1800,8 +1800,8 @@ extension RigSelfTestPlugins {
     /// WINDOW (D70): plugins-window (RigSelfTestWindow.swift): a plugin's own window, and what its page can't do.
     private func rowWindow(_ next: @escaping () -> Void) {
         guard let p = plugins else { return next() }
-        let step = RigSelfTestWindow(host: host, report: report, plugins: p, net: net, tempRoot: tmp, deadline: deadline,
-                                     allow: { [weak self] id in self?.allow(p, id) })
+        let step = RigSelfTestWindow(host: host, report: report, plugins: p, net: net, tempRoot: tmp,
+                                     deadline: deadline, allow: { [weak self] id in self?.allow(p, id) })
         window = step
         step.run { [self] in
             window = nil

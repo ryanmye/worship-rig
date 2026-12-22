@@ -800,7 +800,8 @@ final class RigPluginScheme: NSObject, WKURLSchemeHandler {
         // PL3: a /~f/<h> stream of a granted file has its own limits and abort handling (RigPluginImports,
         // RigStreamGate), not §12.1's (the orchestrator's ruling): handed over before the gate. A handle the run
         // doesn't have falls through to the gate and a 404 below.
-        if !window, let url = req.url, url.scheme?.lowercased() == RigPluginRunner.scheme, url.host?.lowercased() == plugin.id,
+        if !window, let url = req.url, url.scheme?.lowercased() == RigPluginRunner.scheme,
+           url.host?.lowercased() == plugin.id,
            url.port == nil, url.user == nil, url.path.hasPrefix("/~f/"), let r = runner,
            let serve = r.owner?.handleFile, serve(r, String(url.path.dropFirst(4)), task) {
             r.servedFile(url.path, 200)
