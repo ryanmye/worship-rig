@@ -18602,3 +18602,12 @@ untouched; no new third-party code; no bridge change.
 - `status.memory.short`: the id of the song that lacks samples for 15 s or more (absent otherwise), with `LACKING_NOTE` as `note`; one line
   under the song's name in the v6 Edit (`v6e-short`).
 - Tests: ctest `sample_refill` (refusal, retry, order, the limits), phase1/shell/memory.
+
+## SOAK (2.6): what 2.6 added, played together at random
+
+- ctest `unit.combo` (native/core/tests/test_combo_fuzz.cpp): a list of acts from a seed (songs, held keys, pedal, arpeggiator, Easy
+  Chord, shimmer, Surround, a plugin's notes, takes with parts, tempo, key, Easy Transpose, the click, rate changes, PANIC, Fade out) and
+  the rules it must keep: finite, under full scale, no allocation in the render, silent 80 ms after PANIC and after a Fade out, no
+  voice 9 s after the last key, silence within 60 s, nothing dropped, parts and Effects equal to the mix before the master (3e-6),
+  no step in soft sounds. A failing list is cut down and printed. A second case plays with real threads (for TSan).
+- `RIG_COMBO=<first>-<last> RIG_COMBO_SEC=<s>` (and `RIG_COMBO_RT_SEC`) for longer runs. Tests only: no change to the core.
