@@ -90,6 +90,7 @@ test('nothing is scanned until the picker asks, and only once', async () => {
   assert.equal(calls.filter((c) => c[0] === 'list').length, 1);
   assert.equal(au.list()[0].name, 'DLS');
   assert.deepEqual(au.ref(`au:${ID}`), ref());
+  assert.ok(calls.findIndex((c) => c[0] === 'enable') < calls.findIndex((c) => c[0] === 'list'));
   const off = setup({ on: false });
   assert.deepEqual(await off.au.load(), []);
   assert.equal(off.calls.length, 0);

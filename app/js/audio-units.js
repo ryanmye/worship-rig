@@ -36,11 +36,13 @@ export function createAudioUnits({ store, engine, rig, emit, warn, songId, reloa
     if (!on()) return Promise.resolve([]);
     if (entries) return Promise.resolve(entries);
     if (!scanning) {
+      shell.enable(true); // the switch may have been turned on in this very turn
       scanning = shell.list().then((l) => {
         entries = auEntries(l);
+        if (!entries.length) entries = null; // Apple's own are always there: a scan without them is asked again
         scanning = null;
         changed();
-        return entries;
+        return entries || [];
       });
     }
     return scanning;

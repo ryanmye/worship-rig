@@ -125,6 +125,7 @@ final class RigSelfTestAudioUnits {
                 if !(((r["found"] as? [String]) ?? []).contains(Self.dls)) { bad.append("the scan has no DLSMusicDevice") }
                 if ms < 0 { bad.append("DLSMusicDevice did not load: \(r["state"] ?? "?")") }
                 if live.contains(where: { $0.au?.isLoadedInProcess == true }) { bad.append("a plugin runs inside Rig") }
+                if Self.ownHosts().isEmpty { bad.append("no process of its own for the plugins") }
                 plays("the first note") { [self] in measure { [self] in stepWindow { [self] in stepCrash { [self] in
                     stepSwitches(0) { [self] in finish(t, done) }
                 } } } }
@@ -188,7 +189,7 @@ final class RigSelfTestAudioUnits {
         }
     }
 
-    /// Only a process that macOS says answers to this app (another host's plugins are not ours to stop).
+    /// Only a process that macOS puts under whoever started this app (another host's plugins are not ours to stop).
     private static func ownHosts() -> [pid_t] {
         typealias Responsible = @convention(c) (pid_t) -> pid_t
         guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") else { return [] }
@@ -196,7 +197,7 @@ final class RigSelfTestAudioUnits {
         var pids = [pid_t](repeating: 0, count: 8192)
         let n = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
         return pids.prefix(max(0, n)).filter { pid in
-            guard pid > 1, pid != getpid(), responsible(pid) == getpid() else { return false }
+            guard pid > 1, pid != getpid(), responsible(pid) == responsible(getpid()) else { return false }
             var name = [CChar](repeating: 0, count: 256)
             proc_name(pid, &name, 256)
             return String(cString: name).hasPrefix("AUHostingService")

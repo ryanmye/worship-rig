@@ -93,7 +93,10 @@ static void *run(void *arg) {
       const float *q = a->channels > 1 && st == noErr && out.list.mBuffers[1].mData
                            ? (const float *)out.list.mBuffers[1].mData
                            : (a->channels > 1 ? buf[1] : l);
-      if (flags & kAudioUnitRenderAction_OutputIsSilence) l = buf[0], q = buf[1];
+      if (flags & kAudioUnitRenderAction_OutputIsSilence) {
+        l = buf[0];
+        q = buf[1];
+      }
       rig_ext_push(a->src, a->epoch, l, q);
       const uint64_t dt = mach_absolute_time() - t0;
       atomic_fetch_add_explicit(&a->ticks, dt, memory_order_relaxed);
