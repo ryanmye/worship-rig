@@ -119,6 +119,9 @@ function onMessage(m) {
     case 'm': // §9 step 9: levels (and, for full access, the spectrum); no render, the meters draw themselves
       meters.onMeters(m);
       return;
+    case 'plugins': // PHONECARD (D92): a plugin plays, or this phone has its card open
+      withPlugins((p) => p.message(m));
+      break;
     case 'requests': // D52: the requests a full-access phone may answer (sent again whenever the list changes)
       shell?.setRequests(m.list);
       break;
@@ -207,6 +210,25 @@ function watchBuild() {
   });
 }
 
+/**
+ * PHONECARD (D92): plugins.js, loaded once the Mac has a plugin that could play (asked once per connection; a Mac before
+ * 2.7 answers `invalid`, and there is none).
+ */
+let pluginsPending = null;
+function withPlugins(fn) {
+  pluginsPending ||= import('./plugins.js').then((mod) => mod.mountPlugins({ shell, transport, layout, tier,
+    locked: () => store.macLocked() }), (err) => {
+    pluginsPending = null; // the next word from the Mac tries again
+    console.warn('[remote] plugins.js did not load', err);
+  });
+  pluginsPending.then((p) => p && fn(p));
+}
+async function askPlugins() {
+  const a = await transport.request({ t: 'plugin', do: 'list' });
+  const can = a.ok && a.ret && Array.isArray(a.ret.plugins) ? a.ret.plugins : [];
+  if (can.length || pluginsPending) withPlugins((p) => p.can(can));
+}
+
 /** Steps 6–7: the page reloads once when the views' modules would not load (round 6 S6-1's rule for boot.js). */
 const VIEWS_RELOAD_KEY = 'worship-rig.remote.full.views-reloaded';
 /**
@@ -287,6 +309,7 @@ const syncTier = () => {
 watchBuild();
 transport.addEventListener('welcome', syncTier);
 transport.addEventListener('welcome', () => meters.onWelcome()); // a new socket: the Mac forgot the sub
+transport.addEventListener('welcome', askPlugins);
 transport.addEventListener('tier', syncTier);
 // D52 round 7: a lowering with a reason (approver-ended / approvals-off / expired) says why
 transport.addEventListener('tier', (e) => {

@@ -70,6 +70,37 @@ input.code { display: block; width: 100%; box-sizing: border-box; -webkit-box-si
   border: 1px solid #3a3d45; border-radius: 12px; margin: 0 0 12px; font-family: inherit; -webkit-appearance: none;
   -webkit-user-select: text; user-select: text; }
 p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
+/* a plugin's card (D92) and the switch over it */
+#views { overflow: hidden; margin: 0 0 14px; }
+.tab { height: 44px; line-height: 42px; font-size: 16px; border-radius: 10px; padding: 0 6px; text-overflow: ellipsis; }
+.tab[aria-pressed="true"] { background: #eceae4; border-color: #eceae4; color: #101114; }
+.mark { display: inline-block; width: 8px; height: 8px; margin: 0 7px 1px 0; box-sizing: border-box;
+  -webkit-box-sizing: border-box; }
+.mark.playing { background: #4caf6a; border-radius: 4px; }
+.mark.paused { border: solid #c98a1b; border-width: 0 3px; height: 10px; margin-bottom: -1px; }
+.mark.stopped { display: none; }
+.pick { overflow: hidden; margin: 0 0 12px; }
+.pick .btn { width: 72px; }
+.pick .btn + .btn { float: right; }
+.pick .mid { float: none; overflow: hidden; height: 64px; text-align: center; padding: 6px 8px 0;
+  box-sizing: border-box; -webkit-box-sizing: border-box; }
+.pick .name { font-size: 24px; font-weight: 700; line-height: 32px; overflow: hidden; white-space: nowrap;
+  text-overflow: ellipsis; }
+.pick .label { margin: 0; line-height: 18px; }
+.words { font-size: 16px; line-height: 22px; min-height: 44px; max-height: 88px; overflow: hidden; margin: 0 0 12px;
+  text-align: center; word-wrap: break-word; }
+.words.muted { color: #9a978f; min-height: 0; }
+.words.warn { color: #e5b567; }
+.btn.main { background: #2f4a37; border-color: #4f7a5b; }
+.btn.long { font-size: 15px; }
+.slide { position: relative; height: 56px; margin: 0 0 12px; border-radius: 12px; border: 1px solid #3a3d45;
+  background: #1b1c21; overflow: hidden; cursor: pointer; touch-action: pan-y; }
+.slide .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #2f4a37;
+  border-right: 3px solid #7fc98f; box-sizing: border-box; -webkit-box-sizing: border-box; }
+.slide .what, .slide .val { position: absolute; top: 0; line-height: 54px; font-size: 17px; font-weight: 600; }
+.slide .what { left: 14px; }
+.slide .val { right: 14px; }
+.off { opacity: 0.4; }
 /* short screens (iPhone 4 / 5 / 6–8 / Plus with Safari's bars, landscape): compact, so the controls fit above PANIC
    without scrolling from 320x460 up */
 @media (max-height: 640px) {
@@ -82,6 +113,13 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   .snap { font-size: 16px; line-height: 20px; max-height: 40px; margin: 0 0 8px; }
   .row { margin: 0 0 8px; }
   .btn { height: 48px; line-height: 48px; font-size: 16px; border-radius: 10px; }
+  #views { margin: 0 0 8px; }
+  .tab { height: 44px; line-height: 42px; font-size: 15px; }
+  .pick .mid { height: 48px; padding-top: 0; }
+  .pick .name { font-size: 20px; line-height: 28px; }
+  .words { font-size: 14px; line-height: 18px; min-height: 36px; max-height: 54px; margin: 0 0 8px; }
+  .slide { height: 46px; margin: 0 0 8px; }
+  .slide .what, .slide .val { line-height: 44px; font-size: 15px; }
   #ctl { bottom: 87px; }
   .bar { height: 87px; padding: 2px 12px 6px; }
   .bar .note { height: 16px; line-height: 16px; font-size: 12px; margin: 0 0 2px; }
@@ -106,6 +144,9 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     <h1>Worship Rig Remote</h1>
     <div id="status" class="status" role="status"></div>
     <div id="locked" class="locked hidden">Locked on the Mac: only PANIC works.</div>
+    <div id="views" class="hidden" role="group" aria-label="Show"></div>
+    <div id="card" class="hidden" role="group"></div>
+    <div id="songs">
     <div class="label">Song</div>
     <div id="song" class="song">—</div>
     <div class="label">Snapshot</div>
@@ -118,6 +159,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     <div class="row">
       <button id="prevSnap" class="btn" type="button">◀&#xFE0E; Snapshot</button>
       <button id="nextSnap" class="btn" type="button">Snapshot ▶&#xFE0E;</button>
+    </div>
     </div>
     <div class="row">
       <button id="drone" class="btn wide" type="button">Drone</button>
@@ -197,6 +239,10 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     if (el.textContent === text && el.className === cls) return;
     setText(el, text);
     el.className = cls;
+    if (lost !== (kind === 'bad')) { // the card's controls follow the connection
+      lost = kind === 'bad';
+      renderPlugs();
+    }
   }
   function note(text) {
     var el = $('note');
@@ -352,6 +398,393 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       // a song with no snapshots: the snapshot buttons are off, not just dimmed (N10)
       $(ids[i]).disabled = locked || !ready || (snapBtn && !(v.snapshotCount > 0));
     }
+    renderPlugs();
+  }
+
+  // ---- a plugin that plays by itself (PHONECARD, D92): its card, as in the Mac's menu bar. The Mac sends the cards in the view
+  // while a plugin plays or a phone has one open (then with its items); what could play is asked for once.
+  var can = [];         // the Mac's answer: [{id, title, name}]
+  var asked = false;    // on this connection
+  var card = '';        // the plugin whose card shows; '' = the songs
+  var opened = false;   // the first view picked what shows; nothing but a tap changes it later
+  var openAt = 0;       // when we last told the Mac which card is open
+  var lost = false;     // no connection
+  var held = {};        // item -> {v, n, at}: what the user did, until the Mac's cards have seen it
+  var built = null;     // {sig, parts} what #card holds
+  var viewSig = '';
+  var HOLD_MS = 4000;
+  var SLIDE_MS = 125;   // a slider sends at most this often, and where it is let go
+  function str(x) { return typeof x === 'string' ? x : ''; }
+  function make(tag, cls, text) {
+    var el = document.createElement(tag);
+    el.className = cls;
+    if (text) setText(el, text);
+    return el;
+  }
+  /** The plugins to choose from: what plays first, then what could. */
+  function plugs() {
+    var out = [];
+    var ids = {};
+    var list = view && view.ready && view.plugins && view.plugins.list;
+    function add(x, known) {
+      if (!x || !str(x.id) || !str(x.title) || ids['#' + x.id] || out.length > 2) return;
+      ids['#' + x.id] = 1;
+      out.push(known ? { id: x.id, title: x.title, name: x.name, play: 'stopped', state: '' } : x);
+    }
+    var i;
+    for (i = 0; list && i < list.length; i++) {
+      if (list[i] && list[i].state === 'gone') {
+        for (var k = can.length - 1; k >= 0; k--) if (can[k].id === list[i].id) can.splice(k, 1);
+      } else add(list[i], false);
+    }
+    for (i = 0; i < can.length; i++) add(can[i], true);
+    return out;
+  }
+  function plugin(what, more, done) {
+    var m = { 'do': what };
+    for (var k in more) if (more.hasOwnProperty(k)) m[k] = more[k];
+    return send('plugin', m, done);
+  }
+  function openCard() {
+    openAt = now();
+    plugin('open', { plugin: card });
+  }
+  function showCard(id) {
+    if (id === card) return;
+    var was = card;
+    card = id;
+    held = {};
+    renderPlugs();
+    if (id || was) openCard();
+  }
+  /** The user's act on an item: drawn at once, then the Mac's word counts again. */
+  function act(it, v, seen) {
+    var h = { v: v, n: 0, at: now() };
+    var m = { plugin: card, item: it.id };
+    if (v !== undefined) m.value = v;
+    if (seen !== undefined) m.seen = seen;
+    held[it.id] = h;
+    plugin('input', m, function (a) {
+      if (a && a.ok && a.ret) h.n = a.ret.n;
+      else if (held[it.id] === h) { delete held[it.id]; renderPlugs(); }
+    });
+    setTimeout(renderPlugs, HOLD_MS + 50);
+    renderPlugs();
+  }
+  /** The item as it shows: the user's own value until the cards have seen it. */
+  function current(it, ack) {
+    var h = held[it.id];
+    if (!h) return it;
+    if (now() - h.at > HOLD_MS || (h.n && ack >= h.n)) { delete held[it.id]; return it; }
+    if (h.v === undefined) return it;
+    var x = {};
+    for (var k in it) if (it.hasOwnProperty(k)) x[k] = it[k];
+    x.value = h.v;
+    x.valueText = '';
+    return x;
+  }
+
+  function buildChoice(it) {
+    var el = make('div', 'pick');
+    var prev = make('button', 'btn', '\u25c0\ufe0e');
+    var next = make('button', 'btn', '\u25b6\ufe0e');
+    var mid = make('div', 'mid');
+    var name = make('div', 'name');
+    var lab = make('div', 'label');
+    var x = it;
+    name.setAttribute('aria-live', 'polite');
+    mid.appendChild(name);
+    mid.appendChild(lab);
+    el.appendChild(prev);
+    el.appendChild(next);
+    el.appendChild(mid);
+    function step(by) {
+      var o = x.options;
+      var at = -1;
+      for (var i = 0; i < o.length; i++) if (o[i].value === x.value) at = i;
+      act(it, o[at < 0 ? (by > 0 ? 0 : o.length - 1) : (at + by + o.length) % o.length].value);
+    }
+    prev.setAttribute('aria-label', 'Previous: ' + (str(it.label) || 'choice'));
+    next.setAttribute('aria-label', 'Next: ' + (str(it.label) || 'choice'));
+    onTap(prev, function () { step(-1); });
+    onTap(next, function () { step(1); });
+    return { el: el, update: function (y, off) {
+      x = y;
+      var t = '\u2014';
+      for (var i = 0; i < y.options.length; i++) if (y.options[i].value === y.value) t = str(y.options[i].label);
+      if (name.textContent !== t) setText(name, t);
+      setText(lab, str(y.label));
+      prev.disabled = next.disabled = off;
+    } };
+  }
+  function buildWords(it) {
+    var el = make('p', 'words');
+    if (it.type === 'status') el.setAttribute('role', 'status');
+    return { el: el, update: function (y) {
+      if (el.textContent !== str(y.text)) setText(el, str(y.text));
+      el.className = 'words' + (y.tone === 'muted' || y.tone === 'warn' ? ' ' + y.tone : '');
+    } };
+  }
+  function buildButton(it) {
+    var el = make('button', 'btn');
+    var x = it;
+    onTap(el, function () {
+      if (it.type === 'toggle') act(it, !x.value);
+      else act(it, undefined, typeof x.pressed === 'boolean' ? x.pressed : x.label);
+    });
+    return { el: el, row: true, update: function (y, off) {
+      x = y;
+      var on = y.type === 'toggle' ? !!y.value : y.pressed === true;
+      setText(el, str(y.label) + (y.type === 'toggle' ? (on ? ': on' : ': off') : ''));
+      el.className = 'btn' + (y.style === 'primary' ? ' main' : '') + (on ? ' on' : '')
+        + (el.textContent.length > 14 ? ' long' : '');
+      if (typeof y.pressed === 'boolean' || y.type === 'toggle') el.setAttribute('aria-pressed', String(on));
+      el.disabled = off;
+    } };
+  }
+  function buildSlider(it) {
+    var el = make('div', 'slide');
+    var fill = make('div', 'fill');
+    var what = make('span', 'what');
+    var val = make('span', 'val');
+    var x = it;
+    var off = false;
+    var pos = 0;
+    var drag = null; // {id, x, y, pos, on}
+    var timer = null;
+    var last = 0;
+    el.appendChild(fill);
+    el.appendChild(what);
+    el.appendChild(val);
+    el.setAttribute('role', 'slider');
+    el.tabIndex = 0;
+    function draw() {
+      var t = str(x.valueText) || String(Math.round(x.value * 100) / 100);
+      fill.style.width = (pos * 100).toFixed(2) + '%';
+      setText(what, str(x.label));
+      setText(val, t);
+      el.setAttribute('aria-label', str(x.label));
+      el.setAttribute('aria-valuemin', x.min);
+      el.setAttribute('aria-valuemax', x.max);
+      el.setAttribute('aria-valuenow', x.value);
+      el.setAttribute('aria-valuetext', t);
+    }
+    function flush() {
+      timer = clearTimer(timer);
+      last = now();
+      act(it, x.value);
+    }
+    function move(p) {
+      pos = Math.min(1, Math.max(0, p));
+      var v = it.min + pos * (it.max - it.min);
+      if (it.step) v = it.min + Math.round((v - it.min) / it.step) * it.step;
+      v = Number(Math.min(it.max, Math.max(it.min, v)).toPrecision(12));
+      if (v !== x.value) {
+        x = { label: x.label, min: it.min, max: it.max, value: v };
+        if (now() - last >= SLIDE_MS) flush();
+        else if (!timer) timer = setTimeout(flush, SLIDE_MS - (now() - last));
+      }
+      draw();
+    }
+    function begin(id, cx, cy) { if (!off) drag = { id: id, x: cx, y: cy, pos: pos, on: false }; }
+    /** The drag is relative (a touch moves nothing by itself); a finger that goes up or down scrolls the page. */
+    function go(cx, cy) {
+      var dx = cx - drag.x;
+      if (!drag.on) {
+        if (Math.abs(cy - drag.y) > MOVE_PX && Math.abs(cy - drag.y) > Math.abs(dx)) { drag = null; return false; }
+        if (Math.abs(dx) < 6) return false;
+        drag.on = true;
+        drag.x = cx;
+        dx = 0;
+      }
+      move(drag.pos + dx / Math.max(1, el.offsetWidth));
+      return true;
+    }
+    function end() {
+      drag = null;
+      if (timer) flush(); else renderPlugs(); // what the Mac said meanwhile was left aside
+    }
+    function mine(e) {
+      for (var i = 0; drag && i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === drag.id) return e.changedTouches[i];
+      }
+      return null;
+    }
+    el.addEventListener('touchstart', function (e) {
+      var t = e.changedTouches[0];
+      if (t && !drag) begin(t.identifier, t.clientX, t.clientY);
+    }, false);
+    el.addEventListener('touchmove', function (e) {
+      var t = mine(e);
+      if (t && go(t.clientX, t.clientY) && e.cancelable !== false) e.preventDefault();
+    }, false);
+    el.addEventListener('touchend', function (e) {
+      if (mine(e)) end();
+      if (e.cancelable !== false) e.preventDefault(); // no mouse events after it
+    }, false);
+    el.addEventListener('touchcancel', function (e) { if (mine(e)) end(); }, false);
+    el.addEventListener('mousedown', function (e) {
+      function mv(ev) { if (drag) go(ev.clientX, drag.y); }
+      function up() {
+        document.removeEventListener('mousemove', mv, false);
+        document.removeEventListener('mouseup', up, false);
+        end();
+      }
+      begin('mouse', e.clientX, e.clientY);
+      document.addEventListener('mousemove', mv, false);
+      document.addEventListener('mouseup', up, false);
+    }, false);
+    el.addEventListener('keydown', function (e) {
+      var d = { 37: -1, 40: -1, 39: 1, 38: 1 }[e.keyCode];
+      if (!d || off) return;
+      e.preventDefault();
+      move(pos + d * Math.max(0.02, it.step ? it.step / (it.max - it.min) : 0));
+    }, false);
+    return { el: el, update: function (y, o) {
+      off = o;
+      el.className = 'slide' + (off ? ' off' : '');
+      el.setAttribute('aria-disabled', String(off));
+      if (off) drag = null;
+      if (drag || timer) return; // under the finger
+      x = y;
+      pos = (y.value - y.min) / (y.max - y.min);
+      draw();
+    } };
+  }
+  var BUILD = { choice: buildChoice, status: buildWords, text: buildWords, button: buildButton, toggle: buildButton,
+    slider: buildSlider };
+  var ORDER = { choice: 0, status: 1, text: 1, button: 2, toggle: 2, slider: 3 };
+
+  function fits(it) {
+    if (!it || !BUILD.hasOwnProperty(it.type)) return false;
+    if (it.type === 'choice') return !!(it.options && it.options.length);
+    return it.type !== 'slider' || (typeof it.value === 'number' && it.max > it.min);
+  }
+  /** What Rig says for a plugin whose card has no words of its own. */
+  function plugWords(c) {
+    var n = str(c.name) || c.title;
+    if (c.state === 'starting') return n + ' is starting…';
+    if (c.state === 'stopped') return n + ' isn’t running';
+    return c.play === 'playing' ? 'Playing' : c.play === 'paused' ? 'Paused while the keys are played' : 'Not playing';
+  }
+  function buildCard(c, items) {
+    var el = $('card');
+    var parts = [];
+    var row = null;
+    var words = false;
+    var i;
+    while (el.firstChild) el.removeChild(el.firstChild);
+    for (i = 0; i < items.length; i++) {
+      var p = BUILD[items[i].type](items[i]);
+      if (p.row && !row) el.appendChild(row = make('div', 'row'));
+      (p.row ? row : el).appendChild(p.el);
+      if (!p.row) row = null;
+      parts.push(p);
+      words = words || ORDER[items[i].type] === 1;
+    }
+    var own = null;
+    if (!words) {
+      own = buildWords({ type: 'status' });
+      el.insertBefore(own.el, el.firstChild);
+    }
+    if (c.state === 'stopped' && str(c.why)) el.appendChild(make('p', 'words muted', c.why));
+    // no panel, or it isn't running: Rig's own Start and Stop
+    var verb = items.length || !c.items ? '' : c.state === 'running' && c.play !== 'stopped' ? 'stop'
+      : c.canStart ? 'start' : '';
+    var run = null;
+    if (verb) {
+      run = make('button', 'btn wide main', verb === 'stop' ? 'Stop' : 'Start');
+      onTap(run, function () { plugin(verb, { plugin: c.id }); });
+      el.appendChild(run);
+    }
+    return { parts: parts, own: own, run: run };
+  }
+
+  function renderPlugs() {
+    if (!viewSig && !can.length && !card && !(view && view.plugins)) return;
+    var list = plugs();
+    var ready = !!(view && view.ready);
+    var c = null;
+    var i;
+    var sig = '';
+    if (ready && !opened) {
+      opened = true;
+      for (i = 0; i < list.length && !card; i++) if (list[i].play === 'playing') card = list[i].id;
+    }
+    for (i = 0; i < list.length; i++) {
+      if (list[i].id === card) c = list[i];
+      sig += list[i].id + '\n' + list[i].title + '\n';
+    }
+    if (card && !c && ready) { // disabled or removed on the Mac
+      card = '';
+      note('That plugin is no longer on the Mac.');
+    }
+    var bar = $('views');
+    if (sig !== viewSig) {
+      viewSig = sig;
+      while (bar.firstChild) bar.removeChild(bar.firstChild);
+      var tabs = [{ id: '', title: 'Songs' }].concat(list);
+      for (i = 0; i < tabs.length; i++) addTab(bar, tabs[i], tabs.length);
+    }
+    show(bar, list.length > 0);
+    for (i = 0; i < bar.childNodes.length; i++) {
+      var t = bar.childNodes[i];
+      t.setAttribute('aria-pressed', String(t.rigId === card));
+      for (var k = 0; k < list.length; k++) {
+        if (list[k].id !== t.rigId) continue;
+        t.firstChild.className = 'mark ' + (/^(playing|paused)$/.test(list[k].play) ? list[k].play : 'stopped');
+        t.setAttribute('aria-label', list[k].title + ': ' + plugWords(list[k]));
+      }
+    }
+    show($('songs'), !card);
+    show($('card'), !!card);
+    if (!card || !c) { built = null; return; }
+    var hidden = document.visibilityState === 'hidden';
+    if (!c.items && !lost && ready && !hidden && now() - openAt > 3000) openCard();
+    var items = [];
+    for (i = 0; c.items && i < c.items.length && items.length < 4; i++) if (fits(c.items[i])) items.push(c.items[i]);
+    items.sort(function (a, b) { return ORDER[a.type] - ORDER[b.type]; });
+    sig = JSON.stringify([c.id, c.state, !!c.items, c.why, c.canStart, items.length ? 0 : c.play]);
+    for (i = 0; i < items.length; i++) {
+      sig += JSON.stringify([items[i].type, items[i].id, items[i].options, items[i].min, items[i].max, items[i].step]);
+    }
+    if (!built || built.sig !== sig) {
+      built = buildCard(c, items);
+      built.sig = sig;
+      $('card').setAttribute('aria-label', c.title);
+    }
+    var asleep = !!(view && view.plugins && view.plugins.asleep);
+    var off = lost || asleep || !ready || !!view.locked;
+    var ack = view && view.plugins ? view.plugins.ack : 0;
+    for (i = 0; i < items.length; i++) {
+      var it = current(items[i], ack);
+      if ((lost || asleep) && ORDER[it.type] === 1) it = { text: cut(asleep), tone: 'warn' };
+      built.parts[i].update(it, off || !!it.disabled);
+    }
+    if (built.own) built.own.update(lost || asleep ? { text: cut(asleep), tone: 'warn' } : { text: plugWords(c) });
+    if (built.run) built.run.disabled = off;
+  }
+  function cut(asleep) {
+    return asleep ? 'The Mac is asleep.' : 'No connection to the Mac. What plays there may still be playing.';
+  }
+  function addTab(bar, x, n) {
+    var b = make('button', 'btn tab');
+    b.style.width = ((100 - 3 * (n - 1)) / n) + '%';
+    b.rigId = x.id;
+    b.appendChild(make('i', 'mark stopped'));
+    b.appendChild(document.createTextNode(x.title));
+    onTap(b, function () { showCard(x.id); });
+    bar.appendChild(b);
+  }
+  /** Once for each connection: is there a plugin that could play? (A Mac before 2.7 says no in its own way.) */
+  function askPlugs() {
+    if (asked || !view || !view.ready) return;
+    asked = true;
+    plugin('list', {}, function (a) {
+      var l = a && a.ok && a.ret && a.ret.plugins;
+      can = l && l.length ? l : [];
+      renderPlugs();
+    });
   }
 
   function connected() {
@@ -366,6 +799,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     view = v;
     render();
     connected();
+    askPlugs();
   }
 
   // ---- commands
@@ -398,7 +832,8 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     if (!p) return;
     if (!data.ok && data.error === 'rate-limited' && p.cmd === 'panic') return retryPanic(data.id, 250);
     delete pending[data.id];
-    if (!data.ok) note(ERRORS[data.error] || 'Not done (' + data.error + ').');
+    if (p.done) p.done(data); // a plugin's card: what it shows is the answer (only a refused press is said)
+    if (!data.ok && (!p.done || p.act)) note(ERRORS[data.error] || 'Not done (' + data.error + ').');
   }
 
   function sendViaHttp(id) {
@@ -406,7 +841,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     if (!p || p.inFlight) return;
     p.tries += 1;
     p.inFlight = true;
-    request('POST', '/api/cmd', { cmd: p.cmd, id: id }, function (st, data, x) {
+    request('POST', '/api/cmd', p.body, function (st, data, x) {
       p.inFlight = false;
       if (!pending[id]) return; // answered over the WebSocket meanwhile
       if (st === 401) return unpaired(x.rigToken);
@@ -416,12 +851,10 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
           var after = parseInt(x.getResponseHeader('Retry-After'), 10);
           return retryPanic(id, after > 0 ? Math.min(after * 1000, 1000) : 250);
         }
-        delete pending[id];
-        return note(ERRORS['rate-limited']);
+        return onAck({ id: id, ok: false, error: 'rate-limited' });
       }
       if (st >= 400 && st < 500) {
-        delete pending[id];
-        return note(ERRORS[data && data.error] || 'Not done (' + st + ').');
+        return onAck({ id: id, ok: false, error: (data && data.error) || st });
       }
       // no answer (or the watchdog): say so, then the same id once more (it can't run twice)
       status('Reconnecting…', 'bad');
@@ -432,12 +865,20 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     }, CMD_MS);
   }
 
-  function send(cmd) {
+  function send(cmd, more, done) {
     var id = newId();
-    pending[id] = { cmd: cmd, tries: 0, inFlight: false };
+    var body = more || {};
+    body.cmd = cmd;
+    body.id = id;
+    // a value of the same item still waiting for its answer is older than this one: never sent again
+    for (var k in pending) {
+      if (body.item && pending[k].body.item === body.item && pending[k].body.value !== undefined) delete pending[k];
+    }
+    pending[id] = { cmd: cmd, body: body, done: cmd === 'plugin' ? done || function () { /* quiet */ } : null,
+      act: !!body.plugin && body['do'] !== 'open', tries: 0, inFlight: false };
     if (mode === 'ws' && ws && ws.readyState === 1 && ws.authed) {
       try {
-        ws.send(JSON.stringify({ cmd: cmd, id: id }));
+        ws.send(JSON.stringify(body));
         // an ack should come back at once; if not, the same id goes over HTTP
         setTimeout(function () { if (pending[id] && pending[id].tries === 0) sendViaHttp(id); }, WS_ACK_MS);
         return;
@@ -523,6 +964,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   function wsGone(s, code) {
     if (ws !== s) return;
     closeWs();
+    asked = false;
     if (stopped) return;
     if (code === 4001) return unpaired(s.rigToken);
     if (mode === 'poll') { scheduleWsRetry(); return; } // a try from poll mode failed: keep polling
@@ -628,6 +1070,9 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     show($('pair'), false);
     show($('main'), true);
     view = null;
+    asked = opened = false;
+    card = '';
+    can = [];
     render();
     status('Connecting…', 'warn');
     liveTimer = setInterval(wsTick, 1000);
@@ -727,6 +1172,10 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
 
   // a page hidden for a while (phone locked) comes back with a checked or fresh connection (S3)
   document.addEventListener('visibilitychange', function () {
+    if (card && !stopped && !lost) { // a hidden page reads no card
+      openAt = document.visibilityState === 'hidden' ? 0 : now();
+      plugin('open', { plugin: document.visibilityState === 'hidden' ? '' : card });
+    }
     var back = document.visibilityState === 'visible' && getToken() && !hasClass($('main'), 'hidden');
     if (!back || stopped) return;
     if (mode === 'ws') {

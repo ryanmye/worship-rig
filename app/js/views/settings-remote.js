@@ -20,7 +20,7 @@
 
 /** Plain words for what the remote can do (D34), shown under the switch. */
 export const REMOTE_HINT = 'Phones on this Wi-Fi can open a page that shows the song and snapshot, steps them, '
-  + 'switches the drone and has PANIC. With Full remote below, you can give a phone more. Lock blocks everything '
+  + 'switches the drone, has PANIC and the controls of a plugin that plays by itself, such as Ambient. With Full remote below, you can give a phone more. Lock blocks everything '
   + 'but PANIC.';
 
 /** D52, under "Phones can approve requests". */

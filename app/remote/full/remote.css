@@ -202,6 +202,44 @@ body {
 .rf-panel-close { display: none; position: sticky; top: 10px; float: right; z-index: 2; min-width: 44px;
   margin: 10px 0 0 8px; }
 
+/* ---- PHONECARD (D92): a playing plugin's card, and its tab */
+.rf-tab[hidden], .rf-rail-b[hidden], .rfp-switch[hidden] { display: none; }
+.rf-tab-l, .rf-rail-l { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rf-tab { min-width: 0; }
+:is(.rf-tab, .rf-rail-b)[data-play] .rf-tab-i { position: relative; }
+:is(.rf-tab, .rf-rail-b):is([data-play="playing"], [data-play="paused"]) .rf-tab-i::after {
+  content: ''; position: absolute; left: 100%; top: 0; width: 8px; height: 8px; border-radius: 4px;
+  background: light-dark(#1f8a4c, #4fc27a); }
+:is(.rf-tab, .rf-rail-b)[data-play="paused"] .rf-tab-i::after { background: none; border-radius: 0; box-sizing: border-box;
+  border: solid var(--rf-amber); border-width: 0 3px; }
+.rfp-switch { display: flex; gap: 8px; margin: 8px 0 4px; }
+.rfp-switch .rf-btn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rfp-switch .rf-btn[aria-pressed="true"] { border-color: var(--rf-brass); color: var(--rf-brass); font-weight: 600; }
+.rfp-card { display: grid; gap: 14px; margin-top: 12px; }
+.rfp-choice { display: grid; grid-template-columns: 72px minmax(0, 1fr) 72px; align-items: center; gap: 8px; }
+.rfp-nav { height: 64px; padding: 0; font-size: 20px; }
+.rfp-mid { text-align: center; min-width: 0; }
+.rfp-name { font-size: 24px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.rfp-label { color: var(--rf-dim); font-size: 14px; min-height: 1.3em; }
+.rfp-words { margin: 0; min-height: 2.8em; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+.rfp-words[data-tone="muted"] { color: var(--rf-dim); min-height: 0; }
+.rfp-words[data-tone="warn"] { color: var(--rf-amber); }
+.rfp-row { display: flex; gap: 10px; }
+.rfp-btn { flex: 1; min-width: 0; min-height: 56px; font-size: 18px; font-weight: 600; }
+.rfp-btn.primary { border-color: var(--rf-brass); }
+.rfp-btn.on { background: color-mix(in srgb, var(--rf-brass) 22%, var(--rf-bg)); }
+.rfp-slide { position: relative; height: 56px; }
+.rfp-range { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 56px; margin: 0;
+  border-radius: 10px; border: 1px solid var(--rf-line); cursor: pointer; touch-action: none;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rf-brass) 38%, var(--rf-bg)) var(--pos, 0%),
+    var(--rf-bg) var(--pos, 0%)); }
+.rfp-range::-webkit-slider-thumb { -webkit-appearance: none; width: 1px; height: 1px; opacity: 0; }
+.rfp-range::-moz-range-thumb { width: 1px; height: 1px; opacity: 0; border: 0; }
+.rfp-range:disabled { opacity: 0.45; cursor: default; }
+.rfp-slide-t { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: center;
+  padding: 0 14px; font-weight: 600; pointer-events: none; }
+
 /* ================================================================== phone (< 700 px) */
 .rf[data-layout="phone"] {
   grid-template: "head" auto "body" 1fr "tabs" auto / 1fr;

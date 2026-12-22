@@ -78,9 +78,10 @@ await T('old browsers: no post-ES5 APIs, no HTML sinks, nothing loaded from else
   assert.ok(!/var\(--|--[a-z-]+\s*:/i.test(styles), 'no CSS custom properties (iOS 9.3+)');
   assert.ok(!/display:\s*(flex|grid|inline-flex)/i.test(styles), 'no flex/grid (iOS 7 needs prefixes)');
   assert.ok(/<meta charset="utf-8">/i.test(html));
-  // Q5: 40 KB on purpose (old phones on church Wi-Fi load it once; it was 32 KB until the review fixes took it to
-  // 33 KB). Raise it again only for a reason, never to fit a comment.
-  assert.ok(Buffer.byteLength(html) < 40 * 1024, `small (${Buffer.byteLength(html)} bytes)`);
+  // Q5: a limit on purpose (old phones on church Wi-Fi load it once; it was 32 KB until the review fixes took it to
+  // 33 KB, then 40). PHONECARD (D92) took it to 56: a plugin's card with its own slider, and the CSP allows one file.
+  // Raise it again only for a reason, never to fit a comment.
+  assert.ok(Buffer.byteLength(html) < 56 * 1024, `small (${Buffer.byteLength(html)} bytes)`);
 });
 
 // ---- 2. Chromium against the real server
@@ -987,7 +988,12 @@ if (host) {
 }
 
 if (browser) await browser.close();
-if (host) host.stop();
+if (host) {
+  host.stop();
+  // PHONECARD (D92): a playing plugin's card on this page
+  const c = spawnSync(process.execPath, [path.join(HERE, 'cards.mjs')], { stdio: 'inherit', timeout: 240000 });
+  results.push({ name: 'cards.mjs', ok: c.status === 0 });
+}
 const failed = results.filter((r) => !r.ok);
 console.log(`\nremote: ${results.length - failed.length}/${results.length} passed${skippedNote()}`);
 process.exit(failed.length ? 1 : 0);

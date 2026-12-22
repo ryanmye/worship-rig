@@ -15,6 +15,7 @@ import { createRemoteHost } from '../../../app/js/remote-host.js';
 import { createController } from '../../../app/js/controller.js';
 import { MidiInput } from '../../../app/js/midi.js';
 import { makeStore, fakeEngine, fakeDoc } from '../../phase1/shell/helpers.mjs';
+import { fakePlugin } from '../remote/fake-plugin.mjs';
 import { IS_WEBKIT } from '../pw-browser.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -276,6 +277,7 @@ export async function startMac(bin, o = {}) {
       setTimeout(() => host.flush(), 0);
     }
   };
+  const plug = fakePlugin(send); // PHONECARD: not published until a test calls plug.set
   const store = makeStore();
   const midi = new MidiInput({ nav: null, warn: () => {} });
   midi.access = {};
@@ -322,6 +324,7 @@ export async function startMac(bin, o = {}) {
     if (VERBOSE) console.log(`   [mac] ${line.slice(0, 300)}`);
     if (line.startsWith('ready ')) resolveReady(Number(line.slice(6)));
     else if (line.startsWith('info ')) info = JSON.parse(line.slice(5));
+    else if (line.startsWith('plugin ')) plug.take(line.slice(7)); // PHONECARD: a phone and a plugin's card
     else if (line.startsWith('error ')) errors.push(line);
     else if (line.startsWith('v2 ')) {
       const { from, msg } = JSON.parse(line.slice(3));
@@ -355,7 +358,7 @@ export async function startMac(bin, o = {}) {
     lastAllowAt = Date.now();
   }
   return {
-    port, store, ctl, host, send, allow, errors, actions, engine,
+    port, store, ctl, host, send, allow, errors, actions, engine, plug,
     get baseline() {
       return base;
     },
