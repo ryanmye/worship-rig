@@ -64,7 +64,10 @@ const PLACE_KEYS = Object.freeze(['instrument', 'empty', 'muted', 'range', 'fixe
   ...Object.keys(PLACE_ROWS), ...Object.keys(NESTED)]);
 /** {reverb: {size: row, …, level: row}, …}: `level` is Rig's returnGain. */
 const FX_ROWS = {};
+/** SHIMMER (D77): not in the format: API 1.4 is out, and Rig 2.5 refuses a song with a field it doesn't know. */
+const NOT_IN_FORMAT = new Set(['fx.reverb.shimmer', 'fx.reverb.shimmerFifth']);
 for (const e of PARAMS) {
+  if (NOT_IN_FORMAT.has(e.path)) continue;
   const m = /^fx\.([a-z]+)\.([A-Za-z]+)$/.exec(e.path);
   if (m) (FX_ROWS[m[1]] ||= {})[m[2] === 'returnGain' ? 'level' : m[2]] = e;
 }

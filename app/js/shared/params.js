@@ -135,6 +135,9 @@ export const PARAMS = Object.freeze([
   // ATTACK (2.4, D72): 12 dB/octave cuts on the room's return; 20 Hz / 20 kHz = off = absent (no filter at all)
   num('fx.reverb.lowCut', 20, 1000, 20, 'Hz', 'log', 'Low cut', { offAbsent: true, native: true }),
   num('fx.reverb.highCut', 500, 20000, 20000, 'Hz', 'log', 'High cut', { offAbsent: true, native: true }),
+  // SHIMMER (2.6, D77): how much of the room's tail goes back in an octave up; Fifth (0 / 1) adds a fifth above that
+  num('fx.reverb.shimmer', 0, 1, 0, 'lin', 'lin', 'Shimmer', { offAbsent: true, native: true }),
+  num('fx.reverb.shimmerFifth', 0, 1, 0, 'lin', 'lin', 'Shimmer fifth', { step: 1, offAbsent: true, native: true }),
   // delay
   num('fx.delay.time', 0.05, 1.5, 0.375, 's', 'log', 'Delay time'),
   num('fx.delay.feedback', 0, 0.9, 0.35, 'lin', 'lin', 'Feedback'),

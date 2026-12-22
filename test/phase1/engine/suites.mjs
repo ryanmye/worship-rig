@@ -1816,8 +1816,9 @@ export const offline = {
       const e0 = await mkEngine(c0);
       for (const list of [P.SPACE_PRESETS, P.ECHO_PRESETS, P.VIBE_PRESETS]) {
         for (const p of list) {
-          P.applyPreset(p, (k, v) => { if (!e0.setParam(k, v)) bad.push(`${p.id}: setParam(${k}) refused`); });
-          const back = P.matchPreset([p], (k) => e0.getParam(k), 1e-9);
+          P.applyPreset(p, (k, v) => { if (!describe(k).native && !e0.setParam(k, v)) bad.push(`${p.id}: setParam(${k}) refused`); });
+          // a native row (the Room's cuts, shimmer) never reaches this engine: taken as set
+          const back = P.matchPreset([p], (k) => (describe(k).native ? p.params[k] : e0.getParam(k)), 1e-9);
           if (back !== p) bad.push(`${p.id}: values did not read back`);
         }
       }
@@ -1828,7 +1829,9 @@ export const offline = {
       const ctx = mkCtx(12);
       const e = await mkEngine(ctx, { lofi: false });
       await use(e, patch({}, { master: { volume: 1 } }), 0);
-      P.applyPreset(P.SPACE_PRESETS.find((p) => p.id === id), (k, v) => e.setParam(k, v, { when: 0 }));
+      P.applyPreset(P.SPACE_PRESETS.find((p) => p.id === id), (k, v) => {
+        if (!describe(k).native) e.setParam(k, v, { when: 0 });
+      });
       const b = new AudioBuffer({ length: 64, numberOfChannels: 1, sampleRate: SR });
       b.getChannelData(0)[0] = 0.5;
       const s = new AudioBufferSourceNode(ctx, { buffer: b });

@@ -475,6 +475,40 @@ TEST_SUITE("surround") {
     CHECK(level(its, 17.5, 18) < -100);
   }
 
+  TEST_CASE("SHIMMER (D77): the plugin's share of a Room with shimmer blooms around the listener too") {
+    PadApp app;
+    const auto song = [](const char *shimmer) {
+      const std::string wet = t13::slot("sampler", "test-pad", 1);
+      return R"({"slots":[)" + wet.substr(0, wet.find(R"("sends":{"reverb":0)")) +
+             R"("sends":{"reverb":1,"delay":0,"chorus":0}}],"fx":{"reverb":{"size":0.5,"damp":0.3,"predelay":0.02,)" +
+             R"("returnGain":1)" + shimmer + "}}}";
+    };
+    E off(app, {pad()}), on(app, {pad()});
+    REQUIRE(off.use(song("")));
+    REQUIRE(on.use(song(R"(,"shimmer":1)")));
+    for (E *e : {&off, &on}) {
+      e->mode("headphones");
+      e->spot(0, 60, 0, 10);
+      e->plug("on", 60, 0.1, 0);
+      e->plug("off", 60, 2);
+      CHECK(rigtest::contains(e->model().attachedKind(rig::UnitSlot::SurroundReverb), "reverb"));
+      e->until(4);
+    }
+    // the pad is one sine: past it there is only what the shimmer made
+    const auto above = [](std::vector<float> d) {
+      rig::wa::Biquad f;
+      for (int k = 0; k < 3; ++k) {
+        f.reset();
+        f.set(rig::wa::BiquadType::Highpass, 800, -3.01, 0, t13::kSR);
+        f.process(d.data(), d.data(), d.size());
+      }
+      return t13::db(t13::rms(d, 2.5, 3.5));
+    };
+    INFO("off ", above(off.L), " ", above(off.R), " on ", above(on.L), " ", above(on.R));
+    CHECK(above(on.L) > above(off.L) + 12);
+    CHECK(above(on.R) > above(off.R) + 12);
+  }
+
   TEST_CASE("Mono output turns it off and on again; low-resource mode plays headphones as speakers; no iPad") {
     PadApp app;
     E a(app, {pad()}), plain(app, {pad()});

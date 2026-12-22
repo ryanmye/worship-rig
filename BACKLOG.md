@@ -495,7 +495,7 @@ The full remote stays off by default; none of these is reachable with it off.
   already exists). **L, cloud**
 - MIDI-out to hardware synths (send the transposed notes and program changes per song). **M, cloud+local test**
 - Multitrack recording (per-slot stems + drone as separate WAVs; the recorder currently captures the master). **M, cloud**
-- True shimmer reverb (pitch-shifted feedback path) and a real choir pad (formant + ensemble) — cut from v1 for sound
+- (Shimmer done in 2.6, D77: Edit > Effects > Room.) True shimmer reverb (pitch-shifted feedback path) and a real choir pad (formant + ensemble) — cut from v1 for sound
   quality reasons; needs listening iteration. **M, cloud + Ryan's ears**
 - Planning Center Services import: pull the Sunday set (song names + keys) into a setlist. **M, cloud; needs API key**
 - In-app GarageBand/Logic importer UI (today it's a CLI): pick instruments from a list, progress bar, run in a worker,

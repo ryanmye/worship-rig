@@ -58,7 +58,7 @@ export const SCENE_SENDS = Object.freeze(['reverb', 'delay']);
  */
 export const SCENE_FX = Object.freeze({
   // ATTACK (D72): and the Room's cuts; the song keeps an off cut absent, a scene saved from 2.4 on holds its number
-  reverb: Object.freeze(['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut']),
+  reverb: Object.freeze(['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut', 'shimmer', 'shimmerFifth']),
   delay: Object.freeze(['time', 'feedback', 'pingpong', 'tone', 'sync', 'returnGain']),
 });
 /** D26.1: drone modes a scene can hold (= presets.js DRONE_MODES; shared/ stays free of presets.js). */

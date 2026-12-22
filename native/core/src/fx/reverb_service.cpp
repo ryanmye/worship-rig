@@ -448,6 +448,7 @@ Unit *ReverbPool::buildReplica() const {  // INTERFACE-CHANGE(OUT) D42
   if (!unitBuilt_) return nullptr;
   auto *u = new ReverbUnit(sr_, m_.patch().reverb.returnGain);
   u->initCuts(cut_[0], cut_[1]);  // ATTACK (D72)
+  u->initShimmer(shimmer_[0], shimmer_[1]);
   // out-skeptic F1: every render slot that holds a space gets it, not only the active one. The pool reuses an idle
   // slot with Reactivate (no kernel in the command); a copy that lacked that slot ignored it and kept playing the old
   // space on its pair (song A's space, then B's, then A's again with a layer on Out 3-4: the pair played B's).
@@ -485,6 +486,9 @@ Unit *ReverbPool::buildUnit(const UnitEnv &env, const UnitSpec &spec) {
   cut_[0] = rp.lowCut;  // ATTACK (D72)
   cut_[1] = rp.highCut;
   u->initCuts(cut_[0], cut_[1]);
+  shimmer_[0] = rp.shimmer;  // SHIMMER (D77)
+  shimmer_[1] = rp.shimmerFifth;
+  u->initShimmer(shimmer_[0], shimmer_[1]);
   const std::string key = irKeyFor(size_, damp_);
   auto activate0 = [this, key](double p) {
     SlotMirror &m = slots_[0];
@@ -762,6 +766,13 @@ void ReverbPool::onCommit(const PatchSpec &patch, double when) {
   m_.moveParam(UnitSlot::Reverb, kReverbReturnGain, patch.reverb.returnGain, when, 0.0);  // rampTo(ret.gain, …)
   if (patch.reverb.lowCut != cut_[0]) setCut(kReverbLowCut, patch.reverb.lowCut, when);  // ATTACK (D72)
   if (patch.reverb.highCut != cut_[1]) setCut(kReverbHighCut, patch.reverb.highCut, when);
+  if (patch.reverb.shimmer != shimmer_[0]) setShimmer(kReverbShimmer, patch.reverb.shimmer, when);  // SHIMMER (D77)
+  if (patch.reverb.shimmerFifth != shimmer_[1]) setShimmer(kReverbShimmerFifth, patch.reverb.shimmerFifth, when);
+}
+
+void ReverbPool::setShimmer(std::uint32_t param, double v, double when) {
+  shimmer_[param == kReverbShimmerFifth ? 1 : 0] = v;
+  m_.setParamAt(UnitSlot::Reverb, param, v, when);  // the unit glides itself (ReverbUnit::shimmer)
 }
 
 void ReverbPool::setCut(std::uint32_t param, double hz, double when) {

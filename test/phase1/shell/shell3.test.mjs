@@ -242,7 +242,7 @@ function sampleValue(e, cur) {
   for (const f of [0.37, 0.61, 0.83]) {
     let v = e.min + (e.max - e.min) * f;
     if (e.step === 1) v = Math.round(v);
-    if (v !== cur) return v;
+    if (v !== cur && !(e.offAbsent && v === e.default)) return v; // off = absent (D72): not a value to read back
   }
   return e.max;
 }

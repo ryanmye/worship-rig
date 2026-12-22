@@ -22,6 +22,10 @@ namespace rig::fx {
 namespace {
 
 constexpr std::size_t Q = kQ;
+// SHIMMER (D77)
+constexpr double kShimmerMax = 0.68;    // the loop's gain at 1, over the whole spectrum
+constexpr double kShimmerCurve = 0.75;  // so that a third of the slider is heard
+constexpr double kShimmerGlide = 0.08;  // s
 
 /** audio_utilities::TimeToSampleFrame(time, rate, kRoundUp). */
 std::size_t timeToSampleFrameUp(double time, double rate) {
@@ -166,7 +170,7 @@ void ReturnCut::process(float *const ch[2], std::int64_t frame0, double sampleRa
 
 // ---- the render unit ----------------------------------------------------------------------------------------------
 
-ReverbUnit::ReverbUnit(double sampleRate, double returnGain) : sr_(sampleRate), ret_(1.0) {
+ReverbUnit::ReverbUnit(double sampleRate, double returnGain) : sr_(sampleRate), ret_(1.0), shimmer_(sampleRate) {
   setSampleRate(sampleRate);
   // FxGraph start: _applyFx(patch.fx, 0) -> rampTo(ret.gain, returnGain, 0) on a GainNode created at 1
   wa::rampTo(ret_, returnGain, 0.0, wa::kTau);
@@ -182,8 +186,48 @@ void ReverbUnit::initCuts(double lowCut, double highCut) {
   highCut_.init(highCut);
 }
 
+void ReverbUnit::initShimmer(double amount, double fifth) {
+  shimmerAmount_.setValue(amount);
+  shimmerFifth_.setValue(fifth);
+  loop_ = shimmerGain(amount);
+  fifth_ = fifth;
+}
+
+double ReverbUnit::shimmerGain(double amount) {
+  // every response has the same energy (kIrEnergy a channel), so one number does for every room. What goes round climbs an
+  // octave each time, into a high end that lets less and less through: it can't build up on one note
+  const double a = std::clamp(amount, 0.0, 1.0);
+  return a <= 0 ? 0 : js::pow(a, kShimmerCurve) * kShimmerMax / std::sqrt(kIrEnergy);
+}
+
+void ReverbUnit::shimmer(const RenderContext &ctx, const float *const wet[2]) {
+  fed_ = false;
+  const double want = shimmerGain(shimmerAmount_.processKRate(ctx.frame0, ctx.sampleRate));
+  const double wantFifth = shimmerFifth_.processKRate(ctx.frame0, ctx.sampleRate);
+  if (want == 0 && loop_ == 0) {
+    looping_ = false;
+    fifth_ = wantFifth;
+    return;
+  }
+  if (!looping_) shimmer_.reset();
+  looping_ = true;
+  const double k = 1 - js::exp(-static_cast<double>(Q) / (kShimmerGlide * ctx.sampleRate));
+  const double from = loop_;
+  loop_ += (want - loop_) * k;
+  if (std::fabs(want - loop_) < 1e-4) loop_ = want;
+  fifth_ += (wantFifth - fifth_) * k;
+  if (std::fabs(wantFifth - fifth_) < 1e-3) fifth_ = wantFifth;
+  alignas(16) float m[Q];
+  for (std::size_t i = 0; i < Q; ++i) m[i] = 0.70710678f * (wet[0][i] + wet[1][i]);  // the sides are unlike each other
+  if (!shimmer_.process(m, loopBack_, static_cast<float>(fifth_))) return;
+  const float g0 = static_cast<float>(from), dg = static_cast<float>((loop_ - from) / static_cast<double>(Q));
+  for (std::size_t i = 0; i < Q; ++i) loopBack_[i] *= g0 + dg * static_cast<float>(i + 1);
+  fed_ = true;
+}
+
 void ReverbUnit::setSampleRate(double sr) {
   sr_ = sr;
+  shimmer_.setSampleRate(sr);
   const double q = butterQ();
   for (int c = 0; c < 2; ++c) {
     hpf_[c].set(wa::BiquadType::Highpass, 180.0, q, 0.0, sr);
@@ -196,6 +240,8 @@ wa::Param *ReverbUnit::param(std::uint32_t index) {
   if (index == kReverbWheel) return &wheel_;
   if (index == kReverbLowCut) return &lowCut_.hz();
   if (index == kReverbHighCut) return &highCut_.hz();
+  if (index == kReverbShimmer) return &shimmerAmount_;
+  if (index == kReverbShimmerFifth) return &shimmerFifth_;
   return nullptr;
 }
 
@@ -361,6 +407,11 @@ void ReverbUnit::process(const RenderContext &ctx, UnitIO &io) {
     hpf_[c].process(x[c], x[c], Q);
     lpf_[c].process(x[c], x[c], Q);
   }
+  if (fed_)  // SHIMMER (D77): what came round, one quantum late
+    for (std::size_t i = 0; i < Q; ++i) {
+      x[0][i] += loopBack_[i];
+      x[1][i] += loopBack_[i];
+    }
   Bus &out = *io.out;
   out.channels = 2;
   std::memset(out.ch, 0, sizeof out.ch);
@@ -368,6 +419,7 @@ void ReverbUnit::process(const RenderContext &ctx, UnitIO &io) {
   const float *const feed[2] = {x[0], x[1]};
   for (Slot &sl : slots_)
     if (sl.unit) renderSlot(ctx, sl, feed, acc);
+  shimmer(ctx, acc);
   lowCut_.process(acc, ctx.frame0, ctx.sampleRate);  // ATTACK (D72)
   highCut_.process(acc, ctx.frame0, ctx.sampleRate);
   alignas(16) float rg[Q], wg[Q];
@@ -385,6 +437,7 @@ Unit *makeStandaloneReverb(const UnitEnv &env, const UnitSpec &spec) {
   if (spec.patch) rp = spec.patch->reverb;
   auto *u = new ReverbUnit(env.sampleRate, rp.returnGain);
   u->initCuts(rp.lowCut, rp.highCut);
+  u->initShimmer(rp.shimmer, rp.shimmerFifth);
   auto *cu = new ConvUnit(ReverbKernel::build(env.sampleRate, env.seed, rp.size, rp.damp), env.sampleRate);
   cu->predelay = std::clamp(rp.predelay, 0.0, kPredelayMax);
   u->installInitial(cu);

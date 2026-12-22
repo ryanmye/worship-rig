@@ -33,6 +33,7 @@ import { touch2EditTests } from './touch2.tests.mjs';
 import { previewTests } from './preview.tests.mjs';
 import { dronePadEditTests } from './dronepad.tests.mjs';
 import { attackEditTests } from './attack.tests.mjs';
+import { shimmerEditTests } from './shimmer.tests.mjs';
 import { uifixEditTests } from './uifix.tests.mjs';
 import { designEEditTests } from './design-e.tests.mjs';
 import { designpEditTests } from './designp.tests.mjs';
@@ -1048,6 +1049,7 @@ try {
   await designpEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   // ATTACK (2.4, attack.tests.mjs, D72): Advanced › Fade in, Room › Low cut / High cut
   await attackEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
+  await shimmerEditTests({ T, page, ev, until, tid, toEdit, assert, settled }); // 2.6, D77: Room › Shimmer
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
 

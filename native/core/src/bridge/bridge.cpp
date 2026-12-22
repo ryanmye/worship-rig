@@ -124,6 +124,7 @@ void opHello(Engine &e, const Req &r) {
   // on a sound; capability "surround" (not in the iPad profile)
   // INTERFACE-CHANGE(STEMS) D78: minor 12 = `rec {start, parts, names}`, `rec {names}`, `saving` in the stop reply,
   // `files` in the stopped event; capability "recParts"
+  // INTERFACE-CHANGE(SHIMMER) D77: minor 12 = the rows fx.reverb.shimmer / shimmerFifth, capability "roomShimmer"
   j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 12).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
@@ -137,6 +138,7 @@ void opHello(Engine &e, const Req &r) {
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
   j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
   if (const auto *s = e.model().service<SurroundService>(); s && s->available()) j.elemStr("surround");  // D75 (minor 11)
+  j.elemStr("roomShimmer");  // INTERFACE-CHANGE(SHIMMER) D77 (additive, minor 12)
   if (e.model().service(RecService::kName)) j.elemStr("rec").elemStr("recParts");
   j.endArray();
   j.kv("sampleRate", e.sampleRate()).kv("seed", e.seed()).end();

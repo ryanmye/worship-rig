@@ -1435,3 +1435,25 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   Nothing was added to the MIDI path, and nothing listens while the page is closed. A MIDI clock and aftertouch, which Rig
   ignores, are not shown.
 - **A knob or wheel that moves keeps one line**, or one turn would push everything else off the page. 100 lines at most.
+
+## D77: Shimmer in the Room, and three more named rooms (Rig 2.6; Ryan's backlog, coordinator's brief, 2026-12-22)
+
+- **Why.** Cut from v1 because it didn't sound good enough. It is the sound worship pads are known for: the room's tail
+  goes back in an octave up, so a held chord blooms upwards.
+- **A loop through the song's own Room**, not a second reverb. The tail that comes out is shifted and goes back in, so
+  Size, Darkness, the cuts and the level shape the shimmer too, and it costs one pitch shifter.
+- **The shifter works on whole spectra** (a phase vocoder with a whole-number factor), not on two taps of a delay line with
+  crossfades: those flutter at the rate of their grains. An octave up is twice the phase in half the time, which needs no
+  phase unwrapping and carries nothing from frame to frame, so a steady chord stays steady and in tune. It smears an attack
+  by some 90 ms, which is harmless: it only ever hears the tail. The dry sound is never touched.
+- **It can't howl.** Each time round everything is an octave higher and the highs lose more, so no note feeds itself.
+- **One slider and one switch.** Shimmer (off to strong) and, once there is some, Add a fifth: three times the pitch, a fifth
+  above the octave. That is an overtone of the note itself, so it stays in the chord's harmony better than a fifth on the
+  way up, which would stack fifth on fifth each time round.
+- **Off is an absent field and the bytes of 2.5.** Snapshots hold it, a named room takes it off, "Song's own" brings it back,
+  the frozen drone's loop has it, the other output pairs' Rooms and Surround's have it, and the iPad plays the same thing.
+- **Three named rooms**: Plate (bright, quick, no lows), Chapel (dark, soft top) and Shimmer. They use the cuts and the
+  shimmer, which the browser version can't play; Edit says so there.
+- **Not for plugins yet.** A song a plugin describes (API 1.4) has no shimmer: 1.4 is out, and Rig 2.5 refuses a song with a
+  field it doesn't know. It can come with the next API.
+- **Bridge**: minor 12, capability `roomShimmer`, contract 1.6.0.
