@@ -301,12 +301,13 @@ std::string PartsTake::trackName(unsigned t, bool started) const {
   return out;
 }
 
-/** Up to kBatch quanta from the ring to the files. False = there was nothing. */
-bool PartsTake::writeBatch() {
+/** Up to kBatch quanta from the ring to the files. @returns how many */
+std::size_t PartsTake::writeBatch() {
   {
     std::lock_guard<std::mutex> lk(mu_);
-    for (std::size_t i = songs_.size(); i < names_.size(); ++i) songs_.push_back(names_[i]);
-    if (!names_.empty()) songs_.back() = names_.back();  // the newest one may have been replaced
+    std::size_t i = songs_.empty() ? 0 : songs_.size() - 1;  // the newest one we have may have been replaced since
+    songs_.resize(names_.size());
+    for (; i < names_.size(); ++i) songs_[i] = names_[i];
   }
   float planar[PartsRing::kBus];
   const auto interleave = [&](std::vector<float> &to, std::size_t q) {
@@ -340,8 +341,7 @@ bool PartsTake::writeBatch() {
     ring_->next(mask);
     ++n;
   }
-  if (!n) return false;
-  if (bad) return true;  // the take is over: only make room
+  if (!n || bad) return n;  // bad: the take is over: only make room
   bool ok = mix_.write(frames_, mixBatch_.data(), n * kQ);
   for (unsigned k = 0; k < kPartTracks && ok; ++k) {
     Track &t = tracks_[k];
@@ -350,14 +350,25 @@ bool PartsTake::writeBatch() {
       float peak = 0;
       for (float x : t.batch) peak = std::max(peak, std::fabs(x));
       if (!(peak > kSounds)) continue;
-      const std::string path = (fs::path(folder_) / (trackName(k, true) + ".wav")).string();
-      ok = t.file.open(path, sr_, PartFile::Format::Float32);
+      std::error_code ec;
+      const std::string name = trackName(k, true);
+      fs::path path = fs::path(folder_) / (name + ".wav");
+      for (int i = 2; i < 100 && fs::exists(path, ec); ++i)
+        path = fs::path(folder_) / (name + " (" + std::to_string(i) + ").wav");
+      ok = t.file.open(path.string(), sr_, PartFile::Format::Float32);
     }
     ok = ok && t.file.write(frames_, t.batch.data(), n * kQ);
   }
   if (ok) frames_ += n * kQ;  // a batch counts once it is in every file
   else trouble_.store("The disk is full or went away.", std::memory_order_release);
-  return true;
+  return n;
+}
+
+std::uint64_t PartsTake::freeBytes(const std::string &folder) {
+  if (const std::int64_t t = freeForTest.load(std::memory_order_relaxed); t >= 0) return static_cast<std::uint64_t>(t);
+  std::error_code ec;
+  const fs::space_info s = fs::space(folder, ec);
+  return ec ? ~std::uint64_t{0} : s.available;  // a disk that can't say: the writes will
 }
 
 /** Once a second: every file says and is the length so far, so a crash leaves a folder of files that line up. */
@@ -370,19 +381,12 @@ void PartsTake::refresh() {
     trouble_.store("The disk is full or went away.", std::memory_order_release);
     return;
   }
-  std::int64_t left = freeForTest.load(std::memory_order_relaxed);
-  if (left < 0) {
-    std::error_code ec;
-    const fs::space_info s = fs::space(folder_, ec);
-    if (ec) return;
-    left = static_cast<std::int64_t>(std::min<std::uintmax_t>(s.available, std::uintmax_t{1} << 62));
-  }
-  if (left < static_cast<std::int64_t>(kKeepFree))
+  if (freeBytes(folder_) < kKeepFree)
     trouble_.store("The disk is nearly full.", std::memory_order_release);
 }
 
 void PartsTake::drain() {
-  while (writeBatch()) {
+  while (writeBatch() > 0) {
   }
 }
 
@@ -393,13 +397,13 @@ void PartsTake::run() {
 void PartsTake::loop() {
   auto last = std::chrono::steady_clock::now();
   while (!stop_.load(std::memory_order_acquire) && !closing()) {
-    const bool any = writeBatch();
+    const std::size_t n = writeBatch();
     const auto now = std::chrono::steady_clock::now();
     if (now - last >= std::chrono::seconds(1)) {
       refresh();
       last = now;
     }
-    if (!any) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (n < kBatch) std::this_thread::sleep_for(std::chrono::milliseconds(50));  // fewer, larger writes
   }
   // let a quantum that began before the take was closed put its frames in (or give up after 50 ms: audio stopped)
   if (rendered_)

@@ -113,6 +113,8 @@ class PartsTake {
   const Result &result() const { return result_; }
   const std::string &folder() const { return folder_; }
   double sampleRate() const { return sr_; }
+  /** Bytes the disk of `folder` has left. */
+  static std::uint64_t freeBytes(const std::string &folder);
   /** Tests: bytes the disk has left, instead of asking it. */
   static std::atomic<std::int64_t> freeForTest;
 
@@ -130,7 +132,7 @@ class PartsTake {
     std::vector<std::uint64_t> heard;     // frames of each
   };
   void loop();
-  bool writeBatch();
+  std::size_t writeBatch();
   void refresh();
   void rename();
   void writeSongs(std::uint64_t frames);

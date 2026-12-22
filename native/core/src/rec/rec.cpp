@@ -404,8 +404,8 @@ std::string RecServiceImpl::startParts(const yyjson_val *argsC, const std::strin
                                        bool named, rec::PartFile::Format mix) {
   auto *args = const_cast<yyjson_val *>(argsC);
   std::error_code ec;
-  const std::filesystem::space_info room = std::filesystem::space(dir, ec);
-  if (!ec && room.available < 2 * rec::PartsTake::kKeepFree) return errorJson("internal", "rec: the disk is nearly full");
+  if (rec::PartsTake::freeBytes(dir) < 2 * rec::PartsTake::kKeepFree)
+    return errorJson("internal", "rec: the disk is nearly full");
   const std::string folder = uniquePath(dir, name);
   if (!std::filesystem::create_directory(folder, ec) || ec) return errorJson("internal", "rec: cannot create " + folder);
   auto ring = std::make_unique<rec::PartsRing>();

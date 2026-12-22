@@ -18415,3 +18415,34 @@ untouched; no new third-party code; no bridge change.
 
 - **Tests.** core tests/test_surround.cpp, test_surround_cpu.cpp, test_sound.cpp; unit plugins/surround; swift-unit surround;
   settings "SURROUND"; ui-v6 panels "SURROUND"; the self-test's `plugins-surround` row.
+
+## STEMS (2.6): a recording with each part in its own file (D78), and the MIDI monitor (D79)
+
+- **Core.** `src/rec/parts.{h,cpp}`: `PartsRing` (32 MB, one record a quantum: masks, the mix, every part that isn't silent; whole
+  or not at all), `PartFile` (WAV with holes, 16 / 24-bit or float, RF64 past 4 GB), `PartsTake` (writer thread, names, `What
+  played.txt`). `graph/parts_tap.h`: tracks 0..15 = the slots with their retiring channels, then drone, Effects, Plugin sounds,
+  Click. `Unit::asParts()`; the graph asks once a quantum and hands over buses only while such a take runs.
+- **Bridge** minor 12, capability `recParts`, contract 1.6.0. `rec {action:'start', parts:true, names?}` → `{path: <folder>,
+  parts:true}`; `rec {action:'names', names}` → `{done}`; `rec stop` → `{path, seconds, saving:true}`, then the event `rec
+  {state:'stopped' | 'error', path, seconds, bytes, files, droppedFrames?, message?}` with the folder's final name.
+  `names` = `{song, slots: [{part, name} | null]}`. Without `parts` nothing changed, the messages included.
+- **Page.** `settings.recordParts` (true or absent, device-local). engine `recordsParts`; controller `canRecordParts`; it sets
+  `recorder.partsNames` and calls `recorder.updateNames()` on a song or an edit. NativeRecorder `recordingParts`,
+  `updateNames`; its `stop()` resolves with the `stopped` event. Settings > Sound > Recording (`data-section="recording"`),
+  hidden without the capability (Chrome, the remote). The iPad has it: its takes are folders in Files > Recordings.
+- **Files.** `~/Music/Worship Rig/Rig 2026-12-22 1015 Amazing Grace + 1 more/`: `Mix.wav`, `Keys - Grand Piano + 1 more.wav`,
+  `Pad - Warm Pad.wav`, `Drone.wav`, `Effects.wav`, `Plugin sounds.wav`, `Click.wav`, `What played.txt`.
+- **MIDI monitor.** `views/midi-monitor.js` (a dynamic subpage, `openSettings({section:'keyboards/midi-monitor'})`),
+  `shared/midi-words.js`. No change to midi.js, the bridge or the core.
+- **Measured** (M-series Mac, 48 kHz unless said):
+
+  | | |
+  |---|---|
+  | parts + drone + sounds + Effects against the mix before Lo-fi and the master, over a song change with held notes, PANIC, a plugin's sound | worst sample 4.4e-7 (the mix peaks at 0.93) |
+  | the same with a layer on Out 3-4 | 7.6e-7 |
+  | the same with a note placed by Surround in Headphones | 1.9e-9 |
+  | audio thread, all 21 files sounding | 4.9 us a quantum (0.2 % of 2667 us) |
+  | the ring filled up | 3.9 s with all 21 files, 13 s with six |
+
+- **Tests.** core tests/test_rec_parts.cpp (9); unit native-recorder, midi-words; shell controller; settings (bridge mode)
+  "STEMS", "MIDIMON".

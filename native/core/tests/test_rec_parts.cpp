@@ -477,9 +477,11 @@ TEST_SUITE("rec_parts") {
     CHECK(d.take().filename().string().ends_with(" Amazing Grace"));
     fs::remove_all(d.take());
 
-    PartsTake::freeForTest = 1 << 20;
     startTake();
+    PartsTake::freeForTest = 1 << 20;
     CHECK(wait("\"state\":\"error\"", 3000));
+    post(R"({"v":1,"op":"rec","action":"start","parts":true,"id":7})");  // and none starts on it
+    CHECK(wait("\"re\":7,\"ok\":false", 3000));
     PartsTake::freeForTest = -1;
     {
       std::lock_guard<std::mutex> lk(mu);

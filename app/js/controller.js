@@ -44,8 +44,9 @@ import {
 import { transposeSemis, mod12, keyName } from './shared/music.js';
 import {
   PARAMS, isValidPath, isLearnButton, isLearnable, parsePath, describe, SLOT_COUNT, MAX_SLOTS, slotGainIndex,
-  defaultSlot,
+  defaultSlot, slotName,
 } from './shared/params.js';
+import { stageName, humanizeId } from './shared/instrument-names.js';
 import { isLearnablePath, ccToValue, valueToCc, pluginControl, isPluginControl } from './shared/learn.js';
 import { detectKeyFromName } from './shared/keydetect.js';
 import { createBus, commandError } from './shared/bus.js';
@@ -1137,6 +1138,7 @@ export function createController(o) {
     if (cue && sameEntry(cue, id, appliedIndex)) cue = null;
     publishCue();
     emit('song', { id });
+    recorder?.updateNames?.(); // STEMS (D78)
     emitActivity('song'); // idle-cpu-ui: the new song's drone may start sounding now
     emit('songSelected', { id, patchSnapshot: clone(base.patch), songSnapshot: clone(base) });
     preloadNeighbors();
@@ -3137,6 +3139,34 @@ export function createController(o) {
     emit('action', { type: 'swell', active: s });
     return s;
   }
+  // ---- STEMS (2.6, D78): settings.recordParts: a recording is a folder with each part in its own file. The core
+  // names the files by what is set up, so it hears of each song and instrument while such a take runs.
+  let partNames = null; // instrument names by 'type:id', read once a take
+  function canRecordParts() {
+    return !secondary && !!(engine && engine.recordsParts === true);
+  }
+  /** @returns {{song:string, slots:({part:string, name:string}|null)[]}|null} null = one file */
+  function takeNames(running = false) {
+    if (!running) {
+      if (!canRecordParts() || settings().recordParts !== true) return null;
+      let list = null;
+      try {
+        list = engine.listInstruments?.();
+      } catch {
+        list = null;
+      }
+      partNames = new Map((Array.isArray(list) ? list : []).filter((x) => x && x.ref)
+        .map((x) => [`${x.ref.type}:${x.ref.id}`, stageName(x.name, x.ref)]));
+    }
+    const song = (appliedId && store.getSong(appliedId)) || applied;
+    const slots = song?.patch?.slots || [];
+    return { song: song?.name || '', slots: slots.map((s, i) => (s && s.instrument && s.muted !== true ? {
+      part: slotName(i),
+      name: partNames?.get(`${s.instrument.type}:${s.instrument.id}`) || humanizeId(s.instrument.id),
+    } : null)) };
+  }
+  if (recorder) recorder.partsNames = takeNames;
+
   async function record() {
     if (!recorder) {
       warn('Recording is not available');
@@ -4602,6 +4632,7 @@ export function createController(o) {
     } else if (cur && cur === appliedId && targetId === appliedId) {
       const song = state.songs[cur];
       if (song && song !== applied) applyDiff(applied, song);
+      if (entityChanged) recorder?.updateNames?.(); // STEMS (D78): another instrument or place
     }
     if (navChanged && started) preloadSetlist();
   }
@@ -5526,6 +5557,7 @@ export function createController(o) {
     canAimPlaces, // PLAYNOTES (2.2, play.notes `place`)
     canLevelPlugins, // ATTACK (2.4, play.level)
     pluginLevel,
+    canRecordParts, // STEMS (2.6)
     canSurround, // SURROUND (2.5)
     surroundState,
     setSurround,
