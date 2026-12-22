@@ -533,6 +533,7 @@ TEST_SUITE("sound") {
     post(R"({"v":1,"op":"get","what":"stats","id":7})");
     run(5);
     CHECK(contains(rt.text(), "\"sounds\":6"));
+    CHECK(contains(rt.text(), "\"blockers\":[\"sounds\"]"));  // low-resource mode doesn't sleep under them
     CHECK_FALSE(contains(rt.text(), "\"state\":\"error\""));
     post(R"({"v":1,"op":"play","e":"panic"})");
     run(60);

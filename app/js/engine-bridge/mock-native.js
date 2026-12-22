@@ -539,6 +539,10 @@ export class MockNative {
         this.pedalBy.clear();
         this.pedal = false;
         this._noteState();
+        if (this.sound?.playing.size) { // SOUNDS (D71)
+          this.sound.playing.clear();
+          this._emit('sound', { state: 'stopped', reason: 'panic' });
+        }
         break;
       case 'fade':
         this.faded = true;

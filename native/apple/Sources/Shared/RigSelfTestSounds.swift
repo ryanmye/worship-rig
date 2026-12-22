@@ -86,7 +86,7 @@ final class RigSelfTestSounds {
                         peak(0.4) { [self] low in
                             section["peaks"] = ["base": base, "loop": loud, "quieter": low]
                             if loud < base + 0.02 { bad.append("loop: the output peak is \(loud) (\(base) before)") }
-                            // above what else plays (the self-test's drone): 0.021 of 0.12 measured
+                            // above what else plays (the self-test's drone)
                             if low - base > (loud - base) * 0.5 {
                                 bad.append("quieter: a tenth of the gain left the peak at \(low) of \(loud), \(base) before")
                             }
@@ -255,7 +255,7 @@ final class RigSelfTestSounds {
         }
     }
 
-    /// A stereo tone at 44.1 kHz: WAV, or AAC in an .m4a (what the core can't decode without the host).
+    /// A loud stereo tone (well over the self-test's drone, whose level drifts) at 44.1 kHz: WAV, or AAC in an .m4a (what the core can't decode without the host).
     static func tone(_ url: URL, hz: Double, sec: Double, format: AudioFormatID) -> Bool {
         let pcm = format == kAudioFormatLinearPCM
         var file = AudioStreamBasicDescription(
@@ -278,7 +278,7 @@ final class RigSelfTestSounds {
         let n = Int(sec * 44100)
         var x = [Float](repeating: 0, count: n * 2)
         for i in 0..<n {
-            x[2 * i] = Float(0.4 * sin(2 * .pi * hz * Double(i) / 44100))
+            x[2 * i] = Float(0.9 * sin(2 * .pi * hz * Double(i) / 44100))
             x[2 * i + 1] = x[2 * i]
         }
         return x.withUnsafeMutableBytes { raw in

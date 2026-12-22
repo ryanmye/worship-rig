@@ -18230,3 +18230,49 @@ its copies). `app/js/engine` is untouched; no new third-party code.
   required one passed, plugins-window 7.4 s on the M4.
 - **Not checked.** A person at the keyboard: the row sends its key events to the window as NSApplication does, since a
   self-test never takes the focus. Rig in full screen, two real screens, a system input method, macOS 14 and 15.
+
+## SOUNDS (2.3): plugins can play recordings (plugin API 1.2 `sounds`, D71)
+
+Mac app only. API 1.2 isn't released yet, so no new minor: 1.2 = WINDOW + this. The contract is the SDK's spec §9.9 (branch
+`api-1.2-sounds`; the two schemas in native/docs/plugin-api are its copies). `app/js/engine` is untouched and answers
+`failed`; no new third-party code (dr_wav, AudioToolbox).
+
+- **Manifest** (RigPluginManifest `checkSounds`). `permissions.sounds: true` (integrations, `api` 1.2: host rule), and
+  optionally `sounds`: 1 to 32 of `{id, file, label, loop?, gain?, credit?}`. Sheet line `SOUNDS_LINE`. A manifest that
+  declares sounds may ship 256 MiB with 64 MiB a declared file (others: 64 / 32 as before; `RigPluginFiles.limit`,
+  RigPluginZip and `maxZip` raised, the stage holds each package to its own). Each declared file is decoded whole once at
+  install (`RigSoundCheck`) and the install refused with the reason; its frames are kept in installed.json `sounds`.
+- **Methods** (RigPluginPolicy `soundsGate`; permission `sounds`; shapes in RigPluginSoundPolicy): `sounds.list`, `.play`,
+  `.set`, `.stop`, `.import`, `.remove`; events `sounds.changed`, `.ended {id, reason}`, `.stopped {reason}`. Buckets: play +
+  stop 4/s burst 12, set 20/40, the rest 2/6. `.import` needs the user's input within 2 s: a `panel.input`, or a click or key
+  in the plugin's window (`RigPluginSession.windowInput`, from RigPluginNSWindow; it never lets `window.open` through).
+- **Files.** RigPluginSoundPolicy.swift (pure: rules, `RigSoundCheck`, `RigPluginSoundStore`), RigPluginSounds.swift (the
+  feature), plugin-actions.js `createSoundHost` (stop rules), controller.js `pluginSound` / `canPlaySounds`,
+  native/core/src/sound. A play goes: Swift finds the file (a bundled one by its SHA-256, asked again only when the file on
+  disk changed) → `sound {action:'file', owner, ref, path, frames}` straight to the core → the page's host → `sound
+  {action:'play', ref}`. The page never sees a path. One serial queue keeps a stop behind its play.
+- **The user's own**: copies in `<plugin folder>/.sounds` with an index (the dot: an update of the plugin and an older Rig
+  leave it; Remove deletes it). 320 MiB a file, 100 files, 1 GiB, 2 GB left on the disk. Refused in words: protected
+  (`drms` / `sinf` in a file that doesn't decode, .m4p), damaged, empty, over 15 minutes, more than two channels, rates
+  outside 8 to 192 kHz, other kinds, too large. rigShell `pluginSounds`, `pluginSoundsAdd`, `pluginSoundRemove`,
+  `pluginSoundEvent`; `rig.plugins.sounds / addSounds / removeSound`; the plugin's page in Settings has a Sounds section.
+- **Core** (bridge minor 9, capability `sounds`, contract 1.3.0, op and event `sound`; `UnitSlot::Bed`, attached with the
+  first sound, so a render without one is bit for bit what it was).
+  - Worker (sound_stream, sound_service): file → loop seam → windowed-sinc resampler → a 131072-frame ring a voice (2.7 s at
+    48 kHz, 1 MiB). A loop's last 3 s (a quarter of a short file, 2^18 frames at most) are mixed over its first with the
+    correlation-corrected equal-power fades of drone_freeze; the seam is held in memory, the rest is read as it plays. A
+    device rate change starts each sound again from its place at the new rate.
+  - Audio (sound_unit): linear ramps of 10 ms at least; a ring running dry fades out over its last 256 frames and back in
+    once 16384 are there; look-ahead limiter (64 frames, 200 ms release) at -6 dBFS; gain 1 = the file at -6 dB.
+  - `rig_host.stream_open / _read / _seek / _close` (API 1.2, struct_size-gated; rig_apple_audio.c: ExtAudioFile). Without
+    them the core reads WAV.
+  - Stops by itself on `play panic` (30 ms) and when a Fade out has ended (they would come back with the next note's
+    master); `file` / `forget` are Swift's, so a run's end silences its sounds whatever the page is doing. Blocker `sounds`:
+    low-resource mode doesn't sleep under them, and a plugin update doesn't count the moment as quiet.
+- **Cost on the M4** (unit.sound "cost of six loops": six stereo 44.1 kHz loops at 48 kHz): audio thread 0.22 % of one core,
+  decoding (WAV) 0.46 %; memory 6 MiB of rings and 6 MiB of seams.
+- **Tests**: core tests/test_sound.cpp (13; also under ASan + UBSan and TSan); swift-unit tests/plugins/sounds.swift and 17
+  manifest vectors (every audio file in it is a tone made by the test); test/unit/plugins/sounds.test.mjs (9), settings-ui,
+  engine-bridge validation; settings "Plugins (SOUNDS)"; native-shell "SOUNDS (2.3)"; self-test row **plugins-sounds**
+  (RigSelfTestSounds.swift, after plugins-window; required on a Mac, reported on CI; 4.6 s on the M4). `pluginBudget` 111 s,
+  the watchdog 276 s, check.sh's outer timeout 311 s.
