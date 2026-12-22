@@ -1313,3 +1313,28 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   zip: Rig 2.2 and earlier refuse the whole catalogue for one larger entry (D69's rule), so `rigp` won't list one.
 - **Bridge**: op and event `sound`, minor 9, capability `sounds`, contract 1.3.0; rig_engine.h API 1.2 (`rig_host.stream_*`).
 - **Later, not in 2.3**: renaming the user's sounds; sounds on another output pair; the iPad app.
+
+## D72: Fade in per place and per note, and the Room's low and high cut (Rig 2.4, plugin API 1.3; coordinator's brief, 2026-12-21)
+
+- **Why.** Converted sample packs lost their pads' slow attacks: many are at full level within 60 ms and start like an
+  organ key. A plugin that plays by itself needs its voices to enter unnoticed. And the Room had no way to keep its
+  return clean.
+- **Fade in is a gain on top of the sound's own attack**, equal power (`sin`), 0 to 8 s, from the note's own frame. Off
+  is an absent field and the render it was before, bit for bit. A note let go early, stolen or stopped leaves from the
+  level it had reached.
+- **Sampled instruments only.** Most synths have an attack of their own, shown under Sound as Fade-in; a second one on
+  top would be two controls for one thing. Edit says so on a synth.
+- **A re-struck note under the pedal crosses over**: the old voice takes as long to leave as the new one to come (never
+  less than the 250 ms of RESTRIKE), so a pad doesn't drop out. The new voice still swells: a held-over level would play
+  a piano's hammer at full level, which is what Fade in is there to hide.
+- **A mono line swells in once.** Its next notes, while one is held or pedaled, go on from the level the line has
+  reached, as a synth's envelope does on a legato note.
+- **The Room's cuts are on its return**, 12 dB an octave, off at one end (absent). They belong to the Room: snapshots
+  hold them, a named room has none, "Song's own" brings them back, and the frozen drone's loop has them. A snapshot saved
+  before 2.4 leaves the song's own cuts alone.
+- **Plugin API 1.3** adds only `fade` (0 to 8 s) to a `play.notes` event, in place of the place's own Fade in for that
+  note. No new permission. Rig refuses it from a manifest written for an older API, so a plugin that needs it can't be
+  installed on a Rig that would refuse its notes.
+- **The web engine stays frozen** and is never sent the three rows: its `setParam` takes an unknown reverb row for the
+  return level. Edit says so there, as it does for the pad drone (D62).
+- **Bridge**: minor 10, capabilities `noteFade` and `roomCut`, contract 1.4.0.

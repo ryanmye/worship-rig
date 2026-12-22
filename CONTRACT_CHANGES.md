@@ -18284,3 +18284,38 @@ a `play` plugin running Fade out jumped back to full level. Now (`createPlayHost
 play session as PANIC does: the plugin gets `play.stopped {reason: "fade"}`, its queue is dropped, the notes that sound
 fade with the master and are released when the fade is over, and `play.start` answers `busy` until then. The player's own
 note still brings the level back at once, and releases the plugin's notes. `sounds` already behaved this way (D71).
+
+## ATTACK (2.4): Fade in per place and per note, the Room's low and high cut (D72, plugin API 1.3)
+
+- **PARAMS** (105 rows): `slots.<i>.attack` 0..8 s, default 0; `fx.reverb.lowCut` 20..1000 Hz, default 20; `fx.reverb.highCut`
+  500..20000 Hz, default 20000. Two new row flags: `offAbsent` (the default means off; the store keeps it as an absent
+  field, `isOffValue`) and `native` (only the native core plays it: `controller.call` drops its `setParam` on the web
+  engine, whose `fx.reverb.*` fallback would take 500 Hz for a return gain of 500). New curve `square` (min + range·pos²)
+  for sliders and learned knobs.
+- **Core.** `Op::NoteOn` `sub` kNoteFade with `f.d` seconds, and kNoteCarry (a mono line's next note) →
+  `Instrument::nextNoteFade` (default no-op; the sampler implements it). Perform works the fade out per note-on: the
+  note's own (`play {fade}`), else the slot's `attack`; 0 for anything but `inst.sampler`. The gain is computed per
+  sample; note-off, fadeOut (steal, panic, FadeNote) freeze it. Re-strike under the pedal: FadeNote over max(0.25 s, fade).
+  Notes queued while the engine sleeps keep their fade.
+- **Room.** `ReturnCut` (fx/reverb_unit.h) twice on the reverb's return, before `ret`; params kReverbLowCut /
+  kReverbHighCut are set, not ramped (`setParamAt`), and the unit crosses over in 30 ms or glides (tau 40 ms, in octaves).
+  An output pair's copy starts with the primary's cuts; the frozen drone bakes them in and renders again when they change.
+- **Bridge** minor 10, capabilities `noteFade`, `roomCut`; `play` takes `fade`; contract 1.4.0. bridge-engine `noteFades`.
+- **Snapshots** (`SCENE_FX.reverb`) hold both cuts, off as its number. A snapshot without them (before 2.4) leaves the
+  song's; a move on a cut there goes on top of the snapshot, not into the song. `unitWithOffs`: "Song's own" takes a
+  snapshot's cut off.
+- **Presets.** The named rooms list both cuts as off, so picking one takes the song's off; factory songs are unchanged.
+- **Edit.** Advanced › Fade in (a synth gets a line instead); Effects › Room › Low cut / High cut, off near the end of
+  the track. Release is in the Sustain category since v6, so Fade in stands in Advanced, not beside it.
+- **Plugin API 1.3.** `play.notes` events take `fade` (Swift RigPluginPlayPolicy and shared/plugin-play.js; refused from a
+  manifest below `"api": "1.3"`), `caps.fadeMax`. SDK branch api-1.3-fade; the message and manifest schemas are its copies.
+- **Levels measured** (a pad full after 60 ms, dB under full, seconds after the key):
+
+  | Fade in | 0.03 | 0.12 | 0.25 | 0.5 | 1 | 2 | 4 | 8 |
+  |---|---|---|---|---|---|---|---|---|
+  | off | -4.6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+  | 1 s | -29.6 | -14.1 | -8.2 | -2.9 | 0 | 0 | 0 | 0 |
+  | 4 s | -41.6 | -26.1 | -20.0 | -14.1 | -8.3 | -3.0 | 0 | 0 |
+  | 8 s | -47.7 | -32.1 | -26.0 | -20.1 | -14.1 | -8.3 | -3.0 | 0 |
+
+  A 3 s re-strike of a full pad under the pedal dips to -5.1 dB on the way.
