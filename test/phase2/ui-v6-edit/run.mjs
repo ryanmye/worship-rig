@@ -442,7 +442,7 @@ try {
     });
     await until(() => !document.querySelector('[data-testid="v6e-cat-range"] .v6e-cd').hidden);
     assert.deepEqual(await dots(), { sound: false, eq: false, range: true, touch: false, sustain: false,
-      sends: false, adv: false });
+      sends: false, notes: false, adv: false });
     assert.equal(await tabDot(), true);
     await ev(() => {
       const { store } = window.__rig;

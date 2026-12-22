@@ -186,7 +186,8 @@ export async function u5bTests(x) {
     await setSlots(3);
     await freshBaseline();
     await select('slot:0');
-    const none = { sound: false, eq: false, range: false, touch: false, sustain: false, sends: false, adv: false };
+    const none = { sound: false, eq: false, range: false, touch: false, sustain: false, sends: false, notes: false,
+      adv: false };
     await until(() => [...document.querySelectorAll('.v6e-cn .v6e-cd')].every((d) => d.hidden));
     // live moves: level and ON → no category dot, no tab dot (as today)
     await setStore([['patch.slots.0.gain', 0.3], ['patch.slots.0.muted', true]]);

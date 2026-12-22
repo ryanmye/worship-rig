@@ -70,6 +70,8 @@ class NoteFx {
   void clockChanged(double t);
   void channelGone(std::uint32_t ch) { lines_.erase(ch); }
   bool idle() const { return lines_.empty(); }
+  /** Times the steps were worked out since the start (tests: a bound on the work per step). */
+  std::uint64_t pumps() const { return pumps_; }
 
  private:
   struct Key {
@@ -136,7 +138,7 @@ class NoteFx {
   std::map<std::uint32_t, Line> lines_;  // by SongGraph channel id: a song change leaves a held line on its instrument
   Beats beats_;                          // the grid without the click; while the click runs, its present stretch
   std::uint32_t nextKey_ = 0, gen_ = 0;
-  std::uint64_t stepId_ = 0;
+  std::uint64_t stepId_ = 0, pumps_ = 0;
   Mulberry32 rng_{0x41525021u};
 };
 

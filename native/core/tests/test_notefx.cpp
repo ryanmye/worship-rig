@@ -526,6 +526,31 @@ TEST_SUITE("notefx") {
     }
   }
 
+  TEST_CASE("the work is bounded: about one look per step at any rate, tempo and start, with the click and without") {
+    // a step whose send time lies a rounding error after a quantum's start made its timer due at once, for ever
+    // (found by the 72 BPM demo at 48 kHz)
+    std::uint64_t most = 0;
+    for (const double sr : {44100.0, 48000.0, 96000.0})
+      for (const double bpm : {60.0, 72.0, 75.0, 90.0, 93.75, 120.0, 187.5, 0.0})
+        for (const char *rate : {"1/4", "1/8", "1/8t", "1/16", "1/8d"})
+          for (const bool click : {false, true}) {
+            Eng e(true, sr);
+            REQUIRE(e.use(patch({probe(R"("arp":"up","arpRate":")" + std::string(rate) + "\"")})));
+            t14::clear();
+            if (bpm > 0) e.call(R"({"v":1,"op":"song","id":9,"tempo":)" + Eng::num(bpm) + "}");
+            if (click) e.call(R"({"v":1,"op":"click","id":8,"action":"start","when":0.3})");
+            e.on(60, 0.3);
+            for (int i = 0; i < 8; ++i) e.render(static_cast<std::size_t>(sr / 2 / 128) * 128, 128);
+            const std::uint64_t steps = t14::callsOf('N').size();
+            const std::uint64_t pumps = e.model().perform().noteFx().pumps();
+            INFO("sr ", sr, " bpm ", bpm, " rate ", std::string(rate), " click ", click, " steps ", steps, " looks ", pumps);
+            CHECK(steps >= 3);
+            CHECK(pumps <= steps + 4);
+            most = std::max(most, pumps);
+          }
+    MESSAGE("most looks in 4 s: " << most);
+  }
+
   TEST_CASE("fuzz: nothing hangs, nothing plays on, steps stay ahead of the audio thread") {
     std::mt19937 rng(76);
     auto pick = [&](int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); };

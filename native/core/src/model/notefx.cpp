@@ -313,16 +313,20 @@ void NoteFx::pump(std::uint32_t ch) {
   if (it == lines_.end() || !c || !it->second.running) return;
   Line &L = it->second;
   const std::uint32_t gen = L.gen = ++gen_;
+  ++pumps_;
   const double now = m_.now();
   while (L.sent.size() > 1 && L.sent[1].t < now) L.sent.pop_front();  // the last one played stays (lastOn)
   if (L.next < now - kLate) L.next = nextStep(c->arpRate, now);
-  while (L.next <= now + kAhead) {
+  // a timer runs at the quantum it falls in, give or take a rounding error: a step within one quantum of the horizon
+  // goes now, and the next look is never at this quantum again (it would be due at once, for ever)
+  const double quantum = 128 / m_.sink().timeBase().sampleRate;
+  while (L.next <= now + kAhead + quantum) {
     const double half = L.next + 0.5 * stepSec(c->arpRate);
     const double until = nextStep(c->arpRate, half);
     sendStep(ch, L, *c, until);
     L.next = std::max(until, L.next + 0.005);
   }
-  m_.sink().at(L.next - kAhead, [this, ch, gen](double) {
+  m_.sink().at(std::max(L.next - kAhead, now + quantum), [this, ch, gen](double) {
     auto l = lines_.find(ch);
     if (l != lines_.end() && l->second.gen == gen) pump(ch);
   });
