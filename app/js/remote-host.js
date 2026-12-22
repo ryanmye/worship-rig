@@ -357,7 +357,7 @@ const feedSong = (song) => {
   return out;
 };
 const feedSongs = (songs) => {
-  if (!Object.values(songs).some((s) => isObj(s) && FEED_HIDDEN_SONG_FIELDS.some((k) => hasOwn(s, k)))) return songs;
+  if (!Object.values(songs).some((s) => feedSong(s) !== s)) return songs;
   return Object.fromEntries(Object.entries(songs).map(([id, s]) => [id, feedSong(s)]));
 };
 const FEED_HIDDEN_RE = new RegExp(`^songs\\.[^.]+\\.(?:${FEED_HIDDEN_SONG_FIELDS.join('|')})(?:\\.|$)`);
@@ -1038,7 +1038,7 @@ export function createRemoteHost(o) {
     const before = getIn(store.get(), segs);
     if (same(before, v.value)) return { ok: true };
     if (store.set(msg.path, v.value)) return { ok: true };
-    return { ok: false, error: 'invalid', ret: { value: jsonRet(getIn(store.get(), segs)) } };
+    return { ok: false, error: 'invalid', ret: { value: jsonRet(feedPatchValue(msg.path, getIn(store.get(), segs))) } };
   }
   function runHelper(msg) {
     const name = msg.op;
@@ -1050,6 +1050,11 @@ export function createRemoteHost(o) {
     const ids = msg.ids === undefined ? [] : msg.ids;
     if (!Array.isArray(ids) || ids.length > (row.ids || 0)) return { ok: false, error: 'invalid' };
     if (row.ids && ids.length !== row.ids) return { ok: false, error: 'invalid' };
+    // AUHOST (D90): a copied place keeps the Mac's settings for its plugin; a song from outside brings none
+    if (name === 'addSlot' || name === 'insertSlot') {
+      const k = name === 'addSlot' ? 1 : 2;
+      a.args[k] = keepAuState(a.args[k], null, store.getSong(a.args[0])?.patch?.slots || []);
+    } else if (name === 'addSong') a.args[0] = withoutAuState(a.args[0]);
     let ret;
     try {
       ret = row.ids ? store.withIds(ids, () => store[name](...a.args)) : store[name](...a.args);
@@ -1128,7 +1133,7 @@ export function createRemoteHost(o) {
     if (msg.what === 'baseline') { // round 2 S2-3: trusted only (tierError); the song the ctl's {id, rev} names
       const b = o.baseline ? safe(() => o.baseline.get()) : null;
       const v = baselineView(b);
-      return { ok: true, ret: v ? { ...v, song: jsonRet(b.song, BASELINE_MAX_CHARS) } : null };
+      return { ok: true, ret: v ? { ...v, song: jsonRet(withoutAuState(b.song), BASELINE_MAX_CHARS) } : null };
     }
     return null; // snapshot: published, not acked
   }

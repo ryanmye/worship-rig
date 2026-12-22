@@ -1751,3 +1751,32 @@ test('METER (meter-skeptic-2 N1): ticks up to 15 ms late still send on exactly e
   assert.deepEqual(odd, [], `frames not 2 ticks apart ([tick, ticks to the next]); slack ${METER_SLACK_MS} ms`);
   assert.ok(sentOn.length >= 119, `${sentOn.length} frames from 240 ticks`);
 });
+
+test('AUHOST (D90): an Audio Unit\'s settings never reach a remote, and none are taken from one', async () => {
+  const { store, host, out, trusted, id, ck } = setup();
+  const ref = { type: 'au', id: '646c7320-6170706c', name: 'DLSMusicDevice', maker: 'Apple', state: 'z1:U0VDUkVU' };
+  const at = `songs.${id}.patch.slots.1`;
+  const now = () => store.get().songs[id].patch.slots[1].instrument;
+  assert.equal(store.set(`${at}.instrument`, ref), true);
+  assert.equal(store.set(`${at}.instrument.state`, 'z1:U0VDUkVUMg=='), true);
+  ck.advance(PATCH_MIN_MS * 2);
+  store.set(`songs.${id}.patch.slots`, store.get().songs[id].patch.slots.map((s) => ({ ...s, pan: 0.1 })));
+  ck.advance(PATCH_MIN_MS * 2);
+  host.flush();
+  assert.ok(patches(out).length > 0);
+  assert.ok(!JSON.stringify(out).includes('z1:'));
+  assert.ok(!JSON.stringify(mirrorState(store.get())).includes('z1:'));
+  const send = (path, value, n) => host.receive(trusted, { t: 'op', id: `a${n}`, op: 'set', path, value });
+  assert.equal((await send(`${at}.instrument.state`, 'z1:RVZJTA==', 1)).ok, false);
+  const { state, ...seen } = ref;
+  assert.equal((await send(at, { ...store.get().songs[id].patch.slots[1], gain: 0.4, instrument: seen }, 2)).ok, true);
+  assert.equal(now().state, 'z1:U0VDUkVUMg==');
+  assert.equal((await send(`${at}.instrument`, { ...ref, state: 'z1:RVZJTA==' }, 3)).ok, true);
+  assert.equal(now().state, 'z1:U0VDUkVUMg==');
+  const copy = await host.receive(trusted, { t: 'op', id: 'a5', op: 'insertSlot',
+    args: [id, 2, { ...store.get().songs[id].patch.slots[1], instrument: seen }] });
+  assert.equal(copy.ok, true);
+  assert.equal(store.get().songs[id].patch.slots[2].instrument.state, 'z1:U0VDUkVUMg==', 'a copy sounds the same');
+  const bad = await send(at, { instrument: 7 }, 4);
+  assert.ok(!JSON.stringify([bad, out]).includes('z1:'));
+});
