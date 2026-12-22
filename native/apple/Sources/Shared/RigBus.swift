@@ -359,8 +359,16 @@ final class RigBus: NSObject, RigShellFeature {
     }
 
     private func deliverPlugin(_ json: String) {
-        guard running else { return }
-        host?.pluginPanels?.phone(json)
+        #if os(macOS)
+        if running { host?.pluginPanels?.phone(json) }
+        #endif
+    }
+
+    /// The server started or stopped: what the phones may see goes to a new one, and no card is open on an old one's.
+    private func pluginsRemoteChanged() {
+        #if os(macOS)
+        host?.pluginPanels?.remoteChanged()
+        #endif
     }
 
     /// PHONECARD: what the phones may see of the plugins (rig_remote.h).
@@ -380,7 +388,7 @@ final class RigBus: NSObject, RigShellFeature {
             if let r = remote { rig_remote_stop(r) }
             running = false
             v2Started = false
-            host?.pluginPanels?.remoteChanged() // PHONECARD
+            pluginsRemoteChanged() // PHONECARD
             setPowerHeld(false)
             deliverInfoSoon()
             return nil
@@ -434,7 +442,7 @@ final class RigBus: NSObject, RigShellFeature {
         rig_remote_set_screen_locked(r, screenLocked ? 1 : 0)
         rig_remote_set_phones_can_approve(r, phonesCanApprove ? 1 : 0) // D52: every start
         if let s = lastState { Self.publish(r, s) }
-        if fresh { host?.pluginPanels?.remoteChanged() } // PHONECARD
+        if fresh { pluginsRemoteChanged() } // PHONECARD
         setPowerHeld(true)
         deliverInfoSoon() // the page's remote-host starts or stops on it (remote-mac.js)
         return nil

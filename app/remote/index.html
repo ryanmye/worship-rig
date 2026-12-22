@@ -413,7 +413,9 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
   var built = null;     // {sig, parts} what #card holds
   var viewSig = '';
   var HOLD_MS = 4000;
-  var SLIDE_MS = 125;   // a slider sends at most this often, and where it is let go
+  /** A slider sends at most this often, and where it is let go. Polling, each send and each answer is a connection of
+   *  its own, and the Mac takes 8 a second from one address (acceptPerSec). */
+  function slideMs() { return mode === 'poll' ? 500 : 125; }
   function str(x) { return typeof x === 'string' ? x : ''; }
   function make(tag, cls, text) {
     var el = document.createElement(tag);
@@ -581,8 +583,8 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       v = Number(Math.min(it.max, Math.max(it.min, v)).toPrecision(12));
       if (v !== x.value) {
         x = { label: x.label, min: it.min, max: it.max, value: v };
-        if (now() - last >= SLIDE_MS) flush();
-        else if (!timer) timer = setTimeout(flush, SLIDE_MS - (now() - last));
+        if (now() - last >= slideMs()) flush();
+        else if (!timer) timer = setTimeout(flush, slideMs() - (now() - last));
       }
       draw();
     }
