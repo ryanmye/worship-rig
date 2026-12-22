@@ -208,7 +208,7 @@ test('Swift: the page passes nothing; checks in order; helper before quit; cance
   assert.ok(inst.length > 1000, 'the install section');
   assert.match(s, /case "updateInstall":\n {12}reply\(startInstall\(\), nil\)/, 'no body passed to the installer');
   assert.ok(!/body\[/.test(inst), 'the installer reads nothing from the message body');
-  assert.match(inst, /RigUpdateRelease\.pick\(data, current: Self\.currentVersion, downloadBase: Self\.downloadBase\)/);
+  assert.match(inst, /RigUpdateRelease\.pick\(data, current: Self\.currentVersion, arch: \.current,\s+downloadBase: Self\.downloadBase\)/);
   // checks, in order: checksum, unzip without quarantine, one app, quarantine stripped, bundle validated
   const chk = inst.slice(inst.indexOf('static func check('), inst.indexOf('private func restart('));
   const order = ['RigUpdateSums.verify', '"--noqtn"', 'RigUpdateBundle.find', 'RigUpdateQuarantine.strip',

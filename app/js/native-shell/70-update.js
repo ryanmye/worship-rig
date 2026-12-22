@@ -182,6 +182,8 @@
         if (!isObj(x) || !parseVersion(x.tag_name)) continue;
         seen = true;
         if (x.draft || x.prerelease || !sameLine(x.tag_name, o.currentVersion)) continue;
+        // INTEL (D93): the Intel files are attached after the arm64 ones, or not at all: no files, no offer
+        if (o.arch === 'x64' && !pickAsset(x.assets, 'x64')) continue;
         if (!best || compareVersions(x.tag_name, best.tag_name) > 0) best = x;
       }
       if (best) return parseRelease(best, o) || { error: 'bad-response' };

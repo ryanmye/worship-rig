@@ -1580,3 +1580,22 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **A song that is too big even so** says so on itself, in Edit, after 15 seconds, and in Settings' memory line. No toast.
 - Not chosen: half of the velocity layers (it changes how a sound plays), and int16 for everything on the Mac (half the memory,
   but every bundled sound would stop being bit-identical to 2.5). Identical sounds in two places already share their samples.
+
+## D93: The Mac app for Intel is the same app, built twice (Rig 2.6; owner's idea, 2026-12-22)
+
+- The first plan was 1.2: the Electron shell with 2.x's page and the old web engine, for "Macs older than M1". The owner: "isn't
+  the core cpp? can we create another wrapper for intel for 1.x?". It is, and no wrapper was needed: the core, the Swift shell and
+  the page build for x86_64 as they are. Intel Macs get all of 2.x, and nothing has to be kept up twice. No 1.2.
+- **Two downloads, not one universal app.** The arm64 file names are in every installed updater, in 1.1's and on the site; they
+  stay as they are, and nobody downloads a second processor's code. The Intel files are `Worship-Rig-x64.dmg` / `.zip`, 1.x's
+  names, so 1.1.2 on an Intel Mac offers the right file by itself.
+- **The Intel files never touch the arm64 release**: built after it is out (release-intel.yml), with a checksum file of their own
+  (`SHA256SUMS-x64`). An Intel Mac is not told about a release that has no Intel files. The Intel app on an Apple Silicon Mac
+  (Rosetta) is offered the arm64 one.
+- **macOS 14.5, as on Apple Silicon.** The Swift side would run on 13 with a dozen small `#available`s. The page would not: the six
+  themes are written in CSS nesting (macOS 14.2) and `light-dark()` (14.5); on 13 none of their rules apply and the app has no
+  colours or layout worth the name. Both could be compiled away at build time, but there is no macOS 13 machine to check it on,
+  here or at GitHub. On 12 container queries, `color-mix()`, the login item and `std::to_chars` are missing too. Those Macs keep 1.1.2.
+- **Same limits as Apple Silicon for now.** Auto's 128 voices were sized on a Linux x86 machine, not on an M chip. The workflow
+  prints what voices, the drone and Surround cost on GitHub's Intel machine; if 128 voices don't fit its budget, Intel gets 64.
+- Nobody here has an Intel Mac. The self-test runs on GitHub's; how it feels under the hands is not known, and the site says so.
