@@ -158,7 +158,8 @@ final class RigSelfTestSurround {
         tick()
     }
 
-    /// The most each side of the output gave over `secs` (the core's own meter, as the page hears it).
+    /// The most each side of the output gave over `secs` (the core's own meter, as the page hears it): the tone (0.3 of full
+    /// scale) over what the song itself has sounding, about 0.1 as the sounds row measures it.
     private func sides(_ secs: Double, _ done: @escaping (Double, Double) -> Void) {
         page("""
             const e = window.__rig.engine, most = [0, 0];
@@ -226,7 +227,7 @@ final class RigSelfTestSurround {
           const s = await call('play.start', {});
           const p = await call('play.spots', { spots: [{ id: 'right', az: 90 }] });
           const lost = await call('play.notes', { events: [{ at: 0, note: 60, vel: 60, dur: 0.1, spot: 'left' }] });
-          const t = await call('sounds.play', { id: 'tone', gain: 0.6, fade: 0, pos: { az: 90, dist: 'near' } });
+          const t = await call('sounds.play', { id: 'tone', gain: 1, fade: 0, pos: { az: 90, dist: 'near' } });
           log('ready ' + JSON.stringify(s.ok ? s.value.caps.surround || null : s.error) + ' spots ' + show(p)
             + ' tone ' + show(t) + ' lost ' + (lost.ok ? 'ok' : lost.error.code));
         };
