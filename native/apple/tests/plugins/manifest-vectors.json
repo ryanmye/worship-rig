@@ -198,10 +198,10 @@
    }
   },
   {
-   "name": "api 1.2 is refused (newer minor)",
+   "name": "api 1.3 is refused (newer minor)",
    "base": "importer",
    "set": {
-    "api": "1.2"
+    "api": "1.3"
    },
    "expect": {
     "code": "api-version",
@@ -2941,6 +2941,766 @@
    "expect": {
     "code": "invalid",
     "field": "permissions.setlist"
+   }
+  },
+  {
+   "name": "WINDOW: an integration with a window",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "entry": "window.html",
+     "title": "Lights",
+     "width": 800,
+     "height": 500
+    }
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "WINDOW: least sizes",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "entry": "window.html",
+     "title": "Lights",
+     "width": 800,
+     "height": 500,
+     "minWidth": 400,
+     "minHeight": 300
+    }
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "WINDOW: a size out of range is clamped, not refused",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "entry": "window.html",
+     "title": "Lights",
+     "width": 9000,
+     "height": 10
+    }
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "WINDOW: needs API 1.2",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.window": true,
+    "window": {
+     "entry": "window.html",
+     "title": "Lights",
+     "width": 800,
+     "height": 500
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.window"
+   },
+   "host": true
+  },
+  {
+   "name": "WINDOW: window false is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": false,
+    "window": {
+     "entry": "window.html",
+     "title": "Lights",
+     "width": 800,
+     "height": 500
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.window"
+   }
+  },
+  {
+   "name": "WINDOW: the permission needs the block",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.window"
+   },
+   "host": true
+  },
+  {
+   "name": "WINDOW: the block needs the permission",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "window": {
+     "entry": "window.html",
+     "title": "Lights",
+     "width": 800,
+     "height": 500
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "window"
+   },
+   "host": true
+  },
+  {
+   "name": "WINDOW: an importer can't ask for a window",
+   "base": "importer",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "entry": "window.html",
+     "title": "Lights",
+     "width": 800,
+     "height": 500
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.window"
+   }
+  },
+  {
+   "name": "WINDOW: entry must be .html",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "entry": "window.js",
+     "title": "Lights",
+     "width": 800,
+     "height": 500
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "window"
+   }
+  },
+  {
+   "name": "WINDOW: entry stays in the folder",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "entry": "../window.html",
+     "title": "Lights",
+     "width": 800,
+     "height": 500
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "window"
+   }
+  },
+  {
+   "name": "WINDOW: entry is required",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "title": "Lights",
+     "width": 800,
+     "height": 500
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "window"
+   }
+  },
+  {
+   "name": "WINDOW: title is 1 to 24",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "entry": "window.html",
+     "title": "xxxxxxxxxxxxxxxxxxxxxxxxx",
+     "width": 800,
+     "height": 500
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "window"
+   }
+  },
+  {
+   "name": "WINDOW: width is required",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "entry": "window.html",
+     "title": "Lights",
+     "height": 500
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "window"
+   }
+  },
+  {
+   "name": "WINDOW: a size is a number above 0",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "entry": "window.html",
+     "title": "Lights",
+     "width": 800,
+     "height": 0
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "window"
+   }
+  },
+  {
+   "name": "WINDOW: an unknown field",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.window": true,
+    "window": {
+     "entry": "window.html",
+     "title": "Lights",
+     "width": 800,
+     "height": 500,
+     "level": "floating"
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "window.level"
+   }
+  },
+  {
+   "name": "SOUNDS: only what the user adds",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "SOUNDS: a loop and a one-shot, with a credit and a gain",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "rain",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "thunder-1",
+      "file": "sounds/thunder.wav",
+      "label": "Thunder",
+      "gain": 0.6,
+      "credit": "Recorded by A. Person, CC0"
+     }
+    ]
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "SOUNDS: needs API 1.2",
+   "base": "integration",
+   "set": {
+    "api": "1.1",
+    "permissions.sounds": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.sounds"
+   },
+   "host": true
+  },
+  {
+   "name": "SOUNDS: false is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": false
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: the list needs the permission",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "sounds": [
+     {
+      "id": "rain",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   },
+   "host": true
+  },
+  {
+   "name": "SOUNDS: an importer can't ask for sounds",
+   "base": "importer",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: an empty list is refused",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": []
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: 33 sounds are too many",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "s0",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s1",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s2",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s3",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s4",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s5",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s6",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s7",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s8",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s9",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s10",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s11",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s12",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s13",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s14",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s15",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s16",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s17",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s18",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s19",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s20",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s21",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s22",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s23",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s24",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s25",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s26",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s27",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s28",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s29",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s30",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s31",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "s32",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: an id twice",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "rain",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     },
+     {
+      "id": "rain",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   },
+   "host": true
+  },
+  {
+   "name": "SOUNDS: u- ids are the user's",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "u-rain",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: an id is lower case",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "Rain",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: a file that isn't audio",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "rain",
+      "file": "rain.txt",
+      "label": "Rain",
+      "loop": true
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: a file outside the folder",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "rain",
+      "file": "../rain.wav",
+      "label": "Rain",
+      "loop": true
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: a label is required",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "rain",
+      "file": "rain.wav"
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: a gain over 1",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "rain",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true,
+      "gain": 1.5
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: loop is true or false",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "rain",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": "yes"
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds"
+   }
+  },
+  {
+   "name": "SOUNDS: an unknown field",
+   "base": "integration",
+   "set": {
+    "api": "1.2",
+    "permissions.sounds": true,
+    "sounds": [
+     {
+      "id": "rain",
+      "file": "sounds/rain.m4a",
+      "label": "Rain",
+      "loop": true,
+      "path": "/x"
+     }
+    ]
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "sounds.path"
    }
   }
  ],

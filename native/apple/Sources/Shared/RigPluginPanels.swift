@@ -129,7 +129,9 @@ final class RigPluginPanels: NSObject, RigShellFeature {
                                               approved: pl.notApproved(p) == nil)
             return ["id": p.id, "title": RigPluginText.display(title, max: RigPluginPanelRules.titleMax),
                     "name": RigPluginText.display(p.manifest.name, max: RigPluginText.nameMax),
-                    "state": info.state, "canStart": info.canStart, "why": info.why]
+                    "state": info.state, "canStart": info.canStart, "why": info.why,
+                    // WINDOW (API 1.2): its window's title ("" without one): the tab's header has Open window
+                    "window": p.manifest.window.map { RigPluginText.display($0.title, max: 24) } ?? ""]
         }.sorted { ($0["id"] as? String ?? "") < ($1["id"] as? String ?? "") }
     }
 
@@ -174,6 +176,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
                 return reply(["ok": false, "error": "refused"], nil)
             }
             bump("input")
+            r.userInput() // WINDOW: the user's own act, so the plugin may open its window now
             r.deliver(ev)
             reply(["ok": true], nil)
         case "pluginPanelShown":

@@ -942,6 +942,7 @@ void Perform::allNotesOff(double when) {
   bend_ = 0;
   applyBend(t, mode);
   fx::sendDelayPanic(m_, t);
+  if (auto *s = m_.service<SoundService>()) s->stopAll("panic", 0.03);  // SOUNDS (D71)
   notesChanged(t);
 }
 
@@ -974,7 +975,20 @@ void Perform::fadeOutAll(double seconds, double when) {
     sounding_.clear();
     unpedalAll();
     restruck_.clear();
+    // SOUNDS (D71): silent now, and they must not come back with the next note's master level
+    if (auto *snd = m_.service<SoundService>()) snd->stopAll("fade", 0);
   });
+}
+
+bool Perform::fading() const {
+  return fadeSeq_ && m_.now() < fadeT0_ + fadeS_;
+}
+
+void Perform::endFade() {
+  if (!fadeSeq_) return;
+  fadeSeq_ = 0;
+  ParamOut g(*this, UnitSlot::MasterChain, kMasterFadeGain);
+  wa::rampTo(g, 1.0, m_.now(), 0.005);
 }
 
 void Perform::noteInput(double when) {

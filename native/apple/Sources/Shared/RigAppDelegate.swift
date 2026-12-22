@@ -54,7 +54,9 @@ final class RigAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !Self.keepsRunningWithoutWindow()
+        // WINDOW (2.3): a plugin's window closing never quits while Rig's own is there (minimised, say)
+        if let host, !host.app.mainWindowIsGone() { return false }
+        return !Self.keepsRunningWithoutWindow()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

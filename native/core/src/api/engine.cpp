@@ -16,6 +16,7 @@
 #include "num/hash_seed.h"
 #include "rec/rec.h"
 #include "samples/cache_service.h"
+#include "sound/sound_service.h"
 #include "yyjson.h"
 
 namespace rig {
@@ -121,6 +122,7 @@ Engine::Engine(const rig_config &cfg)
   bridge_ = std::make_unique<Bridge>(*this);
   meterSvc_ = MeterServiceImpl::of(model_);
   recSvc_ = RecServiceImpl::of(model_);
+  soundSvc_ = dynamic_cast<sound::SoundServiceImpl *>(model_.service<SoundService>());  // SOUNDS (D71)
 }
 
 Engine *Engine::create(const rig_config &cfg, rig_status *err) {
@@ -345,6 +347,7 @@ void Engine::controlLoop() {
     drainMidi();
     checkWatchdog();
     pumpRec(false);
+    if (soundSvc_) soundSvc_->pump(false);  // SOUNDS (D71): ended and failed sounds
     publishPerformMeters(graph_, model_);  // CORE2B
     if (cacheSvc_) cacheSvc_->emitSampleChanges();  // Lane F2: at most one eviction / trim / rate `samples` per tick
     emitTick();
@@ -450,6 +453,7 @@ void Engine::renderOne() {
     drainMidi();  // T07 review O5
     timers_.runDue(graph_.frame() / Q);
     publishPerformMeters(graph_, model_);  // CORE2B: offline, the caller's thread is the control thread
+    if (soundSvc_) soundSvc_->pump(true);  // SOUNDS (D71): offline, the files are decoded here
     graph_.renderQuantum(ptrs, outCh_);
     pumpRec(true);  // the offline recorder writes inline, per quantum (no threads offline)
   } else {

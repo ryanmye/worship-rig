@@ -15,7 +15,9 @@
 // Brightness is. A pointer never leaves a control focused (Space stays the pedal, Esc Panic: the UI-11 rule);
 // nothing here listens for Space or Esc. The header line names the plugin, so the tab is never taken for Rig's own.
 // While the plugin isn't running the tab stays: "<Name> isn't running", why, and Start when Settings › Plugins could
-// start it. Only the open tab is mounted (sidebar.js): mounting tells the plugin the panel shows (panel.shown).
+// start it. WINDOW (API 1.2): a running plugin with a window of its own has Open window beside its name (the Mac opens
+// it, never the plugin). Only the open tab is mounted (sidebar.js): mounting tells the plugin the panel shows
+// (panel.shown).
 import { h, setText, disposer } from '../../components/util.js';
 import { segmented, select } from '../../components/buttons.js';
 import { fader } from '../../components/fader.js';
@@ -31,7 +33,7 @@ export const PANEL_ICON = '<path d="M10 3.5a2 2 0 0 1 4 0V5h4v4h1.5a2 2 0 0 1 0 
 /**
  * The sidebar module for one plugin's panel.
  * @param {object} src  plugin-panels.js's live entry: {id, tab, items, subscribe(fn) → unsub, input(item, value),
- *   start() → Promise, shown(on)}; `tab` is the Mac's tab entry (shared/plugin-panel.js cleanPanelTab)
+ *   start() → Promise, openWindow(), shown(on)}; `tab` is the Mac's tab entry (shared/plugin-panel.js cleanPanelTab)
  * @returns {object} a sidebar module
  */
 export function pluginPanelModule(src) {
@@ -55,9 +57,12 @@ function mountPanel(el, ctx, src) {
   const head = h('div.v6-plp-h', { 'data-testid': testid('head') }, name, h('span', { text: ' · plugin' }));
   const lockLine = h('div.v6-plp-lockline', { 'data-testid': testid('lockline') }, h('span.hold-tag', { text: 'HOLD' }),
     h('span', { text: 'a button to use it while locked' }));
+  // WINDOW (API 1.2): the user's own way to open the plugin's window; held under Perform Lock like every button here
+  const winBtn = button(d, '.v6-plp-btn.v6-plp-hold.v6-plp-win', 'Open window', {
+    'data-act': 'window', 'data-testid': testid('window'), hidden: true });
   const body = h('div.v6-plp-items', { 'data-testid': testid('items') });
   const root = h('div.v6-plp', { 'data-testid': testid('panel'), 'data-plugin': src.id, role: 'group',
-    'aria-label': `${src.tab.name} (plugin)` }, head, lockLine, body);
+    'aria-label': `${src.tab.name} (plugin)` }, h('div.v6-plp-top', {}, head, winBtn), lockLine, body);
   el.append(root);
 
   let hintTimer = 0;
@@ -76,6 +81,7 @@ function mountPanel(el, ctx, src) {
   /** Locked taps on hold-gated controls run here after a 600 ms hold (data-act / data-item / data-value). */
   const act = (b) => {
     if (b.dataset.act === 'start') return startNow();
+    if (b.dataset.act === 'window') return src.openWindow();
     const id = b.dataset.item;
     const c = controls.get(id);
     if (!c) return undefined;
@@ -93,6 +99,7 @@ function mountPanel(el, ctx, src) {
   };
 
   const send = (id, value) => src.input(id, value);
+  d.listen(winBtn, 'click', unlockedOr(() => src.openWindow()));
 
   function buildButton(it) {
     const b = button(cd, '.v6-plp-btn.v6-plp-hold', it.label, {
@@ -289,6 +296,8 @@ function mountPanel(el, ctx, src) {
     if (name.textContent !== tab.name) setText(name, tab.name);
     const locked = isLocked();
     root.classList.toggle('locked', locked);
+    winBtn.hidden = !(tab.window && tab.state === 'running');
+    if (tab.window) winBtn.title = `Open ${tab.name}’s own window: ${tab.window}`;
     const items = tab.state === 'running' ? src.items : null;
     const mode = tab.state !== 'running' ? `off:${tab.state}:${tab.canStart}:${tab.why}` : items ? 'items' : 'wait';
     if (mode === 'items' && shownFor === 'items' && change && change.op === 'update') {

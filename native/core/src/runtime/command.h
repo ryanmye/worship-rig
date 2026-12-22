@@ -33,6 +33,7 @@ inline constexpr std::int64_t kFrameNow = INT64_MIN;
 // | 0x0F00..0x0FFF  | T15   | inst/synth_extra, inst/organ             |
 // | 0x1000..0x10FF  | T16   | drone/                                   |
 // | 0x1A00..0x1AFF  | T11a  | dsp sources (oscillator, buffer source)  |
+// | 0x2200..0x22FF  | D71   | sound/ (plugins' recordings)             |
 // | 0x7F00..0x7FFF  | tests | scratch modules under tests/ only        |
 // Unlisted values are reserved. A range is 256 opcodes; ask the orchestrator for a second one.
 inline constexpr std::uint16_t kOpModuleFirst = 0x0100;

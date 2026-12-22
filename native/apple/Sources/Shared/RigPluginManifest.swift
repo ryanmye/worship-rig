@@ -29,10 +29,11 @@
 import Foundation
 
 /// The plugin API this host speaks (§3.2 Versioning: one major, every minor up to its own). Rig 2.2: 1.1 adds the
-/// `play`, `panel` and `setlist` permissions and their methods (api.md §9.5 to §9.7); a 1.0 manifest runs as before.
+/// `play`, `panel` and `setlist` permissions and their methods (api.md §9.5 to §9.7). Rig 2.3: 1.2 adds `window`
+/// (§9.8) and `sounds` (§9.9). A 1.0 or 1.1 manifest runs as before.
 enum RigPluginAPI {
     static let major = 1
-    static let minor = 1
+    static let minor = 2
     static var version: String { "\(major).\(minor)" }
 }
 
@@ -127,6 +128,10 @@ struct RigPluginManifest {
     let settingsVersion: Int
     /// PANELS (API 1.1, PANEL.md): the sidebar tab's label (`panel.title`, cleaned), nil without a panel.
     let panelTitle: String?
+    /// WINDOW (API 1.2): the plugin's own window, nil without one.
+    let window: RigPluginWindowSpec?
+    /// SOUNDS (API 1.2): the package's own recordings.
+    let sounds: [RigPluginSoundSpec]
     /// `com.ryanmye.*` (§3.1). Ruling (k), 2.0: there is no signing and the developer switch is the only gate, so an
     /// unsigned folder install may use any id, reserved or not; this flag is only shown (PL4) and logged.
     /// TODO(2.1 signing, PL6): refuse a reserved id unless Ryan's key signed it, in
@@ -139,7 +144,7 @@ struct RigPluginManifest {
     static let kinds = ["importer", "integration", "content"]
     static let topLevel: Set<String> = ["api", "id", "name", "version", "author", "description", "kind", "minRig",
                                         "entry", "license", "permissions", "settings", "settingsVersion", "importer",
-                                        "integration", "content", "panel"]
+                                        "integration", "content", "panel", "window", "sounds"]
     static let required = ["api", "id", "name", "version", "author", "kind", "minRig", "license", "permissions"]
     static let settingTypes: Set<String> = ["text", "number", "bool", "choice", "lan-host", "secret", "map"]
     static let integrationTopics: Set<String> = ["song", "setlist", "snapshot", "transport", "lock", "library.index",
@@ -149,7 +154,8 @@ struct RigPluginManifest {
     /// Which permission each kind may declare (§3.3). Content packs run no code, so they declare none.
     static let permissionsByKind: [Kind: Set<String>] = [
         .importer: ["read", "write", "convert", "quotaGB", "notify"],
-        .integration: ["read", "actions", "net", "exports", "notify", "play", "setlist"],
+        .integration: ["read", "actions", "net", "exports", "notify", "play", "setlist", "window",
+                       "sounds"],
         .content: [],
     ]
     static let maxQuotaGB = 60.0
@@ -449,11 +455,13 @@ private struct RigPluginManifestChecker {
         let (actions, notify) = try checkPermissions(perms, kind: kind, settings: settings)
         try checkBlock(kind, perms)
         let panelTitle = try checkPanel(perms, minor: minor)
+        let window = try checkWindow(perms, kind: kind, minor: minor)
+        let sounds = try checkSounds(perms, kind: kind, minor: minor)
 
         return RigPluginManifest(api: api, id: id, name: name, version: version, author: author,
                                  description: description, kind: kind, minRig: minRig, entry: entry, license: license,
                                  permissions: perms, actions: actions, notify: notify, settings: settings,
-                                 settingsVersion: settingsVersion, panelTitle: panelTitle,
+                                 settingsVersion: settingsVersion, panelTitle: panelTitle, window: window, sounds: sounds,
                                  reserved: RigPluginManifest.isReserved(id), raw: o)
     }
 
@@ -702,6 +710,98 @@ private struct RigPluginManifestChecker {
         let title = try text("panel", b["title"], label: "panel.title", min: 1, max: 12)
         if perms["panel"] == nil { throw bad("panel", "panel needs permissions.panel") }
         return title
+    }
+
+    /// WINDOW (API 1.2, D70): `window {entry, title, width, height, minWidth?, minHeight?}` and `permissions.window:
+    /// true` come together, in an integration written for API 1.2 or later (a host rule). Sizes are clamped to Rig's
+    /// range, not refused.
+    private func checkWindow(_ perms: [String: Any], kind: RigPluginManifest.Kind,
+                             minor: Int) throws -> RigPluginWindowSpec? {
+        if let wp = perms["window"] {
+            guard Self.isBool(wp), (wp as? NSNumber)?.boolValue == true else {
+                throw bad("permissions.window", "window must be true (leave it out for no window)")
+            }
+            if minor < 2 { throw bad("permissions.window", "window needs plugin API 1.2 (set api to \"1.2\")") }
+        }
+        guard let block = o["window"] else {
+            if perms["window"] != nil { throw bad("permissions.window", "permissions.window needs a window block") }
+            return nil
+        }
+        if kind != .integration { throw bad("window", "window is not allowed when kind is \(kind.rawValue)") }
+        guard let b = block as? [String: Any] else {
+            throw bad("window", "window must be an object {entry, title, width, height}")
+        }
+        try only(b, ["entry", "title", "width", "height", "minWidth", "minHeight"], "window")
+        for k in ["entry", "title", "width", "height"] where b[k] == nil {
+            throw bad("window", "window.\(k) is missing")
+        }
+        let entry = try string("window", b["entry"], label: "window.entry")
+        guard RigPluginManifest.validRelativePath(entry), entry.hasSuffix(".html") else {
+            throw bad("window", "window.entry is not valid: a .html file inside the plugin folder (ASCII, no '..', no "
+                                + "'/' first)")
+        }
+        let title = try text("window", b["title"], label: "window.title", min: 1, max: 24)
+        func size(_ k: String) throws -> Double? {
+            guard let v = b[k] else { return nil }
+            guard Self.isNumber(v), let d = (v as? NSNumber)?.doubleValue, d.isFinite, d > 0 else {
+                throw bad("window", "window.\(k) must be a number above 0")
+            }
+            return d
+        }
+        let w = try size("width") ?? 0, h = try size("height") ?? 0
+        let spec = RigPluginWindowSpec(entry: entry, title: title, width: w, height: h,
+                                       minWidth: try size("minWidth"), minHeight: try size("minHeight"))
+        if perms["window"] == nil { throw bad("window", "window needs permissions.window") }
+        return spec
+    }
+
+    /// SOUNDS (API 1.2, D71): `permissions.sounds: true`, and optionally `sounds`: 1 to 32 recordings of the package. A
+    /// plugin without the list plays only what the user adds.
+    private func checkSounds(_ perms: [String: Any], kind: RigPluginManifest.Kind,
+                             minor: Int) throws -> [RigPluginSoundSpec] {
+        if let sp = perms["sounds"] {
+            guard Self.isBool(sp), (sp as? NSNumber)?.boolValue == true else {
+                throw bad("permissions.sounds", "sounds must be true (leave it out for no sounds)")
+            }
+            if minor < 2 { throw bad("permissions.sounds", "sounds needs plugin API 1.2 (set api to \"1.2\")") }
+        }
+        guard let block = o["sounds"] else { return [] }
+        if kind != .integration { throw bad("sounds", "sounds is not allowed when kind is \(kind.rawValue)") }
+        var ids = Set<String>()
+        var out: [RigPluginSoundSpec] = []
+        for (i, x) in try list("sounds", block, unique: false, max: RigPluginSoundPolicy.bundledMax).enumerated() {
+            let f = "sounds[\(i)]"
+            guard let d = x as? [String: Any] else { throw bad("sounds", "\(f) must be {id, file, label, …}") }
+            try only(d, ["id", "file", "label", "loop", "gain", "credit"], "sounds")
+            for r in ["id", "file", "label"] where d[r] == nil { throw bad("sounds", "\(f).\(r) is missing") }
+            let id = try string("sounds", d["id"], label: "\(f).id", pattern: RigPluginSoundPolicy.idPattern,
+                                hint: "1 to 32 of a-z 0-9 -")
+            if id.hasPrefix(RigPluginSoundPolicy.userPrefix) {
+                throw bad("sounds", "\(f).id can't start with u- (the user's own sounds do)")
+            }
+            guard ids.insert(id).inserted else { throw bad("sounds", "sounds has the id \(id) twice") }
+            let file = try string("sounds", d["file"], label: "\(f).file")
+            guard RigPluginSoundPolicy.validFile(file) else {
+                throw bad("sounds", "\(f).file is not valid: a .wav, .flac, .m4a, .aac, .mp3, .caf, .aif or .aiff file "
+                                    + "inside the plugin folder")
+            }
+            let label = try text("sounds", d["label"], label: "\(f).label", min: 1, max: RigPluginSoundPolicy.labelMax)
+            if let l = d["loop"], !Self.isBool(l) { throw bad("sounds", "\(f).loop must be true or false") }
+            var gain = 1.0
+            if let g = d["gain"] {
+                guard Self.isNumber(g), let v = (g as? NSNumber)?.doubleValue, v >= 0, v <= 1 else {
+                    throw bad("sounds", "\(f).gain must be 0 to 1")
+                }
+                gain = v
+            }
+            let credit = d["credit"] == nil ? ""
+                : try text("sounds", d["credit"], label: "\(f).credit", min: 1, max: RigPluginSoundPolicy.creditMax)
+            out.append(RigPluginSoundSpec(id: id, file: file, label: label,
+                                          loop: (d["loop"] as? NSNumber)?.boolValue ?? false, gain: gain,
+                                          credit: credit))
+        }
+        if perms["sounds"] == nil { throw bad("sounds", "sounds needs permissions.sounds") }
+        return out
     }
 
     private func checkBlock(_ kind: RigPluginManifest.Kind, _ perms: [String: Any]) throws {

@@ -273,7 +273,7 @@ final class RigSelfTestPanel {
         window.__rigPlugin.receive = (raw) => {
           const m = JSON.parse(raw);
           if (m.t === 'event' && m.name === 'panel.input') {
-            log('input ' + JSON.stringify(m.data));
+            log('input ' + JSON.stringify({ id: m.data.id, value: m.data.value })); // Swift's key order varies
             call('settings.set', { values: { [m.data.id]: m.data.value } })
               .then((r) => log('settings.set ' + (r.ok ? 'ok' : r.error.code)));
           }

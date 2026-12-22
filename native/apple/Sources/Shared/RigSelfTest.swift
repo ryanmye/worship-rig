@@ -147,8 +147,9 @@
 //   webcontent the WebContent process did not terminate
 //   console    zero console.error / uncaught errors / unhandled rejections / resource or CSP errors on the page
 //   http       zero rig:// responses with status >= 400
-// Hard limit: RigSelfTest.hardLimit seconds, 240 (lane PLCI: 90 for everything before the plugin rows, then 75 of
-// their own; lane PL8: 75 more for the page rows; 60 in all until MAC26FIX, 90 until PLCI, 165 until PL8), then a
+// Hard limit: RigSelfTest.hardLimit seconds, 260 (lane PLCI: 90 for everything before the plugin rows, then 95 of
+// their own (75 until WINDOW); lane PL8: 75 more for the page rows; 60 in all until MAC26FIX, 90 until PLCI, 165
+// until PL8, 240 until WINDOW), then a
 // `timedOut` result and exit 1.
 //
 // Isolation (it may also run on Ryan's Mac from check.sh): the web view uses a non-persistent data store (no
@@ -972,13 +973,15 @@ enum RigSelfTest {
     /// rows began at 67.2 s and five of them were "not run" for lack of budget; on macos-15 (run 47080291330) they
     /// began at 55.7 s. Measured on the mini (lane-plci, forced diagnostics): plugin rows 30.1 s in all (escape
     /// 5.8, reload 5.2, watchdog 4.0); the 26 run's escape took 7.8 s against 6.2 here. 75 s is about twice the
-    /// mini's rows plus the diagnostics' worst case (layer probe and crash reports, about 20 s).
-    static let pluginBudget: TimeInterval = 75
+    /// mini's rows plus the diagnostics' worst case (layer probe and crash reports, about 20 s). WINDOW (2.3): 95 s.
+    /// The rows since (setflow 15.5 s, play 9.2 s) left 12 s of the 75 for plugins-window, which needs 16.
+    /// SOUNDS (2.3): 111 s, for plugins-sounds (14; 4.6 s measured).
+    static let pluginBudget: TimeInterval = 111
     /// Lane PL8: the page rows after the plugin rows (RigSelfTestPageTasks: T8, T1, T2, T5, T7, T9), 37 s on the
     /// mini (from the gate row at 85.3 s to the last page row at 122.5 s; 53 s with the reported-only reload-release
     /// row phase 2c dropped): the floods 2 x 6 s, a page reload, the release window (up to 25 s, 6 to 11 s measured).
     static let pageBudget: TimeInterval = 75
-    /// The watchdog: no result by then is `timedOut`. check.sh's outer timeout (275 s) stays above it.
+    /// The watchdog: no result by then is `timedOut`. check.sh's outer timeout (311 s) stays above it.
     static var hardLimit: TimeInterval { budget + pluginBudget + pageBudget }
     /// The bridge minor the UI in app/js is written against (ENGINE_CONTRACT 6.2: 5 = CORE2B `get param`).
     static let requiredMinor = 5

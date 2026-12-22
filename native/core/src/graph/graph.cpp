@@ -565,6 +565,14 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     runUnit(UnitSlot::Drone, base, io);
     (p ? bSum_[p] : sum_).add(fxBus_);
   }
+  // 2b. SOUNDS (D71): the plugins' recordings: their Room share now, their sound after lofi (step 4)
+  const bool bed = units_[idx(UnitSlot::Bed)] != nullptr;
+  if (bed) {
+    UnitIO io;
+    io.out = &bedBus_;
+    io.sends[kSendReverb] = &sends_[kSendReverb];
+    runUnit(UnitSlot::Bed, base, io);
+  }
   // 3. send effects
   static constexpr struct {
     UnitSlot unit;
@@ -606,6 +614,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
   } else {
     eqIn_ = sum_;
   }
+  if (bed) eqIn_.add(bedBus_);
   addInject(static_cast<std::uint32_t>(injectIndex("fx.eqIn")), eqIn_);
   if (tapIs("fx.lofi.output")) {
     tapBus_ = eqIn_;

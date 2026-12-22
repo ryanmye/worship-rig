@@ -6,7 +6,8 @@ import Foundation
 
 func testSelftestCI() {
     let rows = ["page-hidden-tasks", "page-hidden-governor", "page-hidden-flood", "page-hidden-reload",
-                "plugins-setflow-gate", "plugins-play", "plugins-panel"]
+                "plugins-setflow-gate", "plugins-play", "plugins-panel", "plugins-window",
+                "plugins-sounds"]
     // never relaxed off CI: no flag, a flag that isn't exactly "1", GitHub's own variable without check.sh's flag
     let macs: [[String: String]] = [[:], ["RIG_SELFTEST_CI": "0"], ["RIG_SELFTEST_CI": ""],
                                     ["RIG_SELFTEST_CI": "true"], ["GITHUB_ACTIONS": "true"]]

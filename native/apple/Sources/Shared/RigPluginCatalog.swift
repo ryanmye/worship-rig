@@ -58,7 +58,7 @@ struct RigPluginCatalog {
     static let maxEntries = 500
     /// Releases in one entry's `newer`.
     static let maxNewer = 8
-    static let maxZip = Int(RigPluginFiles.maxBytes) + (8 << 20)
+    static let maxZip = Int(RigPluginSoundPolicy.packageMax) + (8 << 20)
 
     let seq: Int
     let generated: String

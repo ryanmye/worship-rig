@@ -22,6 +22,8 @@ final class RigPluginPlay: NSObject, RigShellFeature {
     weak var plugins: RigPlugins?
     /// The runs that have a play session open on the page: plugin id → its run's session number.
     private(set) var playing: [String: Int] = [:]
+    /// SOUNDS (D71): the same choice holds for a plugin's recordings (RigPluginSounds).
+    var underChanged: ((String, Bool) -> Void)?
     /// For the self-test and LANE.md.
     private(set) var stats: [String: Int] = [:]
     private func bump(_ k: String, _ n: Int = 1) { stats[k, default: 0] += n }
@@ -137,7 +139,7 @@ final class RigPluginPlay: NSObject, RigShellFeature {
             if name == "play.stopped" { playing.removeValue(forKey: id) }
             var data: [String: Any] = [:]
             if let d = body["data"] as? [String: Any] {
-                if let why = d["reason"] as? String, ["player", "panic", "audio", "song", "page"].contains(why) {
+                if let why = d["reason"] as? String, ["player", "panic", "fade", "audio", "song", "page"].contains(why) {
                     data["reason"] = why
                 }
                 if let p = d["playing"] as? Bool { data["playing"] = p }
@@ -154,6 +156,7 @@ final class RigPluginPlay: NSObject, RigShellFeature {
             if let session = playing[id] {
                 page(["plugin": id, "session": session, "under": on], ["op": "config", "under": on]) { _ in }
             }
+            underChanged?(id, on)
             pl.changed()
             reply(["ok": true], nil)
         default:

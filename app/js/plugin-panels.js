@@ -11,6 +11,7 @@
 //   rigShell pluginPanelInput {id, item, value}   the user's input (Swift sends the plugin panel.input)
 //   rigShell pluginPanelShown {id, shown}         the tab shows / hides (Swift sends panel.shown)
 //   rigShell pluginPanelStart {id}                the tab's Start (the same start as Settings › Plugins')
+//   rigShell pluginWindowOpen {id}                the tab's Open window (API 1.2; RigPluginWindows.swift)
 //
 // Each tab is a sidebar module (views/v6/sidebar/plugin-panel.js) added to the mounted v6 Perform's sidebar
 // (sidebar.js addModule: a new one at the end, shown; a known one back in its place) and taken away when the plugin
@@ -74,6 +75,9 @@ export function installPluginPanels(o) {
         call('pluginPanelInput', body);
       },
       start: () => call('pluginPanelStart', { id: e.id }),
+      openWindow: () => call('pluginWindowOpen', { id: e.id }).then((r) => {
+        if (!r || r.ok !== true) log(`${e.id}: its window did not open: ${r && r.error}`);
+      }),
       shown(on) {
         if (e.shownNow === !!on) return;
         e.shownNow = !!on;

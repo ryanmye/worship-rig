@@ -450,6 +450,86 @@ void rig_apple_free_decoded(void *user, rig_decoded_audio *audio) {
   audio->data = NULL;
 }
 
+/* ---- SOUNDS (D71): a file decoded in pieces (rig_host.stream_*) ------------------------------------------------ */
+
+typedef struct {
+  ExtAudioFileRef f;
+  uint32_t channels;
+} rig_apple_stream;
+
+int rig_apple_stream_open(void *user, const char *path, rig_stream_info *out) {
+  (void)user;
+  if (!path || !out) return -1;
+  CFURLRef url =
+      CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
+  if (!url) return -1;
+  ExtAudioFileRef f = NULL;
+  OSStatus st = ExtAudioFileOpenURL(url, &f);
+  CFRelease(url);
+  if (st != noErr || !f) return -1;
+  AudioStreamBasicDescription src;
+  UInt32 sz = sizeof src;
+  SInt64 frames = 0;
+  if (ExtAudioFileGetProperty(f, kExtAudioFileProperty_FileDataFormat, &sz, &src) != noErr) goto bad;
+  sz = sizeof frames;
+  if (ExtAudioFileGetProperty(f, kExtAudioFileProperty_FileLengthFrames, &sz, &frames) != noErr || frames <= 0)
+    goto bad;
+  if (src.mChannelsPerFrame < 1 || src.mChannelsPerFrame > 2 || !(src.mSampleRate > 0)) goto bad;
+  AudioStreamBasicDescription cf;
+  memset(&cf, 0, sizeof cf);
+  cf.mSampleRate = src.mSampleRate;
+  cf.mFormatID = kAudioFormatLinearPCM;
+  cf.mFormatFlags = kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved;
+  cf.mBytesPerPacket = cf.mBytesPerFrame = 4;
+  cf.mFramesPerPacket = 1;
+  cf.mChannelsPerFrame = src.mChannelsPerFrame;
+  cf.mBitsPerChannel = 32;
+  if (ExtAudioFileSetProperty(f, kExtAudioFileProperty_ClientDataFormat, sizeof cf, &cf) != noErr) goto bad;
+  rig_apple_stream *s = (rig_apple_stream *)calloc(1, sizeof *s);
+  if (!s) goto bad;
+  s->f = f;
+  s->channels = src.mChannelsPerFrame;
+  out->sample_rate = src.mSampleRate;
+  out->channels = s->channels;
+  out->frames = (uint64_t)frames;
+  out->cookie = s;
+  return 0;
+bad:
+  ExtAudioFileDispose(f);
+  return -1;
+}
+
+int64_t rig_apple_stream_read(void *user, void *cookie, float *const *out, uint32_t frames) {
+  (void)user;
+  rig_apple_stream *s = (rig_apple_stream *)cookie;
+  struct {
+    AudioBufferList list;
+    AudioBuffer second;
+  } b;
+  b.list.mNumberBuffers = s->channels;
+  for (uint32_t c = 0; c < s->channels; c++) {
+    AudioBuffer *x = &b.list.mBuffers[0] + c;
+    x->mNumberChannels = 1;
+    x->mDataByteSize = frames * (UInt32)sizeof(float);
+    x->mData = out[c];
+  }
+  UInt32 n = frames;
+  return ExtAudioFileRead(s->f, &n, &b.list) == noErr ? (int64_t)n : -1;
+}
+
+int rig_apple_stream_seek(void *user, void *cookie, uint64_t frame) {
+  (void)user;
+  return ExtAudioFileSeek(((rig_apple_stream *)cookie)->f, (SInt64)frame) == noErr ? 0 : -1;
+}
+
+void rig_apple_stream_close(void *user, void *cookie) {
+  (void)user;
+  rig_apple_stream *s = (rig_apple_stream *)cookie;
+  if (!s) return;
+  ExtAudioFileDispose(s->f);
+  free(s);
+}
+
 uint64_t rig_apple_host_time_ns(void *user) {
   (void)user;
   return rig_apple_host_to_ns(mach_absolute_time());

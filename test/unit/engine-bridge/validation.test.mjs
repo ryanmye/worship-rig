@@ -80,7 +80,7 @@ test('hello with the wrong protocol rejects; the engine reports itself unavailab
   await assert.rejects(r.engine._link.request('hello', { protocol: 7, app: 'x' }), (e) => e.code === 'protocol');
 });
 
-test('driving every contracted member sends only valid messages and covers all 14 ops', async () => {
+test('driving every contracted member sends only valid messages and covers all 15 ops', async () => {
   const r = rig({ channels: 4 });
   const e = r.engine;
   await e.start();
@@ -134,6 +134,19 @@ test('driving every contracted member sends only valid messages and covers all 1
   await e._link.request('midi', { action: 'send', port: 'p', data: [248] });
   await e._link.request('rec', { action: 'start', bits: 16 });
   await e._link.request('rec', { action: 'stop' });
+  // SOUNDS (D71): Swift names the file; the page plays, changes and stops it by ref, and hears what the core says
+  await assert.rejects(e.pluginSound('play', { ref: 'p/rain' }), (x) => x.code === 'bad-request');
+  await e._link.request('sound', { action: 'file', owner: 'p', ref: 'p/rain', path: '/p/rain.wav', frames: 480 });
+  await e.pluginSound('play', { ref: 'p/rain', loop: true, gain: 0.5, fade: 2, junk: 1 });
+  assert.deepEqual(await e.pluginSound('set', { ref: 'p/rain', gain: 0.2 }), { playing: true });
+  await e.pluginSound('stop', { owner: 'p', fade: 1 });
+  assert.deepEqual(await e.pluginSound('set', { ref: 'p/rain', gain: 0.2 }), { playing: false });
+  const heard = [];
+  e.addEventListener('sound', (x) => heard.push(x.detail));
+  r.mock._emit('sound', { state: 'ended', ref: 'p/rain' });
+  r.mock._flush();
+  await flush();
+  assert.equal(heard[0].ref, 'p/rain');
   await e._link.request('get', { what: 'stats' });
   await e._link.request('get', { what: 'devices' });
   await e._link.request('get', { what: 'sampleStatus', patches: [PATCH] });

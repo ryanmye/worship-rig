@@ -71,6 +71,15 @@ void rig_apple_audio_default_uid(char *buf, size_t cap);
 int rig_apple_decode_file(void *user, const char *path, rig_decoded_audio *out);
 void rig_apple_free_decoded(void *user, rig_decoded_audio *audio);
 
+/**
+ * SOUNDS (D71): decode a file in pieces, float32 planes at its own rate (rig_host.stream_open / _read / _seek /
+ * _close). Mono or stereo only. RigSoundCheck reads a whole file through these before a plugin may play it.
+ */
+int rig_apple_stream_open(void *user, const char *path, rig_stream_info *out);
+int64_t rig_apple_stream_read(void *user, void *cookie, float *const *out, uint32_t frames);
+int rig_apple_stream_seek(void *user, void *cookie, uint64_t frame);
+void rig_apple_stream_close(void *user, void *cookie);
+
 /** Host clock in ns (mach host time, the timebase of AudioTimeStamp.mHostTime and MIDI packet timestamps). */
 uint64_t rig_apple_host_time_ns(void *user);
 

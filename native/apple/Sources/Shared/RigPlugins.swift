@@ -82,6 +82,10 @@ final class RigPlugins: NSObject, RigShellFeature {
     var onEvent: ((String, String, [String: Any]) -> Void)?
     /// Lane PL7: a running integration's connection line for `list()` (RigPluginIntegrations.netStatus).
     var runInfo: ((String) -> [String: Any]?)?
+    /// WINDOW (API 1.2, RigPluginWindows): the WebContent processes of the plugins' windows now, and "every plugin
+    /// stops at once" (quit).
+    var windowPids: (() -> [pid_t])?
+    var onStopAll: (() -> Void)?
     /// Lane PL7 (PLUGINS-PROPOSAL §4.1, Q3 (a)): Pause all plugins. While on, running integrations are stopped and
     /// none starts (Run, launch, a crash restart's next start), and no export fires. Kept for this launch only: a
     /// relaunch starts the enabled integrations as before [guess: the spec doesn't say; LANE.md asks].
@@ -106,6 +110,7 @@ final class RigPlugins: NSObject, RigShellFeature {
     private var speechProbe: RigSpeechProbe?
     private var channelSource: String?
     private var pageSource: String?
+    private var windowSources: [String: String] = [:]
     /// Processes the host killed after their view was gone (self-test: `plugins-watchdog`).
     private(set) var reaped: [pid_t] = []
     private var quitObserver: NSObjectProtocol?
@@ -255,6 +260,7 @@ final class RigPlugins: NSObject, RigShellFeature {
     }
 
     func stopAll(now: Bool) {
+        onStopAll?()
         for r in runners.values {
             if now { r.stopNow() } else { r.stop(reason: RigPluginStopReason.quit) }
         }
@@ -653,6 +659,19 @@ final class RigPlugins: NSObject, RigShellFeature {
         return pageSource ?? ""
     }
 
+    /// WINDOW (API 1.2): app/js/native-plugin/<name>, the window page's two scripts; nil when it can't be read (no
+    /// window opens).
+    func windowScript(_ name: String) -> String? {
+        if let s = windowSources[name] { return s }
+        let url = RigPaths.appDir.appendingPathComponent("js/native-plugin/\(name)")
+        guard let s = try? String(contentsOf: url, encoding: .utf8), !s.isEmpty else {
+            NSLog("rig plugins: %@ is missing: no plugin window can open", url.path)
+            return nil
+        }
+        windowSources[name] = s
+        return s
+    }
+
     /// The content rule list for `id`: block every load, then allow rig-plugin://<id>/ only. Compiled once per id
     /// into <root>/.rules (the self-test's is under its temp root).
     func ruleList(for id: String, _ done: @escaping (WKContentRuleList?) -> Void) {
@@ -710,6 +729,7 @@ final class RigPlugins: NSObject, RigShellFeature {
     func pidInUse(_ pid: pid_t, except: RigPluginRunner?) -> Bool {
         let own = [host?.webView, host?.menuBar.miniView, host?.importer.pageView].compactMap { $0 }
         if own.contains(where: { RigPluginSandbox.pid(of: $0) == pid }) { return true }
+        if windowPids?().contains(pid) == true { return true }
         return runners.values.contains { $0 !== except && $0.pid == pid }
     }
 

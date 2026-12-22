@@ -281,8 +281,9 @@ enum RigPluginZip {
             if isDir { continue }
             files.append(name)
             total += Int64(usize)
-            if files.count > RigPluginFiles.maxFiles || total > RigPluginFiles.maxBytes || usize > RigPluginFiles.maxFileBytes {
-                return bad("is over \(RigPluginFiles.maxBytes / 1024 / 1024) MB or \(RigPluginFiles.maxFiles) files")
+            if files.count > RigPluginFiles.maxFiles || total > RigPluginSoundPolicy.packageMax
+                || usize > RigPluginSoundPolicy.packageFileMax { // stage() holds a package without sounds to less
+                return bad("is over \(RigPluginSoundPolicy.packageMax / 1024 / 1024) MB or \(RigPluginFiles.maxFiles) files")
             }
         }
         if Set(files).count != files.count { return bad("lists a file twice") }

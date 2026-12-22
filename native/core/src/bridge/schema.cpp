@@ -87,12 +87,25 @@ constexpr ArgSpec kRec[] = {{"action", T::Enum, true, "start|stop"},
                             {"filename", T::String, false},
                             {"bits", T::Int, false, "16|24"}};
 
+// INTERFACE-CHANGE(SOUNDS) D71 (minor 9): a plugin's recordings
+constexpr ArgSpec kSound[] = {{"action", T::Enum, true, "file|play|set|stop|forget"},
+                              {"ref", T::String, false},
+                              {"owner", T::String, false},
+                              {"path", T::String, false},
+                              {"frames", T::Int, false},
+                              {"loop", T::Bool, false},
+                              {"gain", T::Number, false},
+                              {"room", T::Number, false},
+                              {"fade", T::Number, false},
+                              {"offset", T::Number, false}};
+
 #define RIG_OP(name, arr) {name, arr, sizeof(arr) / sizeof(arr[0])}
 constexpr OpSpec kOps[] = {RIG_OP("hello", kHello),   RIG_OP("audio", kAudio),   RIG_OP("prepare", kPrepare),
                            RIG_OP("commit", kCommit), RIG_OP("cache", kCache),   RIG_OP("set", kSet),
                            RIG_OP("song", kSong),     RIG_OP("drone", kDrone),   RIG_OP("play", kPlay),
                            RIG_OP("click", kClick),   RIG_OP("config", kConfig), RIG_OP("get", kGet),
-                           RIG_OP("midi", kMidi),     RIG_OP("rec", kRec)};
+                           RIG_OP("midi", kMidi),     RIG_OP("rec", kRec),
+                           RIG_OP("sound", kSound)};
 #undef RIG_OP
 
 constexpr VariantSpec kVariants[] = {{"play", "e", "on", "n|vel"},
@@ -102,6 +115,10 @@ constexpr VariantSpec kVariants[] = {{"play", "e", "on", "n|vel"},
                                      {"play", "e", "bend", "x"},
                                      {"get", "what", "sampleStatus", "patches"},
                                      {"get", "what", "param", "path"},  // INTERFACE-CHANGE(CORE2B)
+                                     {"sound", "action", "file", "owner|ref|path"},
+                                     {"sound", "action", "play", "ref"},
+                                     {"sound", "action", "set", "ref"},
+                                     {"sound", "action", "forget", "owner"},
                                      {"midi", "action", "listen", "ids"},
                                      {"midi", "action", "send", "port|data"}};
 

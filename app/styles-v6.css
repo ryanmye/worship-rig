@@ -99,6 +99,17 @@ html[data-theme="daylight-day"] .v6 { --v6-pos-4: #f08fb8; --v6-pos-5: #c9d867; 
 /* skeptic UI6-U8b F1: a field's hint is text too (WCAG 1.4.3). Unstyled, Chromium draws it #757575: 2.7–3.1:1 on the
    dark themes' fields, 3.7–4.5:1 on paper (the bank's and the chooser's search, Edit's "Find a song…") */
 :is(.v6, .v6-st) :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+/* 2.3 (REAL22): WebKit's own menu button ignores min-height, so in the Mac and iPad apps every list was 22–25 px high.
+   The closed list is drawn here (the open one stays the system's); :not(#_) only outranks the themes' `background`
+   shorthand, which would drop the arrow. Lists that already draw their own (setlist, a panel's, a plugin's form) and the
+   EQ table's compact ones are left alone. */
+:is(.v6, .v6-st) select:not(#_):not([multiple], .ev2-list-select, .eqk select) {
+  -webkit-appearance: none; appearance: none; padding-right: 30px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px;
+  background-repeat: no-repeat; }
+:where(.v6, .v6-st) select { min-height: 40px; }
 
 /* ---- song bar */
 .v6 .v6-songbar { flex: none; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 6px 12px;

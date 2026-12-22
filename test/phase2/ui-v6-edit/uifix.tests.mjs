@@ -160,4 +160,28 @@ export async function uifixEditTests(x) {
     const text = await ev(() => document.querySelector('[data-testid="v6e-ccont"]').textContent);
     assert.doesNotMatch(text, /In Sound:|τ/);
   });
+
+  await T('2.3: every drop-down list draws its own closed box (WebKit’s menu button ignores min-height: 22 px in the '
+    + 'Mac app), with its arrow, in a theme that repaints fields too', async () => {
+    await toEdit();
+    const was = await ev(() => window.__rig.store.get().settings.theme);
+    try {
+      for (const theme of [was, 'daylight']) {
+        await ev((t) => window.__rig.store.set('settings.theme', t), theme);
+        await ev(() => window.__rig.views.edit.editState.select('song'));
+        await until(() => !!document.querySelector('.v6-edit select'));
+        const bad = await ev(() => [...document.querySelectorAll(':is(.v6, .v6-st) select')]
+          .filter((s) => !s.closest('.eqk') && s.getClientRects().length)
+          .map((s) => {
+            const c = getComputedStyle(s);
+            return { id: s.dataset.testid || s.className, look: c.appearance, h: Math.round(s.offsetHeight),
+              arrow: s.matches('.ev2-list-select') || c.backgroundImage.includes('gradient') };
+          })
+          .filter((x) => x.look !== 'none' || x.h < 34 || !x.arrow));
+        assert.deepEqual(bad, [], String(theme));
+      }
+    } finally {
+      await ev((t) => window.__rig.store.set('settings.theme', t), was);
+    }
+  });
 }

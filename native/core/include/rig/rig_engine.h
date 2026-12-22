@@ -52,7 +52,8 @@ extern "C" {
 
 /** C API version (independent of the bridge protocol version, which is BRIDGE v1). */
 #define RIG_API_VERSION_MAJOR 1
-#define RIG_API_VERSION_MINOR 1 /* 1: T00c (D1-D3) additions, all struct_size-gated. INTERFACE-CHANGE(T00c) */
+#define RIG_API_VERSION_MINOR 2 /* 1: T00c (D1-D3) additions, all struct_size-gated. INTERFACE-CHANGE(T00c)
+                                   2: SOUNDS (D71): rig_host.stream_*, struct_size-gated */
 
 /** The bridge protocol this core speaks (`v` of every JSON message; contract 6.2). */
 #define RIG_BRIDGE_PROTOCOL 1
@@ -151,6 +152,15 @@ typedef struct rig_decoded_audio {
   void *host_cookie;   /**< opaque, passed back to free_decoded */
 } rig_decoded_audio;
 
+/** SOUNDS (D71): what rig_host.stream_open found in a file. */
+typedef struct rig_stream_info {
+  uint32_t struct_size;
+  double sample_rate;  /**< the file's own rate */
+  uint32_t channels;   /**< planes stream_read fills: 1 or 2 (more in the file: the first two) */
+  uint64_t frames;     /**< its length at that rate */
+  void *cookie;        /**< the open file, passed to the other three */
+} rig_stream_info;
+
 /**
  * Platform services. Every member may be NULL (then the matching op replies `unsupported`). Called on the control
  * thread (realtime) or inline (offline) unless noted; implementations must not block for long and must not call
@@ -212,10 +222,24 @@ typedef struct rig_host {
    */
   void (*audio_start_frames)(void *user, const char *device_id, double latency_sec, uint32_t channels,
                              uint32_t buffer_frames);
+
+  /* ---- SOUNDS (D71): read only when struct_size covers all four ---- */
+  /**
+   * Decode a file in pieces (a plugin's recordings, up to 15 minutes each: never held whole). stream_open returns 0 and
+   * fills `out`; stream_read writes up to `frames` float32 frames into out[0..channels-1] and returns how many (0 = the
+   * end, -1 = it can't be read); stream_seek (0 = done) sets the next frame read; stream_close frees it. One file is
+   * used by one thread at a time, not always the same one. NULL: WAV files only.
+   */
+  int (*stream_open)(void *user, const char *path, rig_stream_info *out);
+  int64_t (*stream_read)(void *user, void *cookie, float *const *out, uint32_t frames);
+  int (*stream_seek)(void *user, void *cookie, uint64_t frame);
+  void (*stream_close)(void *user, void *cookie);
 } rig_host;
 
 /** struct_size of a rig_host without the T00c members (hosts built against API 1.0). */
 #define RIG_HOST_SIZE_V1 (offsetof(rig_host, host_time_ns) + sizeof(void *))
+/** struct_size of a rig_host without the SOUNDS members (hosts built against API 1.1). */
+#define RIG_HOST_SIZE_V2 (offsetof(rig_host, stream_open))
 
 /** Engine configuration. Initialise with rig_config_init() and then override fields. */
 typedef struct rig_config {

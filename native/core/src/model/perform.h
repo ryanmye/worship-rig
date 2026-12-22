@@ -160,6 +160,10 @@ class Perform {
   std::size_t soundingCount() const { return sounding_.size(); }
   std::size_t pedaledCount() const { return pedaled_.size(); }
   bool faded() const { return fadeSeq_ != 0; }
+  /** SOUNDS (D71): a Fade out is on its way down; a plugin's sound may not start. */
+  bool fading() const;
+  /** SOUNDS (D71): a sound started after a Fade out brings the master back, as the next note would. */
+  void endFade();
   std::string runtimeStateJson() const;
   /** CORE2B (PARITY "UI parity" row 3, UIC O2): the tick's `runtime` (contract 6.5): runtimeStateJson plus `swelling`
    *  (audio.js wheelValues().swelling = !!_swell; the shim answers wheelValues() from it). `get state` keeps the

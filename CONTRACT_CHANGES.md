@@ -18168,3 +18168,119 @@ Settings › Plugins: "Allow and enable", the row's switch and Enable now start 
 launch (`startIfReady` in views/settings-plugins.js). Before, it said On but stayed Stopped until Run. Not started: one
 that still needs a setting, a blocked one, anything while all plugins are paused, and importers (they run when asked).
 Saving the last missing setting uses the same helper.
+
+## WINDOW (2.3): a plugin's own window (plugin API 1.2, D70)
+
+Mac app only. Plugin API 1.2 is additive: Rig 2.3 accepts `"api"` 1.0, 1.1 and 1.2 (1.3 refused), and older manifests load
+unchanged. The contract is the SDK's spec §9.8 (branch `api-1.2-window`; the two schemas in native/docs/plugin-api are
+its copies). `app/js/engine` is untouched; no new third-party code.
+
+- **Manifest** (RigPluginManifest `checkWindow`). `permissions.window: true` and `window: {entry, title, width, height,
+  minWidth?, minHeight?}` come together, integrations only, `api` 1.2 (host rule). `entry` is an `.html` of the package
+  (a missing file refuses the install), `title` 1 to 24 characters. Sizes are clamped (`RigPluginWindowSpec`): 320x240 to
+  1600x1200. Sheet line `WINDOW_LINE` "Open its own window", after the panel's. `RigPluginAPI.minor` = 2.
+- **Methods** (RigPluginPolicy, `windowGate`; permission `window`): `window.open {}`, `window.close {}` (2/s burst 4
+  together), `window.send {data}` (60/s burst 120). Events: `window.opened {}`, `window.closed {reason: user | plugin |
+  failed | crash}`, `window.message {data}`. New error code `refused`: `window.open` more than 2 s after the user's last
+  input on the panel (`RigPluginSession.userInput`, set by RigPluginPanels for each accepted input), or a second time
+  for one input. `window.send`: `failed` with no loaded window, `busy` with 120 messages or 4 MiB waiting.
+- **Files.** RigPluginWindowPolicy.swift (pure: spec, placement, queue, inbox, sandbox check), RigPluginWindows.swift
+  (the feature, `RigPluginWindow`, `RigPluginNSWindow`, `RigPluginWindowView`), app/js/native-plugin/window-channel.js
+  (isolated world `rig-plugin-window`) and window-page.js (`window.rigWindow {send, onMessage}`).
+- **Shared with the hidden page, by construction**: RigPluginNavigation now takes a `RigPluginPage` (the runner, or a
+  window), and RigPluginScheme a `window` flag (no host page at `/`, no `/~f/` streams). A refused file panel is now
+  counted with the refused navigations.
+- **The sandbox, and what this page needs besides.** As the hidden page: a WebContent process of its own (checked after
+  commit; `RigPlugins.pidInUse` covers windows both ways), a non-persistent store, the content rule list, files checked
+  against their hashes, the CSP on every response (the header alone: this HTML is the plugin's), one load and no other
+  navigation. On top, `RigPluginSandbox.harden(window: true)`: Web Audio, media, clipboard API, DOM paste requests, share,
+  full screen, picture in picture, pointer lock, geolocation and the download attribute off, and the page muted.
+  Fail closed: no switch for DOM paste or for muting, or the channel's `up` frame showing WebRTC, WebTransport, capture,
+  speech, Web Audio, the clipboard API or share → the window closes (`failed`) and the log says why. Measured in a plain
+  WKWebView on macOS 27: `document.execCommand('paste')` opens WebKit's own Paste menu and blocks the app until it is
+  answered; with the switch off it answers false.
+- **Drags.** The channel script cancels dragstart / dragenter / dragover / drop first, in every frame; the view starts no
+  drag (`beginDraggingSession`, what WebKit calls on macOS 27, and the older `dragImage:…`) and registers for none.
+- **Keys** (RigPluginNSWindow). Esc without ⌘ ⌃ ⌥ is taken in `sendEvent` and `performKeyEquivalent`, so no page, text field
+  or input method has it: one press, one `library.emitMenu("panic")` (the menu's ⌘. path, controller.onMenu), repeats
+  swallowed; a second press soon after stops the drone (PANIC2). Command keys go to NSApp.mainMenu first, but for Z X C V
+  A: a WKWebView gives its page the first try, and a page could keep ⌘. ⌘→ / ⌘← are the page's in Rig (the menu only
+  shows them), so the isolated script reports a trusted one outside text, and Swift acts only on a key it saw itself.
+- **The window.** Normal level, `.fullScreenAuxiliary` (Rig in full screen: it opens in that space), no tabbing, not
+  restored by macOS. Frame kept in the plugin store (`window`, next to `playUnder`), saved 1 s after a move and at close.
+  Rig's window closing closes them too, so it still quits; RigAppDelegate never quits because a plugin's window was the
+  last one closed while Rig's is there (minimised).
+- **Page.** `pluginPanels` entries have `window` (the title, or ""): plugin-panel.js draws Open window beside the plugin's
+  name while it runs (44 px, held under Perform Lock) → `rigShell.pluginWindowOpen {id}`. `rig.plugins.openWindow(id)`;
+  Settings › Plugins has it beside Stop (`pl-window-<id>`). The iPad app and the remote draw neither: they load none of
+  this code.
+- **Self-test.** Row **plugins-window** (RigSelfTestWindow.swift, after plugins-panel; required on a Mac, reported on CI): a
+  tiny window plugin, opened by a click on the sidebar's Open window; 39 probes of its page and 15 more behind a real
+  click, against the loopback listener; keys, close, crash, a hung page, Stop, the third crash. It needs 16 s, and the rows before it left
+  12 of 75: `pluginBudget` is 95 s, the app's watchdog 260 s, check.sh's outer timeout 295 s. With RIG_SELFTEST_WINDOW (a
+  window plugin's folder) and RIG_SELFTEST_SHOTS it also writes pictures of that plugin's window. plugins-panel compared a
+  JSON text whose key order follows Swift's per-launch hashing, and so failed at random: fixed.
+- **Tests** (each fails without its change): swift-unit `tests/plugins/window.swift` and 15 manifest vectors;
+  test/unit/plugins/window-bridge.test.mjs (the two page scripts), panel, settings-ui; ui-v6 "WINDOW: Open window …";
+  settings "Plugins (WINDOW)". The self-test row was also run on a tree with the protections taken out (rule list, CSP,
+  the window's feature switches and check, Esc, menu order, drag and drop, menu trimming, the 2 s rule): it named each
+  one, with 43 connections at the listener.
+- **Results.** swift-unit ok 2307; node test/unit/plugins 223/223; ui-v6 130/130; settings 177/177; native-shell pass;
+  remote-full 52/52; ui-v6-ipad 48/48 (1 skipped: WebKit not installed); SDK npm test 260/260; self-test 88 checks, every
+  required one passed, plugins-window 7.4 s on the M4.
+- **Not checked.** A person at the keyboard: the row sends its key events to the window as NSApplication does, since a
+  self-test never takes the focus. Rig in full screen, two real screens, a system input method, macOS 14 and 15.
+
+## SOUNDS (2.3): plugins can play recordings (plugin API 1.2 `sounds`, D71)
+
+Mac app only. API 1.2 isn't released yet, so no new minor: 1.2 = WINDOW + this. The contract is the SDK's spec §9.9 (branch
+`api-1.2-sounds`; the two schemas in native/docs/plugin-api are its copies). `app/js/engine` is untouched and answers
+`failed`; no new third-party code (dr_wav, AudioToolbox).
+
+- **Manifest** (RigPluginManifest `checkSounds`). `permissions.sounds: true` (integrations, `api` 1.2: host rule), and
+  optionally `sounds`: 1 to 32 of `{id, file, label, loop?, gain?, credit?}`. Sheet line `SOUNDS_LINE`. A manifest that
+  declares sounds may ship 256 MiB with 64 MiB a declared file (others: 64 / 32 as before; `RigPluginFiles.limit`,
+  RigPluginZip and `maxZip` raised, the stage holds each package to its own). Each declared file is decoded whole once at
+  install (`RigSoundCheck`) and the install refused with the reason; its frames are kept in installed.json `sounds`.
+- **Methods** (RigPluginPolicy `soundsGate`; permission `sounds`; shapes in RigPluginSoundPolicy): `sounds.list`, `.play`,
+  `.set`, `.stop`, `.import`, `.remove`; events `sounds.changed`, `.ended {id, reason}`, `.stopped {reason}`. Buckets: play +
+  stop 4/s burst 12, set 20/40, the rest 2/6. `.import` needs the user's input within 2 s: a `panel.input`, or a click or key
+  in the plugin's window (`RigPluginSession.windowInput`, from RigPluginNSWindow; it never lets `window.open` through).
+- **Files.** RigPluginSoundPolicy.swift (pure: rules, `RigSoundCheck`, `RigPluginSoundStore`), RigPluginSounds.swift (the
+  feature), plugin-actions.js `createSoundHost` (stop rules), controller.js `pluginSound` / `canPlaySounds`,
+  native/core/src/sound. A play goes: Swift finds the file (a bundled one by its SHA-256, asked again only when the file on
+  disk changed) → `sound {action:'file', owner, ref, path, frames}` straight to the core → the page's host → `sound
+  {action:'play', ref}`. The page never sees a path. One serial queue keeps a stop behind its play.
+- **The user's own**: copies in `<plugin folder>/.sounds` with an index (the dot: an update of the plugin and an older Rig
+  leave it; Remove deletes it). 320 MiB a file, 100 files, 1 GiB, 2 GB left on the disk. Refused in words: protected
+  (`drms` / `sinf` in a file that doesn't decode, .m4p), damaged, empty, over 15 minutes, more than two channels, rates
+  outside 8 to 192 kHz, other kinds, too large. rigShell `pluginSounds`, `pluginSoundsAdd`, `pluginSoundRemove`,
+  `pluginSoundEvent`; `rig.plugins.sounds / addSounds / removeSound`; the plugin's page in Settings has a Sounds section.
+- **Core** (bridge minor 9, capability `sounds`, contract 1.3.0, op and event `sound`; `UnitSlot::Bed`, attached with the
+  first sound, so a render without one is bit for bit what it was).
+  - Worker (sound_stream, sound_service): file → loop seam → windowed-sinc resampler → a 131072-frame ring a voice (2.7 s at
+    48 kHz, 1 MiB). A loop's last 3 s (a quarter of a short file, 2^18 frames at most) are mixed over its first with the
+    correlation-corrected equal-power fades of drone_freeze; the seam is held in memory, the rest is read as it plays. A
+    device rate change starts each sound again from its place at the new rate.
+  - Audio (sound_unit): linear ramps of 10 ms at least; a ring running dry fades out over its last 256 frames and back in
+    once 16384 are there; look-ahead limiter (64 frames, 200 ms release) at -6 dBFS; gain 1 = the file at -6 dB.
+  - `rig_host.stream_open / _read / _seek / _close` (API 1.2, struct_size-gated; rig_apple_audio.c: ExtAudioFile). Without
+    them the core reads WAV.
+  - Stops by itself on `play panic` (30 ms) and when a Fade out has ended (they would come back with the next note's
+    master); `file` / `forget` are Swift's, so a run's end silences its sounds whatever the page is doing. Blocker `sounds`:
+    low-resource mode doesn't sleep under them, and a plugin update doesn't count the moment as quiet.
+- **Cost on the M4** (unit.sound "cost of six loops": six stereo 44.1 kHz loops at 48 kHz): audio thread 0.22 % of one core,
+  decoding (WAV) 0.46 %; memory 6 MiB of rings and 6 MiB of seams.
+- **Tests**: core tests/test_sound.cpp (13; also under ASan + UBSan and TSan); swift-unit tests/plugins/sounds.swift and 17
+  manifest vectors (every audio file in it is a tone made by the test); test/unit/plugins/sounds.test.mjs (9), settings-ui,
+  engine-bridge validation; settings "Plugins (SOUNDS)"; native-shell "SOUNDS (2.3)"; self-test row **plugins-sounds**
+  (RigSelfTestSounds.swift, after plugins-window; required on a Mac, reported on CI; 4.6 s on the M4). `pluginBudget` 111 s,
+  the watchdog 276 s, check.sh's outer timeout 311 s.
+
+## Fade out stops plugin notes (2.3)
+
+Found by the SOUNDS lane reading 2.2: the core lifts a Fade out at the next note-on, and a plugin's note counted, so with
+a `play` plugin running Fade out jumped back to full level. Now (`createPlayHost`, plugin-actions.js) a Fade out ends the
+play session as PANIC does: the plugin gets `play.stopped {reason: "fade"}`, its queue is dropped, the notes that sound
+fade with the master and are released when the fade is over, and `play.start` answers `busy` until then. The player's own
+note still brings the level back at once, and releases the plugin's notes. `sounds` already behaved this way (D71).

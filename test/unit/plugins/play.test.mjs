@@ -303,6 +303,37 @@ test('host: PANIC forgets every note, with a forced note-off for a note-on alrea
   assert.equal(w.host.session, null);
 });
 
+test('host: Fade out ends the session: nothing new plays (the next note-on would bring the master back up)', () => {
+  const w = world({ under: true });
+  w.host.handle(w.from, { op: 'start' });
+  w.host.handle(w.from, { op: 'notes', events: [ev(0, 60, 50, 9), ev(2, 64, 50, 1), ev(4, 67, 50, 1)] });
+  w.advance(1);
+  w.fire('action', { type: 'fadeOutAll', seconds: 6 });
+  assert.deepEqual(w.events.at(-1).data, { reason: 'fade' });
+  assert.equal(w.host.handle(w.from, { op: 'notes', events: [ev(3, 72, 50, 1)] }).error, 'stopped');
+  assert.equal(w.host.handle({ ...w.from, session: 99 }, { op: 'start' }).error, 'busy', 'not while it fades');
+  w.advance(5);
+  assert.deepEqual(w.calls.map((c) => [c.on, c.note]), [[true, 60]], 'no new note; the held one fades with the master');
+  w.advance(1.2);
+  assert.deepEqual(w.calls.slice(1).map((c) => [c.on, c.note]), [[false, 60]], 'released when the fade is over');
+  assert.equal(w.host.session, null);
+  assert.equal(w.events.filter((e) => e.name === 'play.stopped').length, 1, 'told once');
+  assert.equal(w.host.handle({ ...w.from, session: 99 }, { op: 'start' }).ok, true, 'and it may start again');
+});
+
+test('host: the player’s note during a Fade out releases the plugin’s notes at once and lifts the wait', () => {
+  const w = world({ under: true });
+  w.host.handle(w.from, { op: 'start' });
+  w.host.handle(w.from, { op: 'notes', events: [ev(0, 60, 50, 9)] });
+  w.advance(1);
+  w.fire('action', { type: 'fadeOutAll', seconds: 6 });
+  w.player(72);
+  assert.deepEqual(w.calls.at(-1).note, 60);
+  assert.equal(w.calls.at(-1).on, false);
+  assert.equal(w.host.session, null);
+  assert.equal(w.host.handle({ ...w.from, session: 99, under: true }, { op: 'start' }).ok, true);
+});
+
 test('host: an audio restart ends the session; a song switch releases and goes on', () => {
   const w = world();
   w.host.handle(w.from, { op: 'start' });

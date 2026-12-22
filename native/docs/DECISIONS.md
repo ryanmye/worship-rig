@@ -1266,3 +1266,50 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Publishing**: `release-plugin.sh` needs no new option. A release with a higher minRig goes beside the listed one;
   one with the same or a lower minRig takes the place of the older releases it covers. Revoking the entry's own
   release makes the next one the entry.
+
+## D70: A plugin may have its own window (plugin API 1.2 `window`, Rig 2.3; coordinator's brief, 2026-12-21)
+
+- **What.** An integration with the new `window` permission (manifest `"api": "1.2"`, a `window: {entry, title, width,
+  height, minWidth?, minHeight?}` block, minRig 2.3.0) gets one window with a page it draws itself, as instrument
+  plugins have in other hosts. The sheet says "Open its own window". API 1.0 and 1.1 plugins are unchanged. The Mac app
+  only.
+- **D68 stands.** A plugin still never draws in Rig's own window; the sidebar panel stays declarative.
+- **Its page is a second sandbox, not a second plugin.** The plugin's own origin, files and policy, in a process of its
+  own, with no Rig API: it can only exchange JSON with the plugin's main page, within Rig's sizes and rates. A window
+  that hangs or crashes costs the plugin its window and nothing else; the third crash in 10 minutes stops the plugin.
+- **More is off than in the hidden page**, because this one gets clicks and keys, and WebKit allows more on a user's
+  gesture: sound (PANIC couldn't stop it, so a plugin that wants sound plays notes, D67), the clipboard, file panels, the
+  share sheet, full screen, picture in picture, the pointer. Nothing can be dragged out or dropped in, and the
+  right-click menu has Copy and Paste only.
+- **Only the user opens it**: Rig's Open window button (the plugin's sidebar tab, held under Perform Lock; its page in
+  Settings › Plugins), or the plugin within 2 s of the user's input on its panel, once per input. A plugin can't put a
+  window back that the user closed.
+- **It is Rig's window.** Title "<Name> (plugin)", never above Rig's window, never full screen, its place remembered and
+  brought back onto a screen that is there. It closes with the plugin's run and with Rig's own window.
+- **Esc in it is PANIC**, before the page sees the key, in a text field too; Rig's menu shortcuts come before the page.
+  Computer-key notes don't play from it. One exception, macOS's: while a system pop-up menu is open there (a `<select>`,
+  the right-click menu), Esc closes that first, as it does in Rig's own window.
+
+## D71: Plugins can play recordings (plugin API 1.2 `sounds`, Rig 2.3; Ryan's ask, 2026-12-21)
+
+- Ryan: "actual rain/thunder/beach/wildlife sounds as option", and "expand plugin capability to also be able to handle
+  sound import". An integration with the new `sounds` permission (manifest `"api": "1.2"`, minRig 2.3.0) plays recordings
+  from its package and ones the user adds to it. The sheet says "Play its own sounds, and sounds you add to it". API 1.0
+  and 1.1 plugins are unchanged. The Mac app only.
+- **Rig plays them, in the native core**, not the plugin's page (D70: PANIC couldn't stop a page) and not the frozen web
+  engine (it answers `failed`). Their place is after the song's lofi and before its master chain, so master level, Fade
+  out, mono, the catcher, the recorder and the meter apply, and a song's effects don't colour the rain; each may also send
+  a share to the song's Room. All of them together stay under -6 dBFS.
+- **They give way as plugin notes do (D67)**: the player's note fades them out over 2 s, or, with the same "Keep playing
+  quietly while I play", they go on at half level. PANIC, the end of a Fade out, an audio restart, a reload of Rig's
+  window and the end of the plugin's run always stop them. A song switch doesn't: rain goes on under the next song.
+- **The user's files stay the user's.** They come only through Rig's own file picker, opened by the user in Settings or by
+  the plugin within 2 s of the user's input (panel or window), once per input. Rig copies them (320 MiB a file, 100
+  files, 1 GiB a plugin), decodes each once, and refuses what it can't play in plain words. The plugin gets ids, names,
+  lengths and sizes: never the audio, never a path. An update keeps the copies; Remove deletes them.
+- **Bounded by Rig**: 6 at once a plugin, 12 in all; decoded in pieces off the audio thread, about 2 MB of memory each
+  whatever the file's length (15 min at most); a decoder that falls behind fades the sound out and back in.
+- **Packages**: a plugin that declares sounds may be 256 MiB with 64 MiB a sound. The catalogue still takes at most a 72 MiB
+  zip: Rig 2.2 and earlier refuse the whole catalogue for one larger entry (D69's rule), so `rigp` won't list one.
+- **Bridge**: op and event `sound`, minor 9, capability `sounds`, contract 1.3.0; rig_engine.h API 1.2 (`rig_host.stream_*`).
+- **Later, not in 2.3**: renaming the user's sounds; sounds on another output pair; the iPad app.

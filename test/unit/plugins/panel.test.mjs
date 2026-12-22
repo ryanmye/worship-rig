@@ -71,7 +71,10 @@ test('input vectors: what each item takes, and the value drawn at once', () => {
 test('tab entries from the Mac are cleaned; module ids map both ways', () => {
   assert.deepEqual(cleanPanelTab({ id: 'org.example.ambient', title: 'Ambient‮', name: 'Ambient Pads',
     state: 'running', canStart: false, why: '' }), { id: 'org.example.ambient', title: 'Ambient',
-    name: 'Ambient Pads', state: 'running', canStart: false, why: '' });
+    name: 'Ambient Pads', state: 'running', canStart: false, why: '', window: '' });
+  // WINDOW (API 1.2): its window's title, cleaned and cut like the rest
+  assert.equal(cleanPanelTab({ id: 'org.example.w', title: 'W', window: 'Li\u202eghts' }).window, 'Lights');
+  assert.equal(cleanPanelTab({ id: 'org.example.w', title: 'W', window: { evil: 1 } }).window, '');
   assert.equal(cleanPanelTab({ id: 'Bad Id', title: 'x' }), null);
   assert.equal(cleanPanelTab({ id: 'org.example.x', title: '​' }), null, 'no title, no tab');
   assert.equal(cleanPanelTab({ id: 'org.example.x', title: 'Way too long a title' }).title.length, 12);
@@ -79,6 +82,13 @@ test('tab entries from the Mac are cleaned; module ids map both ways', () => {
   assert.equal(panelPluginId(panelModuleId('org.example.x')), 'org.example.x');
   assert.equal(panelPluginId('drone'), null);
   assert.ok(PANEL_MODULE_RE.test('plugin:org.example.x') && !PANEL_MODULE_RE.test('plugin:x'));
+});
+
+test('the permission sheet words `window` (API 1.2), after `panel`', () => {
+  const lines = permissionLines({ window: true, panel: true, play: true }, 'integration');
+  assert.deepEqual(lines.slice(-2).map((l) => [l.key, l.text]), [['panel', 'Add a tab to Perform’s sidebar'],
+    ['window', 'Open its own window']]);
+  assert.equal(permissionLines({ window: false }, 'integration').some((l) => l.key === 'window'), false);
 });
 
 test('the permission sheet words `panel`', () => {

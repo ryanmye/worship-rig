@@ -93,6 +93,25 @@ struct RigPluginLimits {
     /// before-the-service action; the page answers each with a toast).
     var setlistRate = 1.0
     var setlistBurst = 3.0
+    /// WINDOW (API 1.2): window.send 60 a second, burst 120; window.open and window.close together 2, burst 4. The
+    /// window page's messages: 60 a second, burst 120, dropped above (RigPluginWindowRelay).
+    var windowSendRate = 60.0
+    var windowSendBurst = 120.0
+    var windowOpenRate = 2.0
+    var windowOpenBurst = 4.0
+    /// SOUNDS (API 1.2): sounds.play and .stop together 4 a second, burst 12 (a scene of six for another); .set 20, burst
+    /// 40; .list, .import and .remove together 2, burst 6.
+    var soundPlayRate = 4.0
+    var soundPlayBurst = 12.0
+    var soundSetRate = 20.0
+    var soundSetBurst = 40.0
+    var soundListRate = 2.0
+    var soundListBurst = 6.0
+    /// How long after the user's own input on the plugin's panel its window.open works (SOUNDS: and, from the panel or
+    /// the window, its sounds.import).
+    var windowOpenAfterInput: TimeInterval = 2
+    /// How long the window's page may take to load.
+    var windowLoadTimeout: TimeInterval = 10
     /// PL3, api.md §8.1 / §12: an importer's `out.write` call may carry one chunk of at most `chunkBytes` decoded bytes
     /// (base64) on top of the 64 KiB (`limits.chunk` in welcome). 0: no message may pass 64 KiB (the runner sets it
     /// for every kind but importers). Such big messages also take their size from a bytes bucket of their own, in the
@@ -438,7 +457,8 @@ enum RigPluginText {
 enum RigPluginError {
     static let codes: Set<String> = ["invalid", "locked", "mac-only", "rate-limited", "too-large", "failed",
                                      "no-permission", "unknown-method", "scope", "busy", "cancelled", "timeout",
-                                     "api-version", "stopped"]
+                                     "api-version", "stopped",
+                                     "refused"] // API 1.2: window.open, sounds.import without the user's input
 
     /// A remote-host ack error (remote-ops.js ERRORS) as the plugin gets it: the tier refusals are `no-permission`,
     /// the shared names pass, the rest (stale, need-confirm, history-full, wrong-pick) are `failed`.
@@ -706,6 +726,17 @@ final class RigPluginSession {
         // SETLIST (API 1.1): answered by RigPluginSetlist (extraMethods) after integrationGate
         "setlist.set": Method(kind: .integration, permission: "setlist"),
         "setlist.undo": Method(kind: .integration, permission: "setlist"),
+        // WINDOW (API 1.2): answered by RigPluginWindows (extraMethods) after windowGate
+        "window.open": Method(kind: .integration, permission: "window"),
+        "window.close": Method(kind: .integration, permission: "window"),
+        "window.send": Method(kind: .integration, permission: "window"),
+        // SOUNDS (API 1.2): answered by RigPluginSounds (extraMethods) after soundsGate
+        "sounds.list": Method(kind: .integration, permission: "sounds"),
+        "sounds.play": Method(kind: .integration, permission: "sounds"),
+        "sounds.set": Method(kind: .integration, permission: "sounds"),
+        "sounds.stop": Method(kind: .integration, permission: "sounds"),
+        "sounds.import": Method(kind: .integration, permission: "sounds"),
+        "sounds.remove": Method(kind: .integration, permission: "sounds"),
     ]
     /// Answered here, in this file or by the runner (storage): PL2's own methods.
     static let builtIn: Set<String> = ["rig.info", "settings.get", "storage.get", "storage.set", "status.set",
@@ -768,6 +799,16 @@ final class RigPluginSession {
     private var playStartBucket: RigTokenBucket
     /// SETLIST: setlist.set and setlist.undo.
     private var setlistBucket: RigTokenBucket
+    /// WINDOW: window.send; window.open / window.close; and the user's last input on the plugin's panel, not yet spent
+    /// on a window.open.
+    private var windowSendBucket: RigTokenBucket
+    private var windowOpenBucket: RigTokenBucket
+    private var lastUserInput: TimeInterval?
+    /// SOUNDS: sounds.play / .stop; .set; .list / .import / .remove; and the last input in the plugin's own window.
+    private var soundPlayBucket: RigTokenBucket
+    private var soundSetBucket: RigTokenBucket
+    private var soundListBucket: RigTokenBucket
+    private var lastWindowInput: TimeInterval?
     private var lastNotify: TimeInterval?
     private var badWindow: RigEventWindow
     private var deniedWindow: RigEventWindow
@@ -839,6 +880,11 @@ final class RigPluginSession {
         playNotesBucket = RigTokenBucket(rate: limits.playNotesRate, burst: limits.playNotesBurst)
         playStartBucket = RigTokenBucket(rate: limits.playStartRate, burst: limits.playStartBurst)
         setlistBucket = RigTokenBucket(rate: limits.setlistRate, burst: limits.setlistBurst)
+        windowSendBucket = RigTokenBucket(rate: limits.windowSendRate, burst: limits.windowSendBurst)
+        windowOpenBucket = RigTokenBucket(rate: limits.windowOpenRate, burst: limits.windowOpenBurst)
+        soundPlayBucket = RigTokenBucket(rate: limits.soundPlayRate, burst: limits.soundPlayBurst)
+        soundSetBucket = RigTokenBucket(rate: limits.soundSetRate, burst: limits.soundSetBurst)
+        soundListBucket = RigTokenBucket(rate: limits.soundListRate, burst: limits.soundListBurst)
         badWindow = RigEventWindow(window: limits.misbehaviourWindow)
         deniedWindow = RigEventWindow(window: limits.misbehaviourWindow)
         limitedWindow = RigEventWindow(window: limits.misbehaviourWindow)
@@ -1101,6 +1147,8 @@ final class RigPluginSession {
             // lane PL7: an integration's topics and rates are checked here, before the main page or the broker sees
             // the call (so a refusal counts toward probing or the suspension like any other)
             if let out = panelGate(id, method, args as? [String: Any] ?? [:], now) { return out }
+            if let out = windowGate(id, method, args as? [String: Any] ?? [:], now) { return out }
+            if let out = soundsGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = integrationGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if extraMethods.contains(method) {
                 if pluginCalls.count >= Self.maxPendingCalls {
@@ -1270,6 +1318,91 @@ final class RigPluginSession {
         }
         bump(method == "settings.set" ? "settingsSet" : "panelCalls")
         return nil
+    }
+
+    /// WINDOW (D70): the bucket (else `rate-limited`, counted toward the suspension), then: window.open only within
+    /// `windowOpenAfterInput` of the user's own input on the plugin's panel, and one input allows one open (else
+    /// `refused`: a plugin never opens its window by itself, nor again after the user closed it). nil: go on to
+    /// RigPluginWindows.
+    private func windowGate(_ id: Any, _ method: String, _ a: [String: Any], _ now: TimeInterval) -> [Output]? {
+        let ok: Bool
+        switch method {
+        case "window.send": ok = windowSendBucket.take(now)
+        case "window.open", "window.close": ok = windowOpenBucket.take(now)
+        default: return nil
+        }
+        if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
+        if method == "window.send", a["data"] == nil {
+            return [.send(error(id, "invalid", "window.send {data}: data is missing")),
+                    .refused(what: method, code: "invalid")]
+        }
+        if method == "window.open" {
+            let at = lastUserInput
+            lastUserInput = nil
+            guard let at, now >= at, now - at <= limits.windowOpenAfterInput else {
+                bump("windowRefused")
+                return [.send(error(id, "refused", "window.open works only within 2 s of the user's input on your "
+                                                   + "panel; Rig's own Open window button always does")),
+                        .refused(what: method, code: "refused")]
+            }
+        }
+        bump("windowCalls")
+        return nil
+    }
+
+    /// SOUNDS (D71): the bucket, the call's shape (RigPluginSoundPolicy), and for sounds.import the user's own input on
+    /// the panel or in the window just before: a plugin never puts a file picker up by itself. nil: go on to
+    /// RigPluginSounds.
+    private func soundsGate(_ id: Any, _ method: String, _ a: [String: Any], _ now: TimeInterval) -> [Output]? {
+        let ok: Bool
+        switch method {
+        case "sounds.play", "sounds.stop": ok = soundPlayBucket.take(now)
+        case "sounds.set": ok = soundSetBucket.take(now)
+        case "sounds.list", "sounds.import", "sounds.remove": ok = soundListBucket.take(now)
+        default: return nil
+        }
+        if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
+        if let why = RigPluginSoundPolicy.check(method, a) {
+            bump("soundsRefused")
+            return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
+        }
+        if method == "sounds.import" {
+            let at = [lastUserInput, lastWindowInput].compactMap { $0 }.max()
+            lastUserInput = nil
+            lastWindowInput = nil
+            guard let at, now >= at, now - at <= limits.windowOpenAfterInput else {
+                bump("soundsRefused")
+                return [.send(error(id, "refused", "sounds.import works only within 2 s of the user's input on your panel "
+                                                   + "or window; Settings › Plugins has Add sounds…")),
+                        .refused(what: method, code: "refused")]
+            }
+        }
+        bump("soundCalls")
+        return nil
+    }
+
+    /// SOUNDS: a click or a key in the plugin's own window (RigPluginNSWindow). It never lets window.open through.
+    func windowInput(now: TimeInterval) {
+        guard welcomed, !stopping, !ended else { return }
+        lastWindowInput = now
+    }
+
+    /// SOUNDS: a `sounds.*` event, or nil when the run isn't up or is stopping.
+    func soundEvent(_ name: String, _ data: [String: Any]) -> [String: Any]? {
+        guard welcomed, !stopping, !ended, has("sounds") else { return nil }
+        return ["v": 1, "t": "event", "name": name, "data": data]
+    }
+
+    /// WINDOW: the user just used the plugin's panel (RigPluginPanels, on this session's clock: the runner's).
+    func userInput(now: TimeInterval) {
+        guard welcomed, !stopping, !ended else { return }
+        lastUserInput = now
+    }
+
+    /// WINDOW: `window.opened` / `window.closed {reason}`, or nil when the run isn't up or is stopping.
+    func windowEvent(_ name: String, _ data: [String: Any]) -> [String: Any]? {
+        guard welcomed, !stopping, !ended, has("window") else { return nil }
+        return ["v": 1, "t": "event", "name": name, "data": data]
     }
 
     /// PANELS: the user's input on panel item `itemId` (from the main page): the `panel.input` event to send, or nil
