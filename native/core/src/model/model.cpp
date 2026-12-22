@@ -546,6 +546,10 @@ std::string Model::recStop() {
   auto *s = service<RecService>();
   return s ? s->stop() : std::string();
 }
+std::string Model::recNames(const yyjson_val *args) {
+  auto *s = service<RecService>();
+  return s ? s->names(args) : std::string();
+}
 std::string Model::midiOp(const yyjson_val *msg) {
   auto *s = service<MidiService>();
   return s ? s->op(msg) : std::string();

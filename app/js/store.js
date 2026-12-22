@@ -123,6 +123,8 @@ export const DEVICE_LOCAL_SETTINGS = Object.freeze([
   'touchCurves',
   // D24.7: "Esc always panics" is how this player's hands work this machine's keyboard; true or absent (off)
   'escPanics',
+  // STEMS (D78): "Each part in its own file" is about this machine's disk: true or absent (off)
+  'recordParts',
   // D32 (U-CVD): "Colour-blind colours" is this player's eyes on this screen, like the theme's Auto light: 'rg' |
   // 'by' or absent (Off); an imported library never brings another player's
   'cvd',
@@ -1535,6 +1537,8 @@ function normalizeSettings(raw, songs, setlists) {
   if (hasOwn(out, 'uiV6') && out.uiV6 !== true) delete out.uiV6;
   // D24.7 "Esc always panics": true or absent (off = today's Esc rule), like uiV6
   if (hasOwn(out, 'escPanics') && out.escPanics !== true) delete out.escPanics;
+  // STEMS (D78): true or absent (a recording is one file)
+  if (hasOwn(out, 'recordParts') && out.recordParts !== true) delete out.recordParts;
   // D32 (U-CVD): 'rg' | 'by' or absent (Off); anything else is dropped
   if (hasOwn(out, 'cvd') && !CVD_TYPES.includes(out.cvd)) delete out.cvd;
   // Lane S: optional Program Change channel / action; a bad value is dropped (absent = any channel; the action as
@@ -2792,6 +2796,7 @@ export function createStore(opts = {}) {
         const whole = k === 'theme' || k === 'audioSleepSec' || k === 'hotkeys' || k === 'updateCheck'
           || k === 'keyboards' || k === 'click' || k === 'midiClockOut' || k === 'dynamicRange'
           || k === 'droneFreeze' || k === 'chartView' || k === 'uiV6' || k === 'escPanics' || k === 'cvd'
+          || k === 'recordParts'
           || k === 'outputNames' || k === 'surround' || k === 'favoriteInstruments'
           || k === 'programChangeChannel' || k === 'touchCurves'
           || k === 'programChangeAction' || k === 'songTapAction' || hasOwn(SOUND_2_CHOICES, k);
@@ -2836,8 +2841,8 @@ export function createStore(opts = {}) {
         if (value === null || value === undefined || value === true) return { segs, value: undefined };
         return value === false ? { segs, value } : null;
       }
-      // UI v6 (D22, hidden) and "Esc always panics" (D24.7): true = on; false / null = absent (off)
-      if (k === 'uiV6' || k === 'escPanics') {
+      // UI v6 (D22, hidden), "Esc always panics" (D24.7), recordParts (D78): true = on; false / null = absent (off)
+      if (k === 'uiV6' || k === 'escPanics' || k === 'recordParts') {
         if (value === null || value === undefined || value === false) return { segs, value: undefined };
         return value === true ? { segs, value } : null;
       }

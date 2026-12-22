@@ -177,6 +177,7 @@ class Model {
   void subscribeMeters(const yyjson_val *meters);  // "meter" service
   std::string recStart(const yyjson_val *args);    // "rec" service
   std::string recStop();
+  std::string recNames(const yyjson_val *args);  // INTERFACE-CHANGE(STEMS) D78
 
   // ---- MIDI (contract 5), host notifications, test/state --------------------------------------------------------
   std::string midiOp(const yyjson_val *msg);  // "midi" service

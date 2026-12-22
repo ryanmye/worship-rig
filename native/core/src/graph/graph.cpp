@@ -1,4 +1,5 @@
 #include "graph/graph.h"
+#include "graph/parts_tap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -485,6 +486,7 @@ void Graph::renderBank(unsigned p, const RenderContext &base) {
     io.out = &bTmp_;
     runUnit(u, base, io);
     bSum_[p].add(bTmp_);
+    if (parts_) parts_->addPart(kPartEffects, bTmp_, true);
   }
   const UnitSlot lofi = bankSlot(p, UnitSlot::Lofi), master = bankSlot(p, UnitSlot::MasterChain);
   const Bus *eq = &bSum_[p];
@@ -561,6 +563,9 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     around_[k] = base.field && units_[idx(kAround[k])] ? &aroundSends_[k] : nullptr;
     if (around_[k]) aroundSends_[k].clear(2);
   }
+  // 0b. INTERFACE-CHANGE(STEMS) D78: a take with parts gets every part from here on
+  parts_ = units_[idx(UnitSlot::Recorder)] ? units_[idx(UnitSlot::Recorder)]->asParts() : nullptr;
+  if (parts_ && !parts_->beginParts()) parts_ = nullptr;
   // 1. slot channels (+ retiring) into sum and the send buses
   sum_.clear(2);
   for (auto &s : sends_) s.clear(2);
@@ -568,7 +573,10 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
   for (std::size_t i = 0; i < kChannels; ++i) {
     const bool tapHere = (i == 0 && tapIs("slot0.pan")) || (i == 1 && tapIs("slot1.pan"));
     renderChannel(instSlot(i), stripSlot(i), i == 0, base, tapHere ? &tapBus_ : nullptr);
-    if (units_[idx(stripSlot(i))]) slotAccumulate(i, stripBus_);  // INTERFACE-CHANGE(T08)
+    if (units_[idx(stripSlot(i))]) {
+      slotAccumulate(i, stripBus_);  // INTERFACE-CHANGE(T08)
+      if (parts_) parts_->addPart(static_cast<unsigned>(i), stripBus_, true);
+    }
     tapped = tapped || tapHere;
   }
   for (std::size_t i = 0; i < kRetiring; ++i) {
@@ -578,6 +586,8 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
       slotAccumulate(o - 1u, stripBus_);
       slotRetiring_[o - 1u] = true;
     }
+    if (parts_ && units_[idx(retireStripSlot(i))])
+      parts_->addPart(o ? o - 1u : static_cast<unsigned>(kPartEffects), stripBus_, false);
   }
   slotMeters();
   // 2. drone
@@ -588,6 +598,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     io.sends[kSendReverb] = p ? &bSends_[p][kSendReverb] : &sends_[kSendReverb];
     runUnit(UnitSlot::Drone, base, io);
     (p ? bSum_[p] : sum_).add(fxBus_);
+    if (parts_) parts_->addPart(kPartDrone, fxBus_, true);
   }
   // 2b. SOUNDS (D71): the plugins' recordings: their Room share now, their sound after lofi (step 4)
   const bool bed = units_[idx(UnitSlot::Bed)] != nullptr;
@@ -597,6 +608,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     io.sends[kSendReverb] = &sends_[kSendReverb];
     io.placedSends[kSendReverb] = around_[kSendReverb];
     runUnit(UnitSlot::Bed, base, io);
+    if (parts_) parts_->addPart(kPartSounds, bedBus_, true);
   }
   // 3. send effects
   static constexpr struct {
@@ -620,6 +632,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     io.out = &fxBus_;
     runUnit(fx.unit, base, io);
     sum_.add(fxBus_);
+    if (parts_) parts_->addPart(kPartEffects, fxBus_, true);
     if (tapIs(fx.out)) {
       tapBus_ = fxBus_;
       tapped = true;
@@ -635,7 +648,13 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
       runUnit(kAround[k], base, io);
       back[k] = &aroundOut_[k];
     }
+    if (parts_) fxBus_ = sum_;
     base.field->finish(back[0], back[1], sum_);
+    if (parts_) {  // what the room added
+      for (unsigned c = 0; c < 2; ++c)
+        for (std::size_t i = 0; i < kQ; ++i) fxBus_.ch[c][i] = sum_.ch[c][i] - fxBus_.ch[c][i];
+      parts_->addPart(kPartEffects, fxBus_, true);
+    }
   }
   // 4. sum -> lofi -> eqIn
   addInject(static_cast<std::uint32_t>(injectIndex("fx.sum")), sum_);
@@ -713,6 +732,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
       fxBus_ = mix;
       fxBus_.add(clickBus_);
       io.in = &fxBus_;
+      if (parts_) parts_->addPart(kPartClick, clickBus_, true);
     }
     runUnit(UnitSlot::Recorder, base, io);
   }

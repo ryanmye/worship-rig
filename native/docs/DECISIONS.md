@@ -1404,3 +1404,34 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Not on the iPad or the remote.** The iPad has no plugins, and the setting belongs to the Mac's output.
 - **PANIC silences placed voices at once; the room rings out** (2.6 s), as the song's own Room does.
 - **Bridge**: minor 11, capability `surround`, contract 1.5.0.
+
+## D78: A recording can have each part in its own file (2.6; the owner's backlog, coordinator's brief, 2026-12-22)
+
+- **Off by default.** Settings > Sound > Recording, "Each part in its own file". Off is the one WAV of 2.5, byte for byte.
+- **Where a part is taken: after its own fader, wheels, EQ and pan, before Lo-fi and the master.** That is what a mix is made
+  of, and the only place where the files add up to something: parts + drone + plugin sounds + Effects = the mix before Lo-fi
+  and the master. A Fade out, the master volume and mono are the master's, so the mix file has them and the parts don't.
+- **Room, Echo and Chorus share one `Effects` file.** All sounds go through one Room, so there is no Room of the piano alone.
+  Surround's room and the effects of other output pairs are in it too.
+- **A file belongs to a place (Keys, Pad, Extra, Bass, Sound 5...), not to an instrument.** One file for each song and
+  instrument would be dozens of mostly silent files after a service. A place keeps its file through song changes; the name
+  has the first instrument heard and how many more, the folder has the song, and `What played.txt` has the times.
+- **A part's file starts when it first sounds, and is as long as all others.** The silence before is a hole in the file, which
+  costs no disk space on the Mac's own disk.
+- **32-bit float for the parts, 16-bit for the mix as before.** Before the master a loud part may pass full scale; float can't
+  clip. About 1.4 GB an hour for each part at 48 kHz. Past 4 GB a part's header becomes RF64.
+- **One ring for all files.** A disk that can't keep up loses the same moment in every file, so they never drift apart.
+- **The take ends by itself before the disk is full** (300 MB left), with every file whole. The library's own saves need room.
+- **Stop answers at once, the files are closed on the writer thread.** A slow disk must not hold up the notes, which share the
+  control thread. The page says "Saving..." until then.
+- **The click has a file only when "Record the click" is on**, as the mix has it only then.
+- **No takes list was added.** Rig never had one: the message after a take shows it in Finder, a take is deleted as a folder.
+- **Bridge**: minor 12, capability `recParts`, contract 1.6.0.
+
+## D79: MIDI monitor (2.6; the owner's backlog, coordinator's brief, 2026-12-22)
+
+- **A page in Settings > Keyboards & MIDI**, in plain words: "Key C4, how hard 87", "Pedal down", "Knob 21 at 64".
+- **It shows what Rig hears**, from the events midi.js already sends; a keyboard that isn't chosen as Input isn't shown.
+  Nothing was added to the MIDI path, and nothing listens while the page is closed. A MIDI clock and aftertouch, which Rig
+  ignores, are not shown.
+- **A knob or wheel that moves keeps one line**, or one turn would push everything else off the page. 100 lines at most.

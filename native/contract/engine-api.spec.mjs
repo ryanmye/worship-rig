@@ -10,7 +10,9 @@
 // slots.<i>.attack) and 'roomCut' (fx.reverb.lowCut / highCut))
 // SURROUND (D75): 1.5.0 = a plugin's music around the listener (additive: hello minor 11, capability 'surround': `config
 // {surround}`, `play {e:'spot'}`, `play {spot}`, `sound {pos, secs}`)
-export const CONTRACT_VERSION = '1.5.0';
+// STEMS (D78): 1.6.0 = a recording with each part in its own file (additive: hello minor 12, capability 'recParts',
+// `rec {parts, names}`, `rec {action:'names'}`)
+export const CONTRACT_VERSION = '1.6.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -245,6 +247,10 @@ export const METHODS = [
       az: 'deg -180..180 (0 in front, 90 right)', el: 'deg -30..75', dist: 'm 2..60', width: 'deg 0..120' } }),
       a('secs', 's', { optional: true })],
     callers: ['controller.js (pluginSpot)'], bridge: { op: 'play', e: 'spot' } },
+  // STEMS (D78, minor 12, capability 'recParts')
+  { name: 'recordsParts', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (canRecordParts)'],
+    effect: "true once hello has answered with the capability 'recParts'", bridge: { local: 'hello caps' } },
   // SOUNDS (D71, minor 9, capability 'sounds'): a plugin's recordings, played by the native core. The page names one by
   // the ref Swift gave the core with `sound {action:'file'}`; it never sees a path. Events: `sound`.
   { name: 'sounds', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
@@ -556,8 +562,11 @@ export const BRIDGE = {
       velocitySens: 'any?', touch: '{deviceName: spec}?', jitterFree: 'bool?', port: 'string?', data: 'int[]?',
         when: 'engine s?' },
       reply: '{ports?}', maps: ['Web MIDI access (midi.js adapter)', 'direct perform path', 'MIDI out'] },
-    { op: 'rec', args: { action: "'start'|'stop'", dir: 'string?', filename: 'string?', bits: '16?' },
-      reply: 'start {path}; stop {path, seconds, bytes}', maps: ['recordTap', 'recorder.js'] },
+    { op: 'rec', args: { action: "'start'|'stop'|'names'", dir: 'string?', filename: 'string?', bits: '16?',
+      // STEMS (D78, minor 12, 'recParts'): each part in its own file; names what is set up, for the file names
+      parts: 'bool?', names: '{song?, slots?: ({part, name}|null)[]}?' },
+      reply: 'start {path, parts?}; stop {path, seconds, bytes} | {path, seconds, saving: true}, then rec {stopped}; ' +
+        'names {done}', maps: ['recordTap', 'recorder.js'] },
     // SOUNDS (D71, minor 9, capability 'sounds'). file (from Swift only): what a ref plays, and whose it is; play / set:
     // one ref; stop: one ref, one owner's, or all; forget: an owner's run is over (its sounds stop, its files go)
     { op: 'sound', args: { action: "'file'|'play'|'set'|'stop'|'forget'", ref: 'string?', owner: 'string?',
@@ -583,7 +592,8 @@ export const BRIDGE = {
     { ev: 'warn', data: '{message, code?, op?}', maps: ['warn'] },
     { ev: 'midi', data: "{type:'ports'|'msg'|'learned', ...}", maps: ['Web MIDI MIDIAccess (adapter)',
       'direct-path diversions'] },
-    { ev: 'rec', data: "{state:'recording'|'stopped'|'error', path?, level?, message?}", maps: ['recorder events'] },
+    { ev: 'rec', data: "{state:'recording'|'stopped'|'error', path?, level?, seconds?, bytes?, files?, droppedFrames?, " +
+        'message?}', maps: ['recorder events'] },
     { ev: 'sound', data: "{state:'ended'|'error', ref, message?} | {state:'stopped', reason:'panic'|'fade'}",
       maps: ['sound'] },
   ],
