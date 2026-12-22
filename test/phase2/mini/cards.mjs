@@ -106,6 +106,9 @@ try {
     assert.equal(await view(), 'songs');
     assert.equal(await tid('mini-mode-0').isVisible(), true);
     assert.deepEqual(await cmds(), [{ do: 'shown', id: '' }], 'no card shows');
+    // the self-test's plugins-off row wants the same: no plugin, none of the plugins' files
+    const files = await page.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name));
+    assert.deepEqual(files.filter((f) => f.includes('plugin')), []);
   });
 
   await T('drone key: Bm, F♯m and B♭m stay inside their button, in every theme; long song names stay off Master', async () => {
@@ -123,6 +126,7 @@ try {
 
   await T('a plugin plays: opens on its card; mood, words, Stop and slider; Master, Fade and Panic stay', async () => {
     await show([plug()]);
+    await tid('mini-card').waitFor(); // plugin-card.js comes with the first card
     assert.equal(await view(), 'plugin');
     assert.deepEqual(await cmds(), [{ do: 'shown', id: ID }]);
     assert.equal(await tid('mini-card-mood').textContent(), 'Rain');

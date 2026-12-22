@@ -18531,6 +18531,7 @@ untouched; no new third-party code; no bridge change.
   - from it `{do: 'input', id, item, value?, n}`, `{do: 'start' | 'stop' | 'shown', id}`. Taken only while the popover is open, for a
     listed plugin and an item on its card, then the same way as `pluginPanelInput` (the session's checks, its 30 a second, and it
     counts as the user's input for `window.open` and `sounds.import`). The sidebar tab in Rig's window gets the new value too.
+- `plugin-card.js` loads with the first card: with plugins off the popover loads none of the plugins' files (`plugins-off`).
 - **`panel.shown`** is `true` while the tab or the card shows (Ambient sends no updates to a hidden panel).
 - **Also.** The drone's key is under the word, as PANIC's "hold" is: beside it, "Bm" ran over the button's edge. A song name over 24
   characters is smaller, so two lines of it no longer push the fourth mode onto Master.

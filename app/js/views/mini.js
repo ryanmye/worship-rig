@@ -14,7 +14,6 @@
 
 import { createBus } from '../shared/bus.js';
 import { resolveThemeId, themeAttrs, THEME_MIRROR_KEY } from '../shared/themes.js';
-import { cardWords, cleanCards, openingView, sliderValue, stepOption } from '../shared/plugin-card.js';
 import { warmThemeFonts, releaseWarmedFonts } from './components/themeFonts.js';
 
 const HELLO_MS = 2000;
@@ -432,6 +431,9 @@ export function mountMini(el, o) {
   let opened = 0; // the Mac counts the popover's openings: each one picks the view afresh
   let sentN = 0; // our inputs are numbered; a push says the last one it has seen (`ack`)
   let card = null; // {sig, off, controls} what cardEl holds
+  let lib = null; // shared/plugin-card.js, loaded with the first card: with plugins off nothing of theirs is
+  let libOnTheWay = false;
+  let lastRaw = null;
   let viewSig = '';
   const tell = (m) => o.plugins?.send(m);
   const input = (id, item, value) => {
@@ -462,7 +464,7 @@ export function mountMini(el, o) {
       setAttr(b, 'aria-pressed', b.dataset.view === (view || ''));
       if (!c) continue;
       b.querySelector('.view-mark').dataset.play = c.play;
-      const words = `${c.name}: ${c.state === 'running' ? cardWords(c).toLowerCase() : 'not running'}`;
+      const words = `${c.name}: ${c.state === 'running' ? lib.cardWords(c).toLowerCase() : 'not running'}`;
       b.title = words;
       setAttr(b, 'aria-label', words);
     }
@@ -489,7 +491,7 @@ export function mountMini(el, o) {
         prev.disabled = next.disabled = !!x.disabled;
       };
       const step = (by) => {
-        const v = stepOption(cur, by).value;
+        const v = lib.stepOption(cur, by).value;
         update({ ...cur, value: v }); // drawn at once; the plugin confirms or corrects it
         api.n = input(c.id, it.id, v);
       };
@@ -573,7 +575,7 @@ export function mountMini(el, o) {
         set: (p) => {
           if (cur.disabled) return;
           pos = Math.min(1, Math.max(0, p));
-          const v = sliderValue(cur, pos);
+          const v = lib.sliderValue(cur, pos);
           if (v !== cur.value) {
             cur = { ...cur, value: v, valueText: undefined };
             const wait = PLUGIN_SEND_MS - (performance.now() - lastAt);
@@ -658,7 +660,7 @@ export function mountMini(el, o) {
       card = { ...buildCard(c), sig };
       setAttr(cardEl, 'aria-label', `${c.name} (plugin)`);
     }
-    if (card.words) setText(card.words, cardWords(c));
+    if (card.words) setText(card.words, lib.cardWords(c));
     c.items.forEach((it, i) => {
       const x = card.controls[i];
       // an echo older than what the user last did leaves the control alone
@@ -668,12 +670,25 @@ export function mountMini(el, o) {
   }
 
   function takeCards(raw) {
-    const m = cleanCards(raw);
+    lastRaw = raw;
+    if (!lib && raw?.list?.length) {
+      if (libOnTheWay) return;
+      libOnTheWay = true;
+      import('../shared/plugin-card.js').then((x) => {
+        lib = x;
+        takeCards(lastRaw);
+      }).catch((err) => {
+        libOnTheWay = false; // the next push tries again
+        console.warn('[mini] plugin-card.js could not load', err);
+      });
+      return;
+    }
+    const m = lib ? lib.cleanCards(raw) : raw && { open: raw.open, ack: 0, list: [] };
     if (!m) return;
     cards = m.list;
     if (m.open !== opened) {
       opened = m.open;
-      view = openingView(cards);
+      view = lib ? lib.openingView(cards) : null;
       tell({ do: 'shown', id: view || '' });
       setSheet(false);
     } else if (view && !cards.some((x) => x.id === view)) view = null; // disabled or removed: back to the songs
