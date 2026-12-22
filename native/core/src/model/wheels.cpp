@@ -13,6 +13,7 @@
 #include "fx/lofi_unit.h"
 #include "fx/reverb.h"
 #include "fx/reverb_service.h"
+#include "inst/ext_inst.h"  // AUHOST (D90)
 #include "mix/master_chain.h"
 #include "model/model.h"
 #include "model/perform.h"
@@ -116,12 +117,13 @@ bool Perform::setWheelAt(std::string_view source, double value01, double t, bool
     }
     w.mod = v;
   } else if (source == "expr") {
-    w.expr = v;
+    w.expr = exprMoved_ = v;
   } else if (source == "vol") {
     w.vol = v;
   } else {
     return false;
   }
+  if (source == "mod" || source == "virtual") modMoved_ = v;
   m_.songGraph().coalesce("wheels", t, [this](double tt) { applyWheels(tt, wa::kDefaultTc); });
   emitWheel(source, source == "virtual" ? v : source == "expr" ? w.expr : source == "vol" ? w.vol : w.mod);
   return true;
@@ -186,6 +188,7 @@ void Perform::swellStep(std::uint32_t seq, double tt, double tStart) {
 
 void Perform::applyWheels(double t, double tc) {
   m_.songGraph().applyWheels(t, tc);  // T13: the strips' wheel gains and the morph of the live channels
+  syncExternal(t);
   applyFxWheels(t, tc);
 }
 
@@ -241,7 +244,49 @@ double Perform::stageReverbSize(const Routing &r, double size) const {
 
 // ---- routing / commit hooks --------------------------------------------------------------------------------------
 
+void Perform::syncExternal(double t) {
+  // AUHOST (D90): the pedal (a piano's resonance), the song's bend range and the wheels the song routes to nothing
+  const SongGraph &sg = m_.songGraph();
+  const Routing &R = sg.routing();
+  auto put = [&](UnitSlot u, Op op, std::uint32_t aux, double a, double b) {
+    Command c{};
+    c.op = op;
+    c.frame = frameOf(t);
+    c.target = static_cast<std::uint32_t>(u);
+    c.aux = aux;
+    c.f.a = a;
+    c.f.b = b;
+    send(c);
+  };
+  auto one = [&](const Channel &c, UnitSlot u, const SlotPatch &cfg, bool live) {
+    if (!c.live || !c.hasInst || c.kind != ext::kKindAu) return;
+    External &x = external_[c.id];
+    // where Rig itself lets notes go under a held pedal, the plugin must not hold them
+    const bool pedal = pedal_ && cfg.sustain && !(cfg.pedalHold > 0) && cfg.mono == 0 && !NoteFx::takes(cfg) && !routed_;
+    if (pedal != x.pedal) put(u, Op::Sustain, pedal ? 1 : 0, 0, 0);
+    x.pedal = pedal;
+    if (!live) return;
+    if (R.bendMode == "pitch" && cfg.bendEnabled && x.range != R.bendRange) {
+      put(u, Op::Bend, 0, bend_ * R.bendRange, R.bendRange);
+      x.range = R.bendRange;
+    }
+    const double w[2] = {R.mod.target == "none" ? modMoved_ : NAN, R.expr.target == "none" ? exprMoved_ : NAN};
+    for (std::uint32_t k = 0; k < 2; ++k) {
+      if (!std::isfinite(w[k]) || w[k] == x.wheel[k]) continue;
+      put(u, Op::InstParam, k == 0 ? ext::kExtMod : ext::kExtExpression, w[k], t);
+      x.wheel[k] = w[k];
+    }
+  };
+  for (int i = 0; i < kMaxSlots; ++i)
+    one(sg.channel(i), instSlot(static_cast<std::size_t>(i)), m_.patch().slots[i], true);
+  for (std::size_t j = 0; j < kRetiring; ++j) {
+    const Channel &c = sg.retiring(static_cast<int>(j));
+    one(c, retireInstSlot(j), c.cfg, false);
+  }
+}
+
 void Perform::syncPedalSwell(double t) {
+  syncExternal(t);
   // v11-touch "hold pedal = sustain + drone swell" (routing swell.pedal)
   const bool want = pedal_ && m_.songGraph().routing().swellPedal;
   auto *d = dynamic_cast<PerformDrone *>(m_.service("drone"));
@@ -274,6 +319,7 @@ void Perform::bendEnabled(int slot, double when) {
   Command b{};
   b.op = Op::Bend;
   b.f.a = bend_ * R.bendRange;
+  b.f.b = R.bendRange;  // AUHOST (D90)
   b.frame = frameOf(tOf(when));
   b.target = static_cast<std::uint32_t>(instSlot(static_cast<std::size_t>(slot)));
   send(b);
@@ -308,6 +354,7 @@ void Perform::applyBend(double t, const std::string &mode) {
       Command c{};
       c.op = Op::Bend;
       c.f.a = semis;
+      c.f.b = sg.routing().bendRange;  // AUHOST (D90)
       c.frame = frameOf(t);
       c.target = static_cast<std::uint32_t>(u);
       send(c);

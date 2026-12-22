@@ -41,6 +41,8 @@ final class RigHost: NSObject, ObservableObject {
     let hotkeys: RigHotkeys
     /// The GarageBand / Logic importer: its hidden page, scoped primitives and converter (lane N6b, RigImporter.swift).
     let importer: RigImporter
+    /// Audio Unit instruments (AUHOST, D90, RigAudioUnits.swift).
+    let audioUnits: RigAudioUnits
     /// Plugins (lane PL2, RigPlugins.swift). PLUGINS21 (2.1, D65): made at every Mac launch (not in the self-test,
     /// which makes its own); the developer switch now gates only the Web Inspector (PLUGFOLDER, D66).
     private(set) var plugins: RigPlugins?
@@ -101,6 +103,8 @@ final class RigHost: NSObject, ObservableObject {
         let menuBarHandler = RigMenuBar()
         let hotkeysHandler = RigHotkeys()
         let importerHandler = RigImporter()
+        let audioUnitsHandler = RigAudioUnits()
+        audioUnitsHandler.showsWindows = selfTest == nil
         #endif
         let router = RigShellRouter()
         router.register(libraryHandler)
@@ -119,6 +123,8 @@ final class RigHost: NSObject, ObservableObject {
         hotkeys = hotkeysHandler
         router.register(importerHandler) // lane N6b: window.rig.garageBand* (80-importer.js)
         importer = importerHandler
+        router.register(audioUnitsHandler)
+        audioUnits = audioUnitsHandler
         if selfTest != nil { // the self-test never touches Ryan's setting, the Dock, the menu bar or the login item
             menuBarHandler.persist = false
             menuBarHandler.managesApp = false
@@ -202,6 +208,7 @@ final class RigHost: NSObject, ObservableObject {
         menuBar.start() // after bus and app have their host: it joins the hub and takes onVisibility
         hotkeys.host = self
         importer.host = self
+        audioUnits.host = self
         // lane PL2: the developer switch is read once, here (the self-test turns plugins on in its own step, on a
         // temporary root: enableSelfTestPlugins). PLUGINS21: plugins for everyone, with the catalogue
         if selfTest == nil,
@@ -467,6 +474,9 @@ final class RigHost: NSObject, ObservableObject {
         if engine == nil {
             NSLog("rig_create failed: %@", String(cString: rig_status_string(status))) // %@: Swift String (S2)
         }
+        #if os(macOS)
+        if let engine { audioUnits.install(into: engine) }
+        #endif
     }
 
     #if os(macOS)

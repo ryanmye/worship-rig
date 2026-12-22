@@ -14,6 +14,8 @@ final class RigAudio {
     /// True between rig_host.audio_start and rig_host.audio_stop: the core wants sound, so an interruption or a
     /// media-services reset is followed by a reopen. Only touched on `queue`.
     private var wantsRunning = false
+    /// The device's buffer as granted (AUHOST, D90: a plugin's render thread has this long).
+    private(set) var bufferFrames: UInt32 = 128
     private let queue = DispatchQueue(label: "rig.audio.control")
     #if os(macOS)
     private var listener: AudioObjectPropertyListenerBlock?
@@ -99,6 +101,7 @@ final class RigAudio {
             return false
         }
         unit = opened
+        if info.buffer_frames > 0 { bufferFrames = info.buffer_frames }
         let uid = withUnsafePointer(to: &info.device_uid) {
             $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) }
         }

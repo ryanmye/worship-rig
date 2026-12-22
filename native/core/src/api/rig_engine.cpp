@@ -110,6 +110,10 @@ rig_status rig_set_paths(rig_engine *e, const char *user_manifest, const char *p
   return RIG_OK;
 }
 
+rig_status rig_ext_install(rig_engine *e, const rig_ext_host *host) {
+  return e && impl(e)->installExt(host) ? RIG_OK : RIG_E_INVALID;
+}
+
 rig_status rig_midi_in(rig_engine *e, const char *port_id, const uint8_t *bytes, size_t len, uint64_t host_time_ns) {
   return e ? impl(e)->midiIn(port_id, bytes, len, host_time_ns) : RIG_E_INVALID;
 }

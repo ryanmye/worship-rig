@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "rig/rig_engine.h"
+#include "rig/rig_ext.h"
 #include "graph/graph.h"
 #include "model/model.h"
 #include "runtime/clock_map.h"
@@ -33,6 +34,9 @@ class SoundServiceImpl;
 }
 namespace samples {
 class CacheServiceImpl;
+}
+namespace ext {
+class ExtService;
 }
 
 struct MidiIn {
@@ -82,6 +86,8 @@ class Engine final : public CommandSink {
   void hostDevicesChanged();
   rig_status getMeters(rig_meters *out) const;
   /** Engine time of the next frame to render: monotonic across device rate changes (SETUP_REVIEW 16). */
+  /** AUHOST (D90): rig_ext_install. [any] */
+  bool installExt(const rig_ext_host *h);
   double engineTime() const { return graph_.timeBase().time(); }
   /** rig_host_memory_pressure / rig_set_paths: run on the control thread (inline offline). [any] */
   void memoryPressure(int level);
@@ -238,6 +244,7 @@ class Engine final : public CommandSink {
   MeterServiceImpl *meterSvc_ = nullptr;  // resolved once (services never change after Model construction)
   RecServiceImpl *recSvc_ = nullptr;
   sound::SoundServiceImpl *soundSvc_ = nullptr;  // SOUNDS (D71)
+  ext::ExtService *extSvc_ = nullptr;            // AUHOST (D90)
   samples::CacheServiceImpl *cacheSvc_ = nullptr;
   /** mackit O1: the decode workers' wake (BufferCache::Config::wake) reaches wakeControl() through this link. The
    *  workers belong to the cache service, which dies with model_, after wake_ / wakePending_ (declared later, destroyed

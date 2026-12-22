@@ -410,6 +410,7 @@ export class BridgeEngine extends EventTarget {
       case 'midi': return this._emit('midi', m);
       case 'rec': return this._emit('rec', m);
       case 'sound': return this._emit('sound', m); // SOUNDS (D71)
+      case 'ext': return this._emit('ext', m); // AUHOST (D90)
       default: return undefined; // unknown events are ignored (contract 6.2)
     }
   }
@@ -1287,6 +1288,15 @@ export class BridgeEngine extends EventTarget {
    */
   get sounds() {
     return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('sounds'));
+  }
+
+  /**
+   * AUHOST (D90): true once the core said it takes instruments the shell renders (type 'au'): hello capability 'ext'
+   * (minor 13).
+   * @returns {boolean}
+   */
+  get externals() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('ext'));
   }
 
   /**

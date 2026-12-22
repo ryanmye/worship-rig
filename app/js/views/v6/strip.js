@@ -259,7 +259,7 @@ export function createStrip(v, i) {
     const empty = !slot;
     el.classList.toggle('empty-v6', empty);
     el.classList.toggle('silent', !!x.silent);
-    if (x.silent) el.title = SILENT_NOTE;
+    if (x.silent) el.title = x.note || SILENT_NOTE; // AUHOST (D90): why an Audio Unit is silent
     else el.removeAttribute('title');
     name = empty ? 'Empty' : x.name;
     setText(nm, name);

@@ -31,6 +31,8 @@ import { rangeKeyboard, rangeText } from '../keyboard.js';
 import { createStrip } from '../strip.js';
 import { slotColor, scrollCue } from '../lib.js';
 import { openChooser } from './chooser.js';
+import { auPanel, pickedRef } from '../audio-unit.js'; // AUHOST (D90)
+import { isAu, auEntry } from '../../../shared/audio-units.js';
 import { toggleFavorite, favoritesRefused } from '../../components/instrument-catalog.js'; // MENU900
 import { sameWithDefaults } from './catpanel.js';
 import { browserEngine } from '../drone-sound.js';
@@ -303,7 +305,8 @@ export function mountInstrument(host, ctx, opts, env) {
   const REL = () => `patch.slots.${i}`;
   const slotOf = (s) => (s && s.patch && Array.isArray(s.patch.slots) ? s.patch.slots[i] || null : null);
   const curSlot = () => slotOf(ctx.song());
-  const metaOf = (slot) => (slot ? ctx.findInstrument(slot.instrument) : null);
+  const metaOf = (slot) => (!slot ? null : isAu(slot.instrument) ? auEntry(slot.instrument) // AUHOST (D90)
+    : ctx.findInstrument(slot.instrument));
   const displayName = (slot, meta) => {
     if (!slot) return 'Empty';
     if (!meta) return `${slot.instrument.id} (not available)`;
@@ -497,6 +500,11 @@ export function mountInstrument(host, ctx, opts, env) {
     const specs = smartSlidersFor(meta);
     const rel = REL();
     const box = h('div.v6e-sound');
+    if (isAu(slot.instrument)) { // AUHOST (D90)
+      const unit = auPanel({ controller: ctx.controller, place: () => i, slot: curSlot, openSettings: ctx.openSettings });
+      box.append(unit.el);
+      pane.offs.push(unit.destroy);
+    }
     pane.ctl.smart = specs.map((spec) => {
       const addr = slotPath(spec, i);
       const how = spec.shelf ? {
@@ -1135,6 +1143,7 @@ export function mountInstrument(host, ctx, opts, env) {
       currentName: slot ? displayName(slot, metaOf(slot)) : '',
       color: slotColor(i),
       onUse: (value) => pickInstrument(value),
+      audioUnits: c?.audioUnits || null, // AUHOST (D90)
       preview: canPreview ? (value) => c.previewInstrument(at, value) : null,
       endPreview: canPreview ? (keep) => c.endPreview({ keep }) : null,
       previewing: canPreview && typeof c.previewing === 'function' ? () => c.previewing() : null,
@@ -1181,7 +1190,7 @@ export function mountInstrument(host, ctx, opts, env) {
     const s = ctx.song();
     if (!s || !value) return;
     const k = value.indexOf(':');
-    const ref = { type: value.slice(0, k), id: value.slice(k + 1) };
+    const ref = pickedRef(ctx.controller, value) || { type: value.slice(0, k), id: value.slice(k + 1) };
     const slot = slotOf(s);
     undo = null;
     if (!slot) ctx.set(`slots.${i}`, defaultSlot(i, ref));

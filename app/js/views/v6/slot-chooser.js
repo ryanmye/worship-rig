@@ -15,6 +15,7 @@ import { defaultSlot } from '../../shared/params.js';
 import { followSlot, UNDO_MS } from '../edit/slot-lib.js';
 import { openChooser } from './edit/chooser.js';
 import { slotColor } from './lib.js';
+import { pickedRef } from './audio-unit.js'; // AUHOST (D90)
 
 const refKey = (ref) => (ref ? `${ref.type}:${ref.id}` : '');
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -54,6 +55,7 @@ export function openSlotChooser(v, root, songId, i) {
     currentName: slot ? v.names.name(slot.instrument) : '',
     color: slotColor(i),
     onUse: (value) => pick(value),
+    audioUnits: c?.audioUnits || null, // AUHOST (D90)
     preview: canPreview ? (value) => c.previewInstrument(i, value) : null,
     endPreview: canPreview ? (keep) => c.endPreview({ keep }) : null,
     previewing: canPreview && typeof c.previewing === 'function' ? () => c.previewing() : null,
@@ -90,7 +92,7 @@ export function openSlotChooser(v, root, songId, i) {
   function pick(value) {
     if (!value) return;
     const k = value.indexOf(':');
-    const ref = { type: value.slice(0, k), id: value.slice(k + 1) };
+    const ref = pickedRef(c, value) || { type: value.slice(0, k), id: value.slice(k + 1) };
     const cur = slotNow();
     const base = `songs.${songId}.patch.slots.${i}`;
     if (!cur) {

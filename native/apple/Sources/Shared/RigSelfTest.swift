@@ -967,7 +967,8 @@ enum RigSelfTest {
     /// about 64 s there. 90 s is that worst case plus 40 % for a slower runner; Ryan's M4 runs it in about 37 s.
     /// Lane PLCI: this is now the budget of every check before the plugin rows (a `budget` failure when they use it
     /// up); the plugin rows have their own, `pluginBudget`, and the watchdog fires at `hardLimit`.
-    static let budget: TimeInterval = 90
+    /// AUHOST (D90): + 14 s for the audio-units row.
+    static let budget: TimeInterval = 104
     /// Lane PLCI: the plugin rows' own budget. They were given what was left of the 90 s, which was enough on the
     /// mini (about 25 s of rows after about 37 s) but not on GitHub's 3-core VM: on macos-26 (run 47082754809) the
     /// rows began at 67.2 s and five of them were "not run" for lack of budget; on macos-15 (run 47080291330) they
@@ -1251,6 +1252,9 @@ final class RigSelfTestRunner {
     private var patchRequests = 0 // rig://app/api/user-patches responses (lane N1: none while there is no pack)
     private var panicsOut = 0 // `play panic` messages the page posted (lane N5: the menu's Panic reached the core)
     private var importerStep: RigSelfTestImporter? // lane N6b, while it runs
+    #if os(macOS)
+    private var audioUnitsStep: RigSelfTestAudioUnits? // AUHOST (D90), while it runs
+    #endif
     private var pluginsStep: RigSelfTestPlugins? // lane PL2, while it runs
     private var pluginRequests: [String] = [] // rig:// requests naming a plugin script (lane PL2: none while off)
     private var startedAt = Date() // set again in start(): the importer steps' deadline (n6b-skeptic T1)
@@ -1529,8 +1533,23 @@ final class RigSelfTestRunner {
             report.check("note", finite && db > -100, required: false, ms: 600,
                          finite ? "note 60 vel 100 on the current song: peak \(String(format: "%.1f", db)) dBFS"
                                 : "note 60 vel 100: the output peak is not finite")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in stepMigration() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in stepAudioUnits() }
         }
+    }
+
+    /// AUHOST (D90): RigSelfTestAudioUnits.swift. RIG_SELFTEST_AU=<n>: n song switches, then the end of the run.
+    private func stepAudioUnits() {
+        #if os(macOS)
+        let soak = env["RIG_SELFTEST_AU"].flatMap(Int.init)
+        let step = RigSelfTestAudioUnits(host: host, report: report, switches: min(200, soak ?? 4))
+        audioUnitsStep = step
+        step.run { [self] in
+            audioUnitsStep = nil
+            soak == nil ? stepMigration() : finish()
+        }
+        #else
+        stepMigration()
+        #endif
     }
 
     private func stepMigration() {

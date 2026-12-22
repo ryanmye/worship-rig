@@ -18,6 +18,10 @@
 .v6.v6-edit .v6e-hint { color: var(--muted); font-size: 13px; margin: 0; }
 .v6.v6-edit .v6e-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .v6.v6-edit .v6e-sp { flex: 1 1 auto; }
+/* AUHOST (D90): an Audio Unit's sentence and its buttons, above the tone sliders */
+.v6.v6-edit .v6e-au { display: grid; gap: 10px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.v6.v6-edit .v6e-au[data-tone='bad'] .v6e-au-say { color: var(--text); }
+.v6.v6-edit .v6e-au .btn { min-height: 44px; }
 .v6.v6-edit .v6e-flash { outline: 2px solid var(--ev2-flash); outline-offset: 3px; border-radius: 8px; }
 
 /* ---- library column (today's setlist module) + fold */

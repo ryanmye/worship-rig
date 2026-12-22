@@ -9,6 +9,8 @@
 #include <string>
 
 #include "api/registry.h"
+#include "inst/ext_inst.h"     // AUHOST (D90)
+#include "inst/ext_service.h"  // AUHOST (D90)
 #include "inst/organ.h"
 #include "inst/sampler.h"
 #include "inst/synth.h"
@@ -97,8 +99,11 @@ constexpr std::size_t kOrganBytes = 6 * kMiB, kSynthBytes = 2 * kMiB + kMiB * 7 
 // The prebuilt set's cap: one 16-slot song of 4 organs + 12 synths (56 MB) or 2-4 typical neighbours (2-3 heavy
 // slots each, 5-18 MB) fit. iPad: half.
 constexpr std::size_t kPrebuildCapDesktop = 64 * kMiB, kPrebuildCapIpad = 32 * kMiB;
+// AUHOST (D90): what a plugin loaded ahead really takes is its own business, in its own process: charged so that four fit
+constexpr std::size_t kExtBytes = 16 * kMiB, kPrebuildCapLow = 16 * kMiB;
 
 std::size_t jobBytes(const BuildJob &j) {
+  if (j.kind == ext::kKindAu) return kExtBytes;  // AUHOST (D90)
   return j.kind == inst::kKindOrgan ? kOrganBytes : kSynthBytes;
 }
 }  // namespace
@@ -112,7 +117,9 @@ bool SongGraph::offThreadKind(const SlotPatch &sp) const {
   // the kinds whose factories are pure (read only env + spec.patch->slots[channel]; shared wavetable banks are built
   // under their own mutexes) and costly: synth.js / synth-extra (inst.synth) and organ. Samplers stay inline (their
   // factory talks to the sampler / cache services; it costs < 1 ms, the decodes are already asynchronous: CORE2A).
-  if (!realtime() || (sp.instType != "synth" && sp.instType != "organ")) return false;
+  // AUHOST (D90): an external instrument's factory only asks the shell for it; being here gives it the wait before a
+  // commit, the prebuilt neighbours, their eviction
+  if (!realtime() || (sp.instType != "synth" && sp.instType != "organ" && sp.instType != ext::kTypeAu)) return false;
   return Registry::global().unit("inst." + sp.instType) != nullptr;
 }
 
@@ -122,7 +129,7 @@ std::string SongGraph::buildKey(const SlotPatch &sp, int slot, double sampleRate
   char num[64];
   std::snprintf(num, sizeof num, "%d|%.17g|%.17g|", slot, sampleRate,
                 std::isfinite(sp.release) && sp.release > 0 ? sp.release : 0.0);
-  return std::string(num) + sp.instType + "|" + sp.instId + "|" + sp.paramsJson;
+  return std::string(num) + sp.instType + "|" + sp.instId + "|" + sp.paramsJson + "|" + sp.instState;
 }
 
 BuildWorker &SongGraph::worker() {
@@ -176,6 +183,7 @@ void SongGraph::startFresh(Plan &plan, int slot) {
   }
   ps.built.kind = ps.job->kind;
   ps.built.instSeq = ps.job->instSeq;
+  ps.ext = sp.instType == ext::kTypeAu;  // AUHOST (D90)
   ps.built.strip = buildStrip(plan.patch, slot, sr);  // < 1 ms (measured 0.1-0.6 ms)
   if (const int d = BuildWorker::testSwitchSlotWaitMs.load(std::memory_order_relaxed); d > 0)
     worker().testWaitPrebuildStart(d);  // tests only (core3f)
@@ -185,6 +193,9 @@ bool SongGraph::planBuilt() const {
   if (!plan_) return true;
   for (const PlanSlot &ps : plan_->slots)
     if (ps.job && !ps.job->done()) return false;
+  if (std::chrono::steady_clock::now() >= plan_->extUntil) return true;  // AUHOST (D90): the song goes on without
+  for (const PlanSlot &ps : plan_->slots)
+    if (ps.ext && ext::ExtService::loading(ps.job ? ps.job->result : ps.built.inst)) return false;
   return true;
 }
 
@@ -277,6 +288,10 @@ std::size_t SongGraph::prebuiltBytes() const {
 
 std::size_t SongGraph::prebuildCapBytes() const {
   const rig_config *cfg = m_.env_.config;
+  if (m_.song_.lowResource && std::any_of(prebuilt_.begin(), prebuilt_.end(), [](const Prebuilt &p) {
+        return p.job->kind == ext::kKindAu;
+      }))
+    return kPrebuildCapLow;  // AUHOST (D90): one plugin ahead
   return cfg && cfg->profile == RIG_PROFILE_IPAD ? kPrebuildCapIpad : kPrebuildCapDesktop;
 }
 
@@ -294,7 +309,7 @@ void SongGraph::prebuild(const std::vector<PatchSpec> &patches) {
       if (!slotUsed(s) || !offThreadKind(s)) continue;
       const Channel &cur = slots_[i];
       if (cur.live && cur.cfg.instType == s.instType && cur.cfg.instId == s.instId &&
-          paramsMatch(m_.active_.slots[i], s))
+          paramsMatch(m_.active_.slots[i], s) && m_.active_.slots[i].instState == s.instState)
         continue;  // a switch from the song playing now keeps this instance (audio.js:617): nothing to build
       const std::string key = buildKey(s, i, sr);
       auto w = std::find_if(want.begin(), want.end(), [&](const auto &x) { return x.first == key; });
