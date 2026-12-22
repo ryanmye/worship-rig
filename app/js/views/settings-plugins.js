@@ -84,7 +84,8 @@ export { pluginsSummary };
  *   plugins: window.rig.plugins; host: the Settings dialog (the overlay covers it); learn (lane PL7, from
  *   settings.js): {start(id), cancel(), clear(id), mapping(id), text(m), subscribe(cb), messages}; subpage
  *   (SETTINGS2, settings.js): {open(key, {title, render, from}), close({focus}), active()} for Settings › Plugins;
- *   sidebarTab: sidebarTabOf(…) (PANELS); onSummary: the summary changed
+ *   sidebarTab: sidebarTabOf(…) (PANELS); songs (SONGMAKE, settings.js): the songs a plugin made {load, list(id),
+ *   setlistsOf(songId), remove(module, songId), locked(), subscribe(cb)}; onSummary: the summary changed
  * @returns {{el: HTMLElement, refresh: Function, shown: Function, hidden: Function, close: Function,
  *   openPage: Function, summary: Function, destroy: Function}}
  */
@@ -93,6 +94,7 @@ export function mountPlugins(d) {
   const toast = typeof d.toast === 'function' ? d.toast : () => {};
   const learn = isObj(d.learn) && typeof d.learn.start === 'function' ? d.learn : null;
   const sidebarTab = isObj(d.sidebarTab) && typeof d.sidebarTab.has === 'function' ? d.sidebarTab : null;
+  const madeSongs = isObj(d.songs) && typeof d.songs.list === 'function' ? d.songs : null;
   let data = { plugins: [], problems: {}, safeStart: false, paused: false, developer: false };
   let loaded = false;
   // PLUGINS21: the catalogue (Available), as rig.plugins.catalog last answered
@@ -301,6 +303,7 @@ export function mountPlugins(d) {
     if (page) {
       syncForm(page);
       loadSounds(page);
+      loadSongs(page);
       loadLog(page);
     }
     if (typeof d.onSummary === 'function') d.onSummary();
@@ -775,7 +778,7 @@ export function mountPlugins(d) {
       h('p.st-del-summary', { text: `Its files, its stored data and its settings (secrets too) are deleted${
         p && isObj(p.permissions) && p.permissions.sounds === true ? ', and the copies of your sounds it keeps' : ''}.` }),
       h('p.st-hint', { 'data-testid': 'pl-remove-keeps', text: 'Anything it added to My Samples, My Pads or your patch '
-        + 'packs stays: that is yours. Delete sounds separately in Sounds & Samples if you want them gone.' }));
+        + 'packs stays, and so do the songs it made: that is yours. Delete sounds separately in Sounds & Samples if you want them gone.' }));
     oFoot.replaceChildren(
       btn('Remove', async () => {
         closeOverlay();
@@ -873,6 +876,7 @@ export function mountPlugins(d) {
     renderPage();
     loadForm(pg);
     loadSounds(pg);
+    loadSongs(pg);
     loadLog(pg);
     return true;
   }
@@ -895,6 +899,9 @@ export function mountPlugins(d) {
     pg.soundsBox = h('div.st-pl-sounds');
     pg.soundsSec = section('sounds', 'Sounds', pg.soundsBox);
     pg.soundsSec.hidden = true;
+    pg.songsBox = h('div.st-pl-songs');
+    pg.songsSec = section('songs', 'Songs', pg.songsBox);
+    pg.songsSec.hidden = true;
     pg.tabBox = h('div');
     pg.tabSec = section('sidebar', 'Perform’s sidebar', pg.tabBox);
     pg.permBox = h('div');
@@ -905,6 +912,7 @@ export function mountPlugins(d) {
       section('status', 'Status', pg.status, pg.state),
       pg.formSec,
       pg.soundsSec,
+      pg.songsSec,
       pg.learnSec,
       section('permissions', 'Permissions', pg.permBox),
       pg.tabSec,
@@ -927,7 +935,7 @@ export function mountPlugins(d) {
     // REAL22: the focus stays on its button through a redraw, as on the list (the form and the log keep their own)
     const at = document.activeElement;
     const mine = !!at && pg.body.contains(at) && !pg.formBox.contains(at) && !pg.logBox.contains(at)
-      && !pg.soundsBox.contains(at);
+      && !pg.soundsBox.contains(at) && !pg.songsBox.contains(at);
     const focused = mine ? at.dataset.testid || null : at === document.body ? pg.focusLater : null;
     pg.focusLater = null;
     const st = stateOf(p);
@@ -1072,6 +1080,52 @@ export function mountPlugins(d) {
         { 'data-testid': `pl-sounds-add-${p.id}`, disabled: busy })));
     if (at) pg.soundsBox.querySelector(`[data-testid="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
   }
+
+  /**
+   * SONGMAKE (API 1.4): the songs in the library this plugin made, each with Remove (an Undo is in its message). Drawn
+   * again only when something changed.
+   */
+  async function loadSongs(pg) {
+    const p = byId(pg.id);
+    const asks = !!p && isObj(p.permissions) && p.permissions.songs === true;
+    const list = p && madeSongs ? madeSongs.list(p.id) : [];
+    pg.songsSec.hidden = !asks && !list.length;
+    if (pg.songsSec.hidden) return;
+    let m;
+    try {
+      m = await madeSongs.load();
+    } catch (err) {
+      console.warn('[settings] plugin-songs.js could not load', err);
+      return;
+    }
+    if (destroyed || page !== pg) return;
+    const rows = madeSongs.list(pg.id).map((s) => ({ id: s.id, name: s.name, edited: m.isEdited(s),
+      sets: madeSongs.setlistsOf(s.id) }));
+    const sig = JSON.stringify([rows, busy]);
+    if (sig === pg.songsSig) return;
+    pg.songsSig = sig;
+    const at = pg.songsBox.contains(document.activeElement) ? document.activeElement.dataset.testid : null;
+    const remove = (s) => {
+      const ok = madeSongs.remove(m, s.id);
+      say(ok ? `Removed “${s.name}”.` : `Not removed: ${madeSongs.locked() ? 'Perform Lock is on'
+        : 'the library could not be changed'}.`);
+      loadSongs(pg);
+    };
+    fill(pg.songsBox,
+      ...rows.map((s) => {
+        const about = [s.edited ? 'changed by you' : '', s.sets ? `in ${s.sets} ${s.sets === 1 ? 'setlist' : 'setlists'}`
+          : ''].filter(Boolean).join(' · ');
+        return h('div.st-row.st-pl-song', { 'data-testid': `pl-song-${s.id}` },
+          h('div.st-label', {}, h('span', { text: s.name }), about ? h('span.st-hint', { text: about }) : null),
+          h('div.st-control', {}, btn('Remove', () => remove(s), { 'data-testid': `pl-song-remove-${s.id}`,
+            'aria-label': `Remove ${s.name}`, disabled: busy })));
+      }),
+      h('p.st-hint', { 'data-testid': 'pl-songs-hint', text: rows.length
+        ? 'Songs it made in your library. Once you change one, it only replaces it if you ask it to.'
+        : 'It has no songs in your library.' }));
+    if (at) pg.songsBox.querySelector(`[data-testid="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+  }
+  const unsubSongs = madeSongs?.subscribe(() => { if (page) loadSongs(page); });
 
   /** What became of the files the user picked: each one Rig refused is named, with why. */
   function sayAdded(r) {
@@ -1274,6 +1328,7 @@ export function mountPlugins(d) {
       destroyed = true;
       watch(false);
       unsub();
+      unsubSongs?.();
       unlearn();
       if (learning && learn) learn.cancel();
       window.removeEventListener('keydown', onKey);

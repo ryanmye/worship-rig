@@ -1009,7 +1009,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await page.click('[data-testid="pl-remove-org.example.disabled"]');
       await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
       assert.match(await page.textContent('[data-testid="pl-remove-keeps"]'),
-        /^Anything it added to My Samples, My Pads or your patch packs stays/);
+        /^Anything it added to My Samples, My Pads or your patch packs stays, and so do the songs it made/);
       await page.click('[data-testid="pl-remove-cancel"]');
       assert.deepEqual(await calls('remove'), [], 'Cancel removes nothing');
       await page.click('[data-testid="pl-remove-org.example.disabled"]');
@@ -1381,6 +1381,73 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           if (process.env.SOUNDS_SHOTS) {
             await page.locator(tid('pl-sec-sounds')).screenshot({ path: path.join(process.env.SOUNDS_SHOTS, 'sounds.png') });
           }
+        } finally {
+          await context.close();
+        }
+      });
+    await T('Plugins (SONGMAKE): the songs a plugin made, which the user changed, Remove with Undo, and Perform Lock',
+      async () => {
+        const { context, page, ev, until, show, plPage } = await open({ plugins: FAKE_PLUGINS });
+        const tid = (t) => `[data-testid="${t}"]`;
+        try {
+          const id = 'org.example.stopped';
+          await show();
+          await until((i) => !!document.querySelector(`[data-testid="pl-row-${i}"]`), id);
+          await plPage(id);
+          await page.waitForTimeout(120);
+          assert.equal(await page.isVisible(tid('pl-sec-songs')), false, 'no section without the permission');
+          await ev((i) => {
+            const F = window.__pl;
+            Object.assign(F.list.find((x) => x.id === i), { permissions: { songs: true }, approved: { songs: true } });
+            F.change();
+          }, id);
+          await until(() => /has no songs/.test(document.querySelector('[data-testid="pl-songs-hint"]')?.textContent));
+          const lines = await page.textContent(tid('pl-page-perms'));
+          assert.match(lines, /Add its own songs to your library \(never changes yours\)See which instruments you have/);
+          // made by the plugin while its page is open, as Swift has the page make them
+          // (held on window: Chromium may collect an awaited import's promise, which reads as a navigation)
+          await ev((i) => { window.__made = (async () => {
+            const m = await import('/app/js/plugin-songs.js');
+            const { store } = window.__rig;
+            const ps = m.createPluginSongs({ store, instruments: () => [{ ref: { type: 'synth', id: 'warm-pad' },
+              name: 'Warm Pad', group: 'Synth Pads', params: [] }] });
+            const out = [];
+            for (const name of ['Cavern <b>', 'Harbour']) {
+              const r = await ps.call({ plugin: i, name: 'Stopped One' }, { op: 'make', args: { name,
+                song: { places: [{ instrument: [{ kind: 'pad' }] }] } } });
+              out.push(r.ret.id);
+            }
+            store.set(`songs.${out[0]}.patch.slots.0.gain`, 0.3);
+            store.addSetlist('Sunday', [out[0]]);
+            return out;
+          })().then((x) => { window.__madeIds = x; }); }, id);
+          await until(() => !!window.__madeIds);
+          const [a, b] = await ev(() => window.__madeIds);
+          await until((x) => !!document.querySelector(`[data-testid="pl-song-${x}"]`), b);
+          await until((x) => /changed by you · in 1 setlist/.test(
+            document.querySelector(`[data-testid="pl-song-${x}"]`).textContent), a);
+          assert.match(await page.textContent(tid(`pl-song-${a}`)), /^Cavern <b>changed by you · in 1 setlistRemove$/);
+          assert.match(await page.textContent(tid(`pl-song-${b}`)), /^HarbourRemove$/);
+          if (process.env.SONGS_SHOTS) {
+            await page.locator(tid('pl-sec-songs')).screenshot({ path: path.join(process.env.SONGS_SHOTS, 'songs.png') });
+          }
+          const lib = () => ev(() => {
+            const { songs, songOrder, setlists } = window.__rig.store.get();
+            return Object.keys(songs).sort().map((k) => JSON.stringify(songs[k])).concat(songOrder,
+              JSON.stringify(setlists));
+          });
+          const before = await lib();
+          await page.click(tid(`pl-song-remove-${a}`));
+          await until((x) => !document.querySelector(`[data-testid="pl-song-${x}"]`), a);
+          assert.equal(await page.textContent(tid('pl-page-status')), 'Removed “Cavern <b>”.');
+          assert.equal(await ev((x) => x in window.__rig.store.get().songs, a), false);
+          assert.equal(await ev(() => window.__rig.toasts.at(-1).msg), 'Removed “Cavern <b>” from your library');
+          await ev(() => window.__rig.toasts.at(-1).opts.action.run());
+          await until((x) => !!document.querySelector(`[data-testid="pl-song-${x}"]`), a);
+          assert.deepEqual(await lib(), before, 'Undo: its place, its setlist, the change the user made');
+          await ev(() => window.__rig.store.set('settings.performLock', true));
+          await page.click(tid(`pl-song-remove-${b}`)).catch(() => {});
+          assert.deepEqual(await lib(), before, 'nothing goes under Perform Lock');
         } finally {
           await context.close();
         }

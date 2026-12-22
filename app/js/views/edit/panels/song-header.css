@@ -134,6 +134,7 @@
 .ev2 .ev2-song-hold:disabled { opacity: .5; }
 .ev2 .ev2-song-poph { padding: 6px 12px 4px; font-size: 12px; font-weight: 700; color: var(--muted, #9aa3af); }
 .ev2 .ev2-song-q { margin: 0; padding: 6px 12px; font-size: 14px; line-height: 1.4; }
+.ev2 .ev2-song-made { font-size: 12px; color: var(--muted, #9aa3af); overflow-wrap: anywhere; }
 
 /* ------------------------------------------------------------------ Song panel (block 'song') */
 .ev2 .ev2-song-cols { grid-template-columns: minmax(0, 1.15fr) minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1fr); }

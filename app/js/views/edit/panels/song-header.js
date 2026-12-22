@@ -15,7 +15,7 @@ import { isTrialId } from '../../../store.js';
 import { scenesOf } from '../../../shared/scenes.js';
 import { say } from '../../components/voice.js';
 import { KEY_RELS, octaveWord, createTapper, flashTap } from './song.js';
-import { songMenuItems, revertToBase, SAVED_FIELDS, deleteSongBackedUp, hasBackups, deleteSmall }
+import { songMenuItems, madeByLine, revertToBase, SAVED_FIELDS, deleteSongBackedUp, hasBackups, deleteSmall }
   from '../../song-menu-items.js';
 import { holdButton } from '../../components/holdButton.js';
 
@@ -320,6 +320,8 @@ export default {
       clearPop();
       pop.append(...list.flatMap((x, k) => (x.hold && !list[k - 1]?.hold
         ? [h('hr.ev2-song-sep', { role: 'separator' }), run[x.act](x)] : [run[x.act](x)])));
+      const made = madeByLine(s); // SONGMAKE (2.5)
+      if (made) pop.append(h('p.ev2-song-q.ev2-song-made', { 'data-testid': 'song-made-by', text: made }));
       showPop('menu', `Song: ${s.name}`);
     }
     /** Add to setlist ▸: the setlists, in the same popover (Perform's opens the Song bank's setlist picker). */

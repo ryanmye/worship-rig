@@ -17,7 +17,7 @@ import { download, afterSave, safeName } from '../edit/lib.js';
 import { button, popover, HOLD_MS } from './lib.js';
 import { setlistMenu } from './bank/bank.js';
 import { nameDialog } from './dialogs.js';
-import { songMenuItems, deleteSongBackedUp, hasBackups as backupsIn, deleteSmall } from '../song-menu-items.js';
+import { songMenuItems, madeByLine, deleteSongBackedUp, hasBackups as backupsIn, deleteSmall } from '../song-menu-items.js';
 
 const LOCK_HINT = 'Perform lock is on: unlock to change the library';
 const KEEP_HINT = 'Keep it first';
@@ -150,6 +150,8 @@ export function songMenu(v) {
         body.append(h('div.v6-pop-h', {}, s.name, h('span', { text: trial ? ' trying' : ' song' })),
           h('div.v6-mlist', { role: 'menu', 'aria-label': `Song ${s.name}` },
             ...Object.values(items).map((x) => x.b || x.hb.el)));
+        const made = madeByLine(s); // SONGMAKE (2.5)
+        if (made) body.append(h('p.v6-madeby', { 'data-testid': 'v6-sm-made-by', text: made }));
       },
       onClose: () => {
         pop = null;

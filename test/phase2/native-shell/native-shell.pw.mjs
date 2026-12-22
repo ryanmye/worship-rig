@@ -1075,6 +1075,42 @@ test('SOUNDS (2.3): a plugin\'s recording through __rigShell in the Mac app; the
   }
 });
 
+test('SONGMAKE (2.5): a plugin\'s song through __rigShell in the Mac app, with the engine\'s own instruments; the module '
+  + 'loads on the first call; Undo in the toast', { timeout: 120000 }, async () => {
+  const a = await openApp({ platform: 'macos' });
+  try {
+    const asked = [];
+    a.page.on('request', (r) => asked.push(new URL(r.url()).pathname));
+    const from = { plugin: 'org.example.moods', name: 'Moods' };
+    // the page keeps the answer: Playwright may lose a promise that only an import waits on
+    const songs = async (op, args) => {
+      await a.ev(([f, r]) => {
+        window.__songs = null;
+        window.__rigShell.pluginSongs(f, r).then((v) => { window.__songs = v; });
+      }, [from, { op, args }]);
+      await a.until(() => window.__songs !== null);
+      return a.ev(() => window.__songs);
+    };
+    assert.ok(!(await a.ev(() => performance.getEntriesByType('resource').some((r) => /plugin-songs/.test(r.name)))));
+    const cur = await a.ev(() => window.__rig.store.get().settings.currentSongId);
+    const pads = await songs('find', { kind: 'pad', limit: 2 });
+    assert.equal(pads.ok, true, JSON.stringify(pads));
+    assert.ok(asked.includes('/js/plugin-songs.js'));
+    assert.equal(pads.ret.instruments[0].pack, 'Worship Rig');
+    const made = await songs('make', { name: 'Harbour', song: { key: 'D', places: [
+      { instrument: [{ id: pads.ret.instruments[0].id }], level: 0.4 }, { instrument: [{ name: 'Nobody Has This' }] }] } });
+    assert.deepEqual(made.ret.missing, [{ place: 1, wanted: { name: 'Nobody Has This' } }]);
+    const s = await a.ev((id) => window.__rig.store.getSong(id), made.ret.id);
+    assert.deepEqual([s.plugin, s.patch.slots[0].gain, s.patch.slots[1], s.hearIn], [from.plugin, 0.4, null, 2]);
+    assert.equal(await a.ev(() => window.__rig.store.get().settings.currentSongId), cur, 'never selected');
+    await a.page.click('#toasts .toast:has-text("Moods added") button');
+    await a.until((id) => !window.__rig.store.getSong(id), made.ret.id);
+    assert.deepEqual(a.errors, []);
+  } finally {
+    await a.context.close();
+  }
+});
+
 // PANELS (2.2, PANEL.md): main.js's side of plugin panels in the shell: plugin-panels.js loads only when Swift's
 // `pluginPanels` answer has a panel, the tab joins Perform's sidebar, pushes from Swift (__rigShell.pluginPanels /
 // pluginPanel) draw, and the input goes back through rigShell. The iPad app never loads it, whatever Swift says.

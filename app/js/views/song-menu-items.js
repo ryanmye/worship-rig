@@ -38,6 +38,16 @@ export function songMenuItems(song) {
   return SONG_MENU.filter((x) => !x.factoryOnly || !!song?.factoryId);
 }
 
+/**
+ * SONGMAKE (2.5): where a song a plugin made came from, the menu's last line, or null (every other song).
+ * @param {object|null} song
+ * @returns {string|null}
+ */
+export function madeByLine(song) {
+  if (!song || typeof song.plugin !== 'string') return null;
+  return `Made by ${song.pluginMade?.name || song.plugin} (plugin)`; // both cleaned by the store
+}
+
 /** Song fields Revert restores (views/v6/perform.js SAVED_FIELDS, controller.revertSong()). */
 export const SAVED_FIELDS = Object.freeze(['patch', 'drone', 'tempo', 'hearIn', 'playIn', 'transposeOctave', 'minor']);
 

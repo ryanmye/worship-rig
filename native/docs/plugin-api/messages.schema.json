@@ -262,7 +262,12 @@
                   "sounds.set",
                   "sounds.stop",
                   "sounds.import",
-                  "sounds.remove"
+                  "sounds.remove",
+                  "songs.make",
+                  "songs.list",
+                  "songs.read",
+                  "songs.remove",
+                  "instruments.find"
                 ]
               }
             }
@@ -438,9 +443,10 @@
         "timeout",
         "api-version",
         "stopped",
-        "refused"
+        "refused",
+        "edited"
       ],
-      "$comment": "1.0's set, and 1.2's refused: a reader must treat a code it doesn't know as failed."
+      "$comment": "1.0's set, 1.2's refused and 1.4's edited: a reader must treat a code it doesn't know as failed."
     },
     "statusState": {
       "enum": [
@@ -601,7 +607,12 @@
             "sounds.set",
             "sounds.stop",
             "sounds.import",
-            "sounds.remove"
+            "sounds.remove",
+            "songs.make",
+            "songs.list",
+            "songs.read",
+            "songs.remove",
+            "instruments.find"
           ]
         },
         "args": {
@@ -1372,6 +1383,94 @@
             "properties": {
               "args": {
                 "$ref": "#/$defs/args.sounds.remove"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "songs.make"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.songs.make"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "enum": [
+                  "songs.read",
+                  "songs.remove"
+                ]
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.songs.id"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "instruments.find"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.instruments.find"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "songs.list"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.songs.list"
               }
             }
           }
@@ -3347,6 +3446,664 @@
       "properties": {
         "reason": {
           "type": "string"
+        }
+      }
+    },
+    "args.songs.make": {
+      "description": "API 1.4 (Rig 2.5, needs the songs permission): make a song of the plugin's own, or replace the one it made with this name (api.md §9.10).",
+      "type": "object",
+      "required": [
+        "name",
+        "song"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Rig cleans it and cuts it to 60 characters."
+        },
+        "song": {
+          "$ref": "#/$defs/song"
+        },
+        "force": {
+          "type": "boolean",
+          "description": "true: replace it although the user has changed it. Only within 2 s of the user's own input on the plugin's panel or window (else refused)."
+        }
+      }
+    },
+    "song": {
+      "description": "A song as a plugin writes it (api.md §9.10). Numbers out of range are brought into it, as an import's are.",
+      "type": "object",
+      "required": [
+        "places"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[A-G][#b]?m?$"
+        },
+        "tempo": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "volume": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "places": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/songPlace"
+          }
+        },
+        "fx": {
+          "$ref": "#/$defs/songFx"
+        }
+      }
+    },
+    "songPlace": {
+      "type": "object",
+      "required": [
+        "instrument"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "instrument": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/songWish"
+          },
+          "description": "Wishes, in order: Rig uses the first it can meet."
+        },
+        "empty": {
+          "type": "boolean"
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "range": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number"
+          }
+        },
+        "fixedVelocity": {
+          "type": "number"
+        },
+        "params": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": [
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "The first wish's own controls."
+        },
+        "level": {
+          "type": "number"
+        },
+        "pan": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        },
+        "octave": {
+          "type": "number"
+        },
+        "transpose": {
+          "type": "number"
+        },
+        "velocity": {
+          "enum": [
+            "soft",
+            "normal",
+            "hard",
+            "fixed",
+            "custom"
+          ]
+        },
+        "mono": {
+          "enum": [
+            "off",
+            "lowest",
+            "highest"
+          ]
+        },
+        "sustain": {
+          "type": "boolean"
+        },
+        "pedalHold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "const": "natural"
+            }
+          ]
+        },
+        "attack": {
+          "type": "number"
+        },
+        "release": {
+          "type": "number"
+        },
+        "sends": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "reverb": {
+              "type": "number"
+            },
+            "delay": {
+              "type": "number"
+            },
+            "chorus": {
+              "type": "number"
+            }
+          }
+        },
+        "touch": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "shape": {
+              "type": "number"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "top": {
+              "type": "number"
+            }
+          }
+        },
+        "eq": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "low": {
+              "type": "number"
+            },
+            "high": {
+              "type": "number"
+            },
+            "lowHz": {
+              "type": "number"
+            },
+            "mid1": {
+              "type": "number"
+            },
+            "mid1Hz": {
+              "type": "number"
+            },
+            "mid1Q": {
+              "type": "number"
+            },
+            "mid2": {
+              "type": "number"
+            },
+            "mid2Hz": {
+              "type": "number"
+            },
+            "mid2Q": {
+              "type": "number"
+            },
+            "highHz": {
+              "type": "number"
+            },
+            "cutHz": {
+              "type": "number"
+            },
+            "hiCutHz": {
+              "type": "number"
+            },
+            "b1": {
+              "$ref": "#/$defs/songBand"
+            },
+            "b2": {
+              "$ref": "#/$defs/songBand"
+            },
+            "b3": {
+              "$ref": "#/$defs/songBand"
+            },
+            "b4": {
+              "$ref": "#/$defs/songBand"
+            },
+            "b5": {
+              "$ref": "#/$defs/songBand"
+            },
+            "b6": {
+              "$ref": "#/$defs/songBand"
+            },
+            "b7": {
+              "$ref": "#/$defs/songBand"
+            },
+            "b8": {
+              "$ref": "#/$defs/songBand"
+            }
+          }
+        }
+      }
+    },
+    "songWish": {
+      "description": "Tried by id, then by its whole display name, then by kind.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "kind": {
+          "$ref": "#/$defs/instrumentKind"
+        }
+      }
+    },
+    "instrumentKind": {
+      "enum": [
+        "piano",
+        "keys",
+        "organ",
+        "pad",
+        "synth",
+        "lead",
+        "bells",
+        "guitar",
+        "bass",
+        "strings",
+        "choir",
+        "wind",
+        "plucked",
+        "percussion",
+        "drone",
+        "other"
+      ],
+      "$comment": "The song topic's places[].kind too. A reader must treat a word it doesn't know as other."
+    },
+    "songBand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "type": {
+          "enum": [
+            "off",
+            "lowshelf",
+            "peak",
+            "highshelf",
+            "notch",
+            "lowcut",
+            "highcut"
+          ]
+        },
+        "hz": {
+          "type": "number"
+        },
+        "db": {
+          "type": "number"
+        },
+        "q": {
+          "type": "number"
+        }
+      }
+    },
+    "songFx": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reverb": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "size": {
+              "type": "number"
+            },
+            "damp": {
+              "type": "number"
+            },
+            "predelay": {
+              "type": "number"
+            },
+            "level": {
+              "type": "number"
+            },
+            "lowCut": {
+              "type": "number"
+            },
+            "highCut": {
+              "type": "number"
+            }
+          }
+        },
+        "delay": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "time": {
+              "type": "number"
+            },
+            "feedback": {
+              "type": "number"
+            },
+            "pingpong": {
+              "type": "boolean"
+            },
+            "tone": {
+              "type": "number"
+            },
+            "sync": {
+              "enum": [
+                "off",
+                "1/4",
+                "1/8d",
+                "1/8"
+              ]
+            },
+            "level": {
+              "type": "number"
+            }
+          }
+        },
+        "chorus": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rate": {
+              "type": "number"
+            },
+            "depth": {
+              "type": "number"
+            },
+            "level": {
+              "type": "number"
+            }
+          }
+        },
+        "lofi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "type": "number"
+            },
+            "wow": {
+              "type": "number"
+            },
+            "flutter": {
+              "type": "number"
+            },
+            "crackle": {
+              "type": "number"
+            },
+            "bits": {
+              "type": "number"
+            },
+            "tone": {
+              "type": "number"
+            },
+            "saturation": {
+              "type": "number"
+            }
+          }
+        },
+        "eq": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "low": {
+              "type": "number"
+            },
+            "mid": {
+              "type": "number"
+            },
+            "high": {
+              "type": "number"
+            }
+          }
+        },
+        "comp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "args.songs.id": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "args.songs.list": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "args.instruments.find": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "kind": {
+          "$ref": "#/$defs/instrumentKind"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      }
+    },
+    "value.songs.make": {
+      "type": "object",
+      "required": [
+        "id",
+        "created",
+        "missing"
+      ],
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created": {
+          "type": "boolean"
+        },
+        "missing": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": [
+              "place",
+              "wanted"
+            ],
+            "properties": {
+              "place": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15
+              },
+              "wanted": {
+                "$ref": "#/$defs/songWish"
+              },
+              "used": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "name",
+                  "kind",
+                  "by"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "by": {
+                    "enum": [
+                      "id",
+                      "name",
+                      "kind"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "value.songs.list": {
+      "type": "object",
+      "required": [
+        "songs",
+        "max"
+      ],
+      "properties": {
+        "songs": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "edited"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "edited": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "max": {
+          "type": "integer"
+        }
+      }
+    },
+    "value.songs.read": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "edited",
+        "song"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "edited": {
+          "type": "boolean"
+        },
+        "song": {
+          "$ref": "#/$defs/song"
+        }
+      }
+    },
+    "value.instruments.find": {
+      "type": "object",
+      "required": [
+        "instruments",
+        "more"
+      ],
+      "properties": {
+        "instruments": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "pack"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "pack": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "more": {
+          "type": "boolean"
         }
       }
     }

@@ -357,8 +357,8 @@ export function mountSettings(el, ctx) {
   const menuBarRows = !nativeShell || typeof rig.setMenuBarMode === 'function';
   const shellBackups = isElectron || (nativeShell && typeof rig.backupNow === 'function');
   const canPadFolder = isElectron || (nativeShell && typeof rig.choosePadFolder === 'function');
-  const toast = (msg, kind = 'info') => {
-    if (typeof ctx.toast === 'function') ctx.toast(msg, kind);
+  const toast = (msg, kind = 'info', opts) => {
+    if (typeof ctx.toast === 'function') ctx.toast(msg, kind, opts);
   };
   const cleanups = [];
   const listen = (target, type, fn, opts) => {
@@ -2308,9 +2308,25 @@ export function mountSettings(el, ctx) {
         close: (o) => (subs.active()?.cat === 'plugins' ? subs.close(o) : false),
         active: () => (subs.active()?.cat === 'plugins' ? subs.active().key : null),
       };
+      // SONGMAKE (2.5): the songs a plugin made, for its page
+      const songs = {
+        load: () => import('../plugin-songs.js'),
+        list: (id) => store.get().songOrder.map((k) => store.get().songs[k]).filter((s) => s && s.plugin === id),
+        setlistsOf: (id) => Object.values(store.get().setlists).filter((l) => l.songIds.includes(id)).length,
+        remove: (m, id) => m.removePluginSong({ store, toast }, id),
+        locked: () => !!store.get().settings.performLock,
+        subscribe: (cb) => {
+          let last = store.get();
+          return store.subscribe((st) => {
+            if (st.songs === last.songs && st.setlists === last.setlists) return;
+            last = st;
+            cb();
+          });
+        },
+      };
       const sidebarTab = ctx.pluginSidebarTab
         || (sb ? m.sidebarTabOf(sb.sidebarLayout(), sb.prefsWithShown) : null);
-      pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn, subpage, sidebarTab,
+      pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn, subpage, sidebarTab, songs,
         onSummary: () => v6?.refresh?.() });
       place('plugins', pluginsView.el);
       if (current !== 'plugins' || !isOpen) pluginsView.hidden(); // left (or closed) while the module loaded
