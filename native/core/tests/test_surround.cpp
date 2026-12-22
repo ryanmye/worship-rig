@@ -415,6 +415,31 @@ TEST_SUITE("surround") {
       }
   }
 
+  TEST_CASE("a placed note leaves its room behind: far more than near; none of it comes back after Off") {
+    PadApp app;
+    E dry(app, {pad()}), near(app, {pad()}), far(app, {pad()}), again(app, {pad()});
+    for (E *e : {&dry, &near, &far, &again}) {
+      if (e != &dry) {
+        e->mode("headphones");
+        e->spot(0, 40, 0, 16, e == &near ? 2.5 : 45);
+      }
+      e->plug("on", 60, 0.1, 0);
+      e->plug("off", 60, 1.5);
+    }
+    again.until(2.2);
+    again.mode("off");
+    again.until(2.5);
+    again.mode("headphones");
+    for (E *e : {&dry, &near, &far, &again}) e->until(4);
+    const double sound = level(far, 0.8, 1.5), tail = level(far, 2.6, 3.1);
+    INFO("far ", tail - sound, " dB, near ", level(near, 2.6, 3.1) - sound, ", unplaced ", level(dry, 2.6, 3.1) - sound,
+         ", off and on again ", level(again, 2.7, 3.1) - sound);
+    CHECK(tail > sound - 40);
+    CHECK(level(near, 2.6, 3.1) < tail - 6);
+    CHECK(level(dry, 2.6, 3.1) < tail - 40);
+    CHECK(level(again, 2.7, 3.1) < tail - 40);
+  }
+
   TEST_CASE("the plugin's share of the Room and Echo comes from all around; the player's stays where it was") {
     PadApp app;
     const std::string wet = t13::slot("sampler", "test-pad", 1, R"("sends":{"reverb":1,"delay":0.5,"chorus":0})");
