@@ -91,6 +91,14 @@ function installFakeNative(o) {
         permissions: F.next ? F.next.permissions : old.permissions });
       return later({ ok: true, id, version: old.version });
     },
+    // PLUGAUTO: RigPluginCatalogHost.setAutoUpdate
+    setAutoUpdate: async (id, on) => {
+      F.calls.push(['setAutoUpdate', id, on]);
+      const p = find(id);
+      if (typeof p.autoUpdate !== 'boolean') return { ok: false, error: 'it can’t update by itself' };
+      p.autoUpdate = on;
+      return { ok: true };
+    },
     approve: async (id, version, permissions) => {
       F.calls.push(['approve', id, version]);
       F.approvedShown = clone(permissions ?? null);
@@ -249,8 +257,10 @@ function installFakeNative(o) {
  *  (PLUGFOLDER, D66) an unsigned one added from a folder, which is not blocked: it runs once allowed. */
 const EVERYONE = [
   base('org.example.signedone', { name: 'Signed One', signed: true, keyId: 'rig-2026-a', canReload: false,
-    fromFolder: false, origin: 'catalogue', update: { version: '1.1.0', pending: false, needsApproval: false } }),
-  base('org.example.devone', { name: 'Dev One', enabled: false, canReload: true, blocked: null }),
+    fromFolder: false, origin: 'catalogue', update: { version: '1.1.0', pending: false, needsApproval: false },
+    autoUpdate: true, updatesFrom: 'catalogue', lastUpdate: { version: '1.0.0', at: Date.UTC(2026, 11, 20, 12) } }),
+  base('org.example.devone', { name: 'Dev One', enabled: false, canReload: true, blocked: null, autoUpdate: false,
+    updatesFrom: 'folder' }),
 ];
 const offer = (id, extra) => ({ id, name: id.split('.').pop(), version: '1.0.0', minRig: '2.0.0',
   kind: 'integration', description: 'Does a thing', size: 1000, permissionsSummary: ['Show short messages'],
@@ -490,6 +500,70 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           await off.context.close();
         }
       });
+
+    await T('Plugins, Update automatically (D80): on for a signed one, off for one from a folder, what it means, the '
+      + 'last update', async () => {
+      const o = await open({ plugins: EVERYONE, developer: false, catalog: CATALOG });
+      const text = (t) => o.page.textContent(`[data-testid="${t}"]`);
+      const gone = async (t) => assert.equal(await o.page.$(`[data-testid="${t}"]`), null, t);
+      const pressed = (id) => o.page.getAttribute(`[data-testid="pl-auto-${id}"]`, 'aria-pressed');
+      const set = (id, x) => o.ev(([i, v]) => {
+        Object.assign(window.__pl.list.find((p) => p.id === i), v);
+        window.__pl.change();
+      }, [id, x]);
+      const line = (t, re) => o.until(([i, s]) => new RegExp(s).test(document.querySelector(`[data-testid="${i}"]`)
+        ?.textContent || ''), [t, re]);
+      try {
+        await o.show();
+        await o.until(() => !!document.querySelector('[data-testid="pl-row-org.example.signedone"]'));
+        const s = 'org.example.signedone';
+        await o.plPage(s);
+        assert.equal(await pressed(s), 'true');
+        assert.equal(await text(`pl-auto-hint-${s}`), 'New versions install at a quiet moment. One that asks for more '
+          + 'waits for you.');
+        assert.equal(await text(`pl-updated-${s}`), 'Updated to 1.0.0 on 20 December 2026.');
+        await o.page.locator('[data-testid="pl-sec-manage"]').screenshot({ path: path.join(SHOTS, 'mac-plugins-auto.png') });
+        await o.page.click(`[data-testid="pl-auto-${s}"]`);
+        await line(`pl-auto-hint-${s}`, '^New versions wait for you to press Update\\.$');
+        assert.equal(await pressed(s), 'false');
+        assert.ok(await o.page.$(`[data-testid="pl-update-${s}"]`), 'off: Update is still offered');
+        assert.equal(await text('pl-page-status'), 'Signed One no longer updates by itself.');
+        assert.equal(await o.ev(() => document.activeElement.dataset.testid), `pl-auto-${s}`, 'the focus stays');
+        await o.back();
+        // from a folder, unsigned: off, and it says what on means
+        const d = 'org.example.devone';
+        await o.plPage(d);
+        assert.equal(await pressed(d), 'false');
+        assert.equal(await text(`pl-auto-hint-${d}`),
+          'When on, Worship Rig installs and runs any newer version put into its folder. Nobody checks it.');
+        await gone(`pl-updated-${d}`);
+        await o.page.click(`[data-testid="pl-auto-${d}"]`);
+        await o.until((i) => document.querySelector(`[data-testid="pl-auto-${i}"]`)?.getAttribute('aria-pressed')
+          === 'true', d);
+        assert.deepEqual(await o.calls('setAutoUpdate'), [[s, false], [d, true]]);
+        // one that waits: its folder is the way, never the catalogue's Update
+        await set(d, { update: { version: '1.1.0', pending: false, needsApproval: true, folder: true } });
+        await line(`pl-update-line-${d}`, '^Version 1\\.1\\.0 asks for more: Update from folder shows what\\.$');
+        await gone(`pl-update-${d}`);
+        assert.ok(await o.page.$(`[data-testid="pl-reload-${d}"]`), 'Update from folder');
+        // signed, and being worked on in its folder: no switch, and why
+        await set(d, { signed: true, autoUpdate: null, updatesFrom: null, folderChanged: true, update: null });
+        await line(`pl-auto-changed-${d}`, '^Its folder has changed since you added it');
+        await gone(`pl-auto-${d}`);
+        // update checks off: a switch that is on says so
+        await o.ev(() => { window.__pl.catalogOff = true; });
+        await set(s, { autoUpdate: true });
+        await o.back();
+        await o.page.click('[data-testid="settings-tab-about"]');
+        await o.page.click('[data-testid="settings-tab-plugins"]');
+        await o.until(() => /Update checks are off/.test(document.querySelector('[data-testid="pl-avail-status"]')
+          ?.textContent || ''));
+        await o.plPage(s);
+        assert.match(await text(`pl-auto-hint-${s}`), /^Update checks are off/);
+      } finally {
+        await o.context.close();
+      }
+    });
 
     await T('Plugins, nothing installed (switch off): the empty line points at Available and Add from a folder',
       async () => {

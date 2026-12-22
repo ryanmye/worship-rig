@@ -313,3 +313,10 @@ test('rig.plugins: none on the iPad, none without the native shell', () => {
   vm.runInContext(API, bare);
   assert.equal(bare.rig, undefined);
 });
+
+test('PLUGAUTO: the notice after a plugin updated by itself, in its cleaned name; never while Perform is locked', async () => {
+  const { updatedText } = await import('../../../app/js/shared/plugin-text.js');
+  assert.equal(updatedText('Set\u202eFlow', '1.2.0'), 'SetFlow updated to version 1.2.0.');
+  assert.equal(updatedText(null, '1.2.0'), 'a plugin updated to version 1.2.0.');
+  assert.match(read('app/js/main.js'), /pluginUpdated = \(name, version\) => \{\s+if \(locked\(\)\) return;/);
+});
