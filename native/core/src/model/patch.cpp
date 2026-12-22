@@ -85,6 +85,7 @@ const Field kFields[] = {
     SLOTF("slots.<i>.arpRate", sp.arpRate = static_cast<int>(v)),
     SLOTF("slots.<i>.arpOctaves", sp.arpOctaves = static_cast<int>(v)),
     SLOTF("slots.<i>.arpLength", sp.arpLength = v),
+    SLOTF("slots.<i>.arpFeel", sp.arpFeel = v),
     SLOTF("slots.<i>.chord", sp.chord = static_cast<int>(v)),
     SLOTF("slots.<i>.chordBass", sp.chordBass = v != 0),
     SLOTF("slots.<i>.touch.shape", sp.touch.shape = v),

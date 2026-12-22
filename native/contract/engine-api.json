@@ -2070,7 +2070,7 @@
       "clamp": "bool: booleans, numbers >= .5, true/on/1; enum: member or rounded index; number: Number(v), NaN/null/\"\" → default, clamped, rounded when step 1; words pass; dynamic: booleans pass, numbers clamped to instrument meta",
       "gainTaper": "linear 0..2; UI fader position p → 2p^3"
     },
-    "count": 113,
+    "count": 114,
     "rows": [
       {
         "path": "slots.<i>.gain",
@@ -3181,6 +3181,22 @@
         "max": 1,
         "curve": "lin",
         "label": "Arpeggiator note length",
+        "offAbsent": true,
+        "native": true,
+        "type": "number",
+        "coalesce": null,
+        "smoothing": "none (a running arpeggio from its next step; a chord from the next key)",
+        "drives": "note effects between the keys and the instrument (model/notefx)",
+        "ref": "native only (D76)"
+      },
+      {
+        "path": "slots.<i>.arpFeel",
+        "unit": "lin",
+        "default": 0.5,
+        "min": 0,
+        "max": 1,
+        "curve": "lin",
+        "label": "Arpeggiator feel",
         "offAbsent": true,
         "native": true,
         "type": "number",

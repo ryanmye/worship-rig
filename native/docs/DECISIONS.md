@@ -1482,6 +1482,15 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   when that is at most 30 ms off; the next steps are on the grid, none closer than half a step.
 - **The audio clock plays the steps.** Each is a note command with its own frame, sent 100 ms ahead; a key, a setting or
   a tempo change takes back what has not sounded.
+- **It is played, not typed** (the first build was: Ryan, "too stiff"). One slider, Feel, from exact to loose, in the
+  middle by default. The bar's first beat is the strongest and stays exactly on the click; the beats are lighter, the
+  steps between lighter still and a few ms loose (12 ms at the most in the middle of the slider); the line leans into
+  its top note, eases off a repeated one and follows how hard the keys were struck over a few steps; notes run into each
+  other and ring on when the hand lifts; the pattern comes back to its first note with the bar; now and then a step is
+  left out, turns to another note near by, or is two notes. Each step is placed from the grid, so nothing drifts, and
+  chance is seeded, so a render repeats. Exact is the plain grid.
+- **An Easy Chord is as loud as the key alone would be** (Ryan: "too loud"). Its notes share the level by a gain of their
+  own, not by velocity, which would make them duller.
 - **No Latch.** The sustain pedal is one: the pattern goes on under it and the next chord takes over. A latch would need
   a way to stop it on stage.
 - **Plugins' notes never go through them**, on any place, and a plugin that holds the same key doesn't keep the player's

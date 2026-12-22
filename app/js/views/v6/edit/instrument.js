@@ -54,7 +54,7 @@ export const CATEGORIES = Object.freeze([
     'pedalHold'] },
   { id: 'sends', label: 'Room & Echo', blurb: 'how much of it goes into the shared effects', dot: ['sends'] },
   { id: 'notes', label: 'Chord & Arp', blurb: 'one key plays a chord; held keys play in turn', // ARP (D76)
-    dot: ['chord', 'chordBass', 'arp', 'arpRate', 'arpOctaves', 'arpLength'] },
+    dot: ['chord', 'chordBass', 'arp', 'arpRate', 'arpOctaves', 'arpLength', 'arpFeel'] },
   { id: 'adv', label: 'Advanced', blurb: 'pan, width, fade in, transpose, voices and its own settings',
     dot: ['pan', 'width', 'attack', 'transpose', 'mono', 'bendEnabled'] }, // ATTACK (D72): + Fade in
 ]);
@@ -953,9 +953,16 @@ export function mountInstrument(host, ctx, opts, env) {
     }), { write: (v) => ctx.set(P('arpLength'), Math.round(v * 100) / 100) });
     length.el.classList.add('v6e-tall');
     length.el.dataset.testid = 'v6e-arp-length';
+    const fe = describe(P('arpFeel'));
+    const feel = binder.ctl(P('arpFeel'), (onChange) => wordSlider({
+      label: 'Feel', min: fe.min, max: fe.max, default: fe.default, ends: ['exact', 'loose'],
+      word: (v) => (v < 0.03 ? 'Exact' : v < 0.35 ? 'Steady' : v < 0.7 ? 'Played' : 'Loose'), onChange,
+    }), { write: (v) => ctx.set(P('arpFeel'), v < 0.03 ? 0 : Math.round(v * 100) / 100) });
+    feel.el.classList.add('v6e-tall');
+    feel.el.dataset.testid = 'v6e-arp-feel';
     const arpSay = h('p.v6e-hint', { 'aria-live': 'polite', 'data-testid': 'v6e-arp-say' });
-    const arpBox = h('div.v6e-arpbox', {}, how.el, rate.el, octaves.el, length.el);
-    Object.assign(pane.ctl, { chord, bass, arp, arpOrder: how, arpRate: rate, arpOctaves: octaves, arpLength: length });
+    const arpBox = h('div.v6e-arpbox', {}, how.el, rate.el, octaves.el, length.el, feel.el);
+    Object.assign(pane.ctl, { chord, bass, arp, arpOrder: how, arpRate: rate, arpOctaves: octaves, arpLength: length, arpFeel: feel });
     const web = browserEngine(ctx.engine) ? ' In this browser you hear your own notes; it plays in the Worship Rig app.'
       : '';
     binder.fn([`${REL()}.chord`, `${REL()}.arp`, `${REL()}.mono`, `${REL()}.sustain`, 'tempo', 'hearIn', 'minor'], () => {

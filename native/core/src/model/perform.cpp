@@ -156,7 +156,7 @@ int Perform::placeNote(const Channel &ch, const NoteOwn &own, double t) {
 }
 
 void Perform::sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel, double fade, bool carry,
-                       bool plugin, int spot) {
+                       bool plugin, int spot, double gain) {
   if (u == UnitSlot::Count) return;  // the channel was disposed
   Command c{};
   c.op = op;
@@ -168,6 +168,10 @@ void Perform::sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int ve
   if (op == Op::NoteOn && fade > 0) {  // ATTACK (D72)
     c.sub = static_cast<std::uint16_t>(kNoteFade | (carry ? kNoteCarry : 0));
     c.f.d = fade;
+  }
+  if (op == Op::NoteOn && gain != 1) {  // ARP (D76)
+    c.sub = static_cast<std::uint16_t>(c.sub | kNoteGain);
+    c.f.a = gain;
   }
   if (op == Op::NoteOn && plugin) {
     c.sub = static_cast<std::uint16_t>(c.sub | kNotePlugin);        // ATTACK (D73)

@@ -236,7 +236,7 @@ class XHost : public Instrument {
     pool_.forEach([&](int slot, XVoice &v) {
       float m1 = 0;
       const float m0 = pool_.share(slot, cross, m1);
-      level_.voice(m0, m1, n, busL, busR, click, [&](float *l, float *r, float *x) {
+      level_.voice(m0, m1, n, busL, busR, click, pool_.meta(slot).gain, [&](float *l, float *r, float *x) {
         in.click = x;
         v.render(in, l, r);
       });

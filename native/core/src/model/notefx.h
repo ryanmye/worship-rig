@@ -16,6 +16,13 @@
 // Arpeggiator: the steps lie on a beat grid in engine seconds: the click's own (ClickGrid) while it runs, else one that
 // starts with the first key. They are sent kAhead ahead with their exact frames (sample-accurate, no timer decides when
 // a note sounds) and taken back (Op::StepCut) when keys, settings or the tempo change.
+//
+// Feel (arpFeel): 0 plays the grid as it is, every step alike. Above it the line is played as a pianist plays a broken
+// chord: the bar's first beat strongest and exactly on time, the beats lighter, the steps between lighter still and a
+// few ms loose; it leans into its top note, eases off a note played twice, and follows how hard the keys were last
+// struck over a few steps; notes run into each other, the lowest longest; the pattern comes back to its first note with
+// the bar, and now and then a step is left out, turns to another note near by, or (on a beat, not too fast) is two notes.
+// Nothing adds up: every step is placed from the grid, never from the step before. Chance is seeded.
 #pragma once
 #include <cstdint>
 #include <deque>
@@ -43,6 +50,7 @@ class NoteFx {
   static constexpr double kAhead = 0.1;     // steps are sent this long before they sound
   static constexpr double kGather = 0.015;  // a first key waits this long for the rest of its chord
   static constexpr double kSnap = 0.03;     // a key this little before a step of a running grid plays on the step
+  static constexpr double kRing = 0.25;     // with Feel, the last notes ring this long at the most after the keys are up
   static constexpr double kNoTempo = 90;    // bpm for a song without a tempo
 
   NoteFx(Model &m, Perform &p) : m_(m), p_(p) {}
@@ -53,6 +61,8 @@ class NoteFx {
   static bool takes(const SlotPatch &c) { return c.arp != kArpOff || (c.chord != kChordOff && c.mono == 0); }
   /** The scale note a key plays the chord of: `note` (sounding) itself, or the one a semitone below it. */
   static int chordRoot(int note, int keyPc, bool minor);
+  /** What one note of an Easy Chord plays at, so that the chord is about as loud as the one key was. */
+  static double chordGain(int notes);
   /** The chord's sounding notes, ascending; `out` holds up to 5. Returns how many. */
   static int chordNotes(int note, int keyPc, bool minor, int kind, bool bass, int *out);
 
@@ -88,8 +98,12 @@ class NoteFx {
     std::uint32_t key;
   };
   struct Step {
-    double t;
-    std::uint64_t pos;
+    double t, grid;  // when it sounds; its place on the grid
+    // the line before it, to go back to when it is taken back
+    std::uint64_t pos, serial;
+    int last;
+    double touch;
+    bool fresh;
   };
   struct Line {
     std::vector<Key> keys;      // press order
@@ -99,11 +113,20 @@ class NoteFx {
     double next = 0, lastOn = -1e300;
     std::deque<Step> sent;
     std::uint32_t gen = 0;
-    int lastRandom = -1;
+    int last = -1;             // the place in the pattern that played last
+    std::uint64_t serial = 0;  // steps since it started: what is left to chance hangs on it (and `seed`), so a step
+    std::uint32_t seed = 0;    // that is taken back and sent again is the same step
+    double touch = 0;          // how hard it is playing: runs after the keys' own velocities
+    bool fresh = true;         // the next step starts a new chord: what still rings of the old one ends there
   };
   struct Beats {  // one stretch of steady tempo
     double t0 = 0, beat0 = 0, spb = 60 / kNoTempo, bar0 = 0;
     double quarters = 1;  // quarter notes per beat (1.5 in 6/8 and 12/8)
+    double bar = 4;       // beats per bar
+  };
+  struct Place {  // of a step in its bar
+    bool down, half, beat;
+    double inBar;
   };
   struct Tone {
     int sn;
@@ -121,11 +144,15 @@ class NoteFx {
   void release(std::uint32_t ch, Line &L, std::uint32_t key, double t, double fade);
   // steps
   void start(std::uint32_t ch, Line &L, const SlotPatch &c, double t);
-  void stop(std::uint32_t ch, Line &L, double t);
+  void stop(std::uint32_t ch, Line &L, double t, bool end);
   void requeue(std::uint32_t ch, Line &L, double t, bool restart, bool regrid);
   void pump(std::uint32_t ch);
-  void sendStep(std::uint32_t ch, Line &L, const SlotPatch &c, double until);
-  void cut(std::uint32_t ch, double t, bool end);
+  void sendStep(std::uint32_t ch, Line &L, const SlotPatch &c, const Place &at, double until);
+  void sendOne(std::uint32_t ch, int sn, const Key &k, double v01, double gain, const SlotPatch &c, double on,
+               double off);
+  Beats freeBeats(double t0) const;
+  Place placeOf(double t) const;
+  void cut(std::uint32_t ch, double t, bool end, double ring = 0);
   std::int64_t frameAt(double t) const;
   void post(std::uint32_t ch, Command c, std::int64_t frame);
   // the grid
@@ -139,7 +166,11 @@ class NoteFx {
   Beats beats_;                          // the grid without the click; while the click runs, its present stretch
   std::uint32_t nextKey_ = 0, gen_ = 0;
   std::uint64_t stepId_ = 0, pumps_ = 0;
-  Mulberry32 rng_{0x41525021u};
+  std::uint32_t lines0_ = 0;  // lines started
+  struct Touch {
+    double level = 0, at = -1e300;
+  };
+  Touch touched_[kMaxSlots];  // how hard each place's last line played, for the next chord
 };
 
 }  // namespace rig

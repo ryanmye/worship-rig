@@ -398,7 +398,7 @@ export const PARAM_BEHAVIOUR = [
     drives: 'voice release / pedal hold', ref: 'audio.js:2222' },
   { match: '^slots\\.<i>\\.attack$', co: null, smoothing: 'none (next noteOn)',
     drives: 'sampler voice fade-in (equal power)', ref: 'native only (D72)' },
-  { match: '^slots\\.<i>\\.(arp|arpRate|arpOctaves|arpLength|chord|chordBass)$', co: null,
+  { match: '^slots\\.<i>\\.(arp|arpRate|arpOctaves|arpLength|arpFeel|chord|chordBass)$', co: null,
     smoothing: 'none (a running arpeggio from its next step; a chord from the next key)',
     drives: 'note effects between the keys and the instrument (model/notefx)', ref: 'native only (D76)' },
   { match: '^slots\\.<i>\\.bendEnabled$', co: null, smoothing: 'immediate inst.setBend', drives: 'instrument bend',

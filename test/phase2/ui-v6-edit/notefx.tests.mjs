@@ -50,6 +50,18 @@ export async function noteFxEditTests(x) {
         i.dispatchEvent(new Event('input', { bubbles: true }));
         i.dispatchEvent(new Event('change', { bubbles: true }));
       });
+      const feel = (at) => ev((x) => {
+        const i = document.querySelector('[data-testid="v6e-arp-feel"] input');
+        i.value = String(Number(i.min) + (Number(i.max) - Number(i.min)) * x);
+        i.dispatchEvent(new Event('input', { bubbles: true }));
+        i.dispatchEvent(new Event('change', { bubbles: true }));
+      }, at);
+      assert.match(await text('v6e-arp-feel'), /Played/);
+      await feel(0);
+      await until(() => window.__rig.store.currentSong().patch.slots[0].arpFeel === 0);
+      assert.match(await text('v6e-arp-feel'), /Exact/);
+      await feel(0.5);
+      await until(() => !('arpFeel' in window.__rig.store.currentSong().patch.slots[0]));
       assert.deepEqual(await slot(), { chord: 'add9', chordBass: true, arp: 'down', arpRate: '1/8t', arpOctaves: 2,
         arpLength: 0.55 });
       await until(() => /Chord Add9 · Arp Down 1\/8t/.test(document.querySelector('[data-testid="v6e-cat-notes"]')

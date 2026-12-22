@@ -10,7 +10,7 @@ import { captureScene, applyScene, sceneMatches, sceneHolds, sceneFieldOf, noteF
 import { noteFxWord } from '../../../app/js/views/v6/perform-lib.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
 
-const KEYS = ['arp', 'arpRate', 'arpOctaves', 'arpLength', 'chord', 'chordBass'];
+const KEYS = ['arp', 'arpRate', 'arpOctaves', 'arpLength', 'arpFeel', 'chord', 'chordBass'];
 
 async function setup(native = true) {
   const store = makeStore();
@@ -36,7 +36,7 @@ test('store: absent by default and at the default value, kept otherwise; a reloa
   const s = makeStore();
   assert.deepEqual(KEYS.filter((k) => k in slot(s)), []);
   for (const [k, v, off] of [['arp', 'updown', 'off'], ['arpRate', '1/8t', '1/8'], ['arpOctaves', 3, 1],
-    ['arpLength', 0.4, 0.8], ['chord', 'add9', 'off'], ['chordBass', true, false]]) {
+    ['arpLength', 0.4, 0.8], ['arpFeel', 0, 0.5], ['chord', 'add9', 'off'], ['chordBass', true, false]]) {
     for (const gone of [off, null]) {
       assert.equal(s.set(`slots.0.${k}`, v), true, k);
       assert.equal(slot(s)[k], v);

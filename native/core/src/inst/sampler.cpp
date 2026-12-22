@@ -447,7 +447,7 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
       const surround::Mix &x = field->mix();
       level_.voicePlaced(m0, m1, x.plain0(), x.plain1(), n, mix[0], mix[1], field->bus(pair), draw);
     } else {
-      level_.voice(m0, m1, n, mix[0], mix[1], nullptr, draw);
+      level_.voice(m0, m1, n, mix[0], mix[1], nullptr, pool_.meta(slot).gain, draw);
     }
     if (v.src.ended()) {  // BasicVoice: the source's onended tears the voice down
       AudioEvent e{};

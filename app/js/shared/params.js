@@ -122,7 +122,7 @@ export const PARAMS = Object.freeze([
   num('slots.<i>.attack', 0, 8, 0, 's', 'square', 'Fade in', { offAbsent: true, native: true }),
   // ARP (2.6, D76): the slot's note effects. arp: held keys play one after another in time with the song, in this
   // order; arpRate the step (t = triplet, d = dotted), arpOctaves how far up the pattern repeats, arpLength how much of
-  // its step a note fills. chord: one key plays a chord of the song's key; chordBass adds its root below. All absent at
+  // its step a note fills, arpFeel how far from exact it plays (0 = exact). chord: one key plays a chord of the song's key; chordBass adds its root below. All absent at
   // their default.
   enm('slots.<i>.arp', ['off', 'up', 'down', 'updown', 'played', 'random'], 'off', 'Arpeggiator',
     { offAbsent: true, native: true }),
@@ -130,6 +130,7 @@ export const PARAMS = Object.freeze([
     { offAbsent: true, native: true }),
   num('slots.<i>.arpOctaves', 1, 3, 1, 'lin', 'lin', 'Arpeggiator octaves', { step: 1, offAbsent: true, native: true }),
   num('slots.<i>.arpLength', 0.1, 1, 0.8, 'lin', 'lin', 'Arpeggiator note length', { offAbsent: true, native: true }),
+  num('slots.<i>.arpFeel', 0, 1, 0.5, 'lin', 'lin', 'Arpeggiator feel', { offAbsent: true, native: true }),
   enm('slots.<i>.chord', ['off', 'triad', 'sus2', 'add9', 'open'], 'off', 'Easy Chord',
     { offAbsent: true, native: true }),
   bool('slots.<i>.chordBass', false, 'Easy Chord bass note', { offAbsent: true, native: true }),

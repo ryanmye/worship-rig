@@ -26,7 +26,11 @@ constexpr double kGather = rig::NoteFx::kGather;
 
 std::int64_t fr(double t) { return std::llround(t * kSR); }
 
-std::string probe(const std::string &extra = "") { return slot("t14probe", "p", 1, extra); }
+/** The probe; an arpeggio plays exactly unless the slot names its Feel. */
+std::string probe(const std::string &extra = "") {
+  const bool exact = extra.find("\"arp\"") != std::string::npos && extra.find("arpFeel") == std::string::npos;
+  return slot("t14probe", "p", 1, exact ? extra + ",\"arpFeel\":0" : extra);
+}
 
 struct P {
   Eng e;
@@ -69,6 +73,24 @@ V chord(int note, int pc, bool minor, int kind, bool bass) {
   int n[5];
   const int k = rig::NoteFx::chordNotes(note, pc, minor, kind, bass, n);
   return V(n, n + k);
+}
+
+/** Loudness (ITU-R BS.1770 K-weighting, both channels) of a 48 kHz stretch, LUFS, ungated. */
+double loudness(const std::vector<std::vector<float>> &x, std::size_t a, std::size_t b) {
+  double sum = 0;
+  for (const auto &ch : x) {
+    double z[4] = {};
+    for (std::size_t i = a; i < b; ++i) {
+      const double w = ch[i] - -1.69065929318241 * z[0] - 0.73248077421585 * z[1];
+      const double y = 1.53512485958697 * w + -2.69169618940638 * z[0] + 1.19839281085285 * z[1];
+      z[1] = z[0], z[0] = w;
+      const double u = y - -1.99004745483398 * z[2] - 0.99007225036621 * z[3];
+      const double v = u - 2 * z[2] + z[3];
+      z[3] = z[2], z[2] = u;
+      sum += v * v;
+    }
+  }
+  return -0.691 + 10 * std::log10(sum / static_cast<double>(b - a) + 1e-20);
 }
 
 /** Notes sounding once the log is over (N and L up, F and D down, A and K all). */
@@ -227,6 +249,55 @@ TEST_SUITE("notefx") {
     REQUIRE(t14::callsOf('L').size() == 1);  // the line goes on to the E
     CHECK(t14::callsOf('L')[0].note2 == 64);
     CHECK(ringing().empty());
+  }
+
+  TEST_CASE("Easy Chord is about as loud as the one key: piano, pads, strings and organ, every kind") {
+    const struct {
+      const char *type, *id;
+    } sounds[] = {{"sampler", "salamander-piano"}, {"synth", "warm-pad"}, {"synth", "strings"}, {"synth", "glass-pad"},
+                  {"organ", "gospel"}, {"sampler", "ep-rhodes"}};
+    const int keys[] = {60, 62, 64, 65, 67, 69, 71};
+    std::string table = "chord against the key alone, LU (mean of the seven scale keys; lowest and highest key)";
+    auto each = [&](const char *type, const char *id, const std::string &extra) {
+      Eng e(true, 48000, std::string(RIG_REPO_DIR) + "/app");
+      REQUIRE(e.use(patch({slot(type, id, 1, extra)})));
+      e.call(R"({"v":1,"op":"song","id":9,"key":{"pc":0,"minor":false}})");
+      REQUIRE(rig_test_tap(e.e, "slot0.pan") == RIG_OK);
+      e.render(12800, 128);
+      std::vector<double> out;
+      const std::size_t hold = 128 * 937, gap = 128 * 1500;  // 2.5 s and 4 s
+      for (const int n : keys) {
+        const double t = e.model().now();
+        e.on(n, t, 90);
+        const auto x = e.render(hold, 128);
+        out.push_back(loudness(x, 0, hold));
+        e.off(n, e.model().now());
+        e.render(gap, 128);
+      }
+      return out;
+    };
+    for (const auto &q : sounds) {
+      const std::vector<double> one = each(q.type, q.id, "");
+      REQUIRE(one[0] > -70);
+      for (const char *kind : {"triad", "sus2", "add9", "open"})
+        for (const bool bass : {false, true}) {
+          const std::vector<double> c = each(q.type, q.id, std::string(R"("chord":")") + kind + R"(","chordBass":)" +
+                                                               (bass ? "true" : "false"));
+          double mean = 0, lo = 99, hi = -99;
+          for (std::size_t i = 0; i < c.size(); ++i) {
+            const double d = c[i] - one[i];
+            mean += d / static_cast<double>(c.size());
+            lo = std::min(lo, d), hi = std::max(hi, d);
+          }
+          char b[128];
+          std::snprintf(b, sizeof b, "\n  %-17s %-5s %-4s %5.1f  (%4.1f .. %4.1f)", q.id, kind, bass ? "bass" : "", mean, lo,
+                        hi);
+          table += b;
+          INFO(std::string(b));
+          CHECK(std::fabs(mean) <= 1.0);
+        }
+    }
+    MESSAGE(table);
   }
 
   TEST_CASE("the arpeggiator: every step on its frame, in each order, over the octaves; its length") {
@@ -526,6 +597,122 @@ TEST_SUITE("notefx") {
     }
   }
 
+  TEST_CASE("Feel: exact on every bar's first beat, a few ms at the most elsewhere, never drifting; the click is the clock") {
+    for (const char *feel : {"0.5", "1"})
+      for (const char *rate : {"1/4", "1/8", "1/8t", "1/16"}) {
+        INFO("feel ", std::string(feel), " rate ", std::string(rate));
+        P p({probe(R"("arp":"updown","arpOctaves":2,"arpFeel":)" + std::string(feel) + R"(,"arpRate":")" + rate + "\"")},
+            R"("tempo":72)");
+        std::vector<std::pair<double, rig::click::TickKind>> ticks;
+        dynamic_cast<rig::ClickServiceImpl *>(p.e.model().service<rig::ClickService>())
+            ->setTickObserver([&](double t, rig::click::TickKind k) { ticks.push_back({t, k}); });
+        p.click("start", 0.1);
+        for (int n : {55, 59, 62}) p.e.on(n, 0.09);
+        p.e.until(60);
+        const auto f = frames();
+        const double step = 60.0 / 72 * (rate[2] == '4' ? 1 : rate[2] == '1' ? 0.25 : std::strlen(rate) == 4 ? 1.0 / 3 : 0.5);
+        const double most = std::min(0.02, 0.12 * step) + 0.013;  // (the second finger of two)
+        double worst = 0, sum = 0;
+        for (std::int64_t x : f) {
+          const double g = (static_cast<double>(x) / kSR - 0.1) / step, off = (g - std::round(g)) * step;
+          worst = std::max(worst, std::fabs(off));
+          sum += off;
+        }
+        CHECK(worst <= most);
+        CHECK(worst > 0.001);
+        CHECK(std::fabs(sum / static_cast<double>(f.size())) < 0.005);
+        int bars = 0;
+        for (const auto &[t, k] : ticks)
+          if (k == rig::click::TickKind::Accent && t < 59) {
+            CHECK(std::find(f.begin(), f.end(), fr(t)) != f.end());
+            ++bars;
+          }
+        CHECK(bars == 18);
+      }
+  }
+
+  TEST_CASE("Feel: accents, touch, overlap and small changes; the same render every time; the pattern starts with the bar") {
+    std::vector<std::string> logs;
+    for (int run = 0; run < 2; ++run) {
+      P p({probe(R"("arp":"updown","arpOctaves":2,"arpFeel":0.5)")});  // 1/8 at 120: eight a bar, six notes
+      for (int n : {60, 64, 67}) p.e.on(n, 0.1, 60);
+      p.e.until(32.1);  // 16 bars
+      for (int n : {60, 64, 67}) p.e.off(n, 32.11);
+      for (int n : {60, 64, 67}) p.e.on(n, 32.2, 110);
+      p.e.until(40);
+      std::string s;
+      std::vector<double> down, weak;
+      std::map<int, std::string> bars;
+      int left = 0, two = 0;
+      std::vector<int> per(200, 0);
+      for (const auto &c : t14::callsOf('N')) {
+        s += std::to_string(c.note) + "@" + std::to_string(c.frame) + ":" + Eng::num(c.a) + " ";
+        const double at = (static_cast<double>(c.frame) / kSR - 0.115) / 0.25;
+        const int k = static_cast<int>(std::lround(at));
+        if (k >= 128) continue;
+        ++per[static_cast<std::size_t>(k)];
+        bars[k / 8] += std::to_string(c.note) + " ";
+        if (k % 8 == 0 && per[static_cast<std::size_t>(k)] == 1) {
+          CHECK(c.note == 60);
+          down.push_back(c.a);
+        } else if (k % 2) {
+          weak.push_back(c.a);
+        }
+      }
+      for (int k = 0; k < 128; ++k) left += per[static_cast<std::size_t>(k)] == 0, two += per[static_cast<std::size_t>(k)] == 2;
+      logs.push_back(s);
+      const auto mean = [](const std::vector<double> &v) {
+        double m = 0;
+        for (double x : v) m += x / static_cast<double>(v.size());
+        return m;
+      };
+      CHECK(mean(down) > 1.08 * mean(weak));  // the beat leans
+      std::set<std::string> different;
+      for (const auto &[b, notes] : bars) different.insert(notes);
+      MESSAGE("16 bars: " << different.size() << " different, " << left << " steps left out, " << two << " in twos");
+      CHECK(different.size() >= 5);
+      CHECK(left <= 10);
+      CHECK(two <= 16);
+      CHECK(left + two >= 2);
+      // harder keys: the line grows into them over a few steps
+      const auto n = t14::callsOf('N');
+      std::vector<double> after;
+      for (const auto &c : n)
+        if (c.frame > fr(32.2)) after.push_back(c.a);
+      REQUIRE(after.size() > 20);
+      CHECK(after[1] < 0.93 * after[14]);
+      CHECK(ringing().size() <= 5);
+    }
+    CHECK(logs[0] == logs[1]);
+  }
+
+  TEST_CASE("Feel: notes run into each other; one struck again ends its own earlier step, never the new one") {
+    P p({probe(R"("arp":"up","arpFeel":1,"arpRate":"1/16")")});
+    p.e.on(60, 0.1);
+    p.e.on(64, 0.1);
+    p.e.until(6);
+    std::map<int, std::int64_t> on;
+    int both = 0;
+    for (const auto &c : t14::calls()) {
+      if (c.op == 'N') {
+        CHECK_FALSE(on.count(c.note));  // let go before it is struck again
+        both += !on.empty();
+        on[c.note] = c.frame;
+      } else if (c.op == 'F') {
+        CHECK(on.count(c.note) == 1);
+        on.erase(c.note);
+      }
+    }
+    CHECK(both > 30);
+    p.e.off(60, 6);
+    p.e.off(64, 6);
+    p.e.until(7);
+    CHECK(frames('F').back() <= fr(6 + rig::NoteFx::kRing) + 128);
+    CHECK(frames('F').back() > fr(6.05));  // the hand lifts, it isn't cut
+    CHECK(ringing().empty());
+    CHECK(p.e.model().perform().noteFx().idle());
+  }
+
   TEST_CASE("the work is bounded: about one look per step at any rate, tempo and start, with the click and without") {
     // a step whose send time lies a rounding error after a quantum's start made its timer due at once, for ever
     // (found by the 72 BPM demo at 48 kHz)
@@ -559,7 +746,7 @@ TEST_SUITE("notefx") {
     const char *chords[] = {"off", "triad", "sus2", "add9", "open"};
     for (int round = 0; round < 12; ++round) {
       INFO("round ", round);
-      P p({probe(R"("arp":"up")"), probe(R"("chord":"triad")"), probe(R"("arp":"random","chord":"open","mono":"highest")")});
+      P p({probe(R"("arp":"up")"), probe(R"("chord":"triad")"), probe(R"("arp":"random","chord":"open","mono":"highest","arpFeel":1)")});
       double t = 0.02;
       std::set<int> down;
       for (int i = 0; i < 400; ++i) {
@@ -581,7 +768,7 @@ TEST_SUITE("notefx") {
         else if (k == 20) p.e.set(s + "arpRate", "\"" + std::string(rates[pick(5)]) + "\"", t);
         else if (k == 21) p.song(R"("tempo":)" + std::to_string(50 + pick(150)));
         else if (k == 22) p.click(pick(2) ? "start" : "stop", t);
-        else if (pick(3) == 0) p.e.use(patch({probe(R"("arp":"down","params":{"a":)" + std::to_string(i) + "}"),
+        else if (pick(3) == 0) p.e.use(patch({probe(R"("arp":"down","arpFeel":0.5,"params":{"a":)" + std::to_string(i) + "}"),
                                               probe(R"("chord":"open")"), probe()}), t);
       }
       t += 0.1;
@@ -591,7 +778,7 @@ TEST_SUITE("notefx") {
       CHECK(p.e.model().perform().noteFx().idle());
       const auto all = t14::calls();
       for (const auto &c : all) {
-        const bool late = c.op == 'N' && c.frame > fr(t);
+        const bool late = c.op == 'N' && c.frame > fr(t + 0.02);
         CHECK_FALSE(late);
       }
       // each instrument (they share the log): as many note-ons as note-offs at the end per note
