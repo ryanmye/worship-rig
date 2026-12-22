@@ -18153,3 +18153,7 @@ Mac app over the self-test's null output, installed and used by real mouse and k
 - **Connection errors in words** (RigPluginNetPolicy.swift `RigNetWords`): net.http / net.ws.open failures that are a
   POSIX error say "connection refused: nothing answers on that port", "timed out: no answer" and so on, where a
   plugin's status line read "net.http: POSIXErrorCode(rawValue: 61): Connection refused". Codes are unchanged.
+- **Tab stays in Settings in WebKit** (settings.js `fence`, settings-plugins.js). macOS's "Keyboard navigation" is off
+  by default, and WebKit's Tab then skips buttons: it never stood on the dialog's last button, where the Tab rule
+  turned it round, and went on into Perform behind Settings. An undrawn stop before and after the dialog sends it back
+  in; the plugin sheet and Remove's question step through their buttons themselves.

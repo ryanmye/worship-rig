@@ -895,6 +895,42 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await closeSettings();
     });
 
+    await T('Plugins (REAL22): where Tab skips buttons (WebKit on a Mac) it still never leaves Settings or its question',
+      async () => {
+      await show();
+      await plPage('org.example.secret');
+      await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
+      const where = () => ev(() => (document.activeElement?.closest('[data-testid="pl-overlay"]') ? 'question'
+        : document.activeElement?.closest('.st-dialog') ? 'settings' : document.activeElement?.className || 'body'));
+      // as WebKit has it by default: no button takes a Tab
+      const noButtons = () => ev(() => {
+        for (const b of document.querySelectorAll('#view-settings button')) b.tabIndex = -1;
+      });
+      const seen = new Set();
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await noButtons();
+        await page.focus('[data-testid="pl-field-token"]');
+        for (let i = 0; i < 12; i++) {
+          await page.keyboard.press(key);
+          seen.add(await where());
+        }
+      }
+      assert.deepEqual([...seen], ['settings']);
+      await page.click('[data-testid="pl-remove-org.example.secret"]');
+      await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
+      await noButtons();
+      const at = [];
+      for (let i = 0; i < 4; i++) {
+        await page.keyboard.press('Tab');
+        at.push(await ev(() => document.activeElement?.dataset.testid || document.activeElement?.tagName));
+      }
+      assert.deepEqual([...at].sort(), ['pl-overlay-close', 'pl-remove-cancel', 'pl-remove-confirm', at[0]].sort());
+      assert.equal(await where(), 'question');
+      await page.keyboard.press('Escape');
+      await back();
+      await closeSettings();
+    });
+
     await T('Plugins: its page has the cleaned log and the grants, read-only', async () => {
       await show();
       await plPage('org.example.running');

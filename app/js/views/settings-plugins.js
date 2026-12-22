@@ -248,14 +248,12 @@ export function mountPlugins(d) {
     e.stopPropagation(); // Settings' own Tab trap would send focus behind the overlay
     const f = [...card.querySelectorAll('button:not([disabled]),input:not([disabled]),select,textarea')]
       .filter((x) => x.offsetParent !== null);
-    if (!f.length) return e.preventDefault();
-    if (e.shiftKey && document.activeElement === f[0]) {
-      e.preventDefault();
-      f[f.length - 1].focus();
-    } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) {
-      e.preventDefault();
-      f[0].focus();
-    }
+    // REAL22: every step is ours: WebKit's own Tab skips buttons (macOS "Keyboard navigation" off), and these
+    // questions are all buttons
+    e.preventDefault();
+    if (!f.length) return;
+    const at = f.indexOf(document.activeElement);
+    f[e.shiftKey ? (at <= 0 ? f.length : at) - 1 : (at + 1) % f.length].focus();
   });
 
   // ------------------------------------------------------------------------------------------------ data

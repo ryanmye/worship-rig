@@ -43,6 +43,7 @@
   color: var(--text, #f1f4f8);
 }
 .st-dialog:focus { outline: none; }
+.st-fence { position: fixed; top: 0; left: 0; width: 1px; height: 1px; outline: none; pointer-events: none; } /* REAL22 */
 .st-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--line, #2d333d); }
 .st-title { margin: 0; font: 800 22px/1.1 var(--font-display, inherit); }
 .st-main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 200px minmax(0, 1fr); }
