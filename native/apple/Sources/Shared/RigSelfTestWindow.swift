@@ -19,6 +19,8 @@
 //                    crash: the window's process ends: closed, told, and the plugin runs on
 //                    hung: a page that never yields: window.send answers `busy`, the plugin runs on; Stop closes the window and
 //                      its process goes
+// With RIG_SELFTEST_WINDOW=<a window plugin's folder> and RIG_SELFTEST_SHOTS=<folder>, that plugin is then installed too,
+// its window opened as the user would, and pictures of the window and of its sidebar tab are written there (no check).
 // The `pluginWindow` section of the JSON has the verdicts and the plugin's log.
 #if os(macOS)
 import AppKit
@@ -266,9 +268,10 @@ final class RigSelfTestWindow {
                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
                                            context: nil, characters: chars, charactersIgnoringModifiers: chars,
                                            isARepeat: repeats && type == .keyDown, keyCode: code) else { continue }
-            // Cmd keys go to the key window as key equivalents first (NSApplication); this one is never key here
+            // as NSApplication gives them to the key window (this one is never key here): Cmd keys as key equivalents
+            // first, then sendEvent
             if type == .keyDown, mods.contains(.command), w.performKeyEquivalent(with: e) { continue }
-            NSApp.sendEvent(e)
+            w.sendEvent(e)
         }
     }
 
@@ -408,7 +411,64 @@ final class RigSelfTestWindow {
             ? "a plugin's own window, opened by the user only; \(probes) probes and \(clicks) more with a click behind them "
                 + "refused, the listener saw nothing; Esc is PANIC; closed, crashed and hung without touching the plugin"
             : bad.joined(separator: "; "))
-        done()
+        shots(done)
+    }
+
+    // MARK: pictures of another plugin's window (by hand)
+
+    private func shots(_ done: @escaping () -> Void) {
+        let env = ProcessInfo.processInfo.environment
+        guard let from = env["RIG_SELFTEST_WINDOW"], let to = env["RIG_SELFTEST_SHOTS"] else { return done() }
+        plugins.install(from: URL(fileURLWithPath: from, isDirectory: true)) { [self] r in
+            guard case .success(let p) = r else {
+                NSLog("selftest shots: %@", "\(r)")
+                return done()
+            }
+            allow(p.id)
+            plugins.setEnabled(p.id, true)
+            _ = plugins.start(p.id, user: true)
+            poll(3, { [self] in plugins.runner(p.id)?.session?.panel.items != nil }) { [self] _ in
+                _ = windows?.open(p.id)
+                poll(3, { [self] in windows?.windows[p.id]?.loaded == true }) { [self] _ in
+                    guard let w = windows?.windows[p.id], let v = w.view, let win = w.window else { return done() }
+                    // drawn although nobody sees it: WebKit stops a covered page's drawing (WKWebView SPI)
+                    for wv in [v as WKWebView, host.webView] {
+                        let sel = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+                        typealias Set = @convention(c) (AnyObject, Selector, Bool) -> Void
+                        if wv.responds(to: sel), let imp = wv.method(for: sel) {
+                            unsafeBitCast(imp, to: Set.self)(wv, sel, false)
+                        }
+                    }
+                    page("document.querySelector('[data-testid=\"v6-sb-tab-plugin:\(p.id)\"]')?.click(); return true;") { _ in }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in
+                        // the title bar from AppKit, the page from WebKit
+                        let frame = win.contentView?.superview ?? v
+                        let bar = frame.bitmapImageRepForCachingDisplay(in: frame.bounds)
+                        if let bar { frame.cacheDisplay(in: frame.bounds, to: bar) }
+                        v.takeSnapshot(with: nil) { [self] img, _ in
+                            if let bar, let img {
+                                let all = NSImage(size: frame.bounds.size, flipped: false) { r in
+                                    bar.draw(in: r)
+                                    img.draw(in: v.convert(v.bounds, to: frame))
+                                    return true
+                                }
+                                write(all, "window.png", to)
+                            }
+                            host.webView.takeSnapshot(with: nil) { [self] img, _ in
+                                if let img { write(img, "perform.png", to) }
+                                done()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func write(_ img: NSImage, _ name: String, _ to: String) {
+        guard let t = img.tiffRepresentation, let b = NSBitmapImageRep(data: t),
+              let d = b.representation(using: .png, properties: [:]) else { return }
+        try? d.write(to: URL(fileURLWithPath: to, isDirectory: true).appendingPathComponent(name))
     }
 
     // MARK: helpers
