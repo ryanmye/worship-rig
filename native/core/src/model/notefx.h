@@ -22,16 +22,19 @@
 // few ms loose; it leans into its top note, eases off a note played twice, and follows how hard the keys were last
 // struck over a few steps; notes run into each other, the lowest longest; the pattern comes back to its first note with
 // the bar, and now and then a step is left out, turns to another note near by, or (on a beat, not too fast) is two notes.
-// Nothing adds up: every step is placed from the grid, never from the step before. Chance is seeded.
+// Order "piano" doesn't run through the notes at all: it plays bars as a pianist's two hands would, under one pedal
+// (model/piano_figure.h). Nothing adds up: every step is placed from the grid, never from the step before. Chance is seeded.
 #pragma once
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include "graph/unit.h"
 #include "model/patch.h"
+#include "model/piano_figure.h"
 #include "num/prng.h"
 #include "runtime/command.h"
 
@@ -42,7 +45,7 @@ class Perform;
 struct Channel;
 
 /** PARAMS enum orders (app/js/shared/params.js). */
-enum ArpOrder : int { kArpOff = 0, kArpUp, kArpDown, kArpUpDown, kArpPlayed, kArpRandom };
+enum ArpOrder : int { kArpOff = 0, kArpUp, kArpDown, kArpUpDown, kArpPlayed, kArpRandom, kArpPiano };
 enum ChordKind : int { kChordOff = 0, kChordTriad, kChordSus2, kChordAdd9, kChordOpen };
 
 class NoteFx {
@@ -50,6 +53,7 @@ class NoteFx {
   static constexpr double kAhead = 0.1;     // steps are sent this long before they sound
   static constexpr double kGather = 0.015;  // a first key waits this long for the rest of its chord
   static constexpr double kSnap = 0.03;     // a key this little before a step of a running grid plays on the step
+  static constexpr double kTogether = 0.12;  // keys pressed within this are one chord
   static constexpr double kRing = 0.25;     // with Feel, the last notes ring this long at the most after the keys are up
   static constexpr double kNoTempo = 90;    // bpm for a song without a tempo
 
@@ -92,6 +96,7 @@ class NoteFx {
     int vel;
     double v01;
     bool down = true;  // false: only the pedal holds it
+    double at = 0;     // pressed
   };
   struct Voice {
     int sn;
@@ -104,6 +109,9 @@ class NoteFx {
     int last;
     double touch;
     bool fresh;
+    PianoMind mind;
+    std::shared_ptr<const PianoFigure> figure;
+    double figure0;
   };
   struct Line {
     std::vector<Key> keys;      // press order
@@ -118,6 +126,12 @@ class NoteFx {
     std::uint32_t seed = 0;    // that is taken back and sent again is the same step
     double touch = 0;          // how hard it is playing: runs after the keys' own velocities
     bool fresh = true;         // the next step starts a new chord: what still rings of the old one ends there
+    double again = 0;          // > 0: the chord came just after this step: it plays now, at this time
+    PianoMind mind;            // order "piano" (model/piano_figure.h): what the hands remember, the bar they play
+    std::shared_ptr<const PianoFigure> figure;
+    double figure0 = 0;  // its first step's place on the grid
+    int low = -1;        // the bass it struck last, and when
+    double lowAt = -1e300;
   };
   struct Beats {  // one stretch of steady tempo
     double t0 = 0, beat0 = 0, spb = 60 / kNoTempo, bar0 = 0;
@@ -138,6 +152,10 @@ class NoteFx {
   const SlotPatch *cfg(std::uint32_t ch) const;
   static const Key *source(const Line &L);  // the key whose chord plays
   std::vector<Tone> tones(const Line &L, const SlotPatch &c) const;
+  /** Order "piano": the chord the hand means at t. New keys take the place of older ones that are being let go, but a
+   *  finger may stay on a note both chords have (what makes the plainer chord), and an old key far below is the bass. */
+  std::vector<Tone> hand(const Line &L, const SlotPatch &c, double t) const;
+  bool turns(const Line &L, const SlotPatch &c, double t) const;  // the key just added makes it another chord
   void addKey(std::uint32_t ch, Key k, double t);
   // sustained notes
   void sound(std::uint32_t ch, Line &L, const SlotPatch &c, double t);
@@ -148,6 +166,8 @@ class NoteFx {
   void requeue(std::uint32_t ch, Line &L, double t, bool restart, bool regrid);
   void pump(std::uint32_t ch);
   void sendStep(std::uint32_t ch, Line &L, const SlotPatch &c, const Place &at, double until);
+  void sendPiano(std::uint32_t ch, Line &L, const SlotPatch &c, const std::vector<Tone> &tones, const Place &at,
+                 double until, Step &s);
   void sendOne(std::uint32_t ch, int sn, const Key &k, double v01, double gain, const SlotPatch &c, double on,
                double off);
   Beats freeBeats(double t0) const;
@@ -169,6 +189,7 @@ class NoteFx {
   std::uint32_t lines0_ = 0;  // lines started
   struct Touch {
     double level = 0, at = -1e300;
+    PianoMind mind;
   };
   Touch touched_[kMaxSlots];  // how hard each place's last line played, for the next chord
 };

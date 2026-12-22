@@ -275,6 +275,7 @@ void Graph::cutSteps(const Command &c) {
   if (!(c.aux & 1u)) return;
   for (std::size_t i = 0; i < heapN_; ++i) {
     if (!isStep(heap_[i]) || heap_[i].target != c.target || heap_[i].f.e > c.f.a) continue;
+    if (c.f.c > 0 && (heap_[i].aux & 0xff) == static_cast<std::uint32_t>(c.f.c) - 1) continue;
     Command off = heap_[i];
     heap_[i].op = Op::None;
     off.frame = c.frame;

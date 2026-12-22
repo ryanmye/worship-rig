@@ -429,6 +429,23 @@ The full remote stays off by default; none of these is reachable with it off.
 - [x] **Arpeggiator and Easy Chord (Sunday Keys gap).** Built for 2.6 (D76, CONTRACT_CHANGES "ARP"). MIDI effects per slot: an arpeggiator synced to the song tempo
       / click, and Easy Chord (one key plays a chord in the song's key). Engine-side, so after the 2.0 tag (D13).
       **M, cloud**
+- [ ] **A piano arpeggio that sounds played.** 2.6 has the order Piano (D76): better than a run through the chord, still
+      stiff to Ryan in all four versions, so it is a choice and never the default. Rules and chance written by guess won't
+      get there. What a real cure needs:
+      - **Real playing to learn from.** Best: Ryan's own MIDI of a few slow songs (chords, both hands, pedal), with his OK
+        and kept out of git; it is his style and needs no licence. Else a licensed performance set. Checked 2026-12-22 from
+        papers and a catalogue only, nothing downloaded; read each set's own licence file before any use. CC BY 4.0: ATEPP
+        and GiantMIDI-Piano (classical, transcribed from recordings, so touch and pedal are estimates), a small Zenodo set
+        on pedalling played on a Disklavier. Non-commercial, so not usable as our licence rule stands: MAESTRO (CC
+        BY-NC-SA). POP909 is the nearest in style, but its MIT licence is said to cover the code only. No permissive set of
+        ballad or worship accompaniment was found.
+      - **Measured, not invented:** timing against the beat, touch per voice (bass, inner, top), note lengths and when the
+        pedal changes, which figure follows which; then figures cut from real bars and fitted to the chord, checked against
+        playing that was held back.
+      - **A more alive piano.** The bundled grand has three velocity layers, few recorded notes and one take of each, so a
+        repeated note is the same sound again: more layers, more than one take a note, half pedal, string resonance. Try the same MIDI on a richer piano
+        first: that tells how much of the stiffness is the sound.
+      **M to L; starts with a recording from Ryan.**
 - [ ] **Plugin hosting (Sunday Keys gap).** Host Audio Unit v2/v3 instruments on the Mac and AUv3 on the iPad as a slot
       type (VST3 on Windows later). Biggest of the three: the native core mixes them with its own voices. **L, cloud +
       Ryan hands-on**

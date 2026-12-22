@@ -124,7 +124,7 @@ export const PARAMS = Object.freeze([
   // order; arpRate the step (t = triplet, d = dotted), arpOctaves how far up the pattern repeats, arpLength how much of
   // its step a note fills, arpFeel how far from exact it plays (0 = exact). chord: one key plays a chord of the song's key; chordBass adds its root below. All absent at
   // their default.
-  enm('slots.<i>.arp', ['off', 'up', 'down', 'updown', 'played', 'random'], 'off', 'Arpeggiator',
+  enm('slots.<i>.arp', ['off', 'up', 'down', 'updown', 'played', 'random', 'piano'], 'off', 'Arpeggiator',
     { offAbsent: true, native: true }),
   enm('slots.<i>.arpRate', ['1/4', '1/8', '1/8t', '1/16', '1/8d'], '1/8', 'Arpeggiator speed',
     { offAbsent: true, native: true }),

@@ -18482,7 +18482,7 @@ untouched; no new third-party code; no bridge change.
 
 ## ARP (2.6): Easy Chord and an arpeggiator per place (D76)
 
-- **PARAMS** (7 more rows): `slots.<i>.arp` (off, up, down, updown, played, random), `arpRate` (1/4, 1/8, 1/8t, 1/16, 1/8d;
+- **PARAMS** (7 more rows): `slots.<i>.arp` (off, up, down, updown, played, random, piano), `arpRate` (1/4, 1/8, 1/8t, 1/16, 1/8d;
   1/8), `arpOctaves` 1..3, `arpLength` 0.1..1 of a step (0.8), `arpFeel` 0..1 (0.5; 0 = exact), `chord` (off, triad, sus2, add9, open), `chordBass`. All
   `offAbsent` and `native`; `isOffValue` and the store's `strictParam` take enum and bool rows now.
 - **Core.** `model/notefx.{h,cpp}` (NoteFx, owned by Perform; control thread). `Perform::startSlot` hands a key of a slot
@@ -18492,6 +18492,9 @@ untouched; no new third-party code; no bridge change.
   commit.
 - **Feel** (`NoteFx::sendStep`; the header says what it does). A step's chance hangs on (the line's seed, the step's
   number), so one taken back and sent again is the same step.
+- **Order `piano`** (`model/piano_figure.{h,cpp}`, pure; `NoteFx::sendPiano`, `hand`, `turns`). One figure a bar, chosen
+  from a table by how hard the keys were struck; notes ring until the next chord's `StepCut` (`f.c` spares its bass).
+  Never the default.
 - **A note's own gain.** NoteOn sub `kNoteGain`, `f.a`: `VoiceTags::gainNext`, applied where every instrument mixes a voice
   (`SourceLevel::voice`); 1 draws as before. Easy Chord: 1/sqrt(notes).
 - **Audio thread.** A step's NoteOn first ends an earlier step of the same note (`Graph::endSameStep`). `Op::StepCut` and the NoteOn / NoteOff flag `kNoteStep` (number in `f.e`): takes back pending steps up
@@ -18565,3 +18568,16 @@ untouched; no new third-party code; no bridge change.
   characters is smaller, so two lines of it no longer push the fourth mode onto Master.
 - **Tests.** test/phase2/mini/cards.mjs (run.mjs runs it), tests/plugins/panel.swift `testPanelCard`, panel-vectors.json, unit
   plugins/panel and native-shell/menubar, the self-test's plugins-play row (the card in the popover's own web view).
+
+## Remote suite: the endless wait, and the page that tries again (2.6)
+
+- **remote-full hung** three times on 2026-12-22, idle and without a word. Its two tests of a module that fails to load
+  failed the file with Playwright's `page.route` and took the route away in the route's own handler, at the moment the page
+  reloads. A request Playwright holds just then is never answered; when that is the page itself, `page.evaluate` (no time
+  limit) waits for ever. Repeated alone, 9 tries of 30. Not a fault of the remote: with the failure made at the
+  socket instead, 0 of 680. The tests now go in through `startDropper` (fake-mac.mjs), which resets the sockets.
+- **`test/phase2/watchdog.mjs`**: when no test has ended for 60 s (`RIG_WATCHDOG_MS`), it prints every call that waits with
+  its line, each page's requests without an answer, sockets and console, stops the servers and ends the run as failed.
+- **Found with it, on the page** (`app/remote/full/boot.js`): after a dropped socket the page reloads once; in 10 of
+  those 680 tries the browser failed that load as well (no socket was refused; why is not known), and the message page waited
+  for a tap. It now loads again by itself every 8 s (`RETRY_MS`) until it works.

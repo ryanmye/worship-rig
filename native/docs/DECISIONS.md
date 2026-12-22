@@ -1489,6 +1489,14 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   other and ring on when the hand lifts; the pattern comes back to its first note with the bar; now and then a step is
   left out, turns to another note near by, or is two notes. Each step is placed from the grid, so nothing drifts, and
   chance is seeded, so a render repeats. Exact is the plain grid.
+- **On a piano a run through the chord stays a machine, however it is accented** (Ryan: "still stiff", at every Feel).
+  So there is an order called Piano, to choose; every sound, a piano too, starts on Up, because the user heard it as
+  "better, still stiff" and rules written by guess were not going to cure that (BACKLOG says what might). It doesn't run through the notes: it plays bars as two hands would in a slow song, a rolled bass that rings on
+  under one pedal, an answer of a few notes above, rests. The top line keeps shared notes and else moves by step; how
+  busy it is follows how hard the keys are struck; a chord that comes back brings its figure back, varied; every fourth
+  bar leaves room. It adds only notes of the held chord and, sparingly, the key's ninth.
+- **It knows a new chord from an added note**: fingers that stay on shared notes belong to the new chord when they make
+  the plainer chord with the new keys. A hand a moment late is still that beat's.
 - **An Easy Chord is as loud as the key alone would be** (Ryan: "too loud"). Its notes share the level by a gain of their
   own, not by velocity, which would make them duller.
 - **No Latch.** The sustain pedal is one: the pattern goes on under it and the next chord takes over. A latch would need
