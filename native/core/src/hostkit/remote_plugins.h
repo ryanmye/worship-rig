@@ -63,6 +63,8 @@ class PluginCards {
 
   /** Open: this phone's card is now `plugin`'s ("" = none). */
   void open(const std::string &token, const std::string &plugin, std::int64_t now);
+  /** Its last socket went. */
+  void close(const std::string &token);
   /** The phone was heard from: its card stays open. */
   void heard(const std::string &token, std::int64_t now);
   /** {"do":"open","ids":[…]} when the set of open cards changed since the last call (leases that ran out go). */

@@ -967,6 +967,7 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     if (ws !== s) return;
     closeWs();
     asked = false;
+    openAt = 0; // the Mac closed the card with the socket
     if (stopped) return;
     if (code === 4001) return unpaired(s.rigToken);
     if (mode === 'poll') { scheduleWsRetry(); return; } // a try from poll mode failed: keep polling

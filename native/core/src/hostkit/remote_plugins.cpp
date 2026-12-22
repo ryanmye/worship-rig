@@ -152,6 +152,11 @@ void PluginCards::open(const std::string &token, const std::string &plugin, std:
   phone(token, now).card = plugin;
 }
 
+void PluginCards::close(const std::string &token) {
+  const auto it = phones_.find(token);
+  if (it != phones_.end()) it->second.card.clear();
+}
+
 void PluginCards::heard(const std::string &token, std::int64_t now) {
   const auto it = phones_.find(token);
   if (it != phones_.end()) it->second.heard = now;

@@ -18599,7 +18599,8 @@ untouched; no new third-party code; no bridge change.
 - **Phones → server.** `{cmd: 'plugin', id, do, …}` (basic; the ack may carry `ret`) or `{t: 'plugin', id, do, …}` (bus v2):
   `list` → `ret.plugins` (`can`); `open {plugin}` ('' closes); `input {plugin, item, value?, seen?}`, `start | stop {plugin}` →
   `ret.n`. The page keeps the user's own value until `ack` ≥ `n`, 4 s at most. `seen` is what a button showed: its `pressed`,
-  else its label. An open card is a lease: 30 s after the phone's last word it is closed.
+  else its label. An open card is closed
+  with the phone's last socket, or (a polling page) 30 s after its last word.
 - **Gate.** `list` and `open`: any paired device. The rest: refused `locked` under Perform Lock or the screen lock but for Full
   access; `not-ready` / `locked` while Rig's page loads. Rates: input 10/s, burst 20 per phone, 20/s, burst 30 for all (the
   plugin's own limit is 30/s); the others 2/s, burst 6. A press, `start` and `stop` with a repeated id run once.

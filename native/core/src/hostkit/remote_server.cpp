@@ -831,6 +831,14 @@ void Server::loopOnce() {
         if (c->wsShielded) strikeShield(*c, t);
         if (c->wsProven) strikeProven(*c, t);
       }
+      // PHONECARD: a phone whose last socket went has no card open (it opens it again when it is back; a polling page,
+      // which has no socket, keeps its lease)
+      if (c->dead && c->ws && c->authed && std::none_of(clients_.begin(), clients_.end(), [&](const auto &o) {
+            return !o->dead && o->ws && o->authed && o->token == c->token;
+          })) {
+        std::lock_guard<std::mutex> g(mu_);
+        svc_.plugins().close(c->token);
+      }
       if (c->dead && c->fd >= 0) close(c->fd);
     }
     clients_.erase(std::remove_if(clients_.begin(), clients_.end(), [](const auto &c) { return c->dead; }),
