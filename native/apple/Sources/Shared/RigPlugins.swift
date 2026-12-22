@@ -433,7 +433,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         case "pluginCatalog":
             guard let c = catalog else { return reply(["ok": false, "error": "no catalogue"], nil) }
             if body["refresh"] as? Bool == true {
-                c.checkFolders() // PLUGAUTO: Settings › Plugins opened
+                c.opened() // PLUGAUTO
                 c.refresh(reason: "settings") { reply(c.view(), nil) }
             } else {
                 reply(c.view(), nil)

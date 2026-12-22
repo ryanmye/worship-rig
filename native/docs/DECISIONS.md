@@ -1488,3 +1488,26 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   arpeggio going.
 - **Snapshots hold which order and which chord, off included**; speed, octaves, length and the bass note stay the song's.
 - **Bridge**: minor 12, capability `noteFx`, contract 1.6.0. The web engine is never sent the rows (as D72's).
+
+## D80: Plugins update by themselves, also those from a folder (Rig 2.6; the user's ask, coordinator's brief, 2026-12-22)
+
+- The user: "allow plugin autoupdates". Signed plugins from the catalogue did already (D65). Now:
+- **A signed plugin added from a folder follows the catalogue** once the catalogue lists it, like one installed from there:
+  the same checks, the same quiet moment, and new permissions wait for the user. This takes back a part of D66 on purpose.
+  Its first catalogue update makes it a catalogue plugin. Approval, settings, storage and the user's sounds stay.
+- **D66 stands** for an unsigned plugin (the catalogue never takes its place) and for a signed one that is being worked on:
+  if the installed files or the folder they came from changed since, new versions come only from that folder. The page says so.
+- **An unsigned plugin can update from its own folder, if the user turns that on.** Off by default; the page says "When on,
+  Worship Rig installs and runs any newer version put into its folder. Nobody checks it."
+- **Only a higher version, and only a whole one.** Rig looks at launch, when Settings > Plugins opens and every 15 minutes,
+  and never fetches a file from the cloud. All files must be on the Mac and unchanged for 30 s; 10 minutes when a file the
+  installed version has is missing, or when only manifest.json is new. An unsigned folder has no list of its files, so a sync
+  stopped halfway for longer than that can't be told from a finished one: Update from folder puts it right.
+- **An update never** gains permissions, changes the id or the kind, goes down, or goes from signed to unsigned. Checked when it
+  is staged and again right before it is installed. By hand, Update from folder may still go from signed to unsigned, but then
+  the sheet asks for everything again and the switch is back to off.
+- **One switch per plugin**, "Update automatically": on for one that follows the catalogue, off for a folder. Off, a catalogue
+  plugin is only offered Update. Settings > Mac > Updates still rules the network; a folder is not the network.
+- **When**: the quiet moment of D65 (2 minutes without input, no drone, no recording, no plugin's sound), and not while any
+  plugin holds a play session or this one has a window or an import open. One short notice after it, none while Perform is
+  locked.

@@ -79,6 +79,9 @@ final class RigPluginCatalogHost {
     private var quietTimer: Timer?
     /// PLUGAUTO: a signed plugin from a folder → is it still what was added? By `examineKey`; absent: not known yet.
     private var untouched: [String: (key: String, ok: Bool)] = [:]
+    /// On `lookQueue`: what each looked like when its files were last read, and the answer (a plugin with recordings is
+    /// large: its files are read again only once one of them changes).
+    private var examined: [String: (mine: RigPluginFolderLook?, folder: RigPluginFolderLook?, ok: Bool)] = [:]
     /// PLUGAUTO: the folders of the unsigned plugins that update from theirs.
     private var watches: [String: RigPluginFolderWatch] = [:]
     /// The manifest stamp a folder had when nothing newer was in it.
@@ -180,8 +183,14 @@ final class RigPluginCatalogHost {
     /// RigPlugins.launch: the kept catalogue's revocations, before any plugin starts.
     func launch() {
         applyRevocations()
-        examine()
         checkFolders()
+    }
+
+    /// Settings › Plugins opened: the unsigned plugins' folders, and which signed ones follow the catalogue (also with
+    /// update checks off).
+    func opened() {
+        checkFolders()
+        examine()
     }
 
     /// Fetch, check and keep the catalogue (see the header); `done` on the main thread either way.
@@ -290,7 +299,13 @@ final class RigPluginCatalogHost {
             .map { ($0, store.source($0.id)) }
         guard !todo.isEmpty else { return done() }
         Self.lookQueue.async { [weak self] in
-            let found = todo.map { ($0.0, RigPluginFolderLook.untouched($0.0, source: $0.1)) }
+            let found = todo.map { p, dir -> (RigInstalledPlugin, Bool) in
+                let mine = RigPluginFolderLook.at(p.dir), folder = dir.flatMap { RigPluginFolderLook.at($0) }
+                if let e = self?.examined[p.id], e.mine == mine, e.folder == folder { return (p, e.ok) }
+                let ok = RigPluginFolderLook.untouched(p, source: dir)
+                self?.examined[p.id] = (mine, folder, ok)
+                return (p, ok)
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 for (p, ok) in found { self.untouched[p.id] = (Self.examineKey(p), ok) }
