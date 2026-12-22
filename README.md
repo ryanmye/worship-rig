@@ -296,6 +296,12 @@ you downloaded in GarageBand.
 Those sounds are Apple's and licensed to you for personal use only, so they stay on your Mac: Worship Rig never
 copies them into the app, the build or git.
 
+**Sounds from other apps.** You can convert sampled instruments you own from other apps too, if their licence allows it:
+a pack is only a `manifest.json` and audio files. An example is the unofficial
+[Sunday Keys converter](https://github.com/ryanmye/sunday-keys-converter-unofficial), which turns your own copy of Sunday
+Keys for MainStage into a pack. It isn't part of Worship Rig, and neither is made or endorsed by Sunday Sounds. Buy the
+sounds first, and keep the converted files to yourself.
+
 After adding or removing packs, choose **Rig → Rescan My Samples** (or **Settings → My Samples → Rescan**). If a
 message says to restart, quit and reopen Worship Rig.
 
