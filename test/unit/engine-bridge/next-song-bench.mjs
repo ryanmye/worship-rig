@@ -2,11 +2,12 @@
 // Opt-in measurement (not a test, not in run-all): how fast and how clean "Next" is, with the real store and controller
 // on the real core (rig-devhost, null audio at real-time pace, nothing is heard).
 //   node test/unit/engine-bridge/next-song-bench.mjs --bin <rig-devhost> --work <scratch dir> [--songs 12]
-//        [--scenario cold,warm,walk,small,back,soak] [--switches 300] [--seed 1] [--json out.json]
+//        [--scenario cold,warm,soak] [--kinds small,mid,large] [--switches 40] [--seed 1] [--json out.json]
 // The large songs are COPIES of the bundled pianos under names of their own (made in --work, never committed), so every
 // song has files of its own to decode, as a set of different sampled sounds has.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { BridgeEngine } from '../../../app/js/engine-bridge/bridge-engine.js';
 import { websocketTransport } from '../../../app/js/engine-bridge/ws-transport.js';
@@ -101,7 +102,7 @@ async function press(r, dir = 1) {
   clearInterval(iv);
   const t1 = (r.selected[n] || { t: performance.now() }).t;
   const st = await r.stats();
-  return { ms: r1(t1 - t0), shownMs: r1(waiting), lacking: st.samplesLacking ?? null, decodedMB: st.decodedMB,
+  return { ms: r1(t1 - t0), shownMs: r1(waiting), lacking: st.samplesLacking ?? null, coming: st.samplesComing ?? null, decodedMB: st.decodedMB,
     pinnedMB: st.pinnedMB, referencedMB: st.referencedMB };
 }
 
@@ -138,6 +139,62 @@ const scenarios = {
     out.push({ back: await press(r, -1) });
     await r.stop();
     return { ready, mem, presses: out };
+  },
+  /**
+   * Random changes in the set (Next mostly, Prev, jumps by cue and GO) 1 to 5 s apart, a chord held across each and new
+   * notes at once on the new song: does every note get a voice, what is still coming, how much memory.
+   */
+  async soak(kind, o) {
+    const r = await boot({ kind, ...o });
+    let seed = Number(opt('--seed', 1));
+    const rnd = (n) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor((seed / 2147483648) * n);
+    };
+    const rss = () => Number(execFileSync('ps', ['-o', 'rss=', '-p', String(r.host.pid)]).toString()) / 1024;
+    await r.ctl.start();
+    await settled(r);
+    const out = { ms: [], notes: 0, silent: 0, maxDecodedMB: 0, maxRssMB: 0, early: 0, lackingEnd: 0 };
+    for (let i = 0; i < Number(opt('--switches', 40)); i++) {
+      const held = [36 + rnd(24), 60 + rnd(12), 64 + rnd(12), 67 + rnd(12)];
+      for (const n of held) r.engine.noteOn(n, 50 + rnd(70));
+      await wait(1000 + rnd(4000));
+      const kindOf = rnd(10);
+      const cur = r.store.currentIndex();
+      const n = r.selected.length;
+      const t0 = performance.now();
+      if (kindOf < 6 && r.store.neighbors().next) await r.ctl.nextSong();
+      else if (kindOf < 8 && r.store.neighbors().prev) await r.ctl.prevSong();
+      else {
+        const j = (cur + 2 + rnd(N - 3)) % N;
+        r.ctl.cueSong(r.ids[j], { index: j });
+        await r.ctl.go();
+      }
+      if (r.selected.length === n) continue;
+      out.ms.push(r1(r.selected.at(-1).t - t0));
+      for (let k = 0; k < 4; k++) { // new notes at once, over the whole keyboard, at every loudness
+        const a = await r.stats();
+        const note = 24 + rnd(80);
+        r.engine.noteOn(note, 20 + rnd(107));
+        await wait(40);
+        const b = await r.stats();
+        out.notes += 1;
+        if (!(b.voices > a.voices)) out.silent += 1;
+        if (b.samplesComing > 0) out.early += 1;
+        r.engine.noteOff(note);
+        out.maxDecodedMB = Math.max(out.maxDecodedMB, b.decodedMB);
+      }
+      for (const x of held) r.engine.noteOff(x);
+      out.maxRssMB = Math.max(out.maxRssMB, Math.round(rss()));
+    }
+    await wait(4000);
+    out.lackingEnd = (await r.stats()).samplesLacking;
+    out.warns = [...new Set(r.warns)];
+    const s = [...out.ms].sort((x, y) => x - y);
+    out.changes = s.length;
+    Object.assign(out, { median: s[s.length >> 1], p90: s[Math.floor(s.length * 0.9)], max: s.at(-1) });
+    await r.stop();
+    return out;
   },
 };
 

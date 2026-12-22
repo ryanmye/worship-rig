@@ -425,6 +425,71 @@ export async function sidebarTests(x) {
     }
   });
 
+  await T('NEXTSONG Setlist: key and tempo, the playing song on top, the sign on Next, the order, Skip, Back', async () => {
+    await page.click(tid('v6-sb-tab-setlist'));
+    const was = await ev(() => {
+      const { store, controller } = window.__rig;
+      const sl = store.currentSetlist();
+      const out = { id: sl.id, songIds: [...sl.songIds], at: store.currentIndex() };
+      store.set(`songs.${sl.songIds[3]}.tempo`, 74);
+      return controller.selectSong(sl.songIds[2], { index: 2 }).then(() => out);
+    });
+    const at = (i) => until((k) => window.__rig.store.currentIndex() === k
+      && !window.__rig.controller.status.loading, i, 30000);
+    const row = (i) => ev((k) => document.querySelector(`[data-testid="v6-sl-${k}"]`).textContent, i);
+    const goText = () => ev(() => document.querySelector('[data-testid="v6-go"]').textContent);
+    const name = (i) => ev((k) => window.__rig.store.getSong(window.__rig.store.navIds()[k]).name, i);
+    await at(2);
+    assert.match(await row(3), /· 74$/);
+    assert.match(await goText(), /· 74$/);
+    const top = await ev(() => {
+      const l = document.querySelector('.v6-slist');
+      const n = l.querySelector('.now').getBoundingClientRect();
+      const b = l.getBoundingClientRect();
+      return { off: Math.round(n.top - b.top), end: l.scrollTop + l.clientHeight >= l.scrollHeight - 2,
+        shown: [...l.children].filter((c) => c.getBoundingClientRect().bottom <= b.bottom + 1
+          && c.getBoundingClientRect().top >= n.top - 1).length };
+    });
+    assert.ok(top.off <= 4 || top.end, `the playing song on top (${JSON.stringify(top)})`);
+    assert.ok(top.shown >= 3, `it and the next two are seen (${JSON.stringify(top)})`);
+    await until(() => ['ready', 'cold', 'loading'].includes(document.querySelector('[data-testid="v6-go-dot"]').dataset.load));
+    // the order: the 4th song goes one down, the new 4th is skipped
+    const [n3, n4] = [await name(3), await name(4)];
+    await page.click(tid('v6-sl-title'));
+    await page.click(`${tid('v6-order-3')} [data-act="down"]`);
+    await until((n) => window.__rig.store.getSong(window.__rig.store.navIds()[4]).name === n, n3);
+    await page.click(`${tid('v6-order-3')} [data-act="skip"]`);
+    await until((n) => document.querySelector('[data-testid="v6-go"]').textContent.includes(n), n3);
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-sl-3"]').classList.contains('skipped')), true);
+    await page.selectOption(`${tid('v6-padfade')} select`, '4');
+    assert.equal(await ev(() => window.__rig.store.currentSetlist().padFade), 4);
+    const small = await ev(() => [...document.querySelectorAll('.v6-order-row .btn')].map((b) => b.getBoundingClientRect())
+      .filter((b) => b.width < 44 || b.height < 44).length);
+    assert.equal(small, 0, 'every button is 44 px');
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/nextsong-order.png` });
+    await page.keyboard.press('Escape');
+    assert.equal(await ev(() => !!document.querySelector('[data-testid="v6-order"]')), false);
+    // a double tap is one step, past the skipped song; Prev is Back
+    await page.dblclick(tid('v6-go'));
+    await at(4);
+    await page.waitForTimeout(300);
+    assert.equal(await ev(() => window.__rig.store.currentIndex()), 4);
+    await until(() => document.querySelector('[data-testid="v6-prev"]').textContent === '◀ Back');
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/nextsong-setlist.png` });
+    await page.click(tid('v6-prev'));
+    await at(2);
+    assert.equal(await ev(() => document.querySelector('[data-testid="v6-prev"]').textContent), '◀ Prev');
+    assert.ok(n4);
+    await ev((w) => {
+      const { store, controller } = window.__rig;
+      store.replaceSetlistSongs(w.id, w.songIds);
+      store.setSkip(w.id, 3, false);
+      store.set(`setlists.${w.id}.padFade`, null);
+      return controller.selectSong(w.songIds[w.at], { index: w.at });
+    }, was);
+    await at(was.at);
+  });
+
   await T('U3 Setlist: list now / cued, GO names the cue; + Add song: library, Song bank, New song', async () => {
     await page.click(tid('v6-sb-tab-setlist'));
     const cur = await ev(() => window.__rig.store.currentIndex());

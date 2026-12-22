@@ -1580,3 +1580,28 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **A song that is too big even so** says so on itself, in Edit, after 15 seconds, and in Settings' memory line. No toast.
 - Not chosen: half of the velocity layers (it changes how a sound plays), and int16 for everything on the Mac (half the memory,
   but every bundled sound would stop being bit-identical to 2.5). Identical sounds in two places already share their samples.
+
+## D91: The next song is there when you press Next (Rig 2.7; owner's ask, 2026-12-22)
+
+- Measured first: a song that isn't loaded made Next wait 2 to 14 s, because Rig loaded all of its samples before it played any.
+  A set of big songs never had the next one ready: two of them don't fit the 600 MB that songs may keep.
+- **A song plays from its first notes on.** First: what was played on that sound the last time since Rig started, else C3 to G5,
+  in the soft and medium layers, and enough of the medium layer that no key is more than half an octave from a sample. About a
+  third of a piano. The others follow at once and join the sound every 0.1 s, as D83's tables do. The playing song still gets
+  all its samples; for that moment a very low or very loud note may come from a neighbouring sample.
+- **What stays loaded**, in this order inside the old 600 MB: the playing song, the first notes of the next (or cued) one and of
+  the one before, then each of the two whole, then the farther ones. D83's extra room stays with what sounds.
+- **The sign on Next is a dot**: full, half (it plays at once, the rest follows) or a ring (a moment's wait). No words, no toast.
+- **What is held keeps the old song's sound.** A sound both songs have was one channel, so held notes took the new song's level,
+  pan and tone at once. Such a channel is reused only when nothing sounds in it or nothing differs. The old room rings to its end
+  at its own level (two at most; it was faded in 0.8 s). The drone's level moves with its fade.
+- **"Fade the pads across"** is a choice per set, off by default: 2 to 12 s for the drone's change and for the old pads once let go.
+  It never takes a held note away.
+- **Back.** For 15 s after a change, Prev goes back to exactly where one was: the entry, the snapshot with its moves, the Revert
+  snapshot. Cueing another song ends that. O-AW-2 stands: with a cue set, Prev steps back in the set.
+- **A double press is one press**: the same way within 0.7 s, from a foot switch, key, click, hotkey or phone; a setting, on by
+  default. Back is never held off, a new cue clears it, and a plugin's (an MD's) commands are not presses.
+- **Skip is a mark on a place of the set**, not a removal: Next, Prev, the cue and the loading pass over it, a tap still plays it.
+- The order is changed in a small list behind the set's name; the Setlist module itself keeps its shape. Under Lock it is shut.
+- Not chosen: more memory for songs that don't sound (against D83), remembering played notes in the song file (a file that changes
+  by playing it), an automatic Next, tempo glides.

@@ -18602,3 +18602,32 @@ untouched; no new third-party code; no bridge change.
 - `status.memory.short`: the id of the song that lacks samples for 15 s or more (absent otherwise), with `LACKING_NOTE` as `note`; one line
   under the song's name in the v6 Edit (`v6e-short`).
 - Tests: ctest `sample_refill` (refusal, retry, order, the limits), phase1/shell/memory.
+
+## NEXTSONG (2.7): the next song ready, held notes, Back, skip (D91)
+
+### Core and bridge (engine-api 1.7.0, hello minor 13, capability `firstNotes`; all additive)
+
+- `prepare {patch, first?, carry?, padFade?, pads?}`. `first`: answered when the first notes of the song's samplers are decoded
+  (`samples/first_notes.h`); after the commit its units get a partial zone table every 0.1 s until all are there. `carry`: a channel
+  under sounding notes is reused only when the new song sets it the same (gain, pan, width, sends, EQ, release, bend); a changed room
+  rings out at its own level (`ReverbOp::Ring`) and a room that stays moves its return in 1 s. `pads` (places of the playing song)
+  release in `padFade` seconds once let go. All absent: bit-identical to 2.6 (offline too).
+- `cache {preload | estimate, parts?: ('all'|'first')[], now?}`: with `parts`, a patch's first notes are decoded before its others;
+  `now` puts them in front of every other decode. `get sampleStatus` and the event `load {phase:'samples'}` also carry `first`.
+- `stats.samplesComing` (samples of the playing song still being decoded), `stats.samplerPartialTables`.
+- A sampler with a long cap (`maxSec`) plays a neighbour's shorter decode of the same sample until its own is there.
+- In realtime a sampler's samples are asked for from the middle outward (they came in the manifest's order, last first).
+- rig-devhost `--song-memory MB` = `rig_config.cache_hard_mb`.
+
+### App
+
+- Shim: `firstNotes`, `firstNotesReady(patch)`, `prepare(patch, o)`, `preload(…, {parts, now})`, `estimatePreloadMB(…, {parts})`.
+- Store: `setlists.<id>.skip` (places, sorted; absent = none; `setSkip`, `skipOf`; follows every list edit) and
+  `setlists.<id>.padFade` (s, ≤ 30; absent = off; `padFadeOf`); `step(pos, dir)`; `neighbors()` passes over skipped places;
+  `settings.pressGuard` (false or absent = on).
+- Controller: `press('next' | 'prev' | 'go')` is what feet, keys, clicks, the menu, the bus and the phone call (`PRESS_GUARD_MS` 700);
+  `nextSong` / `prevSong` / `go` stay unguarded for plugins. `status.back` {id, index} for `BACK_MS` (15 s) after a change.
+  `songState` adds `partial: true` when only the first notes are loaded (its `load` is then 'ready').
+- The loading window is filled by `fillWindow` on a core with `firstNotes`; the web engine keeps `planWindow`.
+- Remote: `status.back`, `partial`, helper `setSkip` (Full access). The phone's play bar names the next song and shows the dot.
+- Tests: phase1/shell/nextsong, ctest `next_song`; the measuring tool is test/unit/engine-bridge/next-song-bench.mjs.

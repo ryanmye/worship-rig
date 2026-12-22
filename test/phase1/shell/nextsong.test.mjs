@@ -83,7 +83,7 @@ test('what is kept ready: the song, the first notes of the next and the one befo
     const s = await rig({ mb: 150 });
     await s.go('next');
     await s.go('next');
-    assert.deepEqual(s.pins(), ['2:all', '3:all', '1:all', '4:first', '0:first'], 'then the farther ones');
+    assert.deepEqual(s.pins(), ['2:all', '3:all', '1:all', '4:all'], 'then the farther ones');
     const big = await rig({ mb: 700 });
     assert.deepEqual(big.pins(), ['0:all'], 'a song over the budget plays alone, as before');
     const pad = await rig({ mb: 150, capMB: 320 });

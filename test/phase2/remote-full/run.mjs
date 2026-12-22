@@ -41,7 +41,10 @@ const results = [];
 const dog = createWatchdog({ suite: 'remote-full', more: () => diagnosticsFor(testNow), kill: () => killMacs() });
 const launch = async (p, o) => dog.browser(await launchBrowser(p, o));
 let testNow = '';
+// RF_ONLY: a regex of test names (the ones that pair and connect are needed too), for a lane's own checks
+const ONLY = process.env.RF_ONLY ? new RegExp(process.env.RF_ONLY) : null;
 const T = async (name, fn) => {
+  if (ONLY && !ONLY.test(name)) return;
   const t0 = Date.now();
   setTest(name);
   testNow = name;
@@ -280,6 +283,32 @@ try {
     mac.store.set('settings.songTapAction', null);
     await until(() => page.evaluate(() => !('songTapAction' in window.__remote.store.get().settings)), 5000,
       'back to cue on the page');
+  });
+
+  await T('NEXTSONG phone: the next song by name with its sign, one place down and skipped from the phone', async () => {
+    const sl = () => mac.store.currentSetlist();
+    const was = { ids: [...mac.store.navIds()], id: sl()?.id };
+    if (!was.id) mac.store.addSetlist('Phone set', was.ids, { select: true });
+    const list = [...sl().songIds];
+    await mac.ctl.selectSong(list[0], { index: 0 });
+    await page.click(tid('rf-tab-play'));
+    const nm = (i) => mac.store.getSong(sl().songIds[i]).name;
+    const says = () => page.evaluate(() => document.querySelector('[data-testid="rf-play-at"]').textContent);
+    await until(async () => (await says()).includes(`next: ${nm(1)}`), 5000, 'the next song');
+    assert.ok(await page.evaluate(() => !!document.querySelector('[data-testid="rf-play-next"]').dataset.load));
+    await page.click(tid('rf-tab-more'));
+    await page.click(tid('rf-more-setlist'));
+    await page.click(tid('v6-sl-title'));
+    await page.click(`${tid('v6-order-1')} [data-act="down"]`);
+    await until(() => sl().songIds[1] === list[2], 5000, 'moved on the Mac');
+    await page.click(`${tid('v6-order-1')} [data-act="skip"]`);
+    await until(() => (sl().skip || [])[0] === 1, 5000, 'skipped on the Mac');
+    await page.keyboard.press('Escape');
+    await until(() => page.evaluate((n) => document.querySelector('[data-testid="v6-go"]').textContent.includes(n), nm(2)),
+      5000, 'GO names the one after it');
+    mac.store.setSkip(sl().id, 1, false);
+    mac.store.moveSong(sl().id, 1, 2);
+    assert.deepEqual(sl().songIds, list);
   });
 
   await T('phone Edit: friendly subset first, More… for the whole panel; an EQ band edited lands on the Mac',
