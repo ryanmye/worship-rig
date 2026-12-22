@@ -252,8 +252,11 @@ TEST_SUITE("fade") {
     PadApp app;
     E a(app, t13::slot("synth", "warm-pad")), b(app, t13::slot("synth", "warm-pad", 1, R"("attack":5)"));
     for (E *e : {&a, &b}) {
+      e->pedal(true, 0.05);
       e->on(60, 0.1);
-      e->until(1);
+      e->off(60, 0.2);
+      e->on(60, 0.9);  // a re-strike under the pedal: the old voice leaves in 250 ms in both
+      e->until(2);
     }
     CHECK(t13::rms(a.L, 0.5, 0.9) > 1e-4);
     CHECK(std::memcmp(a.L.data(), b.L.data(), a.L.size() * sizeof(float)) == 0);
