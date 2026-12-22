@@ -18146,3 +18146,10 @@ Mac app over the self-test's null output, installed and used by real mouse and k
   sends the accepted value, not the raw one (1.45, not 1.4500000000000002, which settings.set then stored).
 - **Settings › Plugins**: a `map` field's lines have one order (numbers in order, then words by name): the Mac's
   answer follows a Swift dictionary, whose order changes from launch to launch. "Starting X…" goes once X runs.
+- **Presses and focus in Settings › Plugins** (settings-plugins.js). Any plugin's status change redrew the open page;
+  one landing between a press and its release replaced the button and the click was lost (Stop did nothing: seen with
+  ProPresenter retrying every second). Redraws wait while a press is down (1.5 s at most) and follow it. A redraw keeps
+  the focus on the page's button too (as on the list); Stop / Run and Enable / Disable hand it to each other.
+- **Connection errors in words** (RigPluginNetPolicy.swift `RigNetWords`): net.http / net.ws.open failures that are a
+  POSIX error say "nothing answers on that port (connection refused)", "no answer (timed out)" and so on, where a
+  plugin's status line read "net.http: POSIXErrorCode(rawValue: 61): Connection refused". Codes are unchanged.

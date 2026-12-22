@@ -860,6 +860,41 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await closeSettings();
     });
 
+    await T('Plugins (REAL22): a redraw never takes a click or the focus (a plugin whose status keeps changing)',
+      async () => {
+      await show();
+      await plPage('org.example.running');
+      const stop = '[data-testid="pl-stop-org.example.running"]';
+      const status = (text) => ev((t) => {
+        window.__pl.list.find((p) => p.id === 'org.example.running').status = { state: 'ok', text: t };
+        window.__pl.change();
+      }, text);
+      const light = (text) => until((t) => document.querySelector('[data-testid="pl-light-org.example.running"]')
+        ?.textContent.includes(t), text);
+      await page.focus(stop);
+      await status('Retrying in 5 s');
+      await light('Retrying in 5 s');
+      assert.equal(await ev(() => document.activeElement?.dataset.testid), 'pl-stop-org.example.running');
+      // a status that changes between the press and the release
+      const stops = (await calls('stop')).length;
+      const box = await page.locator(stop).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await status('Retrying in 4 s');
+      await page.waitForTimeout(250);
+      await page.mouse.up();
+      await until(() => document.querySelector('[data-testid="pl-row-org.example.running"]')?.dataset.state
+        === 'stopped');
+      assert.equal((await calls('stop')).length, stops + 1, 'the click counted');
+      // Stop's place has Run now, with the focus; pressing it with the keyboard runs it, and Stop has the focus
+      await until(() => document.activeElement?.dataset.testid === 'pl-run-org.example.running');
+      await page.keyboard.press('Enter');
+      await until(() => document.activeElement?.dataset.testid === 'pl-stop-org.example.running');
+      await status('Connected');
+      await back();
+      await closeSettings();
+    });
+
     await T('Plugins: its page has the cleaned log and the grants, read-only', async () => {
       await show();
       await plPage('org.example.running');
