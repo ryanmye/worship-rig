@@ -71,7 +71,7 @@
       <a class="btn ghost" href="#drone">Try the pads</a>
     </div>
     <p class="cta-note">For Macs with Apple Silicon (M1 or later), macOS 14.5 or later.
-      <a href="#download">Intel Mac? Download for Intel</a></p>
+      <a href="#download">Older Mac?</a></p>
 
     <figure class="hero-shot reveal">
       <div class="frame">
@@ -431,7 +431,8 @@
           <span class="which-label" id="which-label">Which Mac do you have?</span>
           <div class="seg" role="radiogroup" aria-labelledby="which-label">
             <button type="button" role="radio" data-arch="arm" aria-checked="true">M1 or newer</button>
-            <button type="button" role="radio" data-arch="intel" aria-checked="false" tabindex="-1">Intel</button>
+            <button type="button" role="radio" data-arch="intel" aria-checked="false" tabindex="-1">Intel, or older
+              macOS</button>
           </div>
           <div class="which-out" aria-live="polite">
             <div data-for="arm">
@@ -449,17 +450,12 @@
               <p class="detected small">Use the .zip only if the download above won't open.</p>
             </div>
             <div data-for="intel" hidden>
-              <p><b>Worship Rig 2.6 for Intel</b> · needs macOS 14.5 or later. It's the same app. I don't have an Intel
-                Mac, so it has only been tested on GitHub's: try it at home before you play it in a service.</p>
+              <p><b>Worship Rig 1.1.2</b> works on Intel Macs and macOS 12 to 14.4. Your songs move to 2.0 if you
+                upgrade later.</p>
               <div class="cta">
-                <a class="btn" id="download-intel" href="https://github.com/ryanmye/worship-rig/releases/download/v2.6.0/Worship-Rig-x64.dmg"
-                  title="Worship-Rig-x64.dmg, Intel">Download for Intel</a>
-                <a class="btn ghost" href="https://github.com/ryanmye/worship-rig/releases/download/v2.6.0/Worship-Rig-x64.zip"
-                  title="Worship-Rig-x64.zip, the same app">.zip instead</a>
+                <a class="btn" href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">Get 1.1.2</a>
+                <a class="btn ghost" href="https://github.com/ryanmye/worship-rig/releases">All versions</a>
               </div>
-              <p class="detected small">macOS older than 14.5? Use
-                <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">Worship Rig 1.1.2</a>. Your songs come
-                along if you move to 2 later.</p>
             </div>
           </div>
           <p class="detected" id="which-detected" hidden></p>
@@ -470,13 +466,13 @@
         <div class="mini reveal" id="requirements">
           <h3>What you need</h3>
           <ul class="req-list">
-            <li><b>A Mac</b> with macOS 14.5 Sonoma or later, Apple Silicon (M1 or newer) or Intel</li>
+            <li><b>A Mac with Apple Silicon</b> (M1 or newer), on macOS 14.5 Sonoma or later</li>
             <li><b>About 100 MB</b> of free space</li>
             <li><b>A MIDI keyboard</b> over USB. Optional: your computer keys play notes too</li>
             <li><b>Wired headphones or speakers</b>, or an audio interface. Bluetooth adds a delay you'll hear</li>
           </ul>
-          <p class="small-note">Not sure which Mac you have? Apple menu › About This Mac. "Chip: Apple M…" is
-            Apple Silicon, "Processor: … Intel" is Intel.</p>
+          <p class="small-note">Not sure which Mac you have? Apple menu › About This Mac. "Chip: Apple M…" means
+            you're set.</p>
         </div>
         <div class="mini reveal">
           <h3>iPad</h3>
@@ -581,10 +577,10 @@
     <div class="acc reveal">
       <details>
         <summary>Which Mac do I need?</summary>
-        <div class="ans"><p>Any Mac with macOS 14.5 or later. There are two downloads: one for Apple Silicon (M1 or later) and one
-          <a href="#download">for Intel</a>. On an older macOS, keep using
-          <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">Worship Rig 1.1.2</a>. If it says a newer
-          version is available, you can ignore that: 2 won't open there, and 1.1.2 keeps working as it is.</p></div>
+        <div class="ans"><p>Worship Rig 2 needs an Apple Silicon Mac (M1 or later) and macOS 14.5 or later. On an Intel Mac, or
+          on macOS 12 to 14.4, keep using
+          <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">Worship Rig 1.1.2</a>. If 1.1 on such a
+          Mac says 2.0 is available, you can ignore it: 1.1 keeps working as it is.</p></div>
       </details>
       <details>
         <summary>Is it really free?</summary>

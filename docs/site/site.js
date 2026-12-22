@@ -391,7 +391,7 @@
       }
       if (arch === 'x86') {
         pick('intel', false);
-        say('This looks like an Intel Mac. Check that macOS is 14.5 or later (Apple menu › About This Mac).');
+        say('This looks like an Intel Mac, so 1.1.2 is shown. Pick the other button if that\'s wrong.');
       } else if (arch === 'arm') {
         say('This looks like an Apple Silicon Mac. Check that macOS is 14.5 or later (Apple menu › About This Mac).');
       }

@@ -19,8 +19,8 @@ a GarageBand importer.
 
 It runs three ways, with the same screens:
 
-- **As a Mac app** ("Worship Rig.app", 2.0): macOS 14.5 or later, on Apple Silicon (M1 or later) or, from 2.6, Intel. It
-  plays through Worship Rig's own engine. This is the recommended way. On an older macOS, use
+- **As a Mac app** ("Worship Rig.app", 2.0): Apple Silicon (M1 or later), macOS 14.5 or later. It plays through
+  Worship Rig's own engine. This is the recommended way. On an Intel Mac or an older macOS, use
   [Worship Rig 1.1.2](https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2).
 - **On an iPad** (2.0, iPadOS 17.5 or later), installed from Xcode: see [The iPad app](#the-ipad-app).
 - **In Google Chrome**: double-click `Start Worship Rig.command`. Chrome plays through the browser's own audio
@@ -490,10 +490,10 @@ landscape for now.
 
 ## Running on your Mac
 
-**Downloads.** From 2.0, the Mac app needs macOS 14.5 or later. `Worship-Rig-arm64.dmg` is for Apple Silicon (M1
-or later) and `Worship-Rig-x64.dmg`, from 2.6, for Intel (tested only on GitHub's Intel machines). It opens a window where you drag the app to Applications, and the `.zip` holds the same app if
-you'd rather unzip it. It isn't notarized, so the first open needs the Gatekeeper steps below. For an older
-macOS, the [1.1.2 release](https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2) has four files
+**Downloads.** From 2.0, the Mac app is for Apple Silicon (M1 or later) with macOS 14.5 or later:
+`Worship-Rig-arm64.dmg` opens a window where you drag the app to Applications, and the `.zip` holds the same app if
+you'd rather unzip it. It isn't notarized, so the first open needs the Gatekeeper steps below. For an Intel Mac or
+macOS 12 to 14.4, the [1.1.2 release](https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2) has four files
 (**arm64** and **x64**, each as .dmg and .zip, about 200 MB each, about 370 MB installed).
 
 **Building the 1.x (Electron) app** (from source, for testing; 2.0 has no Electron release, see

@@ -50,13 +50,4 @@ Plugin API 1.5 adds `mini`, to choose what the menu bar shows; plugins written f
 ### Updating
 
 From 2.0.2 or later: Settings › About › **Update and restart**. From an older version: download 2.6, open the .dmg and
-drag Worship Rig over the old app; your songs stay. Needs macOS 14.5 or later.
-
-### Intel Macs
-
-For the first time since 1.1.2 there is a version for Macs with an Intel processor: `Worship-Rig-x64.dmg`. It is the same app
-and needs macOS 14.5 or later. It has only been tested on GitHub's Intel machines, not on a Mac at home, so try it before you
-play it in a service, and please say how it goes. It is added to this page a little after the other files.
-
-**On 1.1.2?** Import your songs when 2.6 offers it. If your Mac can't run macOS 14.5, stay on 1.1.2 and ignore its message
-about a newer version.
+drag Worship Rig over the old app; your songs stay. Still needs an Apple Silicon Mac with macOS 14.5 or later.

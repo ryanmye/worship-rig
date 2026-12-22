@@ -28,8 +28,6 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const DMG = 'https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.dmg';
 const ZIP = 'https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.zip';
 const V112 = 'https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2';
-// INTEL (D93): a fixed release, not releases/latest: the Intel files join a release after it is out
-const INTEL = /^https:\/\/github\.com\/ryanmye\/worship-rig\/releases\/download\/v2\.\d+\.\d+\/Worship-Rig-x64\.dmg$/;
 const VIEWPORTS = [[390, 844], [820, 1180], [1440, 900]];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
   '.svg': 'image/svg+xml',
@@ -244,9 +242,7 @@ async function interact(page, tag, w) {
   check(await focusRing(), `${tag}: focus ring on Which file`);
   await page.keyboard.press('ArrowRight');
   check(await attr('[data-arch="intel"]', 'aria-checked') === 'true', `${tag}: ArrowRight picks Intel`);
-  check(await page.isVisible(`[data-for="intel"] a[href="${V112}"]`), `${tag}: Intel shows the 1.1.2 link`);
-  check(await page.isVisible('#download-intel') && INTEL.test(await attr('#download-intel', 'href')),
-    `${tag}: Intel shows its own download`);
+  check(await page.isVisible(`[data-for="intel"] a[href="${V112}"]`), `${tag}: Intel shows the 1.1.2 button`);
   check(!(await page.isVisible('#download-dmg')), `${tag}: Intel hides the 2.0 button`);
   await page.keyboard.press('ArrowLeft');
   check(await page.isVisible('#download-dmg'), `${tag}: back to Apple Silicon`);
