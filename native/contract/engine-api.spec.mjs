@@ -10,7 +10,9 @@
 // slots.<i>.attack) and 'roomCut' (fx.reverb.lowCut / highCut))
 // SURROUND (D75): 1.5.0 = a plugin's music around the listener (additive: hello minor 11, capability 'surround': `config
 // {surround}`, `play {e:'spot'}`, `play {spot}`, `sound {pos, secs}`)
-export const CONTRACT_VERSION = '1.5.0';
+// SHIMMER (D77): 1.6.0 = the Room's shimmer (additive: hello minor 12, capability 'roomShimmer': fx.reverb.shimmer,
+// fx.reverb.shimmerFifth)
+export const CONTRACT_VERSION = '1.6.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -405,6 +407,8 @@ export const PARAM_BEHAVIOUR = [
   { match: '^fx\\.reverb\\.(lowCut|highCut)$', co: 'path',
     smoothing: 'on / off a 30 ms linear crossfade at the cut; between two cuts an octave glide, tau 40 ms, k-rate',
     drives: 'reverb return low cut / high cut', ref: 'native only (D72)' },
+  { match: '^fx\\.reverb\\.shimmer(Fifth)?$', co: 'path', smoothing: 'glide tau 80 ms; 0 = the loop is not there',
+    drives: 'reverb feedback through the octave shifter', ref: 'native only (D77)' },
   { match: '^fx\\.delay\\.(time|sync)$', co: 'fx.delay.time',
     smoothing: '<=5%: linear delay glide max(.5, 20|d|) s; else line switch', drives: 'delay lines',
     ref: 'fx.js:1262' },

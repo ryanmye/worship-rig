@@ -142,7 +142,8 @@ export async function u5bTests(x) {
         const extra = union[kind].map(rel).filter((a) => !todaySet.has(a));
         // DRONESPEED (D63): the pad's Speed is a control in the v6 Edit only (today's Drone shows it read-only)
         // ATTACK (D72): the Room's cuts too
-        const v6Only = { drone: ['drone.padSpeed'], effects: ['fx.reverb.highCut', 'fx.reverb.lowCut'] }[kind] || [];
+        const v6Only = { drone: ['drone.padSpeed'], effects: ['fx.reverb.highCut',
+          'fx.reverb.lowCut', 'fx.reverb.shimmer', 'fx.reverb.shimmerFifth'] }[kind] || [];
         assert.deepEqual(extra, v6Only, `${kind}: v6 binds more than today: ${extra.join(', ')}`);
       }
       // real writes: Space room / Echo choice → today's preset paths; a Sends cell → the strip chip's path

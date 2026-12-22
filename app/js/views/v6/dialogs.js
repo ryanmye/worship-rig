@@ -38,7 +38,7 @@ function mixOnlyName(live, prev) {
   const words = [];
   const preset = (list, own) => (song) => matchPreset(list, fxReader(song))?.name || own;
   for (const [name, keys, unit] of [[preset(SPACE_PRESETS, 'Own room'),
-    ['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut'], 'reverb'],
+    ['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut', 'shimmer', 'shimmerFifth'], 'reverb'],
     [preset(ECHO_PRESETS, 'Own Echo'), ['time', 'feedback', 'pingpong', 'tone', 'sync', 'returnGain'], 'delay']]) {
     const differs = keys.some((k) => {
       const off = describe(`fx.${unit}.${k}`);

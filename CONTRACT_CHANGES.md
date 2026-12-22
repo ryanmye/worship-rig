@@ -18415,3 +18415,33 @@ untouched; no new third-party code; no bridge change.
 
 - **Tests.** core tests/test_surround.cpp, test_surround_cpu.cpp, test_sound.cpp; unit plugins/surround; swift-unit surround;
   settings "SURROUND"; ui-v6 panels "SURROUND"; the self-test's `plugins-surround` row.
+
+## SHIMMER (2.6): the Room's tail fed back an octave up; Plate, Chapel, Shimmer rooms (D77)
+
+- **Rows** `fx.reverb.shimmer` (0..1, 0 = off) and `fx.reverb.shimmerFifth` (0 / 1), both `offAbsent` and `native`: stored only
+  when on, never sent to the web engine. In SCENE_FX, "Song's own" and the snapshot names, as the cuts are.
+- **Core.** `fx/shimmer.h`: 8192-sample Hann frames every 1024 (at 44.1 and 48 kHz), each bin's phase doubled, an inverse FFT of
+  half the length: an octave up. The fifth: the phase times three, every third sample. Weights per bin: under 220 Hz out, 6 dB an
+  octave over 2.2 kHz, 12 more over 4.2 kHz, nothing over 11 kHz. `ReverbUnit::shimmer`: the sum of the slots (before the cuts),
+  L + R at -3 dB, through it and into the slots' input a quantum later; gain 0.65 / sqrt(IR energy) x amount, glide 80 ms. Under
+  -130 dBFS the loop is let go and the Room rests as before. `ReverbPool::setShimmer`; copies (output pairs, Surround) start with it
+  and follow it. The frozen drone's loop has it (`FreezeEnv`), with three times the pre-roll.
+- **Bridge** minor 12, capability `roomShimmer`, contract 1.6.0.
+- **UI.** Edit > Effects > Room: Shimmer (off to strong), a line of text, and Add a fifth, shown while there is shimmer. "Shimmer"
+  no longer describes the chorus or the high cut.
+- **Named rooms** (`fx-presets.js`) `plate`, `chapel`, `shimmer`. Every room lists the two rows; `PLAIN` was `NO_CUTS`.
+- **Not in** the plugin song format (`plugin-songs.js` NOT_IN_FORMAT): API 1.4 stays as it is.
+- **Measured** (48 kHz unless it says otherwise; Warm Pad chords, Hall, amount 1):
+
+  | | |
+  |---|---|
+  | the shifter on a chord: notes / anything else | in tune / 38 dB or more under them |
+  | off against 2.5.0, all 118 golden fixtures | the same bytes |
+  | the Room's return, octaves at 500 / 1k / 2k / 4k Hz | 60 %: +1.8 / +5.2 / +4.5 / +8 dB; 100 %: +3.8 / +10 / +12.5 / +19 (4k is still 11 dB under 1k) |
+  | the Room's return, whole | +1.9 dB at 60 %, +5.4 dB at 100 % |
+  | the whole mix (dry pad and Room) | +0.6 dB at 60 %, +2.1 dB at 100 % |
+  | flutter at the frames' rate (47 Hz) on a held chord | none over the Room's own |
+  | mix summed to mono | -1.9 dB (-1.05 without); the return alone -3.4 (-3.2 without) |
+  | noise into the largest, brightest room, amount 1, fifth, 60 s | level steady, then dies away |
+  | CPU of the Room, one M4 core | 0.66 to 0.86 % (0.59 to 0.69 % off) |
+- **Tests.** core tests/test_shimmer.cpp; shell shimmer.test.mjs; ui-v6-edit "SHIMMER (D77)".

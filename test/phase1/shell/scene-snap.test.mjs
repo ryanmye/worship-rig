@@ -815,7 +815,8 @@ test('scenes.take (the views’ funnel): a field the playing scene holds goes on
   const saved = store.currentSong().scenes[0];
   assert.equal(saved.slots[0].sends.reverb, 0.33);
   assert.equal(saved.drone.mode, 'synth');
-  assert.deepEqual(saved.fx.reverb, { ...own.patch.fx.reverb, lowCut: 20, highCut: 20000 });
+  assert.deepEqual(saved.fx.reverb, { ...own.patch.fx.reverb, lowCut: 20, highCut: 20000, shimmer: 0,
+    shimmerFifth: 0 });
   ctl.scenes.go(null);
   assert.equal(ctl.scenes.take('fx.reverb.size', 0.1), false, 'no scene plays: the store write');
   void id;

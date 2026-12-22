@@ -108,7 +108,8 @@ const fxFromPaths = (params) => {
 };
 const START = 0.25; // stimulus start (s); with its own 0.25 s lead the signal begins at 0.5 s
 
-for (const sp of SPACE_PRESETS) {
+// SHIMMER (D77): the oracle (the web engine) can't play a room with a cut or shimmer
+for (const sp of SPACE_PRESETS.filter((p) => !['plate', 'chapel', 'shimmer'].includes(p.id))) {
   const fx = fxFromPaths(sp.params);
   const size = fx.reverb.size ?? 0.5;
   add({

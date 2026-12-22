@@ -218,6 +218,8 @@ ParamRead globalRow(Model &m, const ParamRow &row) {
   if (k == "fx.reverb.returnGain") return num(p.reverb.returnGain);
   if (k == "fx.reverb.lowCut") return num(p.reverb.lowCut);
   if (k == "fx.reverb.highCut") return num(p.reverb.highCut);
+  if (k == "fx.reverb.shimmer") return num(p.reverb.shimmer);
+  if (k == "fx.reverb.shimmerFifth") return num(p.reverb.shimmerFifth);
   if (k == "fx.delay.time") return num(p.delay.time);
   if (k == "fx.delay.sync") return enumValue(row, p.delay.sync);
   if (k == "fx.delay.feedback") return num(p.delay.feedback);

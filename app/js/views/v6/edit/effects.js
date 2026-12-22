@@ -18,7 +18,7 @@ import { choice } from './choice.js'; // UI-26: ≤ 5 options = segmented button
 export const EFFECTS_CATS = Object.freeze([
   { id: 'space', label: 'Room', blurb: 'the reverb everything plays in' }, // UI-4: was "Space" (the id stays)
   { id: 'echo', label: 'Echo', blurb: 'repeats every instrument can send into' },
-  { id: 'chorus', label: 'Chorus', blurb: 'a shimmer, mostly for pads and electric piano' },
+  { id: 'chorus', label: 'Chorus', blurb: 'gentle movement, mostly for pads and electric piano' },
   { id: 'sends', label: 'Sends', blurb: 'how much of each instrument goes into Room and Echo' },
 ]);
 
@@ -32,8 +32,8 @@ const SYNC_OPTS = [
 const SYNC_NAMES = { '1/4': 'Quarter notes', '1/8d': 'Dotted eighths', '1/8': 'Eighth notes' };
 const SYNC_SHORT = { '1/4': 'quarters', '1/8d': 'dotted 8ths', '1/8': 'eighths' };
 const SYNC_BEATS = { '1/4': 1, '1/8d': 0.75, '1/8': 0.5 };
-const SPACE_HINTS = { dry: 'no room', room: 'small, close', stage: 'medium', hall: 'big, warm', cathedral: 'huge, long',
-  wash: 'pad-only' };
+const SPACE_HINTS = { dry: 'no room', room: 'small, close', plate: 'bright, quick', stage: 'medium',
+  chapel: 'dark, soft', hall: 'big, warm', cathedral: 'huge, long', wash: 'pad-only', shimmer: 'octave glow' };
 const ECHO_CHIPS = [
   { id: 'none', name: 'Off', hint: 'no echo', words: 'no echo' },
   { id: 'slapback', name: 'Slapback', hint: '1 repeat', words: 'a slapback echo' },
@@ -43,7 +43,8 @@ const ECHO_CHIPS = [
 ];
 const OWN_MIX = 'your own mix';
 const DELAY_KEYS = ['time', 'feedback', 'pingpong', 'tone', 'sync', 'returnGain'];
-const REVERB_KEYS = ['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut']; // ATTACK (D72): + the cuts
+// ATTACK (D72): + the cuts; SHIMMER (D77)
+const REVERB_KEYS = ['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut', 'shimmer', 'shimmerFifth'];
 const band = (v, cuts, words) => {
   const n = Number(v) || 0;
   for (let k = 0; k < cuts.length; k++) if (n < cuts[k]) return words[k];
@@ -53,6 +54,7 @@ const sizeWord = (v) => band(v, [0.25, 0.5, 0.75], ['Small', 'Medium', 'Large', 
 const darkWord = (v) => band(v, [0.35, 0.6], ['Bright', 'Medium', 'Dark']);
 const preWord = (v) => band(v, [0.012, 0.04], ['Tight', 'Short', 'Long']);
 const repeatsWord = (v) => band(v, [0.15, 0.35, 0.6], ['One', 'Few', 'Several', 'Many']);
+const shimmerWord = (v) => (Number(v) <= 0.0005 ? 'Off' : band(v, [0.35, 0.7], ['A little', 'Clear', 'Strong']));
 const toneWord = (v) => band(v, [0.35, 0.6], ['Dark', 'Medium', 'Bright']);
 const timeWord = (v) => band(v, [0.15, 0.5], ['Short', 'Medium', 'Long']);
 const speedWord = (v) => band(v, [0.6, 1.5], ['Slow', 'Medium', 'Fast']);
@@ -221,13 +223,32 @@ export function mountEffects(host, ctx, opts, env) {
       // as the pad drone says it (DRONEPAD S5): only the browser's own engine lacks them
       setText(cutSay, on && browserEngine(ctx.engine)
         ? 'In this browser the Room plays without its cuts; they play in the Worship Rig app.'
-        : 'The cuts shape only the Room: Low cut clears mud, High cut softens its shimmer.');
+        : 'The cuts shape only the Room: Low cut clears mud, High cut softens its top.');
+    });
+    // SHIMMER (2.6, D77): the room's tail fed back an octave up; the fifth goes with it, so it waits for some shimmer
+    const shimmer = ws(binder, 'fx.reverb.shimmer', { label: 'Shimmer', word: shimmerWord,
+      format: (v) => (Number(v) > 0.0005 ? pct(v) : ''), ends: ['off', 'strong'] });
+    shimmer.el.classList.add('v6e-tall');
+    shimmer.el.dataset.testid = 'v6e-fx-shimmer';
+    const fifth = binder.ctl('fx.reverb.shimmerFifth', (onChange) => C.toggle({
+      label: 'Add a fifth', title: 'A fifth above the octave as well', onChange,
+    }), { write: (v) => set('fx.reverb.shimmerFifth', v ? 1 : 0) });
+    fifth.el.dataset.testid = 'v6e-fx-shimmerfifth';
+    const fifthRow = h('div.v6e-row', {}, fifth.el);
+    const shimmerSay = h('p.v6e-hint', { 'aria-live': 'polite', 'data-testid': 'v6e-fx-shimmersay' });
+    binder.fn(['patch.fx.reverb'], () => {
+      const on = Number(val('fx.reverb.shimmer')) > 0.0005;
+      fifthRow.hidden = !on;
+      setText(shimmerSay, on && browserEngine(ctx.engine)
+        ? 'In this browser the Room plays without its shimmer; it plays in the Worship Rig app.'
+        : 'Shimmer sends the room’s tail back an octave up, so held chords bloom.');
     });
     return h('div.v6e-fxspace', {}, room.row, blurb,
       ws(binder, 'fx.reverb.size', { label: 'Size', word: sizeWord, format: pct, ends: ['small', 'huge'] }).el,
       ws(binder, 'fx.reverb.damp', { label: 'Darkness', word: darkWord, format: pct, ends: ['bright', 'dark'] }).el,
       ws(binder, 'fx.reverb.predelay', { label: 'Pre-delay', word: preWord, format: ms, ends: ['tight', 'late'] }).el,
       lvl(binder, 'fx.reverb.returnGain').el,
+      shimmer.el, shimmerSay, fifthRow,
       cut('lowCut', 'Low cut', ['off', 'thinner']), cut('highCut', 'High cut', ['darker', 'off']), cutSay);
   }
 
@@ -312,7 +333,7 @@ export function mountEffects(host, ctx, opts, env) {
     binder.fn(['patch.fx.chorus'], () => {
       const on = Number(val('fx.chorus.returnGain')) > 0.0001;
       const rate = Number(val('fx.chorus.rate')) || 0;
-      setText(blurb, on ? `${rate < 0.6 ? 'A slow shimmer' : rate < 1.5 ? 'A steady shimmer' : 'A fast wobble'}.`
+      setText(blurb, on ? `${rate < 0.6 ? 'A slow sway' : rate < 1.5 ? 'A steady sway' : 'A fast wobble'}.`
         : 'Off for this song: raise its Level to use it.');
     });
     return h('div.v6e-fxchorus', {}, blurb, depth.el, speed.el, lvl(binder, 'fx.chorus.returnGain').el,

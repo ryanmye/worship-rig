@@ -7,6 +7,8 @@
 //     [connected ? input : silence] -> predelay line A x pg[0] + line B x pg[1] -> convolver -> x out gain
 //   sum of the slots -> low cut -> high cut (ReturnCut; off = the samples pass untouched) -> x returnGain
 //   (param 0) -> x wheel (param 1) -> io.out
+// SHIMMER (D77): while it is on, the sum of the slots (before the cuts) goes through the pitch shifter (fx/shimmer.h) and,
+// from the next quantum on, into the slots with their input. Off: neither is touched.
 // Up to kSlots units render at once (the active one and up to three still fading out after quick size changes;
 // JS keeps every fading unit connected too). A slot whose input has been silent for longer than its predelay buffer
 // plus its convolver tail is skipped (its state is all zeros then; output unchanged), which is the native form of
@@ -21,6 +23,7 @@
 #include "dsp/biquad.h"
 #include "dsp/convolver.h"
 #include "fx/reverb.h"
+#include "fx/shimmer.h"
 #include "graph/unit.h"
 #include "time/param.h"
 
@@ -131,6 +134,10 @@ class ReverbUnit final : public Unit {
 
   /** ATTACK (D72): control side, before the unit is attached: the return's cuts (Hz; 20 / 20000 = off). */
   void initCuts(double lowCut, double highCut);
+  /** SHIMMER (D77): control side, before the unit is attached. */
+  void initShimmer(double amount, double fifth);
+  /** The loop's gain for an amount 0..1. */
+  static double shimmerGain(double amount);
   /** Control side, before the unit is attached: the first unit, active at once (Reverb.init). */
   void installInitial(ConvUnit *u);
   /** INTERFACE-CHANGE(out-skeptic F1): control side, before the unit is attached: a unit parked in its render slot
@@ -156,12 +163,19 @@ class ReverbUnit final : public Unit {
   void setUnitPd(Slot &sl, double p);
   void pdTo(Slot &sl, double p, double when);
   void giveBackLater(Owned *p);
+  void shimmer(const RenderContext &ctx, const float *const wet[2]);
   void renderSlot(const RenderContext &ctx, Slot &sl, const float *const feed[2], float *const acc[2]);
 
   double sr_;
   wa::Biquad hpf_[2], lpf_[2];
   wa::Param ret_, wheel_{wa::Param(1.0)};
   ReturnCut lowCut_{wa::BiquadType::Highpass, 20.0}, highCut_{wa::BiquadType::Lowpass, 20000.0};  // ATTACK (D72)
+  // SHIMMER (D77): the params hold what was asked for; the loop's gain and the fifth's glide to it
+  Shimmer shimmer_;
+  wa::Param shimmerAmount_{wa::Param(0.0, 0.0f, 1.0f)}, shimmerFifth_{wa::Param(0.0, 0.0f, 1.0f)};
+  double loop_ = 0, fifth_ = 0;
+  bool looping_ = false, fed_ = false;  // the shifter has history; loopBack_ holds this quantum's share
+  alignas(16) float loopBack_[kQ] = {};
   Slot slots_[kReverbSlots];
   unsigned active_ = 0;
   double nextTime_ = 0;  // engine time of the next quantum to render (commands apply before it)

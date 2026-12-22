@@ -37,7 +37,7 @@ test('migrate is idempotent and preserves unknown fields at every level', () => 
   raw.settings.someNewSetting = 'yes';
   raw.songs[id].color = 'teal';
   raw.songs[id].patch.slots[0].customKnob = 0.4;
-  raw.songs[id].patch.fx.reverb.shimmer = 0.2;
+  raw.songs[id].patch.fx.reverb.futureKnob = 0.2;
   raw.songs[id].drone.extra = true;
   raw.setlists[raw.setlistOrder[0]].date = '2026-10-04';
   const m1 = migrate(raw);
@@ -47,7 +47,7 @@ test('migrate is idempotent and preserves unknown fields at every level', () => 
   assert.equal(m1.settings.someNewSetting, 'yes');
   assert.equal(m1.songs[id].color, 'teal');
   assert.equal(m1.songs[id].patch.slots[0].customKnob, 0.4);
-  assert.equal(m1.songs[id].patch.fx.reverb.shimmer, 0.2);
+  assert.equal(m1.songs[id].patch.fx.reverb.futureKnob, 0.2);
   assert.equal(m1.songs[id].drone.extra, true);
   assert.equal(m1.setlists[raw.setlistOrder[0]].date, '2026-10-04');
 });

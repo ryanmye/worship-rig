@@ -50,6 +50,7 @@ struct FreezeEnv {
   std::string irKey;
   double predelay = 0, wet = 0;
   double lowCut = 20, highCut = 20000;  // ATTACK (D72): the return's cuts
+  double shimmer = 0, shimmerFifth = 0;  // SHIMMER (D77)
 };
 
 /** What renderDroneLoop returns (drone-freeze.js). */
