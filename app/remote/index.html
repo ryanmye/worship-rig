@@ -534,11 +534,11 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       if (it.type === 'toggle') act(it, !x.value);
       else act(it, undefined, typeof x.pressed === 'boolean' ? x.pressed : x.label);
     });
-    return { el: el, row: true, update: function (y, off) {
+    return { el: el, row: true, alone: true, update: function (y, off) {
       x = y;
       var on = y.type === 'toggle' ? !!y.value : y.pressed === true;
       setText(el, str(y.label) + (y.type === 'toggle' ? (on ? ': on' : ': off') : ''));
-      el.className = 'btn' + (y.style === 'primary' ? ' main' : '') + (on ? ' on' : '')
+      el.className = 'btn' + (this.alone ? ' wide' : '') + (y.style === 'primary' ? ' main' : '') + (on ? ' on' : '')
         + (el.textContent.length > 14 ? ' long' : '');
       if (typeof y.pressed === 'boolean' || y.type === 'toggle') el.setAttribute('aria-pressed', String(on));
       el.disabled = off;
@@ -681,6 +681,8 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
       if (p.row && !row) el.appendChild(row = make('div', 'row'));
       (p.row ? row : el).appendChild(p.el);
       if (!p.row) row = null;
+      else p.alone = row.childNodes.length === 1;
+      if (p.row && parts.length && !p.alone) parts[parts.length - 1].alone = false;
       parts.push(p);
       words = words || ORDER[items[i].type] === 1;
     }

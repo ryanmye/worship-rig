@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import * as pw from 'playwright';
 import { launch, skippedNote } from '../pw-browser.mjs';
-import { findDevHost, pairPage, sleep, startMac, until, watchPage } from './fake-mac.mjs';
+import { findDevHost, killMacs, pairPage, sleep, startMac, until, watchPage } from './fake-mac.mjs';
 import { ID } from '../remote/fake-plugin.mjs';
 
 const SHOTS = process.env.SHOTS || '';
@@ -155,8 +155,9 @@ try {
     await waitCard(page, /^Morning · Playing · Morning in Bm · Stop · /);
     // the light theme, on both
     for (const [p, name] of [[page, 'full-phone-light'], [full.page, 'full-ipad-light']]) {
-      await p.evaluate(() => window.__remote.store.set('settings.theme', 'daylight-v2'));
-      await sleep(400);
+      await p.evaluate(() => window.__remote.store.set('settings.theme', 'sanctuary-day'));
+      await until(() => p.evaluate(() => document.documentElement.dataset.mode === 'light'), 5000, 'light');
+      await sleep(300);
       await shot(p, name);
     }
     await full.ctx.close();
@@ -207,8 +208,9 @@ try {
     mac.plug.set({ asleep: false });
     await waitCard(page, /^Rain · Playing/);
     watched[0].allow = /WebSocket|ERR_|Failed to load/;
-    await page.evaluate(() => { window.__remote.transport.stop(); });
+    killMacs();
     await waitCard(page, 'Rain · No connection to the Mac. What plays there may still be playing. · Stop (off) · 100 %');
+    assert.equal(await visible(page, tid('rf-panel-plugins')), true);
     await shot(page, 'full-phone-no-connection');
   });
 

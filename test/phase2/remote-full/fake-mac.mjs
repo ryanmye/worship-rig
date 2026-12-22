@@ -266,6 +266,7 @@ export async function startMac(bin, o = {}) {
   const child = spawn(bin, [...(o.port ? ['--port', String(o.port)] : ['--any-port']), ...full, '--page', BASIC],
     { stdio: ['pipe', 'pipe', 'inherit'] });
   running.add(child);
+  child.stdin.on('error', () => {}); // killed by a test (killMacs)
   child.once('exit', () => running.delete(child));
   // switch-on review N8: the Mac's screen lock reaches remote-host as remote-mac.js passes it (screenLocked()) and
   // the server as `screenlock 0|1` (rig_remote_set_screen_locked); host.flush() sends the ctl that says so

@@ -29,7 +29,7 @@ export const MODULES = Object.freeze([
   { id: 'settings', label: 'Settings', icon: '⚙︎', panel: 'settings' },
   { id: 'device', label: 'Device', icon: 'ⓘ', panel: 'device' },
   // PHONECARD (D92): a plugin that plays; there only while the Mac has one that could (`setPlugin`), under its own title
-  { id: 'plugins', label: 'Plugin', icon: '∿', panel: 'plugins', tab: true, plugin: true },
+  { id: 'plugins', label: 'Plugin', icon: '≋', panel: 'plugins', tab: true, plugin: true },
 ]);
 const byId = new Map(MODULES.map((m) => [m.id, m]));
 
