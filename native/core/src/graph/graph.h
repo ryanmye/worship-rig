@@ -119,6 +119,7 @@ class Graph final : private EventSink {
   void apply(const Command &c);
   void applyParam(const Command &c);
   void cutSteps(const Command &c);                              // INTERFACE-CHANGE(ARP) D76
+  void endSameStep(const Command &on);
   void moveSteps(std::uint32_t from, std::uint32_t to);
   void adoptRate(double sr);
   void garbage(GarbageKind k, void *p);

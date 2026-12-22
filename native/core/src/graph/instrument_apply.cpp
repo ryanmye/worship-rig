@@ -16,7 +16,10 @@ void Instrument::apply(const Command &c) {
         level_.onNote(levelTime(c.frame));
         tags->tagNext(true, static_cast<int>((c.aux >> 16) & 0xff) - 1);  // SURROUND (D75): its spot, or -1
       }
+      inst::VoiceTags *const gained = (c.sub & kNoteGain) ? voiceTags() : nullptr;  // INTERFACE-CHANGE(ARP) D76
+      if (gained) gained->gainNext(static_cast<float>(c.f.a));
       noteOn(note, vel, static_cast<float>(g), c.frame);
+      if (gained) gained->gainNext(1);
       if (tags) tags->tagNext(false, -1);
       break;
     }

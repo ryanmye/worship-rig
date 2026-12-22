@@ -285,7 +285,7 @@ class Perform {
   double tOf(double when) const;
   std::int64_t frameOf(double t) const;
   void sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel = 0, double fade = 0, bool carry = false,
-                bool plugin = false, int spot = -1);
+                bool plugin = false, int spot = -1, double gain = 1);
   /** SURROUND (D75): the spot of a plugin's note on this channel (-1: none, or an instrument that can't be placed); the
    *  strip is ready for it. */
   int placeNote(const Channel &ch, const NoteOwn &own, double t);

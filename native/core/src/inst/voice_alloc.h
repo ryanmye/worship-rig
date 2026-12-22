@@ -99,6 +99,7 @@ class VoicePool final : public VoiceTags {
     float share = 0;
     // SURROUND (D75): a plugin's voice: its spot, and the field's pair it plays in while it is placed (-1 = none)
     std::int8_t spot = -1, pair = -1;
+    float gain = 1;  // ARP (D76)
   };
 
   explicit VoicePool(StealPolicy policy = StealPolicy::ReleasedByWhen, unsigned prefaultSlots = kPrefaultVoices)
@@ -169,6 +170,7 @@ class VoicePool final : public VoiceTags {
     m.share = next_ ? 1.0f : 0.0f;
     m.spot = next_ ? nextSpot_ : std::int8_t{-1};
     m.pair = -1;
+    m.gain = nextGain_;
     if (next_) ++tagged_;
     ++live_;
     ++playing_;

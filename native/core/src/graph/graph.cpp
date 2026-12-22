@@ -265,6 +265,13 @@ void Graph::cutSteps(const Command &c) {
       if (isStep(heap_[k]) && heap_[k].op == Op::NoteOff && heap_[k].f.e == on.f.e) heap_[k].op = Op::None;
     on.op = Op::None;
   }
+  if (c.aux & 2u) {
+    const std::int64_t last = std::max(c.frame, frame_) + static_cast<std::int64_t>(c.f.b);
+    for (std::size_t i = 0; i < heapN_; ++i)
+      if (isStep(heap_[i]) && heap_[i].target == c.target && heap_[i].f.e <= c.f.a)
+        heap_[i].frame = std::min(heap_[i].frame, last);
+    std::make_heap(heap_, heap_ + heapN_, later);
+  }
   if (!(c.aux & 1u)) return;
   for (std::size_t i = 0; i < heapN_; ++i) {
     if (!isStep(heap_[i]) || heap_[i].target != c.target || heap_[i].f.e > c.f.a) continue;
@@ -272,6 +279,19 @@ void Graph::cutSteps(const Command &c) {
     heap_[i].op = Op::None;
     off.frame = c.frame;
     if (units_[c.target]) units_[c.target]->apply(off);
+  }
+}
+
+void Graph::endSameStep(const Command &on) {
+  // steps may overlap; an instrument lets go by note, so the note's own earlier step ends here, not in the new one
+  for (std::size_t i = 0; i < heapN_; ++i) {
+    if (!isStep(heap_[i]) || heap_[i].op != Op::NoteOff || heap_[i].target != on.target ||
+        (heap_[i].aux & 0xff) != (on.aux & 0xff) || heap_[i].f.e >= on.f.e)
+      continue;
+    Command off = heap_[i];
+    heap_[i].op = Op::None;
+    off.frame = on.frame;
+    units_[on.target]->apply(off);
   }
 }
 
@@ -376,6 +396,7 @@ void Graph::apply(const Command &c) {
             return;
           }
         }
+        if (c.op == Op::NoteOn && (c.sub & kNoteStep)) endSameStep(c);  // INTERFACE-CHANGE(ARP) D76
         u->apply(c);
         if (c.op == Op::NoteOn) limitVoices(u, c.frame);  // INTERFACE-CHANGE(D4)
       }

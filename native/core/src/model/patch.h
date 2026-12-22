@@ -36,6 +36,7 @@ struct SlotPatch {
   int arpRate = 1;    // enum index of slots.<i>.arpRate (1/4|1/8|1/8t|1/16|1/8d)
   int arpOctaves = 1;
   double arpLength = 0.8;
+  double arpFeel = 0.5;  // 0 = exact
   int chord = 0;      // enum index of slots.<i>.chord (off|triad|sus2|add9|open)
   bool chordBass = false;
   TouchPatch touch;

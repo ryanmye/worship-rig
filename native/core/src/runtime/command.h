@@ -108,8 +108,8 @@ enum class Op : std::uint16_t {
   NoteSource = 29,
   // INTERFACE-CHANGE(ARP) D76: takes back the arpeggiator steps of an instrument that have not sounded yet. target =
   // instrument slot; the pending NoteOns with kNoteStep and a number (f.e) up to f.a go, each with its NoteOff (the same
-  // number). aux bit 0: the NoteOffs that are left (steps that sound now) come at once. A MoveUnit takes pending steps
-  // along.
+  // number). aux bit 0: the NoteOffs that are left (steps that sound now) come at once; bit 1: within f.b frames. A
+  // MoveUnit takes pending steps along.
   StepCut = 30
 };
 
@@ -123,6 +123,9 @@ inline constexpr std::uint16_t kNoteFade = 1, kNoteCarry = 2;
 inline constexpr std::uint16_t kNotePlugin = 4;
 /** ARP (D76): Command::sub flag of a NoteOn and its NoteOff: a step sent ahead (f.e = its number); see Op::StepCut. */
 inline constexpr std::uint16_t kNoteStep = 8;
+/** ARP (D76): Command::sub flag of a NoteOn: the note plays at gain f.a on top of its velocity (Easy Chord's notes
+ *  together are about as loud as one; the arpeggiator's accents). */
+inline constexpr std::uint16_t kNoteGain = 16;
 /** Command::sub of an Op::PluginLevel. */
 inline constexpr std::uint16_t kLevelSettle = 1, kLevelFrom = 2;
 
