@@ -102,7 +102,7 @@ func testPanelManifest() {
     expect(m.panelTitle == "Ambient", "panel: title")
     expect(panelManifest(panel: false).panelTitle == nil, "panel: none without the block")
     expect(panelManifest("importer").panelTitle == "Ambient", "panel: an importer may have one")
-    expect(RigPluginAPI.version == "1.1", "panel: this host speaks API 1.1")
+    expect(RigPluginAPI.version == "1.2", "panel: this host speaks API 1.2")
 }
 
 func testPanelSession() {

@@ -38,6 +38,7 @@ const NEW_PERMS = {
   read: [{ pick: 'folder', label: 'Your library folder', types: ['.exs', '.wav'] }],
   write: ['samples'], convert: true, quotaGB: 40, notify: true,
   panel: true, // PANELS (2.2): a sidebar tab, its own line on the sheet
+  window: true, // WINDOW (2.3): its own window
 };
 
 function installFakeNative(o) {
@@ -195,6 +196,11 @@ function installFakeNative(o) {
       const p = F.list.find((x) => x.id === id);
       if (p) p.playUnder = on;
       return { ok: true };
+    },
+    // WINDOW: RigPluginWindows (a running plugin's own window)
+    openWindow: async (id) => {
+      F.calls.push(['openWindow', id]);
+      return F.windowError ? { ok: false, error: F.windowError } : { ok: true };
     },
     // pl7-skeptic S1: the export controls the host lists (RigPlugins.liveExports)
     hasExport: (c) => (F.live || []).includes(c),
@@ -636,7 +642,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         const lines = await page.$$eval('[data-testid="pl-perms"] li', (l) => l.map((x) => x.textContent));
         assert.deepEqual(lines, permissionLines(NEW_PERMS, 'importer').map((l) => l.text), 'every grant, in words');
         assert.ok(lines.includes('Add instruments to My Samples (up to 40 GB)'));
-        assert.equal(lines.at(-1), 'Add a tab to Perform’s sidebar', 'PANELS: the panel permission’s line');
+        assert.deepEqual(lines.slice(-2), ['Add a tab to Perform’s sidebar', 'Open its own window'],
+          'PANELS, WINDOW: the lines of `panel` and `window`');
         assert.equal(lines.length, 5);
         assert.equal(await page.textContent('[data-testid="pl-sheet-unsigned"]'), FOLDER_LINE);
         assert.equal(await page.textContent('[data-testid="pl-sheet-ask"]'), 'If you allow it, it can:');
@@ -1282,6 +1289,37 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           await context.close();
         }
       });
+    await T('Plugins (WINDOW): Open window on a running `window` plugin\'s page, and only there', async () => {
+      const { context, page, ev, until, show, calls, plPage } = await open({ plugins: FAKE_PLUGINS });
+      try {
+        const id = 'org.example.stopped';
+        const has = () => ev((i) => !!document.querySelector(`[data-testid="pl-window-${i}"]`), id);
+        const set = (p) => ev(({ i, q }) => {
+          Object.assign(window.__pl.list.find((x) => x.id === i), q);
+          window.__pl.change();
+        }, { i: id, q: p });
+        await show();
+        await until((i) => !!document.querySelector(`[data-testid="pl-row-${i}"]`), id);
+        await plPage(id);
+        await set({ permissions: { window: true }, approved: { window: true }, enabled: true, state: 'stopped' });
+        await page.waitForTimeout(150);
+        assert.equal(await has(), false, 'not running: no button');
+        await set({ state: 'running' });
+        await until((i) => !!document.querySelector(`[data-testid="pl-window-${i}"]`), id);
+        assert.equal(await page.textContent(`[data-testid="pl-window-${id}"]`), 'Open window');
+        await page.click(`[data-testid="pl-window-${id}"]`);
+        await until(() => /window is open/.test(document.querySelector('[data-testid="pl-status"]').textContent));
+        assert.deepEqual(await calls('openWindow'), [[id]]);
+        await ev(() => { window.__pl.windowError = 'the plugin isn\'t running'; });
+        await page.click(`[data-testid="pl-window-${id}"]`);
+        await until(() => /did not open: the plugin isn/.test(document.querySelector('[data-testid="pl-status"]')
+          .textContent));
+        await set({ permissions: {}, approved: {} });
+        await until((i) => !document.querySelector(`[data-testid="pl-window-${i}"]`), id);
+      } finally {
+        await context.close();
+      }
+    });
     await T('Plugins (SETTINGS2): the summary shows before Plugins was opened; the module still loads only then',
       async () => {
         const { context, page, requests, ev, until, show, calls } = await open({ plugins: FAKE_PLUGINS });

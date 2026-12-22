@@ -317,6 +317,46 @@ export async function panelsTests(x) {
         document.querySelector('[data-testid="v6-plp-i-key"]').disabled]), [false, false]);
     });
 
+    await T('WINDOW: Open window in the tab\'s header — only a running plugin with a window; a hold under Lock',
+      async () => {
+      await ready();
+      const btn = tid('v6-plp-window');
+      const shown = () => ev((s) => document.querySelector(s).getClientRects().length > 0, btn);
+      assert.equal(await shown(), false, 'no window: no button');
+      await pushTabs([{ ...TAB, window: 'Lights' }]);
+      await until((s) => document.querySelector(s).getClientRects().length > 0, btn);
+      const box = await ev((s) => {
+        const b = document.querySelector(s);
+        const r = b.getBoundingClientRect();
+        const n = document.querySelector('[data-testid="v6-plp-head"]').getBoundingClientRect();
+        const p = b.closest('.v6-plp').getBoundingClientRect();
+        return { text: b.textContent, h: r.height, w: r.width, inside: r.right <= p.right + 0.5, beside: n.right <= r.left,
+          cut: b.scrollWidth > b.clientWidth, name: n.width };
+      }, btn);
+      assert.equal(box.text, 'Open window');
+      assert.ok(box.h >= 44 && box.w >= 44, `44 px (${box.w} x ${box.h})`);
+      assert.ok(box.inside && box.beside && !box.cut && box.name > 60, JSON.stringify(box));
+      await x.page.screenshot({ path: path.join(shots, 'panels-open-window.png') });
+      await clearCalls();
+      await page.click(btn);
+      assert.deepEqual(await calls('pluginWindowOpen'), [{ id: ID }]);
+      assert.equal(await ev(() => !!document.activeElement?.closest('.v6-plp')), false, 'no focus left on it');
+      await ev(() => window.__rig.store.set('settings.performLock', true));
+      await until(() => document.querySelector('.v6-plp.locked'));
+      await page.click(btn);
+      await page.waitForTimeout(100);
+      assert.equal((await calls('pluginWindowOpen')).length, 1, 'a tap under Lock does nothing');
+      await hold(btn);
+      await until(() => window.__pp.calls.filter(([m]) => m === 'pluginWindowOpen').length === 2);
+      await page.waitForTimeout(300);
+      assert.equal((await calls('pluginWindowOpen')).length, 2, 'one hold, one open');
+      await ev(() => window.__rig.store.set('settings.performLock', false));
+      await until(() => !document.querySelector('.v6-plp.locked'));
+      await pushTabs([{ ...TAB, window: 'Lights', state: 'stopped', canStart: true }]);
+      await until((s) => document.querySelector(s).getClientRects().length === 0, btn);
+      await pushTabs([TAB]);
+    });
+
     await T('PANELS: a stopped plugin — "isn’t running", Start, or why; a new run starts empty', async () => {
       await ready();
       await pushTabs([{ ...TAB, state: 'stopped', canStart: true }]);

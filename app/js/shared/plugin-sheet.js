@@ -39,6 +39,8 @@ export const RIG_OWN_PORTS = Object.freeze({ from: 8437, to: 8459 });
 
 /** PANELS (API 1.1, PANEL.md "Manifest"): the sheet's line for `panel`. */
 export const PANEL_LINE = 'Add a tab to Perform’s sidebar';
+/** WINDOW (API 1.2, Rig 2.3): the sheet's line for `window` (spec/permissions.md). */
+export const WINDOW_LINE = 'Open its own window';
 
 /** permissions.md `quotaGB`: the default for an importer that writes. */
 export const DEFAULT_QUOTA_GB = 2;
@@ -158,6 +160,7 @@ export function permissionLines(perms, kind, full, fields) {
   if (p.notify === true) add('notify', 'Show short messages in Rig (at most one every 10 seconds)');
   // PANELS (API 1.1, PANEL.md): its own tab in Perform's sidebar (Rig draws it; the plugin fills it)
   if (p.panel === true) add('panel', PANEL_LINE);
+  if (p.window === true) add('window', WINDOW_LINE);
   if (!out.length && kind !== undefined) add('none', 'Nothing: it asks for no permissions.');
   return out;
 }

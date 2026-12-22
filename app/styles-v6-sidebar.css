@@ -405,6 +405,11 @@ html[data-mode="light"] .v6 .v6-sw:not(.on)::before { background: color-mix(in s
   color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 .v6 .v6-plp-h b { color: var(--text); font-weight: 750; }
+.v6 .v6-plp-top { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.v6 .v6-plp-top > .v6-plp-h { flex: 1 1 auto; }
+/* WINDOW (API 1.2): Open window beside the plugin's name; the name gives way (280 px sidebar) */
+.v6 .v6-plp-win { flex: none; white-space: nowrap; }
+.v6 .v6-plp-win[hidden] { display: none; }
 .v6 .v6-plp-items { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden auto; }
 /* REAL22: never squeezed by a long panel (the status line's own min-height let it shrink under its text); it scrolls */
 .v6 .v6-plp-items > * { flex: none; }

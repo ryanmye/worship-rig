@@ -252,7 +252,10 @@
                   "play.notes",
                   "play.stop",
                   "setlist.set",
-                  "setlist.undo"
+                  "setlist.undo",
+                  "window.open",
+                  "window.close",
+                  "window.send"
                 ]
               }
             }
@@ -427,9 +430,10 @@
         "cancelled",
         "timeout",
         "api-version",
-        "stopped"
+        "stopped",
+        "refused"
       ],
-      "$comment": "1.0's set: a reader must treat a code it doesn't know as failed."
+      "$comment": "1.0's set, and 1.2's refused: a reader must treat a code it doesn't know as failed."
     },
     "statusState": {
       "enum": [
@@ -580,7 +584,10 @@
             "play.stop",
             "action.invoke",
             "setlist.set",
-            "setlist.undo"
+            "setlist.undo",
+            "window.open",
+            "window.close",
+            "window.send"
           ]
         },
         "args": {
@@ -1225,6 +1232,28 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "window.send"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.window.send"
+              }
+            }
+          }
         }
       ]
     },
@@ -1315,7 +1344,10 @@
                 "net.ws.closed",
                 "play.stopped",
                 "play.released",
-                "play.player"
+                "play.player",
+                "window.opened",
+                "window.closed",
+                "window.message"
               ]
             },
             {
@@ -1323,7 +1355,7 @@
               "pattern": "^state\\.(song|setlist|snapshot|transport|lock|library\\.index|library\\.charts)$"
             }
           ],
-          "$comment": "1.0's set, and 1.1's play.* and panel.* events: a reader must ignore an event name it doesn't know."
+          "$comment": "1.0's set, 1.1's play.* and panel.* events and 1.2's window.*: a reader must ignore an event name it doesn't know."
         }
       },
       "allOf": [
@@ -1521,6 +1553,50 @@
             "properties": {
               "data": {
                 "$ref": "#/$defs/data.play.player"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "window.closed"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.window.closed"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "window.message"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.window.message"
               }
             }
           }
@@ -2889,6 +2965,54 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 100
+        }
+      }
+    },
+    "args.window.send": {
+      "description": "API 1.2 (Rig 2.3, needs the window permission): any JSON value, for the page of the plugin's open window (api.md §9.8).",
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "data.window.closed": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "data.window.message": {
+      "type": "object",
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
         }
       }
     }
