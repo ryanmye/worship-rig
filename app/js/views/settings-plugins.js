@@ -35,6 +35,8 @@ import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, pa
 const KIND_WORDS = { importer: 'Importer', integration: 'Integration', content: 'Content pack' };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 /** replaceChildren without the absent parts (replaceChildren would print a null as "null"). */
+/** REAL22: how long a press may hold a redraw back (ms). */
+const PRESS_MAX = 1500;
 const fill = (el, ...kids) => el.replaceChildren(...kids.filter(Boolean));
 const two = (n) => String(n).padStart(2, '0');
 const clock = (ms) => {
@@ -106,6 +108,12 @@ export function mountPlugins(d) {
   const say = (text) => {
     status.textContent = text;
     if (page) page.status.textContent = text;
+    startingId = null;
+  };
+  let startingId = null; // REAL22: "Starting X…" is on show for this plugin; refresh() takes it down once it isn't
+  const sayStarting = (p) => {
+    say(`Starting ${nameOf(p)}…`);
+    startingId = p.id;
   };
   // PLUGFOLDER (D66): for everyone, its own section
   const installBtn = btn('Choose folder…', () => install(), { 'data-testid': 'pl-install', class: 'st-pl-primary',
@@ -240,14 +248,12 @@ export function mountPlugins(d) {
     e.stopPropagation(); // Settings' own Tab trap would send focus behind the overlay
     const f = [...card.querySelectorAll('button:not([disabled]),input:not([disabled]),select,textarea')]
       .filter((x) => x.offsetParent !== null);
-    if (!f.length) return e.preventDefault();
-    if (e.shiftKey && document.activeElement === f[0]) {
-      e.preventDefault();
-      f[f.length - 1].focus();
-    } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) {
-      e.preventDefault();
-      f[0].focus();
-    }
+    // REAL22: every step is ours: WebKit's own Tab skips buttons (macOS "Keyboard navigation" off), and these
+    // questions are all buttons
+    e.preventDefault();
+    if (!f.length) return;
+    const at = f.indexOf(document.activeElement);
+    f[e.shiftKey ? (at <= 0 ? f.length : at) - 1 : (at + 1) % f.length].focus();
   });
 
   // ------------------------------------------------------------------------------------------------ data
@@ -271,6 +277,8 @@ export function mountPlugins(d) {
     data = { plugins: r.plugins, problems: isObj(r.problems) ? r.problems : {}, safeStart: r.safeStart === true,
       paused: r.paused === true, developer: r.developer === true };
     loaded = true;
+    // up (or ended): the state badge and the light say it from here
+    if (startingId && !['starting', 'restarting'].includes(byId(startingId)?.state)) say('');
     if (page && !byId(page.id)) {
       // removed (here, or elsewhere): back to the list
       const gone = page.name;
@@ -626,8 +634,7 @@ export function mountPlugins(d) {
       const q = now && Array.isArray(now.plugins) ? now.plugins.find((x) => x.id === p.id) : null;
       if (q && q.enabled && !(Array.isArray(q.missing) && q.missing.length) && q.state !== 'running' && !q.blocked
         && !now.paused) {
-        await act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
-          : `Not started: ${errText(r)}.`));
+        await act(() => api.start(p.id), (r) => (r.ok ? sayStarting(p) : say(`Not started: ${errText(r)}.`)));
       }
     }
     await loadForm(pg); // what is stored now, drawn again (each box's "changed" starts over)
@@ -902,6 +909,11 @@ export function mountPlugins(d) {
     pg.name = nameOf(p);
     pg.sub?.setTitle(pg.name);
     pg.status.textContent = status.textContent;
+    // REAL22: the focus stays on its button through a redraw, as on the list (the form and the log keep their own)
+    const at = document.activeElement;
+    const mine = !!at && pg.body.contains(at) && !pg.formBox.contains(at) && !pg.logBox.contains(at);
+    const focused = mine ? at.dataset.testid || null : at === document.body ? pg.focusLater : null;
+    pg.focusLater = null;
     const st = stateOf(p);
     const b = (text, on, key, extra = {}) => btn(text, on, { 'data-testid': `pl-${key}-${p.id}`, disabled: busy,
       ...extra });
@@ -947,8 +959,8 @@ export function mountPlugins(d) {
         !codeKind || (blocked && !run.running) ? null : run.running
           ? b('Stop', () => act(() => api.stop(p.id), (r) => say(r.ok ? `${nameOf(p)} stopped.`
             : `Not stopped: ${errText(r)}.`)), 'stop')
-          : b('Run', () => act(() => api.start(p.id), (r) => say(r.ok ? `Starting ${nameOf(p)}…`
-            : `Not started: ${errText(r)}.`)), 'run', { disabled: !run.can, title: run.why }),
+          : b('Run', () => act(() => api.start(p.id), (r) => (r.ok ? sayStarting(p)
+            : say(`Not started: ${errText(r)}.`))), 'run', { disabled: !run.can, title: run.why }),
         // PLUGINS21: a withdrawn version can't run at all (PLUGFOLDER: unsigned no longer blocks)
         blocked && !p.enabled ? null : p.enabled ? b('Disable', () => setOn(p, false), 'disable')
           : b('Enable', () => setOn(p, true), 'enable', { class: 'st-pl-primary' })));
@@ -975,6 +987,14 @@ export function mountPlugins(d) {
       p.canReload && fromFolder(p) ? b('Update from folder', () => install(p.id), 'reload',
         { title: 'Copy it again from the folder it was added from' }) : null,
       b('Remove…', () => confirmRemove(p), 'remove', { class: 'danger' }));
+    if (!focused) return;
+    // Stop became Run (or Enable, Disable): the one in its place
+    const swap = focused.replace(/^pl-(stop|run|enable|disable)-/, (m, k) => `pl-${{ stop: 'run', run: 'stop',
+      enable: 'disable', disable: 'enable' }[k]}-`);
+    const q = (t) => pg.body.querySelector(`[data-testid="${CSS.escape(t)}"]`);
+    const to = q(focused) || q(swap);
+    if (to && to.disabled) pg.focusLater = focused; // busy for the moment: at the next redraw
+    else to?.focus({ preventScroll: true });
   }
 
   /** A `panel` plugin's "Tab in Perform's sidebar" (PANELS, PANEL.md): the switch once the sidebar has its tab. */
@@ -1078,8 +1098,37 @@ export function mountPlugins(d) {
     availList.replaceChildren(...rows);
   }
 
+  // REAL22: a redraw replaces the buttons, and a plugin that is retrying a connection changes its status every second
+  // or two: one that landed between a press and its release took the click with it (Stop did nothing). No redraw while
+  // a press is down on this module; it comes right after (or after PRESS_MAX, should the release never be seen)
+  let pressed = 0; // the timer, while a press is down
+  let late = false;
+  const release = () => {
+    clearTimeout(pressed);
+    pressed = 0;
+    if (!late) return;
+    late = false;
+    render();
+  };
+  const onPress = (e) => {
+    if (e.button !== 0 || !(el.contains(e.target) || (page && page.body.contains(e.target)))) return;
+    clearTimeout(pressed);
+    pressed = setTimeout(release, PRESS_MAX);
+  };
+  const onRelease = () => {
+    if (!pressed) return;
+    clearTimeout(pressed);
+    pressed = setTimeout(release, 0); // after the click, which comes right behind pointerup
+  };
+  document.addEventListener('pointerdown', onPress, true);
+  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, onRelease, true);
+
   function render() {
     if (destroyed) return;
+    if (pressed) {
+      late = true;
+      return;
+    }
     safe.hidden = !data.safeStart;
     devLine.hidden = !data.developer;
     installBtn.disabled = busy; // PLUGFOLDER (D66): for everyone
@@ -1141,6 +1190,9 @@ export function mountPlugins(d) {
       unlearn();
       if (learning && learn) learn.cancel();
       window.removeEventListener('keydown', onKey);
+      clearTimeout(pressed);
+      document.removeEventListener('pointerdown', onPress, true);
+      for (const t of ['pointerup', 'pointercancel']) document.removeEventListener(t, onRelease, true);
       if (ownsFlag) document.documentElement.removeAttribute('data-gb-import');
       overlay.remove();
     },

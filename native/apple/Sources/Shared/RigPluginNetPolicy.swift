@@ -284,6 +284,22 @@ struct RigNetRefusal: Error, Equatable {
     }
 }
 
+/// REAL22: why a connection failed, in words a plugin can show as they are (they reach a panel's status line, which
+/// read "net.http: POSIXErrorCode(rawValue: 61): Connection refused").
+enum RigNetWords {
+    /// `code`: a POSIX error (ECONNREFUSED, …). nil: no words of our own for it.
+    static func posix(_ code: Int32) -> String? {
+        switch code {
+        case ECONNREFUSED: return "connection refused: nothing answers on that port"
+        case ETIMEDOUT: return "timed out: no answer"
+        case EHOSTUNREACH, EHOSTDOWN, ENETUNREACH: return "that computer can't be reached from this Mac"
+        case ENETDOWN: return "this Mac has no network connection"
+        case ECONNRESET, ECONNABORTED, EPIPE, ENOTCONN: return "the connection was closed"
+        default: return nil
+        }
+    }
+}
+
 /// A URL as net.ws.open / net.http take it: `proto://host[:port][/path][?query][#fragment]`, printable ASCII only.
 /// The fragment is dropped. No userinfo, no percent-escapes or backslashes in the authority.
 struct RigNetURL: Equatable {

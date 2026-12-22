@@ -18125,3 +18125,39 @@ them with its own sidebar parts.
   - swift-unit.test.mjs "CATALOG e2e": two signed packages from a local server; as Rig 2.1.2 it installs 1.0.1, as
     2.2.0 it installs 1.1.0.
   - SDK `npm test`: add, replace, refuse, revoke and the bound; each bad field; release-plugin.sh over three releases.
+
+## REAL22 (2.2): real plugins in the real Mac app (WKWebView, native core)
+
+Lane REAL22 ran four real plugins (a private play plugin, SetFlow 1.1.0, Planning Center, ProPresenter) in the built
+Mac app over the self-test's null output, installed and used by real mouse and key events. No interface changed.
+
+- **Lost first panel** (plugin-panels.js). `pluginPanel` (a panel.set) reaches the page at once, the list that names
+  its tab at most every 0.1 s. A plugin that drew before that list came had its panel dropped, and its tab said
+  "Waiting for …" until its next run. A `set` for a tab the page doesn't know now asks `pluginPanels` again (tabs and
+  items, as at load). Tests: panels-page.test.mjs; the self-test row below found it.
+- **Self-test row `plugins-panel`** (RigSelfTestPanel.swift, after plugins-play; required on a Mac, reported on CI):
+  a tiny panel plugin's tab in the real sidebar, a click to the plugin, settings.set stored, Settings' save back to
+  the tab, stopped + Start, removed. 0.4 s on the M4; it needs 8 s of the plugin rows' budget.
+- **Panel layout** (styles-v6-sidebar.css): segments are as wide as their words (equal shares cut "Evening" beside
+  "Low"); a panel's items never shrink (the status line was squeezed to 22 px under its text, whenever the panel was
+  taller than the sidebar); with `data-many` a tab is never narrower than its word (64 px columns cut "ProPresenter",
+  a 12-letter title, which is the most a manifest may have). ui-v6 PANELS "five segments …" and "9 tabs …".
+- **Slider values** (shared/plugin-panel.js `acceptPanelInput`, plugin-panels.js): 12 significant digits, and the page
+  sends the accepted value, not the raw one (1.45, not 1.4500000000000002, which settings.set then stored).
+- **Settings › Plugins**: a `map` field's lines have one order (numbers in order, then words by name): the Mac's
+  answer follows a Swift dictionary, whose order changes from launch to launch. "Starting X…" goes once X runs.
+- **Presses and focus in Settings › Plugins** (settings-plugins.js). Any plugin's status change redrew the open page;
+  one landing between a press and its release replaced the button and the click was lost (Stop did nothing: seen with
+  ProPresenter retrying every second). Redraws wait while a press is down (1.5 s at most) and follow it. A redraw keeps
+  the focus on the page's button too (as on the list); Stop / Run and Enable / Disable hand it to each other.
+- **Connection errors in words** (RigPluginNetPolicy.swift `RigNetWords`): net.http / net.ws.open failures that are a
+  POSIX error say "connection refused: nothing answers on that port", "timed out: no answer" and so on, where a
+  plugin's status line read "net.http: POSIXErrorCode(rawValue: 61): Connection refused". Codes are unchanged.
+- **Tab stays in Settings in WebKit** (settings.js `fence`, settings-plugins.js). macOS's "Keyboard navigation" is off
+  by default, and WebKit's Tab then skips buttons: it never stood on the dialog's last button, where the Tab rule
+  turned it round, and went on into Perform behind Settings. An undrawn stop before and after the dialog sends it back
+  in; the plugin sheet and Remove's question step through their buttons themselves.
+- **Lists in WebKit** (styles-v6-sidebar.css, styles-settings.css): WebKit's own menu button ignores min-height, so a
+  panel's list was 22 px high in the Mac app (44 px in Chromium, where the tests ran). A panel's and a plugin form's
+  `<select>` draw their own look (`appearance: none`, a small arrow); the opened list is still the system's. The
+  app's other selects (Settings › Sound, Keyboards, Mac; Edit's time signature) are 23-25 px high there: not changed.

@@ -77,6 +77,9 @@
 //   plugins-setflow   (lane PL8, RigSelfTestSetFlow.swift; required with RIG_SETFLOW_DIR) the SetFlow plugin against
 //                     a fake SetFlow: song, key, cue, full control shown, a drop, a press; plugins-setflow-gate (not
 //                     required) times its section changes with the window hidden against D39's 50 ms p95
+//   plugins-play      (PLAYNOTES, RigSelfTestPlay.swift) a play plugin's notes reach the core, and stop
+//   plugins-panel     (REAL22, RigSelfTestPanel.swift) a panel plugin's tab in Perform's sidebar: its items, a click to
+//                     the plugin, settings.set, Settings' save back to the tab, stop, Start, remove
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -112,6 +115,7 @@ final class RigSelfTestPlugins {
     private var integrations: RigSelfTestIntegrations?
     private var setflow: RigSelfTestSetFlow?
     private var play: RigSelfTestPlay?
+    private var panel: RigSelfTestPanel?
 
     /// Shorter supervision than the app's (RigPluginLimits defaults), so the rows fit the self-test's budget; the
     /// message, act and flood limits are the app's own.
@@ -170,7 +174,7 @@ final class RigSelfTestPlugins {
         rowOff { [self] in
             guard let p = host.enableSelfTestPlugins(root: root, limits: Self.limits) else {
                 for r in ["install", "escape", "bridge", "reload", "watchdog", "migrate", "crashloop", "flood",
-                          "fetch", "graph", "ui", "integration", "play"] {
+                          "fetch", "graph", "ui", "integration", "play", "panel"] {
                     check("plugins-\(r)", false, "not run: RigHost.enableSelfTestPlugins gave no host")
                 }
                 return finish(done)
@@ -193,7 +197,9 @@ final class RigSelfTestPlugins {
                                                         rowImports { [self] in
                                                             rowIntegrations { [self] in
                                                                 rowSetFlow { [self] in
-                                                                    rowPlay { [self] in finish(done) }
+                                                                    rowPlay { [self] in
+                                                                        rowPanel { [self] in finish(done) }
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -1770,6 +1776,18 @@ extension RigSelfTestPlugins {
         play = step
         step.run { [self] in
             play = nil
+            next()
+        }
+    }
+
+    /// PANELS (D68): plugins-panel (RigSelfTestPanel.swift): a panel plugin's tab in the real sidebar, both ways.
+    private func rowPanel(_ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        let step = RigSelfTestPanel(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline,
+                                    allow: { [weak self] id in self?.allow(p, id) })
+        panel = step
+        step.run { [self] in
+            panel = nil
             next()
         }
     }

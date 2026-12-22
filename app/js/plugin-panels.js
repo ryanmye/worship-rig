@@ -6,7 +6,8 @@
 //                                        canStart, why} (pushed when it changes)
 //   __rigShell.pluginPanel(id, msg)      {op:'set', items} | {op:'update', item}: what the plugin's panel.set /
 //                                        panel.update became after Swift's checks (checked and cleaned again here)
-//   rigShell pluginPanels                asked once at start: the tabs and each running panel's items
+//   rigShell pluginPanels                asked at start, and when a panel comes for a tab
+//                                        not listed yet (REAL22): the tabs and each running panel's items
 //   rigShell pluginPanelInput {id, item, value}   the user's input (Swift sends the plugin panel.input)
 //   rigShell pluginPanelShown {id, shown}         the tab shows / hides (Swift sends panel.shown)
 //   rigShell pluginPanelStart {id}                the tab's Start (the same start as Settings › Plugins')
@@ -69,7 +70,7 @@ export function installPluginPanels(o) {
         if (!r) return;
         e.items = r.items; // drawn at once (PANEL.md); the plugin confirms or corrects it with panel.update
         const body = { id: e.id, item };
-        if (value !== undefined) body.value = value;
+        if ('value' in r.data) body.value = r.data.value; // as accepted: clamped, 1.45 and not 1.4500000000000002
         call('pluginPanelInput', body);
       },
       start: () => call('pluginPanelStart', { id: e.id }),
@@ -129,7 +130,14 @@ export function installPluginPanels(o) {
   /** One panel.set / panel.update from the Mac. */
   function panelMsg(id, msg) {
     const e = entries.get(id);
-    if (!e || !msg || typeof msg !== 'object') return;
+    if (!msg || typeof msg !== 'object') return;
+    if (!e) {
+      // REAL22: a plugin that starts fast draws before the list that names its tab gets here (the Mac sends the list
+      // at most every 0.1 s, the panel at once). Dropped, its tab said "Waiting for …" until the next run: ask for
+      // the tabs and panels as they stand instead
+      if (msg.op === 'set') ask();
+      return;
+    }
     if (msg.op === 'set') {
       const r = checkPanelItems(msg.items);
       if (!r.ok) return log(`a panel from ${id} was refused here too: ${r.message}`);
@@ -159,13 +167,16 @@ export function installPluginPanels(o) {
 
   shell.pluginPanels = (list) => setTabs(list);
   shell.pluginPanel = (id, msg) => panelMsg(id, msg);
-  // a page that (re)loads asks once for the tabs and the panels already drawn
-  call('pluginPanels').then((r) => {
-    if (!r || !Array.isArray(r.panels)) return;
-    setTabs(r.panels);
-    const items = r.items && typeof r.items === 'object' ? r.items : {};
-    for (const [id, list] of Object.entries(items)) panelMsg(id, { op: 'set', items: list });
-  });
+  /** The tabs and the panels already drawn, from the Mac. */
+  function ask() {
+    call('pluginPanels').then((r) => {
+      if (!r || !Array.isArray(r.panels)) return;
+      setTabs(r.panels);
+      const items = r.items && typeof r.items === 'object' ? r.items : {};
+      for (const [id, list] of Object.entries(items)) if (entries.has(id)) panelMsg(id, { op: 'set', items: list });
+    });
+  }
+  ask(); // a page that (re)loads
 
   return {
     /** The views were (re)mounted: every tab onto the new sidebar. */

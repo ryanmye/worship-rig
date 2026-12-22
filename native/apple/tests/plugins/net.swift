@@ -1496,6 +1496,13 @@ func testLoopbackBroker() {
         let c = code(open("ws://192.168.1.250:\(port)/"))
         expect(c != "scope" && c != "no-permission" && c != nil, "LOOPBACK: a remote LAN host is tried: \(c ?? "ok")")
     }
+    // REAL22: nothing listens there any more: words a plugin can show, not "POSIXErrorCode(rawValue: 61): …"
+    srv.stop()
+    let gone = "failed: connection refused: nothing answers on that port"
+    var said = message(get("http://127.0.0.1:\(port)/ok"))
+    expect(said == gone, "REAL22 http, refused: \(said)")
+    said = message(open("ws://127.0.0.1:\(port)/chat"))
+    expect(said == gone, "REAL22 ws, refused: \(said)")
     print("note: LOOPBACK broker port \(port), LAN address \(lanIP?.description ?? "none")")
 }
 

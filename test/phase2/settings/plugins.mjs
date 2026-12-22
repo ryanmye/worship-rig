@@ -572,6 +572,9 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await page.click('[data-testid="pl-run-org.example.stopped"]');
       await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
         === 'running');
+      // REAL22: it is up: "Starting …" doesn't stay beside Running
+      await until(() => document.querySelector('[data-testid="pl-page-state-org.example.stopped"]')?.textContent
+        === 'Running' && document.querySelector('[data-testid="pl-page-status"]').textContent === '');
       await page.click('[data-testid="pl-stop-org.example.stopped"]');
       await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
         === 'stopped');
@@ -765,6 +768,11 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       assert.ok(!(await html()).includes(STORED_SECRET) && !(await vals()).includes(STORED_SECRET));
       assert.equal(await page.inputValue('[data-testid="pl-field-n"]'), '3');
       assert.equal(await page.inputValue('[data-testid="pl-field-mode"]'), 'a');
+      // REAL22: not WebKit's own menu button, which ignores min-height (22 px in the Mac app)
+      assert.deepEqual(await ev(() => {
+        const e = document.querySelector('[data-testid="pl-field-mode"]');
+        return [getComputedStyle(e).appearance, e.getBoundingClientRect().height >= 32];
+      }), ['none', true]);
       // even a host that sent the value back (RigPluginForm.view never does) gets an empty box (Undo changes reads
       // the stored values again)
       await ev(() => { window.__pl.leak = true; });
@@ -854,6 +862,77 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         delete F.values['org.example.secret'];
         F.change();
       });
+      await closeSettings();
+    });
+
+    await T('Plugins (REAL22): a redraw never takes a click or the focus (a plugin whose status keeps changing)',
+      async () => {
+      await show();
+      await plPage('org.example.running');
+      const stop = '[data-testid="pl-stop-org.example.running"]';
+      const status = (text) => ev((t) => {
+        window.__pl.list.find((p) => p.id === 'org.example.running').status = { state: 'ok', text: t };
+        window.__pl.change();
+      }, text);
+      const light = (text) => until((t) => document.querySelector('[data-testid="pl-light-org.example.running"]')
+        ?.textContent.includes(t), text);
+      await page.focus(stop);
+      await status('Retrying in 5 s');
+      await light('Retrying in 5 s');
+      assert.equal(await ev(() => document.activeElement?.dataset.testid), 'pl-stop-org.example.running');
+      // a status that changes between the press and the release
+      const stops = (await calls('stop')).length;
+      const box = await page.locator(stop).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await status('Retrying in 4 s');
+      await page.waitForTimeout(250);
+      await page.mouse.up();
+      await until(() => document.querySelector('[data-testid="pl-row-org.example.running"]')?.dataset.state
+        === 'stopped');
+      assert.equal((await calls('stop')).length, stops + 1, 'the click counted');
+      // Stop's place has Run now, with the focus; pressing it with the keyboard runs it, and Stop has the focus
+      await until(() => document.activeElement?.dataset.testid === 'pl-run-org.example.running');
+      await page.keyboard.press('Enter');
+      await until(() => document.activeElement?.dataset.testid === 'pl-stop-org.example.running');
+      await status('Connected');
+      await back();
+      await closeSettings();
+    });
+
+    await T('Plugins (REAL22): where Tab skips buttons (WebKit on a Mac) it still never leaves Settings or its question',
+      async () => {
+      await show();
+      await plPage('org.example.secret');
+      await until(() => !!document.querySelector('[data-testid="pl-field-token"]'));
+      const where = () => ev(() => (document.activeElement?.closest('[data-testid="pl-overlay"]') ? 'question'
+        : document.activeElement?.closest('.st-dialog') ? 'settings' : document.activeElement?.className || 'body'));
+      // as WebKit has it by default: no button takes a Tab
+      const noButtons = () => ev(() => {
+        for (const b of document.querySelectorAll('#view-settings button')) b.tabIndex = -1;
+      });
+      const seen = new Set();
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await noButtons();
+        await page.focus('[data-testid="pl-field-token"]');
+        for (let i = 0; i < 12; i++) {
+          await page.keyboard.press(key);
+          seen.add(await where());
+        }
+      }
+      assert.deepEqual([...seen], ['settings']);
+      await page.click('[data-testid="pl-remove-org.example.secret"]');
+      await until(() => !document.querySelector('[data-testid="pl-overlay"]').hidden);
+      await noButtons();
+      const at = [];
+      for (let i = 0; i < 4; i++) {
+        await page.keyboard.press('Tab');
+        at.push(await ev(() => document.activeElement?.dataset.testid || document.activeElement?.tagName));
+      }
+      assert.deepEqual([...at].sort(), ['pl-overlay-close', 'pl-remove-cancel', 'pl-remove-confirm', at[0]].sort());
+      assert.equal(await where(), 'question');
+      await page.keyboard.press('Escape');
+      await back();
       await closeSettings();
     });
 

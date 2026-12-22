@@ -488,7 +488,18 @@ export function mountSettings(el, ctx) {
   );
   const backdrop = h('div.st-backdrop', { 'aria-hidden': 'true' });
   el.classList.add('st-host');
-  el.replaceChildren(backdrop, dialog);
+  /** What Tab goes round in `box` (Settings, or a dialog open over it), in order. */
+  const tabStops = (box) => [...box.querySelectorAll('button:not([disabled]),select:not([disabled]),textarea:not('
+    + '[disabled]),input:not([disabled]):not([type=hidden]),[tabindex="0"]')].filter((x) => x.offsetParent !== null);
+  // REAL22: WebKit's Tab skips buttons (macOS "Keyboard navigation" is off by default), so in the Mac app it never
+  // stood on the last button, where the Tab rule below turns it round: it went on into Perform, behind Settings. A
+  // stop before and after the dialog, never drawn, sends it back in
+  const fence = (end) => h('div.st-fence', { tabindex: 0, on: { focus: () => {
+    const over = [...dialog.querySelectorAll('[role="dialog"]')].find((x) => x.offsetParent !== null);
+    const f = tabStops(over || dialog);
+    (f[end ? 0 : f.length - 1] || dialog).focus();
+  } } });
+  el.replaceChildren(backdrop, fence(false), dialog, fence(true));
   el.hidden = true;
   el.__rigCtx = ctx;
   listen(backdrop, 'click', requestClose);
@@ -509,7 +520,7 @@ export function mountSettings(el, ctx) {
   listen(window, 'keydown', (e) => subs.escape(e), true);
   listen(el, 'keydown', (e) => {
     if (e.key === 'Tab') {
-      const f = [...dialog.querySelectorAll('button:not([disabled]),select:not([disabled]),input:not([disabled]):not([type=hidden]),[tabindex="0"]')].filter((x) => x.offsetParent !== null);
+      const f = tabStops(dialog);
       if (!f.length) return;
       const first = f[0];
       const last = f[f.length - 1];
