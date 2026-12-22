@@ -407,7 +407,8 @@ std::string RecServiceImpl::startParts(const yyjson_val *argsC, const std::strin
   if (rec::PartsTake::freeBytes(dir) < 2 * rec::PartsTake::kKeepFree)
     return errorJson("internal", "rec: the disk is nearly full");
   const std::string folder = uniquePath(dir, name);
-  if (!std::filesystem::create_directory(folder, ec) || ec) return errorJson("internal", "rec: cannot create " + folder);
+  if (!std::filesystem::create_directory(folder, ec) || ec)
+    return errorJson("internal", "rec: cannot create " + folder);
   auto ring = std::make_unique<rec::PartsRing>();
   auto take = std::make_unique<rec::PartsTake>();
   std::string err;

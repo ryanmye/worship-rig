@@ -3,8 +3,8 @@
 import { noteName } from './music.js';
 
 /** Controllers with a name of their own; the rest are "Knob <n>". */
-const CC_NAMES = Object.freeze({ 0: 'Bank', 32: 'Bank (fine)', 1: 'Mod wheel', 7: 'Volume', 10: 'Pan', 11: 'Expression pedal',
-  120: 'All sound off', 121: 'Reset controllers', 123: 'All notes off' });
+const CC_NAMES = Object.freeze({ 0: 'Bank', 32: 'Bank (fine)', 1: 'Mod wheel', 7: 'Volume', 10: 'Pan',
+  11: 'Expression pedal', 120: 'All sound off', 121: 'Reset controllers', 123: 'All notes off' });
 const PEDALS = Object.freeze({ 64: 'Pedal', 66: 'Sostenuto pedal', 67: 'Soft pedal' });
 
 /**

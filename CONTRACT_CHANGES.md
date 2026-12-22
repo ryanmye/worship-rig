@@ -18428,7 +18428,7 @@ untouched; no new third-party code; no bridge change.
   `names` = `{song, slots: [{part, name} | null]}`. Without `parts` nothing changed, the messages included.
 - **Page.** `settings.recordParts` (true or absent, device-local). engine `recordsParts`; controller `canRecordParts`; it sets
   `recorder.partsNames` and calls `recorder.updateNames()` on a song or an edit. NativeRecorder `recordingParts`,
-  `updateNames`; its `stop()` resolves with the `stopped` event. Settings > Sound > Recording (`data-section="recording"`),
+  `updateNames`; its `stop()` resolves with the `stopped` event (an audio restart waits 3 s for it at most). Settings > Sound > Recording (`data-section="recording"`),
   hidden without the capability (Chrome, the remote). The iPad has it: its takes are folders in Files > Recordings.
 - **Files.** `~/Music/Worship Rig/Rig 2026-12-22 1015 Amazing Grace + 1 more/`: `Mix.wav`, `Keys - Grand Piano + 1 more.wav`,
   `Pad - Warm Pad.wav`, `Drone.wav`, `Effects.wav`, `Plugin sounds.wav`, `Click.wav`, `What played.txt`.
@@ -18441,7 +18441,10 @@ untouched; no new third-party code; no bridge change.
   | parts + drone + sounds + Effects against the mix before Lo-fi and the master, over a song change with held notes, PANIC, a plugin's sound | worst sample 4.4e-7 (the mix peaks at 0.93) |
   | the same with a layer on Out 3-4 | 7.6e-7 |
   | the same with a note placed by Surround in Headphones | 1.9e-9 |
-  | audio thread, all 21 files sounding | 4.9 us a quantum (0.2 % of 2667 us) |
+  | audio thread, all 21 files sounding | 5 to 9 us a quantum (0.3 % of 2667 us) |
+  | an hour's take, four sounds (offline) | five files of exactly 3600 s, 6.2 GB |
+  | a 60 MB disk filled up on purpose | the take ends by itself, five readable files of 35.208 s each |
+  | `rec start` / a stop until the files are closed (fast disk, live) | 3 ms / 40 ms |
   | the ring filled up | 3.9 s with all 21 files, 13 s with six |
 
 - **Tests.** core tests/test_rec_parts.cpp (9); unit native-recorder, midi-words; shell controller; settings (bridge mode)

@@ -4,7 +4,8 @@
 // offline driver (inline, per quantum) converts and writes the WAV, so no file I/O ever runs on the audio thread.
 // Format: 16-bit (default) or 24-bit PCM stereo at the engine rate; the 16-bit conversion is recorder-processor.js's
 // (clamp to +-1, NaN -> 0, Math.round(x < 0 ? x * 32768 : x * 32767)). The header is rewritten every second so a
-// crash leaves a playable file. A take with each part in its own file (D78): rec/parts.h. Name: `Rig YYYY-MM-DD HHmm.wav` (local time), " (n)" appended when taken.
+// crash leaves a playable file. A take with each part in its own file (D78): rec/parts.h.
+// Name: `Rig YYYY-MM-DD HHmm.wav` (local time), " (n)" appended when taken.
 #pragma once
 #include <atomic>
 #include <cstdint>
