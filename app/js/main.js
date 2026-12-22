@@ -1767,6 +1767,11 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
         Promise.resolve(globalThis.__rigShell?.call?.('pluginPlayEvent', { id, session, name, data }))
           .catch(() => {});
       },
+      // ATTACK (2.4): PANIC / Fade out, for every plugin that has played in its run (RigPluginPlay knows them)
+      emitPlayAll: (reason, except) => {
+        Promise.resolve(globalThis.__rigShell?.call?.('pluginPlayEvent', { all: true, name: 'play.stopped',
+          data: { reason }, ...(except ? { except } : {}) })).catch(() => {});
+      },
       // SOUNDS (2.3): sounds.ended / sounds.stopped for a plugin, to Swift (RigPluginSounds)
       emitSound: (id, session, name, data) => {
         Promise.resolve(globalThis.__rigShell?.call?.('pluginSoundEvent', { id, session, name, data }))

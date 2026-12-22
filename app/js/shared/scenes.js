@@ -12,7 +12,8 @@
 //                                      minor absent = the song's own major / minor). Without it (the default) the
 //                                      drone follows the key the song is played in, so an Easy Transpose or a key
 //                                      grid tap moves every snapshot's drone with the song.
-//   fx       = {reverb?, delay?}       (D26.1) the Space room = fx.reverb.{size, damp, predelay, returnGain} and the
+//   fx       = {reverb?, delay?}       (D26.1) the Space room = fx.reverb.{size, damp, predelay, returnGain,
+//                                      lowCut, highCut} and the
 //                                      Echo = fx.delay.{time, feedback, pingpong, tone, sync, returnGain}: what the
 //                                      song bar's Space / Echo pickers (shared/fx-presets.js) and Edit › Effects
 //                                      write
@@ -34,7 +35,7 @@
 // D25 (UI v6 U7c, the Save snapshot dialog): an optional `name` (a string, trimmed, at most SCENE_NAME_MAX characters;
 // absent = "Scene n"). It names the scene and holds nothing else; no SCHEMA change, and a scene with only a name is
 // still unusable (dropped).
-import { SLOT_COUNT, MAX_SLOTS, clamp, describe } from './params.js';
+import { SLOT_COUNT, MAX_SLOTS, clamp, describe, isOffValue } from './params.js';
 import { mod12, transposeSemis } from './music.js';
 
 /** Scenes per song. */
@@ -56,7 +57,8 @@ export const SCENE_SENDS = Object.freeze(['reverb', 'delay']);
  * set, so a scene holds whichever preset (or "Custom" setting) and its level was playing.
  */
 export const SCENE_FX = Object.freeze({
-  reverb: Object.freeze(['size', 'damp', 'predelay', 'returnGain']),
+  // ATTACK (D72): and the Room's cuts; the song keeps an off cut absent, a scene saved from 2.4 on holds its number
+  reverb: Object.freeze(['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut']),
   delay: Object.freeze(['time', 'feedback', 'pingpong', 'tone', 'sync', 'returnGain']),
 });
 /** D26.1: drone modes a scene can hold (= presets.js DRONE_MODES; shared/ stays free of presets.js). */
@@ -67,6 +69,37 @@ const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 const gainOf = (v) => (fin(v) ? clamp('slots.0.gain', v) : null);
 const EPS = 1e-6;
 const FX_UNITS = Object.keys(SCENE_FX);
+/** ATTACK (D72): [row, off value] of the SCENE_FX rows a song keeps absent while off. */
+const FX_OFFS = Object.freeze(FX_UNITS.flatMap((u) => SCENE_FX[u].map((k) => [u, k, describe(`fx.${u}.${k}`)]))
+  .filter(([, , e]) => e.offAbsent).map(([u, k, e]) => [u, k, e.default]));
+/** ATTACK (D72): `fx` with the off value of every such row it lacks (units it lacks stay out). */
+function withOffs(fx) {
+  if (!isObj(fx)) return fx;
+  const out = { ...fx };
+  for (const [u, k, off] of FX_OFFS) if (isObj(out[u]) && out[u][k] === undefined) out[u] = { ...out[u], [k]: off };
+  return out;
+}
+/**
+ * ATTACK (D72): the scene holds `fx.<u>.<k>`. A scene saved before 2.4 has the Room without its cuts: it leaves the
+ * song's, but a move on one goes on top of it like the rest of the Room, never into the song.
+ */
+const holdsFx = (scene, u, k) => !!scene?.fx?.[u]
+  && (scene.fx[u][k] !== undefined || FX_OFFS.some(([a, b]) => a === u && b === k));
+/**
+ * ATTACK (D72): a whole unit as a view writes it ("Song's own") with the off value of each row it lacks, when `scene`
+ * holds the unit, so a cut playing on top of the song's own room goes off with it.
+ * @param {string} unit 'reverb' | 'delay'
+ * @param {object} value
+ * @param {object|null} scene
+ * @returns {object}
+ */
+export function unitWithOffs(unit, value, scene) {
+  const out = { ...value };
+  for (const [u, k, off] of FX_OFFS) {
+    if (u === unit && out[k] === undefined && holdsFx(scene, u, k)) out[k] = off;
+  }
+  return out;
+}
 /** The levels among SCENE_FX (they glide; the rest is sent like a manual change). */
 const isFxLevel = (k) => k === 'returnGain';
 
@@ -253,7 +286,7 @@ export function captureScene(song, { wheel = null, keyShift = null } = {}) {
   const d = song.drone || null;
   const drone = { gain: d ? d.gain : null, mode: d ? d.mode : null };
   if (d && keyShift) drone.keyShift = keyShift;
-  const raw = { slots, drone, fx: song.patch.fx };
+  const raw = { slots, drone, fx: withOffs(song.patch.fx) };
   if (fin(wheel) && wheelRouted(song)) raw.wheel = wheel;
   return normalizeScene(raw, n);
 }
@@ -358,6 +391,7 @@ export function applyScene(song, scene) {
       if (fx === song.patch.fx) fx = { ...fx };
       fx[u] = { ...fx[u] };
       for (const k of SCENE_FX[u]) if (o[k] !== undefined) fx[u][k] = o[k];
+      for (const [a, k] of FX_OFFS) if (a === u && isOffValue(`fx.${u}.${k}`, fx[u][k])) delete fx[u][k]; // D72
     }
   }
   live.patch = { ...song.patch, slots, fx };
@@ -407,7 +441,7 @@ export function mixOf(song) {
  */
 export function fxSettingsOf(song) {
   const out = {};
-  const fx = song && song.patch ? song.patch.fx : null;
+  const fx = song && song.patch ? withOffs(song.patch.fx) : null;
   for (const u of FX_UNITS) {
     if (!isObj(fx?.[u])) continue;
     for (const k of SCENE_FX[u]) if (!isFxLevel(k) && fx[u][k] !== undefined) out[`fx.${u}.${k}`] = fx[u][k];
@@ -494,7 +528,7 @@ export function sceneHolds(scene, path) {
     return m[2].startsWith('sends.') ? !!e && !!e.sends && fin(e.sends[m[2].slice(6)]) : !!e;
   }
   m = FX_RE.exec(p);
-  return !!m && SCENE_FX[m[1]].includes(m[2]) && scene.fx?.[m[1]]?.[m[2]] !== undefined;
+  return !!m && SCENE_FX[m[1]].includes(m[2]) && holdsFx(scene, m[1], m[2]);
 }
 
 const REL_SEND_RE = /^patch\.slots\.(0|[1-9]\d?)\.sends\.(reverb|delay)$/;
@@ -642,13 +676,14 @@ export function absorbEdits(tweak, scene, prev, next, order = null) {
       o.slots[j] = { ...o.slots[j], sends: { ...o.slots[j]?.sends, [k]: b.sends[k] } };
     }
   });
-  const fa = prev.patch.fx;
-  const fb = next.patch.fx;
-  if (scene.fx && fa !== fb && isObj(fa) && isObj(fb)) {
+  const changed = scene.fx && prev.patch.fx !== next.patch.fx;
+  const fa = changed ? withOffs(prev.patch.fx) : null;
+  const fb = changed ? withOffs(next.patch.fx) : null;
+  if (isObj(fa) && isObj(fb)) {
     for (const u of FX_UNITS) {
       if (!scene.fx[u] || !isObj(fa[u]) || !isObj(fb[u]) || fa[u] === fb[u]) continue;
       for (const k of SCENE_FX[u]) {
-        if (scene.fx[u][k] === undefined || fb[u][k] === undefined || fa[u][k] === fb[u][k]) continue;
+        if (!holdsFx(scene, u, k) || fb[u][k] === undefined || fa[u][k] === fb[u][k]) continue;
         const o = t();
         o.fx = { ...o.fx, [u]: { ...o.fx?.[u], [k]: fb[u][k] } };
       }

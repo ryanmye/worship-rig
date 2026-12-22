@@ -140,6 +140,7 @@ LoopResult renderDroneLoop(const LoopRequest &req) {
   if (rvEnv.hasIr && rvEnv.wet > 0) {
     auto kernel = fx::ReverbKernel::build(sr, req.seed, rvEnv.size, rvEnv.damp);
     rv = std::make_unique<fx::ReverbUnit>(sr, rvEnv.wet);
+    rv->initCuts(rvEnv.lowCut, rvEnv.highCut);  // ATTACK (D72)
     // drone-freeze.js: new GainNode(off, {gain: wet}) (the unit's constructor ramps to its return gain from 1)
     if (wa::Param *ret = rv->param(kReverbReturnGain)) wa::setNow(*ret, rvEnv.wet, 0);
     auto *cu = new fx::ConvUnit(kernel, sr);

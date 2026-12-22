@@ -33,6 +33,7 @@ import { slotColor, scrollCue } from '../lib.js';
 import { openChooser } from './chooser.js';
 import { toggleFavorite, favoritesRefused } from '../../components/instrument-catalog.js'; // MENU900
 import { sameWithDefaults } from './catpanel.js';
+import { browserEngine } from '../drone-sound.js';
 import { choice } from './choice.js'; // UI-26: ≤ 5 options = segmented buttons
 import { layerInput, layerFixed } from '../../edit/layer-input.js'; // KBD (D42) Played from; TOUCH2 Fixed value
 
@@ -52,8 +53,8 @@ export const CATEGORIES = Object.freeze([
   { id: 'sustain', label: 'Sustain', blurb: 'what the sustain pedal does to it', dot: ['sustain', 'release',
     'pedalHold'] },
   { id: 'sends', label: 'Room & Echo', blurb: 'how much of it goes into the shared effects', dot: ['sends'] },
-  { id: 'adv', label: 'Advanced', blurb: 'pan, width, transpose, voices and the instrument’s own settings',
-    dot: ['pan', 'width', 'transpose', 'mono', 'bendEnabled'] },
+  { id: 'adv', label: 'Advanced', blurb: 'pan, width, fade in, transpose, voices and its own settings',
+    dot: ['pan', 'width', 'attack', 'transpose', 'mono', 'bendEnabled'] }, // ATTACK (D72): + Fade in
 ]);
 export const CATEGORY_IDS = Object.freeze(CATEGORIES.map((c) => c.id));
 
@@ -96,6 +97,8 @@ const secs = (v) => {
   if (v < 0.1) return `${Math.round(v * 1000)} ms`;
   return v < 10 ? `${(Math.round(v * 10) / 10).toFixed(1)} s` : `${Math.round(v)} s`;
 };
+/** ATTACK (D72): a Fade in shorter than this is Off (the slider's first few steps). */
+const FADE_LEAST = 0.01;
 const HOLD_TOP = PEDAL_HOLD_TRACK.top;
 const HOLD_NATURAL = PEDAL_HOLD_TRACK.natural;
 /** Per-mount id prefix for the category tabs / pane (aria-controls / aria-labelledby). */
@@ -227,6 +230,7 @@ export function categorySummary(cat, slot, meta, i) {
         const w = typeof slot.width === 'number' ? slot.width : describe(`slots.${i}.width`).default;
         parts.push(`Width ${w < 0.005 ? 'Mono' : pct(w)}`);
       }
+      if (slot.instrument.type === 'sampler' && Number(slot.attack) > 0) parts.push(`Fade in ${secs(slot.attack)}`);
       parts.push(`Transpose ${signed(Math.round(Number(slot.transpose) || 0))}`);
       return parts.join(' · ');
     }
@@ -888,6 +892,40 @@ export function mountInstrument(host, ctx, opts, env) {
     return h('div.v6e-sends', {}, space.el, echo.el, chorus.el, what, h('div.v6e-row', {}, toFx));
   }
 
+  // ATTACK (2.4, D72): Fade in (slots.<i>.attack), in Advanced after Width: every note of a sampled sound swells in over
+  // this long. A synth has no slider here: most have their own Fade-in (their attack) under Sound.
+  function buildFadeIn(binder, slot, specs, row) {
+    const say = h('p.v6e-hint.v6e-fadesay', { 'aria-live': 'polite', 'data-testid': 'v6e-fadein-say' });
+    if (!hasParam(P('attack'))) return null;
+    if (slot.instrument.type !== 'sampler') {
+      setText(say, specs.some((sp) => sp.key === 'attack') ? 'This sound’s own Fade-in is under Sound.'
+        : 'Fade in is for sampled sounds.');
+      return say;
+    }
+    const e = describe(P('attack'));
+    const fade = binder.ctl(P('attack'), (onChange) => wordSlider({
+      label: 'Fade in', min: e.min, max: e.max, curve: e.curve, default: e.default, ends: ['off', 'slow'],
+      word: (v) => (v < FADE_LEAST ? 'Off' : v < 0.4 ? 'Quick' : v < 1.5 ? 'Soft' : v < 4 ? 'Slow' : 'Very slow'),
+      format: (v) => (v < FADE_LEAST ? '' : secs(v)), onChange,
+    }), {
+      write: (v) => ctx.set(P('attack'), v < FADE_LEAST ? 0 : v < 1 ? Math.round(v * 100) / 100
+        : Math.round(v * 10) / 10),
+    });
+    fade.el.classList.add('v6e-tall');
+    fade.el.dataset.testid = 'v6e-fadein';
+    pane.ctl.attack = fade;
+    row.append(fade.el);
+    binder.fn([`${REL()}.attack`], (s) => {
+      const v = Number(slotOf(s)?.attack) || 0;
+      // DRONEPAD's rule (S5): only the browser's own engine lacks it; the remote drives a Mac that plays it
+      setText(say, !(v > 0) ? 'Notes start with the sound’s own attack.'
+        : browserEngine(ctx.engine) ? 'In this browser notes start with the sound’s own attack; Fade in plays in the '
+          + 'Worship Rig app.'
+          : `Each note takes ${secs(v)} to reach full level.`);
+    });
+    return say;
+  }
+
   // ---- Advanced: pan, width, transpose, voices, pitch bend, the instrument's own settings (slot.js Advanced) ----
   function buildAdvanced(binder, slot, meta) {
     const specs = smartSlidersFor(meta);
@@ -907,6 +945,7 @@ export function mountInstrument(host, ctx, opts, env) {
       });
       row.append(pane.ctl.width.el);
     }
+    const fadeSay = buildFadeIn(binder, slot, specs, row);
     pane.ctl.transpose = binder.ctl(P('transpose'), (onChange) => C.stepper({
       label: 'Transpose', min: -12, max: 12, step: 1, format: semitones, onChange,
     }));
@@ -963,7 +1002,7 @@ export function mountInstrument(host, ctx, opts, env) {
     const hint = !meta ? 'Instrument details appear once sound has started.'
       : !params.length ? 'This instrument has no extra settings.' : '';
     return h('div.v6e-adv', {},
-      row, misc,
+      row, fadeSay, misc,
       h('div.v6e-row.v6e-insthead', {}, ...instBits),
       hint ? h('p.v6e-hint', { text: hint }) : null,
       grid.childElementCount ? grid : null);

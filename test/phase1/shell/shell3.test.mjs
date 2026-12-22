@@ -270,7 +270,8 @@ test('store.set(): every PARAMS entry (incl. slots.<i>.width/eq, fx.eq, fx.comp)
         assert.equal(s.set(p, Number.NaN), false, `${p} NaN refused`);
         assert.equal(s.set(p, 'x'), false, `${p} string refused`);
         s.set(p, e.max + 1000);
-        assert.equal(at(p), e.max, `${p} clamps high`);
+        // ATTACK (D72): an offAbsent row at its off value is an absent field
+        assert.equal(at(p), e.offAbsent && e.max === e.default ? undefined : e.max, `${p} clamps high`);
         s.set(p, clamp(p, v));
       }
     }

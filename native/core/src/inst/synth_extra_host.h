@@ -184,6 +184,7 @@ class XHost : public Instrument {
     params_[index] = v;
     applyParam(index, v, atTime(time));
   }
+  VoiceTags *voiceTags() override { return &pool_; }  // INTERFACE-CHANGE(ATTACK) D73
   unsigned outputChannels() const override { return stereo_ ? 2u : 1u; }
   void setVoiceCap(unsigned cap) override { pool_.setCap(clampVoiceCap(cap)); }
   unsigned playingVoices() const override { return pool_.playing(); }
@@ -229,7 +230,19 @@ class XHost : public Instrument {
     in.zeros = zeros_;
     sharedPass(in);
     alignas(16) float busL[kQuantum] = {}, busR[kQuantum] = {};
-    pool_.forEach([&](int, XVoice &v) { v.render(in, busL, busR); });
+    beginLevel(ctx);  // ATTACK (D73)
+    const float cross = static_cast<float>(static_cast<double>(n) / (SourceLevel::kCross * sr));
+    float *const click = in.click;  // the organ's voices add their key click to a bus of its own
+    pool_.forEach([&](int slot, XVoice &v) {
+      float m1 = 0;
+      const float m0 = pool_.share(slot, cross, m1);
+      level_.voice(m0, m1, n, busL, busR, click, [&](float *l, float *r, float *x) {
+        in.click = x;
+        v.render(in, l, r);
+      });
+    });
+    in.click = click;
+    level_.end(n, busL, busR, click);
     pool_.forEach([&](int slot, XVoice &v) {
       if (v.tick()) {
         emitEndedId(ctx, pool_.idOf(slot));

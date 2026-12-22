@@ -6,7 +6,7 @@ import { h, setText, disposer } from '../components/util.js';
 import { openOverlay } from '../components/overlay.js';
 import { say } from '../components/voice.js';
 import { scenesOf, sceneNameOf, applyScene, SCENE_NAME_MAX } from '../../shared/scenes.js';
-import { gainToDb } from '../../shared/params.js';
+import { gainToDb, describe } from '../../shared/params.js';
 import { SPACE_PRESETS, ECHO_PRESETS, matchPreset } from '../../shared/fx-presets.js';
 import { keyName, mod12 } from '../../shared/music.js';
 import { slotMuteState } from './perform-lib.js';
@@ -37,12 +37,13 @@ function mixOnlyName(live, prev) {
   if (live.drone && prev.drone && Math.abs(db(live.drone.gain) - db(prev.drone.gain)) > 0.5) return null;
   const words = [];
   const preset = (list, own) => (song) => matchPreset(list, fxReader(song))?.name || own;
-  for (const [name, keys] of [[preset(SPACE_PRESETS, 'Own room'), ['size', 'damp', 'predelay', 'returnGain']],
-    [preset(ECHO_PRESETS, 'Own Echo'), ['time', 'feedback', 'pingpong', 'tone', 'sync', 'returnGain']]]) {
-    const unit = keys.length === 4 ? 'reverb' : 'delay';
+  for (const [name, keys, unit] of [[preset(SPACE_PRESETS, 'Own room'),
+    ['size', 'damp', 'predelay', 'returnGain', 'lowCut', 'highCut'], 'reverb'],
+    [preset(ECHO_PRESETS, 'Own Echo'), ['time', 'feedback', 'pingpong', 'tone', 'sync', 'returnGain'], 'delay']]) {
     const differs = keys.some((k) => {
-      const x = live.patch.fx[unit]?.[k];
-      const y = prev.patch.fx[unit]?.[k];
+      const off = describe(`fx.${unit}.${k}`);
+      const x = live.patch.fx[unit]?.[k] ?? (off.offAbsent ? off.default : undefined); // ATTACK (D72)
+      const y = prev.patch.fx[unit]?.[k] ?? (off.offAbsent ? off.default : undefined);
       return typeof x === 'number' && typeof y === 'number' ? Math.abs(x - y) > 1e-6 : x !== y;
     });
     if (differs) words.push(name(live));

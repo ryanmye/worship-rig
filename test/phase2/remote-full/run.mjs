@@ -643,6 +643,56 @@ try {
     await until(() => laptop.getAttribute(tid('rf'), 'data-module').then((m) => m === 'play'), 2000, 'the stage');
   });
 
+  await T('ATTACK (D72): Fade in and the Room’s cuts from the remote’s Edit reach the Mac’s song, with no browser note; '
+    + 'under the Mac’s Lock they do what Size does', async () => {
+    const slide = (id, pos) => laptop.evaluate(([t, p]) => {
+      const inp = document.querySelector(`[data-testid="${t}"] input`);
+      inp.value = String(p);
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }, [id, pos]);
+    const patch = () => mac.store.getSong(curId()).patch;
+    const k = patch().slots.findIndex((s) => s && s.instrument.type === 'sampler');
+    assert.ok(k >= 0, 'a sampled place');
+    await laptop.click(tid('rf-rail-edit'));
+    await laptop.click(tid(`v6e-tab-slot-${k}`));
+    await laptop.click(tid('v6e-cat-adv'));
+    await until(() => visible(laptop, tid('v6e-fadein')), 3000, 'Fade in');
+    await slide('v6e-fadein', 500);
+    await until(() => patch().slots[k].attack === 2, 3000, 'on the Mac');
+    await until(() => text('v6e-fadein-say', laptop).then((t) => /takes 2\.0 s/.test(t)), 3000, 'no browser note');
+    await laptop.click(tid('v6e-tab-effects'));
+    await laptop.click(tid('v6e-effects-cat-space'));
+    await until(() => visible(laptop, tid('v6e-fx-lowcut')), 3000, 'Low cut');
+    await slide('v6e-fx-lowcut', 700);
+    await until(() => patch().fx.reverb.lowCut > 200, 3000, 'the cut on the Mac');
+    assert.doesNotMatch(await text('v6e-fx-cutsay', laptop), /browser/);
+    const at = { ...patch().fx.reverb };
+    mac.store.set('settings.performLock', true);
+    try {
+      await sleep(500); // the phone hears of the lock
+      await slide('v6e-fx-lowcut', 100);
+      await laptop.evaluate(() => { // the neighbour (Size), the same way
+        const inp = document.querySelector('[data-bind="fx.reverb.size"] input');
+        if (inp) {
+          inp.value = '20';
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          inp.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+      await sleep(400);
+      assert.equal(patch().fx.reverb.lowCut !== at.lowCut, patch().fx.reverb.size !== at.size,
+        'a full-access remote works through the lock, the cut like the size');
+    } finally {
+      mac.store.set('settings.performLock', false);
+      await sleep(500);
+    }
+    mac.store.set(`slots.${k}.attack`, 0);
+    mac.store.set('fx.reverb.lowCut', 20);
+    await until(() => text('v6e-fx-lowcut', laptop).then((t) => /Off/.test(t)), 3000, 'the Mac’s own change comes back');
+    await blurAll(laptop);
+  });
+
   await T('views review B2: no song change from a focused slider or button (plain or ⌘ arrows); 1–9 / [ ] / ⌘E '
     + 'neither; ⌘→ on Perform does', async () => {
     await laptop.click(tid('rf-rail-edit'));

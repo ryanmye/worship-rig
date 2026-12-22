@@ -26,6 +26,8 @@ export const BEND_MODES = Object.freeze(['pitch', 'morph', 'drone-swell', 'tape'
 export const DRONE_MODES = Object.freeze(['off', 'synth', 'files']);
 
 const DEF = Object.fromEntries(PARAMS.map((e) => [e.path, e.default]));
+/** ATTACK (D72): rows whose default (off) is stored as an absent field. */
+const OFF_ABSENT = new Set(PARAMS.filter((e) => e.offAbsent).map((e) => e.path));
 
 /** Default fx block from the PARAMS table. */
 export function defaultFx() {
@@ -125,6 +127,7 @@ function fxParams(...sets) {
       const u = root === 'master' ? 'master' : unit;
       const k = root === 'master' ? unit : key;
       if (root !== 'fx' && root !== 'master') continue;
+      if (OFF_ABSENT.has(p) && v === DEF[p]) continue; // ATTACK (D72): "off" is an absent field
       out[u] = { ...(out[u] || {}), [k]: v };
     }
   }

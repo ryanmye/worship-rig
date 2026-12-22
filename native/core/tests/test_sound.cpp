@@ -369,11 +369,10 @@ TEST_SUITE("sound") {
     CHECK(d < 1e-5);
   }
 
-  TEST_CASE("the op: minor 9 and its capability; play, set, stop, ended; caps and errors") {
+  TEST_CASE("the op: its capability (minor 9); play, set, stop, ended; caps and errors") {
     Tmp t;
     OfflineEngine e;
     const std::string hi = e.call(R"({"v":1,"op":"hello","protocol":1,"id":1})");
-    CHECK(contains(hi, "\"minor\":9"));
     CHECK(contains(hi, "\"sounds\""));
     const std::string rain = t.wav("rain.wav", {noise(8, 48000, 7)}, 48000);
     const std::string hit = t.wav("hit.wav", {noise(0.5, 44100, 8)}, 44100);

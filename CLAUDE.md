@@ -45,7 +45,9 @@ run them one at a time; `run-all` does that for you.
   (`test/phase1/shell/shell3.test.mjs`).
 - **Store schema** is `SCHEMA = 2` (2.0, UIA: 1..16 slots per song, `slots.0..15`; a schema-1 library migrates with
   its 4-slot songs unchanged). `migrate()` is idempotent and keeps unknown fields. Optional fields (slot
-  `width`/`eq`/`release`/`pedalHold`, `fx.eq`, `fx.comp`) stay absent until they are set.
+  `width`/`eq`/`release`/`pedalHold`/`attack`, `fx.eq`, `fx.comp`, `fx.reverb.lowCut`/`highCut`) stay absent until
+  they are set. PARAMS flags (D72): `offAbsent` = the default means off and is stored as absent; `native` = only the
+  native core plays it (the controller never sends it to the frozen web engine).
 - **Factory songs** (`presets.js`) keep stable ids `factory:<slug>`. To add a song:
   1. Append it to `DEFS` with `since: <n>`.
   2. Bump `FACTORY_VERSION` to `<n>`.

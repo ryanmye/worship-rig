@@ -3,7 +3,7 @@
 // the controller's plugin note path (controller.js pluginNote / onPlayerNote) against a recording engine.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAY_CAPS, checkEvents, createPlayScheduler } from '../../../app/js/shared/plugin-play.js';
+import { PLAY_CAPS, checkEvents, checkLevel, createPlayScheduler } from '../../../app/js/shared/plugin-play.js';
 import { createPlayHost, createPluginActions } from '../../../app/js/plugin-actions.js';
 
 const ev = (at, note = 60, vel = 60, dur = 1) => ({ at, note, vel, dur });
@@ -35,6 +35,18 @@ test('checkEvents: shape and ranges', () => {
   assert.deepEqual(checkEvents([{ ...ev(0), place: 0 }, { ...ev(1), place: 15 }]).events.map((e) => e.place), [0, 15]);
   assert.equal('place' in checkEvents([ev(0)]).events[0], false);
   for (const place of [-1, 16, 1.5, '1', null]) bad([{ ...ev(0), place }]);
+  // ATTACK (2.4, API 1.3): the note's own fade-in, 0..8 s
+  assert.deepEqual(checkEvents([{ ...ev(0), fade: 0 }, { ...ev(1), fade: 8, place: 2 }]).events,
+    [{ ...ev(0), fade: 0 }, { ...ev(1), fade: 8, place: 2 }]);
+  assert.equal('fade' in checkEvents([ev(0)]).events[0], false);
+  for (const fade of [-0.1, 8.01, NaN, '1', null]) bad([{ ...ev(0), fade }]);
+});
+
+test('ATTACK: the scheduler hands a note its fade on the note-on only, also when it is struck again', () => {
+  const s = createPlayScheduler();
+  s.add([{ ...ev(0, 60, 60, 2), fade: 4 }, ev(1, 60, 60, 2), { ...ev(1, 62), place: 3, fade: 0 }], 0);
+  assert.deepEqual(s.due(1).map((o) => [o.op, o.note, o.fade]),
+    [['on', 60, 4], ['off', 60, undefined], ['on', 60, undefined], ['on', 62, 0]]);
 });
 
 // ---- the scheduler's caps
@@ -149,8 +161,10 @@ test('scheduler: hours of steady use keep its state bounded', () => {
 
 // ---- the play host (fake controller, fake clock and timers)
 
-function world({ under = false, aim = false } = {}) {
+function world({ under = false, aim = false, level = false } = {}) {
   const calls = [];
+  const levels = [];
+  const all = [];
   const listeners = new Map();
   const playerCbs = new Set();
   let ms = 1000;
@@ -160,6 +174,8 @@ function world({ under = false, aim = false } = {}) {
     pluginNote: (id, on, note, vel, o) => calls.push({ id, on, note, vel, when: o.when, force: !!o.force,
       ...(o.place === undefined ? {} : { place: o.place }) }),
     canAimPlaces: () => aim,
+    canLevelPlugins: () => level,
+    pluginLevel: (l) => levels.push(l) > 0,
     onPlayerNote: (cb) => {
       playerCbs.add(cb);
       return () => playerCbs.delete(cb);
@@ -173,10 +189,11 @@ function world({ under = false, aim = false } = {}) {
     controller, engine, now: () => ms,
     timers: { setInterval: (f) => { intervals.set(nextId, f); return nextId++; }, clearInterval: (i) => intervals.delete(i) },
     emit: (id, session, name, data) => events.push({ id, session, name, data }),
+    emitAll: (reason, except) => all.push([reason, except]),
   });
   const from = { plugin: 'com.example.ambient', session: 7, under };
   return {
-    calls, events, host, from, intervals,
+    calls, levels, all, events, host, from, intervals,
     advance(sec) {
       const end = ms + sec * 1000;
       while (ms < end) {
@@ -195,7 +212,7 @@ function world({ under = false, aim = false } = {}) {
 
 test('host: notes go to the controller just before they are due, with engine times', () => {
   const w = world();
-  assert.deepEqual(w.host.handle(w.from, { op: 'start' }), { ok: true, value: { now: 0, places: false } });
+  assert.deepEqual(w.host.handle(w.from, { op: 'start' }), { ok: true, value: { now: 0, places: false, level: false } });
   const r = w.host.handle(w.from, { op: 'notes', events: [ev(0, 60, 50, 1), ev(2, 64, 50, 1)] });
   assert.equal(r.ok, true);
   assert.equal(w.calls.length, 1, 'only the first is due within the lookahead');
@@ -211,7 +228,7 @@ test('host: notes go to the controller just before they are due, with engine tim
 
 test('host: place goes to the controller with each note; play.start says whether places can be aimed', () => {
   const w = world({ aim: true });
-  assert.deepEqual(w.host.handle(w.from, { op: 'start' }), { ok: true, value: { now: 0, places: true } });
+  assert.deepEqual(w.host.handle(w.from, { op: 'start' }), { ok: true, value: { now: 0, places: true, level: false } });
   w.host.handle(w.from, { op: 'notes', events: [{ ...ev(0, 60, 50, 0.5), place: 2 }, ev(0, 64, 50, 0.5)] });
   w.advance(0.6);
   assert.deepEqual(w.calls.map((c) => [c.on, c.note, c.place]), [[true, 60, 2], [true, 64, undefined],
@@ -360,6 +377,66 @@ test('host: Swift ending the run (stop, pause, crash, remove…) releases quietl
   assert.equal(w.host.handle(other, { op: 'start' }).ok, true);
   // a new run of the same plugin (another session) never reaches the old one's queue
   assert.equal(w.host.handle({ ...other, session: 10 }, { op: 'notes', events: [ev(1)] }).error, 'stopped');
+});
+
+test('checkLevel: {place?, level, secs, cut?} in range', () => {
+  assert.deepEqual(checkLevel({ op: 'level', level: 0, secs: 0.05 }), { ok: true, value: { level: 0, secs: 0.05 } });
+  const all = { place: 15, level: 1.5, secs: 60, cut: 1000 };
+  assert.deepEqual(checkLevel(all).value, all);
+  for (const [k, vs] of Object.entries({ level: [-0.1, 1.51, '1', null, undefined, NaN], secs: [0.04, 60.1, undefined, null],
+    place: [-1, 16, 1.5, null, '1'], cut: [999, 20001, null, '2000'] })) {
+    for (const v of vs) assert.equal(checkLevel({ ...all, [k]: v }).code, 'invalid', `${k} ${v}`);
+  }
+});
+
+test('host: play.level moves the session’s own notes, and goes back to 1 however the session ends', () => {
+  const ways = {
+    stop: (w) => w.host.handle(w.from, { op: 'stop' }),
+    'Swift’s end': (w) => w.host.handle(w.from, { op: 'end' }),
+    'the player': (w) => w.player(),
+    panic: (w) => w.fire('action', { type: 'panic' }),
+    restart: (w) => w.fire('statechange', { state: 'restarted' }),
+    song: (w) => w.fire('song', {}),
+    'the end of a Fade out': (w) => {
+      w.fire('action', { type: 'fadeOutAll', seconds: 3 });
+      assert.equal(w.levels.length, 1, 'not during the fade: its notes would swell');
+      w.advance(3.1);
+    },
+  };
+  for (const [name, way] of Object.entries(ways)) {
+    const w = world({ level: true });
+    assert.equal(w.host.handle(w.from, { op: 'level', level: 0.5, secs: 1 }).error, 'stopped', 'no session yet');
+    assert.equal(w.host.handle(w.from, { op: 'start' }).value.level, true);
+    assert.deepEqual(w.host.handle(w.from, { op: 'level', level: 0.4, secs: 20, place: 1, cut: 3000 }),
+      { ok: true, value: { level: 0.4 } });
+    assert.equal(w.host.handle(w.from, { op: 'level', level: 2, secs: 1 }).error, 'invalid');
+    way(w);
+    assert.deepEqual(w.levels, [{ level: 0.4, secs: 20, place: 1, cut: 3000 }, null], name);
+  }
+  const quiet = world({ level: true }); // a session that never moved it sends nothing
+  quiet.host.handle(quiet.from, { op: 'start' });
+  quiet.host.handle(quiet.from, { op: 'stop' });
+  assert.deepEqual(quiet.levels, []);
+  const web = world();
+  web.host.handle(web.from, { op: 'start' });
+  assert.equal(web.host.handle(web.from, { op: 'level', level: 0.5, secs: 1 }).error, 'failed');
+  assert.deepEqual(web.levels, []);
+});
+
+test('host: PANIC and Fade out are told to every plugin that has played, the open session by its own event', () => {
+  const w = world();
+  w.host.handle(w.from, { op: 'start' });
+  w.fire('action', { type: 'panic' });
+  assert.deepEqual(w.all, [['panic', w.from.plugin]]);
+  assert.equal(w.events.filter((e) => e.name === 'play.stopped').length, 1);
+  // it waits for the player now: no session, and it hears the next ones too
+  w.fire('action', { type: 'panic' });
+  w.fire('action', { type: 'fadeOutAll', seconds: 2 });
+  assert.deepEqual(w.all.slice(1), [['panic', null], ['fade', null]]);
+  w.fire('action', { type: 'swell' });
+  w.fire('song', {});
+  w.player();
+  assert.equal(w.all.length, 3, 'nothing else');
 });
 
 test('host: the caps hold through the host (refused whole)', () => {

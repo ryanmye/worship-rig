@@ -308,6 +308,8 @@ void Graph::apply(const Command &c) {
     case Op::ReleaseVoice:
     case Op::VoiceCap:  // INTERFACE-CHANGE(T00c) D1
     case Op::FadeNote:  // INTERFACE-CHANGE(T14) O-W3-1
+    case Op::PluginLevel:  // INTERFACE-CHANGE(ATTACK) D73
+    case Op::NoteSource:
       if (c.target == kAllSlots) {
         for (std::size_t i = 0; i < kChannels; ++i)
           if (Unit *u = units_[idx(instSlot(i))]) {
@@ -330,7 +332,8 @@ void Graph::apply(const Command &c) {
           if (inst && !inst->holdsVoice(static_cast<int>(c.aux & 0xff))) {
             Command s = c;
             s.op = Op::NoteOn;
-            s.sub = 0;
+            s.sub = c.f.b != 0 ? kNotePlugin : 0;  // ATTACK (D73)
+            s.f.b = 0;
             s.aux = ((c.aux >> 8) & 0xff) | (((c.aux >> 16) & 0xff) << 8);
             s.f.c = c.f.a;
             u->apply(s);

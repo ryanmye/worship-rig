@@ -155,7 +155,10 @@ export const UNCOVERED = [
 ];
 
 export function analyse(manifest, contract) {
-  const rows = contract.params.find ? contract.params.find(([k]) => k === 'rows')[1] : contract.params.rows;
+  const all = contract.params.find ? contract.params.find(([k]) => k === 'rows')[1] : contract.params.rows;
+  // D72: the web engine renders the goldens and can't play these; core tests cover them (test_fade_in, test_reverb_cut)
+  const nativeOnly = all.filter((r) => r.native).map((r) => r.path);
+  const rows = all.filter((r) => !r.native);
   const fx = manifest.fixtures.map((e) => e.fixture);
   const byRow = new Map(rows.map((r) => [r.path, { before: [], after: [] }]));
   for (const f of fx) {
@@ -169,7 +172,7 @@ export function analyse(manifest, contract) {
     const ids = fx.filter((f) => pred(f)).map((f) => f.id);
     return { name, ids, before: ids.filter((id) => !fx.find((f) => f.id === id).addedBy) };
   });
-  return { rows, byRow, ops, fx };
+  return { rows, nativeOnly, byRow, ops, fx };
 }
 
 const short = (ids, n = 4) => (ids.length <= n ? ids.join(', ') : `${ids.slice(0, n).join(', ')}, +${ids.length - n}`);
@@ -193,7 +196,7 @@ function sampleSets(manifest) {
 }
 
 export function render(manifest, contract) {
-  const { rows, byRow, ops } = analyse(manifest, contract);
+  const { rows, nativeOnly, byRow, ops } = analyse(manifest, contract);
   const nb = rows.filter((r) => byRow.get(r.path).before.length).length;
   const na = rows.filter((r) => byRow.get(r.path).after.length).length;
   const sets = sampleSets(manifest);
@@ -231,6 +234,10 @@ export function render(manifest, contract) {
   const never = rows.filter((r) => !byRow.get(r.path).after.length);
   L.push('', '## What remains uncovered, and why', '');
   L.push(`**${never.length} PARAMS rows** are never moved by any fixture${never.length ? ':' : '.'}`, '');
+  if (nativeOnly.length) {
+    L.push(`Not counted, native only (the web engine that renders the goldens can't play them; core unit tests): ${
+      nativeOnly.map((p) => `\`${p}\``).join(', ')}.`, '');
+  }
   if (never.length) {
     const groups = {};
     for (const r of never) (groups[r.path.replace(/\.(b\d)\..*/, '.$1.*')] ||= []).push(r.path);

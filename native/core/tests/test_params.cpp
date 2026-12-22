@@ -10,8 +10,8 @@
 using namespace rig;
 
 TEST_SUITE("params") {
-  TEST_CASE("table has the 102 contract rows, sorted, with unique paths") {
-    CHECK(paramCount() == 102);
+  TEST_CASE("table has the 105 contract rows, sorted, with unique paths") {
+    CHECK(paramCount() == 105);
     for (std::size_t i = 1; i < paramCount(); ++i) CHECK(std::string(paramRows()[i - 1].path) < paramRows()[i].path);
   }
 

@@ -49,6 +49,7 @@ struct FreezeEnv {
   double size = 0, damp = 0;  // the IR (built again on the worker from these and the engine seed)
   std::string irKey;
   double predelay = 0, wet = 0;
+  double lowCut = 20, highCut = 20000;  // ATTACK (D72): the return's cuts
 };
 
 /** What renderDroneLoop returns (drone-freeze.js). */
@@ -269,7 +270,7 @@ class DroneCore {
     double brightness = 0, movement = 0, width = 0, trimDb = 0;
     std::string irKey;  // "" = null
     double predelay = 0, wet = 0;
-    FreezeEnv env;
+    FreezeEnv env;  // its lowCut / highCut are compared too (sigSame)
   };
   struct Frozen {
     int loop = -1;

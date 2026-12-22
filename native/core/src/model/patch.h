@@ -30,6 +30,7 @@ struct SlotPatch {
   double width = 1.0;
   double release = NAN;    // NaN = instrument's own release
   double pedalHold = 0.0;  // 0 = 'natural', else seconds
+  double attack = 0.0;     // ATTACK (D72): fade-in seconds of every note of a sampled instrument (0 = off)
   TouchPatch touch;
   bool hasTouch = false;
   std::string paramsJson = "{}";  // slots.<i>.params as JSON text (instrument-specific; T11/T12/T15 parse it)
@@ -39,6 +40,7 @@ struct SlotPatch {
 
 struct ReverbPatch {
   double size = 0.5, damp = 0.5, predelay = 0.02, returnGain = 1;
+  double lowCut = 20, highCut = 20000;  // ATTACK (D72): the return's cuts in Hz; 20 / 20000 = off (no filter)
 };
 struct DelayPatch {
   double time = 0.375;

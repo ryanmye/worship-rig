@@ -185,6 +185,7 @@ ParamRead slotRow(const ParamRow &row, const SlotPatch &sp) {
   if (k == "width") return num(sp.width);
   if (k == "release") return num(sp.release);  // NaN = absent = undefined
   if (k == "pedalHold") return sp.pedalHold > 0 ? num(sp.pedalHold) : str("natural");
+  if (k == "attack") return num(sp.attack);
   if (k == "touch.shape") return num(sp.touch.shape);
   if (k == "touch.min") return num(sp.touch.min);
   if (k == "touch.max") return num(sp.touch.max);
@@ -215,6 +216,8 @@ ParamRead globalRow(Model &m, const ParamRow &row) {
   if (k == "fx.reverb.damp") return num(p.reverb.damp);
   if (k == "fx.reverb.predelay") return num(p.reverb.predelay);
   if (k == "fx.reverb.returnGain") return num(p.reverb.returnGain);
+  if (k == "fx.reverb.lowCut") return num(p.reverb.lowCut);
+  if (k == "fx.reverb.highCut") return num(p.reverb.highCut);
   if (k == "fx.delay.time") return num(p.delay.time);
   if (k == "fx.delay.sync") return enumValue(row, p.delay.sync);
   if (k == "fx.delay.feedback") return num(p.delay.feedback);

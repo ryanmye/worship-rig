@@ -37,7 +37,7 @@ constexpr ArgSpec kDrone[] = {{"key", T::Object, false},
                               {"config", T::Object, false},
                               {"files", T::Array, false},
                               {"when", T::Number, false}};
-constexpr ArgSpec kPlay[] = {{"e", T::Enum, true, "on|off|pedal|wheel|bend|swell|panic|fade|input"},
+constexpr ArgSpec kPlay[] = {{"e", T::Enum, true, "on|off|pedal|wheel|bend|swell|panic|fade|input|level"},
                              {"n", T::Int, false},
                              {"vel", T::Int, false},
                              {"touch", T::Any, false},
@@ -49,7 +49,11 @@ constexpr ArgSpec kPlay[] = {{"e", T::Enum, true, "on|off|pedal|wheel|bend|swell
                              {"start", T::Bool, false},
                              {"seconds", T::Number, false},
                              {"when", T::Number, false},
-                             {"from", T::Object, false}};  // INTERFACE-CHANGE(KBD, D42): {port, keyboard?, channel?}
+                             {"from", T::Object, false},   // INTERFACE-CHANGE(KBD, D42): {port, keyboard?, channel?}
+                             {"fade", T::Number, false},   // INTERFACE-CHANGE(ATTACK) D72 (minor 10): e "on", 0..8 s
+                             {"slot", T::Int, false},      // INTERFACE-CHANGE(ATTACK) D73 (minor 10): e "level"
+                             {"level", T::Number, false},
+                             {"cut", T::Number, false}};
 constexpr ArgSpec kClick[] = {{"action", T::Enum, true, "start|stop|config"},
                               {"countIn", T::Int, false},
                               {"quietAfter", T::Bool, false},

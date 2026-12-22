@@ -8,6 +8,9 @@
  * paths it lists, so a space preset never resets your delay and vice versa.
  */
 
+/** ATTACK (D72): the named rooms have no cuts, so picking one takes the song's own off (the store keeps "off" absent). */
+const NO_CUTS = Object.freeze({ 'fx.reverb.lowCut': 20, 'fx.reverb.highCut': 20000 });
+
 /**
  * Room presets: reverb only. UI-4: the effect is called "Room" on screen (it was "Space", which read as the
  * spacebar's sustain), so the small one is "Small room" (was "Room"); the ids and stored values are unchanged.
@@ -16,15 +19,15 @@ export const SPACE_PRESETS = [
   { id: 'dry', name: 'Dry', blurb: 'No reverb. For a wet PA or when the sound guy adds his own.',
     params: { 'fx.reverb.returnGain': 0 } },
   { id: 'room', name: 'Small room', blurb: 'Small, quick. Keys sit close; good for rehearsal rooms and monitors.',
-    params: { 'fx.reverb.size': 0.18, 'fx.reverb.damp': 0.6, 'fx.reverb.predelay': 0.01, 'fx.reverb.returnGain': 0.7 } },
+    params: { 'fx.reverb.size': 0.18, 'fx.reverb.damp': 0.6, 'fx.reverb.predelay': 0.01, 'fx.reverb.returnGain': 0.7, ...NO_CUTS } },
   { id: 'stage', name: 'Stage', blurb: 'Medium hall with a little pre-delay so piano attacks stay clear. The Sunday default.',
-    params: { 'fx.reverb.size': 0.42, 'fx.reverb.damp': 0.5, 'fx.reverb.predelay': 0.025, 'fx.reverb.returnGain': 1.0 } },
+    params: { 'fx.reverb.size': 0.42, 'fx.reverb.damp': 0.5, 'fx.reverb.predelay': 0.025, 'fx.reverb.returnGain': 1.0, ...NO_CUTS } },
   { id: 'hall', name: 'Hall', blurb: 'Big concert hall. Pads bloom, piano gets lush; back the level off if it muddies.',
-    params: { 'fx.reverb.size': 0.65, 'fx.reverb.damp': 0.45, 'fx.reverb.predelay': 0.035, 'fx.reverb.returnGain': 1.15 } },
+    params: { 'fx.reverb.size': 0.65, 'fx.reverb.damp': 0.45, 'fx.reverb.predelay': 0.035, 'fx.reverb.returnGain': 1.15, ...NO_CUTS } },
   { id: 'cathedral', name: 'Cathedral', blurb: 'Huge, dark, long tail. Prayer moments, organ, ambient.',
-    params: { 'fx.reverb.size': 0.9, 'fx.reverb.damp': 0.35, 'fx.reverb.predelay': 0.05, 'fx.reverb.returnGain': 1.3 } },
+    params: { 'fx.reverb.size': 0.9, 'fx.reverb.damp': 0.35, 'fx.reverb.predelay': 0.05, 'fx.reverb.returnGain': 1.3, ...NO_CUTS } },
   { id: 'wash', name: 'Ambient Wash', blurb: 'Maximum size, bright, loud return. The pad disappears into it — use with a pad-only song.',
-    params: { 'fx.reverb.size': 1.0, 'fx.reverb.damp': 0.25, 'fx.reverb.predelay': 0.06, 'fx.reverb.returnGain': 1.6 } },
+    params: { 'fx.reverb.size': 1.0, 'fx.reverb.damp': 0.25, 'fx.reverb.predelay': 0.06, 'fx.reverb.returnGain': 1.6, ...NO_CUTS } },
 ];
 
 /** Echo presets — delay only. */
@@ -67,7 +70,7 @@ function pickEcho(id) { return ECHO_PRESETS.find(p => p.id === id).params; }
 export function matchPreset(presets, getValue, tol = 0.02) {
   outer: for (const p of presets) {
     for (const [path, v] of Object.entries(p.params)) {
-      const cur = getValue(path);
+      const cur = getValue(path) ?? NO_CUTS[path]; // an absent cut is off
       if (typeof v === 'number') { if (typeof cur !== 'number' || Math.abs(cur - v) > tol) continue outer; }
       else if (cur !== v) continue outer;
     }
