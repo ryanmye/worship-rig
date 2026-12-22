@@ -432,7 +432,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           assert.deepEqual(await off.calls('approve'), [], 'nothing approved before Allow');
           await off.page.click('[data-testid="pl-sheet-enable"]');
           await off.until(() => document.querySelector('[data-testid="pl-row-org.example.avail"]')?.dataset.state
-            === 'stopped');
+            === 'running'); // REAL22: allowing an integration starts it
           assert.deepEqual(await off.calls('approve'), [['org.example.avail', '1.0.0']]);
           await off.until(() => document.querySelector('[data-testid="pl-avail-org.example.avail"]')?.dataset.state
             === 'installed');
@@ -452,7 +452,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
             /^Added From Folder 1\.0\.0\. It stays off until you allow it\.$/);
           await off.page.click('[data-testid="pl-sheet-enable"]');
           await off.until(() => document.querySelector('[data-testid="pl-row-org.example.fromfolder"]')?.dataset.state
-            === 'stopped');
+            === 'running'); // REAL22: allowing an integration starts it
           assert.deepEqual((await off.calls('approve')).at(-1), ['org.example.fromfolder', '1.0.0']);
           // Update from folder, for everyone (on its page)
           await off.plPage('org.example.fromfolder');
@@ -581,12 +581,13 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await page.click('[data-testid="pl-disable-org.example.stopped"]');
       await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
         === 'disabled');
-      // the same permissions as approved: Enable needs no sheet
+      // the same permissions as approved: Enable needs no sheet, and an integration starts (REAL22: it said On but
+      // stayed Stopped until Run)
       await page.click('[data-testid="pl-enable-org.example.stopped"]');
       await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
-        === 'stopped');
+        === 'running');
       assert.equal(await page.isHidden('[data-testid="pl-overlay"]'), true);
-      assert.deepEqual(await calls('start'), [['org.example.stopped']]);
+      assert.deepEqual(await calls('start'), [['org.example.stopped'], ['org.example.stopped']]);
       assert.deepEqual(await calls('stop'), [['org.example.stopped']]);
       assert.deepEqual(await calls('setEnabled'), [['org.example.stopped', false], ['org.example.stopped', true]]);
       await back();
@@ -1114,10 +1115,14 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         'the focus stays on the switch through the redraw');
       await page.click(sw);
       await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
-        === 'stopped');
+        === 'running'); // REAL22: turning an integration on starts it
       assert.equal(await page.isHidden('[data-testid="pl-overlay"]'), true, 'no sheet');
       assert.deepEqual((await calls('setEnabled')).slice(before),
         [['org.example.stopped', false], ['org.example.stopped', true]]);
+      await ev(() => { // stopped again, as the next tests expect it
+        window.__pl.list.find((p) => p.id === 'org.example.stopped').state = 'stopped';
+        window.__pl.change();
+      });
       await closeSettings();
     });
 

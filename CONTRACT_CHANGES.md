@@ -18161,3 +18161,10 @@ Mac app over the self-test's null output, installed and used by real mouse and k
   panel's list was 22 px high in the Mac app (44 px in Chromium, where the tests ran). A panel's and a plugin form's
   `<select>` draw their own look (`appearance: none`, a small arrow); the opened list is still the system's. The
   app's other selects (Settings › Sound, Keyboards, Mac; Edit's time signature) are 23-25 px high there: not changed.
+
+## Turning a plugin on starts it (2.2, REAL22 follow-up)
+
+Settings › Plugins: "Allow and enable", the row's switch and Enable now start an integration at once, as Rig does at
+launch (`startIfReady` in views/settings-plugins.js). Before, it said On but stayed Stopped until Run. Not started: one
+that still needs a setting, a blocked one, anything while all plugins are paused, and importers (they run when asked).
+Saving the last missing setting uses the same helper.

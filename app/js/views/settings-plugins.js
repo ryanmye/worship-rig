@@ -115,6 +115,18 @@ export function mountPlugins(d) {
     say(`Starting ${nameOf(p)}…`);
     startingId = p.id;
   };
+  /**
+   * REAL22: turning an integration on starts it, as Rig does at launch (it said On but stayed Stopped until Run). Not
+   * one that still needs a setting, is blocked, or while all plugins are paused; an importer runs only when asked.
+   */
+  async function startIfReady(id) {
+    const now = await api.list().catch(() => null);
+    const q = now && Array.isArray(now.plugins) ? now.plugins.find((x) => x.id === id) : null;
+    if (!q || q.kind !== 'integration' || !q.enabled || q.blocked || now.paused
+      || ['running', 'starting', 'restarting'].includes(q.state)
+      || (Array.isArray(q.missing) && q.missing.length)) return;
+    await act(() => api.start(id), (r) => (r.ok ? sayStarting(q) : say(`Not started: ${errText(r)}.`)));
+  }
   // PLUGFOLDER (D66): for everyone, its own section
   const installBtn = btn('Choose folder…', () => install(), { 'data-testid': 'pl-install', class: 'st-pl-primary',
     title: 'Pick a plugin’s folder (the one with manifest.json inside) to copy it into Worship Rig' });
@@ -336,8 +348,10 @@ export function mountPlugins(d) {
     }
     // only what the user approved: anything new goes through the sheet (the host refuses it otherwise)
     if (needsSheet(p)) return openSheet(p);
-    return act(() => api.setEnabled(p.id, true), (r) => say(r.ok ? `${nameOf(p)} is enabled.`
-      : `Not enabled: ${errText(r)}.`));
+    return act(() => api.setEnabled(p.id, true), (r) => {
+      say(r.ok ? `${nameOf(p)} is enabled.` : `Not enabled: ${errText(r)}.`);
+      return r.ok ? startIfReady(p.id) : undefined;
+    });
   }
   const runOf = (p) => {
     const missing = missingOf(p);
@@ -552,6 +566,7 @@ export function mountPlugins(d) {
           if (!r.ok) return say(`Not enabled: ${errText(r)}.`);
           say(`${nameOf(p)} is enabled.`);
           if (restart) await api.start(p.id);
+          else await startIfReady(p.id);
         });
       }, { class: 'st-pl-primary', 'data-testid': 'pl-sheet-enable' }),
       btn('Not now', () => {
@@ -628,15 +643,7 @@ export function mountPlugins(d) {
     // SETFLOWTEST (the D65 gate): an enabled, approved integration that waited only for these settings starts
     // now, as Run would. Before, a first setup (Install, Allow and enable, then the host) left it Stopped until
     // the user found Run or restarted Rig
-    if (p && p.kind === 'integration' && p.enabled && isObj(p.approved) && missingOf(p).length
-      && p.state !== 'running' && !p.blocked && !data.paused) {
-      const now = await api.list().catch(() => null);
-      const q = now && Array.isArray(now.plugins) ? now.plugins.find((x) => x.id === p.id) : null;
-      if (q && q.enabled && !(Array.isArray(q.missing) && q.missing.length) && q.state !== 'running' && !q.blocked
-        && !now.paused) {
-        await act(() => api.start(p.id), (r) => (r.ok ? sayStarting(p) : say(`Not started: ${errText(r)}.`)));
-      }
-    }
+    if (p && p.enabled && isObj(p.approved) && missingOf(p).length) await startIfReady(p.id);
     await loadForm(pg); // what is stored now, drawn again (each box's "changed" starts over)
     refresh();
   }
