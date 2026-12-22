@@ -4,11 +4,12 @@
 //
 //   RigUpdateVersion     70-update.js parseVersion / compareVersions, ported
 //   RigUpdateRelease     the newest published release of the running line in GitHub's release list, and the URLs of
-//                        its Worship-Rig-arm64.zip and SHA256SUMS (built here from the tag, never taken from the feed)
+//                        its Worship-Rig-<arch>.zip and checksum file (built here from the tag, never from the feed)
+//   RigUpdateArch        the build this Mac runs best: arm64 or x64 (INTEL, D93), its file names and CPU type
 //   RigUpdateSums        SHA256SUMS parsing and the zip's SHA-256 (CryptoKit, streamed)
 //   RigUpdateLocation    can this copy replace itself? (translocated, read-only volume such as the dmg, not writable)
 //   RigUpdateBundle      the unzipped app: one .app, same bundle id, the release's version and newer than this one,
-//                        an arm64 executable, `codesign --verify --deep --strict` passes (ad hoc is fine)
+//                        an executable for this Mac, `codesign --verify --deep --strict` passes (ad hoc is fine)
 //   RigUpdateQuarantine  com.apple.quarantine: found and stripped on every item of the new bundle
 //   RigUpdateHelper      the /bin/sh script that swaps the bundles once the app has quit, rolls back on failure and
 //                        relaunches (test/unit/native-shell/update-install.test.mjs runs it on fake .app folders)
@@ -74,6 +75,34 @@ enum RigUpdateVersion {
     }
 }
 
+// MARK: the build for this Mac (INTEL, D93)
+
+/// Two downloads, one code base: Worship-Rig-arm64.* and Worship-Rig-x64.* (package-release.sh --arch). The Intel files
+/// are attached after the Apple Silicon ones (release-intel.yml), with a checksum file of their own, so the release the
+/// arm64 updater reads never changes under it.
+enum RigUpdateArch: String {
+    case arm64, x64
+
+    var zipName: String { "Worship-Rig-\(rawValue).zip" }
+    var sumsName: String { self == .arm64 ? "SHA256SUMS" : "SHA256SUMS-x64" }
+    /// Mach-O CPU_TYPE_ARM64 / CPU_TYPE_X86_64
+    var cpuType: UInt32 { self == .arm64 ? 0x0100_000C : 0x0100_0007 }
+
+    /// The Intel build on an Apple Silicon Mac (Rosetta) is offered the arm64 one.
+    static func pick(builtForARM: Bool, translated: Bool) -> RigUpdateArch { builtForARM || translated ? .arm64 : .x64 }
+
+    static let current: RigUpdateArch = {
+        #if arch(arm64)
+        return pick(builtForARM: true, translated: false)
+        #else
+        var on: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        let known = sysctlbyname("sysctl.proc_translated", &on, &size, nil, 0) == 0 // absent on an Intel Mac
+        return pick(builtForARM: false, translated: known && on == 1)
+        #endif
+    }()
+}
+
 // MARK: the release
 
 struct RigUpdateRelease: Equatable {
@@ -84,9 +113,8 @@ struct RigUpdateRelease: Equatable {
     /// The API's `digest` of the zip ("sha256:<hex>"), lowercased hex, when the feed has one.
     let zipDigest: String?
     let zipSize: Int?
+    let arch: RigUpdateArch
 
-    static let zipName = "Worship-Rig-arm64.zip"
-    static let sumsName = "SHA256SUMS"
     static let defaultDownloadBase = "https://github.com/ryanmye/worship-rig/releases/download"
     /// A tag goes into a URL path: plain characters only.
     private static let tagPattern: NSRegularExpression? = try? NSRegularExpression(
@@ -107,8 +135,9 @@ struct RigUpdateRelease: Equatable {
 
     /// 70-update.js pickRelease for the installer: the newest non-draft, non-prerelease release of the running
     /// major in a release list (or one release object), which must be newer than `current` and carry both
-    /// `Worship-Rig-arm64.zip` and `SHA256SUMS`. The download URLs are `<base>/<tag>/<name>`, built here.
-    static func pick(_ data: Data, current: String,
+    /// the zip and checksum file of `arch`. The download URLs are `<base>/<tag>/<name>`, built here. An
+    /// Intel Mac passes over a release that has no Intel files (yet): they are attached later, or not at all.
+    static func pick(_ data: Data, current: String, arch: RigUpdateArch = .arm64,
                      downloadBase: String = defaultDownloadBase) -> Result<RigUpdateRelease, Failure> {
         guard let json = try? JSONSerialization.jsonObject(with: data) else { return .failure(.badResponse) }
         let list: [Any]
@@ -120,12 +149,16 @@ struct RigUpdateRelease: Equatable {
             return .failure(.badResponse)
         }
         guard let cur = RigUpdateVersion.parse(current) else { return .failure(.noRelease) }
+        let asset: ([String: Any], String) -> [String: Any]? = { r, name in
+            (r["assets"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }.first { ($0["name"] as? String) == name }
+        }
         var best: [String: Any]?
         var bestTag = ""
         for case let r as [String: Any] in list {
             guard let tag = r["tag_name"] as? String, let v = RigUpdateVersion.parse(tag) else { continue }
             if (r["draft"] as? Bool) == true || (r["prerelease"] as? Bool) == true { continue }
             if v.nums[0] != cur.nums[0] { continue }
+            if arch == .x64, asset(r, arch.zipName) == nil || asset(r, arch.sumsName) == nil { continue }
             if best == nil || RigUpdateVersion.compare(tag, bestTag) > 0 {
                 best = r
                 bestTag = tag
@@ -134,13 +167,10 @@ struct RigUpdateRelease: Equatable {
         guard let rel = best, RigUpdateVersion.compare(bestTag, current) > 0,
               let version = RigUpdateVersion.normalized(bestTag) else { return .failure(.noRelease) }
         guard safeTag(bestTag) else { return .failure(.badResponse) }
-        let assets: [[String: Any]] = (rel["assets"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
-        let zip: [String: Any]? = assets.first { ($0["name"] as? String) == zipName }
-        let sums: [String: Any]? = assets.first { ($0["name"] as? String) == sumsName }
-        guard let zip, sums != nil else { return .failure(.noAsset) }
+        guard let zip = asset(rel, arch.zipName), asset(rel, arch.sumsName) != nil else { return .failure(.noAsset) }
         let base = downloadBase.hasSuffix("/") ? String(downloadBase.dropLast()) : downloadBase
-        guard let zipURL = URL(string: "\(base)/\(bestTag)/\(zipName)"),
-              let sumsURL = URL(string: "\(base)/\(bestTag)/\(sumsName)") else { return .failure(.badResponse) }
+        guard let zipURL = URL(string: "\(base)/\(bestTag)/\(arch.zipName)"),
+              let sumsURL = URL(string: "\(base)/\(bestTag)/\(arch.sumsName)") else { return .failure(.badResponse) }
         var digest: String?
         if let d = zip["digest"] as? String, d.lowercased().hasPrefix("sha256:") {
             let hex = String(d.dropFirst(7)).lowercased()
@@ -148,7 +178,7 @@ struct RigUpdateRelease: Equatable {
         }
         let size: Int? = (zip["size"] as? NSNumber)?.intValue
         return .success(RigUpdateRelease(version: version, tag: bestTag, zipURL: zipURL, sumsURL: sumsURL,
-                                         zipDigest: digest, zipSize: size))
+                                         zipDigest: digest, zipSize: size, arch: arch))
     }
 }
 
@@ -238,8 +268,6 @@ enum RigUpdateLocation {
 // MARK: the new bundle
 
 enum RigUpdateBundle {
-    static let cpuTypeARM64: UInt32 = 0x0100_000C
-
     /// The one `.app` at the top of the unzipped folder (the zip is `ditto --keepParent` of "Worship Rig.app").
     static func find(in dir: URL) -> URL? {
         let items = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
@@ -248,8 +276,8 @@ enum RigUpdateBundle {
         return dir.appendingPathComponent(apps[0], isDirectory: true)
     }
 
-    /// Does this Mach-O (thin or universal) hold an arm64 slice? `head` is the file's first bytes (4 KB is plenty).
-    static func hasARM64(_ head: Data) -> Bool {
+    /// Does this Mach-O (thin or universal) hold a slice for `arch`? `head` is the file's first bytes (4 KB is plenty).
+    static func hasSlice(_ head: Data, _ arch: RigUpdateArch) -> Bool {
         let b = [UInt8](head)
         guard b.count >= 8 else { return false }
         func le32(_ o: Int) -> UInt32 {
@@ -258,13 +286,13 @@ enum RigUpdateBundle {
         func be32(_ o: Int) -> UInt32 {
             o + 4 <= b.count ? UInt32(b[o]) << 24 | UInt32(b[o + 1]) << 16 | UInt32(b[o + 2]) << 8 | UInt32(b[o + 3]) : 0
         }
-        if le32(0) == 0xFEED_FACF { return le32(4) == cpuTypeARM64 } // MH_MAGIC_64, little-endian
+        if le32(0) == 0xFEED_FACF { return le32(4) == arch.cpuType } // MH_MAGIC_64, little-endian
         let fat = be32(0)
         guard fat == 0xCAFE_BABE || fat == 0xCAFE_BABF else { return false } // FAT_MAGIC / FAT_MAGIC_64
         let n = Int(be32(4))
         let size = fat == 0xCAFE_BABE ? 20 : 32
         guard n > 0, n <= 16 else { return false }
-        for i in 0..<n where be32(8 + i * size) == cpuTypeARM64 { return true }
+        for i in 0..<n where be32(8 + i * size) == arch.cpuType { return true }
         return false
     }
 
@@ -282,7 +310,7 @@ enum RigUpdateBundle {
 
     /// nil when `app` may replace the running app; otherwise the reason (a code the page turns into words):
     /// "not-an-app", "bundle-id", "not-newer", "not-the-release", "arch", "signature".
-    static func validate(_ app: URL, bundleID: String, current: String, expected: String,
+    static func validate(_ app: URL, bundleID: String, current: String, expected: String, arch: RigUpdateArch = .arm64,
                          verifySignature: (URL) -> Bool = codesignVerifies) -> String? {
         let plist = app.appendingPathComponent("Contents/Info.plist")
         guard let data = try? Data(contentsOf: plist),
@@ -299,7 +327,7 @@ enum RigUpdateBundle {
         else { return "not-an-app" }
         let head = (try? h.read(upToCount: 4096)) ?? Data()
         try? h.close()
-        guard hasARM64(head) else { return "arch" }
+        guard hasSlice(head, arch) else { return "arch" }
         guard verifySignature(app) else { return "signature" }
         return nil
     }

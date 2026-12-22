@@ -32,6 +32,19 @@ const rel = (tag, o = {}) => ({
 const selftestFeed = (m) => [rel(`v${m + 1}.0.0`), rel(`v${m}.1000.0`, { prerelease: true }), rel(`v${m}.999.0`),
   rel(`v${Math.max(m - 1, 0)}.999.0`)];
 
+test('INTEL (D93): an Intel Mac is offered the newest release that has Intel files; an arm64 one as before', () => {
+  const asset = (t, n) => ({ name: n, browser_download_url: `${R}/download/${t}/${n}` });
+  const mk = (t, ...archs) => ({ tag_name: t, draft: false, prerelease: false, html_url: `${R}/tag/${t}`,
+    assets: archs.map((a) => asset(t, `Worship-Rig-${a}.dmg`)) });
+  const list = [mk('v2.7.0', 'arm64'), mk('v2.6.1', 'arm64', 'x64'), mk('v2.6.0', 'arm64', 'x64')];
+  const at = (arch) => U.pickRelease(list, { currentVersion: '2.6.0', arch });
+  assert.equal(at('arm64').latest, '2.7.0');
+  assert.equal(at('x64').latest, '2.6.1');
+  assert.equal(at('x64').downloadUrl, `${R}/download/v2.6.1/Worship-Rig-x64.dmg`);
+  assert.deepEqual(plain(U.pickRelease([mk('v2.7.0', 'arm64')], { currentVersion: '2.6.0', arch: 'x64' })),
+    { error: 'no-release' }, 'none yet: up to date');
+});
+
 test('sameLine: the same major only; an unreadable version has no line', () => {
   assert.equal(U.sameLine('v2.0.1', '2.0.0'), true);
   assert.equal(U.sameLine('v2.9.0-beta.1', '2.0.0'), true);
@@ -409,7 +422,7 @@ test('Swift: RigUpdate answers its five methods, fetches the page’s fixed URL,
   assert.ok(s.includes(`static let repo = "${U.REPO}"`));
   assert.ok(s.includes(`static let releasesPath = "/${U.REPO}/releases"`));
   assert.match(s, /static let timeout: TimeInterval = 15\b/, 'update-check.js FETCH_TIMEOUT_MS');
-  assert.match(s, /static let arch = "arm64"/);
+  assert.match(s, /static let arch: String = RigUpdateArch\.current\.rawValue/);
   assert.match(s, /URLSessionConfiguration\.ephemeral/);
   assert.match(s, /RIG_UPDATE_FEED/);
   assert.match(s, /guard feed\.isFileURL/, 'a feed is a file');
@@ -462,7 +475,9 @@ test('Swift: RigUpdate answers its five methods, fetches the page’s fixed URL,
 
 test('N10: the asset names the port offers are the ones package-release.sh and release-native.yml publish', () => {
   const pkg = fs.readFileSync(path.join(ROOT, 'native/apple/scripts/package-release.sh'), 'utf8');
-  assert.match(pkg, /^NAME="Worship-Rig-arm64"$/m);
+  assert.match(pkg, /^ {2}arm64\) NAME="Worship-Rig-arm64";/m);
+  assert.match(pkg, /^ {2}x64\) NAME="Worship-Rig-x64";/m);
+  assert.equal(U.buildArch('x64'), 'x64');
   const yml = fs.readFileSync(path.join(ROOT, '.github/workflows/release-native.yml'), 'utf8');
   assert.match(yml, /files=\(assets\/Worship-Rig-arm64\.dmg assets\/Worship-Rig-arm64\.zip/);
   assert.match(yml, /tags: \['v2\.\*'\]/, '2.x tags are v2.*: the line rule');
