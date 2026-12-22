@@ -1,8 +1,31 @@
 {
-  "seq": 3,
-  "generated": "2026-12-22T01:51:02.268Z",
+  "seq": 4,
+  "generated": "2026-12-22T22:21:10.848Z",
   "keyId": "rig-2026-a",
   "plugins": [
+    {
+      "id": "com.ryanmye.ambient",
+      "name": "Ambient",
+      "version": "1.1.0",
+      "minRig": "2.5.0",
+      "description": "Generative music for Worship Rig: slow pads, light bells, a flute or a piano now and then, and real rain, wind or city underneath, in 18 moods. It adds each mood's song to your library when you first play it, follows your song's key, and pauses when you play. The full sounds are a free download at ryanmye.github.io/ambient; without them it plays on Rig's own instruments. With Surround on, the music is all around you. Vary a piece, blend two, keep what you like.",
+      "kind": "integration",
+      "zip": {
+        "url": "https://github.com/ryanmye/ambient/releases/download/v1.1.0/com.ryanmye.ambient-1.1.0.zip",
+        "sha256": "6a8904c095ad96607260afb5e40ba8888d022eddb1e428384dbf39c78e292b87",
+        "size": 68432454
+      },
+      "permissionsSummary": [
+        "Sees the current song and your library's song list",
+        "Controls Rig (1 action)",
+        "Adds 21 controls to MIDI Learn and pedals",
+        "Adds a tab to Perform's sidebar",
+        "Opens its own window",
+        "Plays its own sounds, and sounds you add to it",
+        "Plays notes on your instruments (stops when you play or press Panic)",
+        "Adds its own songs to your library, and sees which instruments you have"
+      ]
+    },
     {
       "id": "com.ryanmye.setflow",
       "name": "SetFlow",
@@ -45,5 +68,5 @@
     }
   ],
   "revoked": [],
-  "sig": "/Kn3UHLfMkyvp4/Pn5VIiF+RsuNOPafsrW0I1ym92fWbQQsgg1JHwdP99BblnijR0jaL7aMDc+ejs1GL9dgqDg=="
+  "sig": "xSJgiNoTPqSwZ16uDG5rTotd/gUbuZSYDy2wf8OLk1kFI61jJ9nvyxZmb2YDf95GJP/E7QyuweJWGnDtgvb0Dg=="
 }
