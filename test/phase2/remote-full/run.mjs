@@ -975,6 +975,7 @@ try {
         && /^Mac screen locked$/.test(await text('rf-lock', page)), 3000, 'and on full access');
       assert.equal(await ctlPage.isDisabled(tid('rf-play-next')), true, 'Control: Next off');
       const before = curId();
+      await page.waitForTimeout(750); // D91: a Next within 0.7 s of the last case's is a double press
       await page.click(tid('rf-play-next'));
       await until(() => curId() !== before, 4000, 'full access: Next under the screen lock');
       const n = panics();
