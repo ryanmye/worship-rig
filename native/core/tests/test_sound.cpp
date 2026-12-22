@@ -191,7 +191,7 @@ TEST_SUITE("sound") {
     const auto y = pullStream(s, 40, sr);
     REQUIRE(y.size() == static_cast<std::size_t>(40 * sr));
     const double body = maxStep(x, 0, x.size());
-    CHECK(maxStep(y, 0, y.size()) < body * 1.35);  // a hard splice: 3 times and more
+    CHECK(maxStep(y, 0, y.size()) < body * 1.35);  // the tone below catches a hard splice whatever its luck
     const double level = rms(x, 0, x.size());
     for (std::size_t k = 0; k + 24000 < y.size(); k += 24000) {  // every half second, the seams included
       const double db = 20 * std::log10(rms(y, k, k + 24000) / level);
@@ -212,7 +212,8 @@ TEST_SUITE("sound") {
     REQUIRE(s.open({t.wav("tone.wav", {x}, 48000), true, 0, 0, 48000}, nullptr, nullptr));
     const auto y = pullStream(s, 30, 48000);
     CHECK(maxStep(y, 0, y.size()) < maxStep(x, 0, x.size()) * 1.6);
-    CHECK(peak(y) < 0.75);
+    for (std::size_t k = 0; k + 4800 <= y.size(); k += 4800)
+      CHECK(peak(y, k, k + 4800) == doctest::Approx(0.5).epsilon(0.02));
   }
 
   TEST_CASE("44.1 kHz mono plays at pitch and length on a 48 kHz engine; an offset starts inside") {
@@ -229,7 +230,13 @@ TEST_SUITE("sound") {
     for (std::size_t i = 2000; i < 90000; ++i)
       e = std::max(e, std::fabs(y[i] - 0.5 * std::sin(kTau * 1000 * double(i) / 48000)));
     CHECK(e < 0.002);
-    CHECK(std::fabs(double(y.back())) < 0.01);  // the end fade: no click where the file stops
+    // the end fade: a file cut while it is loud stops without a click
+    SoundStream cut;
+    REQUIRE(cut.open({t.wav("cut.wav", {std::vector<float>(48000, 0.4f)}, 48000), false, 0, 0, 48000}, nullptr, nullptr));
+    const auto z = pullStream(cut, 5, 48000);
+    CHECK(z.size() == 48000);
+    CHECK(maxStep(z, 0, z.size()) < 0.4 / 480 * 1.1);
+    CHECK(z.back() < 0.002f);
     SoundStream o;
     REQUIRE(o.open({p, false, 1.5, 0, 48000}, nullptr, nullptr));
     CHECK(std::fabs(double(pullStream(o, 5, 48000).size()) - 24000) <= 2);
