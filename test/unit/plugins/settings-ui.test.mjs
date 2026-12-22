@@ -221,7 +221,7 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
   const methods = ['pluginList', 'pluginInstallFromFolder', 'pluginReload', 'pluginApprove', 'pluginSetEnabled',
     'pluginStart', 'pluginStop', 'pluginRemove', 'pluginSettings', 'pluginSetSettings', 'pluginLogs', 'pluginWatch',
     'pluginInvoke', 'pluginPauseAll', 'pluginCatalog', 'pluginInstallAvailable', 'pluginSetPlayUnder',
-    'pluginWindowOpen'];
+    'pluginWindowOpen', 'pluginSounds', 'pluginSoundsAdd', 'pluginSoundRemove'];
   const { win } = loadShell({ handlers: Object.fromEntries(methods.map((m) => [m, answer])) });
   assert.equal(win.rig.plugins, undefined, 'the shell alone has no rig.plugins');
   vm.runInContext(API, win);
