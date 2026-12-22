@@ -28,6 +28,11 @@ struct ServerHooks {
   std::function<void(const std::string &)> command;
   /** What Settings shows changed (code, paired count, pause, on/off). Refresh with infoJson(). */
   std::function<void()> info;
+  /**
+   * PHONECARD (D92): a phone's message for the app about a plugin's card: {"do":"input"|"start"|"stop","n","device",
+   * "id",…} or {"do":"open","ids":[…]} (the cards open on phones now). Checked and written here; server thread.
+   */
+  std::function<void(const std::string &json)> plugin = nullptr;
 };
 
 /**
@@ -99,6 +104,9 @@ class Server {
   bool publishState(std::string_view json);
   /** The main page went away (UI skeptic S6): the view goes back to "not ready" (Service::clearState). */
   void clearState();
+
+  /** PHONECARD (D92): the cards of plugins that play, for the phones (PluginCards::publish). */
+  bool publishPlugins(std::string_view json);
 
   // ---- bus v2 (D49; REMOTE-FULL §4.7): off unless enabled, so the basic page works exactly as before
   /** The hidden switch and its page hook. Call before start(); false (ignored) while running. */
@@ -335,6 +343,7 @@ class Server {
   void wsSend(Client &c, std::string_view text);
   void wsClose(Client &c, std::uint16_t code, std::string_view why);
   void pushViews();
+  void pushPlugins();
   void dropStaleTokens();
   bool acceptAllowed(const std::string &key);
   void closeLater(Client &c);
@@ -348,6 +357,7 @@ class Server {
   std::mutex mu_;  // guards svc_, page_, and pending_ / infoSeen_
   Service svc_;
   std::string page_;
+  std::vector<std::string> pluginPending_;  // PHONECARD: messages for hooks_.plugin
   std::vector<std::string> pending_;  // bus commands to hand out after the lock is released
   std::uint64_t infoSeen_ = 0;
   bool pairingSeen_ = false, pausedSeen_ = false;  // window / pause edges also refresh Settings (skeptic-2 N7)

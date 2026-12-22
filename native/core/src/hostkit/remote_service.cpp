@@ -51,10 +51,10 @@ std::string quote(std::string_view s) {
   return out;
 }
 
-std::string reply(const std::string &id, bool ok, const std::string &error) {
+std::string reply(const std::string &id, bool ok, const std::string &error, const std::string &ret) {
   std::string r = "{";
   if (!id.empty()) r += "\"id\":" + quote(id) + ",";  // validId: plain ASCII, safe as is
-  r += ok ? "\"ok\":true}" : "\"ok\":false,\"error\":" + quote(error) + "}";
+  r += ok ? "\"ok\":true" + (ret.empty() ? std::string("}") : ",\"ret\":" + ret + "}") : "\"ok\":false,\"error\":" + quote(error) + "}";
   return r;
 }
 
@@ -272,7 +272,10 @@ Service::Token *Service::findToken(std::string_view token) {
   for (Token &t : tokens_) {  // compare against every token: the time doesn't say which one (or whether) it matched
     if (constantTimeEquals(token, t.value)) found = &t;
   }
-  if (found) found->lastUsed = now_();
+  if (found) {
+    found->lastUsed = now_();
+    plugins_.heard(found->value, found->lastUsed);  // PHONECARD: the card it has open stays open
+  }
   return found;
 }
 
@@ -374,11 +377,53 @@ void Service::clearState() {
 
 std::string Service::viewJson() const {
   if (!hasState_) return "{\"seq\":" + std::to_string(seq_) + ",\"ready\":false}";
-  return "{\"seq\":" + std::to_string(seq_) + "," + viewBody_ + "}";
+  std::string v = "{\"seq\":" + std::to_string(seq_) + "," + viewBody_;
+  if (!plugins_.shown().empty()) v += ",\"plugins\":{" + plugins_.shown() + "}";  // PHONECARD: only while one plays
+  return v + "}";
+}
+
+bool Service::setPlugins(std::string_view json) {
+  const std::uint64_t was = plugins_.seq();
+  if (!plugins_.publish(json)) return false;
+  if (hasState_ && plugins_.seq() != was) ++seq_;
+  return true;
+}
+
+std::optional<std::string> Service::pluginsOpened() {
+  plugins_.keep([this](const std::string &token) { return hasToken(token); });
+  return plugins_.opened(now_());
+}
+
+/** PHONECARD: `{"cmd":"plugin","id":…,"do":…,…}` (remote_plugins.h). Its own rate limits, not the page commands'. */
+CommandResult Service::pluginCommand(Token *t, const std::string &id, const JVal &body) {
+  using Do = PluginMessage::Do;
+  CommandResult r;
+  const PluginMessage m = parsePlugin(body);
+  r.error = pluginRefusal(m, false, locked_ || screenLocked_, hasState_);
+  if (m.act == Do::Bad) r.status = 400;
+  if (!r.error.empty()) return finish(nullptr, id, r);
+  if (!plugins_.take(t->value, m, now_())) {
+    r.status = 429;
+    r.error = "rate-limited";
+    return finish(nullptr, id, r);
+  }
+  r.ok = true;
+  if (m.act == Do::List) {
+    r.ret = "{\"plugins\":" + plugins_.can() + "}";
+  } else if (m.act == Do::Open) {
+    plugins_.open(t->value, m.plugin, now_());
+  } else {
+    r.plugin = plugins_.accept(m, t->id);
+    r.ret = "{\"n\":" + std::to_string(plugins_.lastN()) + "}";
+  }
+  // remembered (a retried id runs once) only where running twice would matter: a press, Start, Stop. A value is set,
+  // not flipped, and a slider's many would push the page commands' ids out of the list
+  const bool once = m.act == Do::Start || m.act == Do::Stop || (m.act == Do::Input && m.value.empty());
+  return finish(once ? t : nullptr, id, r);
 }
 
 CommandResult Service::finish(Token *t, const std::string &id, CommandResult r) {
-  r.replyJson = reply(id, r.ok, r.error);
+  r.replyJson = reply(id, r.ok, r.error, r.ret);
   // only a command that ran is remembered: a refusal (locked, not-ready) retried later is a new try (skeptic-2 N1)
   if (t && !id.empty() && r.status == 200 && r.ok) {
     t->seen.emplace_back(id, std::make_pair(now_(), r.replyJson));
@@ -416,6 +461,7 @@ CommandResult Service::command(std::string_view token, std::string_view bodyJson
       return r;
     }
   }
+  if (cmd && cmd->type == JVal::Str && cmd->str == "plugin") return pluginCommand(t, id, p.value);  // PHONECARD
   // PANIC skips the per-token bucket: it is idempotent and must get through right after a burst of taps (UI skeptic
   // N1). The per-IP request limit still bounds it. The reply carries the id, so the page knows which press it was.
   const bool isPanic = cmd && cmd->type == JVal::Str && cmd->str == "panic";

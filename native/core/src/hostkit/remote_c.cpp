@@ -3,12 +3,15 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 
 #include "remote_server.h"
 #include "rig/rig_remote.h"
 
 struct rig_remote {
+  std::atomic<rig_remote_plugin_fn> plugfn{nullptr};  // PHONECARD
+  std::atomic<void *> plugctx{nullptr};
   // bus v2 (D49): the page hook, set by rig_remote_set_v2 before start (declared first: the server's hook reads it)
   std::atomic<rig_remote_v2_fn> v2fn{nullptr};
   std::atomic<void *> v2ctx{nullptr};
@@ -34,7 +37,13 @@ extern "C" rig_remote *rig_remote_create(rig_remote_command_fn on_command, rig_r
     rig::hostkit::remote::ServerHooks h;
     if (on_command) h.command = [on_command, ctx](const std::string &json) { on_command(ctx, json.c_str()); };
     if (on_info) h.info = [on_info, ctx] { on_info(ctx); };
-    return new rig_remote(std::move(h));
+    auto self = std::make_shared<rig_remote *>(nullptr);
+    h.plugin = [self](const std::string &json) {
+      const rig_remote_plugin_fn f = (*self)->plugfn.load();
+      if (f) f((*self)->plugctx.load(), json.c_str());
+    };
+    *self = new rig_remote(std::move(h));
+    return *self;
   } catch (...) {
     return nullptr;
   }
@@ -120,6 +129,24 @@ extern "C" void rig_remote_forget_all(rig_remote *r) {
   try {
     if (r) r->server.forgetAll();
   } catch (...) {
+  }
+}
+
+// ---- PHONECARD (D92)
+
+extern "C" int rig_remote_set_plugins(rig_remote *r, rig_remote_plugin_fn on_message, void *ctx) {
+  if (!r || r->server.running()) return 0;
+  r->plugctx = ctx;
+  r->plugfn = on_message;
+  return 1;
+}
+
+extern "C" int rig_remote_publish_plugins(rig_remote *r, const char *json, size_t len) {
+  if (!r || !json) return 0;
+  try {
+    return r->server.publishPlugins(std::string_view(json, len)) ? 1 : 0;
+  } catch (...) {
+    return 0;
   }
 }
 

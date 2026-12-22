@@ -206,6 +206,8 @@ struct Server::Client {
   bool waiting = false;    // waits for a snapshot from the page
   v2::Sub sub;
   bool trusted = false;    // N8: the device's tier as this socket last heard it (welcome, tier): the spectrum gate
+  std::uint64_t cardSeq = 0;  // PHONECARD: the cards this v2 socket was last sent (PluginCards::seq)
+  bool cardsHere = false;     // …and there were some (so the end is told once, and nobody else hears of any)
   std::string reqKey;      // D52: the pending-request list this socket was last sent ("" = none / not an approver)
   std::string pendingM;    // the newest meter message, held while more than kMeterQueue bytes are queued
   std::size_t outCap = 0;  // 0 = kMaxOut; raised while a snapshot is queued
@@ -426,6 +428,7 @@ void Server::stop() {
     wakeFds_[0] = wakeFds_[1] = -1;
   }
   port_ = 0;
+  std::optional<std::string> plugOpen;
   {
     std::lock_guard<std::mutex> g(mu_);
     svc_.forgetAll();  // switching the remote off ends every pairing (REMOTE.md §2.3)
@@ -438,9 +441,13 @@ void Server::stop() {
     endedFinalLog_.clear();
     v2IpBuckets_.clear();
     svc_.newCode(true);
+    svc_.plugins().clearPhones();  // PHONECARD: no card is open any more (the app is told below)
+    plugOpen = svc_.pluginsOpened();
+    pluginPending_.clear();
     pending_.clear();  // nothing from before the switch-off runs after a restart; no PANIC left "queued" (Q3)
     svc_.panicHandedOut();
   }
+  if (plugOpen && hooks_.plugin && !destroying_) hooks_.plugin(*plugOpen);
   if (!destroying_) notifyInfo();
 }
 
@@ -459,6 +466,18 @@ bool Server::publishState(std::string_view json) {
     ok = svc_.setState(json);
   }
   if (ok) wake();
+  return ok;
+}
+
+bool Server::publishPlugins(std::string_view json) {
+  bool ok;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    const std::uint64_t was = svc_.plugins().seq();
+    ok = svc_.setPlugins(json);
+    if (svc_.plugins().seq() == was) return ok;  // nothing a phone sees moved: nothing is sent
+  }
+  wake();
   return ok;
 }
 
@@ -669,6 +688,7 @@ void Server::loopOnce() {
     }
     dropStaleTokens();
     pushViews();
+    pushPlugins();
     if (v2On_.load()) v2PushRequests();  // D52: the request list for phones that may approve
     // timeouts
     const std::int64_t t = nowMs();
@@ -727,12 +747,14 @@ void Server::loopOnce() {
       }
     }
     // hand out commands and info changes without the lock
-    std::vector<std::string> cmds;
+    std::vector<std::string> cmds, plug;
     std::vector<std::pair<std::string, std::string>> v2msgs;
     bool infoChanged;
     {
       std::lock_guard<std::mutex> g(mu_);
       cmds.swap(pending_);
+      plug.swap(pluginPending_);
+      if (auto open = svc_.pluginsOpened()) plug.push_back(std::move(*open));
       // busv2-review S6: `from` is stamped now, from the registry, under the same lock as Make control / Remove: a
       // device message queued before one of those goes out with the tier it has now (or not at all: removed)
       // round 2 N2-7: PANIC goes to the page ahead of everything queued with it. Round 3 S3-2: and again (without an
@@ -781,6 +803,9 @@ void Server::loopOnce() {
     }
     for (const std::string &m : cmds) {
       if (hooks_.command) hooks_.command(m);
+    }
+    for (const std::string &m : plug) {
+      if (hooks_.plugin) hooks_.plugin(m);
     }
     for (const auto &m : v2msgs) {
       if (v2Hook_) v2Hook_(m.first, m.second);
@@ -1738,6 +1763,7 @@ void Server::onHttp(Client &c) {
       std::lock_guard<std::mutex> g(mu_);
       r = svc_.command(token, body);
       if (r.bus) pending_.push_back(*r.bus);
+      if (r.plugin) pluginPending_.push_back(*r.plugin);
     }
     return respond(c, r.status, "application/json", r.replyJson);
   }
@@ -1957,6 +1983,10 @@ void Server::onWs(Client &c) {
           break;
         }
         if (ev.payload == "{\"ping\":1}") {
+          {
+            std::lock_guard<std::mutex> g(mu_);
+            svc_.plugins().heard(c.token, nowMs());  // PHONECARD: the card it has open stays open
+          }
           wsSend(c, "{\"pong\":1}");
           break;
         }
@@ -1965,6 +1995,7 @@ void Server::onWs(Client &c) {
           std::lock_guard<std::mutex> g(mu_);
           r = svc_.command(c.token, ev.payload);
           if (r.bus) pending_.push_back(*r.bus);
+          if (r.plugin) pluginPending_.push_back(*r.plugin);
         }
         if (r.status == 401) return wsClose(c, kCloseNotPaired, "not-paired");
         wsSend(c, r.replyJson);
@@ -2021,6 +2052,25 @@ void Server::pushViews() {
       c->polling = false;
       respond(*c, 200, "application/json", view);
     }
+  }
+}
+
+/** PHONECARD: a v2 page gets the cards as a message of their own (the basic page's are in its view), when they change. */
+void Server::pushPlugins() {
+  if (!v2On_.load()) return;
+  std::uint64_t seq;
+  std::string shown;
+  {
+    std::lock_guard<std::mutex> g(mu_);
+    seq = svc_.plugins().seq();
+    shown = svc_.plugins().shown();
+  }
+  for (auto &c : clients_) {
+    if (!c->v2 || !c->live || c->dead || c->closing || c->cardSeq == seq) continue;
+    c->cardSeq = seq;
+    if (shown.empty() && !c->cardsHere) continue;
+    c->cardsHere = !shown.empty();
+    wsSend(*c, "{\"t\":\"plugins\"," + (shown.empty() ? std::string("\"ack\":0,\"list\":[]") : shown) + "}");
   }
 }
 
@@ -2650,6 +2700,26 @@ void Server::v2Message(Client &c, const std::string &payload) {
             registry_.dropTrust(*d);  // "Drop full access" on the device: every socket of it goes back to control
             outbox_.push_back({OutItem::Tier, d->id, tierMsg(v2::Tier::Control), 0, v2::Tier::Control, {}});
             dropApprovedBy(d->id);
+          }
+          break;
+        }
+        case v2::Kind::Plugin: {  // PHONECARD: the server's own; the app gets it, never remote-host
+          if (!svc_.plugins().take(c.token, m.plugin, now)) {
+            ackErr = "rate-limited";
+            break;
+          }
+          std::string ret;
+          if (m.plugin.act == PluginMessage::Do::List) {
+            ret = "{\"plugins\":" + svc_.plugins().can() + "}";
+          } else if (m.plugin.act == PluginMessage::Do::Open) {
+            svc_.plugins().open(c.token, m.plugin.plugin, now);
+          } else {
+            pluginPending_.push_back(svc_.plugins().accept(m.plugin, d->id));
+            ret = "{\"n\":" + std::to_string(svc_.plugins().lastN()) + "}";
+          }
+          if (!m.id.empty()) {
+            sends.push_back("{\"t\":\"ack\",\"id\":" + quote(m.id) + ",\"ok\":true"
+                            + (ret.empty() ? std::string() : ",\"ret\":" + ret) + "}");
           }
           break;
         }
