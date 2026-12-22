@@ -363,6 +363,10 @@
         "sounds": {
           "description": "API 1.2 (Rig 2.3): play recordings, the package's own (the sounds list) and ones the user adds (api.md §9.9). Needs api \"1.2\" or later, and should say minRig \"2.3.0\" (host rules and rigp rules).",
           "const": true
+        },
+        "songs": {
+          "description": "API 1.4 (Rig 2.5): make songs of its own in the user's library, and see which instruments there are (api.md §9.10). Needs api \"1.4\" and should say minRig \"2.5.0\" (a host rule and a rigp rule).",
+          "const": true
         }
       }
     },

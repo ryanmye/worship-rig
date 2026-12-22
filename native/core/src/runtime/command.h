@@ -34,6 +34,7 @@ inline constexpr std::int64_t kFrameNow = INT64_MIN;
 // | 0x1000..0x10FF  | T16   | drone/                                   |
 // | 0x1A00..0x1AFF  | T11a  | dsp sources (oscillator, buffer source)  |
 // | 0x2200..0x22FF  | D71   | sound/ (plugins' recordings)             |
+// | 0x2300..0x23FF  | D75   | surround/ (a plugin's music around you)  |
 // | 0x7F00..0x7FFF  | tests | scratch modules under tests/ only        |
 // Unlisted values are reserved. A range is 256 opcodes; ask the orchestrator for a second one.
 inline constexpr std::uint16_t kOpModuleFirst = 0x0100;
@@ -58,6 +59,7 @@ enum class Op : std::uint16_t {
   // Perform. target = unit slot of an instrument (UnitSlot::Inst0..15, RetireInst*) or kAllSlots.
   NoteOn = 7,       // aux = note | vel << 8, f.c = velocity gain (0..1, after the touch curve; 0 = derive from vel)
                     // ATTACK (D72): sub & kNoteFade: f.d = this note's fade-in in seconds (Instrument::nextNoteFade)
+                    // SURROUND (D75): aux bits 16..23 = 1 + the spot of a plugin's note (0 = none)
   NoteOff = 8,      // aux = note; sub = 1: forced release (ignore pedal)
   AllNotesOff = 9,  // 30 ms fade of every voice (panic of instruments)
   // Test hooks.

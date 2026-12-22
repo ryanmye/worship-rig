@@ -52,7 +52,9 @@ enum RigPluginSoundPolicy {
     }
 
     /// nil when `args` is a valid call of `method`; else the code and the words (fields it doesn't know are ignored).
-    static func check(_ method: String, _ a: [String: Any]) -> (code: String, message: String)? {
+    /// `minor`: the plugin's own API minor; `pos` (SURROUND, D75) needs 1.4.
+    static func check(_ method: String, _ a: [String: Any],
+                      minor: Int = RigPluginAPI.minor) -> (code: String, message: String)? {
         func bad(_ why: String) -> (String, String) { ("invalid", "\(method): \(why)") }
         func range(_ k: String, _ hi: Double) -> Bool {
             guard let v = a[k] else { return true }
@@ -74,7 +76,21 @@ enum RigPluginSoundPolicy {
         if !range("fade", fadeMax) { return bad("fade is 0 to \(Int(fadeMax)) seconds") }
         if !range("offset", secMax) { return bad("offset is 0 to \(Int(secMax)) seconds") }
         if let l = a["loop"], !RigPluginSession.isBool(l) { return bad("loop is true or false") }
-        if method == "sounds.set", a["gain"] == nil, a["room"] == nil { return bad("gain or room is missing") }
+        if method == "sounds.play" || method == "sounds.set", let p = a["pos"] {
+            if minor < 4 { return bad("pos needs plugin API 1.4 (set api to \"1.4\")") }
+            if (p as? String) != "around" || p is NSNumber, let why = RigPluginPlayPolicy.checkPos(p) {
+                return bad("pos: \(why) or \"around\"")
+            }
+            if a["secs"] != nil {
+                guard let s = RigPluginPlayPolicy.number(a["secs"]), s >= Double(RigPluginPlayPolicy.spotSecMin),
+                      s <= Double(RigPluginPlayPolicy.spotSecMax) else {
+                    return bad("secs is \(RigPluginPlayPolicy.spotSecMin) to \(RigPluginPlayPolicy.spotSecMax)")
+                }
+            }
+        }
+        if method == "sounds.set", a["gain"] == nil, a["room"] == nil, a["pos"] == nil {
+            return bad("gain or room is missing")
+        }
         return nil
     }
 }

@@ -83,6 +83,8 @@
 //   plugins-window    (WINDOW, RigSelfTestWindow.swift) a plugin's own window: opened by the user only, messages both
 //                     ways, its page's escape attempts, Esc, close, crash, a hung page, stop
 //   plugins-sounds    (SOUNDS, RigSelfTestSounds.swift) a plugin's recordings: a loop, a one-shot, an import, every stop
+//   plugins-songs     (SONGMAKE, RigSelfTestSongs.swift) a plugin's own song: made, edited, replaced, undone, read, removed
+//   plugins-surround  (SURROUND, RigSelfTestSurround.swift) a sound on its side, the user's switch, Mono output
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -121,6 +123,8 @@ final class RigSelfTestPlugins {
     private var panel: RigSelfTestPanel?
     private var window: RigSelfTestWindow?
     private var sounds: RigSelfTestSounds?
+    private var songs: RigSelfTestSongs?
+    private var surround: RigSelfTestSurround?
 
     /// Shorter supervision than the app's (RigPluginLimits defaults), so the rows fit the self-test's budget; the
     /// message, act and flood limits are the app's own.
@@ -205,7 +209,9 @@ final class RigSelfTestPlugins {
                                                                     rowPlay { [self] in
                                                                         rowPanel { [self] in
                                                                             rowWindow { [self] in
-                                                                                rowSounds { [self] in finish(done) }
+                                                                                rowSounds { [self] in
+                                                                                    rowSongs { [self] in rowSurround { [self] in finish(done) } }
+                                                                                }
                                                                             }
                                                                         }
                                                                     }
@@ -1821,6 +1827,30 @@ extension RigSelfTestPlugins {
         sounds = step
         step.run { [self] in
             sounds = nil
+            next()
+        }
+    }
+
+    /// SONGMAKE (API 1.4): plugins-songs (RigSelfTestSongs.swift): a plugin's own songs in the library.
+    private func rowSongs(_ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        let step = RigSelfTestSongs(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline,
+                                    allow: { [weak self] id in self?.allow(p, id) })
+        songs = step
+        step.run { [self] in
+            songs = nil
+            next()
+        }
+    }
+
+    /// SURROUND (D75): plugins-surround (RigSelfTestSurround.swift): where a plugin's sound sits, and who may change it.
+    private func rowSurround(_ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        let step = RigSelfTestSurround(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline,
+                                       allow: { [weak self] id in self?.allow(p, id) })
+        surround = step
+        step.run { [self] in
+            surround = nil
             next()
         }
     }

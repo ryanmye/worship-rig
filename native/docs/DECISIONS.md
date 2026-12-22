@@ -1355,3 +1355,52 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **The cut** (1 to 20 kHz) is on the same bus: a state-variable low-pass, so it can sweep at any speed without ticks.
 - **PANIC and Fade out are told to every plugin that has played in its run**, with a session open or not. A plugin that
   waited for the player to finish used to start again by itself after a PANIC.
+
+## D74: A plugin can make songs of its own (plugin API 1.4 `songs`, Rig 2.5; Ryan's ask, coordinator's brief, 2026-12-22)
+
+- **Why.** A mood is to be shared as a text file that names exact instruments and settings, and to sound the same on
+  another Mac. A plugin could only play what was already there. An integration with the new `songs` permission
+  (manifest `"api": "1.4"`, minRig 2.5.0) describes a song and Rig makes it with the instruments it finds.
+- **One permission, two sheet lines.** "Add its own songs to your library (never changes yours)" and "See which
+  instruments you have": `instruments.find` names the user's own samples too, so the sheet says it.
+- **A format of its own, not Rig's song file.** Rig builds the song field by field from a strict list and brings
+  numbers into range, as an import does. So a plugin can't make a field Rig doesn't know, or name a file or an
+  address. No drones, charts, snapshots, wheels, outputs or keyboards.
+- **Wishes, in order**: exact id, then the whole display name, then a kind word, then the next wish; of several, Rig's
+  own instruments first. The answer names each place that didn't get its first wish. When nothing fits, nothing is
+  made.
+- **Whose song.** `plugin` on the song. Everything the user changes in it counts as an edit and is kept: a replace
+  answers `edited`, and `force` needs the user's own input within 2 s, once per input (as `window.open`). **Key,
+  tempo, master volume and drone don't count**, because they move while playing; a replace leaves each one the user
+  has moved.
+- **Never**: another song, a setlist, a setting, the selection. `songs.remove` refuses the song on Perform and one
+  that is in a setlist of the user's.
+- **Removing the plugin keeps its songs, with their mark.** They are the user's to play. Unmarked, a reinstall would
+  find its own names taken (`busy`) and could never update them, and the label would no longer say where they came
+  from.
+- **A duplicate is the user's own** (no mark), so "make it mine" is Duplicate. An export and a backup keep the mark.
+- **Three more kind words**, `wind`, `plucked`, `percussion`, here and in the `song` topic's `places[].kind`; My
+  Samples now get their kind from their category. Older plugins read a new word as `other`. Rig's own Harp and
+  Dulcimer move from `guitar` to `plucked`; nothing else built in moves.
+- **Later**: a picker for a missing instrument; sharing a mood from Rig itself; the iPad app.
+
+## D75: Surround, a plugin's music round the listener (plugin API 1.4, Rig 2.5; coordinator's brief, 2026-12-22)
+
+- **A mode the user picks**: Off, Headphones or Speakers. Off by default, and remembered for each audio output, so headphone
+  sound never lands on a new PA by accident. It is in no song, snapshot or export.
+- **Only what a plugin plays is placed.** The player's notes, the drone and the click are never moved, and a key the player
+  takes over from a plugin goes home in 30 ms. A plugin names spots and aims notes at them (as D73 did for level), so a held
+  note can move with its spot and the number of filters has a limit.
+- **Off is the same bytes as before.** Nothing is built until a spot is used with the mode on.
+- **The full version**, not the small one: the owner heard both and found the small one narrow and lifeless. So the core has
+  early reflections, a tail from eight directions, beds from all sides, and the song's own Room and Echo spread round the
+  listener for placed sound. Only sampled instruments are placed: a synth's voices share effects inside the instrument.
+- **One head**: SADIE II's KU100 dummy head (Apache-2.0, LICENSES.md), as a table of 64-tap filters with the delay kept apart.
+  The lows stay in the middle, and loudness is matched, so a mode change doesn't change the balance.
+- **Speakers never pretend to be behind you.** What is behind is wide, further off and roomier.
+- **Mono output turns it off.** Two speakers are as safe in mono as today; headphone sound summed to mono gets thinner.
+- **A plugin may change the setting only just after the user's own input** (D70's rule); Rig's own switch in a panel is the
+  way that needs no code. No new permission: a position affects only what the plugin may play already.
+- **Not on the iPad or the remote.** The iPad has no plugins, and the setting belongs to the Mac's output.
+- **PANIC silences placed voices at once; the room rings out** (2.6 s), as the song's own Room does.
+- **Bridge**: minor 11, capability `surround`, contract 1.5.0.

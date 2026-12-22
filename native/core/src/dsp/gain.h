@@ -21,6 +21,9 @@ class Gain {
                double sampleRate);
   /** Evaluate the gain for this quantum only: fills g[0..n) (or g[0] when *constant). */
   void values(float *g, bool *constant, std::size_t n, std::int64_t frame0, double sampleRate);
+  /** The second half of process(): `values`' gain on `nch` channels (a second signal through the same node: SURROUND). */
+  static void apply(const float *g, bool constant, const float *const *in, float *const *out, unsigned nch,
+                    std::size_t n);
 
  private:
   Param g_;

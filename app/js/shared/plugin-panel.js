@@ -22,10 +22,11 @@ const FIELDS = Object.freeze({
   heading: ['text'], text: ['text', 'tone'], button: ['label', 'style', 'pressed', 'disabled'],
   toggle: ['label', 'value', 'disabled'], choice: ['label', 'options', 'value', 'disabled'],
   slider: ['label', 'min', 'max', 'step', 'value', 'valueText', 'disabled'], row: ['items'], status: ['text'],
+  surround: [], // SURROUND (2.5, API 1.4): Rig's own switch; the plugin gives it nothing and gets no input from it
 });
 const REQUIRED = Object.freeze({
   heading: ['text'], text: ['text'], button: ['label'], toggle: ['label', 'value'], choice: ['options', 'value'],
-  slider: ['label', 'min', 'max', 'value'], row: ['items'], status: ['text'],
+  slider: ['label', 'min', 'max', 'value'], row: ['items'], status: ['text'], surround: [],
 });
 export const PANEL_TYPES = Object.freeze(Object.keys(FIELDS));
 const INPUT_TYPES = new Set(['button', 'toggle', 'choice', 'slider']);

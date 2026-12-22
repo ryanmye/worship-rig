@@ -52,8 +52,10 @@ final class RigHost: NSObject, ObservableObject {
     private(set) var pluginPlay: RigPluginPlay?
     private(set) var pluginPanels: RigPluginPanels?
     private(set) var pluginSetlist: RigPluginSetlist?
+    private(set) var pluginSongs: RigPluginSongs?
     private(set) var pluginWindows: RigPluginWindows?
     private(set) var pluginSounds: RigPluginSounds?
+    private(set) var pluginSurround: RigPluginSurround?
     #endif
     /// window.rig's message handler (`rigShell`); WeakReplyHandler holds it weakly, so the host keeps it.
     private let shellRouter: RigShellRouter
@@ -280,7 +282,11 @@ final class RigHost: NSObject, ObservableObject {
         shellRouter.register(sounds)
         pluginSounds = sounds
         play.underChanged = { [weak sounds] id, on in sounds?.underChanged(id, on) }
+        let around = RigPluginSurround(plugins: p) // SURROUND (API 1.4): surround.set, surround.changed
+        shellRouter.register(around)
+        pluginSurround = around
         pluginSetlist = RigPluginSetlist(plugins: p) // SETLIST (API 1.1): setlist.set / setlist.undo
+        pluginSongs = RigPluginSongs(plugins: p) // SONGMAKE (API 1.4): songs.*, instruments.find
     }
 
     /// The self-test's `plugins-*` step (RigSelfTestPlugins.swift): plugins on, mid-run, over a temporary store that

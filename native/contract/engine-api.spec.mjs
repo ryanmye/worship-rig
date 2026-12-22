@@ -8,7 +8,9 @@
 // ATTACK (D72, D73): 1.4.0 = fade-in, the Room's cuts and the level of a plugin's own notes (additive: hello minor 10,
 // capabilities 'noteLevel' (`play {e:'level'}`), 'noteFade' (`play {fade}`,
 // slots.<i>.attack) and 'roomCut' (fx.reverb.lowCut / highCut))
-export const CONTRACT_VERSION = '1.4.0';
+// SURROUND (D75): 1.5.0 = a plugin's music around the listener (additive: hello minor 11, capability 'surround': `config
+// {surround}`, `play {e:'spot'}`, `play {spot}`, `sound {pos, secs}`)
+export const CONTRACT_VERSION = '1.5.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -229,6 +231,20 @@ export const METHODS = [
       secs: 's 0.05..60', slot: 'int 0..15 (absent = every place)', cut: 'Hz 1000..20000 (absent = as it is)' } }),
       WHEN],
     callers: ['controller.js (pluginLevel)'], bridge: { op: 'play', e: 'level' } },
+  // SURROUND (D75, minor 11, capability 'surround'; not in the iPad profile): a plugin's notes and sounds round the
+  // listener. The core turns it off under Mono output and plays headphones as speakers in low-resource mode; only a
+  // plugin's own voices on sampled instruments and its own sounds are ever placed.
+  { name: 'surroundAvailable', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (canSurround)'],
+    effect: "true once hello has answered with the capability 'surround'", bridge: { local: 'hello caps' } },
+  { name: 'setSurround', kind: 'method', sync: true, returns: 'boolean', nativeOnly: true,
+    ref: 'engine-bridge/bridge-engine.js', args: [a('mode', "'off'|'headphones'|'speakers'")],
+    callers: ['controller.js (applySurround)'], bridge: { op: 'config', field: 'surround' } },
+  { name: 'pluginSpot', kind: 'method', sync: true, returns: 'boolean', nativeOnly: true,
+    ref: 'engine-bridge/bridge-engine.js', args: [a('spot', 'int 0..15'), a('pos', 'object', { fields: {
+      az: 'deg -180..180 (0 in front, 90 right)', el: 'deg -30..75', dist: 'm 2..60', width: 'deg 0..120' } }),
+      a('secs', 's', { optional: true })],
+    callers: ['controller.js (pluginSpot)'], bridge: { op: 'play', e: 'spot' } },
   // SOUNDS (D71, minor 9, capability 'sounds'): a plugin's recordings, played by the native core. The page names one by
   // the ref Swift gave the core with `sound {action:'file'}`; it never sees a path. Events: `sound`.
   { name: 'sounds', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
@@ -236,7 +252,8 @@ export const METHODS = [
     effect: "true once hello has answered with the capability 'sounds'", bridge: { local: 'hello caps' } },
   { name: 'pluginSound', kind: 'method', nativeOnly: true, returns: 'Promise', ref: 'engine-bridge/bridge-engine.js',
     args: [a('action', "'play'|'set'|'stop'"), a('o', 'object', { optional: true, fields: { ref: 'string',
-      owner: 'string', loop: 'bool', gain: '0..1', room: '0..1', fade: 's', offset: 's' } })],
+      owner: 'string', loop: 'bool', gain: '0..1', room: '0..1', fade: 's', offset: 's',
+      pos: "{az, el, dist, width} | 'around' (D75)", secs: 's' } })],
     callers: ['controller.js (pluginSound)'], bridge: { op: 'sound' } },
   { name: 'pitchBend', kind: 'method', sync: true, ref: 'audio.js:2017', args: [a('x', 'number', { range: [-1, 1] }),
     WHEN],
@@ -485,19 +502,21 @@ export const BRIDGE = {
       when: 'engine s?' },
       reply: '{files?, changed?}',
       order: ['key', 'files', 'config'], maps: ['drone.setKey', 'drone.configure', 'drone.attachFiles'] },
-    { op: 'play', args: { e: "'on'|'off'|'pedal'|'wheel'|'bend'|'swell'|'panic'|'fade'|'input'|'level'", n: 'int?',
+    { op: 'play', args: { e: "'on'|'off'|'pedal'|'wheel'|'bend'|'swell'|'panic'|'fade'|'input'|'level'|'spot'", n: 'int?',
       vel: 'int?',
       touch: 'touch?',
       down: 'bool?', src: "'mod'|'expr'|'vol'|'virtual'?", value: 'number?', glide: 's?', x: 'number?', start: 'bool?',
         seconds: 's?', when: 'engine s?', from: '{port, keyboard?, channel?, slot?}?', fade: 's?',
-        slot: 'int?', level: 'number?', cut: 'number?' },
+        slot: 'int?', level: 'number?', cut: 'number?', spot: 'int?', pos: '{az, el?, dist?, width?}?' },
       // from: KBD (D42, minor 6): on / off / pedal from one source (port = input id, keyboard = its name, channel
       // 1..16); without it the call is source-less, as before
       // fade: ATTACK (D72, minor 10, capability 'noteFade'): e 'on': this note's fade-in, 0..8 s
+      // spot: SURROUND (D75, minor 11, 'surround'): e 'on': a plugin's note sits in that spot (0..15); e 'spot': the spot is
+      // at `pos` (a sounding one glides there over `seconds`, 10 degrees a second at most)
       // level, slot, cut, seconds: ATTACK (D73, 'noteLevel'): e 'level'; without `level` the session is over
       reply: '{ok}', maps: ['noteOn', 'noteOff', 'sustain', 'modWheel', 'expression', 'volumeCC', 'setWheel',
         'pitchBend', 'swell',
-        'allNotesOff', 'fadeOutAll', 'noteInput', 'pluginLevel'] },
+        'allNotesOff', 'fadeOutAll', 'noteInput', 'pluginLevel', 'pluginSpot'] },
     { op: 'click', args: { action: "'start'|'stop'|'config'", countIn: 'int?', quietAfter: 'bool?', level: '0..1?',
       record: 'bool?',
       output: "'main'|'aux'|2|3|4|5|6|7|8?", when: 'engine s?' },  // OUT: a pair number
@@ -516,10 +535,13 @@ export const BRIDGE = {
     { op: 'config', args: { mono: 'bool?', lowResource: 'bool?', eqAudition: '{slot, mode}?',
       meters: '{rate?, slots?, rta?}?',
       midiClock: '{port: id|null}?', when: 'engine s?', polyphony: '32|64|128?',
-      voiceLimit: "'auto'|128|256|512|0?", droneFreeze: 'bool?', dynamicRange: 'number?' },
-      reply: '{lowResource?, eqAudition?, polyphony?, voiceLimit?, voiceLimitEffective?, droneFreeze?, dynamicRange?}',
+      voiceLimit: "'auto'|128|256|512|0?", droneFreeze: 'bool?', dynamicRange: 'number?',
+      surround: "'off'|'headphones'|'speakers'?" },
+      // surround: SURROUND (D75, minor 11); the reply says what plays (Mono output: off)
+      reply: '{lowResource?, eqAudition?, polyphony?, voiceLimit?, voiceLimitEffective?, droneFreeze?, dynamicRange?, ' +
+        'surround?}',
       maps: ['setMono', 'setLowResource', 'eqAudition', 'slotLevel/analyser subscriptions', 'setClockSink',
-        'setDynamicRange', 'setPolyphony', 'setVoiceLimit', 'setDroneFreeze'] },
+        'setDynamicRange', 'setPolyphony', 'setVoiceLimit', 'setDroneFreeze', 'setSurround'] },
     // param: CORE2B (minor 5, capability 'getParam'): the value the Model holds for `path` (PARAMS value space);
     // `value` absent = undefined (empty slot, unset optional row); a path outside the grammar = error unknown-param
     { op: 'get', args: { what: "'instruments'|'stats'|'devices'|'sampleStatus'|'state'|'param'", reload: 'bool?',
@@ -539,7 +561,8 @@ export const BRIDGE = {
     // SOUNDS (D71, minor 9, capability 'sounds'). file (from Swift only): what a ref plays, and whose it is; play / set:
     // one ref; stop: one ref, one owner's, or all; forget: an owner's run is over (its sounds stop, its files go)
     { op: 'sound', args: { action: "'file'|'play'|'set'|'stop'|'forget'", ref: 'string?', owner: 'string?',
-      path: 'string?', frames: 'int?', loop: 'bool?', gain: 'number?', room: 'number?', fade: 's?', offset: 's?' },
+      path: 'string?', frames: 'int?', loop: 'bool?', gain: 'number?', room: 'number?', fade: 's?', offset: 's?',
+      pos: 'any?', secs: 's?' },  // pos: SURROUND (D75): {az, el?, dist?, width?} or 'around' (a loop, from all sides)
       reply: '{}; set {playing}', maps: ['pluginSound'] },
   ],
   events: [

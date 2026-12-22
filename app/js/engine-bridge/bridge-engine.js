@@ -1147,7 +1147,7 @@ export class BridgeEngine extends EventTarget {
   }
 
   // ----------------------------------------------------------------------------------------------- perform input
-  noteOn(note, vel = 100, { when, touch, from, fade } = {}) {
+  noteOn(note, vel = 100, { when, touch, from, fade, spot } = {}) {
     if (!this._started) return false;
     if (!(Number(vel) > 0)) return this.noteOff(note, { when, from });
     if (this._runtime.faded && !Number.isFinite(when)) this._runtimeNow({ faded: false }); // audio.js: a note un-fades
@@ -1155,6 +1155,7 @@ export class BridgeEngine extends EventTarget {
       e: 'on', n: clampMidi(note), vel: clamp(Math.round(Number(vel)), 1, 127),
       ...(touch ? { touch } : {}), ...this._whenArg(when), ...this._fromArg(from),
       ...(Number.isFinite(fade) && this.noteFades ? { fade: clamp(fade, 0, 8) } : {}), // ATTACK (D72)
+      ...(Number.isInteger(spot) && this.surroundAvailable ? { spot } : {}), // SURROUND (D75): a plugin's note
     });
     return true;
   }
@@ -1238,6 +1239,39 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * SURROUND (D75): true once the core said it can place a plugin's music around the listener: hello capability
+   * 'surround' (minor 11; the Mac's core, not the iPad's).
+   * @returns {boolean}
+   */
+  get surroundAvailable() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('surround'));
+  }
+
+  /**
+   * SURROUND (D75): how placed music comes out from now on. The core itself turns it off under Mono output.
+   * @param {'off'|'headphones'|'speakers'} mode
+   * @returns {boolean} false when the core has none
+   */
+  setSurround(mode) {
+    if (!this.surroundAvailable) return false;
+    this._send('config', { surround: mode });
+    return true;
+  }
+
+  /**
+   * SURROUND (D75): a plugin's spot (0..15) is at `pos`; what sounds in it glides there, 10 degrees a second at most.
+   * @param {number} spot
+   * @param {{az:number, el:number, dist:number, width:number}} pos  degrees, metres
+   * @param {number} [secs]
+   * @returns {boolean} false when the core has none
+   */
+  pluginSpot(spot, pos, secs = 0) {
+    if (!this.surroundAvailable) return false;
+    this._send('play', { e: 'spot', spot, pos, seconds: secs });
+    return true;
+  }
+
+  /**
    * SOUNDS (D71): true once the core said it plays plugins' recordings (op `sound`): hello capability 'sounds'
    * (minor 9).
    * @returns {boolean}
@@ -1249,7 +1283,8 @@ export class BridgeEngine extends EventTarget {
   /**
    * SOUNDS (D71): play, change or stop a plugin's recording by its ref.
    * @param {'play'|'set'|'stop'} action
-   * @param {{ref?:string, owner?:string, loop?:boolean, gain?:number, room?:number, fade?:number, offset?:number}} [o]
+   * @param {{ref?:string, owner?:string, loop?:boolean, gain?:number, room?:number, fade?:number, offset?:number,
+   *   pos?:object|'around', secs?:number}} [o] pos, secs: SURROUND (D75)
    * @returns {Promise<object>} the core's answer; rejects with a BridgeError (busy, not-started, bad-request, …)
    */
   pluginSound(action, o = {}) {
@@ -1258,6 +1293,10 @@ export class BridgeEngine extends EventTarget {
     for (const k of ['ref', 'owner']) if (typeof o[k] === 'string') m[k] = o[k];
     for (const k of ['gain', 'room', 'fade', 'offset']) if (Number.isFinite(o[k])) m[k] = o[k];
     if (typeof o.loop === 'boolean') m.loop = o.loop;
+    if (o.pos !== undefined && this.surroundAvailable) {
+      m.pos = o.pos;
+      if (Number.isFinite(o.secs)) m.secs = o.secs;
+    }
     return this._link.request('sound', m);
   }
 

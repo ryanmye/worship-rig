@@ -1,0 +1,1035 @@
+{
+ "about": "SURROUND (D75, API 1.4): the static checks of play.spots, positions of sounds, a note's spot and surround.set, run by native/apple/tests/plugins/surround.swift (RigPluginPlayPolicy, RigPluginSoundPolicy) and test/unit/plugins/surround.test.mjs (app/js/shared/plugin-play.js), so Swift and the page answer the same. `pos`: what the page makes of the first position.",
+ "cases": [
+  {
+   "name": "one spot, the defaults",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0
+     }
+    ]
+   },
+   "expect": "ok",
+   "pos": {
+    "az": 0,
+    "el": 0,
+    "dist": 6,
+    "width": 16
+   }
+  },
+  {
+   "name": "every field",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "drums_1-a",
+      "az": -180,
+      "el": 75,
+      "dist": 60,
+      "width": 120
+     }
+    ],
+    "secs": 120
+   },
+   "expect": "ok",
+   "pos": {
+    "az": -180,
+    "el": 75,
+    "dist": 60,
+    "width": 120
+   }
+  },
+  {
+   "name": "the other ends",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "b",
+      "az": 180,
+      "el": -30,
+      "dist": 2,
+      "width": 0
+     }
+    ],
+    "secs": 1
+   },
+   "expect": "ok",
+   "pos": {
+    "az": 180,
+    "el": -30,
+    "dist": 2,
+    "width": 0
+   }
+  },
+  {
+   "name": "dist near",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 90,
+      "dist": "near"
+     }
+    ]
+   },
+   "expect": "ok",
+   "pos": {
+    "az": 90,
+    "el": 0,
+    "dist": 2.5,
+    "width": 16
+   }
+  },
+  {
+   "name": "dist middle",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 90,
+      "dist": "middle"
+     }
+    ]
+   },
+   "expect": "ok",
+   "pos": {
+    "az": 90,
+    "el": 0,
+    "dist": 6,
+    "width": 16
+   }
+  },
+  {
+   "name": "dist far",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 90,
+      "dist": "far"
+     }
+    ]
+   },
+   "expect": "ok",
+   "pos": {
+    "az": 90,
+    "el": 0,
+    "dist": 16,
+    "width": 16
+   }
+  },
+  {
+   "name": "dist horizon",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 90,
+      "dist": "horizon"
+     }
+    ]
+   },
+   "expect": "ok",
+   "pos": {
+    "az": 90,
+    "el": 0,
+    "dist": 45,
+    "width": 16
+   }
+  },
+  {
+   "name": "sixteen",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "s0",
+      "az": 0
+     },
+     {
+      "id": "s1",
+      "az": 1
+     },
+     {
+      "id": "s2",
+      "az": 2
+     },
+     {
+      "id": "s3",
+      "az": 3
+     },
+     {
+      "id": "s4",
+      "az": 4
+     },
+     {
+      "id": "s5",
+      "az": 5
+     },
+     {
+      "id": "s6",
+      "az": 6
+     },
+     {
+      "id": "s7",
+      "az": 7
+     },
+     {
+      "id": "s8",
+      "az": 8
+     },
+     {
+      "id": "s9",
+      "az": 9
+     },
+     {
+      "id": "s10",
+      "az": 10
+     },
+     {
+      "id": "s11",
+      "az": 11
+     },
+     {
+      "id": "s12",
+      "az": 12
+     },
+     {
+      "id": "s13",
+      "az": 13
+     },
+     {
+      "id": "s14",
+      "az": 14
+     },
+     {
+      "id": "s15",
+      "az": 15
+     }
+    ]
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "seventeen",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "s0",
+      "az": 0
+     },
+     {
+      "id": "s1",
+      "az": 1
+     },
+     {
+      "id": "s2",
+      "az": 2
+     },
+     {
+      "id": "s3",
+      "az": 3
+     },
+     {
+      "id": "s4",
+      "az": 4
+     },
+     {
+      "id": "s5",
+      "az": 5
+     },
+     {
+      "id": "s6",
+      "az": 6
+     },
+     {
+      "id": "s7",
+      "az": 7
+     },
+     {
+      "id": "s8",
+      "az": 8
+     },
+     {
+      "id": "s9",
+      "az": 9
+     },
+     {
+      "id": "s10",
+      "az": 10
+     },
+     {
+      "id": "s11",
+      "az": 11
+     },
+     {
+      "id": "s12",
+      "az": 12
+     },
+     {
+      "id": "s13",
+      "az": 13
+     },
+     {
+      "id": "s14",
+      "az": 14
+     },
+     {
+      "id": "s15",
+      "az": 15
+     },
+     {
+      "id": "s16",
+      "az": 16
+     }
+    ]
+   },
+   "expect": "too-large"
+  },
+  {
+   "name": "no spots",
+   "method": "play.spots",
+   "args": {},
+   "expect": "invalid"
+  },
+  {
+   "name": "an empty list",
+   "method": "play.spots",
+   "args": {
+    "spots": []
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "not a list",
+   "method": "play.spots",
+   "args": {
+    "spots": "a"
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "the same id twice",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0
+     },
+     {
+      "id": "a",
+      "az": 9
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "id \"\"",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "",
+      "az": 0
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "id \"A\"",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "A",
+      "az": 0
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "id \"a b\"",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a b",
+      "az": 0
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "id \"xxxxxxxxxxx",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "az": 0
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "id 7",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": 7,
+      "az": 0
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "id null",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": null,
+      "az": 0
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "no id",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "az": 0
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "no az",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a"
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "az -180.1",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": -180.1
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "az 181",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 181
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "az \"0\"",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": "0"
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "az null",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": null
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "az true",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": true
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "el -31",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "el": -31
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "el 76",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "el": 76
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "el \"1\"",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "el": "1"
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "el null",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "el": null
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "dist 1.9",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "dist": 1.9
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "dist 61",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "dist": 61
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "dist \"close\"",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "dist": "close"
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "dist null",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "dist": null
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "dist true",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "dist": true
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "width -1",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "width": -1
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "width 121",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "width": 121
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "width \"9\"",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "width": "9"
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "an unknown field",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0,
+      "gain": 1
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "secs 0",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0
+     }
+    ],
+    "secs": 0
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "secs 0.5",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0
+     }
+    ],
+    "secs": 0.5
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "secs 121",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0
+     }
+    ],
+    "secs": 121
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "secs \"2\"",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0
+     }
+    ],
+    "secs": "2"
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "secs null",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0
+     }
+    ],
+    "secs": null
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "secs true",
+   "method": "play.spots",
+   "args": {
+    "spots": [
+     {
+      "id": "a",
+      "az": 0
+     }
+    ],
+    "secs": true
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "a sound with a position",
+   "method": "sounds.play",
+   "args": {
+    "id": "rain",
+    "pos": {
+     "az": -62,
+     "dist": "far"
+    }
+   },
+   "expect": "ok",
+   "pos": {
+    "az": -62,
+    "el": 0,
+    "dist": 16,
+    "width": 16
+   }
+  },
+  {
+   "name": "a sound that moves",
+   "method": "sounds.set",
+   "args": {
+    "id": "rain",
+    "pos": {
+     "az": -155,
+     "dist": 45,
+     "width": 40
+    },
+    "secs": 37
+   },
+   "expect": "ok",
+   "pos": {
+    "az": -155,
+    "el": 0,
+    "dist": 45,
+    "width": 40
+   }
+  },
+  {
+   "name": "all around",
+   "method": "sounds.play",
+   "args": {
+    "id": "rain",
+    "pos": "around"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "pos: another word",
+   "method": "sounds.play",
+   "args": {
+    "id": "rain",
+    "pos": "behind"
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "pos: a number",
+   "method": "sounds.play",
+   "args": {
+    "id": "rain",
+    "pos": 90
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "pos: null",
+   "method": "sounds.play",
+   "args": {
+    "id": "rain",
+    "pos": null
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "pos: no az",
+   "method": "sounds.play",
+   "args": {
+    "id": "rain",
+    "pos": {}
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "pos: a spot",
+   "method": "sounds.play",
+   "args": {
+    "id": "rain",
+    "pos": {
+     "id": "a",
+     "az": 0
+    }
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "pos: far off",
+   "method": "sounds.play",
+   "args": {
+    "id": "rain",
+    "pos": {
+     "az": 400
+    }
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "secs of a move",
+   "method": "sounds.set",
+   "args": {
+    "id": "rain",
+    "pos": {
+     "az": 0
+    },
+    "secs": 0
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "nothing to set",
+   "method": "sounds.set",
+   "args": {
+    "id": "rain",
+    "fade": 1
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "a note in a spot",
+   "method": "play.notes",
+   "args": {
+    "events": [
+     {
+      "at": 0,
+      "note": 60,
+      "vel": 60,
+      "dur": 1,
+      "spot": "pad-1"
+     }
+    ]
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "spot \"\"",
+   "method": "play.notes",
+   "args": {
+    "events": [
+     {
+      "at": 0,
+      "note": 60,
+      "vel": 60,
+      "dur": 1,
+      "spot": ""
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "spot \"Pad\"",
+   "method": "play.notes",
+   "args": {
+    "events": [
+     {
+      "at": 0,
+      "note": 60,
+      "vel": 60,
+      "dur": 1,
+      "spot": "Pad"
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "spot 3",
+   "method": "play.notes",
+   "args": {
+    "events": [
+     {
+      "at": 0,
+      "note": 60,
+      "vel": 60,
+      "dur": 1,
+      "spot": 3
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "spot null",
+   "method": "play.notes",
+   "args": {
+    "events": [
+     {
+      "at": 0,
+      "note": 60,
+      "vel": 60,
+      "dur": 1,
+      "spot": null
+     }
+    ]
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "mode off",
+   "method": "surround.set",
+   "args": {
+    "mode": "off"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "mode headphones",
+   "method": "surround.set",
+   "args": {
+    "mode": "headphones"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "mode speakers",
+   "method": "surround.set",
+   "args": {
+    "mode": "speakers"
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "mode \"on\"",
+   "method": "surround.set",
+   "args": {
+    "mode": "on"
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "mode \"\"",
+   "method": "surround.set",
+   "args": {
+    "mode": ""
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "mode null",
+   "method": "surround.set",
+   "args": {
+    "mode": null
+   },
+   "expect": "invalid"
+  },
+  {
+   "name": "mode 1",
+   "method": "surround.set",
+   "args": {
+    "mode": 1
+   },
+   "expect": "invalid"
+  }
+ ]
+}

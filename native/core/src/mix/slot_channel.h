@@ -36,6 +36,7 @@ enum class StripOp : std::uint16_t {
   SetWidthDefault,     // a = instrument widthDefault
   // T02 appends below; values are stable once used.
   SetSlotWidth,  // f.a = slot width (0..1.5), f.b = when: rampTo tau 15 ms on the effective width (x widthDefault)
+  Placed,        // SURROUND (D75): ptr = PlacedStrip (Owned): the half that takes a plugin's placed voices (io.placed)
 };
 
 struct UnitEnv;

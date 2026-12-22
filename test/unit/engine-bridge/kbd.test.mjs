@@ -92,6 +92,31 @@ test('ATTACK (D73): pluginLevel goes only to a core with noteLevel; null = the s
   r.mock.close();
 });
 
+test('SURROUND (D75): mode, spots, a note\'s spot and a sound\'s place go only to a core with surround', async () => {
+  const r = rig();
+  const pos = { az: -62, el: 5, dist: 6, width: 18 };
+  assert.equal(r.engine.setSurround('headphones'), false, 'before hello answers');
+  await r.engine.start();
+  assert.equal(r.engine.surroundAvailable, true, 'the mock advertises surround');
+  assert.equal(r.engine.setSurround('headphones'), true);
+  assert.equal(r.engine.pluginSpot(3, pos, 20), true);
+  r.engine.noteOn(60, 50, { spot: 3 });
+  r.engine.noteOn(61, 50, {});
+  r.engine.pluginSound('play', { ref: 'a/b', pos: 'around' }).catch(() => {});
+  r.engine._info = { ...r.engine._info, caps: r.engine._info.caps.filter((c) => c !== 'surround') };
+  assert.equal(r.engine.setSurround('off'), false, 'an older core, or the iPad\'s');
+  assert.equal(r.engine.pluginSpot(3, pos), false);
+  r.engine.noteOn(62, 50, { spot: 3 });
+  r.engine.pluginSound('play', { ref: 'a/c', pos }).catch(() => {});
+  await flush();
+  assert.deepEqual(sent(r.log, 'config').map((m) => m.surround).filter(Boolean), ['headphones']);
+  const plays = sent(r.log, 'play');
+  assert.deepEqual(plays.filter((m) => m.e === 'spot').map((m) => [m.spot, m.pos, m.seconds]), [[3, pos, 20]]);
+  assert.deepEqual(plays.filter((m) => m.e === 'on').map((m) => [m.n, m.spot]), [[60, 3], [61, undefined], [62, undefined]]);
+  assert.deepEqual(sent(r.log, 'sound').map((m) => [m.ref, m.pos]), [['a/b', 'around'], ['a/c', undefined]]);
+  r.mock.close();
+});
+
 test('noteOn / noteOff / sustain carry from (cleaned); without it the message is as before', async () => {
   const r = rig();
   await r.engine.start();

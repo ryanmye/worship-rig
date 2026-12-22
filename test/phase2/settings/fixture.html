@@ -31,8 +31,8 @@
     import('/app/js/controller.js'),
   ]);
   const toasts = [];
-  function toast(msg, kind = 'info') {
-    toasts.push({ msg, kind });
+  function toast(msg, kind = 'info', opts = {}) {
+    toasts.push({ msg, kind, opts });
     const el = document.createElement('div');
     el.className = `toast ${kind}`;
     el.textContent = msg;

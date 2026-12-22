@@ -27,6 +27,7 @@ import {
   POLYPHONY_CHOICES, BUFFER_FRAMES_CHOICES, VOICE_LIMIT_CHOICES, sound2Of, programChangeOf, songTapOf,
 } from '../store.js';
 import { searchBank } from '../shared/patch-packs.js';
+import { surroundSwitch } from './surround-switch.js'; // SURROUND (D75)
 import { userLibraries, USER_LIBRARY } from './components/instrument-catalog.js'; // MENU900
 import { instrumentNames } from './v6/lib.js'; // UI-10: the Learn rows name the song's instruments
 
@@ -357,8 +358,8 @@ export function mountSettings(el, ctx) {
   const menuBarRows = !nativeShell || typeof rig.setMenuBarMode === 'function';
   const shellBackups = isElectron || (nativeShell && typeof rig.backupNow === 'function');
   const canPadFolder = isElectron || (nativeShell && typeof rig.choosePadFolder === 'function');
-  const toast = (msg, kind = 'info') => {
-    if (typeof ctx.toast === 'function') ctx.toast(msg, kind);
+  const toast = (msg, kind = 'info', opts) => {
+    if (typeof ctx.toast === 'function') ctx.toast(msg, kind, opts);
   };
   const cleanups = [];
   const listen = (target, type, fn, opts) => {
@@ -779,11 +780,21 @@ export function mountSettings(el, ctx) {
   }
   for (const key of ['bufferFrames', 'voiceLimit']) settingBinds.push({ key, apply: () => renderSound2() });
 
+  // SURROUND (2.5, D75): where a plugin's music sits; for the output in use, so the row stands under Output. The row is
+  // there only while the engine can (the Mac)
+  const surroundRowHost = h('div.st-surround-host');
+  const surround = surroundSwitch(controller, { onState: (st) => { surroundRowHost.hidden = !st.available; } });
+  comps.push(surround);
+  const surroundRow = row('Surround', surround.el, 'Where the music that a plugin plays sits. Kept for each audio output.');
+  surroundRow.dataset.section = 'surround';
+  surroundRowHost.append(surroundRow);
+
   place('sound',
     h('section.st-section', { 'aria-label': 'Audio', 'data-section': 'audio' },
       h('h2.st-h2', { text: 'Audio' }),
       row('Output', h('div.st-inline', {}, outputSelect, labelsBtn), null),
       outputNote,
+      surroundRowHost,
       row('Latency', h('div.st-inline', {}, seg('latency', LATENCY_OPTS, 'Latency').el, latencyInfo),
         'Lower is snappier. Raise it if you hear crackles.'),
       latencyWarn.el,
@@ -2308,9 +2319,25 @@ export function mountSettings(el, ctx) {
         close: (o) => (subs.active()?.cat === 'plugins' ? subs.close(o) : false),
         active: () => (subs.active()?.cat === 'plugins' ? subs.active().key : null),
       };
+      // SONGMAKE (2.5): the songs a plugin made, for its page
+      const songs = {
+        load: () => import('../plugin-songs.js'),
+        list: (id) => store.get().songOrder.map((k) => store.get().songs[k]).filter((s) => s && s.plugin === id),
+        setlistsOf: (id) => Object.values(store.get().setlists).filter((l) => l.songIds.includes(id)).length,
+        remove: (m, id) => m.removePluginSong({ store, toast }, id),
+        locked: () => !!store.get().settings.performLock,
+        subscribe: (cb) => {
+          let last = store.get();
+          return store.subscribe((st) => {
+            if (st.songs === last.songs && st.setlists === last.setlists) return;
+            last = st;
+            cb();
+          });
+        },
+      };
       const sidebarTab = ctx.pluginSidebarTab
         || (sb ? m.sidebarTabOf(sb.sidebarLayout(), sb.prefsWithShown) : null);
-      pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn, subpage, sidebarTab,
+      pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn, subpage, sidebarTab, songs,
         onSummary: () => v6?.refresh?.() });
       place('plugins', pluginsView.el);
       if (current !== 'plugins' || !isOpen) pluginsView.hidden(); // left (or closed) while the module loaded

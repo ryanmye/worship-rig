@@ -756,6 +756,7 @@ recBtn.addEventListener('click', async () => {
     toast('Recording didn’t start. Check that there is free disk space, then try again.', 'error');
   }
 });
+let surroundRecTold = false;
 recorder.addEventListener('state', (e) => {
   const det = e.detail || {};
   const st = det.state;
@@ -772,6 +773,11 @@ recorder.addEventListener('state', (e) => {
     setText(recTime, 'Saving…');
   }
   if (st === 'recording') {
+    // SURROUND (D75): the recorder takes what is heard; say once what that means for Headphones
+    if (!surroundRecTold && controller.surroundState().mode === 'headphones') {
+      surroundRecTold = true;
+      toast('Surround is on Headphones: this recording is for headphones.', 'info', { ms: 6000 });
+    }
     clearInterval(recTimer);
     setText(recTime, '00:00');
     recTimer = setInterval(() => setText(recTime, fmtTime(recorder.elapsed)), 250);
@@ -1808,6 +1814,18 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
       pluginActions = null;
       return { ok: false, error: 'failed' };
     });
+  // SURROUND (2.5, D75): a plugin's surround.set, right after the user's own input there (Swift checked that), and the mode
+  // that plays, to Swift, for every plugin that may play (RigPluginSurround)
+  globalThis.__rigShell.pluginSurround = async (from, req) => (controller.setSurround(req?.mode)
+    ? { ok: true, value: { mode: controller.surroundState().mode } }
+    : { ok: false, error: 'failed', message: 'this Worship Rig has no Surround' });
+  let surroundTold = null;
+  controller.addEventListener('surround', (e) => {
+    const mode = e.detail?.available ? e.detail.mode : null;
+    if (mode === surroundTold) return;
+    surroundTold = mode;
+    if (mode) Promise.resolve(globalThis.__rigShell.call?.('pluginSurroundEvent', { mode })).catch(() => {});
+  });
   // SETLIST (API 1.1): an integration's setlist.set / setlist.undo (Swift checked the permission, rate and shape;
   // `from` is its stamp). plugin-setlist.js is loaded on the first call only.
   let pluginSetlist = null;
@@ -1816,6 +1834,20 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
     return pluginSetlist.then((ps) => ps.call(from, req), (err) => {
       console.warn('[plugins] plugin-setlist.js could not load', err);
       pluginSetlist = null;
+      return { ok: false, error: 'failed' };
+    });
+  };
+  // SONGMAKE (API 1.4): an integration's songs.* / instruments.find (Swift checked the permission, rate, shape and, for
+  // `force`, the user's input just before). plugin-songs.js is loaded on the first call only.
+  let pluginSongs = null;
+  globalThis.__rigShell.pluginSongs = (from, req) => {
+    pluginSongs ||= import('./plugin-songs.js').then((m) => m.createPluginSongs({
+      store, toast, instruments: () => engine.listInstruments?.() || [], ready: started,
+      packs: () => controller.userSamplePacks?.(),
+    }));
+    return pluginSongs.then((ps) => ps.call(from, req), (err) => {
+      console.warn('[plugins] plugin-songs.js could not load', err);
+      pluginSongs = null;
       return { ok: false, error: 'failed' };
     });
   };

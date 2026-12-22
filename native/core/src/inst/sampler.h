@@ -180,7 +180,7 @@ class SamplerInstrument final : public Instrument {
   double release_, tone_, morph_ = 0, bend_ = 0, dynRange_ = 1, relOverride_ = 0;
   float trim_;
   VoiceId lastId_ = 0;
-  wa::BiquadFilter toneLp_;
+  wa::BiquadFilter toneLp_, toneLpPlaced_;  // SURROUND (D75): the placed voices' own copy
   Owned *garbage_[8] = {};  // payloads to give back at the next process() (apply has no RenderContext)
   unsigned garbageN_ = 0;
   bool rendered_ = false;

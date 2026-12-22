@@ -56,8 +56,9 @@ final class RigPluginPlay: NSObject, RigShellFeature {
         guard r.state == .running else {
             return done(.failure(RigPluginCallError(code: "stopped", message: "the plugin is not running")))
         }
-        var req: [String: Any] = ["op": String(method.dropFirst(5))] // start | notes | stop | level
+        var req: [String: Any] = ["op": String(method.dropFirst(5))] // start | notes | stop | level | spots
         if method == "play.notes" { req["events"] = a["events"] ?? [] }
+        if method == "play.spots" { for k in ["spots", "secs"] { if let v = a[k] { req[k] = v } } }
         if method == "play.level" { for k in ["place", "level", "secs", "cut"] { if let v = a[k] { req[k] = v } } }
         bump(method)
         let session = r.runSession

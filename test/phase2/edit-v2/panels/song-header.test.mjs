@@ -334,6 +334,35 @@ test('song-header: ⋯ Song menu (UI-22: Perform’s list) — keyboard, Esc (no
   t.assertNoConsoleErrors();
 });
 
+test('song-header: a song a plugin made says so, last in the menu (SONGMAKE); no other song does', async () => {
+  const btn = `${t.host} .ev2-song-menubtn`;
+  const line = () => t.ev(() => document.querySelector('.ev2-song-pop [data-testid="song-made-by"]')?.textContent ?? null);
+  await t.click(btn);
+  assert.equal(await line(), null);
+  await t.page.keyboard.press('Escape');
+  const s0 = await t.song();
+  const made = await t.ev((id) => {
+    const { store } = window.__rig;
+    const { id: _id, ...s } = JSON.parse(JSON.stringify(store.getSong(id)));
+    const was = { hearIn: 0, playIn: 0, transposeOctave: 0, minor: false, tempo: null, volume: 0.5 };
+    const r = store.putPluginSong({ ...s, name: 'By a plugin', plugin: 'org.example.moods',
+      pluginMade: { name: 'Moods', sig: '0'.repeat(14), was } });
+    store.set('settings.currentSongId', r.id);
+    return r.id;
+  }, s0.id);
+  await t.until((id) => window.__rig.store.currentSong().id === id, made);
+  await t.click(btn);
+  assert.equal(await line(), 'Made by Moods (plugin)');
+  await t.page.keyboard.press('End');
+  assert.equal(await t.ev(() => document.activeElement?.dataset.act), 'delete', 'the line is no menu item');
+  await t.page.keyboard.press('Escape');
+  await t.ev(({ a, b }) => {
+    window.__rig.store.set('settings.currentSongId', a);
+    window.__rig.store.deleteSong(b);
+  }, { a: s0.id, b: made });
+  t.assertNoConsoleErrors();
+});
+
 test('song-header: reset to factory (Glass Ocean): a hold (UI-22), a click does nothing; reverb 0.82', async () => {
   const H = t.host;
   const btn = `${H} .ev2-song-menubtn`;

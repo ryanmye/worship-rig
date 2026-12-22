@@ -91,6 +91,8 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// relaunch starts the enabled integrations as before [guess: the spec doesn't say; LANE.md asks].
     private(set) var paused = false
 
+    /// SURROUND (D75): the mode that plays, as the page last said; nil: it has none, or hasn't loaded yet.
+    var surroundMode: String?
     private(set) var runners: [String: RigPluginRunner] = [:] {
         didSet { runnersLive() }
     }

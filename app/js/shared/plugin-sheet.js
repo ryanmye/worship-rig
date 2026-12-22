@@ -84,6 +84,10 @@ export const PLAY_WORDS = 'Play notes on your instruments (stops when you play o
 export const SETLIST_WORDS = 'Build setlists from your library and set those songs\' keys (never deletes songs or '
   + 'changes their sounds)';
 
+/** SONGMAKE (API 1.4, Rig 2.5): the `songs` permission's two sheet lines (spec/permissions.md). */
+export const SONGS_WORDS = 'Add its own songs to your library (never changes yours)';
+export const INSTRUMENTS_WORDS = 'See which instruments you have';
+
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const list = (v) => (Array.isArray(v) ? v : []);
 const quoted = (s) => `“${s}”`;
@@ -159,6 +163,10 @@ export function permissionLines(perms, kind, full, fields) {
   if (p.play === true) add('play', PLAY_WORDS);
   // SETLIST (API 1.1): spec/permissions.md's sheet wording, word for word
   if (p.setlist === true) add('setlist', SETLIST_WORDS);
+  if (p.songs === true) {
+    add('songs', SONGS_WORDS);
+    add('songs', INSTRUMENTS_WORDS);
+  }
   if (p.notify === true) add('notify', 'Show short messages in Rig (at most one every 10 seconds)');
   // PANELS (API 1.1, PANEL.md): its own tab in Perform's sidebar (Rig draws it; the plugin fills it)
   if (p.panel === true) add('panel', PANEL_LINE);

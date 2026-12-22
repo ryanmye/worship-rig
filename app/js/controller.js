@@ -34,7 +34,7 @@
 // the pinned total stays ≤ PIN_BUDGET_MB; one {pin:'replace'} per switch; a warn if pinnedMB ever passes capMB.
 import {
   transposeSemisOf, audioSleepSecOf, COMPUTER_KEYBOARD, sound2Of, programChangeOf, songTapOf, DEVICE_LOCAL_SETTINGS,
-  SCHEMA,
+  SCHEMA, SURROUND_MODES,
   readDeviceSettings, deviceSettingUnset, DEVICE_SELECTIONS, isTrialId, normalizeSlot,
 } from './store.js';
 import { compileTouch } from './shared/touch-curve.js';
@@ -619,6 +619,62 @@ export function createController(o) {
     if (!o) return { available: false, channels: 2, pairs: 1, deviceId: 'default', names: {} };
     const all = settings().outputNames || {};
     return { ...o, available: true, names: { ...(all[o.deviceId] || {}) } };
+  }
+
+  // ---- SURROUND (2.5, D75): a plugin's music around the listener (headphones) or wide and deep (speakers). The Mac's core
+  // places it; the choice is kept per audio output on this machine (settings.surround), so it never lands on another one
+  let surroundSent = null;
+  let surroundSeen = '';
+  /** Whether this engine can (the 2.5 core's capability 'surround'; never the web engine or the iPad's core). */
+  function canSurround() {
+    return !secondary && !!(engine && engine.surroundAvailable === true && engine.outputsAvailable === true);
+  }
+  /**
+   * What Settings, a plugin's panel and a plugin are told.
+   * @returns {{available:boolean, choice:'off'|'headphones'|'speakers', mode:'off'|'headphones'|'speakers',
+   *   mono:boolean, deviceId:string}} choice = the user's for the output in use; mode = what plays: Mono output turns it
+   *   off, low-resource mode plays headphones as speakers (the core's own rules)
+   */
+  function surroundState() {
+    const { deviceId } = outputRouting();
+    if (!canSurround()) return { available: false, choice: 'off', mode: 'off', mono: false, deviceId };
+    const s = settings();
+    const choice = (s.surround || {})[deviceId] || 'off';
+    const mono = !!s.monoOutput;
+    return { available: true, choice, mono, deviceId,
+      mode: mono ? 'off' : choice === 'headphones' && lowResEff ? 'speakers' : choice };
+  }
+  /** The choice for the output in use reaches the core, and whoever shows it hears of a change. */
+  function applySurround() {
+    const st = surroundState();
+    if (st.available && st.choice !== surroundSent) { // the first time too: the core may have an older page's
+      surroundSent = st.choice;
+      optional('setSurround', st.choice);
+    }
+    const key = JSON.stringify(st);
+    if (key === surroundSeen) return;
+    surroundSeen = key;
+    emit('surround', st);
+  }
+  /**
+   * The user's choice (Settings, a plugin's panel, a plugin right after the user's own input) for the output in use.
+   * @param {'off'|'headphones'|'speakers'} mode
+   * @returns {boolean} false: there is none here, or not a mode
+   */
+  function setSurround(mode) {
+    if (!canSurround() || !SURROUND_MODES.includes(mode)) return false;
+    store.setSurround(outputRouting().deviceId, mode);
+    return true;
+  }
+  /**
+   * One of the playing plugin's spots (plugin-actions.js createPlayHost).
+   * @param {number} spot 0..15
+   * @param {{az:number, el:number, dist:number, width:number}} pos
+   * @param {number} [secs]
+   * @returns {boolean}
+   */
+  function pluginSpot(spot, pos, secs) {
+    return canSurround() && call('pluginSpot', spot, pos, secs) === true;
   }
 
   function optional(name, ...args) {
@@ -1947,7 +2003,7 @@ export function createController(o) {
    * @param {boolean} on
    * @param {number} note 0..127
    * @param {number} vel 1..127 (note-on)
-   * @param {{when?:number, force?:boolean, place?:number, fade?:number}} [o] place (12-21): this one place of the song
+   * @param {{when?:number, force?:boolean, place?:number, fade?:number, spot?:number}} [o] place (12-21): this one place of the song
    *   (0-based, slots.<place>) instead of every place whose range covers the note; skipped when the engine can't aim.
    *   fade (ATTACK, D72): this note's fade-in in seconds in place of its places' own (note-on)
    */
@@ -1960,7 +2016,11 @@ export function createController(o) {
     const src = aimed ? `${PLUGIN_SRC}${id}#${o.place}` : PLUGIN_SRC + id;
     if (aimed && !(sourceMode() && canAimPlaces()) && !heldBySrc.get(src)?.has(note)) return;
     const opts = Number.isFinite(o.when) ? { when: o.when } : undefined;
-    if (on) return noteOnFrom(src, note, vel, Number.isFinite(o.fade) ? { ...opts, fade: o.fade } : opts);
+    if (on) {
+      const own = { ...(Number.isFinite(o.fade) ? { fade: o.fade } : {}),
+        ...(Number.isInteger(o.spot) && canSurround() ? { spot: o.spot } : {}) }; // SURROUND (D75): its spot, 0..15
+      return noteOnFrom(src, note, vel, Object.keys(own).length ? { ...opts, ...own } : opts);
+    }
     const held = heldBySrc.get(src);
     if (held && held.has(note)) return noteOffFrom(src, note, opts);
     if (o.force && Number.isInteger(note) && note >= 0 && note <= 127) {
@@ -4013,6 +4073,10 @@ export function createController(o) {
         break;
       case 'monoOutput':
         call('setMono', !!s.monoOutput);
+        applySurround(); // SURROUND (D75): it is off while Mono output is on
+        break;
+      case 'surround':
+        applySurround();
         break;
       case 'midiInputId':
         if (midi) midi.select(s.midiInputId, rememberMidiInputName(s));
@@ -4781,6 +4845,7 @@ export function createController(o) {
         if (Number.isFinite(d.latencyMs)) setStatus({ latencyMs: d.latencyMs });
         if (d.restarted || d.reason === 'restart') onEngineRestarted();
         emitOutputRouting(); // OUT (D42): another interface (channel count) or hello's capability came in
+        applySurround(); // SURROUND (D75): another output has its own choice
       });
       listen(engine, 'wheel', (e) => onEngineWheel(e.detail));
       listen(engine, 'sleep', (e) => onEngineSleep(e.detail || {})); // lowres2
@@ -4814,6 +4879,7 @@ export function createController(o) {
     applySound2('polyphony', s); // 2.0 D1 / D4 (no-ops on the web engine)
     applySound2('voiceLimit', s);
     if (s.monoOutput) call('setMono', true);
+    applySurround(); // SURROUND (D75)
     if (s.dynamicRange) call('setDynamicRange', s.dynamicRange); // absent = 1, the engine's default
     if (s.droneFreeze === false) optional('setDroneFreeze', false); // UIB (D5): absent = on, the 2.0 engine's default
     if (s.click) applyClickSettings(s); // v11-metronome: absent = the defaults the engine already has
@@ -5115,6 +5181,7 @@ export function createController(o) {
     }
     setStatus({ lowResource: want });
     emit('lowResource', { on: want, auto: want && !settings().lowResource });
+    applySurround(); // SURROUND (D75): headphones play as speakers in it
     if (preload && started && !secondary) preloadSetlist();
     return want;
   }
@@ -5459,6 +5526,10 @@ export function createController(o) {
     canAimPlaces, // PLAYNOTES (2.2, play.notes `place`)
     canLevelPlugins, // ATTACK (2.4, play.level)
     pluginLevel,
+    canSurround, // SURROUND (2.5)
+    surroundState,
+    setSurround,
+    pluginSpot,
     canPlaySounds, // SOUNDS (2.3)
     pluginSound, // SOUNDS (2.3)
     /** PANIC2: the id of the song whose drone a double PANIC stopped (transient; null = none). */

@@ -97,6 +97,8 @@ class VoicePool final : public VoiceTags {
     // ATTACK (D73): a plugin's voice (inst/source_level.h) and its share on the plugin's bus, 0..1 (30 ms a change)
     bool tagged = false;
     float share = 0;
+    // SURROUND (D75): a plugin's voice: its spot, and the field's pair it plays in while it is placed (-1 = none)
+    std::int8_t spot = -1, pair = -1;
   };
 
   explicit VoicePool(StealPolicy policy = StealPolicy::ReleasedByWhen, unsigned prefaultSlots = kPrefaultVoices)
@@ -165,6 +167,8 @@ class VoicePool final : public VoiceTags {
     m.gen = (m.gen + 1) & 0xffffffu;
     m.tagged = next_;
     m.share = next_ ? 1.0f : 0.0f;
+    m.spot = next_ ? nextSpot_ : std::int8_t{-1};
+    m.pair = -1;
     if (next_) ++tagged_;
     ++live_;
     ++playing_;
@@ -246,6 +250,7 @@ class VoicePool final : public VoiceTags {
     tagged_ += plugin ? 1u : ~0u;
   }
   bool anyTagged() const override { return tagged_ > 0; }
+  std::int8_t &pairOf(int s) { return meta_[s].pair; }
   /** The voice's share on the plugin's bus now; moves it `step` toward its tag (`next` = where it is after). */
   float share(int s, float step, float &next) {
     Meta &m = meta_[s];

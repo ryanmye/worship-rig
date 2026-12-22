@@ -2,6 +2,31 @@
  "about": "PANELS (PANEL.md): the item rules, run by native/apple/tests/plugins/panel.swift (RigPluginPanel.swift) and test/unit/plugins/panel.test.mjs (app/js/shared/plugin-panel.js), so Swift and the page clean the same way. `clean`: fields each cleaned item must have (by index; `id` picks the item in update/clean).",
  "cases": [
   {
+   "name": "surround: Rig's own switch (API 1.4)",
+   "items": [
+    {
+     "type": "surround"
+    },
+    {
+     "type": "surround",
+     "id": "where"
+    }
+   ],
+   "expect": "ok"
+  },
+  {
+   "name": "surround takes nothing from the plugin",
+   "items": [
+    {
+     "type": "surround",
+     "value": "headphones"
+    }
+   ],
+   "expect": {
+    "code": "invalid"
+   }
+  },
+  {
    "name": "every type",
    "items": [
     {

@@ -20,6 +20,11 @@ void Gain::process(const float *const *in, float *const *out, unsigned nch, std:
   float g[Param::kQuantum];
   bool constant = true;
   values(g, &constant, n, frame0, sr);
+  apply(g, constant, in, out, nch, n);
+}
+
+void Gain::apply(const float *g, bool constant, const float *const *in, float *const *out, unsigned nch,
+                 std::size_t n) {
   for (unsigned c = 0; c < nch; ++c) {
     const float *x = in[c];
     float *y = out[c];

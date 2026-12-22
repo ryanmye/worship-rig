@@ -289,6 +289,7 @@ html[data-theme="daylight-day"] .v6 { --v6-pos-4: #f08fb8; --v6-pos-5: #c9d867; 
   gap: 10px; text-align: left; }
 .v6 .v6-pop-h { font: 800 18px var(--v6-book); }
 .v6 .v6-pop-h span { color: var(--muted); font: 400 14px var(--font); }
+.v6 .v6-madeby { margin: 6px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; } /* SONGMAKE */
 .v6 .v6-pop-p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.4; }
 .v6 .v6-pop-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13.5px;
   color: var(--muted); }

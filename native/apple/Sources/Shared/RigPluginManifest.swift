@@ -30,11 +30,11 @@ import Foundation
 
 /// The plugin API this host speaks (§3.2 Versioning: one major, every minor up to its own). Rig 2.2: 1.1 adds the
 /// `play`, `panel` and `setlist` permissions and their methods (api.md §9.5 to §9.7). Rig 2.3: 1.2 adds `window`
-/// (§9.8) and `sounds` (§9.9). Rig 2.4: 1.3 adds a note's own fade-in, play.notes `fade` (§9.5). Older manifests run as
-/// before.
+/// (§9.8) and `sounds` (§9.9). Rig 2.4: 1.3 adds a note's own fade-in, play.notes `fade` (§9.5). Rig 2.5: 1.4 adds
+/// `songs` (§9.10), play.spots, positions of sounds and surround.set (§9.11). Older manifests run as before.
 enum RigPluginAPI {
     static let major = 1
-    static let minor = 3
+    static let minor = 4
     static var version: String { "\(major).\(minor)" }
 }
 
@@ -156,7 +156,7 @@ struct RigPluginManifest {
     static let permissionsByKind: [Kind: Set<String>] = [
         .importer: ["read", "write", "convert", "quotaGB", "notify"],
         .integration: ["read", "actions", "net", "exports", "notify", "play", "setlist", "window",
-                       "sounds"],
+                       "sounds", "songs"],
         .content: [],
     ]
     static let maxQuotaGB = 60.0
@@ -453,6 +453,10 @@ private struct RigPluginManifestChecker {
         if perms["setlist"] != nil, minor < 1 {
             throw bad("permissions.setlist", "setlist needs plugin API 1.1 (set api to \"1.1\")")
         }
+        // SONGMAKE (host rule): `songs` is API 1.4's
+        if perms["songs"] != nil, minor < 4 {
+            throw bad("permissions.songs", "songs needs plugin API 1.4 (set api to \"1.4\")")
+        }
         let (actions, notify) = try checkPermissions(perms, kind: kind, settings: settings)
         try checkBlock(kind, perms)
         let panelTitle = try checkPanel(perms, minor: minor)
@@ -588,6 +592,12 @@ private struct RigPluginManifestChecker {
             // SETLIST (API 1.1): build setlists from library songs and set their keys (RigPluginSetlistPolicy)
             guard Self.isBool(sl), (sl as? NSNumber)?.boolValue == true else {
                 throw bad("permissions.setlist", "setlist must be true (leave it out for no setlists)")
+            }
+        }
+        if let sg = p["songs"] {
+            // SONGMAKE (API 1.4): make songs of its own and see the instruments there are (RigPluginSongPolicy)
+            guard Self.isBool(sg), (sg as? NSNumber)?.boolValue == true else {
+                throw bad("permissions.songs", "songs must be true (leave it out for no songs)")
             }
         }
         if let c = p["convert"] {

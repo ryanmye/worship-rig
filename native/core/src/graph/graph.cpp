@@ -8,6 +8,7 @@
 #include "inst/instrument.h"
 #include "inst/voice_alloc.h"
 #include "runtime/rt_guard.h"
+#include "surround/field.h"
 #include "time/param.h"
 
 namespace rig {
@@ -428,10 +429,16 @@ void Graph::renderChannel(UnitSlot inst, UnitSlot strip, bool injectHere, const 
   }
   instBus_.clear(1);
   bool live = false;
+  const unsigned pair = su ? livePair(strip) : 0;  // INTERFACE-CHANGE(OUT): Main = today's buses, else the pair's own
+  Bus *placed = nullptr;  // INTERFACE-CHANGE(SURROUND) D75: on Main only
   if (iu) {
     live = iu->liveVoices() > 0;
     UnitIO io;
     io.out = &instBus_;
+    if (base.field && base.field->on() && !pair && su && su->takesPlaced(io.placedWidth)) {
+      placed = io.placed = &placedBus_;
+      placed->channels = 0;
+    }
     runUnit(inst, base, io);
   }
   if (injectHere) {
@@ -448,11 +455,14 @@ void Graph::renderChannel(UnitSlot inst, UnitSlot strip, bool injectHere, const 
   UnitIO io;
   io.in = live ? &instBus_ : nullptr;
   io.out = &stripBus_;
-  const unsigned p = livePair(strip);  // INTERFACE-CHANGE(OUT): Main = today's buses, else the pair's own
-  Bus *sends = p ? bSends_[p] : sends_;
-  for (unsigned k = 0; k < kSendBuses; ++k) io.sends[k] = &sends[k];
+  io.placed = placed && placed->channels ? placed : nullptr;
+  Bus *sends = pair ? bSends_[pair] : sends_;
+  for (unsigned k = 0; k < kSendBuses; ++k) {
+    io.sends[k] = &sends[k];
+    io.placedSends[k] = around_[k];
+  }
   runUnit(strip, base, io);
-  (p ? bSum_[p] : sum_).add(stripBus_);
+  (pair ? bSum_[pair] : sum_).add(stripBus_);
   if (tapBus) *tapBus = stripBus_;
 }
 
@@ -520,7 +530,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     e.aux = lostEvents_;
     if (out_.push(e)) lostEvents_ = 0;
   }
-  RenderContext base{q0, sr_, epoch_.current(), UnitSlot::Count, this};
+  RenderContext base{q0, sr_, epoch_.current(), UnitSlot::Count, this, nullptr};
   const TestPoint &tp = kTapPoints[tap_];
   const auto tapIs = [&](const char *name) { return std::strcmp(tp.name, name) == 0; };
   bool tapped = false;
@@ -539,6 +549,17 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     } else {
       bankQuiet_[p].store(0xffffffffu, std::memory_order_relaxed);
     }
+  }
+  // 0. INTERFACE-CHANGE(SURROUND) D75: the field moves on, before anything is placed in it
+  if (Unit *f = units_[idx(UnitSlot::Surround)]) {
+    UnitIO io;
+    runUnit(UnitSlot::Surround, base, io);
+    base.field = f->asField();
+  }
+  static constexpr UnitSlot kAround[2] = {UnitSlot::SurroundReverb, UnitSlot::SurroundDelay};
+  for (std::size_t k = 0; k < 2; ++k) {
+    around_[k] = base.field && units_[idx(kAround[k])] ? &aroundSends_[k] : nullptr;
+    if (around_[k]) aroundSends_[k].clear(2);
   }
   // 1. slot channels (+ retiring) into sum and the send buses
   sum_.clear(2);
@@ -574,6 +595,7 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     UnitIO io;
     io.out = &bedBus_;
     io.sends[kSendReverb] = &sends_[kSendReverb];
+    io.placedSends[kSendReverb] = around_[kSendReverb];
     runUnit(UnitSlot::Bed, base, io);
   }
   // 3. send effects
@@ -602,6 +624,18 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
       tapBus_ = fxBus_;
       tapped = true;
     }
+  }
+  if (base.field) {  // 3b. SURROUND (D75): the room round the listener, with the placed share of Room and Echo
+    const Bus *back[2] = {};
+    for (std::size_t k = 0; k < 2; ++k) {
+      if (!around_[k]) continue;
+      UnitIO io;
+      io.in = &aroundSends_[k];
+      io.out = &aroundOut_[k];
+      runUnit(kAround[k], base, io);
+      back[k] = &aroundOut_[k];
+    }
+    base.field->finish(back[0], back[1], sum_);
   }
   // 4. sum -> lofi -> eqIn
   addInject(static_cast<std::uint32_t>(injectIndex("fx.sum")), sum_);

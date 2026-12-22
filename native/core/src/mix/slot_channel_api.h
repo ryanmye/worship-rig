@@ -6,6 +6,7 @@
 #include "graph/unit.h"
 #include "mix/slot_eq.h"
 #include "model/services.h"
+#include "surround/field.h"
 #include "time/coalescer.h"
 
 namespace rig {
@@ -29,6 +30,18 @@ struct SlotEqChange : Owned {
 bool sendSlotEq(Model &m, int slot, const SlotEqSpec &spec, double when, bool step = false);
 /** Record the slot's stored EQ in its strip now (no audible change; what eqAudition 'on' restores). */
 bool sendSlotEqStored(Model &m, int slot, const SlotEqSpec &spec);
+/** Payload of StripOp::Placed (SURROUND, D75): the strip a plugin's placed voices go through, beside the strip itself:
+ *  the same fader, wheel, EQ and sends (the strip's own params drive both), with width and pan at rest, because those
+ *  treat the two ears differently and would flatten the picture. */
+struct PlacedStrip : Owned {
+  explicit PlacedStrip(const SlotEqSpec &spec) : eq(spec) {}
+  SlotEqChains eq;
+  int tail = 0;
+  surround::Field::ToRoom room;  // what the room round the listener gets of it now
+};
+
+/** Send Placed to the strip unit `strip` (Strip* or RetireStrip*), whose stored EQ is `eq`. */
+bool sendPlacedStrip(Model &m, UnitSlot strip, const SlotEqSpec &eq, double when);
 /** Send SetSlotWidth(width, when) to the strip of channel `slot` now. */
 bool sendSlotWidth(Model &m, int slot, double width, double when);
 /** Send SetWidthDefault(d) (instrument widthDefault; steps the effective width) to the strip of `slot` at `when`. */

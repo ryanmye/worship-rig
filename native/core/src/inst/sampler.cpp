@@ -13,6 +13,7 @@
 
 #include "inst/sampler_service.h"
 #include "num/js_math.h"
+#include "surround/field.h"
 #include "time/automation.h"
 
 namespace rig {
@@ -68,6 +69,7 @@ SamplerInstrument::SamplerInstrument(const SamplerSetup &s, SamplerZones *zones,
       trim_(static_cast<float>(js::pow(10, s.gainTrimDb / 20))),
       toneLp_(wa::BiquadType::Lowpass, 0, 0, 0) {
   toneLp_.reinit(wa::BiquadType::Lowpass, toneHz(), butter2Q(), 0);
+  toneLpPlaced_.reinit(wa::BiquadType::Lowpass, toneHz(), butter2Q(), 0);
 }
 
 SamplerInstrument::~SamplerInstrument() {
@@ -111,8 +113,10 @@ void SamplerInstrument::deferGarbage(Owned *p) {
 }
 
 void SamplerInstrument::rampTone(double t, double tau) {
-  toneLp_.frequency().setContextTime(frame0_, sr_);
-  wa::rampTo(toneLp_.frequency(), toneHz(), t, tau);
+  for (wa::BiquadFilter *f : {&toneLp_, &toneLpPlaced_}) {
+    f->frequency().setContextTime(frame0_, sr_);
+    wa::rampTo(f->frequency(), toneHz(), t, tau);
+  }
 }
 
 SamplerInstrument::Counts SamplerInstrument::counts() const {
@@ -135,6 +139,7 @@ void SamplerInstrument::setSampleRate(double sr) {
   // rate does in Chromium); only the tone corner depends on the context rate (Nyquist bypass at tone 1)
   sr_ = sr;
   toneLp_.frequency().setValue(toneHz());
+  toneLpPlaced_.frequency().setValue(toneHz());
 }
 
 // ---- voice life (instruments.js BasicVoice; BasicAllocator = inst::VoicePool, StealPolicy::AnyReleased) ------------
@@ -407,6 +412,7 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
   float *bp[2] = {buf[0], buf[1]};
   beginLevel(ctx);  // ATTACK (D73)
   const float cross = static_cast<float>(static_cast<double>(n) / (inst::SourceLevel::kCross * sr_));
+  surround::Field *const field = io.placed ? ctx.field : nullptr;  // SURROUND (D75)
   pool_.forEach([&](int slot, Voice &v) {
     v.src.process(ctx.frame0, sr_, bp, n);
     const unsigned nch = v.src.channels();
@@ -418,7 +424,7 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
     // env GainNode, channelCount 2 explicit ('speakers'): a mono source is up-mixed to both channels first
     float m1 = 0;
     const float m0 = pool_.share(slot, cross, m1);
-    level_.voice(m0, m1, n, mix[0], mix[1], nullptr, [&](float *l, float *r, float *) {
+    const auto draw = [&](float *l, float *r, float *) {
       float *const to[2] = {l, r};
       if (constant) {
         const float k = g[0];
@@ -433,7 +439,16 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
           for (std::size_t i = 0; i < n; ++i) to[c][i] += x[i] * g[i];
         }
       }
-    });
+    };
+    std::int8_t &pair = pool_.pairOf(slot);
+    if (!field || (m0 == 0 && m1 == 0)) pair = -1;
+    else if (pair < 0) pair = static_cast<std::int8_t>(field->join(this, pool_.meta(slot).spot));
+    if (pair >= 0) {
+      const surround::Mix &x = field->mix();
+      level_.voicePlaced(m0, m1, x.plain0(), x.plain1(), n, mix[0], mix[1], field->bus(pair), draw);
+    } else {
+      level_.voice(m0, m1, n, mix[0], mix[1], nullptr, draw);
+    }
     if (v.src.ended()) {  // BasicVoice: the source's onended tears the voice down
       AudioEvent e{};
       e.frame = ctx.frame0;
@@ -449,6 +464,14 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
   if (trim_ != 1.0f)
     for (unsigned c = 0; c < 2; ++c)
       for (std::size_t i = 0; i < n; ++i) mix[c][i] *= trim_;
+  if (field && field->render(this, io.placedWidth, *io.placed)) {  // SURROUND (D75): the placed ones, the same way
+    float *const p[2] = {io.placed->ch[0], io.placed->ch[1]};
+    level_.endPlaced(n, p[0], p[1]);
+    toneLpPlaced_.process(p, 2, n, ctx.frame0, sr_);
+    if (trim_ != 1.0f)
+      for (unsigned c = 0; c < 2; ++c)
+        for (std::size_t i = 0; i < n; ++i) p[c][i] *= trim_;
+  }
   frame0_ = ctx.frame0 + static_cast<std::int64_t>(n);  // "now" for the commands of the next quantum
 }
 

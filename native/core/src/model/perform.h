@@ -93,13 +93,15 @@ struct NoteFrom {
   // INTERFACE-CHANGE(PLAYNOTES, D67): a plugin note aimed at one place (slot 0..kMaxSlots-1; -1 = every place whose
   // key range covers it, as a keyboard plays). Capability "noteSlot", minor 8.
   int slot = -1;
+  int spot = -1;  // SURROUND (D75): a plugin's note: its spot round the listener (0..15), -1 = none
 };
 
 /** ATTACK (D72 / D73): what a note brings beside its key: its own fade-in (s, NaN = each slot's `attack`) and whether it
- *  is a plugin's (its level is Perform::pluginLevel's). */
+ *  is a plugin's (its level is Perform::pluginLevel's). SURROUND (D75): a plugin's note may have a spot. */
 struct NoteOwn {
   double fade = NAN;
   bool plugin = false;
+  int spot = -1;
 };
 
 /** KBD (D42): a layer's input filter (`song {inputs}`), as the controller sends it: an empty keyboard = any keyboard
@@ -248,6 +250,7 @@ class Perform {
     int vel;  // raw velocity (the instrument's velocity layers)
     double fade = 0;      // ATTACK (D72): its fade-in (s)
     bool plugin = false;  // ATTACK (D73)
+    int spot = -1;        // SURROUND (D75)
   };
   struct Mono {  // audio.js sc.mono
     std::vector<MonoNote> notes;  // Map insertion order
@@ -277,7 +280,10 @@ class Perform {
   double tOf(double when) const;
   std::int64_t frameOf(double t) const;
   void sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel = 0, double fade = 0, bool carry = false,
-                bool plugin = false);
+                bool plugin = false, int spot = -1);
+  /** SURROUND (D75): the spot of a plugin's note on this channel (-1: none, or an instrument that can't be placed); the
+   *  strip is ready for it. */
+  int placeNote(const Channel &ch, const NoteOwn &own, double t);
   /** ATTACK (D72): a note's fade-in on a channel: its own, else the slot's `attack`; 0 on anything but a sampler. */
   static double fadeIn(const Channel &ch, const SlotPatch &c, double own);
   void sendFade(UnitSlot u, int sn, double t, double seconds);
