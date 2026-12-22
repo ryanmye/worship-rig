@@ -1633,7 +1633,7 @@ func setlistManifest(_ perms: String, api: String = "1.1") -> Result<RigPluginMa
 }
 
 func testSetlist() {
-    expect(RigPluginAPI.version == "1.3", "Rig 2.4 speaks plugin API 1.3")
+    expect(RigPluginAPI.version == "1.4", "Rig 2.5 speaks plugin API 1.4")
     guard case .success(let m) = setlistManifest(#"{"setlist":true,"read":["library.index"]}"#) else {
         return expect(false, "an API 1.1 integration may ask for setlist")
     }
@@ -1707,6 +1707,8 @@ testPanelSettings()
 testPanelTab()
 testWindow(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane WINDOW (window.swift): API 1.2 `window`
 testSounds(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane SOUNDS (sounds.swift): API 1.2 `sounds`
+testSurround(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
+    .appendingPathComponent("surround-vectors.json")) // lane SURROUND (surround.swift): API 1.4 spots and positions
 testPublishedVectors(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
     .appendingPathComponent("sign-vectors", isDirectory: true), args.count > 2 ? args[2] : NSTemporaryDirectory())
 if failures.isEmpty {

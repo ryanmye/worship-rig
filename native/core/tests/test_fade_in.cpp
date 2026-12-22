@@ -72,7 +72,7 @@ TEST_SUITE("fade") {
     CHECK(rigtest::contains(a.call(R"({"v":1,"op":"get","id":9,"what":"param","path":"slots.0.attack"})"),
                             "\"value\":0"));
     const std::string hi = a.call(R"({"v":1,"op":"hello","protocol":1,"id":1})");
-    CHECK(rigtest::contains(hi, "\"minor\":10"));
+    CHECK(rigtest::contains(hi, "\"minor\":11"));
     CHECK(rigtest::contains(hi, "\"noteFade\""));
     CHECK(rigtest::contains(hi, "\"roomCut\""));
   }

@@ -10,6 +10,7 @@
 //   slider                    the components' fader (relative drag, as the other sidebar faders), throttled to 20
 //                             inputs a second while it moves, the value it was let go at always sent
 //   row                       up to 4 buttons / toggles side by side
+//   surround                  (2.5) Rig's own Surround switch for the audio output in use (views/surround-switch.js)
 // Rules (PANEL.md "Rules"): under Perform Lock the buttons, toggles, segmented choices and Start need the 600 ms hold
 // the drone's key grid needs (perform-lib.js holdGate); sliders and long choices are frozen, as the drone's
 // Brightness is. A pointer never leaves a control focused (Space stays the pedal, Esc Panic: the UI-11 rule);
@@ -25,6 +26,7 @@ import { button } from '../lib.js';
 import { holdGate } from '../perform-lib.js';
 import { SEG_MAX } from '../edit/choice.js';
 import { PANEL_LIMITS, panelModuleId } from '../../../shared/plugin-panel.js';
+import { surroundSwitch } from '../../surround-switch.js';
 
 /** The rail / customize icon of every plugin tab (a puzzle piece: "an add-on", never one of Rig's own). */
 export const PANEL_ICON = '<path d="M10 3.5a2 2 0 0 1 4 0V5h4v4h1.5a2 2 0 0 1 0 4H18v6h-5v-1.5a2 2 0 0 0-4 0V19H4v-6'
@@ -77,11 +79,13 @@ function mountPanel(el, ctx, src) {
 
   // ---- controls: id → {el, update(item)}; rebuilt on panel.set, changed in place on panel.update
   let controls = new Map();
+  let surround = null;
   let cd = disposer(); // the controls' own listeners (a rebuild drops them)
   /** Locked taps on hold-gated controls run here after a 600 ms hold (data-act / data-item / data-value). */
   const act = (b) => {
     if (b.dataset.act === 'start') return startNow();
     if (b.dataset.act === 'window') return src.openWindow();
+    if (b.dataset.act === 'surround') return surround?.pick(b._value);
     const id = b.dataset.item;
     const c = controls.get(id);
     if (!c) return undefined;
@@ -271,8 +275,29 @@ function mountPanel(el, ctx, src) {
     return { el: e, update, press: () => {} };
   }
 
+  /** SURROUND (D75): the switch is Rig's: the choice goes to Rig's setting, never to the plugin as input. */
+  function buildSurround() {
+    const s = surroundSwitch(ctx.controller, {
+      className: 'v6-plp-seg',
+      gate: (b) => {
+        b.classList.add('v6-plp-hold');
+        b.dataset.act = 'surround';
+      },
+      allow: () => {
+        if (!isLocked()) return true;
+        if (!gate.justHeld()) hint();
+        return false;
+      },
+    });
+    cd.add(() => s.destroy());
+    surround = s;
+    return { el: h('div.v6-plp-choice', { 'data-testid': testid('surround') },
+      h('span.v6-cap.v6-plp-cap', { text: 'Surround' }), s.el), update: () => {} };
+  }
+
   function build(it) {
     switch (it.type) {
+      case 'surround': return buildSurround();
       case 'button': return buildButton(it);
       case 'toggle': return buildToggle(it);
       case 'choice': return buildChoice(it);

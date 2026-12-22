@@ -37,7 +37,8 @@ enum RigPluginPanelRules {
     /// ≤ 5 options draw as segmented buttons, more as the sidebar's list (UI-26, views/v6/edit/choice.js SEG_MAX).
     static let segMax = 5
     static let idPattern = #"[a-z0-9_-]{1,32}"#
-    static let types: Set<String> = ["heading", "text", "button", "toggle", "choice", "slider", "row", "status"]
+    static let types: Set<String> = ["heading", "text", "button", "toggle", "choice", "slider", "row", "status",
+                                     "surround"]
     /// The types that send input (an `id` is required).
     static let inputTypes: Set<String> = ["button", "toggle", "choice", "slider"]
     /// The fields each type may have (besides `type` and `id`).
@@ -50,6 +51,7 @@ enum RigPluginPanelRules {
         "slider": ["label", "min", "max", "step", "value", "valueText", "disabled"],
         "row": ["items"],
         "status": ["text"],
+        "surround": [], // SURROUND (API 1.4): Rig's own switch; the plugin gives it nothing and gets no input from it
     ]
     static let required: [String: [String]] = [
         "heading": ["text"], "text": ["text"], "button": ["label"], "toggle": ["label", "value"],

@@ -198,6 +198,7 @@ ships `LICENSE` and this file in `app.asar`.
 | dr_mp3, dr_wav (dr_libs) | `native/core/third_party/dr_libs/` | public domain (Unlicense) or MIT-0 | `native/core/third_party/dr_libs/LICENSE` (= the end of each header) |
 | Unicode / ICU collation order (data, generated) | `native/core/src/hostkit/collation_table.inc` | Unicode License V3 | `native/core/src/hostkit/LICENSE.unicode` |
 | Unicode Character Database properties (data, generated: device-name tables, busv2-review N2-3) | `native/core/src/hostkit/remote_v2_names.inc` (from `native/core/tools/hostkit/gen_name_tables.py`) | Unicode License V3 | `native/core/src/hostkit/LICENSE.unicode` |
+| SADIE II binaural database, subject D1 (Neumann KU 100 dummy head), University of York (data, processed: a table of short filters, no audio; what was changed is listed in `tools/surround/make-head-table.py`) | `native/core/src/surround/head_table.inc`, `native/core/tests/surround_reference.inc` (tests only) | Apache-2.0 | `native/core/src/surround/LICENSE.sadie` |
 | yyjson | `native/core/third_party/yyjson/` | MIT | `native/core/third_party/yyjson/LICENSE` |
 | QR Code generator (Project Nayuki, C++) | `native/core/third_party/qrcodegen/` | MIT | `native/core/third_party/qrcodegen/LICENSE` |
 | doctest (tests only, not shipped) | `native/core/third_party/doctest/` | MIT | `native/core/third_party/doctest/LICENSE.txt` |

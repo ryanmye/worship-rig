@@ -4,6 +4,7 @@
 // Op::AttachUnit. Nothing in graph/ changes when a module lands.
 //
 // Topology per quantum (graph.cpp, orchestrator-owned):
+//   Surround (no sound of its own: where a plugin's sound is placed; D75)
 //   for each channel c in {Inst0..15 + Strip0..15, RetireInst/RetireStrip 0..31}:   [T00c D3: 16 slots]
 //     inst  -> instBus (source: io.in = null)          [inject "slot0.strip" is added to slot 0's instBus]
 //     strip -> stripOut, += sends[Reverb|Delay|Chorus] [tap "slot0.pan"/"slot1.pan" = Strip0/1 out]
@@ -30,6 +31,9 @@ namespace wa {
 class Param;
 }
 class Instrument;
+namespace surround {
+class Field;
+}
 
 inline constexpr std::size_t kQ = RIG_QUANTUM_FRAMES;
 
@@ -96,7 +100,11 @@ enum class UnitSlot : std::uint16_t {
   // before the master chain, so master level, Fade out, mono, the catcher, meter and recorder apply), its Room share the
   // reverb send. Attached with the first sound: without one the graph renders exactly what it did.
   Bed = 140,
-  Count = 141
+  // SURROUND (D75): the field round the listener (src/surround/field.h). Rendered before everything else; it has no sound
+  // of its own. Attached with the first use of Surround or of a plugin's spots; without it the graph renders exactly
+  // what it did.
+  Surround = 141,
+  Count = 142
 };
 inline constexpr std::size_t kUnitSlots = static_cast<std::size_t>(UnitSlot::Count);
 /** kChannels = sound slots per song (1..16 used; rig_engine.h RIG_MAX_SLOTS). kRetiring = retiring channels: two per
@@ -192,6 +200,9 @@ struct RenderContext {
   std::uint64_t epoch;  // quantum counter since creation (graph/epoch.h)
   UnitSlot self;        // the slot being rendered (for events)
   EventSink *events;
+  // INTERFACE-CHANGE(SURROUND) D75: where a plugin's sound is placed; null = nowhere (Surround is off, or this quantum's
+  // channel plays on another output pair)
+  surround::Field *field = nullptr;
 };
 
 struct UnitIO {
@@ -202,6 +213,11 @@ struct UnitIO {
   std::uint32_t injectPoint = 0;
   Bus *tap = nullptr;                // unit-local test tap to fill (see Unit::kTap*), else null
   std::uint32_t tapPoint = 0;
+  // INTERFACE-CHANGE(SURROUND) D75: a plugin's placed voices, beside `out`: an instrument fills it (channels stays 0 when
+  // it has none), its strip takes it past pan and width. Null = nothing is placed this quantum. `placedWidth`: the
+  // strip's own narrowing (0..1), which the instrument applies before it places.
+  Bus *placed = nullptr;
+  float placedWidth = 1;
 };
 
 /**
@@ -241,6 +257,13 @@ class Unit {
   /** INTERFACE-CHANGE(D4): the unit as an Instrument (inst/instrument.h overrides it), null for every other unit. The
    *  Graph reaches the engine-wide voice limit's virtuals through it, without RTTI on the audio thread. */
   virtual Instrument *asInstrument() { return nullptr; }
+  /** INTERFACE-CHANGE(SURROUND) D75: the unit as the field (surround/field.h), null for every other unit. */
+  virtual surround::Field *asField() { return nullptr; }
+  /** INTERFACE-CHANGE(SURROUND) D75: a strip that can take io.placed; `width` = its narrowing now (0..1). */
+  virtual bool takesPlaced(float &width) const {
+    (void)width;
+    return false;
+  }
 };
 
 }  // namespace rig

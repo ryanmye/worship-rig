@@ -120,7 +120,9 @@ void opHello(Engine &e, const Req &r) {
   // INTERFACE-CHANGE(SOUNDS) D71: minor 9 = op `sound` and event `sound` (plugins' recordings), capability "sounds"
   // INTERFACE-CHANGE(ATTACK) D72: minor 10 = `play {fade}` and the row slots.<i>.attack (capability "noteFade"), the
   // rows fx.reverb.lowCut / highCut (capability "roomCut"); D73: `play {e:'level'}` (capability "noteLevel")
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 10).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(SURROUND) D75: minor 11 = `config {surround}`, `play {e:'spot'}`, `spot` on a plugin's note, `pos`
+  // on a sound; capability "surround" (not in the iPad profile)
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 11).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -132,6 +134,7 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("noteSlot");    // INTERFACE-CHANGE(PLAYNOTES) D67 (additive, minor 8)
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
   j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
+  if (const auto *s = e.model().service<SurroundService>(); s && s->available()) j.elemStr("surround");  // D75 (minor 11)
   if (e.model().service(RecService::kName)) j.elemStr("rec");
   j.endArray();
   j.kv("sampleRate", e.sampleRate()).kv("seed", e.seed()).end();
@@ -296,6 +299,8 @@ void opPlay(Engine &e, const Req &r) {
   if (k == "on") {
     const int n = static_cast<int>(getNum(r.m, "n", 60)), vel = static_cast<int>(getNum(r.m, "vel", 100));
     const double fade = getNum(r.m, "fade", NAN);  // INTERFACE-CHANGE(ATTACK) D72: this note's own fade-in
+    const double spot = getNum(r.m, "spot", -1);   // INTERFACE-CHANGE(SURROUND) D75
+    from.spot = spot >= 0 && spot < 16 ? static_cast<int>(spot) : -1;
     done = hasFrom ? m.noteOnSrc(from, n, vel, when, yyjson_obj_get(r.m, "touch"), fade)
                    : m.noteOn(n, vel, when, yyjson_obj_get(r.m, "touch"), fade);
   } else if (k == "off") {
@@ -325,6 +330,11 @@ void opPlay(Engine &e, const Req &r) {
     if (done)
       m.pluginLevel(sl >= 0 ? static_cast<int>(sl) : -1, getNum(r.m, "level", NAN), getNum(r.m, "seconds", 1.0),
                     getNum(r.m, "cut", NAN), when);
+  } else if (k == "spot") {  // INTERFACE-CHANGE(SURROUND) D75: a plugin's place round the listener
+    auto *s = m.service<SurroundService>();
+    yyjson_val *p = yyjson_obj_get(r.m, "pos");
+    const double pos[4] = {getNum(p, "az", 0), getNum(p, "el", NAN), getNum(p, "dist", NAN), getNum(p, "width", NAN)};
+    done = s && s->available() && s->spot(static_cast<int>(getNum(r.m, "spot", -1)), pos, getNum(r.m, "seconds", 0), when);
   } else if (k == "input") {
     m.noteInput(when);
     done = true;
@@ -532,6 +542,9 @@ void opConfig(Engine &e, const Req &r) {
   // was 1..3; rounded to 0.01; non-finite -> 1), stores it for samplers attached later and echoes the range in force
   if (yyjson_val *v = yyjson_obj_get(r.m, "dynamicRange"); v && yyjson_is_num(v))
     j.kv("dynamicRange", m.setDynamicRange(yyjson_get_num(v)));
+  // INTERFACE-CHANGE(SURROUND) D75: answers what plays (Mono output turns it off)
+  if (yyjson_val *v = yyjson_obj_get(r.m, "surround"); v && yyjson_is_str(v))
+    if (auto *s = m.service<SurroundService>()) j.kv("surround", s->configure(yyjson_get_str(v)));
   j.end();
   ok(e, r, j.take());
 }

@@ -111,6 +111,8 @@ export const DEVICE_LOCAL_SETTINGS = Object.freeze([
   // OUT (D42): the names of an audio interface's output pairs ("Out 3–4: Pads to FOH") belong to that interface on
   // this machine: per output device id, never taken from a file
   'outputNames',
+  // SURROUND (D75): how a plugin's music comes out of each audio output of this machine
+  'surround',
   // Chord charts (D7; C-SHIP / D33: on by default in 2.0, false = off): this machine's choice; a replace-import never
   // turns it on or off
   'chartView',
@@ -1141,6 +1143,22 @@ function normalizeSwell(swell, defSeconds) {
   return out;
 }
 
+/** SURROUND (D75): how a plugin's music comes out: as the song is mixed, or around the listener. */
+export const SURROUND_MODES = Object.freeze(['off', 'headphones', 'speakers']);
+/** Outputs remembered; the oldest choice goes first. */
+export const SURROUND_DEVICES_MAX = 32;
+/**
+ * SURROUND (D75): settings.surround = {[output device id]: 'headphones' | 'speakers'}; an output that isn't in it is Off.
+ * @param {*} raw
+ * @returns {object|null} null when raw is not an object
+ */
+export function normalizeSurround(raw) {
+  if (!isObj(raw)) return null;
+  const list = Object.entries(raw).filter(([dev, mode]) => dev && dev.length <= 256 && !isReservedKey(dev)
+    && (mode === 'headphones' || mode === 'speakers'));
+  return Object.fromEntries(list.slice(-SURROUND_DEVICES_MAX));
+}
+
 /** OUT (D42): output pairs a song can name: 1 = Main (stored as absent), 2 = Out 3–4, … 8 = Out 15–16. */
 export const OUTPUT_PAIRS_MAX = 8;
 /** OUT (D42): settings.outputNames limits: interfaces remembered, characters per name. */
@@ -1459,6 +1477,12 @@ function normalizeSettings(raw, songs, setlists) {
     const n = normalizeOutputNames(out.outputNames);
     if (n && Object.keys(n).length) out.outputNames = n;
     else delete out.outputNames;
+  }
+  // SURROUND (D75): settings.surround optional; normalised, empty = absent (Off on every output)
+  if (hasOwn(out, 'surround')) {
+    const n = normalizeSurround(out.surround);
+    if (n && Object.keys(n).length) out.surround = n;
+    else delete out.surround;
   }
   // MENU900 (Ryan: a favorites bar): settings.favoriteInstruments, 'type:id' strings; normalised, empty = absent
   if (hasOwn(out, 'favoriteInstruments')) {
@@ -2727,7 +2751,7 @@ export function createStore(opts = {}) {
         const whole = k === 'theme' || k === 'audioSleepSec' || k === 'hotkeys' || k === 'updateCheck'
           || k === 'keyboards' || k === 'click' || k === 'midiClockOut' || k === 'dynamicRange'
           || k === 'droneFreeze' || k === 'chartView' || k === 'uiV6' || k === 'escPanics' || k === 'cvd'
-          || k === 'outputNames' || k === 'favoriteInstruments'
+          || k === 'outputNames' || k === 'surround' || k === 'favoriteInstruments'
           || k === 'programChangeChannel' || k === 'touchCurves'
           || k === 'programChangeAction' || k === 'songTapAction' || hasOwn(SOUND_2_CHOICES, k);
         return hasOwn(SETTINGS_VALIDATORS, k) || whole ? null : { segs, value: clone(value) };
@@ -2817,6 +2841,12 @@ export function createStore(opts = {}) {
       if (k === 'outputNames') {
         if (value === null || value === undefined) return { segs, value: undefined };
         const n = normalizeOutputNames(value);
+        if (!n) return null;
+        return { segs, value: Object.keys(n).length ? n : undefined };
+      }
+      if (k === 'surround') { // SURROUND (D75): set whole too (store.setSurround)
+        if (value === null || value === undefined) return { segs, value: undefined };
+        const n = normalizeSurround(value);
         if (!n) return null;
         return { segs, value: Object.keys(n).length ? n : undefined };
       }
@@ -3936,6 +3966,21 @@ export function createStore(opts = {}) {
         else delete next[name];
       } else return false;
       return api.set('settings.keyboards', next);
+    },
+
+    /**
+     * SURROUND (D75): the choice for one audio output (settings.surround; device-local). Off is kept as absent.
+     * @param {string} deviceId  the device the engine opened
+     * @param {'off'|'headphones'|'speakers'} mode
+     * @returns {boolean} changed
+     */
+    setSurround(deviceId, mode) {
+      if (typeof deviceId !== 'string' || !deviceId || deviceId.length > 256 || isReservedKey(deviceId)) return false;
+      if (!SURROUND_MODES.includes(mode)) return false;
+      const all = { ...(state.settings.surround || {}) };
+      delete all[deviceId]; // the latest choice is the last one
+      if (mode !== 'off') all[deviceId] = mode;
+      return api.set('settings.surround', all);
     },
 
     /**

@@ -132,4 +132,21 @@ class SoundService : public Service {
   virtual bool sounding() const = 0;
 };
 
+/** "surround" (SURROUND D75): a plugin's music around the listener (src/surround). */
+class SurroundService : public Service {
+ public:
+  static constexpr const char *kName = "surround";
+  /** False: this engine has none (the iPad profile). */
+  virtual bool available() const = 0;
+  /** `config {surround}`: "off" | "headphones" | "speakers". Returns what plays: Mono output turns it off, low-resource
+   *  mode plays headphones as speakers. */
+  virtual const char *configure(std::string_view mode) = 0;
+  virtual const char *mode() const = 0;
+  /** `play {e:'spot'}`: spot `index` (0..15) is at {az, el, dist, width}; one that sounds glides there. */
+  virtual bool spot(int index, const double (&pos)[4], double secs, double when) = 0;
+  /** A plugin's note with a spot starts on this channel (before its note-on): the strip gets its placed half. */
+  virtual void placedNote(std::uint32_t channelId, double when) = 0;
+  virtual void channelGone(std::uint32_t channelId) = 0;
+};
+
 }  // namespace rig

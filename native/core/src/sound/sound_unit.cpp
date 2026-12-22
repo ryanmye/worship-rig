@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "sound/sound_voice.h"
+#include "surround/field.h"
 
 namespace rig::sound {
 namespace {
@@ -27,8 +28,11 @@ SoundUnit::SoundUnit(double sr) : sr_(sr) {
 }
 
 SoundUnit::~SoundUnit() {
-  for (Slot &s : slots_) delete s.ref;
-  for (VoiceRef *r : refused_) delete r;
+  for (Slot &s : slots_) {
+    delete s.ref;
+    delete s.place;
+  }
+  for (Owned *r : refused_) delete r;
 }
 
 std::uint32_t SoundUnit::frames(double sec) const {
@@ -64,9 +68,13 @@ void SoundUnit::start(const Command &c) {
     return;
   }
   ref->v->done.store(true, std::memory_order_release);
-  for (VoiceRef *&r : refused_)
+  refuse(ref);
+}
+
+void SoundUnit::refuse(Owned *o) {
+  for (Owned *&r : refused_)
     if (!r) {
-      r = ref;
+      r = o;
       return;
     }
   // more than 8 in one quantum with every slot taken: the service's own cap makes this unreachable; leak, never free
@@ -97,6 +105,24 @@ void SoundUnit::apply(const Command &c) {
         s.gain.to(0, n);
       }
       return;
+    case SoundOp::Place: {
+      auto *p = static_cast<PlaceRef *>(static_cast<Owned *>(c.p.ptr));
+      for (Slot &s : slots_)
+        if (p && s.ref && s.id == c.aux) {
+          p->share = s.started ? 0.0f : 1.0f;
+          std::swap(s.place, p);
+        }
+      if (p) refuse(p);
+      return;
+    }
+    case SoundOp::Move:
+      for (Slot &s : slots_) {
+        if (!s.ref || s.id != c.aux || !s.place) continue;
+        const surround::Pos p = surround::clampPos(surround::Pos{c.f.a, c.f.b, c.f.c, c.f.d});
+        if (s.started) s.place->where.to(p, c.f.e, now_);
+        else s.place->where.jump(p);
+      }
+      return;
   }
 }
 
@@ -106,6 +132,29 @@ void SoundUnit::finish(const RenderContext &ctx, Slot &s, bool natural) {
   ref->v->natural.store(natural, std::memory_order_relaxed);
   ref->v->done.store(true, std::memory_order_release);
   giveBack(ctx, ref);
+  giveBack(ctx, s.place);
+  s.place = nullptr;
+}
+
+void SoundUnit::place(const RenderContext &ctx, Slot &s, float (&x)[2][kQ]) {
+  const surround::Mix &m = ctx.field->mix();
+  PlaceRef &p = *s.place;
+  if (p.table != ctx.field->tables()) {  // the first time, or another sample rate
+    if (p.table) p.placer.refresh();
+    else p.placer.reset(p.where.at(now_));
+    p.table = ctx.field->tables();
+  }
+  const float w0 = p.share, w1 = std::min(1.0f, w0 + static_cast<float>(static_cast<double>(kQ) / (surround::kModeSec * sr_)));
+  p.share = w1;
+  alignas(16) float y[2][kQ] = {};
+  const float *const in[2] = {x[0], x[1]};
+  float *const out[2] = {y[0], y[1]};
+  p.placer.process(in, p.where.at(now_), 1, m, ctx.field->table(), sr_, out);
+  for (std::size_t i = 0; i < kQ; ++i) {
+    const float k = static_cast<float>(i + 1) / static_cast<float>(kQ), w = w0 + (w1 - w0) * k;
+    const float plain = 1 - w * (1 - m.plain0() - (m.plain1() - m.plain0()) * k);
+    for (int c = 0; c < 2; ++c) x[c][i] = x[c][i] * plain + y[c][i] * w;
+  }
 }
 
 bool SoundUnit::play(const RenderContext &ctx, Slot &s) {
@@ -146,14 +195,28 @@ bool SoundUnit::play(const RenderContext &ctx, Slot &s) {
   }
   const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(kQ, avail));
   const float *ring = v.ring.get();
-  for (std::size_t i = 0; i < n; ++i) {
-    const std::size_t k = static_cast<std::size_t>((tail + i) & (kRingFrames - 1)) * 2;
-    const float g = s.gain.next() * s.starve.next(), r = s.room.next();
-    const float l = ring[k] * g, rr = ring[k + 1] * g;
-    mix_[0][i] += l;
-    mix_[1][i] += rr;
-    mix_[2][i] += l * r;
-    mix_[3][i] += rr * r;
+  if (s.place && ctx.field && ctx.field->on()) {  // SURROUND (D75)
+    alignas(16) float x[2][kQ] = {};
+    for (std::size_t i = 0; i < n; ++i)
+      for (int c = 0; c < 2; ++c) x[c][i] = ring[static_cast<std::size_t>((tail + i) & (kRingFrames - 1)) * 2 + c];
+    place(ctx, s, x);
+    for (std::size_t i = 0; i < kQ; ++i) {
+      const float g = s.gain.next() * s.starve.next(), r = s.room.next();
+      for (int c = 0; c < 2; ++c) {
+        mix_[c][i] += x[c][i] * g;
+        mix_[2 + c][i] += x[c][i] * g * r;
+      }
+    }
+  } else {
+    for (std::size_t i = 0; i < n; ++i) {
+      const std::size_t k = static_cast<std::size_t>((tail + i) & (kRingFrames - 1)) * 2;
+      const float g = s.gain.next() * s.starve.next(), r = s.room.next();
+      const float l = ring[k] * g, rr = ring[k + 1] * g;
+      mix_[0][i] += l;
+      mix_[1][i] += rr;
+      mix_[2][i] += l * r;
+      mix_[3][i] += rr * r;
+    }
   }
   tail += n;
   v.tail.store(tail, std::memory_order_release);
@@ -184,7 +247,8 @@ void SoundUnit::limit(float *const *x) {
 
 void SoundUnit::process(const RenderContext &ctx, UnitIO &io) {
   io.out->clear(2);
-  for (VoiceRef *&r : refused_)
+  now_ = static_cast<double>(ctx.frame0) / ctx.sampleRate;
+  for (Owned *&r : refused_)
     if (r) {
       giveBack(ctx, r);
       r = nullptr;

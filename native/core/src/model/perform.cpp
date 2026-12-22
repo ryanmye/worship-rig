@@ -149,8 +149,14 @@ double Perform::fadeIn(const Channel &ch, const SlotPatch &c, double own) {
   return s > 0 ? std::min(s, kNoteFadeMax) : 0;
 }
 
+int Perform::placeNote(const Channel &ch, const NoteOwn &own, double t) {
+  if (!own.plugin || own.spot < 0 || ch.kind != kKindSampler) return -1;
+  if (auto *s = m_.service<SurroundService>()) s->placedNote(ch.id, t);
+  return own.spot;
+}
+
 void Perform::sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel, double fade, bool carry,
-                       bool plugin) {
+                       bool plugin, int spot) {
   if (u == UnitSlot::Count) return;  // the channel was disposed
   Command c{};
   c.op = op;
@@ -163,7 +169,10 @@ void Perform::sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int ve
     c.sub = static_cast<std::uint16_t>(kNoteFade | (carry ? kNoteCarry : 0));
     c.f.d = fade;
   }
-  if (op == Op::NoteOn && plugin) c.sub = static_cast<std::uint16_t>(c.sub | kNotePlugin);  // ATTACK (D73)
+  if (op == Op::NoteOn && plugin) {
+    c.sub = static_cast<std::uint16_t>(c.sub | kNotePlugin);        // ATTACK (D73)
+    if (spot >= 0) c.aux |= static_cast<std::uint32_t>(spot + 1) << 16;  // SURROUND (D75)
+  }
   send(c);
 }
 
@@ -226,7 +235,7 @@ void Perform::warnOnce(const std::string &message) {
 
 bool Perform::noteOn(int note, int vel, double when, const yyjson_val *touch, double fade) {
   const Touch kbd = keyboardTouch(touch);
-  return noteOnTouch(note, vel, when, touch ? &kbd : nullptr, NoteOwn{fade, false});
+  return noteOnTouch(note, vel, when, touch ? &kbd : nullptr, NoteOwn{fade, false, -1});
 }
 
 bool Perform::noteOnFrom(std::uint8_t src, int note, int vel, double when, const yyjson_val *touch, double fade) {
@@ -297,8 +306,9 @@ bool Perform::startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int
   const double fade = fadeIn(ch, c, own.fade);  // ATTACK (D72)
   e.plugin = own.plugin;
   if (own.plugin) syncLevel(i, ch.id, t);
+  const int spot = placeNote(ch, own, t);
   if (c.mono != 0) {
-    monoOn(ch, n, sn, v01, vel, t, NoteOwn{fade, own.plugin});
+    monoOn(ch, n, sn, v01, vel, t, NoteOwn{fade, own.plugin, spot});
     e.mono = true;  // sn stays -1 (the mono line owns the sounding note)
     return true;
   }
@@ -317,7 +327,7 @@ bool Perform::startSlot(int i, const Channel &ch, const SlotPatch &c, int n, int
     }
   }
   restrikeCap(i, ch.id, sn, t);
-  sendNote(Op::NoteOn, instSlot(static_cast<std::size_t>(i)), sn, v01, t, vel, fade, false, own.plugin);
+  sendNote(Op::NoteOn, instSlot(static_cast<std::size_t>(i)), sn, v01, t, vel, fade, false, own.plugin, spot);
   e.sn = sn;
   return true;
 }
@@ -578,7 +588,7 @@ bool Perform::noteOnSrc(const NoteFrom &from, int note, int vel, double when, co
   const int n = std::clamp(note, 0, 127);
   std::vector<std::uint16_t> &ns = noteSrc_[n];
   const Touch kbd = keyboardTouch(touch);
-  const NoteOwn own{fade, srcs_[s - 1u].plugin};  // ATTACK (D72, D73)
+  const NoteOwn own{fade, srcs_[s - 1u].plugin, from.spot};  // ATTACK (D72, D73), SURROUND (D75)
   // PLAYNOTES (D67): a note aimed at one place, or any note that meets one (its voices, or an aimed source holding the
   // note on an empty place) while no filters are on, goes the filtered way: per layer, held by its sources, so neither sounds on the other's places
   const bool aimed = srcs_[s - 1u].slot >= 0 ||
@@ -880,7 +890,7 @@ void Perform::monoSwitch(std::uint32_t ch, const MonoNote &target, double t) {
   if (M.cur) sendFade(u, M.curSn, t, 0.03);  // legato retrigger: 30 ms crossfade
   // (a retiring channel's mono line keeps playing: audio.js _monoOff -> _monoSwitch on sc, a targeted NoteOn)
   // ATTACK (D72): a mono line swells in once; its next notes go on from the level it has reached (`carry`)
-  sendNote(Op::NoteOn, u, target.sn, target.v, t, target.vel, target.fade, M.cur, target.plugin);
+  sendNote(Op::NoteOn, u, target.sn, target.v, t, target.vel, target.fade, M.cur, target.plugin, target.spot);
   M.cur = true;
   M.curPhys = target.phys;
   M.curSn = target.sn;
@@ -897,9 +907,10 @@ void Perform::monoOn(const Channel &c, int phys, int sn, double v, int vel, doub
       x.vel = vel;
       x.fade = own.fade;
       x.plugin = own.plugin;
+      x.spot = own.spot;
       found = true;
     }
-  if (!found) M.notes.push_back({phys, sn, v, vel, own.fade, own.plugin});
+  if (!found) M.notes.push_back({phys, sn, v, vel, own.fade, own.plugin, own.spot});
   MonoNote target{};
   monoTarget(c.id, m_.patch().slots[c.slot], target);
   if (!M.cur || M.curPhys != target.phys || M.pedalHold) monoSwitch(c.id, target, t);
@@ -1183,6 +1194,7 @@ void Perform::channelDisposed(std::uint32_t channelId) {
                                 [channelId](const Entry &e) { return e.ch == channelId; }),
                  pedaled_.end());
   mono_.erase(channelId);
+  if (auto *s = m_.service<SurroundService>()) s->channelGone(channelId);
 }
 
 // ---- Model contract 1.4 members ------------------------------------------------------------------------------------

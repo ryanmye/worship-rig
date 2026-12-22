@@ -3,6 +3,7 @@
 // once per quantum the way its Web Audio node does, also while the input is silent (Chromium keeps a silent node's
 // params running), and the filters keep ringing for 6 s after the last input, then only the params advance.
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "api/registry.h"
@@ -22,6 +23,16 @@ constexpr double kTailSeconds = 6.0;
 // SetEq payloads between two quanta (one per stored EQ row write + the coalesced flush; 43 EQ rows per slot). A
 // payload past this bound is leaked (never freed on the audio thread).
 constexpr int kPending = 128;
+
+void addToSend(Bus *b, const float (&s)[2][kQ]) {
+  if (!b) return;
+  if (b->channels == 1) {  // a mixing bus takes the max channel count (Bus::add)
+    std::memcpy(b->ch[1], b->ch[0], sizeof b->ch[0]);
+    b->channels = 2;
+  }
+  for (unsigned c = 0; c < 2; ++c)
+    for (std::size_t i = 0; i < kQ; ++i) b->ch[c][i] += s[c][i];
+}
 
 class SlotChannel final : public Unit {
  public:
@@ -43,19 +54,30 @@ class SlotChannel final : public Unit {
   // Units are deleted on the control thread (GarbageKind::Unit / graph teardown): payloads not handed back yet go here.
   ~SlotChannel() override {
     for (int i = 0; i < npending_; ++i) delete pending_[i];
+    delete placed_;
   }
 
   void process(const RenderContext &ctx, UnitIO &io) override;
   void apply(const Command &c) override;
   wa::Param *param(std::uint32_t index) override;
   void setSampleRate(double sr) override { sr_ = sr; }
-  std::uint32_t liveVoices() const override { return tail_ > 0 ? 1u : 0u; }
+  std::uint32_t liveVoices() const override { return tail_ > 0 || (placed_ && placed_->tail > 0) ? 1u : 0u; }
+  bool takesPlaced(float &width) const override {
+    width = std::clamp(1.0f + static_cast<float>(narrow_), 0.0f, 1.0f);
+    return placed_ != nullptr;
+  }
 
  private:
   std::int64_t nowFrame(const Command &c) const { return next_ >= 0 ? next_ : c.frame; }
   void setEq(const SlotEqSpec &spec, double when, bool step, std::int64_t now) {
     eq_.set(audition_ ? defaultSlotEqSpec() : spec, when, step, now, sr_);
+    if (placed_) placed_->eq.set(audition_ ? defaultSlotEqSpec() : spec, when, step, now, sr_);
   }
+  struct Gains {  // this quantum's fader, wheel and sends, for the placed half
+    float g[2 + kSendBuses][kQ];
+    bool constant[2 + kSendBuses];
+  };
+  void processPlaced(const Gains &g, const RenderContext &ctx, UnitIO &io);
 
   double sr_;
   wa::Gain fader_, wheel_;
@@ -69,6 +91,8 @@ class SlotChannel final : public Unit {
   unsigned channels_ = 1;
   int tail_ = 0;
   std::int64_t next_ = -1;  // first frame of the next quantum (the context time commands are applied at)
+  PlacedStrip *placed_ = nullptr;  // SURROUND (D75)
+  double narrow_ = 0;              // the width's narrowing as last rendered (-1..0)
   Owned *pending_[kPending] = {};
   int npending_ = 0;
 };
@@ -106,6 +130,12 @@ void SlotChannel::apply(const Command &c) {
     if (o) {
       if (npending_ < kPending) pending_[npending_++] = o;  // handed back in process() (it has the event sink)
     }
+  } else if (c.op == opOf(StripOp::Placed)) {  // SURROUND (D75)
+    Owned *o = c.sub == kSubOwnedPayload ? static_cast<Owned *>(c.p.ptr) : nullptr;
+    if (!o) return;
+    if (placed_ && npending_ < kPending) pending_[npending_++] = placed_;
+    placed_ = static_cast<PlacedStrip *>(o);
+    if (audition_) placed_->eq.set(defaultSlotEqSpec(), static_cast<double>(now) / sr_, true, now, sr_);
   } else if (c.op == opOf(StripOp::EqAudition)) {  // contract 1.3 eqAudition (audio.js:1272)
     const bool bypass = c.aux == 1;
     if (bypass == audition_) return;
@@ -142,36 +172,61 @@ void SlotChannel::process(const RenderContext &ctx, UnitIO &io) {
     if (tail_ > 0) --tail_;
   }
   float *ch[2] = {x[0], x[1]};
+  Gains gains;
+  const auto values = [&](std::size_t k, wa::Gain &g) { g.values(gains.g[k], &gains.constant[k], kQ, f0, sr); };
   if (!io.in && tail_ <= 0) {  // silent and rung out: params only (Chromium ProcessOnlyAudioParams), timers run
-    float g[kQ];
-    bool constant;
-    fader_.values(g, &constant, kQ, f0, sr);
-    wheel_.values(g, &constant, kQ, f0, sr);
+    values(0, fader_);
+    values(1, wheel_);
     width_.advance(kQ, f0, sr);
     eq_.advance(kQ, f0, sr);
     pan_.advance(kQ, f0, sr);
-    for (auto &s : send_) s.values(g, &constant, kQ, f0, sr);
+    for (std::size_t k = 0; k < kSendBuses; ++k) values(2 + k, send_[k]);
+    narrow_ = width_.narrow().intrinsic();
     out.clear(2);
+    if (placed_) processPlaced(gains, ctx, io);
     return;
   }
-  fader_.process(ch, ch, channels_, kQ, f0, sr);
-  wheel_.process(ch, ch, channels_, kQ, f0, sr);
+  values(0, fader_);
+  wa::Gain::apply(gains.g[0], gains.constant[0], ch, ch, channels_, kQ);
+  values(1, wheel_);
+  wa::Gain::apply(gains.g[1], gains.constant[1], ch, ch, channels_, kQ);
   width_.process(ch, channels_, kQ, f0, sr);
   eq_.process(ch, channels_, kQ, f0, sr);
   pan_.process(ch, channels_, out.ch[0], out.ch[1], kQ, f0, sr);
+  narrow_ = width_.narrow().intrinsic();
   float *o2[2] = {out.ch[0], out.ch[1]};
   for (unsigned k = 0; k < kSendBuses; ++k) {
     float s[2][kQ];
     float *sp[2] = {s[0], s[1]};
-    send_[k].process(o2, sp, 2, kQ, f0, sr);
-    if (Bus *b = io.sends[k]) {
-      if (b->channels == 1) {  // a mixing bus takes the max channel count (Bus::add)
-        std::memcpy(b->ch[1], b->ch[0], sizeof b->ch[0]);
-        b->channels = 2;
-      }
-      for (unsigned c = 0; c < 2; ++c)
-        for (std::size_t i = 0; i < kQ; ++i) b->ch[c][i] += s[c][i];
-    }
+    values(2 + k, send_[k]);
+    wa::Gain::apply(gains.g[2 + k], gains.constant[2 + k], o2, sp, 2, kQ);
+    addToSend(io.sends[k], s);
+  }
+  if (placed_) processPlaced(gains, ctx, io);
+}
+
+/** SURROUND (D75): the placed voices: fader -> wheel -> EQ -> out and sends, added to what the strip made. */
+void SlotChannel::processPlaced(const Gains &g, const RenderContext &ctx, UnitIO &io) {
+  PlacedStrip &p = *placed_;
+  if (io.placed) {
+    p.tail = static_cast<int>(kTailSeconds * ctx.sampleRate / static_cast<double>(kQ));
+  } else if (p.tail <= 0 || --p.tail <= 0) {
+    p.eq.advance(kQ, ctx.frame0, ctx.sampleRate);
+    return;
+  }
+  float x[2][kQ];
+  if (io.placed) std::memcpy(x, io.placed->ch, sizeof x);
+  else std::memset(x, 0, sizeof x);
+  float *ch[2] = {x[0], x[1]};
+  for (int k = 0; k < 2; ++k) wa::Gain::apply(g.g[k], g.constant[k], ch, ch, 2, kQ);
+  p.eq.process(ch, 2, kQ, ctx.frame0, ctx.sampleRate);
+  for (unsigned c = 0; c < 2; ++c)
+    for (std::size_t i = 0; i < kQ; ++i) io.out->ch[c][i] += x[c][i];
+  for (unsigned k = 0; k < kSendBuses; ++k) {
+    float s[2][kQ];
+    float *sp[2] = {s[0], s[1]};
+    wa::Gain::apply(g.g[2 + k], g.constant[2 + k], ch, sp, 2, kQ);
+    addToSend(io.sends[k], s);
   }
 }
 

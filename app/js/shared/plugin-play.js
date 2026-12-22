@@ -55,11 +55,25 @@ export const PLAY_CAPS = Object.freeze({
   levelSecMax: 60,
   cutMin: 1000,
   cutMax: 20000,
+  /** SURROUND (Rig 2.5, API 1.4): play.spots: the places round the listener a session has, how long a move may take */
+  spotsMax: 16,
+  spotSecMin: 1,
+  spotSecMax: 120,
+  /** a position: degrees up, metres, and the degrees between the sound's own left and right */
+  elMin: -30,
+  elMax: 75,
+  distMin: 2,
+  distMax: 60,
+  widthMax: 120,
 });
+/** The words a position's `dist` may use, in metres. */
+export const SPOT_DISTANCES = Object.freeze({ near: 2.5, middle: 6, far: 16, horizon: 45 });
+const POS_KEYS = new Set(['az', 'el', 'dist', 'width']);
+export const SPOT_ID = /^[a-z0-9_-]{1,32}$/;
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
-const EVENT_KEYS = new Set(['at', 'note', 'vel', 'dur', 'place', 'fade']);
+const EVENT_KEYS = new Set(['at', 'note', 'vel', 'dur', 'place', 'fade', 'spot']);
 /** A held note's key: its place (-1 = none) and pitch. */
 const keyOf = (place, note) => `${place ?? -1}:${note}`;
 const fromKey = (k) => {
@@ -71,12 +85,12 @@ const byNoteKey = (a, b) => (a.place ?? -1) - (b.place ?? -1) || a.note - b.note
 /**
  * The static checks of one play.notes call (what Swift also checks): a list of 1..eventsPerCall events, each
  * {at ≥ 0, note noteMin..noteMax (whole), vel 1..velMax (whole), dur durMin..durMax,
- * place? 0..placeMax (whole), fade? 0..fadeMax},
+ * place? 0..placeMax (whole), fade? 0..fadeMax, spot? a spot's id (whether the session has it: createPlayHost)},
  * nothing else in them.
  * @param {*} events
  * @param {object} [caps]
  * @returns {{ok:true, events:Array<{at:number, note:number, vel:number, dur:number, place?:number,
- *   fade?:number}>} |
+ *   fade?:number, spot?:string}>} |
  *   {ok:false, code:string, message:string}}
  */
 export function checkEvents(events, caps = PLAY_CAPS) {
@@ -90,7 +104,7 @@ export function checkEvents(events, caps = PLAY_CAPS) {
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     const bad = (why) => ({ ok: false, code: 'invalid', message: `play.notes events[${i}]: ${why}` });
-    if (!isObj(e)) return bad('an event is {at, note, vel, dur, place?, fade?}');
+    if (!isObj(e)) return bad('an event is {at, note, vel, dur, place?, fade?, spot?}');
     for (const k of Object.keys(e)) if (!EVENT_KEYS.has(k)) return bad(`unknown field ${k.slice(0, 32)}`);
     if (!isNum(e.at) || e.at < 0) return bad('at is session seconds, 0 or more');
     if (!Number.isInteger(e.note) || e.note < caps.noteMin || e.note > caps.noteMax) {
@@ -108,10 +122,68 @@ export function checkEvents(events, caps = PLAY_CAPS) {
     if (e.fade !== undefined && (!isNum(e.fade) || e.fade < 0 || e.fade > caps.fadeMax)) {
       return bad(`fade is 0 to ${caps.fadeMax} seconds`);
     }
+    if (e.spot !== undefined && (typeof e.spot !== 'string' || !SPOT_ID.test(e.spot))) {
+      return bad('spot is the id of a spot of play.spots');
+    }
     out.push({ at: e.at, note: e.note, vel: e.vel, dur: e.dur, ...(e.place === undefined ? {} : { place: e.place }),
-      ...(e.fade === undefined ? {} : { fade: e.fade }) });
+      ...(e.fade === undefined ? {} : { fade: e.fade }), ...(e.spot === undefined ? {} : { spot: e.spot }) });
   }
   return { ok: true, events: out };
+}
+
+/**
+ * SURROUND (Rig 2.5, API 1.4): a position as the engine takes it (what Swift also checks): {az -180..180, el? elMin..
+ * elMax, dist? near | middle | far | horizon or distMin..distMax metres, width? 0..widthMax degrees}.
+ * @param {*} p
+ * @param {string[]} [more] other fields it may have (a spot's id)
+ * @param {object} [caps]
+ * @returns {{ok:true, pos:{az:number, el:number, dist:number, width:number}} | {ok:false, why:string}}
+ */
+export function checkPos(p, more = [], caps = PLAY_CAPS) {
+  const bad = (why) => ({ ok: false, why });
+  const within = (v, lo, hi) => isNum(v) && v >= lo && v <= hi;
+  if (!isObj(p)) return bad('a position is {az, el?, dist?, width?}');
+  for (const k of Object.keys(p)) {
+    if (!POS_KEYS.has(k) && !more.includes(k)) return bad(`unknown field ${k.slice(0, 32)}`);
+  }
+  if (!within(p.az, -180, 180)) return bad('az is -180 to 180 degrees (0 in front, 90 right, 180 behind)');
+  if (p.el !== undefined && !within(p.el, caps.elMin, caps.elMax)) {
+    return bad(`el is ${caps.elMin} to ${caps.elMax} degrees up`);
+  }
+  const word = typeof p.dist === 'string' && Object.hasOwn(SPOT_DISTANCES, p.dist) ? SPOT_DISTANCES[p.dist] : p.dist;
+  if (p.dist !== undefined && !within(word, caps.distMin, caps.distMax)) {
+    return bad(`dist is near, middle, far, horizon or ${caps.distMin} to ${caps.distMax} metres`);
+  }
+  if (p.width !== undefined && !within(p.width, 0, caps.widthMax)) return bad(`width is 0 to ${caps.widthMax} degrees`);
+  return { ok: true, pos: { az: p.az, el: p.el ?? 0, dist: word ?? SPOT_DISTANCES.middle, width: p.width ?? 16 } };
+}
+
+/**
+ * SURROUND (Rig 2.5, API 1.4): the static checks of one play.spots call: {spots: [{id, az, el?, dist?, width?}] (1 to
+ * spotsMax, each id once), secs? spotSecMin..spotSecMax}.
+ * @param {*} a
+ * @param {object} [caps]
+ * @returns {{ok:true, spots:Array<{id:string, pos:object}>, secs:number} | {ok:false, code:string, message:string}}
+ */
+export function checkSpots(a, caps = PLAY_CAPS) {
+  const bad = (why, code = 'invalid') => ({ ok: false, code, message: `play.spots${why}` });
+  if (!isObj(a) || !Array.isArray(a.spots) || !a.spots.length) return bad(' {spots}: a list of 1 or more spots');
+  if (a.spots.length > caps.spotsMax) return bad(`: at most ${caps.spotsMax} spots a session`, 'too-large');
+  if (a.secs !== undefined && !(isNum(a.secs) && a.secs >= caps.spotSecMin && a.secs <= caps.spotSecMax)) {
+    return bad(`: secs is ${caps.spotSecMin} to ${caps.spotSecMax}`);
+  }
+  const spots = [];
+  for (let i = 0; i < a.spots.length; i++) {
+    const s = a.spots[i];
+    if (!isObj(s) || typeof s.id !== 'string' || !SPOT_ID.test(s.id)) {
+      return bad(` spots[${i}]: id is 1 to 32 of a-z, 0-9, _ and -`);
+    }
+    if (spots.some((x) => x.id === s.id)) return bad(` spots[${i}]: ${s.id} is there twice`);
+    const chk = checkPos(s, ['id'], caps);
+    if (!chk.ok) return bad(` spots[${i}]: ${chk.why}`);
+    spots.push({ id: s.id, pos: chk.pos });
+  }
+  return { ok: true, spots, secs: a.secs ?? 0 };
 }
 
 /**
@@ -230,7 +302,7 @@ export function createPlayScheduler(caps = PLAY_CAPS) {
    * The note-ons and note-offs due by `horizon` (session seconds), in time order; they are handed out (counted as
    * sounding) by this call.
    * @param {number} horizon
-   * @returns {Array<{op:'on'|'off', note:number, place?:number, vel?:number, at:number, fade?:number}>}
+   * @returns {Array<{op:'on'|'off', note:number, place?:number, vel?:number, at:number, fade?:number, spot?:string}>}
    */
   function due(horizon) {
     const ops = [];
@@ -258,7 +330,7 @@ export function createPlayScheduler(caps = PLAY_CAPS) {
       held.set(k, c + 1);
       lastOn.set(k, on.at);
       ops.push({ op: 'on', ...fromKey(k), vel: on.vel, at: on.at,
-        ...(on.fade === undefined ? {} : { fade: on.fade }) });
+        ...(on.fade === undefined ? {} : { fade: on.fade }), ...(on.spot === undefined ? {} : { spot: on.spot }) });
       offs.push({ at: on.at + on.dur, note: on.note, place: on.place });
       offs.sort(byAt);
     }
