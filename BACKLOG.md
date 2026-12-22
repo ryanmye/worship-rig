@@ -442,8 +442,8 @@ The full remote stays off by default; none of these is reachable with it off.
       - **Measured, not invented:** timing against the beat, touch per voice (bass, inner, top), note lengths and when the
         pedal changes, which figure follows which; then figures cut from real bars and fitted to the chord, checked against
         playing that was held back.
-      - **A more alive piano.** One recording a note, made louder or softer by velocity, repeats the same tone each time:
-        more velocity layers, more than one take a note, half pedal, string resonance. Try the same MIDI on a richer piano
+      - **A more alive piano.** The bundled grand has three velocity layers, few recorded notes and one take of each, so a
+        repeated note is the same sound again: more layers, more than one take a note, half pedal, string resonance. Try the same MIDI on a richer piano
         first: that tells how much of the stiffness is the sound.
       **M to L; starts with a recording from Ryan.**
 - [ ] **Plugin hosting (Sunday Keys gap).** Host Audio Unit v2/v3 instruments on the Mac and AUv3 on the iPad as a slot
