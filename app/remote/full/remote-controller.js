@@ -16,6 +16,9 @@ import { ACTIONS } from '../../js/shared/remote-ops.js';
 import { applyScene, sceneHolds, sceneFieldOf, SCENE_MAX } from '../../js/shared/scenes.js';
 import { songTapOf } from '../../js/store.js';
 
+/** NEXTSONG (D91): = controller.js PRESS_GUARD_MS (test/unit/remote/nextsong-remote.test.mjs). */
+export const PRESS_GUARD_MS = 700;
+
 /**
  * Pending UX decision (Ryan): what a song change refused 'rate-limited' does. 'hint' = say "loading…" briefly and
  * let the person press again (never queued). The shell reads it; change it here.
@@ -67,6 +70,7 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
  */
 export function createRemoteController(o) {
   const api = new EventTarget();
+  let lastGo = 0; // NEXTSONG (D91): api.press
   const emit = (type, detail) => api.dispatchEvent(Object.assign(new Event(type), { detail }));
   const tier = () => (o.tier ? o.tier() : null);
   const onRefuse = o.onRefuse || (() => {});
@@ -338,6 +342,13 @@ export function createRemoteController(o) {
       }
     },
     nextSong: () => cmd('nextSong'),
+    /** NEXTSONG (D91): a double tap is one press; the Mac guards Next and Prev itself, a GO's twin is dropped here. */
+    press: (what) => {
+      const at = Date.now();
+      if (what === 'go' && at - lastGo < PRESS_GUARD_MS && o.store?.get().settings.pressGuard !== false) return false;
+      if (what === 'go') lastGo = at;
+      return what === 'go' ? api.go() : what === 'prev' ? api.prevSong() : api.nextSong();
+    },
     prevSong: () => cmd('prevSong'),
     panic: () => cmd('panic'),
     /** Drone on / off (D34, `on` given: a retry never flips it twice). */

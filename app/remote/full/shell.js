@@ -470,7 +470,16 @@ export function mountShell(root, ctx) {
     playNext.disabled = !navOk;
     // views review N10: a Next pressed while the last one loads says "loading…" here too, not only in the toast
     const busy = ss && ss.loading ? 'loading…' : Date.now() < busyUntil ? 'loading…' : '';
-    playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', busy].filter(Boolean).join(' · ') : '';
+    // NEXTSONG (D91): the next song's name and whether it is ready; Prev says when it is Back
+    const gt = navOk && c && c.goTarget ? c.goTarget : null;
+    const gs = gt ? store.getSong(gt.id) : null;
+    const load = gt ? c.songs?.[`${gt.id}@${gt.index}`] : null;
+    playNext.dataset.load = !gs || !load ? '' : load.partial ? 'partial' : String(load.load || '');
+    const back = ss && ss.back && !ss.cue;
+    playPrev.textContent = back ? '↩︎' : '◀︎';
+    playPrev.setAttribute('aria-label', back ? 'Back to the song before' : 'Previous song');
+    playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', busy || (gs ? `next: ${gs.name}` : '')]
+      .filter(Boolean).join(' · ') : '';
     panic.disabled = false;
     trustBtn.hidden = !live;
     trustBtn2.hidden = !live;

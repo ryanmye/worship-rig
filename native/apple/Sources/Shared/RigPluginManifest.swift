@@ -63,7 +63,8 @@ enum RigPluginActions {
     /// grantable" (§3.3) instead of "unknown"; the allowlist above is what decides.
     static let neverGrantable: Set<String> = [
         "addSong", "duplicateSong", "deleteSong", "resetToFactory", "addSetlist", "deleteSetlist", "addSlot",
-        "insertSlot", "removeSlot", "moveSlot", "addToSetlist", "removeFromSetlist", "moveSong", "moveSetlist",
+        "insertSlot", "removeSlot", "moveSlot", "addToSetlist", "removeFromSetlist", "moveSong", "setSkip",
+        "moveSetlist",
         "setCurrentSetlist", "setChart", "chartHistory", "notesHistory",
         "setMidiLearn", "setKeyboard", "importJSON", "applyDeviceSettings", "topUpPacks", "seedFactory", "setClick",
         "keepCurrent", "restoreKept", "allowOverwrite", "setReadOnly", "reload", "update", "setOutputName",

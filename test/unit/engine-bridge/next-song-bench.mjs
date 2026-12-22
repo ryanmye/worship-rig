@@ -63,7 +63,7 @@ function songsOf(kind) {
 /** Boot a rig: devhost + store with one set of N songs + controller. */
 export async function boot({ kind, bin, extra = [] }) {
   const root = makePacks(SOUNDS.large);
-  const host = await startDevhost({ bin, extra: ['--user-samples', root, '--recordings', path.join(WORK, 'rec'), ...extra] });
+  const host = await startDevhost({ bin, extra: ['--song-memory', '1638', '--user-samples', root, '--recordings', path.join(WORK, 'rec'), ...extra] });
   const engine = new BridgeEngine({ transport: websocketTransport({ url: host.wsUrl }), app: 'next-song-bench' });
   await engine._hello;
   const store = createStore({ storage: memoryStorage(), requestIdle: null, warn: () => {}, autoFlush: false });

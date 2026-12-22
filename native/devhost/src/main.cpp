@@ -38,6 +38,7 @@ void usage() {
       "  --pads DIR          the My Pads folder (lane N4, as RIG_PADS_DIR in the Mac app): the core's pads_dir at\n"
       "                      launch; /__devhost/pads/list lists it (rig_hostkit_list_pads), /__devhost/pads/choose\n"
       "                      is what the folder panel answers (rig_set_paths, then {path, name})\n"
+      "  --song-memory MB    the most a song may take with what still sounds (the Mac app: a tenth of the memory)\n"
       "  --exit-after SEC    stop after SEC seconds (tests)\n"
       "Open http://127.0.0.1:<port>/ in Chromium: the real UI, engine = the native core.\n",
       stderr);
@@ -70,6 +71,8 @@ int main(int argc, char **argv) {
       o.audio.backend = val();
     } else if (a == "--period") {
       o.audio.periodFrames = static_cast<std::uint32_t>(std::stoul(val()));
+    } else if (a == "--song-memory") {  // NEXTSONG (D91): rig_config.cache_hard_mb, as the Mac app sets it
+      o.songMemoryMb = static_cast<std::uint32_t>(std::stoul(val()));
     } else if (a == "--buffer") {  // T00c D2: measure the FIFO / xruns at a fixed host block
       const unsigned long n = std::stoul(val());
       if (n != 64 && n != 128 && n != 256 && n != 512) {

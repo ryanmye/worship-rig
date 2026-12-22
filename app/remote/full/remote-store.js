@@ -53,7 +53,7 @@ const NEVER_MIRRORED = new Set([...DEVICE_LOCAL_SETTINGS, 'view']);
  */
 export const READ_METHODS = Object.freeze(['get', 'onInfo', 'onNotice', 'keptLibraries', 'unreadableRaw',
   'canonicalPath', 'subscribe', 'onSlotMap', 'flush', 'persistNow', 'getSong', 'currentSong', 'songsInOrder',
-  'transposeSemisOf', 'currentSetlist', 'navIds', 'currentIndex', 'neighbors', 'packSongPreview', 'trialReturn',
+  'transposeSemisOf', 'currentSetlist', 'navIds', 'currentIndex', 'neighbors', 'step', 'packSongPreview', 'trialReturn',
   'trialIds', 'persisted', 'packSongs', 'packIdOf', 'exportJSON', 'exportSong', 'deviceSettingsTouched',
   'machineMarkers', 'dispose']);
 /** Mutating methods a remote never runs (Mac-only rows, nav without the controller, the mirror's own plumbing). */

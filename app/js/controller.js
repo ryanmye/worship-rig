@@ -1523,11 +1523,12 @@ export function createController(o) {
     const hasCur = !!(cur && store.getSong(cur));
     const out = hasCur ? [cur] : [];
     const add = (e) => e && store.getSong(e.id) && !out.includes(e.id) && out.push(e.id);
-    if (firstNotes()) { // NEXTSONG: what GO plays and where Back goes come before their neighbours
+    let { next, prev } = store.neighbors(); // (current song not in the list: its first songs are the next ones)
+    if (firstNotes()) { // NEXTSONG: what GO plays, the next one, and where Back goes come first
       add(cue);
+      add(next);
       add(back);
     }
-    let { next, prev } = store.neighbors(); // (current song not in the list: its first songs are the next ones)
     for (let d = 1; d <= radius; d++) {
       add(next);
       add(prev);
@@ -1626,7 +1627,11 @@ export function createController(o) {
    */
   async function fillWindow(radius, my) {
     const { ids, cur } = windowCandidates(radius);
-    const [a, b, ...far] = ids.filter((id) => id !== cur);
+    const near = ids.filter((id) => id !== cur);
+    const a = near[0];
+    const n = store.neighbors();
+    const b = near.find((id) => id !== a && ((back && id === back.id) || (n.prev && id === n.prev.id)));
+    const far = near.filter((id) => id !== a && id !== b);
     const steps = [[a, 'first'], [b, 'first'], [a, 'all'], [b, 'all'],
       ...far.flatMap((id) => [[id, 'first'], [id, 'all']])].filter(([id]) => id);
     const kept = new Map(cur ? [[cur, 'all']] : []);
@@ -1765,6 +1770,7 @@ export function createController(o) {
     if (!inSetlist()) return void pinWindow(LIBRARY_PIN_RADIUS).then(updateMemory);
     // (a setlist still being sized, round4-controller C2, keeps the large-set window meanwhile: memMode is 'large-set')
     if (memMode === 'large-set') return void pinWindow(LARGE_SET_PIN_RADIUS).then(updateMemory);
+    if (firstNotes() && memMode === null) return; // NEXTSONG: preloadSetlist() is about to look at the whole set
     // a setlist that fits is pinned whole already: the neighbours join it (engine-core #10), never replace it
     const n = store.neighbors();
     const ids = [n.prev, n.next].filter(Boolean).map((x) => x.id);
@@ -2654,7 +2660,7 @@ export function createController(o) {
         // Settings (after a dialog closed, say) never changes the song.
         if (!nothingFocused(el) || !enterGoes()) return;
         e.preventDefault();
-        if (!e.repeat) go();
+        if (!e.repeat) press('go');
         return;
       case 'ArrowUp':
         e.preventDefault();
@@ -2953,6 +2959,7 @@ export function createController(o) {
     }
     if (!(going && sameEntry(going, e.id, e.index))) dropPendingGo();
     cue = e;
+    lastPress = null; // NEXTSONG: a GO right after a new cue is meant
     warm(id);
     publishCue();
     if (firstNotes() && started && !lowResEff && memMode !== 'setlist') preloadNeighbors(); // it stays while it is cued
@@ -3096,9 +3103,9 @@ export function createController(o) {
     }
     setStatus({ back: b ? { id: b.id, index: b.index } : null });
   }
-  /** The place Prev goes back to now, or null (too long ago, or the set was changed there). */
+  /** The place Prev goes back to now, or null (too long ago, another song cued, or the set was changed there). */
   function backTarget() {
-    if (!back || now() - back.at > BACK_MS || !store.getSong(back.id)) return null;
+    if (!back || cue || now() - back.at > BACK_MS || !store.getSong(back.id)) return null;
     const e = entryOf(back.id, back.index);
     return e.index === back.index && !isPlaying(e.id, e.index) ? e : null;
   }

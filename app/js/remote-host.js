@@ -187,6 +187,7 @@ export function remoteStatus(s) {
     songId: str(s.songId),
     cue: entry(s.cue),
     go,
+    back: entry(s.back), // NEXTSONG (D91): Prev is Back
     click: { on: !!c.on, counting: !!c.counting, available: !!c.available },
     lowResource: !!s.lowResource,
     library: { readOnly: !!(isObj(s.library) && s.library.readOnly) },
@@ -195,7 +196,7 @@ export function remoteStatus(s) {
 
 /** busv2-review B1: controller.songState → {state, load, cued, going}. */
 const songStateView = (v) => (isObj(v) ? { state: word(v.state), load: word(v.load), cued: !!v.cued,
-  going: !!v.going } : null);
+  going: !!v.going, ...(v.partial ? { partial: true } : {}) } : null); // NEXTSONG (D91): partial
 /** busv2-review B1: controller.trial() → the banner's fields. */
 function trialView(t) {
   if (!isObj(t) || !str(t.id)) return null;
