@@ -1706,6 +1706,7 @@ testPanelSession()
 testPanelSettings()
 testPanelTab()
 testPanelCard()
+testPhoneCards()
 testWindow(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane WINDOW (window.swift): API 1.2 `window`
 testSounds(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane SOUNDS (sounds.swift): API 1.2 `sounds`
 testSongs(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
