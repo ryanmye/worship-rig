@@ -1084,7 +1084,7 @@ void Perform::fadeOutAll(double seconds, double when) {
     unpedalAll();
     restruck_.clear();
     // SOUNDS (D71): silent now, and they must not come back with the next note's master level
-    if (auto *s = m_.service<SoundService>()) s->stopAll("fade", 0);
+    if (auto *snd = m_.service<SoundService>()) snd->stopAll("fade", 0);
     pluginLevel(-1, NAN, 0, NAN, tt);  // ATTACK (D73)
   });
 }
