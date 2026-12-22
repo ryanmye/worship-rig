@@ -12,6 +12,7 @@ bool Hub::install(const rig_ext_host *h) {
   host_ = rig_ext_host{};
   installed_ = h && h->open && h->close;
   if (installed_) std::memcpy(&host_, h, std::min<std::size_t>(h->struct_size, sizeof host_));
+  if (installed_ && tempo_ > 0 && host_.tempo) host_.tempo(host_.user, tempo_);
   return installed_ || !h;
 }
 
@@ -52,11 +53,18 @@ void Hub::rate(std::uint32_t id, double sampleRate) {
   if (installed_ && !gone_ && host_.rate) host_.rate(host_.user, id, sampleRate);
 }
 
+void Hub::tempo(double bpm) {
+  std::lock_guard<std::recursive_mutex> lk(mu_);
+  if (bpm == tempo_) return;
+  tempo_ = bpm;
+  if (installed_ && !gone_ && host_.tempo) host_.tempo(host_.user, bpm);
+}
+
 void Hub::changed(std::uint32_t id, std::string state, bool hasState) {
   std::lock_guard<std::recursive_mutex> lk(mu_);
   if (gone_ || !post_) return;
-  post_([this, id, state = std::move(state), hasState] {
-    if (onChange_) onChange_(id, hasState ? &state : nullptr);
+  post_([this, id, text = std::move(state), hasState] {
+    if (onChange_) onChange_(id, hasState ? &text : nullptr);
   });
 }
 

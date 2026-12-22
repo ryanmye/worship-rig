@@ -42,6 +42,8 @@ typedef struct rig_ext_host {
   void (*close)(void *user, uint32_t id);
   /** The device's rate changed: stop rendering, set up again at it, rig_ext_ready. */
   void (*rate)(void *user, uint32_t id, double sample_rate);
+  /** The song's tempo in BPM (0 = none), for instruments that follow one. Told when it changes. May be NULL. */
+  void (*tempo)(void *user, double bpm);
 } rig_ext_host;
 
 /** Install (or with NULL take away) the host. Before the first `prepare`. [any] */

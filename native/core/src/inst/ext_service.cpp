@@ -105,6 +105,10 @@ void ExtService::onRateChanged(double sampleRate) {
   for (std::size_t k = 0; k < kRetiring; ++k) tell(m_.songGraph().retiring(static_cast<int>(k)));
 }
 
+void ExtService::onSongState(const SongState &s) {
+  hub_->tempo(s.tempo);
+}
+
 std::string ExtService::statsFields() {
   std::uint32_t n = 0, late = 0, latency = 0;
   for (int i = 0; i < kMaxSlots; ++i) {

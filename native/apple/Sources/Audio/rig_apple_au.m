@@ -25,7 +25,14 @@ struct rig_apple_au {
   void *au;     /* AUAudioUnit, retained for the thread */
   void *failed; /* the block, retained */
   atomic_uint_fast64_t ticks, blocks, worst;
+  _Atomic double beat; /* since it began, at the tempos it had */
 };
+
+static _Atomic double tempo_bpm = 0;
+
+void rig_apple_au_tempo(double bpm) {
+  atomic_store(&tempo_bpm, bpm > 0 ? bpm : 0);
+}
 
 static void on_wake(void *arg) {
   semaphore_signal(((rig_apple_au *)arg)->wake);
@@ -88,6 +95,9 @@ static void *run(void *arg) {
       AudioUnitRenderActionFlags flags = 0;
       const OSStatus st = render(&flags, &ts, b->frames, 0, &out.list, nil);
       ts.mSampleTime += b->frames;
+      const double bpm = atomic_load_explicit(&tempo_bpm, memory_order_relaxed);
+      const double beat = atomic_load_explicit(&a->beat, memory_order_relaxed);
+      atomic_store_explicit(&a->beat, beat + b->frames / a->sample_rate * (bpm > 0 ? bpm : 120) / 60, memory_order_relaxed);
       if (st != noErr || (flags & kAudioUnitRenderAction_OutputIsSilence)) memset(buf, 0, sizeof buf);
       const float *l = st == noErr && out.list.mBuffers[0].mData ? (const float *)out.list.mBuffers[0].mData : buf[0];
       const float *q = a->channels > 1 && st == noErr && out.list.mBuffers[1].mData
@@ -135,6 +145,18 @@ int rig_apple_au_start(rig_apple_au *a, AUAudioUnit *au, uint32_t channels, doub
   const double own = au.latency * sample_rate;
   a->epoch = rig_ext_ready(a->src, on_wake, a, own > 0 && own < 1e6 ? (uint32_t)own : 0);
   if (!a->epoch) return 0;
+  /* asked by the unit while it renders, on this thread: beats run on from its start, there is no transport to follow */
+  au.musicalContextBlock = ^BOOL(double *tempo, double *num, NSInteger *den, double *beat, NSInteger *next, double *bar) {
+    const double bpm = atomic_load_explicit(&tempo_bpm, memory_order_relaxed);
+    const double at = atomic_load_explicit(&a->beat, memory_order_relaxed);
+    if (tempo) *tempo = bpm > 0 ? bpm : 120;
+    if (num) *num = 4;
+    if (den) *den = 4;
+    if (beat) *beat = at;
+    if (next) *next = 0;
+    if (bar) *bar = (double)((int64_t)at / 4 * 4);
+    return YES;
+  };
   a->au = (__bridge_retained void *)au;
   a->failed = (__bridge_retained void *)[failed copy];
   pthread_t t;

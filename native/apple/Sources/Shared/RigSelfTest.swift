@@ -967,8 +967,8 @@ enum RigSelfTest {
     /// about 64 s there. 90 s is that worst case plus 40 % for a slower runner; Ryan's M4 runs it in about 37 s.
     /// Lane PLCI: this is now the budget of every check before the plugin rows (a `budget` failure when they use it
     /// up); the plugin rows have their own, `pluginBudget`, and the watchdog fires at `hardLimit`.
-    /// AUHOST (D90): + 14 s for the audio-units row.
-    static let budget: TimeInterval = 104
+    /// AUHOST (D90): + 20 s for the audio-units row.
+    static let budget: TimeInterval = 110
     /// Lane PLCI: the plugin rows' own budget. They were given what was left of the 90 s, which was enough on the
     /// mini (about 25 s of rows after about 37 s) but not on GitHub's 3-core VM: on macos-26 (run 47082754809) the
     /// rows began at 67.2 s and five of them were "not run" for lack of budget; on macos-15 (run 47080291330) they

@@ -37,6 +37,7 @@ class Hub : public std::enable_shared_from_this<Hub> {
   rig_ext_source *open(const std::string &type, const std::string &id, const std::string &state, double sampleRate);
   void close(std::uint32_t id);
   void rate(std::uint32_t id, double sampleRate);
+  void tempo(double bpm);
   /** Something about source `id` changed: onChange(id, newState | "") on the control thread. */
   void changed(std::uint32_t id, std::string state, bool hasState);
   void onChange(std::function<void(std::uint32_t, const std::string *)> fn) { onChange_ = std::move(fn); }
@@ -48,6 +49,7 @@ class Hub : public std::enable_shared_from_this<Hub> {
   rig_ext_host host_{};
   bool installed_ = false, gone_ = false;
   std::uint32_t nextId_ = 0;
+  double tempo_ = 0;
   Post post_;
   std::function<void(std::uint32_t, const std::string *)> onChange_;
 };

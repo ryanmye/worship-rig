@@ -856,6 +856,7 @@ export function mountInstrument(host, ctx, opts, env) {
     pane.ctl.pedal = pedal;
     box.append(h('div.v6e-row', {}, pedal.el));
     if (!hasParam(P('release')) || !hasParam(P('pedalHold'))) return box;
+    const au = isAu(slot.instrument); // AUHOST (D90): its release is the plugin's
     const rd = describe(P('release'));
     const own0 = ownRelease(slot, meta) ?? 0.8;
     const ownOf = (s) => ownRelease(slotOf(s), metaOf(slotOf(s))) ?? own0;
@@ -900,9 +901,9 @@ export function mountInstrument(host, ctx, opts, env) {
       const b = Number.isFinite(sl.pedalHold)
         ? `With the pedal down it fades after ${secs(sl.pedalHold)} (over ${secs(sl.pedalHold / 4)}).`
         : `With the pedal down it ${natural}.`;
-      setText(say, `${a} ${b}`);
+      setText(say, au ? b : `${a} ${b}`);
     });
-    box.append(release.el, hold.el, say);
+    box.append(...(au ? [] : [release.el]), hold.el, say);
     return box;
   }
 

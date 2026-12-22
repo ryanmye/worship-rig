@@ -26,6 +26,9 @@ rig_apple_au *rig_apple_au_create(rig_ext_source *src);
 int rig_apple_au_start(rig_apple_au *a, AUAudioUnit *au, uint32_t channels, double sample_rate, uint32_t buffer_frames,
                        void (^failed)(OSStatus err));
 
+/** The song's tempo for every unit that follows one (0 = none said: 120). [any] */
+void rig_apple_au_tempo(double bpm);
+
 /** End the render thread. 1 = it has ended; 0 = it hangs in the unit's process (left behind; never free `a` then). */
 int rig_apple_au_stop(rig_apple_au *a);
 

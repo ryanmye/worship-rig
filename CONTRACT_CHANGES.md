@@ -18581,3 +18581,21 @@ untouched; no new third-party code; no bridge change.
 - **Found with it, on the page** (`app/remote/full/boot.js`): after a dropped socket the page reloads once; in 10 of
   those 680 tries the browser failed that load as well (no socket was refused; why is not known), and the message page waited
   for a tap. It now loads again by itself every 8 s (`RETRY_MS`) until it works.
+
+## Audio Unit instruments (AUHOST, D90, 2.7)
+
+- **Song**: `slot.instrument` may be `{type:'au', id, name, maker?, state?}`. `id` = sub type and maker as hex ("646c7320-6170706c"); `state` =
+  "z1:" + base64(zlib(binary property list)), at most 65536 characters (`shared/audio-units.js` `auRef`). `slots.<i>.instrument.state` can
+  be set alone. `bendEnabled` is on by default. An older Rig drops the place (its `isInstrumentRef` knows no 'au').
+- **Setting**: `settings.audioUnits` (true or absent; device-local).
+- **Bridge**: minor 13, capability `ext`, contract 1.7.0. `prepare` / `cache preload`: `instrument.state` and `instrument.song` (the song's id, sent
+  back with changed settings). Event `ext`: `{slot, instrument, source, state:'loading'|'ready'|'failed', reason?, ownLatency?}`,
+  `{slot, instrument, source, song, saved}`, `{live:[source]}` after a commit. `reason`: missing, failed, crashed, hung, off.
+- **Engine shim**: `engine.externals`. The web engine is sent an empty place instead.
+- **C API** (`rig_ext.h`, new): `rig_ext_install`, `rig_ext_ready / _failed / _state`, `rig_ext_next / _push` (the render thread), `rig_ext_get_stats`.
+- **Core**: `RenderContext::hostFrames`; `Instrument::setBendRange` (Op::Bend carries the range in `f.b`) and `nextNoteGain`; `UnitEnv::ext`;
+  `SlotPatch::instState / instSong`; `SongGraph::setInstState`; a plan also waits for its external instruments.
+- **Controller**: `controller.audioUnits` {here, on, list, load, ref, status, openWindow, retry}, event `audio-units`. **Page**:
+  `window.rig.audioUnits` (Mac app only). **Chooser**: `o.audioUnits`.
+- **Remote**: the feed leaves `instrument.state` out; `set songs.*.instrument.state` is refused; a slot written by a remote keeps the Mac's.
+

@@ -193,7 +193,9 @@ bool SongGraph::planBuilt() const {
   if (!plan_) return true;
   for (const PlanSlot &ps : plan_->slots)
     if (ps.job && !ps.job->done()) return false;
-  if (std::chrono::steady_clock::now() >= plan_->extUntil) return true;  // AUHOST (D90): the song goes on without
+  // AUHOST (D90): a switch waits for its plugins while the old song plays on; the first song has nothing to play on, and
+  // after extUntil the song goes on without them (each joins when it is ready)
+  if (!m_.committedAny_ || std::chrono::steady_clock::now() >= plan_->extUntil) return true;
   for (const PlanSlot &ps : plan_->slots)
     if (ps.ext && ext::ExtService::loading(ps.job ? ps.job->result : ps.built.inst)) return false;
   return true;

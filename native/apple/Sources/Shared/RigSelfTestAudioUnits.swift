@@ -4,7 +4,8 @@
 //
 //   audio-units  (required on a Mac) off: a song with one is silent and says why; on: DLSMusicDevice from the scan plays
 //                in its own process; its window opens (never shown); a setting changed there is in the song; its process
-//                is killed: Rig plays on and loads it again; n switches between two songs with one each, a key held over
+//                is killed: Rig plays on and loads it again, settings kept; it is stopped (a hang): Rig plays on, the place
+//                says so, Try again brings it back; n switches between two songs with one each, a key held over
 //                each: every one plays, nothing is left behind; off again: nothing runs
 // The `audioUnits` section has the numbers: load, latency, render time, late blocks, memory.
 #if os(macOS)
@@ -62,6 +63,13 @@ final class RigSelfTestAudioUnits {
       const ok = await au.openWindow(0, 'DLSMusicDevice');
       const ms = await wait(() => au.status(0).window, 6000);
       return JSON.stringify({ ok, ms });
+    }
+    if (phase === 'hung') return JSON.stringify({ state: au.status(0) });
+    if (phase === 'retry') {
+      const was = au.status(0).source;
+      au.retry();
+      const ms = await wait(() => au.status(0).source !== was && au.status(0).state === 'ready', 12000);
+      return JSON.stringify({ ms, state: au.status(0) });
     }
     if (phase === 'ready') return JSON.stringify({ ms: await settle(), state: au.status(0) });
     if (phase === 'switch') {
@@ -127,7 +135,7 @@ final class RigSelfTestAudioUnits {
                 if live.contains(where: { $0.au?.isLoadedInProcess == true }) { bad.append("a plugin runs inside Rig") }
                 if Self.ownHosts().isEmpty { bad.append("no process of its own for the plugins") }
                 plays("the first note") { [self] in measure { [self] in stepWindow { [self] in stepCrash { [self] in
-                    stepSwitches(0) { [self] in finish(t, done) }
+                    stepHang { [self] in stepSwitches(0) { [self] in kept("after the switches") { [self] in finish(t, done) } } }
                 } } } }
             }
         }
@@ -174,6 +182,7 @@ final class RigSelfTestAudioUnits {
             i.queue.async { [self] in
                 if let p = i.au?.parameterTree?.allParameters.first(where: { $0.flags.contains(.flag_IsWritable) }) {
                     p.value = p.value == p.maxValue ? p.minValue : p.maxValue
+                    moved = (p.address, p.value)
                 }
                 after(0.2) { [self] in
                     i.window?.close() // takes its settings
@@ -221,7 +230,51 @@ final class RigSelfTestAudioUnits {
                     section["crash"] = ["killed": own.count, "backMs": r["ms"] ?? -1, "framesMeanwhile": Int(s.frames - before.frames)]
                     if (r["ms"] as? NSNumber)?.intValue ?? -1 < 0 { bad.append("not loaded again after its process ended: \(r["state"] ?? "?")") }
                     if s.frames == before.frames { bad.append("Rig's audio stopped with it") }
-                    plays("the note after the crash", next)
+                    plays("the note after the crash") { [self] in kept("after the crash", next) }
+                }
+            }
+        }
+    }
+
+    /// The setting changed in its window, and whether a plugin loaded since still has it.
+    private var moved: (AUParameterAddress, AUValue)?
+    private func kept(_ what: String, _ next: @escaping () -> Void) {
+        guard let (address, want) = moved, let i = live.first(where: { $0.instrument == Self.dls && $0.loadedAt != nil }) else {
+            bad.append("\(what): no setting to compare")
+            return next()
+        }
+        i.queue.async { [self] in
+            let got = i.au?.parameterTree?.parameter(withAddress: address)?.value
+            DispatchQueue.main.async { [self] in
+                if got != want { bad.append("\(what): its setting is \(got.map { "\($0)" } ?? "gone"), not \(want)") }
+                next()
+            }
+        }
+    }
+
+    /// Its process stops answering (as a plugin in an endless loop): Rig's own sound goes on, the place says so, and
+    /// "Try again" brings it back.
+    private func stepHang(_ next: @escaping () -> Void) {
+        let own = Self.ownHosts()
+        guard !own.isEmpty else { return next() }
+        note(true, 62)
+        after(0.1) { [self] in
+            own.forEach { kill($0, SIGSTOP) }
+            let before = host.nullSinkStats()
+            after(2.6) { [self] in
+                let s = host.nullSinkStats()
+                let expected = 2.6 * 48000 * 0.9
+                note(false, 62)
+                js("hung") { [self] r in
+                    own.forEach { kill($0, SIGCONT) }
+                    let st = r["state"] as? [String: Any] ?? [:]
+                    section["hang"] = ["frames": Int(s.frames - before.frames), "says": st["reason"] ?? "?"]
+                    if st["reason"] as? String != "hung" { bad.append("a hung plugin: the place says \(st)") }
+                    if Double(s.frames - before.frames) < expected { bad.append("Rig's audio waited for a hung plugin") }
+                    js("retry") { [self] r in
+                        if (r["ms"] as? NSNumber)?.intValue ?? -1 < 0 { bad.append("Try again after a hang: \(r["state"] ?? "?")") }
+                        plays("the note after the hang") { [self] in kept("after the hang", next) }
+                    }
                 }
             }
         }
@@ -284,7 +337,7 @@ final class RigSelfTestAudioUnits {
                 report.check(Self.row, bad.isEmpty, ms: Date().timeIntervalSince(t) * 1000, bad.isEmpty
                     ? "\(num("found")) found, loaded in \(num("firstLoadMs")) ms, \(num("latencyFrames")) frames late by design, "
                         + "render \(num("renderAvgUs")) us (worst \(num("renderWorstUs"))), \(num("late")) late blocks, "
-                        + "crash \(num("crash")), switches \(num("switches"))"
+                        + "crash \(num("crash")), hang \(num("hang")), switches \(num("switches"))"
                     : bad.joined(separator: "; "))
                 done()
             }

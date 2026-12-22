@@ -89,6 +89,7 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
                 me.setUpAgain(inst)
             }
         }
+        h.tempo = { _, bpm in rig_apple_au_tempo(bpm) }
         if rig_ext_install(engine, &h) != RIG_OK { NSLog("rig au: the core takes no external instruments") }
     }
 
@@ -235,6 +236,7 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
             guard ended else { // its thread may still wake up one day: nothing it uses may go
                 return NSLog("rig au: %@ left behind: it does not answer", inst.name)
             }
+            inst.au?.musicalContextBlock = nil // it reads the thread's beat count
             inst.au?.deallocateRenderResources()
             inst.au = nil
             rig_apple_au_free(inst.thread)

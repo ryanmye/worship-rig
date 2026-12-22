@@ -26,7 +26,8 @@ struct FakePlugin {
   std::uint32_t id = 0, epoch = 0;
   std::string instrument, state;
   double rate = 0;
-  bool closed = false, nan = false;
+  std::atomic<bool> closed{false};
+  bool nan = false;
   float level[128] = {};
   bool pedal = false, down[128] = {};
   std::int64_t rendered = 0;
@@ -402,6 +403,19 @@ TEST_SUITE("ext") {
     CHECK(g.shell.all.size() == 1);
   }
 
+  TEST_CASE("the song's tempo reaches the shell when it changes") {
+    Rig g;
+    static double last;
+    static int told;
+    last = told = 0;
+    g.shell.host.tempo = [](void *, double bpm) { last = bpm, ++told; };
+    REQUIRE(rig_ext_install(g.e.e, &g.shell.host) == RIG_OK);
+    g.e.call(R"({"v":1,"op":"song","tempo":72})");
+    g.e.call(R"({"v":1,"op":"song","tempo":72,"transpose":2})");
+    CHECK(last == 72);
+    CHECK(told == 1);
+  }
+
   TEST_CASE("\"Try again\": a failed one is asked for again") {
     Rig g;
     g.shell.refuse = "failed";
@@ -467,17 +481,84 @@ TEST_SUITE("ext") {
     };
     post(R"({"v":1,"op":"hello","protocol":1,"id":1})");
     post(R"({"v":1,"op":"prepare","id":2,"patch":)" + patch(slot("a", "s")) + "}");
-    REQUIRE(wait([&] { return count() == 1; }));
+    CHECK(wait([&] { return out.has("\"re\":2"); }));  // the first song: nothing plays that could play on
+    post(R"({"v":1,"op":"commit","id":20,"token":1})");
+    CHECK(wait([&] { return out.has("\"state\":\"loading\""); }));
+    post(R"({"v":1,"op":"prepare","id":5,"patch":)" + patch(slot("c", "s")) + "}");
+    REQUIRE(wait([&] { return count() == 2; }));
     std::this_thread::sleep_for(std::chrono::milliseconds(60));
-    CHECK_FALSE(out.has("\"re\":2"));
+    CHECK_FALSE(out.has("\"re\":5"));  // a switch: the old song plays on until the plugin does
     shell.last().ready();
-    CHECK(wait([&] { return out.has("\"re\":2"); }));
+    CHECK(wait([&] { return out.has("\"re\":5"); }));
     post(R"({"v":1,"op":"cache","action":"preload","pin":"add","id":3,"patches":[)" + patch(slot("b", "u")) + "]}");
-    CHECK(wait([&] { return count() == 2; }));
+    CHECK(wait([&] { return count() == 3; }));
     shell.last().ready();
     post(R"({"v":1,"op":"prepare","id":4,"patch":)" + patch(slot("b", "u")) + "}");
     CHECK(wait([&] { return out.has("\"re\":4"); }));
-    CHECK(count() == 2);  // the one loaded ahead
+    CHECK(count() == 3);  // the one loaded ahead
+    rig_destroy(e);
+  }
+
+  TEST_CASE("threads: a device, a control loop and render threads that come and go (for TSan)") {
+    FakeShell shell;
+    rig_config cfg;
+    rig_config_init(&cfg);
+    cfg.on_event = [](void *, const char *, size_t) {};
+    rig_engine *e = rig_create(&cfg, nullptr);
+    REQUIRE(e);
+    REQUIRE(rig_ext_install(e, &shell.host) == RIG_OK);
+    auto post = [&](const std::string &m) { rig_post(e, m.data(), m.size()); };
+    post(R"({"v":1,"op":"hello","protocol":1,"id":1})");
+    post(R"({"v":1,"op":"audio","action":"start"})");
+    std::atomic<bool> stop{false};
+    std::thread device([&] {
+      std::vector<float> l(256), r(256);
+      float *out[2] = {l.data(), r.data()};
+      while (!stop) {
+        rig_render(e, out, 2, 256, 0);
+        std::this_thread::sleep_for(std::chrono::microseconds(300));
+      }
+    });
+    std::thread plugins([&] {
+      while (!stop) {
+        std::vector<FakePlugin *> now;
+        {
+          std::lock_guard<std::mutex> lk(shell.mu);
+          for (auto &[id, p] : shell.all)
+            if (!p->closed) now.push_back(p.get());
+        }
+        for (FakePlugin *p : now)
+          while (p->step()) {
+          }
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+      }
+    });
+    for (int k = 1; k <= 12; ++k) {
+      post(R"({"v":1,"op":"prepare","id":)" + std::to_string(100 + k) + ",\"patch\":" + patch(slot("a", k % 2 ? "s" : "t")) +
+           "}");
+      post(R"({"v":1,"op":"commit","token":)" + std::to_string(k) + "}");
+      for (int i = 0; i < 6; ++i) {
+        post(R"({"v":1,"op":"play","e":"on","vel":90,"n":)" + std::to_string(50 + i) + "}");
+        std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        post(R"({"v":1,"op":"play","e":"off","n":)" + std::to_string(50 + i) + "}");
+      }
+      if (k % 4 == 0) post(R"({"v":1,"op":"play","e":"panic"})");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::uint64_t rendered = 0;
+    {
+      std::lock_guard<std::mutex> lk(shell.mu);
+      for (auto &[id, p] : shell.all) {
+        rig_ext_stats st{};
+        st.struct_size = sizeof st;
+        rig_ext_get_stats(p->src, &st);
+        rendered += st.rendered;
+      }
+    }
+    stop = true;
+    device.join();
+    plugins.join();
+    CHECK(rendered > 0);
     rig_destroy(e);
   }
 }

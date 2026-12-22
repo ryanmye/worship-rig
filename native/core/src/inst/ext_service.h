@@ -32,6 +32,7 @@ class ExtService final : public Service {
 
   void onCommit(const PatchSpec &patch, double when) override;
   void onRateChanged(double sampleRate) override;
+  void onSongState(const SongState &s) override;
   std::string statsFields() override;
 
   /** The external instrument in a built unit (an InstShell or the unit itself), or null. */
