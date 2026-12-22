@@ -62,17 +62,17 @@ int NoteFx::chordNotes(int note, int keyPc, bool minor, int kind, bool bass, int
 // ---- keys ---------------------------------------------------------------------------------------------------------
 
 void NoteFx::at(double t, std::function<void(double)> fn) {
-  if (t > m_.now() + kEarly) m_.sink().at(t - kEarly, [fn = std::move(fn), t](double) { fn(t); });
+  if (t > m_.now() + kEarly) m_.sink().at(t - kEarly, [f = std::move(fn), t](double) { f(t); });
   else fn(t);
 }
 
 const SlotPatch *NoteFx::cfg(std::uint32_t ch) const { return p_.cfgOf(ch); }
 
 std::uint32_t NoteFx::keyDown(const Channel &ch, const SlotPatch &c, int phys, int vel, double v01, double t) {
-  const Key k{++nextKey_, phys, phys + m_.song().transpose, 12 * c.octave + c.transpose,
+  const Key key{++nextKey_, phys, phys + m_.song().transpose, 12 * c.octave + c.transpose,
               m_.song().keyPc, m_.song().keyMinor, vel, v01};
-  at(t, [this, id = ch.id, k](double tt) { addKey(id, k, tt); });
-  return k.id;
+  at(t, [this, id = ch.id, key](double tt) { addKey(id, key, tt); });
+  return key.id;
 }
 
 void NoteFx::addKey(std::uint32_t ch, Key k, double t) {
@@ -295,8 +295,7 @@ void NoteFx::requeue(std::uint32_t ch, Line &L, double t, bool restart, bool reg
   if (!c) return;
   cut(ch, t, false);
   const std::int64_t f = frameAt(t);
-  const bool ahead = t > m_.now();  // else the cut comes before the notes of its frame
-  while (!L.sent.empty() && (ahead ? L.sent.back().frame > f : L.sent.back().frame >= f)) {
+  while (!L.sent.empty() && frameAt(L.sent.back().t) > f) {  // the cut comes after the notes of its own frame
     L.next = L.sent.back().t;
     L.pos = L.sent.back().pos;
     L.sent.pop_back();
@@ -339,7 +338,7 @@ void NoteFx::sendStep(std::uint32_t ch, Line &L, const SlotPatch &c, double unti
     for (const Tone &x : one)
       if (x.sn + 12 * o <= 127) seq.push_back({x.sn + 12 * o, x.key});
   const std::int64_t f = frameAt(L.next);
-  L.sent.push_back({L.next, f, L.pos});
+  L.sent.push_back({L.next, L.pos});
   L.lastOn = L.next;
   if (seq.empty()) {
     ++L.pos;

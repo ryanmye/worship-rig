@@ -87,7 +87,6 @@ class NoteFx {
   };
   struct Step {
     double t;
-    std::int64_t frame;
     std::uint64_t pos;
   };
   struct Line {

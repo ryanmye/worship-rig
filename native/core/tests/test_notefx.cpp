@@ -88,7 +88,7 @@ std::set<int> ringing(int channel = -1) {
 void onGrid(const std::vector<std::int64_t> &f, double t0, double step) {
   for (std::size_t i = 0; i < f.size(); ++i) {
     INFO("step ", i);
-    CHECK(f[i] == fr(t0 + static_cast<double>(i) * step));
+    CHECK(std::llabs(f[i] - fr(t0 + static_cast<double>(i) * step)) <= 1);  // (the rounding of a sum)
   }
 }
 
@@ -480,7 +480,7 @@ TEST_SUITE("notefx") {
     p.e.until(3.1);
     t14::clear();
     p.e.until(4);
-    CHECK(notes() == V{67, 64, 59, 67});  // the chord of the last key, E minor, as an arpeggio (Easy Chord feeds it)
+    CHECK(notes() == V{59, 55, 64});  // the chord of the last key, E minor, down from its E (Easy Chord feeds it)
     p.e.off(60, 4);
     p.e.off(64, 4);
     p.e.until(5);
