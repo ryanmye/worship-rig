@@ -11,6 +11,11 @@ import { warmGraph, limiter, WARM_CONCURRENCY, WARMED } from './preload.js';
 
 /** The flag: set before the one reload, cleared once main.js has loaded. */
 export const RELOAD_KEY = 'worship-rig.remote.full.reloaded';
+/**
+ * The message page tries again by itself this often. About one reload in 120 right after a dropped socket failed as well
+ * (measured 2026-12-22, the drop made at the socket), and a phone on a stand has nobody to tap "Try again".
+ */
+export const RETRY_MS = 8000;
 
 /**
  * @param {object} o
@@ -18,6 +23,7 @@ export const RELOAD_KEY = 'worship-rig.remote.full.reloaded';
  * @param {Storage|null} o.storage sessionStorage (null: no reload, just the message)
  * @param {() => void} o.reload location.reload
  * @param {(why:string) => void} o.fail shows the "could not load" message
+ * @param {(ms:number) => void} [o.retry] loads the page again after `ms`, at this slow pace until it works
  * @returns {Promise<'ok'|'reloading'|'failed'>}
  */
 export async function boot(o) {
@@ -45,6 +51,7 @@ export async function boot(o) {
       return 'reloading';
     }
     o.fail(String((err && err.message) || err));
+    if (o.retry) o.retry(RETRY_MS);
     return 'failed';
   }
   if (o.storage) set(null);
@@ -52,10 +59,11 @@ export async function boot(o) {
 }
 
 /** The message when even the reload did not help: plain text, a Reload button and the basic page. */
-function showFailure() {
+function showFailure(why) {
   const p = document.createElement('p');
   p.style.cssText = 'margin:24px;font:17px -apple-system,Helvetica,Arial,sans-serif';
-  p.textContent = 'The remote did not load completely (the Mac may be busy). ';
+  p.textContent = 'The remote did not load completely (the Mac may be busy). It tries again by itself. ';
+  p.dataset.why = why; // for a report: the browser's own words
   const again = document.createElement('a');
   again.href = location.pathname;
   again.textContent = 'Try again';
@@ -79,5 +87,5 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     seen: WARMED, // switch-on A: main.js's warm-ups skip what this one fetched
   }).catch(() => null);
   boot({ load: () => warm().then(() => import('./main.js')), storage, reload: () => location.reload(),
-    fail: showFailure });
+    fail: showFailure, retry: (ms) => setTimeout(() => location.reload(), ms) });
 }

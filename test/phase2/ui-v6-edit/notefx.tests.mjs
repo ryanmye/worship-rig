@@ -40,8 +40,13 @@ export async function noteFxEditTests(x) {
       assert.match(await text('v6e-chord-say'), new RegExp('One key plays a chord in \\S+\\. A key outside'), String(key));
       assert.match(await text('v6e-chord-say'), /In this browser.*Worship Rig app/);
       await page.click(tid('v6e-arp'));
+      // every sound starts on Up, a piano too; Piano is one of the orders
+      assert.equal(await ev(() => window.__rig.store.currentSong().patch.slots[0].instrument.id), 'salamander-piano');
       await until(() => window.__rig.store.currentSong().patch.slots[0].arp === 'up');
-      await press('v6e-arp-order', 'Down');
+      await page.selectOption(`${tid('v6e-arp-order')} select`, { label: 'Piano' });
+      await until(() => window.__rig.store.currentSong().patch.slots[0].arp === 'piano');
+      assert.match(await text('v6e-arp-say'), /the piano plays around them/);
+      await page.selectOption(`${tid('v6e-arp-order')} select`, { label: 'Down' });
       await press('v6e-arp-rate', '1/8 triplet');
       await press('v6e-arp-octaves', '2');
       await ev(() => {

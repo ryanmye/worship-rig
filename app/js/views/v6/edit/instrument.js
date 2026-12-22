@@ -16,7 +16,6 @@ import {
   sentence, spaceNoun,
 } from '../../edit/lib.js';
 import { defaultSlot, describe, formatValue } from '../../../shared/params.js';
-import { kindOf } from '../../../shared/instrument-names.js'; // ARP (D76)
 import { noteName, keyName } from '../../../shared/music.js';
 import { SPACE_PRESETS, ECHO_PRESETS, matchPreset } from '../../../shared/fx-presets.js';
 import {
@@ -937,7 +936,7 @@ export function mountInstrument(host, ctx, opts, env) {
     }));
     bass.el.dataset.testid = 'v6e-chord-bass';
     const chordSay = h('p.v6e-hint', { 'aria-live': 'polite', 'data-testid': 'v6e-chord-say' });
-    let order = kindOf(metaOf(curSlot())) === 'piano' ? 'piano' : 'up'; // what the switch turns on: the order it had
+    let order = 'up'; // what the switch turns on: the order it had
     const arp = binder.ctl(P('arp'), (onChange) => C.toggle({
       label: 'Arpeggiator', title: 'The keys you hold play one after another', onChange,
     }), {

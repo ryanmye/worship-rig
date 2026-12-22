@@ -18494,7 +18494,7 @@ untouched; no new third-party code; no bridge change.
   number), so one taken back and sent again is the same step.
 - **Order `piano`** (`model/piano_figure.{h,cpp}`, pure; `NoteFx::sendPiano`, `hand`, `turns`). One figure a bar, chosen
   from a table by how hard the keys were struck; notes ring until the next chord's `StepCut` (`f.c` spares its bass).
-  Edit turns it on for `kindOf` piano.
+  Never the default.
 - **A note's own gain.** NoteOn sub `kNoteGain`, `f.a`: `VoiceTags::gainNext`, applied where every instrument mixes a voice
   (`SourceLevel::voice`); 1 draws as before. Easy Chord: 1/sqrt(notes).
 - **Audio thread.** A step's NoteOn first ends an earlier step of the same note (`Graph::endSameStep`). `Op::StepCut` and the NoteOn / NoteOff flag `kNoteStep` (number in `f.e`): takes back pending steps up
