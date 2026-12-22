@@ -190,9 +190,10 @@ html[data-theme="daylight-day"] .v6 { --v6-pos-4: #f08fb8; --v6-pos-5: #c9d867; 
 .v6 .v6-ico { flex: none; width: 8px; height: 22px; border-radius: 3px; background: var(--c); }
 .v6 .v6-nm { font: 700 17px/1.15 var(--v6-book); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   min-width: 0; }
-/* ARP (D76): Easy Chord / the arpeggiator is on */
-.v6 .v6-nfx { flex: none; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line-2); color: var(--muted);
-  font-size: 11px; font-weight: 700; white-space: nowrap; }
+/* ARP (D76): Easy Chord / the arpeggiator is on: in the free corner beside the fader, so the name keeps its room */
+.v6 .v6-strip .v6-body { position: relative; }
+.v6 .v6-nfx { position: absolute; left: 0; top: 2px; max-width: 46px; color: var(--muted); font-size: 11px;
+  font-weight: 700; line-height: 1.25; pointer-events: none; }
 .v6 .v6-nfx[hidden] { display: none; }
 .v6 .v6-strip .ontile .ot-label { display: none; } /* the tile reads ● ON / OFF; the strip's name is above it (D15) */
 .v6 .v6-strip .ontile .ot-state { margin-left: 4px; font-size: 14px; }

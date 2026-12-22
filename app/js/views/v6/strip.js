@@ -36,7 +36,7 @@ export function createStrip(v, i) {
   const nm = h('span.v6-nm', { 'data-testid': `v6-name-${i}`, text: '—' });
   // ARP (D76): a note effect is on (Edit › Chord & Arp)
   const fxFlag = h('span.v6-nfx', { hidden: true, 'data-testid': `v6-nfx-${i}` });
-  const who = h('div.v6-who', { 'data-testid': `v6-who-${i}` }, h('span.v6-ico', { 'aria-hidden': 'true' }), nm, fxFlag);
+  const who = h('div.v6-who', { 'data-testid': `v6-who-${i}` }, h('span.v6-ico', { 'aria-hidden': 'true' }), nm);
   // U2 (D18 "On iPad, tap the instrument first"; D24.3: on every pointer): the name picks this instrument's range bar
   // on the keyboard; its strip shows an outline and "changing range" while it is picked
   const pickFlag = h('div.v6-pickflag', { text: 'changing range', hidden: true, 'data-testid': `v6-pickflag-${i}` });
@@ -174,7 +174,7 @@ export function createStrip(v, i) {
     grip,
     pickFlag,
     tile.el,
-    h('div.slot-body.v6-body', {}, f.el),
+    h('div.slot-body.v6-body', {}, f.el, fxFlag),
     h('div.slot-mods.v6-mods', {}, ...chips.map((c) => c.el)),
     h('div.v6-btns', {}, changeBtn, moreBtn),
   );

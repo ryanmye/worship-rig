@@ -18434,7 +18434,7 @@ untouched; no new third-party code; no bridge change.
 - **Snapshots** (`SCENE_NOTEFX`): each filled slot's `arp` and `chord`, 'off' included; a snapshot saved before 2.6 has
   neither and leaves the song's. `noteFxOf(song)` for the controller's scene move.
 - **Edit.** An eighth category, Chord & Arp, between Room & Echo and Advanced: Easy Chord, Bass note, Arpeggiator, Order,
-  Speed, Octaves, Note length. **Perform**: "Chord", "Arp" or "Chord + Arp" beside the instrument's name (`v6-nfx-<i>`).
+  Speed, Octaves, Note length. **Perform**: "Chord", "Arp" or "Chord + Arp" beside the fader (`v6-nfx-<i>`).
 - **Bridge** minor 12, capability `noteFx`; contract 1.6.0.
 - **Not in it.** The plugin API's song format (`songs.make`) has no names for the rows; the held-chord readout shows the
   keys pressed, not Easy Chord's notes.
