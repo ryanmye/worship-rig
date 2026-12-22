@@ -130,6 +130,11 @@ button { font: inherit; color: inherit; }
 .nav .wrap { display: flex; align-items: center; gap: 1.5rem; height: 4rem; }
 .nav-brand { display: inline-flex; align-items: center; gap: 0.6rem; font-weight: 650; letter-spacing: -0.01em;
   text-decoration: none; font-size: 1.05rem; }
+.nav-me { color: var(--muted); text-decoration: none; white-space: nowrap; padding: 0.7rem 0; }
+.nav-me:hover { color: var(--text); }
+.nav-sep { color: var(--muted); opacity: 0.6; margin-inline: -0.75rem; }
+.nav-brand { white-space: nowrap; }
+@media (max-width: 420px) { .nav .wrap { gap: 0.9rem; } .nav-sep { margin-inline: -0.5rem; } .nav-brand img { display: none; } }
 .nav-brand img { width: 26px; height: 26px; }
 .nav-links { display: flex; gap: 0.25rem; margin: 0 0 0 auto; padding: 0; list-style: none; }
 .nav-links a { display: block; padding: 0.45rem 0.8rem; border-radius: 999px; color: var(--muted);
