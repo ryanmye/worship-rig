@@ -18429,6 +18429,8 @@ untouched; no new third-party code; no bridge change.
 - **Audio thread.** `Op::StepCut` and the NoteOn / NoteOff flag `kNoteStep` (number in `f.e`): takes back pending steps up
   to a number, and with aux bit 0 ends the sounding ones. `Op::MoveUnit` takes a unit's pending steps along. No
   allocation.
+- **Timers.** `TimerQueue::runDue` runs at most 20000 callbacks a quantum; the rest wait for the next one, so a callback
+  that keeps setting itself for a time already due can't hang the control thread (an early build of this lane did that).
 - **A plugin's note under the player's key**: on a slot with an effect the plugin's voice goes and the player's plays
   through the effect (`Perform::retake`); the effect stops with the last key that isn't a plugin's.
 - **Snapshots** (`SCENE_NOTEFX`): each filled slot's `arp` and `chord`, 'off' included; a snapshot saved before 2.6 has
