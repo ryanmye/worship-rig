@@ -1521,7 +1521,7 @@ What the run is like:
   app (a client and two ports; no source is connected).
 - Budget: 90 s inside the app for every check before the plugin rows, then 75 s of the plugin rows' own, then 75 s for
   lane PL8's page rows (lane PLCI: a `budget` failure when the first part runs over; a watchdog thread prints a
-  `timedOut` result and `_exit(1)` at 240 s); `check.sh` kills it at 275 s from outside. PLCI: the plugin rows used what
+  `timedOut` result and `_exit(1)` at 260 s, 240 until 2.3); `check.sh` kills it at 295 s from outside. PLCI: the plugin rows used what
   was left of one 90 s budget, and on macos-26 (run 47082754809) they began at 67.2 s and five were "not run"; on the
   mini they take about 30 s.
   Measured (MAC26FIX): 55.46 s on GitHub's 3-core virtual M1 with macOS 15 (run 47005573897); on the

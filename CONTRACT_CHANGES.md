@@ -18168,3 +18168,49 @@ Settings › Plugins: "Allow and enable", the row's switch and Enable now start 
 launch (`startIfReady` in views/settings-plugins.js). Before, it said On but stayed Stopped until Run. Not started: one
 that still needs a setting, a blocked one, anything while all plugins are paused, and importers (they run when asked).
 Saving the last missing setting uses the same helper.
+
+## WINDOW (2.3): a plugin's own window (plugin API 1.2, D70)
+
+Mac app only. Plugin API 1.2 is additive: Rig 2.3 accepts `"api"` 1.0, 1.1 and 1.2 (1.3 refused), and older manifests load
+unchanged. The contract is the SDK's spec §9.8 (branch `api-1.2-window`; the two schemas in native/docs/plugin-api are
+its copies). `app/js/engine` is untouched; no new third-party code.
+
+- **Manifest** (RigPluginManifest `checkWindow`). `permissions.window: true` and `window: {entry, title, width, height,
+  minWidth?, minHeight?}` come together, integrations only, `api` 1.2 (host rule). `entry` is an `.html` of the package
+  (a missing file refuses the install), `title` 1 to 24 characters. Sizes are clamped (`RigPluginWindowSpec`): 320x240 to
+  1600x1200. Sheet line `WINDOW_LINE` "Open its own window", after the panel's. `RigPluginAPI.minor` = 2.
+- **Methods** (RigPluginPolicy, `windowGate`; permission `window`): `window.open {}`, `window.close {}` (2/s burst 4
+  together), `window.send {data}` (60/s burst 120). Events: `window.opened {}`, `window.closed {reason: user | plugin |
+  failed | crash}`, `window.message {data}`. New error code `refused`: `window.open` more than 2 s after the user's last
+  input on the panel (`RigPluginSession.userInput`, set by RigPluginPanels for each accepted input), or a second time
+  for one input. `window.send`: `failed` with no loaded window, `busy` with 120 messages or 4 MiB waiting.
+- **Files.** RigPluginWindowPolicy.swift (pure: spec, placement, queue, inbox, sandbox check), RigPluginWindows.swift
+  (the feature, `RigPluginWindow`, `RigPluginNSWindow`, `RigPluginWindowView`), app/js/native-plugin/window-channel.js
+  (isolated world `rig-plugin-window`) and window-page.js (`window.rigWindow {send, onMessage}`).
+- **Shared with the hidden page, by construction**: RigPluginNavigation now takes a `RigPluginPage` (the runner, or a
+  window), and RigPluginScheme a `window` flag (no host page at `/`, no `/~f/` streams). A refused file panel is now
+  counted with the refused navigations.
+- **The sandbox, and what this page needs besides.** As the hidden page: a WebContent process of its own (checked after
+  commit; `RigPlugins.pidInUse` covers windows both ways), a non-persistent store, the content rule list, files checked
+  against their hashes, the CSP on every response (the header alone: this HTML is the plugin's), one load and no other
+  navigation. On top, `RigPluginSandbox.harden(window: true)`: Web Audio, media, clipboard API, DOM paste requests, share,
+  full screen, picture in picture, pointer lock, geolocation and the download attribute off, and the page muted.
+  Fail closed: no switch for DOM paste or for muting, or the channel's `up` frame showing WebRTC, WebTransport, capture,
+  speech, Web Audio, the clipboard API or share → the window closes (`failed`) and the log says why. Measured in a plain
+  WKWebView on macOS 27: `document.execCommand('paste')` opens WebKit's own Paste menu and blocks the app until it is
+  answered; with the switch off it answers false.
+- **Drags.** The channel script cancels dragstart / dragenter / dragover / drop first, in every frame; the view starts no
+  drag (`beginDraggingSession`, what WebKit calls on macOS 27, and the older `dragImage:…`) and registers for none.
+- **Keys** (RigPluginNSWindow). Esc without ⌘ ⌃ ⌥ is taken in `sendEvent` and `performKeyEquivalent`, so no page, text field
+  or input method has it: one press, one `library.emitMenu("panic")` (the menu's ⌘. path, controller.onMenu), repeats
+  swallowed; a second press soon after stops the drone (PANIC2). Command keys go to NSApp.mainMenu first, but for Z X C V
+  A: a WKWebView gives its page the first try, and a page could keep ⌘. ⌘→ / ⌘← are the page's in Rig (the menu only
+  shows them), so the isolated script reports a trusted one outside text, and Swift acts only on a key it saw itself.
+- **The window.** Normal level, `.fullScreenAuxiliary` (Rig in full screen: it opens in that space), no tabbing, not
+  restored by macOS. Frame kept in the plugin store (`window`, next to `playUnder`), saved 1 s after a move and at close.
+  Rig's window closing closes them too, so it still quits; RigAppDelegate never quits because a plugin's window was the
+  last one closed while Rig's is there (minimised).
+- **Page.** `pluginPanels` entries have `window` (the title, or ""): plugin-panel.js draws Open window beside the plugin's
+  name while it runs (44 px, held under Perform Lock) → `rigShell.pluginWindowOpen {id}`. `rig.plugins.openWindow(id)`;
+  Settings › Plugins has it beside Stop (`pl-window-<id>`). The iPad app and the remote draw neither: they load none of
+  this code.

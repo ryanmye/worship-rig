@@ -1266,3 +1266,26 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Publishing**: `release-plugin.sh` needs no new option. A release with a higher minRig goes beside the listed one;
   one with the same or a lower minRig takes the place of the older releases it covers. Revoking the entry's own
   release makes the next one the entry.
+
+## D70: A plugin may have its own window (plugin API 1.2 `window`, Rig 2.3; coordinator's brief, 2026-12-21)
+
+- **What.** An integration with the new `window` permission (manifest `"api": "1.2"`, a `window: {entry, title, width,
+  height, minWidth?, minHeight?}` block, minRig 2.3.0) gets one window with a page it draws itself, as instrument
+  plugins have in other hosts. The sheet says "Open its own window". API 1.0 and 1.1 plugins are unchanged. The Mac app
+  only.
+- **D68 stands.** A plugin still never draws in Rig's own window; the sidebar panel stays declarative.
+- **Its page is a second sandbox, not a second plugin.** The plugin's own origin, files and policy, in a process of its
+  own, with no Rig API: it can only exchange JSON with the plugin's main page, within Rig's sizes and rates. A window
+  that hangs or crashes costs the plugin its window and nothing else; the third crash in 10 minutes stops the plugin.
+- **More is off than in the hidden page**, because this one gets clicks and keys, and WebKit allows more on a user's
+  gesture: sound (PANIC couldn't stop it, so a plugin that wants sound plays notes, D67), the clipboard, file panels, the
+  share sheet, full screen, picture in picture, the pointer. Nothing can be dragged out or dropped in, and the
+  right-click menu has Copy and Paste only.
+- **Only the user opens it**: Rig's Open window button (the plugin's sidebar tab, held under Perform Lock; its page in
+  Settings › Plugins), or the plugin within 2 s of the user's input on its panel, once per input. A plugin can't put a
+  window back that the user closed.
+- **It is Rig's window.** Title "<Name> (plugin)", never above Rig's window, never full screen, its place remembered and
+  brought back onto a screen that is there. It closes with the plugin's run and with Rig's own window.
+- **Esc in it is PANIC**, before the page sees the key, in a text field too; Rig's menu shortcuts come before the page.
+  Computer-key notes don't play from it. One exception, macOS's: while a system pop-up menu is open there (a `<select>`,
+  the right-click menu), Esc closes that first, as it does in Rig's own window.
