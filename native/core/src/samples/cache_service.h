@@ -1,6 +1,7 @@
 // "cache" service (M10): preload / estimate / sampleStatus / reloadManifests over BufferCache + SampleRegistry
 // (contract 1.2, 6.4 `cache`, `get sampleStatus`), plus the hooks T08/T13 need (see the T06 report).
 #pragma once
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
@@ -141,6 +142,10 @@ class CacheServiceImpl final : public rig::CacheService {
   std::vector<std::string> lowResSavedPins_;
   bool lowRes_ = false, rewarming_ = false, rewarmInSync_ = false;
   std::size_t rewarmDone_ = 0;
+  // NEXTSONG (D91): a pass that stopped for want of room is tried again: the song before gives its samples back a moment
+  // after its channels are gone
+  bool rewarmShort_ = false;
+  std::chrono::steady_clock::time_point rewarmAt_{};
   std::size_t rewarmRequested_ = 0;  // O-AW-4: decodes the current rewarm pass requested (0 = no samples event)
   // Lane F2 (O-AW-F2): the last `loaded` the shim was told per sampler id (events and one-sampler sampleStatus
   // answers): the "known" samplers and the baseline emitSampleChanges diffs against

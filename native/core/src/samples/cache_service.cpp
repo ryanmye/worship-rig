@@ -452,6 +452,8 @@ void CacheServiceImpl::setLowResource(bool on) {
 void CacheServiceImpl::rewarmPins() {
   if (rewarming_ || pinJobs_.empty()) return;
   rewarming_ = true;
+  rewarmShort_ = false;
+  rewarmAt_ = std::chrono::steady_clock::now();
   rewarmRequested_ = 0;
   rewarmFrom(0);
 }
@@ -464,7 +466,10 @@ void CacheServiceImpl::rewarmFrom(std::size_t i) {
     const SampleJob job = pinJobs_[i].second;
     if (!cache_.pins().count(key) && !cache_.pins().count(job.url)) continue;
     if (cache_.has(key) || cache_.has(cache_.keyOf(job.url, job.midi, job.opts.maxSec))) continue;
-    if (!cache_.roomFor(cache_.estimateBytes({key}).bytes)) break;
+    if (!cache_.roomFor(cache_.estimateBytes({key}).bytes)) {
+      rewarmShort_ = true;
+      break;
+    }
     rewarmInSync_ = true;
     ++rewarmRequested_;
     const std::size_t before = rewarmDone_;
@@ -588,6 +593,8 @@ std::string CacheServiceImpl::preload(const yyjson_val *patches, std::string_vie
 std::size_t CacheServiceImpl::pump() {
   const std::size_t n = cache_.pump();
   cache_.collect();
+  if (rewarmShort_ && realtime(cfgOf(model_)) && std::chrono::steady_clock::now() - rewarmAt_ > std::chrono::milliseconds(200))
+    rewarmPins();
   ops_.erase(std::remove_if(ops_.begin(), ops_.end(), [](const auto &o) { return o->finished; }), ops_.end());
   return n;
 }

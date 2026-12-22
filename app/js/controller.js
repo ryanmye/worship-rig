@@ -1186,7 +1186,7 @@ export function createController(o) {
     selected = { id, song: base };
     trialCommitted(id);
     if (opts._back) backAgain(opts._back);
-    else noteBack(was && !sameEntry(was, id, appliedIndex) && !isTrialId(was.id) && !isTrialId(id) ? was : null);
+    else if (!was || !sameEntry(was, id, appliedIndex)) noteBack(was && !isTrialId(was.id) && !isTrialId(id) ? was : null);
     // Lane S: the cue is spent once its entry plays (a cue on another song stays: GO is still to come)
     if (cue && sameEntry(cue, id, appliedIndex)) cue = null;
     publishCue();
@@ -2941,6 +2941,7 @@ export function createController(o) {
       cue = null;
       publishCue();
     }
+    if (back && !cue && !backTarget()) noteBack(null); // NEXTSONG: that place is another song's now
   }
 
   /**

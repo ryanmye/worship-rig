@@ -350,7 +350,7 @@ void ReverbUnit::apply(const Command &c) {
     if (!sl.unit) return;
     const double when = std::max(c.f.a, nextTime_);
     const bool close = c.f.d != 0;
-    if (!sl.ringing) wa::setNow(sl.in, 1, when);
+    if (!sl.ringing) wa::setNow(sl.in, 1, nextTime_);  // open until `when`
     if (close != sl.closed || !sl.ringing) {
       wa::rampTo(sl.in, close ? 0 : 1, when, kRingTau);
       sl.closed = close;

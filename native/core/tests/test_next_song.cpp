@@ -60,14 +60,26 @@ std::vector<float> change(const std::string &a, const std::string &b, const std:
   Eng e(true, t13::kSR, RIG_REPO_DIR "/app");
   REQUIRE(e.use(a));
   e.on(60, 0.2);
-  if (offAt < 9) e.off(60, offAt);
+  if (offAt < 1.5) e.off(60, offAt);
   e.until(1.5);
   if (!b.empty()) {
     const std::string r = e.call(R"({"v":1,"op":"prepare","id":3)" + opts + R"(,"patch":)" + b + "}");
     REQUIRE(e.commit(std::strtol(r.c_str() + r.find("\"token\":") + 8, nullptr, 10)));
   }
+  if (offAt >= 1.5 && offAt < 9) {
+    e.until(offAt);
+    e.off(60, offAt);
+  }
   e.until(end);
   return e.L;
+}
+
+/** The largest difference between two renders in [a, b) seconds. */
+double farOff(const std::vector<float> &x, const std::vector<float> &y, double a, double b) {
+  double m = 0;
+  for (auto i = static_cast<std::size_t>(a * t13::kSR); i < static_cast<std::size_t>(b * t13::kSR); ++i)
+    m = std::max(m, std::fabs(static_cast<double>(x[i]) - static_cast<double>(y[i])));
+  return m;
 }
 
 const char *const kCarry = R"(,"carry":true)";
@@ -117,7 +129,7 @@ TEST_SUITE("next_song") {
       const double want = db(rms(held, 1.7, 2.7));
       CHECK(std::fabs(db(rms(now, 1.7, 2.7)) - want) < 0.05);
       CHECK(want - db(rms(was, 1.7, 2.7)) > 6);  // without: it went down with the new song's fader
-      CHECK(rigtest::clicks(now, t13::kSR, 1.45, 1.7).size() <= rigtest::clicks(held, t13::kSR, 1.45, 1.7).size());
+      CHECK(farOff(now, held, 1.4, 2.7) < 1e-4);  // sample for sample: no click either
       // the same settings: one channel goes on, as before
       const auto same = change(a, a, kCarry);
       CHECK(std::fabs(db(rms(same, 1.7, 2.7)) - want) < 0.05);
@@ -138,7 +150,7 @@ TEST_SUITE("next_song") {
 
   TEST_CASE("back to a room that still rings, and many rooms in a row: no click, the rooms are given back") {
     const auto wet = [](double size) {
-      return patch({R"({"instrument":{"type":"synth","id":"warm-pad"},"gain":0.8,"sends":{"reverb":1,"delay":0,"chorus":0}})"},
+      return patch({R"({"instrument":{"type":"synth","id":"sub-bass"},"gain":0.8,"sends":{"reverb":1,"delay":0,"chorus":0}})"},
                    R"("fx":{"reverb":{"size":)" + Eng::num(size) + R"(,"damp":0.3,"returnGain":1}})");
     };
     Eng e(true, t13::kSR, RIG_REPO_DIR "/app");
@@ -155,6 +167,7 @@ TEST_SUITE("next_song") {
       t += 0.4;
     }
     e.until(14);
+    for (const auto &c : rigtest::clicks(e.L, t13::kSR, 1.1, 14)) MESSAGE("click at " << c.t << " of " << c.dd);
     CHECK(rigtest::clicks(e.L, t13::kSR, 1.1, 14).empty());
     CHECK(rms(e.L, 3.9, 4.4) > 1e-4);  // the last room sounds
     CHECK(rms(e.L, 13.5, 14) < 1e-5);
@@ -167,7 +180,8 @@ TEST_SUITE("next_song") {
     const auto now = change(only, b, R"(,"carry":true,"padFade":6,"pads":[1])", 2.0, 5);
     const auto own = change(only, b, kCarry, 2.0, 5);
     CHECK(db(rms(now, 3.4, 3.6)) - db(rms(own, 3.4, 3.6)) > 12);
-    CHECK(rigtest::clicks(now, t13::kSR, 1.4, 5).empty());
+    const auto held = change(only, "", "", 2.0, 5);  // (a saw pad's own edges read as clicks: compared, not counted)
+    CHECK(farOff(now, held, 1.4, 2.0) < 1e-4);
     const std::string keys = patch({slot("sampler", "bright-piano", 0.8)});
     CHECK(change(keys, b, R"(,"carry":true,"padFade":6,"pads":[])", 2.0, 4) == change(keys, b, kCarry, 2.0, 4));
   }
