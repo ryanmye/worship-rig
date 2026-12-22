@@ -3,7 +3,7 @@
 // a load that works clears the flag.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, RELOAD_KEY } from '../../../app/remote/full/boot.js';
+import { boot, RELOAD_KEY, RETRY_MS } from '../../../app/remote/full/boot.js';
 import { fakeStorage } from './full-fakes.mjs';
 
 function env(results) {
@@ -33,6 +33,19 @@ test('a failed module load reloads once; failing again shows the message, never 
   assert.equal(await boot(e.o), 'failed', 'and none on a further manual reload while the flag stands');
   assert.deepEqual(e.log, ['load:fail', 'reload', 'load:fail', 'fail:Importing a module script failed.', 'load:fail',
     'fail:Importing a module script failed.']);
+});
+
+test('the message page tries again by itself, slowly, until it works (a phone on a stand has nobody to tap)', async () => {
+  const e = env(['fail', 'fail', 'fail', 'ok']);
+  e.o.retry = (ms) => e.log.push(`retry:${ms}`);
+  assert.equal(await boot(e.o), 'reloading');
+  assert.equal(e.log.includes(`retry:${RETRY_MS}`), false, 'the first reload is at once');
+  assert.equal(await boot(e.o), 'failed');
+  assert.equal(await boot(e.o), 'failed');
+  assert.equal(await boot(e.o), 'ok');
+  assert.equal(e.log.filter((x) => x === `retry:${RETRY_MS}`).length, 2);
+  assert.ok(RETRY_MS >= 5000, 'never a fast loop');
+  assert.equal(e.storage.getItem(RELOAD_KEY), null);
 });
 
 test('a load that works clears the flag (a later failure in this tab may reload once again)', async () => {
