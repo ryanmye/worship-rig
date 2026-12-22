@@ -209,6 +209,7 @@
 /* ATTACK (D72): the track's box is 28 px; these take a 44 px touch without moving anything (nothing beside is tappable) */
 .v6.v6-edit .v6e-tall .ev2-ws-track { height: 44px; margin: -8px 0; }
 .v6.v6-edit .v6e-tall .ev2-ws-input { height: 44px; }
+.v6.v6-edit .v6e-fxspace .toggle { min-height: 44px; }
 .v6.v6-edit .v6e-advrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-tonehost { min-height: 0; }

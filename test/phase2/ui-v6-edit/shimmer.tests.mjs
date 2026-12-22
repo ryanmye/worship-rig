@@ -55,7 +55,7 @@ export async function shimmerEditTests({ T, page, ev, until, tid, toEdit, assert
         assert.match(await text('v6e-fx-shimmer'), /Clear.*50/s);
         assert.match(await text('v6e-fx-shimmersay'), /In this browser.*Worship Rig app/s);
         assert.equal(await named(), undefined, 'a room with shimmer is the song’s own');
-        assert.ok((await box(tid('v6e-fx-shimmerfifth'))).h >= 32);
+        assert.ok((await box(tid('v6e-fx-shimmerfifth'))).h >= 44);
         await page.click(tid('v6e-fx-shimmerfifth'));
         await until(() => window.__rig.store.currentSong().patch.fx.reverb.shimmerFifth === 1);
         assert.equal(await page.getAttribute(tid('v6e-fx-shimmerfifth'), 'aria-pressed'), 'true');
@@ -79,4 +79,27 @@ export async function shimmerEditTests({ T, page, ev, until, tid, toEdit, assert
       }
       await rebase();
     });
+
+  await T('SHIMMER (D77): Perform’s Room list (ten now) fits its window, the last room included', async () => {
+    const size = page.viewportSize();
+    try {
+      for (const [width, height] of [[1024, 700], [820, 1180]]) {
+        await page.setViewportSize({ width, height });
+        await ev(() => window.__rig.ctx.setView('perform'));
+        await page.click(tid('v6-space'));
+        await until(() => !!document.querySelector('[data-testid="v6-space-pop"]'));
+        const r = await ev(() => [...document.querySelectorAll('[data-testid="v6-space-pop"], .v6-spacepop .v6-room')]
+          .map((e) => e.getBoundingClientRect()).map((b) => [b.left, b.top, b.right, b.bottom]));
+        assert.equal(r.length, 11);
+        for (const [l, t, rt, b] of r) {
+          assert.ok(l >= 0 && t >= 0 && rt <= width && b <= height, `${width}x${height}: ${[l, t, rt, b]}`);
+        }
+        await page.keyboard.press('Escape');
+        await until(() => !document.querySelector('[data-testid="v6-space-pop"]'));
+      }
+    } finally {
+      await page.setViewportSize(size);
+      await toEdit();
+    }
+  });
 }
