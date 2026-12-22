@@ -1139,6 +1139,7 @@ async function runMode(mode, browser) {
       assert.deepEqual([r.visible, r.selected, r.tabbable, r.wired], [1, 1, 1, true]);
       assert.deepEqual(r.where, {
         Audio: 'sound', 'Voices and buffer': 'sound', Click: 'sound',
+        Recording: 'sound', // STEMS (D78): hidden here, the web engine has no parts
         MIDI: 'keyboards', 'Computer keyboard': 'keyboards', 'Learned controls': 'midilearn', 'MIDI Learn': 'midilearn',
         'Song bank': 'samples', 'My Pads': 'samples', 'My Samples': 'samples',
         'Right sidebar': 'layout', Perform: 'layout',
