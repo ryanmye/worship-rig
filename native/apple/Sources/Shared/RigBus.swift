@@ -349,6 +349,36 @@ final class RigBus: NSObject, RigShellFeature {
         DispatchQueue.main.async { [weak bus] in bus?.deliverV2(f, m) }
     }
 
+    /// PHONECARD (D92): a phone's message about a plugin's card, already gated by the server; RigPluginPanels checks the
+    /// plugin and the item.
+    private static let onPlugin: rig_remote_plugin_fn = { ctx, json in
+        guard let ctx = ctx, let json = json else { return }
+        let s = String(cString: json)
+        let bus = Unmanaged<RigBus>.fromOpaque(ctx).takeUnretainedValue()
+        DispatchQueue.main.async { [weak bus] in bus?.deliverPlugin(s) }
+    }
+
+    private func deliverPlugin(_ json: String) {
+        #if os(macOS)
+        if running { host?.pluginPanels?.phone(json) }
+        #endif
+    }
+
+    /// The server started or stopped: what the phones may see goes to a new one, and no card is open on an old one's.
+    private func pluginsRemoteChanged() {
+        #if os(macOS)
+        host?.pluginPanels?.remoteChanged()
+        #endif
+    }
+
+    /// PHONECARD: what the phones may see of the plugins (rig_remote.h).
+    func publishPlugins(_ json: String) {
+        guard let r = remote, running else { return }
+        if json.withCString({ rig_remote_publish_plugins(r, $0, json.utf8.count) }) != 1 {
+            NSLog("rig remote: a plugin card was refused (%d bytes)", json.utf8.count)
+        }
+    }
+
     /// Switch the server on or off; nil, or the reason it could not start. On with a Full remote setting other than
     /// the running server's: stopped and started again with it (rig_remote_set_v2 is refused while running).
     @discardableResult
@@ -358,6 +388,7 @@ final class RigBus: NSObject, RigShellFeature {
             if let r = remote { rig_remote_stop(r) }
             running = false
             v2Started = false
+            pluginsRemoteChanged() // PHONECARD
             setPowerHeld(false)
             deliverInfoSoon()
             return nil
@@ -376,9 +407,11 @@ final class RigBus: NSObject, RigShellFeature {
             v2Started = false
             restarted = true
         }
+        let fresh = !running
         if !running {
             let ctx = Unmanaged.passUnretained(self).toOpaque()
             let wantV2: Int32 = v2On ? 1 : 0
+            _ = rig_remote_set_plugins(r, Self.onPlugin, ctx) // PHONECARD
             if rig_remote_set_v2(r, wantV2, Self.onV2, ctx) != 1 { NSLog("rig remote: rig_remote_set_v2 refused") }
             // REMOTE-FULL §4.12 (step 4): the full page's static route over the bundle's app/ folder, its files under
             // /v/<build>/ (immutable for a year: version + core sha, staticBuild). Inert with v2 off.
@@ -409,6 +442,7 @@ final class RigBus: NSObject, RigShellFeature {
         rig_remote_set_screen_locked(r, screenLocked ? 1 : 0)
         rig_remote_set_phones_can_approve(r, phonesCanApprove ? 1 : 0) // D52: every start
         if let s = lastState { Self.publish(r, s) }
+        if fresh { pluginsRemoteChanged() } // PHONECARD
         setPowerHeld(true)
         deliverInfoSoon() // the page's remote-host starts or stops on it (remote-mac.js)
         return nil

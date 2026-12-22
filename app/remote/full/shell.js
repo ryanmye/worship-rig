@@ -485,9 +485,10 @@ export function mountShell(root, ctx) {
       ? 'Full access: this device can edit songs, sounds, setlists, charts and notes, also while the Mac is locked.'
       : tier === 'charts'
         ? 'Charts & notes: this device can view, write and import charts and notes, change songs and snapshots, turn '
-          + 'the drone on or off and PANIC. Everything else is read-only here. While the Mac is locked: charts, notes '
+          + 'the drone on or off, play and stop a plugin such as Ambient, and PANIC. Everything else is read-only here. While the Mac is locked: charts, notes '
           + 'and PANIC.'
-        : 'Control: this device can change songs and snapshots, turn the drone on or off and PANIC. Everything else '
+        : 'Control: this device can change songs and snapshots, turn the drone on or off, play and stop a plugin such '
+          + 'as Ambient, and PANIC. Everything else '
           + 'is read-only here: ask for Charts & notes to fix a chart, or Full access for everything.';
     check.hidden = !(live && tier !== 'trusted' && trust.pending && trust.check);
     const asked = SCOPE_LABEL[trust.scope] || SCOPE_LABEL.full;

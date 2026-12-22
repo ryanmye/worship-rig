@@ -20,6 +20,8 @@
 #include <string_view>
 #include <vector>
 
+#include "remote_plugins.h"
+
 namespace rig::hostkit::remote::v2 {
 
 /**
@@ -87,7 +89,8 @@ struct V2Limits {
 // ---- messages from a device
 
 // D52: Allow / Deny / NewCode are a full-access device's answers to Allow requests and its New code (the server's own)
-enum class Kind : std::uint8_t { Hello, Cmd, Get, Trust, Sub, Op, Act, Ping, Allow, Deny, NewCode, Bad };
+enum class Kind : std::uint8_t { Hello, Cmd, Get, Trust, Sub, Op, Act, Ping, Allow, Deny, NewCode,
+                                  Plugin, Bad };  // Plugin: PHONECARD (remote_plugins.h), the server's own too
 
 struct Message {
   Kind kind = Kind::Bad;
@@ -109,6 +112,7 @@ struct Message {
   std::uint32_t slots = 0;  // bit i = slot i
   bool out = false, rta = false;
   bool subOk = false;
+  PluginMessage plugin;  // PHONECARD
   /** PANIC, however it is sent (cmd panic, act panic): its own bucket, never the in-flight cap or per-IP ceiling. */
   bool isPanic() const { return (kind == Kind::Cmd && cmd == "panic") || (kind == Kind::Act && panicAct); }
 };

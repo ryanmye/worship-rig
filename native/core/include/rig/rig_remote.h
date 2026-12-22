@@ -61,6 +61,25 @@ RIG_HOSTKIT_API char *rig_remote_info_json(rig_remote *r);
 RIG_HOSTKIT_API void rig_remote_new_code(rig_remote *r);
 RIG_HOSTKIT_API void rig_remote_forget_all(rig_remote *r);
 
+/* ---- PHONECARD (Rig 2.7, D92): the controls of a plugin that plays, on both remotes. Nothing is sent to a phone while
+ * nothing is published in "list". */
+
+/**
+ * What phones may see: {"ack":n,"asleep"?:true,"list":[card…],"can":[{"id","title","name"}…]}, at most 64 KB. `list`: the
+ * plugins that play and the ones whose card is open on a phone (these with their "items"); `can`: what a phone's `list`
+ * request is answered with (never sent by itself); `ack`: the last message's `n` the cards have seen. 1 = taken.
+ */
+RIG_HOSTKIT_API int rig_remote_publish_plugins(rig_remote *r, const char *json, size_t len);
+/**
+ * A phone's message, already checked for who may (Perform Lock and the screen lock refuse a device without Full access),
+ * for its rate and its form, and written again: {"do":"input","n","device","id","item","value"?,"seen"?},
+ * {"do":"start"|"stop","n","device","id"}, or {"do":"open","ids":[…]}: the cards open on phones now. Which plugin and
+ * which item exist is the host's to check. It never counts as the user's input at the Mac. Server thread.
+ */
+typedef void (*rig_remote_plugin_fn)(void *ctx, const char *msg_json);
+/** Only before rig_remote_start: 1 = taken, 0 = running (ignored). */
+RIG_HOSTKIT_API int rig_remote_set_plugins(rig_remote *r, rig_remote_plugin_fn on_message, void *ctx);
+
 /* ---- Bus v2 for the full remote (D49; native/docs/lanes/REMOTE-FULL.md §4.7). Off by default: until
  * rig_remote_set_v2(r, 1, …) no device can speak v2 and nothing below has any effect, so the basic page (D34) works
  * exactly as before. Device ids are the server's ("d1", "d2", …); tiers live in memory only and end with the pairing.

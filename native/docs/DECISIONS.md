@@ -1622,3 +1622,26 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Same limits as Apple Silicon for now.** Auto's 128 voices were sized on a Linux x86 machine, not on an M chip. The workflow
   prints what voices, the drone and Surround cost on GitHub's Intel machine; if 128 voices don't fit its budget, Intel gets 64.
 - Nobody here has an Intel Mac. The self-test runs on GitHub's; how it feels under the hands is not known, and the site says so.
+
+## D92: A playing plugin's controls are on the phones too (Rig 2.7; owner's ask, coordinator's brief, 2026-12-22)
+
+- **The ask.** With Ambient on the Mac, start it before the service, change the mood, make it quieter or stop it from a pocket.
+  This takes back the "not on the remote" of D68 and D81 for the card: the full panel stays the Mac's.
+- **The same card as the menu bar's (D81)**, on both remotes, drawn by Rig from the plugin's panel with plain text: at most four
+  items, the ones marked `mini` or Rig's own pick. The basic remote has the popover's switch (Songs / the plugin) and opens on
+  the plugin while one plays. The full remote has a module under the plugin's title, with a dot while it plays, and never goes
+  there by itself.
+- **Who may.** Every paired phone, at every level: a phone that may switch the drone on and change the song may start a plugin.
+  There is no view-only level today. Perform Lock and the Mac's screen lock hold the card as they hold a phone's other commands:
+  only a Full access phone works through them. The popover's card isn't held by Lock (D81), a phone's is: the popover is at the
+  Mac, in the player's hand.
+- **A phone is never the user at the Mac.** Its press goes to the plugin as panel input but doesn't count for `window.open`,
+  `songs.make` with `force`, `surround.set` or `sounds.import`. Its Start doesn't forgive a plugin that keeps crashing. It can't
+  install, enable, approve or set up a plugin.
+- **A button says what it showed.** Start / Stop is one button that flips. A press carries what the phone showed, and the Mac
+  drops it when the button is something else by then, so two phones that both press Stop don't start it again.
+- **Nothing is sent while no plugin plays.** A phone asks once per connection what could play; that answer is how it can start
+  one. The items go only while a phone has the card open, and the plugin hears that its panel shows only then.
+- **From the server to the app, not through Rig's page** (as D81): it works with the window hidden and the page busy.
+- **Not done: the whole panel in the full remote's sidebar.** It isn't free: 48 items and their updates would need their own
+  limits and their own rule for who may press what. The four on the card are the ones a pocket needs.

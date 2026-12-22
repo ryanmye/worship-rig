@@ -1043,6 +1043,8 @@ section.
   screen lock it still saves chart and notes edits (Ryan 2026-11-29, switch-on S5: a helper fixes a chart
   mid-service). Every other op of it is refused there, and its commands are PANIC-only, as Control's. A chart edit
   of the song on the Mac's screen is asked about on the page and written at once (D56, below).
+- Rig 2.7 (D92): a playing plugin's card (`t:'plugin'`) is Control's too: press, choose, slide, Start and Stop, as the
+  drone; under either Lock Full access only. CONTRACT_CHANGES "PHONECARD (2.7)".
 - `trusted` (Full access): everything (§4.3, §4.4), plus answering requests and New code, also under Lock.
 - The rank order is control < charts < trusted. The gates are the C++ `remote_v2` `gate` / `chartsOp` and
   remote-ops.js `tierError` / `chartsOp`, which share one case table (a node test reads the ctest's paths).

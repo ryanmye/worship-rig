@@ -14,6 +14,7 @@
 //                   card (PLUGCARD, D81): with a session open the menu-bar popover's page opens on the plugin's card, its
 //                     panel hears it is shown, a click on the next mood reaches the plugin and Rig's own tab; the
 //                     player's note leaves it paused; the popover closed, the panel is hidden again
+//                   phone (PHONECARD, D92): the same from a phone's messages, as RigBus hands them on
 //                   panic: a new session, a long note, the controller's PANIC: play.stopped {panic}, nothing held
 //                   run end: a new session, a long note, the plugin stopped: nothing held
 //                   clock (FULLER, D82): with this window covered the page asked for RigPageClock while a session was open, and
@@ -190,7 +191,7 @@ final class RigSelfTestPlay {
         press(integ, "start")
         poll(3, { [self] in logs().filter { $0.hasPrefix("start ok ") }.count > before }) { [self] started in
             if !started { bad.append("panic: the second play.start: \(logs().last { $0.hasPrefix("start ") } ?? "-")") }
-            stepCard { [self] in stepPanicNow(integ, next) }
+            stepCard { [self] in stepPhone { [self] in stepPanicNow(integ, next) } }
         }
     }
 
@@ -232,6 +233,31 @@ final class RigSelfTestPlay {
                     next()
                 }
             }
+        }
+    }
+
+    /// PHONECARD (D92): the server's messages as RigBus hands them on (the remote itself is off here: the `remote` rows'):
+    /// a card opened on a phone has the items and the panel is shown; a mood from it reaches the plugin and Rig's own tab,
+    /// a made-up item doesn't; closed, nothing is left of it.
+    private func stepPhone(_ next: @escaping () -> Void) {
+        guard let p = host.pluginPanels else { return next() }
+        p.phone(#"{"do":"open","ids":["\#(Self.id)"]}"#)
+        let open = p.phonesJSON() ?? ""
+        if !open.contains("\"id\":\"mood\"") || !open.contains("\"play\":\"playing\"") || open.contains("\"other\"") {
+            bad.append("phone: the open card is \(open)")
+        }
+        let mood = p.phone(#"{"do":"input","n":4,"device":"p1","id":"\#(Self.id)","item":"mood","value":"rain"}"#)
+        let other = p.phone(#"{"do":"input","n":5,"device":"p1","id":"\#(Self.id)","item":"other"}"#)
+        if !mood || other { bad.append("phone: mood \(mood), an item off the card \(other)") }
+        if p.phonesJSON()?.contains("\"ack\":5") != true { bad.append("phone: no ack") }
+        let heard = { [self] in
+            logs().contains { $0.hasPrefix("event panel.input ") && $0.contains("\"value\":\"rain\"") }
+        }
+        poll(2, heard) { [self] ok in
+            if !ok { bad.append("phone: its input did not reach the plugin: \(logs().suffix(4))") }
+            p.phone(#"{"do":"open","ids":[]}"#)
+            if p.phonesJSON()?.contains("\"items\"") == true { bad.append("phone: closed, and its items still go") }
+            next()
         }
     }
 

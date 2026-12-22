@@ -194,6 +194,11 @@ final class RigSelfTestPlugins {
             p.onEvent = { [weak self] id, name, detail in
                 self?.events.append((id, name, detail, Date()))
             }
+            if RigSelfTestPhone.dir != nil { // PHONECARD: a real plugin and a real phone page, nothing else
+                let step = RigSelfTestPhone(host: host, report: report, plugins: p,
+                                            allow: { [weak self] id in self?.allow(p, id) })
+                return step.run { [self] in finish(done) }
+            }
             rowInstall { [self] in
                 rowEscape { [self] in
                     rowBridge { [self] in

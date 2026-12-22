@@ -1531,6 +1531,18 @@ final class RigPluginSession {
         return ["v": 1, "t": "event", "name": "panel.input", "data": data]
     }
 
+    /// PHONECARD (D92): input from a paired phone. Only an item of the card, and only a button that still is what the phone
+    /// showed. It is never the user's input at the Mac: nothing here lets window.open, sounds.import, surround.set or
+    /// songs.make `force` through (`userInput` does, and only the Mac's own panel, card and window call it).
+    func phoneInput(_ itemId: String, _ value: Any?, seen: Any?, now: TimeInterval) -> [String: Any]? {
+        guard let item = RigPluginCard.pick(panel.items ?? []).first(where: { $0["id"] as? String == itemId }),
+              RigPhoneCards.same(item, seen) else {
+            bump("phoneInputRefused")
+            return nil
+        }
+        return panelInput(itemId, value, now: now)
+    }
+
     /// PANELS: the panel shows or hides (or the run has just started): the `panel.shown` event, or nil.
     func panelShown(_ shown: Bool) -> [String: Any]? {
         guard welcomed, !stopping, !ended, has("panel") else { return nil }

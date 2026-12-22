@@ -143,7 +143,7 @@ test('layout: modules, phone tabs and the friendly / Mac-only lists are well for
     pathToFileURL(path.join(APP, 'remote/full/layout.js')).href);
   const ids = MODULES.map((m) => m.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual(MODULES.filter((m) => m.tab).map((m) => m.id), ['play', 'setlist', 'chart', 'edit']);
+  assert.deepEqual(MODULES.filter((m) => m.tab).map((m) => m.id), ['play', 'setlist', 'chart', 'edit', 'plugins']);
   for (const m of MODULES) {
     const places = ['view', 'side', 'bank', 'panel'].filter((k) => m[k]);
     assert.equal(places.length, 1, `${m.id}: one place`);

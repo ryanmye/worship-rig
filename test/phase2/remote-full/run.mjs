@@ -19,6 +19,8 @@
 // RF_PHONE_UA: the phone pages' User-Agent (CI 46354327471: on the macOS WebKit runner a phone's default name is
 // "Mac", which the store keeps as "Mac (remote)"; RF_PHONE_UA='… (Macintosh; …)' gets that name under Chromium).
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import net from 'node:net';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -1751,6 +1753,10 @@ if (IS_WEBKIT) {
 }
 
 dog.stop();
+{ // PHONECARD (D92): a playing plugin's card on this page
+  const c = spawnSync(process.execPath, [fileURLToPath(new URL('./cards.mjs', import.meta.url))], { stdio: 'inherit', timeout: 240000 });
+  results.push({ name: 'cards.mjs', ok: c.status === 0 });
+}
 const failed = results.filter((r) => !r.ok);
 if (VERBOSE && failed.length) console.log(failed.map((f) => f.name).join('\n'));
 console.log(`\nremote-full: ${results.length - failed.length}/${results.length} passed${skippedNote()}`);
