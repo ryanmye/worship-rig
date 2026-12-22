@@ -1541,13 +1541,17 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **A stopped plugin's card stays until the popover closes**, with Start, so PANIC or a wrong tap can be undone there. After that
   the plugin is started in Rig's window or by its shortcut.
 
-## D82: A plugin's notes keep their time while Rig's window is hidden (Rig 2.6, 2026-12-22)
+## D82: What a player hears keeps its time while Rig's window is hidden (Rig 2.6; owner's ask, 2026-12-22)
 
 - Heard with Ambient playing and only the menu bar showing: "it feels a bit emptier than the recordings". The page's queue hands a
-  note to the engine 120 ms ahead, from a 40 ms timer. WebKit runs a hidden page's timers once a second, so all notes due within a
-  second were played together, up to 0.9 s late: a phrase became one or two strokes. No note was lost or refused.
-- **Swift keeps the time** while a session is open and the main window isn't seen: a 40 ms timer calls the same function by
-  `evaluateJavaScript`, which runs at once in a throttled page (as the menu bar's state does). With the window in front nothing changes.
-- Not a longer look-ahead while hidden: the engine can't take a queued note back, so Stop, PANIC and the player's own note would
-  each leave a click up to a second later.
-- Not WebKit's private switch for hidden timers: it would wake every timer of the page, and may go away.
+  plugin's note to the engine 120 ms ahead, from a 40 ms timer. WebKit runs a hidden page's timers once a second, so all notes due
+  within a second were played together, up to 0.9 s late: a phrase became one or two strokes. No note was lost or refused.
+- **The page asks the Mac for a clock** while it is hidden and a timer that matters waits: a script from Swift every 40 ms, which
+  runs at once in a throttled page (as the menu bar's state does). It is let go a second after the last one. With the window in front
+  nothing changes.
+- **What uses it**: any plugin's notes and the way its recordings give way to the player; a scene's half-second glide of the sends
+  and rooms, which was one jump up to a second late; the last value of a learned knob; and what the plugins and phones are told
+  (the song, the scene, an edit), which SetFlow and a setlist follow. Decorations, saves, watchdogs and the lag probe wait as before.
+- Not a longer look-ahead for notes: the engine can't take a queued note back, so Stop, PANIC and the player's own note would each
+  leave a click up to a second later. Not the core's meter tick: it falls to 4 a second when no meter shows, which is most of the
+  time in a hidden window. Not WebKit's private switch for hidden timers: it would wake every timer of the page.

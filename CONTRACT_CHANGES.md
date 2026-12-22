@@ -18566,10 +18566,13 @@ untouched; no new third-party code; no bridge change.
 - **Tests.** test/phase2/mini/cards.mjs (run.mjs runs it), tests/plugins/panel.swift `testPanelCard`, panel-vectors.json, unit
   plugins/panel and native-shell/menubar, the self-test's plugins-play row (the card in the popover's own web view).
 
-## FULLER (2.6): a plugin's notes keep their time with the window hidden (D82)
+## FULLER (2.6): quick timers, on time with the window hidden (D82)
 
-- `RigPluginPlay` runs a 40 ms timer while a play session is open and `RigApp.visible` is false (`RigPluginPlayRuns.pulses(seen:)`),
-  and calls `__rigShell.pluginPlayPulse()` (main.js → `createPluginActions().pulse()` → `createPlayHost().pulse()`, the queue's own
-  tick). At most one call waits for the page. No change to the plugin API, the caps, the queue or a visible window.
-- Tests: unit plugins/play (the pulse alone keeps each note's time), tests/plugins/play.swift (when it runs), the self-test's
-  plugins-play row (its window is covered).
+- `app/js/shared/quick-timers.js` `createQuickTimers({hidden, ask, now?, timers?})`: setTimeout / setInterval / clear* over the page's
+  own, plus `tick()` for the shell and `visibility()`. main.js makes one in the native Mac app only; `controller`, `plugin-actions`
+  and `remote-host` take it as an optional `quick` (absent: `timers`, as before; Electron, a browser and the iPad have none).
+- rigShell `pageClock {on}` (page → `RigPageClock.swift`) and `__rigShell.pageClockTick()` every 40 ms (Swift → page), one at a time;
+  a new document starts with it off.
+- On it: `createPlayHost`'s queue, `createSoundHost`'s duck timer, the controller's `glideMix` and learned-knob write, remote-host's
+  `patch` and `ctl` feeds. No change to the plugin API, the caps or a visible window.
+- Tests: unit shared/quick-timers (a page whose timers run once a second), the self-test's plugins-play row (`clockTicks`).

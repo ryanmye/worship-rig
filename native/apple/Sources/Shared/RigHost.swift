@@ -50,6 +50,7 @@ final class RigHost: NSObject, ObservableObject {
     private(set) var pluginIntegrations: RigPluginIntegrations?
     /// PLAYNOTES (2.2): a plugin's notes (`play`, plugin API 1.1), made with `plugins`.
     private(set) var pluginPlay: RigPluginPlay?
+    let pageClock = RigPageClock() // FULLER (D82)
     private(set) var pluginPanels: RigPluginPanels?
     private(set) var pluginSetlist: RigPluginSetlist?
     private(set) var pluginSongs: RigPluginSongs?
@@ -201,6 +202,8 @@ final class RigHost: NSObject, ObservableObject {
         menuBar.host = self
         menuBar.start() // after bus and app have their host: it joins the hub and takes onVisibility
         hotkeys.host = self
+        pageClock.host = self
+        shellRouter.register(pageClock)
         importer.host = self
         // lane PL2: the developer switch is read once, here (the self-test turns plugins on in its own step, on a
         // temporary root: enableSelfTestPlugins). PLUGINS21: plugins for everyone, with the catalogue
@@ -352,6 +355,7 @@ final class RigHost: NSObject, ObservableObject {
         post(Self.releasePage)
         bus.pageCommitted()
         #if os(macOS)
+        pageClock.pageCommitted()
         hotkeys.pageCommitted() // lane N8: another document's hot keys go (the new page mirrors its own)
         pluginIntegrations?.pageReloaded() // SETFLOWTEST: the new document watches nothing for integrations yet
         pluginPlay?.pageReloaded() // PLAYNOTES: the new document has no play session; the core released the notes

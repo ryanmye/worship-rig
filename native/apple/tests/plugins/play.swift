@@ -194,12 +194,4 @@ func testPlay(_ scratch: String) {
     expect((a1["caps"] as? [String: Any])?["level"] as? Bool == false
            && (a3["caps"] as? [String: Any])?["level"] as? Bool == true, "play: caps.level from the page")
     expect((a2["caps"] as? [String: Any])?["places"] as? Bool == false, "play: places false when the page can't aim")
-
-    // FULLER (D82): Swift keeps the notes' time only while a session is open and the main window isn't seen
-    var pulsing = RigPluginPlayRuns()
-    expect(!pulsing.pulses(seen: false) && !pulsing.pulses(seen: true), "play: no pulse without a session")
-    pulsing.started("org.example.t", 1)
-    expect(pulsing.pulses(seen: false) && !pulsing.pulses(seen: true), "play: a pulse while the window is hidden")
-    pulsing.closed("org.example.t")
-    expect(!pulsing.pulses(seen: false), "play: no pulse after the session")
 }

@@ -232,6 +232,7 @@ function isButtonish(el) {
  * @param {Window|EventTarget|null} [o.win]
  * @param {object|null} [o.rig]  window.rig (Electron's preload, or the native shell's app/js/native-shell)
  * @param {{setTimeout,clearTimeout,setInterval,clearInterval}} [o.timers]
+ * @param {{setTimeout,clearTimeout}} [o.quick] FULLER (D82): on time while the window is hidden (shared/quick-timers.js); default o.timers
  * @param {() => number} [o.now]
  * @param {number} [o.watchdogMs=1000]
  * @param {boolean} [o.autoRestart=true]
@@ -267,6 +268,7 @@ export function createController(o) {
     setInterval: (...a) => globalThis.setInterval(...a),
     clearInterval: (id) => globalThis.clearInterval(id),
   };
+  const quick = o.quick || timers;
   const now = o.now || (() => Date.now());
   const watchdogMs = o.watchdogMs ?? 1000;
   const autoRestart = o.autoRestart !== false;
@@ -1248,7 +1250,7 @@ export function createController(o) {
       if (!Number.isFinite(start)) continue;
       mixGlides.set(path, { from: start, to: v, v: start, k: 0, t0: now() });
     }
-    if (mixGlides.size && mixTimer === null) mixTimer = timers.setTimeout(mixStep, SCENE_STEP_SEC * 1000);
+    if (mixGlides.size && mixTimer === null) mixTimer = quick.setTimeout(mixStep, SCENE_STEP_SEC * 1000);
   }
   function mixStep() {
     mixTimer = null;
@@ -1266,7 +1268,7 @@ export function createController(o) {
     } finally {
       mixStepping = false;
     }
-    if (mixGlides.size) mixTimer = timers.setTimeout(mixStep, SCENE_STEP_SEC * 1000);
+    if (mixGlides.size) mixTimer = quick.setTimeout(mixStep, SCENE_STEP_SEC * 1000);
   }
   /**
    * D26.1: move the engine from what `a` plays to what `b` plays at a scene change: the drone's ON / sound / key and
@@ -2310,7 +2312,7 @@ export function createController(o) {
     }
     w.pending = v;
     if (w.timer !== null) return;
-    w.timer = timers.setTimeout(() => {
+    w.timer = quick.setTimeout(() => {
       w.timer = null;
       w.at = now();
       const val = w.pending;
@@ -2322,12 +2324,12 @@ export function createController(o) {
   /** One path's pending burst is dropped (S1: it was played on another song). */
   function dropLearnWrite(id) {
     const w = learnWrites.get(id);
-    if (w && w.timer !== null) timers.clearTimeout(w.timer);
+    if (w && w.timer !== null) quick.clearTimeout(w.timer);
     learnWrites.delete(id);
   }
   /** A song switch / dispose: a burst still waiting belongs to the song it was played on, so it is dropped. */
   function dropLearnWrites() {
-    for (const w of learnWrites.values()) if (w.timer !== null) timers.clearTimeout(w.timer);
+    for (const w of learnWrites.values()) if (w.timer !== null) quick.clearTimeout(w.timer);
     learnWrites.clear();
   }
 
@@ -5017,7 +5019,7 @@ export function createController(o) {
     watchdogTimer = null;
     if (backupTimer !== null) timers.clearTimeout(backupTimer);
     backupTimer = null;
-    if (mixTimer !== null) timers.clearTimeout(mixTimer); // D26.1
+    if (mixTimer !== null) quick.clearTimeout(mixTimer); // D26.1
     mixTimer = null;
     mixGlides.clear();
     if (lowResGcTimer !== null) timers.clearTimeout(lowResGcTimer);

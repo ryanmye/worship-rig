@@ -21,7 +21,7 @@ final class RigPluginPlay: NSObject, RigShellFeature {
     let methods: [String] = ["pluginPlayEvent", "pluginSetPlayUnder"]
     weak var plugins: RigPlugins?
     /// The runs that have a play session open on the page, or have had one.
-    private var runs = RigPluginPlayRuns() { didSet { updatePulse() } }
+    private var runs = RigPluginPlayRuns()
     var playing: [String: Int] { runs.playing }
     /// SOUNDS (D71): the same choice holds for a plugin's recordings (RigPluginSounds).
     var underChanged: ((String, Bool) -> Void)?
@@ -30,32 +30,6 @@ final class RigPluginPlay: NSObject, RigShellFeature {
     /// For the self-test and LANE.md.
     private(set) var stats: [String: Int] = [:]
     private func bump(_ k: String, _ n: Int = 1) { stats[k, default: 0] += n }
-    /// FULLER (D82): the notes' clock while the main window is hidden (RigPluginPlayRuns.pulses).
-    private var pulse: Timer?
-    private var pulseWaits = false
-    /// RigApp.setVisible, and every change of the open sessions.
-    func updatePulse() {
-        let on = runs.pulses(seen: plugins?.host?.app.visible ?? true)
-        guard on != (pulse != nil) else { return }
-        pulse?.invalidate()
-        pulse = nil
-        pulseWaits = false
-        guard on else { return }
-        let t = Timer(timeInterval: RigPluginPlayRuns.pulseEvery, repeats: true) { [weak self] _ in self?.pulseNow() }
-        t.tolerance = RigPluginPlayRuns.pulseEvery / 4
-        RunLoop.main.add(t, forMode: .common)
-        pulse = t
-    }
-
-    private func pulseNow() {
-        guard !pulseWaits, let wv = plugins?.host?.webView else { return } // a busy page gets one at a time
-        pulseWaits = true
-        bump("pulse")
-        wv.evaluateJavaScript("window.__rigShell && window.__rigShell.pluginPlayPulse && window.__rigShell.pluginPlayPulse()") {
-            [weak self] _, _ in self?.pulseWaits = false
-        }
-    }
-
     /// The events the page may send a plugin.
     static let events: Set<String> = ["play.stopped", "play.released", "play.player"]
 
