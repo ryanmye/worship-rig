@@ -18505,3 +18505,27 @@ untouched; no new third-party code; no bridge change.
 - **Not in it.** The plugin API's song format (`songs.make`) has no names for the rows; the held-chord readout shows the
   keys pressed, not Easy Chord's notes.
 - **Tests.** core tests/test_notefx.cpp; shell notefx; ui-v6-edit "ARP (D76)".
+
+## PLUGAUTO (2.6): plugins that update by themselves (D80)
+
+- **Rules**: `RigPluginAutoUpdate.swift` (pure). `route(…)`: catalogue | folder | nil; `on(route, choice)`; `check(installed,
+  staged, …)`: install | ask | no(why), asked in `offer` (staged) and in `commitStaged(refuse:)` (right before the install).
+  `RigPluginFolderLook` (lstat only; `waiting` for SF_DATALESS files and `.icloud`, `.part`, `.tmp`, `.download` names; reads
+  under `IOPOL_MATERIALIZE_DATALESS_FILES_OFF`), `RigPluginFolderWatch` (30 s, or 600 s when it looks half done).
+- **Store** (`rigPlugins` per id): `auto` (Bool, absent: the default) and `updated` {version, at}. `originClash(adopts:)`: a
+  folder copy whose signature holds may be replaced by a signed catalogue one. Signed to unsigned drops the approval; a
+  change between the two drops `auto`. An older Rig ignores both fields.
+- **RigPluginCatalogHost**: `route`, `autoUpdate`, `folderChanged`, `setAutoUpdate`, `opened`, `checkFolders`, `installed`,
+  `dropPending`; `pending` holds the route. `examine` compares a signed folder plugin with its folder off the main thread, after
+  each accepted catalogue, when Settings > Plugins opens, after an install and before a quiet install; files are read again only
+  when one changed. A failed quiet install starts the plugin again.
+- **RigPlugins.updateBusy(id)** (set in RigHost.attachPlugins): a play session, a sound, the plugin's window or import.
+- **rigShell** `pluginSetAutoUpdate {id, on}` → {ok}; `rig.plugins.setAutoUpdate(id, on)`. `pluginList` items add `autoUpdate`
+  (true | false | null), `updatesFrom` ('catalogue' | 'folder' | null), `folderChanged`, `lastUpdate`; `update` may have
+  `folder: true`. Page hook `__rigShell.pluginUpdated(name, version)`.
+- **Available**: a signed folder plugin that follows the catalogue shows Installed / Update, no longer "Added from a folder".
+- **UI**: a plugin's page > Update or remove: the switch (`pl-auto-<id>`), one line, "Updated to x on <day>."
+- **Sandbox**: the Mac app has none, so the folder is a path (`source`), as for Update from folder; no bookmark. macOS keeps the
+  access the folder panel gave.
+- **Self-test**: `plugins-update` (10 s; plugin budget 131 to 141 s, check.sh's outer limit 341 s).
+- **Tests**: swift-unit `autoupdate.swift`; settings suite "Update automatically (D80)"; settings-ui unit.

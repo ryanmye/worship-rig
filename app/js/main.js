@@ -1871,6 +1871,12 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
     import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${m.cleanPluginText(text, 80)}`))
       .catch(() => {});
   };
+  // PLUGAUTO (2.6, D80): a plugin was updated by itself. Said once, and never while Perform is locked for the service (as
+  // updateToastFor); its page in Settings has the version and the day.
+  globalThis.__rigShell.pluginUpdated = (name, version) => {
+    if (locked()) return;
+    import('./shared/plugin-text.js').then((m) => toast(m.updatedText(name, version))).catch(() => {});
+  };
   // PANELS (2.2, PANEL.md): plugin tabs in Perform's sidebar (plugin-panels.js, RigPluginPanels.swift). The Mac app
   // only (plugins run there; never the iPad app or the remote). plugin-panels.js is loaded only once a plugin has a
   // panel: these two stand in for its hooks until then, and the first answer to `pluginPanels` says whether one has.

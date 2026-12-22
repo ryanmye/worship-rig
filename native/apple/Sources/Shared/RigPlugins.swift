@@ -15,7 +15,9 @@
 // and "Update from folder" (pluginReload) are for everyone, and an unsigned plugin from a folder runs once the user
 // allowed it on the permission sheet; a com.ryanmye.* id still needs Worship Rig's signature
 // (RigPluginStore.reservedRule), a withdrawn version stays blocked, and a folder plugin and a catalogue plugin never
-// replace each other (RigPluginStore.originClash). Safe start (⌥ held at launch, or `RigPluginsOff`): listed,
+// replace each other (RigPluginStore.originClash), but for one: PLUGAUTO (2.6, D80) a signed plugin
+// from a folder goes on from the catalogue (RigPluginAutoUpdate.swift: what updates by itself, and when).
+// Safe start (⌥ held at launch, or `RigPluginsOff`): listed,
 // nothing starts by itself. Pause all works as before.
 //
 // Seams for the next lanes (LANE.md "Seams"):
@@ -50,7 +52,9 @@ final class RigPlugins: NSObject, RigShellFeature {
                              // lane PL7: Pause all plugins (PLUGINS-PROPOSAL §4.1, Q3)
                              "pluginPauseAll", "pluginExports",
                              // PLUGINS21 (2.1): the catalogue (Available) and a signed install from it
-                             "pluginCatalog", "pluginInstallAvailable"]
+                             "pluginCatalog", "pluginInstallAvailable",
+                             // PLUGAUTO (2.6): "Update automatically" on a plugin's page
+                             "pluginSetAutoUpdate"]
     weak var host: RigHost?
     let store: RigPluginStore
     var limits: RigPluginLimits
@@ -86,6 +90,8 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// stops at once" (quit).
     var windowPids: (() -> [pid_t])?
     var onStopAll: (() -> Void)?
+    /// PLUGAUTO (2.6): is a plugin playing, or `id` in the middle of something (a window, an import)? No update then.
+    var updateBusy: ((_ id: String) -> Bool)?
     /// Lane PL7 (PLUGINS-PROPOSAL §4.1, Q3 (a)): Pause all plugins. While on, running integrations are stopped and
     /// none starts (Run, launch, a crash restart's next start), and no export fires. Kept for this launch only: a
     /// relaunch starts the enabled integrations as before [guess: the spec doesn't say; LANE.md asks].
@@ -317,13 +323,24 @@ final class RigPlugins: NSObject, RigShellFeature {
 
     /// The main-thread half of every install (a folder, Reload, the catalogue, an update): a running copy of the same
     /// id is stopped and its runner dropped, then the staged folder is installed, disabled (S1).
+    /// `refuse` (PLUGAUTO, an automatic update): asked last, right before the install; an error installs nothing.
     func commitStaged(_ staged: RigPluginStore.Staged, origin: String,
+                      refuse: (() -> RigPluginFilesError?)? = nil,
                       done: @escaping (Result<RigInstalledPlugin, RigPluginFilesError>) -> Void) {
         let id = staged.manifest.id
         let go = { [weak self] in
             guard let self else { return }
             self.runners.removeValue(forKey: id)
-            do { done(.success(try self.store.commit(staged, origin: origin))) } catch let e as RigPluginFilesError {
+            if let e = refuse?() {
+                self.store.discard(staged)
+                done(.failure(e))
+                return self.changed()
+            }
+            do {
+                let p = try self.store.commit(staged, origin: origin)
+                self.catalog?.installed(id)
+                done(.success(p))
+            } catch let e as RigPluginFilesError {
                 done(.failure(e))
             } catch {
                 done(.failure(RigPluginFilesError(code: "failed", message: "\(error)")))
@@ -338,6 +355,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         stop(id, reason: RigPluginStopReason.remove) { [weak self] in
             guard let self else { return }
             self.runners.removeValue(forKey: id)
+            self.catalog?.dropPending(id)
             do {
                 try self.store.remove(id)
                 done(nil)
@@ -367,6 +385,10 @@ final class RigPlugins: NSObject, RigShellFeature {
                     // PLUGFOLDER (D66): added from a folder (a 2.0 install has no origin: folders only then)
                     "fromFolder": !store.fromCatalogue(p.id),
                     "update": catalog?.updateInfo(p) ?? NSNull(),
+                    // PLUGAUTO (D80): "Update automatically" (null: it can't), where from, and the last update
+                    "autoUpdate": catalog?.autoUpdate(p) ?? NSNull(),
+                    "updatesFrom": catalog?.route(p)?.rawValue ?? NSNull(),
+                    "folderChanged": catalog?.folderChanged(p) ?? false, "lastUpdate": store.lastUpdate(p.id) ?? NSNull(),
                     "enabled": p.enabled, "state": (r?.state ?? .stopped).rawValue, "reason": r?.reason ?? NSNull(),
                     "permissions": m.permissions, "settings": m.settings,
                     // lane PL4: the sheet (what the user approved; nil = never), Reload, the crash rule's stop, the
@@ -413,6 +435,7 @@ final class RigPlugins: NSObject, RigShellFeature {
         case "pluginCatalog":
             guard let c = catalog else { return reply(["ok": false, "error": "no catalogue"], nil) }
             if body["refresh"] as? Bool == true {
+                c.opened() // PLUGAUTO
                 c.refresh(reason: "settings") { reply(c.view(), nil) }
             } else {
                 reply(c.view(), nil)
@@ -420,6 +443,12 @@ final class RigPlugins: NSObject, RigShellFeature {
         case "pluginInstallAvailable":
             guard let c = catalog else { return reply(["ok": false, "error": "no catalogue"], nil) }
             c.install(id) { r in reply(Self.installAnswer(r), nil) }
+        case "pluginSetAutoUpdate":
+            guard let c = catalog, c.setAutoUpdate(id, body["on"] as? Bool == true) else {
+                return reply(["ok": false, "error": "it can’t update by itself"], nil)
+            }
+            changed()
+            reply(["ok": true], nil)
         case "pluginReload":
             // PLUGFOLDER (D66): "Update from folder", for everyone; only a plugin that came from a folder
             guard !store.fromCatalogue(id), let srcURL = store.source(id) else {

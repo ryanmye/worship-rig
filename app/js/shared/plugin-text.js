@@ -34,3 +34,13 @@ export function cleanPluginText(s, max) {
 export function cleanPluginName(s) {
   return cleanPluginText(s, NAME_MAX) || 'a plugin';
 }
+
+/**
+ * PLUGAUTO (2.6): the one notice after a plugin updated by itself.
+ * @param {*} name
+ * @param {*} version
+ * @returns {string}
+ */
+export function updatedText(name, version) {
+  return `${cleanPluginName(name)} updated to version ${cleanPluginText(version, 32)}.`;
+}
