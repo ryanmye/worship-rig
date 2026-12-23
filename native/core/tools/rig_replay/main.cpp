@@ -7,6 +7,7 @@
 // worst tenth of a second, the time spent on messages, and the engine's `stats`.
 // --repeat plays the whole span that often without writing anything: long enough for `sample <pid>` to look at.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
