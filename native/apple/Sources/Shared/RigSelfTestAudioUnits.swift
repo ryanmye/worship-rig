@@ -5,7 +5,7 @@
 //   audio-units  (required on a Mac) off: a song with one is silent and says why; on: DLSMusicDevice from the scan plays
 //                in its own process; its window opens (never shown); a setting changed there is in the song; its process
 //                is killed: Rig plays on and loads it again, settings kept; it is stopped (a hang): Rig plays on, the place
-//                says so, Try again brings it back; n switches between two songs with one each, a key held over
+//                says so, whoever asked for its window is answered, Try again brings it back; n switches between two songs with one each, a key held over
 //                each: every one plays, nothing is left behind; off again: nothing runs
 // The `audioUnits` section has the numbers: load, latency, render time, late blocks, memory.
 #if os(macOS)
@@ -61,10 +61,16 @@ final class RigSelfTestAudioUnits {
     }
     if (phase === 'window') {
       const ok = await au.openWindow(0, 'DLSMusicDevice');
-      const ms = await wait(() => au.status(0).window, 6000);
+      const ms = ok ? await wait(() => au.status(0).window, 6000) : -1;
       return JSON.stringify({ ok, ms });
     }
-    if (phase === 'hung' || phase === 'which') return JSON.stringify({ state: au.status(0) });
+    if (phase === 'ask') { // while its process is stopped: not waited for here
+      st.asked = null;
+      au.openWindow(0, 'DLSMusicDevice').then((ok) => { st.asked = ok; });
+      return JSON.stringify({ ok: true });
+    }
+    if (phase === 'hung') return JSON.stringify({ state: au.status(0), asked: st.asked });
+    if (phase === 'which') return JSON.stringify({ state: au.status(0) });
     if (phase === 'retry') {
       const was = au.status(0).source;
       au.retry();
@@ -89,16 +95,27 @@ final class RigSelfTestAudioUnits {
     return JSON.stringify({ error: 'phase' });
     """#
 
+    /// The page's answer, or after 45 s none (each phase has its own shorter limits): the rows after this one still run.
     private func js(_ phase: String, n: Int = 0, _ next: @escaping ([String: Any]) -> Void) {
+        var waiting = true
+        after(45) { [self] in
+            guard waiting else { return }
+            waiting = false
+            bad.append("\(phase): no answer in 45 s")
+            RigSelfTestHang.sample("audio-units-\(phase)", also: Self.ownHosts())
+            next([:])
+        }
         host.webView.callAsyncJavaScript(Self.page, arguments: ["phase": phase, "n": n, "dls": Self.dls, "sampler": Self.sampler],
-                                         in: nil, in: .page) { r in
+                                         in: nil, in: .page) { [self] r in
+            guard waiting else { return }
+            waiting = false
             var out: [String: Any] = ["error": "no answer"]
             switch r {
             case .success(let v):
                 if let s = v as? String, let d = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] { out = d }
             case .failure(let e): out = ["error": e.localizedDescription]
             }
-            if let e = out["error"] { self.bad.append("\(phase): \(e)") }
+            if let e = out["error"] { bad.append("\(phase): \(e)") }
             next(out)
         }
     }
@@ -180,9 +197,16 @@ final class RigSelfTestAudioUnits {
         }
     }
 
-    private func stepWindow(_ next: @escaping () -> Void) {
+    /// `again`: macOS once gave no answer about the window (GitHub's Intel Mac). What the player sees is a sentence, and the
+    /// button works a second time: so here, with both processes sampled for whoever looks for the reason.
+    private func stepWindow(again: Bool = false, _ next: @escaping () -> Void) {
         js("window") { [self] r in
             section["windowMs"] = r["ms"]
+            if r["ok"] as? Bool == false, !again {
+                section["windowAskedTwice"] = true
+                RigSelfTestHang.sample("audio-units-window", also: Self.ownHosts())
+                return after(1) { [self] in stepWindow(again: true, next) }
+            }
             if (r["ms"] as? NSNumber)?.intValue ?? -1 < 0 { bad.append("its window did not open") }
             guard let i = live.first(where: { $0.window != nil }) else {
                 bad.append("no window on the Swift side")
@@ -190,30 +214,44 @@ final class RigSelfTestAudioUnits {
             }
             if i.window?.isVisible == true { bad.append("the self-test's window is on screen") }
             // what a hand on one of its sliders does
+            let go = once("a change in its window") { [self] in
+                i.window?.close() // takes its settings
+                after(0.6) { [self] in js("state") { [self] r in
+                    let s = r["state"] as? String ?? ""
+                    section["stateChars"] = s.count
+                    if !s.hasPrefix("z1:") { bad.append("the changed setting is not in the song") }
+                    playing { [self] now in
+                        section["afterChange"] = all(now)
+                        if now !== i { bad.append("the change loaded it again") }
+                        next()
+                    }
+                } }
+            }
             i.queue.async { [self] in
                 if let p = i.au?.parameterTree?.allParameters.first(where: { $0.flags.contains(.flag_IsWritable) }) {
                     p.value = p.value == p.maxValue ? p.minValue : p.maxValue
                     moved = (p.address, p.value)
                 }
-                after(0.2) { [self] in
-                    i.window?.close() // takes its settings
-                    after(0.6) { [self] in js("state") { [self] r in
-                        let s = r["state"] as? String ?? ""
-                        section["stateChars"] = s.count
-                        if !s.hasPrefix("z1:") { bad.append("the changed setting is not in the song") }
-                        playing { [self] now in
-                            section["afterChange"] = all(now)
-                            if now !== i { bad.append("the change loaded it again") }
-                            next()
-                        }
-                    } }
-                }
+                after(0.2, go)
             }
         }
     }
 
+    /// `next` once: when what it is given to calls it, or after 20 s without that. Main thread.
+    private func once(_ what: String, _ next: @escaping () -> Void) -> () -> Void {
+        var waiting = true
+        after(20) { [self] in
+            guard waiting else { return }
+            waiting = false
+            bad.append("\(what): no answer in 20 s")
+            RigSelfTestHang.sample("audio-units-plugin", also: Self.ownHosts())
+            next()
+        }
+        return { if waiting { waiting = false; next() } }
+    }
+
     /// Only a process that macOS puts under whoever started this app (another host's plugins are not ours to stop).
-    private static func ownHosts() -> [pid_t] {
+    static func ownHosts() -> [pid_t] {
         typealias Responsible = @convention(c) (pid_t) -> pid_t
         guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") else { return [] }
         let responsible = unsafeBitCast(f, to: Responsible.self)
@@ -259,11 +297,12 @@ final class RigSelfTestAudioUnits {
                 bad.append("\(what): no setting to compare")
                 return next()
             }
+            let go = once("\(what): its setting", next)
             i.queue.async { [self] in
                 let got = i.au?.parameterTree?.parameter(withAddress: address)?.value
                 DispatchQueue.main.async { [self] in
                     if got != want { bad.append("\(what): its setting is \(got.map { "\($0)" } ?? "gone"), not \(want)") }
-                    next()
+                    go()
                 }
             }
         }
@@ -278,12 +317,14 @@ final class RigSelfTestAudioUnits {
             note(true, 62)
             after(0.1) { [self] in
                 own.forEach { kill($0, SIGSTOP) }
+                js("ask") { _ in }
                 speed(2.6) { [self] hung in
                     note(false, 62)
                     js("hung") { [self] r in
                         own.forEach { kill($0, SIGCONT) }
                         let st = r["state"] as? [String: Any] ?? [:]
                         if st["reason"] as? String != "hung" { bad.append("a hung plugin: the place says \(st)") }
+                        if r["asked"] as? Bool != false { bad.append("a hung plugin: no answer about its window") }
                         js("retry") { [self] r in
                             if (r["ms"] as? NSNumber)?.intValue ?? -1 < 0 { bad.append("Try again after a hang: \(r["state"] ?? "?")") }
                             plays("the note after the hang") { [self] in

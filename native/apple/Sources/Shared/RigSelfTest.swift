@@ -1027,6 +1027,9 @@ final class RigSelfTestReport {
     private var sections: [String: Any] = [:]
     private var printed = false
     private let started = Date()
+    private var lastAt = 0.01
+    /// When the last check was reported (s since the start), for RigSelfTestHang.
+    var lastCheckAt: TimeInterval { lock.lock(); defer { lock.unlock() }; return lastAt }
 
     /// Lane PL8 (skeptic S1): the environment the CI policy reads (RigSelfTestCI).
     private let env = ProcessInfo.processInfo.environment
@@ -1040,7 +1043,7 @@ final class RigSelfTestReport {
         // MAC26FIX: when it was reported (s since start): a timed-out run shows where its budget went (most phases
         // report no `ms`, and run 47007279280's 60 s had to be pieced together from NSLog timestamps)
         c["at"] = (elapsed * 100).rounded() / 100
-        lock.lock(); checks.append(c); lock.unlock()
+        lock.lock(); checks.append(c); lastAt = elapsed; lock.unlock()
         let tag = ok ? "ok  " : (required ? "FAIL" : (ciReported ? "warn (\(RigSelfTestCI.marker))" : "warn"))
         FileHandle.standardError.write(Data("selftest: \(tag) \(name): \(detail)\n".utf8))
     }
@@ -1268,6 +1271,7 @@ final class RigSelfTestRunner {
         FileHandle.standardError.write(Data(
             "selftest: start (pid \(getpid()), budget \(budget) s, then \(plugins) s for the plugin rows)\n".utf8))
         let report = self.report
+        RigSelfTestHang.watch(report)
         Thread.detachNewThread {
             Thread.sleep(forTimeInterval: RigSelfTest.hardLimit)
             let code = report.finish(timedOut: true)
