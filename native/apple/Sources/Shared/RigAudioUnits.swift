@@ -360,8 +360,15 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
 
     func windowWillClose(_ n: Notification) {
         guard let w = n.object as? NSWindow, let inst = instances.values.first(where: { $0.window === w }) else { return }
-        take(inst)
+        takeLast(inst)
         drop(inst)
+    }
+
+    /// As its window closes, and once more: a change made just before reaches the plugin's process a moment later, on a
+    /// busy Mac after the first look.
+    private func takeLast(_ inst: Instance) {
+        take(inst)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.take(inst) }
     }
 
     private func closeWindow(_ inst: Instance) {
@@ -421,7 +428,7 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
         case "auKeepWindows": // the places that play now; another song's windows close, their settings kept first
             let keep = Set((body["sources"] as? [NSNumber] ?? []).map { UInt32(truncatingIfNeeded: $0.int64Value) })
             for inst in instances.values where inst.window != nil && !keep.contains(inst.id) {
-                take(inst)
+                takeLast(inst)
                 closeWindow(inst)
             }
             reply(["ok": true], nil)
