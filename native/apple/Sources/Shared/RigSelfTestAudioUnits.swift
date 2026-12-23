@@ -162,6 +162,7 @@ final class RigSelfTestAudioUnits {
     /// Two seconds of notes: latency, late blocks and the render thread's time per block.
     private func measure(_ next: @escaping () -> Void) {
         playing { [self] i in
+            section["atStart"] = all(i)
             guard let i else { return next() }
             var avg = 0.0, worst = 0.0
             rig_apple_au_times(i.thread, &avg, &worst)
@@ -201,6 +202,7 @@ final class RigSelfTestAudioUnits {
                         section["stateChars"] = s.count
                         if !s.hasPrefix("z1:") { bad.append("the changed setting is not in the song") }
                         playing { [self] now in
+                            section["afterChange"] = all(now)
                             if now !== i { bad.append("the change loaded it again") }
                             next()
                         }
@@ -252,6 +254,7 @@ final class RigSelfTestAudioUnits {
     private var moved: (AUParameterAddress, AUValue)?
     private func kept(_ what: String, _ next: @escaping () -> Void) {
         playing { [self] i in
+            section[what] = all(i)
             guard let (address, want) = moved, let i, i.instrument == Self.dls, i.loadedAt != nil else {
                 bad.append("\(what): no setting to compare")
                 return next()
@@ -320,12 +323,7 @@ final class RigSelfTestAudioUnits {
                                    "worstMs": switchMs.last ?? 0, "silent": silent, "residentMB": Self.residentMB()]
             if silent > 0 { bad.append("\(silent) of \(switches) switches were silent") }
             // the songs around are loaded ahead (at most 4), and one may still ring out
-            after(2) { [self] in
-                let open = host.audioUnits.instances.count
-                section["instancesLeft"] = open
-                if open > 6 { bad.append("\(open) plugins still loaded") }
-                next()
-            }
+            after(2) { [self] in fewer(than: 7, tries: 12, next) }
             return
         }
         if k == 1 { section["residentMBAtStart"] = Self.residentMB() }
@@ -344,6 +342,21 @@ final class RigSelfTestAudioUnits {
                     stepSwitches(k + 1, next)
                 }
             }
+        }
+    }
+
+    /// A song that has gone closes its plugins when its last note is over, which is later where the output runs late.
+    private func fewer(than n: Int, tries: Int, _ next: @escaping () -> Void) {
+        let open = host.audioUnits.instances.count
+        if open >= n, tries > 0 { return after(0.5) { [self] in fewer(than: n, tries: tries - 1, next) } }
+        section["instancesLeft"] = open
+        if open >= n { bad.append("\(open) plugins still loaded") }
+        next()
+    }
+    /// For the report: every plugin there is, the playing one marked.
+    private func all(_ playing: RigAudioUnits.Instance?) -> [String] {
+        live.sorted { $0.id < $1.id }.map {
+            "\($0.id) \($0.instrument)\($0.loadedAt == nil ? " not loaded" : "")\($0.window == nil ? "" : " window")\($0 === playing ? " plays" : "")"
         }
     }
 
