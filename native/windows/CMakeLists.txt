@@ -74,7 +74,7 @@ add_executable(worship_rig WIN32
   src/shell/main.cpp src/shell/app.cpp src/shell/ops.cpp src/shell/ops_plugins.cpp src/shell/ops_update.cpp src/shell/webview.cpp src/shell/webview_options.cpp src/shell/crash.cpp src/shell/selftest.cpp
   src/remote/selftest_remote.cpp
   src/plugins/run/page.cpp src/plugins/run/runner.cpp src/plugins/run/host.cpp src/plugins/run/sounds.cpp src/plugins/run/window.cpp
-  src/plugins/run/selftest_plugins.cpp
+  src/plugins/run/selftest_plugins.cpp src/plugins/store/selftest_store.cpp
   ${gen}/guard_scripts.h
   ${gen}/page_scripts.h ${gen}/app.rc)
 set_target_properties(worship_rig PROPERTIES OUTPUT_NAME "Worship Rig")
