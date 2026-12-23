@@ -258,8 +258,8 @@ function installFakeNative(o) {
     },
     // pl7-skeptic S1: the export controls the host lists (RigPlugins.liveExports)
     hasExport: (c) => (F.live || []).includes(c),
-    watch: async (on) => {
-      F.calls.push(['watch', on]);
+    watch: async (on, who) => {
+      F.calls.push(['watch', on, ...(who ? [who] : [])]);
       F.watching = on;
       return { ok: true };
     },
@@ -268,11 +268,21 @@ function installFakeNative(o) {
   // PLUGINS21: RigPluginCatalogHost.view / install (Swift downloads and checks; the plugin lands disabled, signed)
   window.rig.plugins.catalog = async (refresh) => {
     F.calls.push(['catalog', refresh]);
-    return later(F.catalogOff ? { ok: true, off: true, available: F.catalog.available, installing: [] }
-      : { ok: true, off: false, available: F.catalog.available, installing: [], seq: 4 });
+    const packs = (F.catalog.packs || []).map((p) => ({ ...p, state: find(p.id) ? 'installed' : 'install' })); // PACKS (D100)
+    return later(F.catalogOff ? { ok: true, off: true, available: F.catalog.available, packs, installing: [] }
+      : { ok: true, off: false, available: F.catalog.available, packs, installing: [], seq: 4 });
   };
   window.rig.plugins.installAvailable = async (id) => {
     F.calls.push(['installAvailable', id]);
+    const box = (F.catalog.packs || []).find((x) => x.id === id);
+    if (box) { // PACKS: RigPluginCatalogHost.install: Get was the yes, its sounds are on their way
+      F.list = F.list.filter((p) => p.id !== id).concat([{ id, name: box.name, version: box.version, kind: 'content', author: 'A. Pianist',
+        license: 'CC-BY-4.0', description: box.description, signed: true, enabled: true, state: 'stopped', approved: {}, permissions: {},
+        settings: [], missing: [], soundPack: { name: box.id, version: '1.0.0', size: box.size, bytes: box.size, state: 'missing', wanted: true,
+          can: true, got: 0, total: 0, why: null } }]);
+      getPack(id, 2000);
+      return later({ ok: true, id, version: box.version }, 30);
+    }
     const a = F.catalog.available.find((x) => x.id === id);
     if (!a || !['install', 'update'].includes(a.state)) return { ok: false, error: 'refused', code: 'installed' };
     const old = find(id);
@@ -635,6 +645,99 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         await o.ev(() => clearInterval(window.__churn));
       } finally {
         await o.context.close();
+      }
+    });
+
+    await T('More sounds (D100): a pack in two sizes, Get, its bar, Installed, Remove with the songs; not in Plugins', async () => {
+      const pack = (id, label, size) => ({ id, name: 'Concert Grand', version: '1.0.0', description: 'A concert grand that answers the hand.',
+        group: 'grand', label, size });
+      const full = 'org.example.grand';
+      const small = 'org.example.grand-small';
+      const o = await open({ plugins: EVERYONE, developer: false, catalog: { ...CATALOG, packs: [pack(full, 'Full', 112503861), pack(small, 'Small', 55076243)] } });
+      const row = (re, ms = 5000) => o.until((s) => new RegExp(s).test(document.querySelector('[data-testid="pack-grand"]')?.innerText.replace(/\s+/g, ' ') || ''), re, ms);
+      const shot = (n) => o.page.locator('.st-samples').screenshot({ path: path.join(SHOTS, `packs-${n}.png`) });
+      const click = (t) => o.page.click(`[data-testid="${t}"]`);
+      // the fixture has no themes of its own: the Day one, as main.js puts it on
+      const light = (on) => o.ev(async (v) => {
+        const { themeAttrs, byId } = await import('/app/js/shared/themes.js');
+        const t = byId(v ? 'daylight-day' : 'classic');
+        document.getElementById('test-theme')?.remove();
+        if (t.css) {
+          const l = Object.assign(document.createElement('link'), { id: 'test-theme', rel: 'stylesheet', href: `/app${t.css}` });
+          await new Promise((r) => { l.onload = r; l.onerror = r; document.head.append(l); });
+        }
+        const at = themeAttrs(t.id);
+        for (const [e, x] of [[document.documentElement, at.html], [document.body, at.body]]) {
+          delete e.dataset.theme;
+          delete e.dataset.mode;
+          Object.assign(e.dataset, x || {});
+        }
+      }, on);
+      await o.page.route('**/fonts/*.woff2', (r) => r.fulfill({ path: path.join(ROOT, 'app/fonts', path.basename(new URL(r.request().url()).pathname)) }));
+      try {
+        await o.show('samples');
+        await row('^Concert Grand A concert grand that answers the hand\\. Full · 113 MB Small · 55 MB Get$');
+        assert.deepEqual(await o.calls('watch').then((l) => l.at(-1)), [true, 'packs']);
+        const box = await o.page.locator(`[data-testid="pack-get-${full}"]`).boundingBox();
+        assert.ok(box.height >= 44, `Get is ${box.height} px high`);
+        await shot('dark');
+        await light(true);
+        await shot('light');
+        // the small one: Get is all it takes
+        await o.page.click('[data-testid="pack-grand"] .seg:nth-child(2)');
+        await click(`pack-get-${small}`);
+        await o.until((i) => window.__pl.list.some((p) => p.id === i), small);
+        await o.ev((i) => window.__plPack(i, { state: 'getting', got: 21e6, total: 55076243 }), small);
+        await row('Downloading: 21 MB of 55 MB Cancel$');
+        await shot('light-loading');
+        await light(false);
+        await shot('dark-loading');
+        assert.deepEqual(await o.calls('approve'), [], 'no sheet: it asks for nothing');
+        await o.ev((i) => window.__plPack(i, { state: 'ready' }), small);
+        await row('A\\. Pianist · CC-BY-4\\.0 Full · 113 MB Small · 55 MB Installed Remove…$');
+        assert.match(await o.page.textContent('[data-testid="packs-status"]'), /^Concert Grand \(Small\) is in the instrument list, under My Samples\.$/);
+        await shot('dark-installed');
+        // the other size is still there to get
+        await o.page.click('[data-testid="pack-grand"] .seg:nth-child(1)');
+        await row('Get$');
+        await o.page.click('[data-testid="pack-grand"] .seg:nth-child(2)');
+        // Remove names the songs
+        await o.ev(() => {
+          const st = window.__rig.ctx.store;
+          const s = st.get();
+          const from = structuredClone(s.songs[s.songOrder[0]]);
+          from.patch.slots[0].instrument = { type: 'sampler', id: 'user:gong' };
+          st.addSong(from, { name: 'Evening' });
+        });
+        await click(`pack-remove-${small}`);
+        await row('55 MB go to the Trash\\. Used in “Evening”\\. Without it those places are silent\\. Remove Cancel$');
+        await shot('dark-remove');
+        await click('pack-remove-no');
+        await click(`pack-remove-${small}`);
+        await click('pack-remove-yes');
+        await row('Get$');
+        assert.deepEqual(await o.calls('remove'), [[small, true]]);
+        // a download that didn't come says why, and Plugins knows nothing of any of it
+        await click(`pack-get-${small}`);
+        await o.until((i) => window.__pl.list.some((p) => p.id === i), small);
+        await o.ev((i) => window.__plPack(i, { state: 'missing', why: 'the Internet connection appears to be offline' }), small);
+        await row('It didn’t come: the Internet connection appears to be offline\\. Try again$');
+        await o.show('plugins');
+        await o.until(() => !!document.querySelector('[data-testid="pl-row-org.example.devone"]'));
+        assert.equal(await o.page.locator('[data-testid="pl-list"] [role="listitem"]').count(), 2);
+        assert.equal(await o.page.isVisible('[data-testid="pl-bar"]'), false);
+      } finally {
+        await o.context.close();
+      }
+      // no packs in the catalogue: no heading
+      const e = await open({ plugins: EVERYONE, developer: false, catalog: CATALOG });
+      try {
+        await e.show('samples');
+        await e.until(() => window.__pl.calls.some((c) => c[0] === 'catalog'));
+        await e.page.waitForTimeout(100);
+        assert.equal(await e.page.isVisible('[data-testid="more-sounds"]'), false);
+      } finally {
+        await e.context.close();
       }
     });
 
@@ -1629,6 +1732,32 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           await context.close();
         }
       });
+    await T('Plugins (AFTERGLOW): while a plugin hears the player\'s notes, its row and its page say so', async () => {
+      const { context, page, ev, until, show, plPage } = await open({ plugins: FAKE_PLUGINS });
+      try {
+        const id = 'org.example.stopped';
+        const said = (key) => ev((s) => document.querySelector(s)?.textContent ?? null, `[data-testid="pl-${key}-${id}"]`);
+        const set = (p) => ev(({ i, q }) => {
+          Object.assign(window.__pl.list.find((x) => x.id === i), q);
+          window.__pl.change();
+        }, { i: id, q: p });
+        await show();
+        await until((i) => !!document.querySelector(`[data-testid="pl-row-${i}"]`), id);
+        await set({ permissions: { keys: true }, approved: { keys: true }, enabled: true, state: 'running', hearing: false });
+        await until((i) => document.querySelector(`[data-testid="pl-row-${i}"]`)?.dataset.state === 'running', id);
+        assert.equal(await said('hears'), null, 'it may, but it doesn\'t now');
+        await set({ hearing: true });
+        await until((i) => !!document.querySelector(`[data-testid="pl-hears-${i}"]`), id);
+        assert.equal(await said('hears'), 'Hears your notes');
+        assert.match(await page.getAttribute(`[data-testid="pl-open-${id}"]`, 'aria-label'), /Hears your notes/);
+        await plPage(id);
+        assert.equal(await said('page-hears'), 'Hears your notes');
+        await set({ hearing: false });
+        await until((i) => !document.querySelector(`[data-testid="pl-page-hears-${i}"]`), id);
+      } finally {
+        await context.close();
+      }
+    });
     await T('Plugins (WINDOW): Open window on a running `window` plugin\'s page, and only there', async () => {
       const { context, page, ev, until, show, calls, plPage } = await open({ plugins: FAKE_PLUGINS });
       try {

@@ -503,7 +503,11 @@ TEST_SUITE("ext") {
     FakeShell shell;
     rig_config cfg;
     rig_config_init(&cfg);
-    cfg.on_event = [](void *, const char *, size_t) {};
+    std::atomic<bool> committed{false};
+    cfg.on_event = [](void *u, const char *j, size_t n) {
+      if (std::string(j, n).find("\"re\":3") != std::string::npos) static_cast<std::atomic<bool> *>(u)->store(true);
+    };
+    cfg.event_user = &committed;
     rig_engine *e = rig_create(&cfg, nullptr);
     REQUIRE(e);
     REQUIRE(rig_ext_install(e, &shell.host) == RIG_OK);
@@ -527,7 +531,10 @@ TEST_SUITE("ext") {
     post(R"({"v":1,"op":"hello","protocol":1,"id":1})");
     post(R"({"v":1,"op":"audio","action":"start"})");
     post(R"({"v":1,"op":"prepare","id":2,"patch":)" + patch(slot("a")) + "}");
-    post(R"({"v":1,"op":"commit","token":1})");
+    post(R"({"v":1,"op":"commit","id":3,"token":1})");
+    // however long this machine builds the song (the sanitizers' took more than 100 blocks: the note came before it)
+    for (int i = 0; i < 1000 && !committed; ++i) play(10);
+    REQUIRE(committed);
     play(100);
     post(R"({"v":1,"op":"play","e":"on","n":60,"vel":127})");
     CHECK(play(100) > 0.01f);

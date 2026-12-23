@@ -136,6 +136,9 @@ class Perform {
   bool noteOnTouch(int note, int vel, double when, const Touch *kbd, NoteOwn own = {});
   bool noteOff(int note, double when);
   bool sustain(bool down, double when);
+  /** ALIVE (D99): where the pedal is, 0 (up) .. 1 (down), from a keyboard that says so. Holds nothing and lets go of
+   *  nothing (`sustain` does); only a sampler whose manifest asks for half pedalling hears it. */
+  bool pedalDepth(double x, double when);
 
   // ---- KBD (D42): notes and pedals with a source (perform.cpp "per-source notes") ---------------------------------
   // The controller sends every source's note-on / note-off and every input's pedal (it no longer nets them itself
@@ -164,8 +167,9 @@ class Perform {
 
   /** ATTACK (D73, `play {e:'level'}`): the level of a plugin's own notes on a place (-1 = every one), held ones
    *  included, from where it is to `level` (0..1.5) over `secs`; `cut` Hz (1000..20000 = open; NaN = leave it). Never
-   *  the player's notes, never the slot's own level. A NaN level: the session is over, back to 1 (settle). */
-  void pluginLevel(int slot, double level, double secs, double cut, double when);
+   *  the player's notes, never the slot's own level. A NaN level: the session is over, back to 1 (settle).
+   *  AFTERGLOW (D97): `room` = how much more of them goes to the song's Room (0..1, NaN = leave it). */
+  void pluginLevel(int slot, double level, double secs, double cut, double when, double room = NAN);
   void allNotesOff(double when);
   void fadeOutAll(double seconds, double when);
   void noteInput(double when);
@@ -371,6 +375,7 @@ class Perform {
   // ATTACK (D73): the plugin's level per place as sent, so a unit that comes later (a changed instrument) starts there
   struct PlaceLevel {
     inst::LevelRamp ramp;
+    inst::LevelRamp room{0, 0};  // AFTERGLOW (D97)
     std::uint32_t ch = 0;  // the channel that has it
   };
   PlaceLevel levels_[kMaxSlots];
@@ -405,8 +410,10 @@ class Perform {
   struct External {  // AUHOST (D90): as last sent, by channel id
     bool pedal = false;
     double range = -1, wheel[2] = {NAN, NAN};
+    double depth = 0;  // ALIVE (D99): the pedal, as a sampler that asked was told
   };
   std::map<std::uint32_t, External> external_;
+  double depth_ = NAN;  // ALIVE (D99)
   double modMoved_ = NAN, exprMoved_ = NAN;  // the wheels since launch; NaN = never touched
   std::vector<TapeSeg> tapeSegs_;
   std::uint32_t tapeSeq_ = 0;

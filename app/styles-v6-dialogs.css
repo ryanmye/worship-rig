@@ -66,6 +66,17 @@ body.v6-learning .v6-learnable input[type="range"] { pointer-events: none; }
 .v6 .v6-snap:not(.v6-snap-save) { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v6 .v6-snapchip-n { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* SNAPTIME (D98): four or five snapshots on an upright iPad: the names need the room more than the caption */
+@media (max-width: 900px) { .v6 .v6-snaps:has(.v6-snap-list > :nth-child(4)) > .v6-cap { display: none; } }
+/* SNAPTIME (D98): a snapshot that comes in over bars: a line fills along its chip, once, in that time. The chips clip
+   (names), so it lies inside the edge. Reduced motion: the line is there, still. */
+.v6 .v6-snapchip { position: relative; }
+.v6 .v6-coming::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 4px; height: 3px;
+  border-radius: 2px; background: currentColor; transform-origin: 0 50%;
+  animation: v6-come-in var(--come-sec, 4s) linear var(--come-at, 0s) both; }
+@keyframes v6-come-in { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .v6 .v6-coming::after { animation: none; opacity: .6; } }
+
 /* ---- modal dialogs (dialogs.js; mock_dialogs.css .dlg / .namebox) */
 .v6 .v6-dlg-back { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center;
   justify-content: center; background: var(--v6-scrim); border-radius: var(--radius); }
@@ -79,6 +90,9 @@ body.v6-learning .v6-learnable input[type="range"] { pointer-events: none; }
 /* U8b: a 35 % accent ring was 1.2–2.5:1; the focus colour, solid */
 .v6 .v6-dlg-name:focus-visible { box-shadow: 0 0 0 3px var(--focus); }
 .v6 .v6-dlg-namebox small { color: var(--muted); font-size: 13px; min-height: 1em; }
+.v6 .v6-comein-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.v6 .v6-comein-row > span { font-weight: 700; }
+.v6 .v6-comein-row .v6-comein { min-width: 180px; }
 .v6 .v6-keeps { display: flex; flex-direction: column; gap: 6px; }
 /* UI-14 (DESIGN-E): "What it keeps ▸" folds the list away (dialogs.js saveSnapshotDialog); a 44 px row to tap */
 .v6 .v6-keeps-fold { min-width: 0; }

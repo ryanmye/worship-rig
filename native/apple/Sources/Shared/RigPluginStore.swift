@@ -565,8 +565,11 @@ final class RigPluginStore {
         case .success(let x): m = x
         }
         if m.kind == .content {
-            // the content-pack installer comes with the CC0 sound packs (§1, 2.0.x); its own lane, not this one
-            throw RigPluginFilesError(code: "invalid", message: "content packs are installed by Worship Rig 2.0.x")
+            // PACKS (D100): only a sound pack, and only from the catalogue (Settings › Sounds & Samples › More sounds)
+            guard m.pack != nil, requireSigned else {
+                throw RigPluginFilesError(code: "invalid", message: m.pack == nil ? "Worship Rig can’t install this kind of pack"
+                    : "a sound pack comes from Settings › Sounds & Samples › More sounds")
+            }
         }
         // the reserved-id rule is applied once the signature is checked (below): an unsigned folder now
         if sig == nil, let why = reservedIdPolicy(m, nil) {

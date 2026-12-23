@@ -91,7 +91,7 @@ E = `views/components/eq-keyboard.js`, R = `recorder.js`, K = `midi-clock.js`, V
 
 | member | signature / units | returns | sync | effect | callers |
 |---|---|---|---|---|---|
-| `setParam(path, value, {when, glide=0})` | path grammar 2.1; value per row; glide s (scenes: `slots.<i>.gain`, `drone.gain` only) | boolean (false = unknown path, warned once; or slot empty) | sync | stores into the engine's patch even before start; smoothing per row (2.3). Never throws. `audio.js:1100-1219` | C (diff, scenes with `{glide: 0.5}` = `SCENE_GLIDE_SEC`, `shared/scenes.js:20`) |
+| `setParam(path, value, {when, glide=0})` | path grammar 2.1; value per row; glide s (scenes: `slots.<i>.gain`, `drone.gain`; native, D98: `fx.reverb.size` / `damp`, the room crossfade) | boolean (false = unknown path, warned once; or slot empty) | sync | stores into the engine's patch even before start; smoothing per row (2.3). Never throws. `audio.js:1100-1219` | C (diff, scenes with `{glide: 0.5}` = `SCENE_GLIDE_SEC`, `shared/scenes.js:20`) |
 | `getParam(path)` | path grammar 2.1 | the value the engine holds, PARAMS value space (number, boolean, enum name, `'natural'`); `undefined` for an invalid path, an empty slot or an unset optional row (`release`) | sync | CORE2B (minor 5; was not contract, "tests only"): what audio.js reads from its own patch: slot rows from the committed song as `setParam` left them (clamped), slot EQ b-rows resolved (`resolveSlotEq`), instrument params stored or the catalogue default, `drone.*` from the live drone. Bridge: `get {what:'param', path}`; the shim answers synchronously from a mirror (6.6). `audio.js:1221` | tests (`test/phase2/ui-core` `__t.param`) |
 | `setTranspose(semis)` | integer −48..48 (rounded, clamped) | — | sync | song transpose; evaluated at the next noteOn (held notes keep their pitch). `audio.js:1681` | C |
 | `setRouting(r, {when})` | `{modWheel?, expression?, volume?, bend?, swell?}` (2.2) | — | sync | merges (sub-objects replaced), neutralises the old bend mode on a mode change, wheels τ 30 ms, pedal swell sync. `audio.js:1762` | C |
@@ -135,7 +135,7 @@ E = `views/components/eq-keyboard.js`, R = `recorder.js`, K = `midi-clock.js`, V
 | `clickStart({countIn=0, quietAfter=false, when})` | bars | `{t0, downbeat}` or null (no tempo / before start) | sync, when | first click ≥ 60 ms after `when`; wakes audio. | C (optional) |
 | `clickStop({when})` | | boolean (was running) | sync, when | unscheduled clicks dropped; MIDI Stop to the sink. | C (also on panic when running) |
 | `setClick({level, record, output}, {when})` | level 0..1 linear (bus gain, τ 10 ms), record bool, output 'main'\|'aux' | `{output, auxAvailable}` or null | sync | survives restart | C |
-| `clickState()` | | `{running, counting, bpm, sig, output, level, record, downbeat}` | sync | `metronome.js:296` | C |
+| `clickState()` | | `{running, counting, bpm, sig, output, level, record, downbeat, bar?}` (native, D98: `bar` = the time of a bar line at the present tempo, while it runs) | sync | `metronome.js:296` | C |
 | `clickOutputs()` | | `{aux: channels ≥ 4, channels}` | sync | | C |
 | `setClockSink(fn)` | `fn([{t (engine s), data:[status]}])` or null | — | sync | 24 ppq clock + Start (on the first downbeat) / Stop while the click runs; the controller maps `t` to `performance.now()` and sends via Web MIDI (`midi-clock.js:70-95`). | K/C |
 | `analyserL`, `analyserR` (getters) | `AnalyserNode` (fftSize 2048, smoothing 0.8, −100/−30 dB) on `fx.out` L/R | | | meters read `getFloatTimeDomainData` (peak) per frame; the EQ RTA reads `getFloatFrequencyData` and `frequencyBinCount`, `fftSize`, `context.state` | V (`components/meter.js:31-53`, `_fallback-components.js:545`), E (`:840,996`) |
@@ -225,7 +225,8 @@ rounded index; numbers ← `Number(v)`, NaN/null/'' ⇒ default, clamped, rounde
   Targets: `slots.[0-3].gain`, `drone.gain`, `fx.reverb.returnGain`, `master.volume`, `macro.intensity`,
   `macro.wash`, `none` (else the default `slots.1.gain` / `master.volume`).
 - **Scenes** (v11-scenes) never reach the engine as such: the controller overlays the playing scene on the song and
-  sends level diffs as `setParam(path, v, {glide: 0.5})` and `setWheel('virtual', v, {glide: 0.5})`.
+  sends level diffs as `setParam(path, v, {glide: 0.5})` and `setWheel('virtual', v, {glide: 0.5})`; a snapshot that
+  comes in over bars (D98, `app/js/scene-change.js`) sends its own seconds, for the room's size and damp too.
 - **Touch curves** (v11-touch): per keyboard (controller → `noteOn(…, {touch})`) and per slot (`slots.<i>.touch.*`).
 - **Metronome** (v11): engine-side state only (`setTempo`, `setTimeSig`, `setClick`, `clickStart/Stop`); not PARAMS.
 

@@ -1,0 +1,109 @@
+{
+ "id": "concert-grand",
+ "name": "Concert Grand",
+ "law": 29,
+ "fileTop": -15.6,
+ "fileSpan": -14,
+ "seconds": [
+  15,
+  13,
+  10.5,
+  7,
+  4
+ ],
+ "fade": 3,
+ "floor": -60,
+ "tuneOver": 3,
+ "gainTrim": 8.2,
+ "width": 1,
+ "release": 0.12,
+ "alive": {
+  "takes": 3,
+  "halfPedal": true
+ },
+ "layers": [
+  {
+   "take": 1,
+   "vel": [
+    0,
+    20
+   ]
+  },
+  {
+   "take": 3,
+   "vel": [
+    21,
+    29
+   ]
+  },
+  {
+   "take": 4,
+   "vel": [
+    30,
+    38
+   ]
+  },
+  {
+   "take": 5,
+   "vel": [
+    39,
+    47
+   ]
+  },
+  {
+   "take": 6,
+   "vel": [
+    48,
+    56
+   ]
+  },
+  {
+   "take": 7,
+   "vel": [
+    57,
+    65
+   ]
+  },
+  {
+   "take": 8,
+   "vel": [
+    66,
+    76
+   ]
+  },
+  {
+   "take": 10,
+   "vel": [
+    77,
+    90
+   ]
+  },
+  {
+   "take": 12,
+   "vel": [
+    91,
+    107
+   ]
+  },
+  {
+   "take": 15,
+   "vel": [
+    108,
+    127
+   ]
+  }
+ ],
+ "releases": {
+  "files": "rel{n}.wav",
+  "every": 3,
+  "from": 21,
+  "to": 88,
+  "seconds": 0.5,
+  "fileLevel": -20,
+  "level": -25,
+  "fall": 4
+ },
+ "license": "CC-BY-4.0",
+ "source": "https://bitklavier.com/the-bitklavier-grand/",
+ "attribution": "The bitKlavier Grand (Stage Lid ORTF), a Steinway D recorded at Princeton University by Andrés Villalta, played by Matt Wang, edited by Jeff Gordon, Katie Chou, Christien Ayers, Matt Wang and Dan Trueman, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Levelled, trimmed and converted to 16-bit FLAC."
+}

@@ -10,6 +10,9 @@
 // (rampTo τ = fade/6.9, stop at +1.3·fade).
 // ATTACK (D72, native only): a note-on may carry a fade-in (Op::NoteOn kNoteFade): an equal-power gain on top of the
 // envelope from the note's own frame. Without one the voice renders exactly as before.
+// ALIVE (D99, native only; samples/manifest.h Alive, each off unless the instrument's manifest asks for it): the layers'
+// levels joined to one curve, so loudness has no steps; a repeated note takes another recording (the layers beside its
+// own, at its own loudness); key-up sounds; the pedal's way (it catches what still rings, half way it damps by halves).
 //
 // Samples come from the "cache" service (T06) through the "sampler" service (sampler_service.h): the factory takes
 // what is decoded (offline: everything, inline), requests the rest, and later sends a complete zone table with
@@ -79,6 +82,8 @@ struct SamplerZones : Owned {
   struct Layer {
     int lo = 0, hi = 127;
     std::vector<Sample> samples;
+    double level = 0, gain = 0;  // ALIVE (D99): samples::Layer
+    bool release = false;
   };
   std::vector<Layer> layers;
   std::uint32_t instSeq = 0;
@@ -98,6 +103,11 @@ struct SamplerSetup {
   /** FULLER (D83): where the last note was, for the service: what is missing loads from there outward. May be null. */
   std::shared_ptr<std::atomic<int>> lastNote;
   std::shared_ptr<samples::PlayedNotes> played;  // NEXTSONG (D91): which samples the song needs first the next time
+  // ALIVE (D99): what the manifest asks for (samples/manifest.h Alive). `curve` = velocity and level (dB) at the middle of
+  // every layer of the manifest, soft to loud, also of those that are not decoded yet; empty = levels in the files, as ever.
+  samples::Alive alive;
+  std::vector<std::pair<double, double>> curve;
+  std::uint32_t seed = 1;
 };
 
 class SamplerInstrument final : public Instrument {
@@ -109,7 +119,7 @@ class SamplerInstrument final : public Instrument {
   // Unit
   void process(const RenderContext &ctx, UnitIO &io) override;
   void setSampleRate(double sr) override;
-  std::uint32_t liveVoices() const override { return pool_.live(); }
+  std::uint32_t liveVoices() const override { return pool_.live() + keyUpsOn_; }
 
   // Instrument
   void noteOn(int note, int vel, float velGain, std::int64_t frame) override;
@@ -129,6 +139,8 @@ class SamplerInstrument final : public Instrument {
   unsigned playingVoices() const override { return pool_.playing(); }
   /** D4: the pool's steal candidate (BasicAllocator policy: any released voice first). */
   bool oldestVoice(bool released, std::int64_t frame, double &at, VoiceId &id) override;
+  void sustain(bool down, std::int64_t frame) override { pedalAt(down ? 1.0 : 0.0, frame); }  // ALIVE (D99)
+  void pedalAt(double depth, std::int64_t frame) override;
 
   // Control-side reads (tests; before attach or after the graph gave the unit back)
   double paramValue(std::uint32_t index) const { return index == kSamplerRelease ? release_ : tone_; }
@@ -141,6 +153,9 @@ class SamplerInstrument final : public Instrument {
   Counts counts() const;
   /** Voice id of the most recent note-on (0 = none yet). */
   VoiceId lastVoice() const { return lastId_; }
+  /** ALIVE (D99): the recording the last note-on chose, and the key-up sounds playing now. */
+  const SampleBuffer *lastSample() const { return lastBuf_; }
+  unsigned keyUps() const;
   const SamplerZones *zones() const { return zones_; }
 
  protected:
@@ -158,6 +173,7 @@ class SamplerInstrument final : public Instrument {
     double release = 0.2;        // s to −60 dB (BasicVoice.release)
     double releaseOverride = 0;  // s to −60 dB, 0 = unset (sustain: slots.<i>.release)
     bool ignoreRelease = false;
+    float strike = 0;  // ALIVE (D99): the note's level (dB), for its key-up sound
     // ATTACK (D72): the fade-in, a gain on top of the envelope: sin(x pi/2), x = (t - fadeFrom) / fadeLen. It stops
     // where it is at fadeStop (note-off, steal, re-strike, panic), so the voice leaves from the level it had reached.
     double fadeLen = 0;  // s; 0 = none (or done)
@@ -165,7 +181,21 @@ class SamplerInstrument final : public Instrument {
   };
   using Pool = inst::VoicePool<Voice>;
 
+  /** ALIVE (D99): a key-up sound: short, plays to its end, outside the voice count. */
+  struct KeyUp {
+    wa::BufferSource src;
+    float gain = 0, step = 0;  // step: a fade under way, a sample
+    bool on = false;
+  };
+  static constexpr unsigned kKeyUps = 24;
+
   double timeOf(std::int64_t frame);
+  double levelAt(double v127) const;
+  const SamplerZones::Layer *pickTake(const SamplerZones::Layer *first, double v127, int n, const SamplerZones::Sample *&s);
+  double ringTime(double release) const;
+  void keyUp(int slot, double t);
+  void renderKeyUps(std::int64_t frame0, std::size_t n, float *const *mix);
+  void rering(double t);
   void prepParams(Voice &v);
   void releaseAt(int slot, double t);
   void fadeOut(int slot, double t, double fadeSec);
@@ -185,13 +215,19 @@ class SamplerInstrument final : public Instrument {
   double release_, tone_, morph_ = 0, bend_ = 0, dynRange_ = 1, relOverride_ = 0;
   float trim_;
   VoiceId lastId_ = 0;
-  wa::BiquadFilter toneLp_, toneLpPlaced_;  // SURROUND (D75): the placed voices' own copy
+  wa::BiquadFilter toneLp_, toneLpPlaced_, toneLpFar_;  // SURROUND (D75), AFTERGLOW (D97): their own copies
   Owned *garbage_[8] = {};  // payloads to give back at the next process() (apply has no RenderContext)
   unsigned garbageN_ = 0;
   bool rendered_ = false;
   // ATTACK (D72): the next note-on's fade-in, and the last voice FadeNote took (a mono line's carry)
   double nextFade_ = 0, cutAt_ = -1, cutLevel_ = 0;
   bool nextCarry_ = false;
+  // ALIVE (D99)
+  const SampleBuffer *lastTake_[128] = {}, *lastBuf_ = nullptr;
+  std::uint32_t strikes_[128] = {};
+  double pedal_ = 0;  // 0 = up, 1 = down
+  KeyUp keyUps_[kKeyUps];
+  unsigned keyUpsOn_ = 0;
 };
 
 }  // namespace rig

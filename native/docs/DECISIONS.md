@@ -1763,3 +1763,102 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   need a page of its own.
 - Not chosen: the sounds inside the plugin's zip. Each release of the plugin would download them again, the catalogue holds 160 MiB, and
   My Samples would not have them for anything else.
+
+## D97: A plugin may hear the notes the player plays (Rig 2.9, plugin API 1.7; the owner's Afterglow, coordinator's brief, 2026-12-22)
+
+- **Why.** Ambient's Afterglow makes a quiet mood out of what was just played. Until now a plugin was told only that somebody plays.
+- **A permission of its own**, `keys`, and a second yes: the plugin has to ask for it when it needs it (`keys.listen`), and while it listens Rig says so
+  in the list of plugins. The sign is Rig's, so a plugin can't leave it out.
+- **Not together with `net`.** Rig can't see what a plugin does with what it knows. It can see to it that a plugin that hears has no way out of the
+  Mac. It could still write to its own storage; Ambient doesn't, and its tests say so. Not chosen: taking storage away from it too (it holds
+  the settings and pieces it had before).
+- **Notes only.** The length says what the pedal did to a note, and no more is needed. No controller, no keyboard's name.
+- **Late, but not at the end.** The concept says a second late. No note is told sooner than a second after it was struck, so nobody can play along; but a
+  chord that was held is told as soon as it is let go. With a whole second there, the last chord had rung out (20 dB down) before a plugin could know
+  of it, and what came then was heard to begin. Now the hole is 13 dB deep for half a second, and what comes is 3 dB over it.
+- **Forgotten on PANIC, on any change of song, with the audio, when nobody listens.** "By hand" isn't told apart from a plugin's or a setlist's
+  change: the simple rule forgets more.
+- **`away` belongs to Rig**, not to the plugin: only Rig knows of the player's note in time. A pad's release of three seconds under his first chord is
+  just what it must not do. And no change to a release, which would be a sound of its own: the level that D73 made does it.
+- **`room` is a send, not a copy of the place.** The concept asked for a softened copy. Fade, level and cut were there (D72, D73); what was missing was
+  distance. The place's own send is the song's and stays.
+- **Which keyboards.** All that the player has set to play. Rig doesn't know whose they are.
+- **Bridge**: minor 15, capability `noteRoom`, contract 1.9.0.
+
+## D98: A snapshot can take its time (Rig 2.9, SNAPTIME; from the owner's backlog, 2026-12-22)
+
+- The ask: "Up to 5 snapshots per song with timed transitions (beats, bars or seconds)." From verse to chorus the pads open, the piano
+  comes up and the room grows over exactly two bars instead of at once. There was a 0.5 s glide already (v11-scenes, D26.1): this extends it.
+- **One choice per snapshot, "How it comes in"**, in the Save snapshot dialog: at once (as before, the default), over 1, 2, 4 or 8 bars; a
+  song without a tempo offers 2, 4, 8 or 15 seconds. Beats were left out: a bar is what a band counts. Every way to a snapshot takes the
+  snapshot's own time: tap, foot switch, menu bar, phones, plugins.
+- **A new snapshot is offered two bars** (the owner, after the demos), then whatever was chosen last on that device. One that exists keeps its
+  own: with one playing, the same dialog can save a new one or update it, so where the two differ the control's first line says both ("New:
+  over 2 bars · Update: at once") until somebody chooses. Quick's numbers have no such control: a new one from there comes in at once, as does a
+  plugin's or an import's that doesn't say.
+- **"As saved" comes back at once.** It is no snapshot and has no place for a setting. A verse to come back to over bars is saved as one.
+- **With the click it ends on a bar line**: the one nearest to its length, so a press a little early or late still arrives with the bar.
+  Without the click it takes its bars from the press. A new tempo meanwhile keeps the bars. Rig sends MIDI clock and never follows one, and
+  the clock runs with the click: there is no other bar line to know.
+- **What glides:** instrument and drone levels, the wheel, Room and Echo sends and levels, the Room's cuts and shimmer, the Echo's feedback and
+  tone. **The room itself** can't be stretched: the old and the new one play side by side and one fades into the other for as long as the
+  change takes (two rooms' work meanwhile). In Chrome's engine it swaps in 0.8 s.
+- **What can't be between:** an instrument or drone that comes on starts from silence, one that goes fades out and only then is off, so held
+  notes are never cut. An arpeggio or chord changes on arrival, or with the first note of a sound that comes from silence. The echo's time
+  and the drone's key change at the start, in the engine's own crossfades.
+- **Who wins:** another snapshot goes on from where things are; the same one again is there in 0.5 s, and so is everything after a PANIC. A fader the
+  player moves stays under the hand, and stays there when the rest arrives. Revert and another song end the change.
+- **The faders move with it**, so a hand takes one over where it is. Otherwise one thin line along the snapshot's name; no counter, no
+  cancel button.
+- **Stored beside the snapshots** (`snapIn` on the song), not in them: Rig 2.8 and older keep a song field they don't know and drop one inside a
+  snapshot. The price: a snapshot deleted in an old Rig shifts the times by one. **Snapshots 4 and 5 are lost** in an old Rig, which cuts the
+  list at 3.
+- **What a snapshot holds is unchanged** (D25, D26.1): no instrument, tone or EQ. The wheel moves a filter if the song routes it there. Tone in
+  a snapshot would send every tone edit to the snapshot instead of the song; that is a decision of its own.
+
+## D99: A piano that answers the hand, as an optional pack (Rig 2.9; owner's ask, 2026-12-22)
+
+- The owner, a keys player, called the piano stiff in every arpeggio test, at every timing setting, while the electric piano and the harp
+  sounded good. **Much of it is the sound**: on the bundled grand everything from velocity 16 to 52 is one recording within 3 dB, 53 is 4
+  to 7 dB louder, and a repeated note is the same file again. In soft repeated chords 78 % of the clearly different touches came out alike. How
+  much of the feeling that explains only his ear can say (demos). Numbers: CONTRACT_CHANGES "ALIVE".
+- **The source: the bitKlavier Grand** (a Steinway D at Princeton, 16 layers, CC BY 4.0 on its own page and on archive.org), microphones
+  "Stage Lid ORTF": the middle of the image, sums to mono with 0.2 to 0.8 dB lost, floor at -83 dBFS, layers 1.9 dB apart, strings that ring
+  30 s and more. Second: Salamander, remastered (Accurate-Salamander, CC BY): the same Yamaha as today's, brighter.
+  Not taken: VCSL's pianos (CC0, 2 to 4 layers), Headroom (CC BY, 5), Iowa (3, no licence named), FreePats' uprights (2), Piano in 162 (no
+  licence named), and what is NonCommercial, NoDerivatives or ShareAlike.
+- **Loudness joined, not layers crossfaded.** Two recordings of one string at once beat against each other and cost two voices; with ten
+  layers and an exact level the change of recording is a change of tone alone, the size of a real one.
+- **Another take = the layer beside it**, at the note's own loudness: a real second stroke of the same key. Tried and left out: the key next
+  door, repitched (7 dB of spectrum away: another piano), and layers more than 5 dB apart.
+- **Left out: string resonance under the pedal.** Built (twelve tuned strings, 0.1 % of a core) and measured: 25 to 33 dB under the music,
+  0.15 dB in the quietest places. More of it would have coloured the notes.
+- **Half pedal and the catch stay, off by manifest.** They do nothing for a pedal that is a switch and lifts after the next chord; with
+  a pedal that stops half way they are 15 to 22 dB under the music and up to 1.2 dB right after the lift.
+- **Two sizes by memory, not by disk**: 112 MB would download quickly for everyone, but 539 MB decoded is too much for an iPad.
+- **Not done, for the owner to decide: the bundled grand itself.** The same three layers with `level` and `gain` lose their steps for no download
+  at all (demo "today-levels-joined"). It would change the sound of every song that uses it, so it needs his yes: in place, or
+  as a second entry with the same files.
+
+(The proposal that stood here, a sound pack without a plugin, is built: D100.)
+
+## D100: Sound packs to download, in Settings (Rig 2.9; D99's proposal, the owner's yes, 2026-12-23)
+
+- **Settings › Sounds & Samples › My Samples has "More sounds"**: a row per pack with its name, one line, its size and Get. The bar comes
+  in its place; then it says Installed, with Remove. Nothing in the catalogue, no heading. Not on the iPad, in Chrome or on the phones.
+- **Nothing new underneath.** A sound pack is a signed plugin of kind `content` with a `soundPack` and nothing else: no code, no folders, no
+  permissions. So the key, the catalogue, the download, the check, the swap, updates at a quiet moment, withdrawals, the Trash and "a folder
+  the user changed is left alone" are D65's, D80's and D96's as they are. Plugin API 1.7, which isn't out yet, so no new number.
+- **Get is the whole yes.** There is no permission sheet: it asks for nothing, and the size stands beside the button.
+- **The catalogue has a list of its own for them, `packs`.** Rig 2.1 to 2.8 know the kind `content`, and would show such an entry in
+  `plugins` as a plugin that needs a later Rig: no harm, but a row nobody there can use. They skip a list they don't know. Checked with the
+  code of 2.1.2, 2.4.0 and 2.8.0, both ways. `revoked` is shared.
+- **Two sizes are two packs**, each with its own id, folder and instrument, in one row by the catalogue's `group` and `label`. So a song
+  keeps the piano it was made with, either can be removed alone, and nobody has to be moved from one to the other. The price: a song with the
+  full one doesn't find it on a Mac that has the small one. Not chosen: one pack with a size inside (every rule of D96 would need a second
+  case), and the same instrument id in both (which one plays would depend on what was installed last).
+- **Never from a folder.** An unsigned pack is a folder of samples, and those go into My Samples by hand, as always.
+- **Settings › Plugins doesn't show them** or count them: to the user a piano is no plugin.
+- **Opening the page asks nobody.** The list is the catalogue as the daily check read it; with that check off there is only what it knew.
+- **Credit** (author, licence) shows in the row once a pack is installed, and is in its folder.
+- **Nothing is uploaded and no catalogue has changed.** Hosting the piano needs the owner's yes.

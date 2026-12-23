@@ -556,6 +556,7 @@ void ReverbPool::commitTo(const Stage *st, double predelay, double when) {
     if (st) {
       size_ = st->size;
       damp_ = st->damp;
+      if (slowRuns(when)) hurry(when, kReverbFade);  // SNAPTIME: the next song has its room, not half of it
     }
     pdTo(active_, predelayV_, when);
     return;
@@ -597,6 +598,33 @@ void ReverbPool::swapUnit(const std::string &key, KernelPtr k, const Stage &st, 
     return;
   }
   int s = slotOf(key);
+  // SNAPTIME (D98): a long crossfade starts, or one is running: the levels are between 0 and 1, so every move starts
+  // from where the slot is, and a room still on its way out can come back at once
+  const bool slow = fade > kReverbFade || slowRuns(when);
+  if (slow) {
+    for (unsigned i = 0; i < kReverbSlots; ++i)  // an older room on its way out doesn't linger under the next two
+      if (static_cast<int>(i) != active_ && static_cast<int>(i) != s && slots_[i].slow &&
+          slots_[i].st == SlotState::Fading && slots_[i].idleAt > when + kReverbFade)
+        fadeOutSlow(static_cast<int>(i), when, kReverbFade);
+    if (s >= 0 && slots_[s].slow && slots_[s].st == SlotState::Fading && slots_[s].idleAt > when) {
+      const int from = active_;
+      SlotMirror &b = slots_[s];
+      b.st = SlotState::Active;
+      b.pdPendingSet = false;
+      b.gen = ++tick_;
+      b.lastUse = ++tick_;
+      active_ = s;
+      sendFade(s, when, fade, true);
+      pdTo(s, predelayV_, when);
+      if (from >= 0) fadeOutSlow(from, when, fade);
+      slowEnd_ = when + fade;
+      songKeys_.insert(key);
+      cached(key);
+      size_ = st.size;
+      damp_ = st.damp;
+      return;
+    }
+  }
   if (s >= 0 && isRinging(s, when)) {  // NEXTSONG: back to a room that still rings: it opens again as it is
     const int was = active_;
     sendRing(s, when, 1, false);
@@ -623,7 +651,7 @@ void ReverbPool::swapUnit(const std::string &key, KernelPtr k, const Stage &st, 
     return;
   }
   const bool ring = st.ring && active_ >= 0;
-  const int was = active_, out = ring ? -1 : active_;
+  const int was = active_, out = ring || slow ? -1 : active_;
   if (s >= 0 && slots_[s].st == SlotState::Idle) {
     Command c{};
     c.op = opOf(ReverbOp::Reactivate);
@@ -656,6 +684,9 @@ void ReverbPool::swapUnit(const std::string &key, KernelPtr k, const Stage &st, 
   u.pdPendingSet = false;
   u.lastUse = ++tick_;
   u.ringing = false;
+  u.slow = slow;
+  if (slow) slowEnd_ = when + fade;
+  if (slow && !ring && was >= 0 && was != s) fadeOutSlow(was, when, fade);
   if (ring && was != s) ringOut(was, when, st.level);
   if (out >= 0 && out != s) {
     SlotMirror &o = slots_[out];
@@ -682,6 +713,72 @@ void ReverbPool::swapUnit(const std::string &key, KernelPtr k, const Stage &st, 
   evict();
 }
 
+// ---- SNAPTIME (D98): a room change over bars ----------------------------------------------------------------------
+
+void ReverbPool::sendFade(int slot, double when, double secs, bool in) {
+  Command c{};
+  c.op = opOf(ReverbOp::Fade);
+  c.aux = static_cast<std::uint32_t>(slot);
+  c.f.a = when;
+  c.f.b = secs;
+  c.f.c = in ? 1 : 0;
+  m_.sendUnitOp(UnitSlot::Reverb, c, -1.0);
+}
+
+/** The room in `slot` goes from where its level is to nothing in `secs`, then the slot is idle. */
+void ReverbPool::fadeOutSlow(int slot, double when, double secs) {
+  SlotMirror &o = slots_[slot];
+  sendFade(slot, when, secs, false);
+  o.st = SlotState::Fading;
+  o.slow = true;
+  o.pdPendingSet = false;
+  o.idleAt = when + secs + kIdleAfterFade;
+  const std::uint64_t gen = o.gen = ++tick_;
+  at(o.idleAt, [this, slot, gen](double) {
+    SlotMirror &m = slots_[slot];
+    if (m.gen != gen || slot == active_ || m.st != SlotState::Fading) return;
+    m.st = SlotState::Idle;
+    m.connected = m.slow = false;
+    evict();
+  });
+}
+
+/** The long crossfade under way ends in `secs` instead. */
+void ReverbPool::hurry(double when, double secs) {
+  if (!slowRuns(when) || slowEnd_ <= when + secs || active_ < 0) return;
+  slowEnd_ = when + secs;
+  sendFade(active_, when, secs, true);
+  for (unsigned i = 0; i < kReverbSlots; ++i)
+    if (static_cast<int>(i) != active_ && slots_[i].slow && slots_[i].st == SlotState::Fading &&
+        slots_[i].idleAt > when + secs)
+      fadeOutSlow(static_cast<int>(i), when, secs);
+}
+
+void ReverbPool::requestOver(double size, double damp, double when, double over) {
+  const std::uint32_t seq = ++reqSeq_;
+  target_ = irKeyFor(size, damp);
+  const double end = when + over;
+  at(when + kReverbJoin, [this, size, damp, seq, end](double tt) {
+    if (seq != reqSeq_) return;
+    const std::string key = irKeyFor(size, damp);
+    if (active_ >= 0 && slots_[active_].key == key) {
+      size_ = size;
+      damp_ = damp;
+      hurry(tt, std::max(kReverbFade, end - tt));
+      return;
+    }
+    const Stage st{key, size, damp, false};
+    if (offline_ || pool_.count(key)) {
+      swapUnit(key, unitSync(size, damp), st, tt, seq, std::max(kReverbFade, end - tt));
+      return;
+    }
+    songKeys_.insert(key);
+    unitAsync(size, damp, 0, nullptr, [this, key, st, seq, end](KernelPtr k) {
+      if (k && seq == reqSeq_) swapUnit(key, k, st, now(), seq, std::max(kReverbFade, end - now()));
+    });
+  });
+}
+
 // ---- NEXTSONG (D91): a song change under `carry` ------------------------------------------------------------------
 
 bool ReverbPool::isRinging(int slot, double when) const {
@@ -694,6 +791,7 @@ void ReverbPool::sendRing(int slot, double when, double level, bool close) {
   c.op = opOf(ReverbOp::Ring);
   c.aux = static_cast<std::uint32_t>(slot);
   c.f.a = when;
+  c.f.b = slots_[slot].slow ? 1 : 0;  // SNAPTIME: it rings out at the level its long crossfade had reached
   c.f.c = level;
   c.f.d = close ? 1 : 0;
   m_.sendUnitOp(UnitSlot::Reverb, c, -1.0);
@@ -706,6 +804,7 @@ void ReverbPool::ringOut(int slot, double when, double level) {
     SlotMirror &o = slots_[i];
     o.st = SlotState::Fading;
     o.ringing = true;
+    o.slow = false;
     o.idleAt = at_;
     const std::uint64_t gen = o.gen = ++tick_;
     at(at_, [this, i, gen](double) {

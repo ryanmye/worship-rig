@@ -11,6 +11,8 @@
 //                   unplaced: a note without a place sounds on at least one place
 //                   player: a long note held (the core's held count > 0), then a note the player plays (through
 //                     __rig.midi): play.stopped {player} reaches the plugin and the core lets go of the note
+//                   heard (AFTERGLOW, D97): it listens (keys.listen): that note comes to it, none of its own does, and
+//                     Rig's list says that it hears
 //                   card (PLUGCARD, D81): with a session open the menu-bar popover's page opens on the plugin's card, its
 //                     panel hears it is shown, a click on the next mood reaches the plugin and Rig's own tab; the
 //                     player's note leaves it paused; the popover closed, the panel is hidden again
@@ -166,10 +168,24 @@ final class RigSelfTestPlay {
                     if cards != [.init(id: Self.id, play: .paused)] { bad.append("player: the cards are \(cards)") }
                     heldZero(2) { [self] zero, n in
                         if !zero { bad.append("player: the core still holds \(n) note(s)") }
-                        stepWaiting { [self] in after(2.3, next) } // the 2 s quiet rule after the player's note
+                        stepHeard { [self] in stepWaiting { [self] in after(1.2, next) } } // with `heard`'s second, the 2 s quiet rule after the player's note
                     }
                 }
             }
+        }
+    }
+
+    /// AFTERGLOW (D97): it listens: the player's note has come, a second late, and none of its own; Rig's list says so.
+    private func stepHeard(_ next: @escaping () -> Void) {
+        let told = { [self] in logs().filter { $0.hasPrefix("event keys.notes ") } }
+        poll(2.5, { told().contains { $0.contains("\"note\":50") } }) { [self] ok in
+            if !ok { bad.append("keys: the player's note was not heard: \(logs().suffix(4))") }
+            if told().contains(where: { l in ["60", "64", "67"].contains { l.contains("\"note\":\($0)") } }) {
+                bad.append("keys: it heard its own notes")
+            }
+            let row = (plugins.list()["plugins"] as? [[String: Any]])?.first { $0["id"] as? String == Self.id }
+            if row?["hearing"] as? Bool != true { bad.append("keys: Rig's list doesn't say that it listens") }
+            next()
         }
     }
 
@@ -179,8 +195,10 @@ final class RigSelfTestPlay {
     private func stepWaiting(_ next: @escaping () -> Void) {
         let before = panics
         page("window.__rig.controller.panic(); return 'ok';") { [self] _ in
-            poll(2, { [self] in panics > before }) { [self] told in
-                if !told { bad.append("waiting: no play.stopped {panic} without a session: \(logs().suffix(4))") }
+            let forgot = { [self] in has("event keys.forget {\"reason\":\"panic\"}") }
+            poll(2, { [self] in panics > before && forgot() }) { [self] _ in
+                if panics == before { bad.append("waiting: no play.stopped {panic} without a session: \(logs().suffix(4))") }
+                if !forgot() { bad.append("keys: PANIC, and no keys.forget") }
                 next()
             }
         }
@@ -443,10 +461,11 @@ final class RigSelfTestPlay {
         let exports = ["start", "placed", "unplaced", "long"].map { ["name": $0, "label": "Play test: \($0)"] }
         // minRig: this app's own version (like plugins-setflow), as the lane builds before MARKETING_VERSION is 2.2.0;
         // api 1.1 is what gates `play`
-        let m: [String: Any] = ["api": "1.5", "id": Self.id, "name": "Selftest Play", "version": "1.0.0",
+        let m: [String: Any] = ["api": "1.7", "id": Self.id, "name": "Selftest Play", "version": "1.0.0",
                                 "kind": "integration", "minRig": plugins.rigVersion, "entry": "main.js",
                                 "author": "Worship Rig self-test", "license": "MIT",
-                                "permissions": ["read": ["song"], "play": true, "panel": true, "exports": exports],
+                                "permissions": ["read": ["song"], "play": true, "keys": true, "panel": true,
+                                                "exports": exports],
                                 "panel": ["title": "Play test"],
                                 "integration": [String: Any]()]
         let js = (RigSelfTestPlugins.prelude + Self.body)
@@ -464,7 +483,7 @@ final class RigSelfTestPlay {
         }
     }
 
-    /// The plugin's main.js (after the prelude, whose hello says API 1.0: this one says 1.5). Each export is one step;
+    /// The plugin's main.js (after the prelude, whose hello says API 1.0: this one says 1.7). Each export is one step;
     /// every answer and play.* event is logged.
     static let body = #"""
         const show = (r) => (r.ok ? 'ok ' + JSON.stringify(r.value) : 'refused ' + r.error.code);
@@ -511,9 +530,10 @@ final class RigSelfTestPlay {
             { type: 'choice', id: 'mood', label: 'Mood', value: 'rain', mini: true,
               options: [{ value: 'rain', label: 'Rain' }, { value: 'still', label: 'Still' }] },
             { type: 'button', id: 'go', label: 'Stop', mini: true }] });
+          await call('keys.listen', { on: true });
           log('places ' + JSON.stringify(places));
         };
-        send({ t: 'hello', api: '1.5', id: '@ID@', version: '@VERSION@' });
+        send({ t: 'hello', api: '1.7', id: '@ID@', version: '@VERSION@' });
 
         """#
 }

@@ -43,6 +43,12 @@ class Instrument : public Unit {
     (void)down;
     (void)frame;
   }
+  // INTERFACE-CHANGE(ALIVE) D99: the pedal's own place, 0 (up) .. 1 (down): Op::Sustain sub kPedalDepth, f.a. What the
+  // Model holds under it is the Model's business (>= 64 of 127), so only an instrument with half pedalling reads this.
+  virtual void pedalAt(double depth, std::int64_t frame) {
+    (void)depth;
+    (void)frame;
+  }
   /** Pitch bend in semitones (contract 2.6 `inst.setBend`), applied from `frame`. */
   virtual void setBend(double semis, std::int64_t frame) {
     (void)semis;

@@ -128,6 +128,7 @@ bool Router::handle(Perform &p, std::string_view portId, std::string_view portNa
           const std::string port(portId);
           pedalRaw_[port] = raw;
           pedalBySrc_[port] = pedalInvert_ ? !raw : raw;
+          p.pedalDepth(pedalInvert_ ? 1 - e.value01 : e.value01, when);
           updatePedal(p, when);
           return true;
         }

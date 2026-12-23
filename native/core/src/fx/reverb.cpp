@@ -283,6 +283,7 @@ void ReverbUnit::pdTo(Slot &sl, double p, double when) {
 void ReverbUnit::start(unsigned s, double when, double fade, double predelay, int fadeOutSlot) {
   Slot &sl = slots_[s];
   sl.ringing = false;
+  sl.ringScale = 1;
   setUnitPd(sl, predelay);  // the unit is silent (out gain 0) until its fade starts
   sl.connected = true;
   sl.disconnectFrame = -1;
@@ -350,11 +351,26 @@ void ReverbUnit::apply(const Command &c) {
     sl.skipping = true;
     sl.disconnectFrame = -1;
     if (active_ == s) active_ = 0;
+  } else if (op == static_cast<std::uint16_t>(ReverbOp::Fade)) {  // SNAPTIME (D98)
+    if (!sl.unit) return;
+    const double when = std::max(c.f.a, nextTime_), to = c.f.c != 0 ? 1.0 : 0.0;
+    wa::equalPowerFade(sl.out, sl.out.valueAt(when), to, when, c.f.b);
+    if (to > 0) {
+      sl.connected = true;
+      sl.disconnectFrame = -1;
+      active_ = s;
+    } else {
+      sl.disconnectFrame = static_cast<std::int64_t>(std::ceil((when + c.f.b + kIdleAfterFade) * sr_ /
+                                                               static_cast<double>(Q))) *
+                           static_cast<std::int64_t>(Q);
+    }
   } else if (op == static_cast<std::uint16_t>(ReverbOp::Ring)) {
     if (!sl.unit) return;
     const double when = std::max(c.f.a, nextTime_);
     const bool close = c.f.d != 0;
     if (!sl.ringing) wa::setNow(sl.in, 1, nextTime_);  // open until `when`
+    if (!close) sl.ringScale = 1;
+    else if (c.f.b != 0 && !sl.ringing) sl.ringScale = sl.out.valueAt(when);  // SNAPTIME (D98)
     if (close != sl.closed || !sl.ringing) {
       wa::rampTo(sl.in, close ? 0 : 1, when, kRingTau);
       sl.closed = close;
@@ -365,7 +381,7 @@ void ReverbUnit::apply(const Command &c) {
       if (!close) sl.connected = true, active_ = s;
     }
     sl.ringing = true;
-    wa::rampTo(sl.out, c.f.c, when);
+    wa::rampTo(sl.out, c.f.c * sl.ringScale, when);
   } else if (op == static_cast<std::uint16_t>(ReverbOp::Feed)) {
     sl.connected = c.f.a != 0;
     sl.disconnectFrame = -1;

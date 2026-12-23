@@ -25,6 +25,7 @@ constexpr double kAllOffFade = 0.03;   // sampler.js allOff default
 constexpr double kDynPivot = 0.75;     // touch-curve.js DYN_PIVOT
 constexpr double kDynUpMax = 3;        // touch-curve.js DYN_UP_MAX (TOUCH D43 = 1.1.2)
 constexpr double kDynWideSpan = 20;    // touch-curve.js DYN_WIDE_SPAN
+constexpr double kTakeReach = 5;        // ALIVE (D99): dB between layers that may stand in for each other
 constexpr double kReleaseMin = 0.02, kReleaseMax = 1.5;  // sampler.js RELEASE_RANGE (the param's min / max)
 
 double clampD(double x, double lo, double hi) { return std::min(hi, std::max(lo, x)); }
@@ -70,6 +71,7 @@ SamplerInstrument::SamplerInstrument(const SamplerSetup &s, SamplerZones *zones,
       toneLp_(wa::BiquadType::Lowpass, 0, 0, 0) {
   toneLp_.reinit(wa::BiquadType::Lowpass, toneHz(), butter2Q(), 0);
   toneLpPlaced_.reinit(wa::BiquadType::Lowpass, toneHz(), butter2Q(), 0);
+  toneLpFar_.reinit(wa::BiquadType::Lowpass, toneHz(), butter2Q(), 0);
 }
 
 SamplerInstrument::~SamplerInstrument() {
@@ -113,7 +115,7 @@ void SamplerInstrument::deferGarbage(Owned *p) {
 }
 
 void SamplerInstrument::rampTone(double t, double tau) {
-  for (wa::BiquadFilter *f : {&toneLp_, &toneLpPlaced_}) {
+  for (wa::BiquadFilter *f : {&toneLp_, &toneLpPlaced_, &toneLpFar_}) {
     f->frequency().setContextTime(frame0_, sr_);
     wa::rampTo(f->frequency(), toneHz(), t, tau);
   }
@@ -140,6 +142,7 @@ void SamplerInstrument::setSampleRate(double sr) {
   sr_ = sr;
   toneLp_.frequency().setValue(toneHz());
   toneLpPlaced_.frequency().setValue(toneHz());
+  toneLpFar_.frequency().setValue(toneHz());
 }
 
 // ---- voice life (instruments.js BasicVoice; BasicAllocator = inst::VoicePool, StealPolicy::AnyReleased) ------------
@@ -196,10 +199,11 @@ void SamplerInstrument::releaseAt(int slot, double t) {
   pool_.markReleased(slot, t);
   Voice &v = pool_.voice(slot);
   if (v.ignoreRelease) return;  // undamped strings ring to the buffer end
+  if (setup_.alive.fall > 0) keyUp(slot, t);  // ALIVE (D99)
   // contract 2.3: slots.<i>.release is read AT RELEASE (audio.js _release sets voice.releaseOverride just before
   // noteOff), so a change while the note is held applies to it; a retiring unit keeps the value it last got
   if (relOverride_ > 0) v.releaseOverride = relOverride_;
-  const double r = v.releaseOverride > 0 ? v.releaseOverride : v.release;
+  const double r = ringTime(v.releaseOverride > 0 ? v.releaseOverride : v.release);  // ALIVE (D99): the pedal half way
   v.fadeStop = std::min(v.fadeStop, t);
   prepParams(v);
   wa::rampTo(v.env.gain(), 0, t, wa::releaseTau(r));
@@ -215,6 +219,150 @@ void SamplerInstrument::fadeOut(int slot, double t, double fadeSec) {
   wa::rampTo(v.env.gain(), 0, t, wa::releaseTau(f));  // setTarget: starts from the real current value
   pool_.markKilled(slot, t);                          // releasedAt = min(releasedAt, t) unless killed already
   stopVoice(slot, wa::stopAfterRelease(t, f));
+}
+
+// ---- ALIVE (D99) ---------------------------------------------------------------------------------------------------
+
+double SamplerInstrument::levelAt(double v) const {
+  const auto &c = setup_.curve;
+  if (c.size() < 2) return c.empty() ? 0 : c[0].second;
+  std::size_t i = 1;
+  while (i + 1 < c.size() && v > c[i].first) ++i;
+  const double dv = c[i].first - c[i - 1].first;
+  // past the last middle the line goes on, so the hardest and the softest strike are still their own
+  return c[i - 1].second + (dv > 0 ? (v - c[i - 1].first) / dv * (c[i].second - c[i - 1].second) : 0);
+}
+
+/** A repeated note's recording: one of the few nearest to its velocity (its layer, and the layers beside it if they are close),
+ *  but never the one the same key had last. `first` for a key's first strike. By the seed. */
+const SamplerZones::Layer *SamplerInstrument::pickTake(const SamplerZones::Layer *first, double v, int n,
+                                                       const SamplerZones::Sample *&s) {
+  struct Take {
+    const SamplerZones::Layer *layer = nullptr;
+    const SamplerZones::Sample *sample = nullptr;
+  } take[3];
+  unsigned have = 0;
+  const auto add = [&](const SamplerZones::Layer *l, const SamplerZones::Sample *x) {
+    if (x && x->buf) take[have++] = {l, x};
+  };
+  add(first, s);
+  const SamplerZones::Layer *below = nullptr, *above = nullptr;  // the layers are in order
+  for (const auto &l : zones_->layers) {
+    if (l.release || &l == first) continue;
+    if (l.lo < first->lo) below = &l;
+    else if (!above) above = &l;
+  }
+  const bool up = v > (first->lo + first->hi) / 2.0;
+  const unsigned want = static_cast<unsigned>(std::clamp(setup_.alive.takes, 1, 3));
+  for (const SamplerZones::Layer *l : {up ? above : below, up ? below : above})
+    // a layer too far off in loudness is another tone, not another take of this one
+    if (l && have < want && std::abs(l->level - first->level) <= kTakeReach) {
+      for (const auto &x : l->samples)
+        if (x.midi == s->midi) {  // the same key only: the one next door has another tone
+          add(l, &x);
+          break;
+        }
+    }
+  const SampleBuffer *const last = lastTake_[n];
+  const std::uint32_t strike = strikes_[n]++;
+  unsigned pick = 0;
+  if (last && have > 1) {
+    unsigned other[3], k = 0;
+    for (unsigned i = 0; i < have; ++i)
+      if (take[i].sample->buf != last) other[k++] = i;
+    std::uint32_t h = setup_.seed * 2654435761u ^ (static_cast<std::uint32_t>(n) << 16) ^ strike * 0x9E3779B1u;
+    h = (h ^ (h >> 15)) * 0x85EBCA6Bu;
+    h ^= h >> 13;
+    if (k) pick = other[h % k];
+  }
+  if (!have) return first;
+  lastTake_[n] = take[pick].sample->buf;
+  s = take[pick].sample;
+  return take[pick].layer;
+}
+
+namespace {
+// Where a damper starts to touch and where it is down (CC64 / 127), and how long a string rings while it only just touches
+constexpr double kPedalTouch = 28 / 127.0, kPedalClear = 64 / 127.0, kPedalRing = 14;
+}  // namespace
+
+/** Seconds to -60 dB with the pedal where it is: the string's own release, longer the farther the damper is off it. */
+double SamplerInstrument::ringTime(double release) const {
+  if (!setup_.alive.pedal || pedal_ <= kPedalTouch || release >= kPedalRing) return release;
+  const double x = std::min(1.0, (pedal_ - kPedalTouch) / (kPedalClear - kPedalTouch));
+  return release * js::pow(kPedalRing / release, x);
+}
+
+void SamplerInstrument::pedalAt(double depth, std::int64_t frame) {
+  const double was = pedal_;
+  pedal_ = std::isfinite(depth) ? clampD(depth, 0, 1) : 0;
+  const double t = timeOf(frame);
+  if (setup_.alive.pedal && was != pedal_) rering(t);
+}
+
+/** The notes let go that still ring, at the pedal's new place: caught, or damped after all. */
+void SamplerInstrument::rering(double t) {
+  pool_.forEach([&](int i, Voice &v) {
+    if (pool_.meta(i).state != inst::VoiceState::Released || v.ignoreRelease || v.src.ended()) return;
+    const double r = ringTime(v.releaseOverride > 0 ? v.releaseOverride : v.release);
+    prepParams(v);
+    wa::rampTo(v.env.gain(), 0, t, wa::releaseTau(r));
+    v.stopAt = wa::stopAfterRelease(t, r);  // later than before when the pedal caught it
+    v.src.stop(std::max(v.stopAt, pool_.meta(i).startedAt));
+  });
+}
+
+void SamplerInstrument::keyUp(int slot, double t) {
+  const auto &m = pool_.meta(slot);
+  if (m.tagged || m.spot >= 0 || !zones_ || pedal_ > kPedalTouch) return;  // a damper that is off makes no sound
+  const SamplerZones::Layer *L = nullptr;
+  for (const auto &l : zones_->layers)
+    if (l.release) L = &l;
+  if (!L) return;
+  const SamplerZones::Sample *s = nullptr;
+  for (const auto &x : L->samples)
+    if (!s || std::abs(x.midi - m.note) < std::abs(s->midi - m.note)) s = &x;
+  // no damper there (the keys above the last one that has a sound), or all of them busy: nothing
+  if (!s || !s->buf || m.note > s->midi + 3) return;
+  KeyUp *k = nullptr;
+  for (KeyUp &x : keyUps_)
+    if (!x.on) {
+      k = &x;
+      break;
+    }
+  if (!k) return;
+  const double held = std::max(0.0, t - m.startedAt);
+  const double g = L->level + L->gain + 0.5 * pool_.voice(slot).strike - std::min(24.0, setup_.alive.fall * held);
+  k->src = wa::BufferSource(s->buf);
+  k->src.playbackRate().setValue(js::pow(2, (m.note - s->midi) / 12.0));
+  k->src.start(t);
+  k->gain = static_cast<float>(js::pow(10, g / 20)) * m.gain;
+  k->step = 0;
+  k->on = true;
+  ++keyUpsOn_;
+}
+
+unsigned SamplerInstrument::keyUps() const { return keyUpsOn_; }
+
+void SamplerInstrument::renderKeyUps(std::int64_t frame0, std::size_t n, float *const *mix) {
+  alignas(16) float buf[2][kQ];
+  float *bp[2] = {buf[0], buf[1]};
+  for (KeyUp &k : keyUps_) {
+    if (!k.on) continue;
+    k.src.process(frame0, sr_, bp, n);
+    const unsigned right = k.src.channels() > 1 ? 1 : 0;
+    float g = k.gain;
+    for (std::size_t i = 0; i < n; ++i) {
+      mix[0][i] += buf[0][i] * g;
+      mix[1][i] += buf[right][i] * g;
+      g = std::max(0.0f, g + k.step);
+    }
+    k.gain = g;
+    if (k.src.ended() || (k.step < 0 && g <= 0)) {
+      k.on = false;
+      --keyUpsOn_;
+    }
+  }
 }
 
 // ---- Instrument ---------------------------------------------------------------------------------------------------
@@ -243,6 +391,7 @@ void SamplerInstrument::noteOn(int note, int vel, float velGain, std::int64_t fr
   const SamplerZones::Layer *L = nullptr;
   double bd = kInf;
   for (const auto &layer : zones_->layers) {
+    if (layer.release) continue;  // ALIVE (D99)
     const double d = v127 < layer.lo ? layer.lo - v127 : v127 > layer.hi ? v127 - layer.hi : 0;
     if (d < bd) {
       bd = d;
@@ -254,6 +403,7 @@ void SamplerInstrument::noteOn(int note, int vel, float velGain, std::int64_t fr
   const SamplerZones::Sample *s = nullptr;
   for (const auto &x : L->samples)
     if (!s || std::abs(x.midi - n) < std::abs(s->midi - n)) s = &x;
+  if (setup_.alive.takes > 1) L = pickTake(L, v01 * 127, n, s);  // ALIVE (D99): not the recording it had last
   if (!s->buf) return;
   if (setup_.played) setup_.played->add(n, static_cast<int>(v127));
 
@@ -275,10 +425,15 @@ void SamplerInstrument::noteOn(int note, int vel, float velGain, std::int64_t fr
   }
   v.releaseOverride = 0;  // BasicVoice: unset until the release reads slots.<i>.release
   lastId_ = pool_.idOf(slot);
+  lastBuf_ = s->buf;
   v.src.playbackRate().setValue(js::pow(2, (n - s->midi) / 12.0));
   v.src.detune().setValue(bend_ * 100);
   double gDb;
-  if (setup_.multiLayer) {
+  if (!setup_.curve.empty()) {  // ALIVE (D99): the layers' own levels, joined; the dynamic range setting widens them
+    v.strike = static_cast<float>(levelAt(v01 * 127));
+    gDb = v.strike - L->level + L->gain + velocityDb(v01, 10, dynRange_) - velocityDb(v01, 10, 1);
+    v.useLp = false;
+  } else if (setup_.multiLayer) {
     gDb = velocityDb(v01, 10, dynRange_);  // layers carry the dynamics: only a −10 dB span
     v.useLp = false;
   } else {
@@ -307,10 +462,14 @@ void SamplerInstrument::noteOff(int note, std::int64_t frame, bool forced) {
 void SamplerInstrument::allNotesOff(std::int64_t frame) {
   const double t = timeOf(frame);
   pool_.forEach([&](int i, Voice &) { fadeOut(i, t, kAllOffFade); });
+  for (KeyUp &k : keyUps_)  // ALIVE (D99)
+    if (k.on && k.step == 0) k.step = -k.gain / static_cast<float>(kAllOffFade * sr_);
 }
 
 void SamplerInstrument::kill() {
   pool_.destroyAll();
+  for (KeyUp &k : keyUps_) k.on = false;  // ALIVE (D99)
+  keyUpsOn_ = 0;
 }
 
 void SamplerInstrument::releaseVoice(VoiceId id, std::int64_t frame, double fadeSec) {
@@ -464,6 +623,15 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
     }
   });
   level_.end(n, mix[0], mix[1], nullptr);
+  if (keyUpsOn_) renderKeyUps(ctx.frame0, n, mix);  // ALIVE (D99)
+  if (io.far && level_.far(n, io.far->ch[0], io.far->ch[1])) {  // AFTERGLOW (D97)
+    io.far->channels = 2;
+    float *const f[2] = {io.far->ch[0], io.far->ch[1]};
+    toneLpFar_.process(f, 2, n, ctx.frame0, sr_);
+    if (trim_ != 1.0f)
+      for (unsigned c = 0; c < 2; ++c)
+        for (std::size_t i = 0; i < n; ++i) f[c][i] *= trim_;
+  }
   toneLp_.process(mix, 2, n, ctx.frame0, sr_);
   if (trim_ != 1.0f)
     for (unsigned c = 0; c < 2; ++c)

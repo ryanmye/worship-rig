@@ -20,7 +20,10 @@
 // event `ext`)
 // NEXTSONG (D91): 1.7.0 = a song's first notes (additive: hello minor 13, capability 'firstNotes': `prepare {first, carry,
 // padFade, pads}`, `cache {parts, now}`, `first` in sampleStatus and in the event load {phase: 'samples'})
-export const CONTRACT_VERSION = '1.7.0';
+// ALIVE (D99): 1.8.0 = the pedal's own place (additive: hello minor 14, capability 'pedalDepth': `play {e:'pedal', value}`)
+// AFTERGLOW (D97): 1.9.0 = more of a plugin's own notes to the song's Room (additive: hello minor 15, capability 'noteRoom': `room`
+// in `play {e:'level'}`)
+export const CONTRACT_VERSION = '1.9.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -212,6 +215,13 @@ export const METHODS = [
       note: 'o.from (KBD, native only): this input\'s pedal; the sustain is their OR; any call (also an "up" that ' +
         'changes nothing) tells the core this keyboard has a pedal (D50)' })],
     callers: ['controller.js'], bridge: { op: 'play', e: 'pedal' } },
+  // ALIVE (D99, minor 14, capability 'pedalDepth'): for a piano with half pedalling; `sustain` alone holds and lets go
+  { name: 'pedalDepth', kind: 'method', sync: true, returns: 'boolean', idempotent: true, nativeOnly: true,
+    ref: 'engine-bridge/bridge-engine.js', args: [a('value', 'number', { note: '0 (up) .. 1 (down)' })],
+    callers: ['controller.js'], bridge: { op: 'play', e: 'pedal' } },
+  { name: 'pedalDepths', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js'],
+    effect: "true once hello has answered with the capability 'pedalDepth'", bridge: { local: 'hello caps' } },
   // KBD (D42): each layer's Keyboard / Channel filter, as the controller resolves it (a named keyboard that is not
   // connected is sent as Any). One entry per slot 0..15, null = Any. With no filter the engine nets the sources as
   // controller.js did (first note-on plays, last note-off releases, sustain = OR of the pedals): today's sound. With
@@ -248,9 +258,14 @@ export const METHODS = [
   { name: 'noteLevels', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (canLevelPlugins)'],
     effect: "true once hello has answered with the capability 'noteLevel'", bridge: { local: 'hello caps' } },
+  // AFTERGLOW (D97, minor 15, capability 'noteRoom'): pluginLevel's `room` works
+  { name: 'noteRooms', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (canRoomPlugins)'],
+    effect: "true once hello has answered with the capability 'noteRoom'", bridge: { local: 'hello caps' } },
   { name: 'pluginLevel', kind: 'method', sync: true, returns: 'boolean', nativeOnly: true,
     ref: 'engine-bridge/bridge-engine.js', args: [a('l', 'object | null', { fields: { level: '0..1.5',
-      secs: 's 0.05..60', slot: 'int 0..15 (absent = every place)', cut: 'Hz 1000..20000 (absent = as it is)' } }),
+      secs: 's 0.05..60', slot: 'int 0..15 (absent = every place)', cut: 'Hz 1000..20000 (absent = as it is)',
+      room: '0..1 (absent = as it is)' } }),
       WHEN],
     callers: ['controller.js (pluginLevel)'], bridge: { op: 'play', e: 'level' } },
   // SURROUND (D75, minor 11, capability 'surround'; not in the iPad profile): a plugin's notes and sounds round the
@@ -543,13 +558,14 @@ export const BRIDGE = {
       touch: 'touch?',
       down: 'bool?', src: "'mod'|'expr'|'vol'|'virtual'?", value: 'number?', glide: 's?', x: 'number?', start: 'bool?',
         seconds: 's?', when: 'engine s?', from: '{port, keyboard?, channel?, slot?}?', fade: 's?',
-        slot: 'int?', level: 'number?', cut: 'number?', spot: 'int?', pos: '{az, el?, dist?, width?}?' },
+        slot: 'int?', level: 'number?', cut: 'number?', room: 'number?', spot: 'int?', pos: '{az, el?, dist?, width?}?' },
       // from: KBD (D42, minor 6): on / off / pedal from one source (port = input id, keyboard = its name, channel
       // 1..16); without it the call is source-less, as before
       // fade: ATTACK (D72, minor 10, capability 'noteFade'): e 'on': this note's fade-in, 0..8 s
       // spot: SURROUND (D75, minor 11, 'surround'): e 'on': a plugin's note sits in that spot (0..15); e 'spot': the spot is
       // at `pos` (a sounding one glides there over `seconds`, 10 degrees a second at most)
       // level, slot, cut, seconds: ATTACK (D73, 'noteLevel'): e 'level'; without `level` the session is over
+      // room: AFTERGLOW (D97, minor 15, 'noteRoom'): e 'level': more of those notes to the song's Room, 0..1
       reply: '{ok}', maps: ['noteOn', 'noteOff', 'sustain', 'modWheel', 'expression', 'volumeCC', 'setWheel',
         'pitchBend', 'swell',
         'allNotesOff', 'fadeOutAll', 'noteInput', 'pluginLevel', 'pluginSpot'] },

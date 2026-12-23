@@ -26,7 +26,7 @@ private func playSession(under perms: String = #"{"play":true}"#, api: String = 
                              extraMethods: RigPluginPlayPolicy.methods)
     _ = s.receive(up, now: 0)
     let out = s.receive(msg(#"{"v":1,"t":"hello","api":"\#(api)","id":"org.example.t","version":"1.0.0"}"#), now: 0)
-    expect(sends(out).first?["api"] as? String == "1.6", "play: welcome says API 1.6")
+    expect(sends(out).first?["api"] as? String == "1.7", "play: welcome says API 1.7")
     return s
 }
 
@@ -36,7 +36,7 @@ private func hostCalls(_ out: [RigPluginSession.Output]) -> [String] {
 
 func testPlay(_ scratch: String) {
     // the manifest
-    expect(RigPluginAPI.version == "1.6", "play: the host speaks API 1.6")
+    expect(RigPluginAPI.version == "1.7", "play: the host speaks API 1.7")
     if case .success(let m) = playManifest() { expect(m.permissions["play"] as? Bool == true, "play: granted") } else {
         failures.append("play: an API 1.1 integration with play: true is accepted")
     }
@@ -50,9 +50,9 @@ func testPlay(_ scratch: String) {
         expect(e.field == "permissions.play", "play: a list is refused")
     } else { failures.append("play: a list is refused") }
     if case .success = playManifest(kind: "importer") { failures.append("play: an importer can't ask for play") }
-    if case .failure(let e) = playManifest(api: "1.7") {
-        expect(e.code == "api-version", "play: API 1.7 is newer than this host")
-    } else { failures.append("play: API 1.7 refused") }
+    if case .failure(let e) = playManifest(api: "1.8") {
+        expect(e.code == "api-version", "play: API 1.8 is newer than this host")
+    } else { failures.append("play: API 1.8 refused") }
     // an API 1.0 manifest still loads, unchanged
     if case .failure(let e) = playManifest(api: "1.0", play: nil) { failures.append("play: 1.0 still loads: \(e)") }
 

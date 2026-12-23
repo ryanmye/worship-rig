@@ -498,6 +498,8 @@ void Graph::renderChannel(UnitSlot inst, UnitSlot strip, bool injectHere, const 
       placed = io.placed = &placedBus_;
       placed->channels = 0;
     }
+    farBus_.channels = 0;  // INTERFACE-CHANGE(AFTERGLOW) D97
+    io.far = &farBus_;
     runUnit(inst, base, io);
   }
   if (injectHere) {
@@ -515,6 +517,7 @@ void Graph::renderChannel(UnitSlot inst, UnitSlot strip, bool injectHere, const 
   io.in = live ? &instBus_ : nullptr;
   io.out = &stripBus_;
   io.placed = placed && placed->channels ? placed : nullptr;
+  io.far = iu && farBus_.channels ? &farBus_ : nullptr;
   Bus *sends = pair ? bSends_[pair] : sends_;
   for (unsigned k = 0; k < kSendBuses; ++k) {
     io.sends[k] = &sends[k];

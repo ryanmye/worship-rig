@@ -453,6 +453,7 @@ std::optional<PadInst> DroneServiceImpl::padInstrument(const std::string &type, 
   p.id = def->id;
   p.name = def->name.empty() ? def->id : def->name;
   for (const samples::Layer &l : def->layers) {
+    if (l.release) continue;  // ALIVE (D99): key-up sounds
     PadInst::Layer L;
     L.lo = l.lo;
     L.hi = l.hi;

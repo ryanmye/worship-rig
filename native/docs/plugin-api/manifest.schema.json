@@ -160,9 +160,6 @@
         ]
       },
       "then": {
-        "required": [
-          "content"
-        ],
         "properties": {
           "permissions": {
             "maxProperties": 0
@@ -174,8 +171,27 @@
           "integration": false,
           "panel": false,
           "window": false,
-          "sounds": false,
-          "soundPack": false
+          "sounds": false
+        },
+        "if": {
+          "required": [
+            "soundPack"
+          ]
+        },
+        "then": {
+          "properties": {
+            "content": false,
+            "soundPack": {
+              "required": [
+                "url"
+              ]
+            }
+          }
+        },
+        "else": {
+          "required": [
+            "content"
+          ]
         }
       }
     }
@@ -371,6 +387,10 @@
         },
         "songs": {
           "description": "API 1.4 (Rig 2.5): make songs of its own in the user's library, and see which instruments there are (api.md §9.10). Needs api \"1.4\" and should say minRig \"2.5.0\" (a host rule and a rigp rule).",
+          "const": true
+        },
+        "keys": {
+          "description": "API 1.7 (Rig 2.9): hear the notes the player plays while the plugin listens: pitch, loudness, start and length, about a second late (api.md §9.13). Not together with net. Needs api \"1.7\" and should say minRig \"2.9.0\" (host rules and a rigp rule).",
           "const": true
         }
       }
@@ -887,7 +907,7 @@
       }
     },
     "soundPack": {
-      "description": "API 1.6 (Rig 2.8), integrations: a folder of sampled instruments that comes with the plugin into My Samples (api.md §9.12). `rigp sounds pack` makes the zip and prints this block. url, sha256 and size go together; without them the sounds come only from the folder beside the plugin's own.",
+      "description": "API 1.6 (Rig 2.8), integrations; from API 1.7 (Rig 2.9) also a content pack that has nothing else (api.md §9.14): a folder of sampled instruments that comes with the plugin into My Samples (api.md §9.12). `rigp sounds pack` makes the zip and prints this block. url, sha256 and size go together; without them the sounds come only from the folder beside the plugin's own.",
       "type": "object",
       "required": [
         "name",

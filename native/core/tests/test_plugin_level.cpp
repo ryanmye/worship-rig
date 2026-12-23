@@ -168,6 +168,45 @@ TEST_SUITE("pluginlevel") {
     CHECK(at(y.L, 2.7) == doctest::Approx(std::sqrt(2.0) * at(ref.L, 0.9)).epsilon(0.03));
   }
 
+  TEST_CASE("AFTERGLOW (D97): `room` sends more of a plugin's notes to the Room, never more of the player's") {
+    PadApp app;
+    const std::vector<std::string> one = {pad()};
+    CHECK(rigtest::contains(E(app, one).call(R"({"v":1,"op":"hello","protocol":1,"id":1})"), "\"noteRoom\""));
+    // what reaches the Room: the place's own send, and with `room` 0.5 half of the plugin's signal on top
+    E dry(app, one), its(app, one, "fx.reverb.output"), more(app, one, "fx.reverb.output");
+    more.level(1, 0.05, 0.05, R"(,"room":0.5)");
+    for (E *e : {&dry, &its, &more}) {
+      e->plug("on", 60, 0.2);
+      e->until(1.5);
+    }
+    const double extra = t13::rms(more.L, 1, 1.4) - t13::rms(its.L, 1, 1.4);
+    CHECK(extra > 0.2 * t13::rms(dry.L, 1, 1.4));
+    CHECK(extra < 0.8 * t13::rms(dry.L, 1, 1.4));
+    // the player's note on the same place: bit for bit as without it; and the dry sound of the plugin's doesn't move
+    E pl(app, one, "fx.reverb.output"), plRoom(app, one, "fx.reverb.output"), dryRoom(app, one);
+    plRoom.level(1, 0.05, 0.05, R"(,"room":1)");
+    dryRoom.level(1, 0.05, 0.05, R"(,"room":1)");
+    for (E *e : {&pl, &plRoom}) {
+      e->player("on", 60, 0.2);
+      e->until(1.2);
+    }
+    dryRoom.plug("on", 60, 0.2);
+    dryRoom.until(1.5);
+    CHECK(same(pl.L, plRoom.L));
+    CHECK(same(dry.L, dryRoom.L));
+    // no step on its way, and the session's end takes it along
+    E y(app, one, "fx.reverb.output"), z(app, one, "fx.reverb.output");
+    y.plug("on", 60, 0.2);
+    y.level(1, 0.5, 0.8, R"(,"room":1)");
+    y.over(1.6);
+    y.plug("off", 60, 1.6);
+    y.plug("on", 60, 5);
+    z.plug("on", 60, 5);
+    for (E *e : {&y, &z}) e->until(6);
+    CHECK(kink(y.L, 0.78, 1.4) < 2.5 * kink(y.L, 1.4, 1.55));
+    CHECK(at(y.L, 5.8) == doctest::Approx(at(z.L, 5.8)).epsilon(0.01));
+  }
+
   TEST_CASE("PANIC and the end of a Fade out put it back to 1 by themselves") {
     PadApp app;
     for (const char *stop : {R"({"v":1,"op":"play","e":"panic","when":1})",

@@ -34,7 +34,8 @@ void Instrument::apply(const Command &c) {
       kill();
       break;
     case Op::Sustain:
-      sustain(c.aux != 0, c.frame);
+      if (c.sub == kPedalDepth) pedalAt(c.f.a, c.frame);  // INTERFACE-CHANGE(ALIVE) D99
+      else sustain(c.aux != 0, c.frame);
       break;
     case Op::Bend:
       setBendRange(c.f.a, c.f.b, c.frame);
@@ -60,6 +61,11 @@ void Instrument::apply(const Command &c) {
       const double t = levelTime(c.frame);
       if (c.sub & kLevelSettle) {
         level_.settle(t);
+      } else if (c.sub & kLevelRoom) {  // INTERFACE-CHANGE(AFTERGLOW) D97
+        if (c.sub & kLevelFrom)
+          level_.moveRoom({c.f.d, c.f.a, inst::kPluginCutOff, inst::kPluginCutOff, t, c.f.b});
+        else
+          level_.moveRoomFromNow(c.f.a, c.f.b, t);
       } else if (c.sub & kLevelFrom) {
         level_.move({c.f.d, c.f.a, c.f.e, c.f.c, t, c.f.b});
       } else {

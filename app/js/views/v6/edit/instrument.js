@@ -416,6 +416,8 @@ export function mountInstrument(host, ctx, opts, env) {
     });
   }
 
+  if (ctx.controller) ctx.listen(ctx.controller, 'scene-move', renderStrip); // SNAPTIME: a snapshot coming in
+
   // ---------------------------------------------------------------- category state
   let cat = CATEGORY_IDS.includes(env.prefs.cat) ? env.prefs.cat : 'sound';
   /** The mounted pane: its binder, cleanup list and the controls a token / focus reaches. */

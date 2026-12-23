@@ -238,6 +238,7 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
   };
   let page = null;
   const T = async (name, fn) => {
+    if (process.env.RIG_ONLY && !new RegExp(process.env.RIG_ONLY).test(name)) return;
     const t0 = Date.now();
     try {
       await fn();

@@ -63,7 +63,8 @@ shared/ (params grammar, fx-presets, music, automation, keydetect, chords, wav, 
   - the audio watchdog and restarts, the wake lock, Electron menu actions, backups and the My Samples rescan;
   - song scenes (`controller.scenes`, `shared/scenes.js`; CONTRACT_CHANGES "v11-scenes"): which saved level/wheel
     state of the current song plays. It is an overlay on the song (the store's song stays its base), applied in the
-    store→engine diff, and a change glides every level with `engine.setParam(path, v, {glide})`.
+    store→engine diff, and a change glides every level with `engine.setParam(path, v, {glide})`. One that comes in
+    over bars or seconds (the song's `snapIn`, `shared/come-in.js`) is a running change in `scene-change.js` (D98).
 - **Parameter grammar** (`shared/params.js`): examples are `slots.1.gain`, `slots.0.params.tone`,
   `fx.reverb.size`, `master.volume` and `drone.gain`. The PARAMS table is the single source for ranges and
   defaults. The store, controller, UI and engine all read it, so adding a row there makes a param flow end to end.

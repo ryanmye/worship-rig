@@ -11,6 +11,8 @@ export const HOLD_MS = 600;
 export const STRIPS_ACROSS = 5;
 /** Per-device fold state of the snapshots row (D16, "The snapshots row folds"). */
 export const SNAPS_FOLD_KEY = 'worship-rig.v6.snapshots';
+/** Per device: how the last snapshot was chosen to come in (SNAPTIME, D98), offered for the next new one. */
+export const COME_IN_KEY = 'worship-rig.v6.comein';
 
 /** "+2", "−3", "0". */
 export const signed = (n) => (n > 0 ? `+${n}` : n < 0 ? `${MINUS}${-n}` : '0');

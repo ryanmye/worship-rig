@@ -223,6 +223,7 @@ std::vector<SamplerDef> normalizeManifest(const yyjson_val *json, const std::str
     if (ext.empty()) ext = strOr(get(inst, "format"));
     if (ext.empty()) ext = "mp3";
     SamplerDef d;
+    bool noLevel = false;
     std::size_t li, ln;
     yyjson_val *L;
     yyjson_arr_foreach(const_cast<yyjson_val *>(layersV), li, ln, L) {
@@ -268,9 +269,19 @@ std::vector<SamplerDef> normalizeManifest(const yyjson_val *json, const std::str
       }
       std::stable_sort(layer.samples.begin(), layer.samples.end(),
                        [](const SampleRef &a, const SampleRef &b) { return a.midi < b.midi; });
+      if (strOr(get(L, "role")) == "release") {  // ALIVE (D99)
+        layer.release = true;
+        layer.lo = layer.hi = kReleaseVel;
+        const double fall = toNumber(get(L, "fall"));
+        d.alive.fall = std::isfinite(fall) ? clampd(fall, 0, 60) : 0;
+      }
+      const double lv = toNumber(get(L, "level")), lg = toNumber(get(L, "gain"));
+      layer.level = std::isfinite(lv) ? clampd(lv, -90, 0) : 0;
+      layer.gain = std::isfinite(lg) ? clampd(lg, -60, 24) : 0;
+      if (!layer.release && !std::isfinite(lv)) noLevel = true;
       if (!layer.samples.empty()) d.layers.push_back(std::move(layer));
     }
-    if (d.layers.empty()) continue;
+    if (std::all_of(d.layers.begin(), d.layers.end(), [](const Layer &x) { return x.release; })) continue;
     std::stable_sort(d.layers.begin(), d.layers.end(), [](const Layer &a, const Layer &b) { return a.lo < b.lo; });
     const std::string cat = lower(strOr(get(inst, "category")));
     const double relV = toNumber(get(inst, "release"));
@@ -338,6 +349,16 @@ std::vector<SamplerDef> normalizeManifest(const yyjson_val *json, const std::str
         }
       }
     }
+    // ALIVE (D99)
+    d.alive.smooth = !noLevel;
+    const auto number = [&](const char *k, double lo, double hi, double dflt) {
+      const yyjson_val *v = get(inst, k);
+      const double x = v && yyjson_is_num(const_cast<yyjson_val *>(v)) ? toNumber(v) : NAN;
+      return std::isfinite(x) ? clampd(x, lo, hi) : dflt;
+    };
+    d.alive.takes = static_cast<int>(number("takes", 1, 3, 1));
+    const yyjson_val *hp = get(inst, "halfPedal");
+    d.alive.pedal = hp && yyjson_is_true(const_cast<yyjson_val *>(hp));
     const double wd = toNumber(get(inst, "widthDefault"));
     d.widthDefault = !nullish(get(inst, "widthDefault")) && std::isfinite(wd) ? clampd(wd, 0, 1.5) : 1;
     d.id = o.idPrefix + id;
@@ -442,7 +463,7 @@ int layerFor(const std::vector<Layer> &layers, int v) {
   int best = -1, bd = 1 << 20;
   for (std::size_t i = 0; i < layers.size(); ++i) {
     const Layer &L = layers[i];
-    if (L.samples.empty()) continue;
+    if (L.samples.empty() || L.release) continue;
     const int d = v < L.lo ? L.lo - v : v > L.hi ? v - L.hi : 0;
     if (d < bd) bd = d, best = static_cast<int>(i);
   }

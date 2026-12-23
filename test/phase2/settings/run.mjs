@@ -73,6 +73,7 @@ async function runMode(mode, browser) {
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 
   const T = async (name, fn) => {
+    if (process.env.RIG_ONLY && !new RegExp(process.env.RIG_ONLY).test(name)) return;
     const t0 = Date.now();
     try {
       await fn();
@@ -1646,6 +1647,7 @@ try {
       await runPlugins({ browser, createServer, ROOT, SHOTS, results }); // lane PL4: Settings › Plugins
     }
     else if (m === 'bridge') await runBridge({ browser, createServer, ROOT, SHOTS, results });
+    else if (m === 'v6' && process.env.RIG_ONLY) continue; // its tests hang together: all or none
     else if (m === 'v6') await runV6({ browser, createServer, ROOT, SHOTS, results });
     else await runMode(m, browser);
   }

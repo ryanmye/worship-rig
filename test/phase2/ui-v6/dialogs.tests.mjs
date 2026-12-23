@@ -462,13 +462,15 @@ export async function dialogTests(x) {
     await until(() => !!document.querySelector('[data-testid="v6-savesnap"]'));
     await page.click(tid('v6-savesnap-new'));
     await until(() => (window.__rig.store.currentSong().scenes || []).length === 3);
+    await ev(() => [3, 4].forEach((n) => window.__rig.controller.scenes.save(n))); // D98: a song keeps five
+    await until(() => document.querySelectorAll('.v6-snap-list > button').length === 5);
     await page.click(tid('v6-snap-save'));
     await until(() => !!document.querySelector('[data-testid="v6-savesnap"]'));
     assert.equal(await page.isDisabled(tid('v6-savesnap-new')), true);
-    await page.fill(tid('v6-savesnap-name'), 'Third');
+    await page.fill(tid('v6-savesnap-name'), 'Fifth');
     await page.keyboard.press('Enter');
-    await until(() => window.__rig.store.currentSong().scenes[2].name === 'Third');
-    assert.equal((await song()).scenes.length, 3);
+    await until(() => window.__rig.store.currentSong().scenes[4].name === 'Fifth');
+    assert.equal((await song()).scenes.length, 5);
     await page.click(tid('v6-snap-own'));
     await until(() => document.querySelector('[data-testid="v6-snap-save"]').disabled);
     // Lock does not block snapshots (D24.1): the dialog opens and saves

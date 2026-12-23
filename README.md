@@ -211,7 +211,7 @@ The button is hidden for a song with no tempo, and Worship Rig always starts wit
 
 ## Scenes: verse, chorus, bridge
 
-A song can keep up to three **scenes**: saved sets of levels that you step through while you play. A scene holds the
+A song can keep up to five **scenes** (three before 2.9): saved sets of levels that you step through while you play. A scene holds the
 faders, the ON switches, the drone level and the mod wheel, and in 2.0 also each sound's Space and Echo amounts, the
 song's Space room and Echo choice, and whether the drone is on and its sound. It doesn't change the instruments or the
 key: a scene's drone plays in the key the song is played in. (Perform calls scenes *snapshots*, lets you name them,
@@ -223,7 +223,8 @@ and can give one a drone key of its own, counted from the song's key.)
 3. Do the same for the chorus (scene 2) and the bridge (scene 3).
 
 Perform then shows the scenes by name in the snapshots row. Tap one to play that scene, and tap **Own levels** to go
-back to the song's own levels. A change glides over half a second, and the notes you're holding keep sounding. To
+back to the song's own levels. A change glides over half a second, or over
+1 to 8 bars if you choose that when you save it (Mac app, 2.9), and the notes you're holding keep sounding. To
 use a footswitch, learn **Next scene** in MIDI Learn (below). One switch cycles through all the scenes. Every song
 starts on its own levels, and a song with no scenes looks exactly as before.
 

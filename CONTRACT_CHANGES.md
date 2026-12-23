@@ -18835,3 +18835,131 @@ Mac only; the iPad and Chrome have no plugins, and nothing changes there.
 - swift-unit `pack.swift` (`plugin-unit --sound-pack <zip> <soundPack.json> <folder>` reads a zip that rigp made), manifest vectors,
   test/unit/plugins/sound-pack, test/phase2/settings/plugins.mjs, self-test `plugins-packs` (the plugin rows' budget is 155 s, was 141;
   check.sh's outer limit 355 s, was 341).
+
+## SNAPTIME (2.9): a snapshot comes in over bars or seconds, up to 5 per song (D98)
+
+### Store
+
+- Song field `snapIn` (optional, absent = every snapshot at once): one entry per snapshot in the order of `scenes`, `{bars: 1|2|4|8}`,
+  `{sec: 1..60}` or null. Written whole (`songs.<id>.snapIn`); trailing nulls and entries past the snapshots go. No SCHEMA change.
+- `SCENE_MAX` 5 (3), in Quick's "Save as snapshot" row too.
+- Per device, `localStorage` `worship-rig.v6.comein`: the last "How it comes in" (JSON of an entry, or `once`), offered for a new snapshot; else
+  two bars (4 s without a tempo).
+
+### Controller
+
+- `scenes.save(n, {comeIn})`; without it a snapshot keeps its own and a new one comes in at once. While a change runs, what is saved is where it goes.
+- `scenes.state()` has `change: {sec, left}` while a snapshot's own time runs. `scenes.shown(song)` is `view(song)` with the levels where they are
+  now (faders, learned knobs' pickup); `view` stays where it goes. Event `scene-move` about every 0.1 s meanwhile.
+- `scenes.go(n)` for the snapshot that is coming in completes it in 0.5 s (within 80 ms of the first press: the same press).
+- New modules: `shared/come-in.js` (the field, seconds, the nearest bar line), `scene-change.js` (the running change). A change at once with none
+  running makes the same engine calls as 2.8.
+- Remote: `act scenes.save` takes `comeIn`; `ctl.scenes.change` `{sec, left}` while it runs. The bus and the plugin topics are unchanged.
+
+### Core (additive; an older core ignores both)
+
+- `set fx.reverb.size | damp` with `glide`: no 0.3 s wait, the crossfade ends `glide` s from now (0.8 s at least, from when the room is built).
+  `ReverbOp::Fade` moves a room's level from where it is, so a room on its way out can come back, and a commit or a shorter `glide` ends a long
+  crossfade in 0.8 s. Without `glide` nothing changes.
+- The metronome's state (`click` event) has `bar`: the time of a bar line at the present tempo, while the click runs.
+
+### Tests
+
+- `test/phase1/shell/come-in.test.mjs`, ui-v6 `D98`, ctest `reverb` ("a room over seconds"), `click` (`bar`); scenes, scene-names and dialogs for 5.
+
+## ALIVE (2.9): a piano that answers the hand (D99)
+
+Why, in numbers. Four pieces written as human playing (`dry`, offline, the same notes on every piano):
+
+| | today's grand | the new pack |
+| --- | --- | --- |
+| loudness, velocity 16 to 52 | 2.8 dB in all, then 4 to 7 dB from 52 to 53 and again from 96 to 97 | even, no step over 1.1 dB for 2 velocities |
+| a clearly different touch (8 or more) that comes out equally loud (within 1 dB): soft chords / hymn / arpeggio / ballad | 78 / 57 / 40 / 19 % | 0 % |
+| notes that are the same recording at the same level as one within the last 6 s: soft chords / hymn / arpeggio / ballad | 82 / 41 / 35 / 24 % | never twice in a row on one key |
+| the same key again, same touch: spectrum differs by | 0.00 dB | 2.2 dB (small pack 4.0) |
+
+### Sample manifests: new optional fields (native core; the web engine ignores them, and so does an older Rig)
+
+- `layers[].level` (dB, 0 = the loudest): how loud the layer is in the middle of its `vel`; `layers[].gain` (dB): what its files need
+  for that. With `level` on **every** layer the levels are joined to one curve and the 10 dB of a layered sampler no longer applies (the
+  dynamic range setting still widens it). One without: the files' own levels, as before.
+- `takes` 1..3: a key struck again takes another recording: its layer's or that of a layer beside it (up to 5 dB away, the same sampled
+  key), at the note's own loudness, never the one it had last. By the engine's seed, so a render repeats.
+- `halfPedal: true`: the pedal catches what still rings, and between 28 and 63 of 127 it damps by halves (up to 14 s to -60 dB).
+- A layer `{"role": "release", "vel": [999, 999], "dir", "notes", "level", "fall"}`: key-up sounds, `fall` dB quieter a second the note
+  was held; not while the damper is off the string. No velocity reaches 999, so an older Rig plays the piano without them.
+- Nothing of this in a manifest = bit-identical (checked: a piece with pedal on the bundled grand against 2.8, byte for byte).
+
+### Core, bridge
+
+- `Op::Sustain` sub `kPedalDepth` (f.a = 0..1) -> `Instrument::pedalAt`; only samplers whose manifest asks get it (`Perform::syncExternal`).
+- `play {e: 'pedal', value: 0..1}` (hello minor 14, capability `pedalDepth`, contract 1.8.0): the pedal's place. It holds nothing and lets
+  go of nothing; `down` still does. The controller sends it only for a pedal that has sent something between 0 and 127, and before the
+  sustain it leads to. A pedal whose notes are held per keyboard (KBD) counts as on or off.
+- `SamplerInstrument::lastSample`, `keyUps` (tests).
+
+### The pack (`tools/samples/piano-pack`; the audio is not in git)
+
+`measure.py`, `build.py`, `full.json` (10 layers), `small.json` (8 shorter layers): 30 keys a layer, 16-bit FLAC, 48 kHz.
+
+| | on disk | in memory | processor (arpeggio, a core) |
+| --- | --- | --- | --- |
+| today's grand | 21 MB of mp3 | 403 MB | 0.7 % |
+| Concert Grand | 112 MB | 539 MB (`storage: int16`), 393 with `reach` C2 to C6 | 0.7 % |
+| Concert Grand (small) | 55 MB | 251 MB, 179 with `reach` | 0.7 % |
+
+## AFTERGLOW (2.9): a plugin may hear the notes the player plays (D97, plugin API 1.7)
+
+Mac only (plugins run there). Plugin API 1.7 is additive: a manifest that says 1.6 or less gets nothing new, and Rig 2.8 and earlier refuse
+one that says 1.7 with "needs plugin API 1.7", as they do every newer minor.
+
+### `keys` (api.md §9.13)
+
+- **Permission** `"keys": true` (integrations, needs `"api": "1.7"`, never together with `net`: what it hears can't leave the Mac). Sheet line
+  `KEYS_WORDS`: "Hear the notes you play, while it listens (not the sound; it can’t go online)". An update that adds it asks again.
+- **`keys.listen {on}`** → `{listening, now}`, in rig.subscribe's bucket. Nothing is noted while nobody listens. While a run listens, Settings ›
+  Plugins says "Hears your notes" in its row and on its page (`list().hearing`; the sign goes on before the ear does).
+- **Event `keys.notes {now, playing, notes: [{note, vel, at, dur}]}`**: notes that are over, at most one bundle a second and 64 notes in it. No note is
+  told sooner than a second after it was struck. `vel` is what the instruments played (after the keyboard's touch), `note` the key as pressed, as in
+  `play.notes`; `dur` as long as key or sustain pedal held it. `playing`: something is held now, or a note is still to be told; so
+  `playing: false` means that the hands are away and everything has been said. Seconds since it began to listen.
+- **Never**: a pedal, wheel or other controller, a keyboard's name, a plugin's notes (its own neither), a note from before it listened, audio.
+- **Event `keys.forget {reason: panic | song | audio | page}`**: Rig has forgotten; the plugin does too.
+- **Where**: controller `onPlayerKeys(cb)` (on, off, pedal, reset; costs nothing without a listener) → `shared/plugin-keys.js` `createKeysEar` →
+  plugin-actions.js `createKeysHost` → rigShell `pluginKeysEvent` → RigPluginHearing.swift, where RigPluginKeysPolicy builds the event again field by
+  field → the run that listens. In memory only: the notes that sound and those that wait for the next bundle.
+- With Easy Chord or the arpeggiator on, it hears the keys, not what the core makes of them.
+
+### `play` additions (api.md §9.5)
+
+- **`play.start {away: 0.1..5}`**: when the player plays, or the plugin stops, the level of its notes goes to 0 within so many seconds, whatever their
+  places' own release. The player's notes don't move. createPlayHost gives the level back after that, or when a new session opens.
+- **`play.level {room: 0..1}`**: how much more of the plugin's own notes goes to the song's Room, beside the place's send (after its fader and wheel;
+  not through its EQ and pan). Sampled instruments only, as fade and Surround: a synth's voices share effects inside the instrument. `caps.room`.
+- **Core**: `SourceLevel::moveRoom` / `far`, `UnitIO::far`, `Op::PluginLevel` sub `kLevelRoom`. At 0 nothing is split: the same bytes as before.
+- **Bridge** minor 15, capability `noteRoom` (`room` in `play {e:'level'}`), contract 1.9.0. bridge-engine `noteRooms`, controller `canRoomPlugins`.
+
+### Tests
+
+test/unit/plugins/keys.test.mjs (the ear, the host over the real controller, the privacy rules, `away`, `room`), manifest-schema (5 vectors), swift-unit
+`testPlayerKeys`, core `pluginlevel` "AFTERGLOW", settings "Plugins (AFTERGLOW)", and the self-test's plugins-play row: its plugin listens, hears the
+player's note and none of its own, Rig's list says so, and PANIC tells it to forget. The SDK's side is `rigbuild/29/afterglow-sdk.patch`.
+
+## PACKS (2.9): sound packs to download, in Settings (D100)
+
+Mac only.
+
+- **Manifest** (plugin API 1.7): kind `content` with `soundPack` (its `url`, `sha256` and `size` required) and without `content`. With both, or with
+  code or permissions, it is refused. `RigPluginStore.stage` takes one only from the catalogue.
+- **Catalogue**: top-level `packs`, the entries of `plugins` with kind `content` and `soundPack`, optionally `newer`, and optionally `group` and `label`
+  (together: entries of one group are the sizes of one row). An id is in one list only. Rig 2.8 and earlier ignore it.
+  `RigPluginCatalogEntry.shelf`, `packOffers`.
+- **`rig.plugins`**: `catalog().packs` `[{id, name, version, description, size, group, label, state}]`; `installAvailable(id)` of one approves it and starts its
+  sounds; `list()` has the installed ones with kind `content`; `watch(on, who)`: Settings › Sounds & Samples watches beside Plugins.
+- **Page**: `shared/sound-packs.js` (rows, words), `views/settings-packs.js` (loaded when Sounds & Samples is first shown and `rig.plugins.catalog` exists).
+  `pluginsSummary` and Settings › Plugins leave kind `content` out.
+- **SDK**: `rigbuild/29/packs-sdk.patch`, on afterglow-sdk.patch: spec §9.14 and §19.3, the schema, `rigp` (API 1.7; `catalogue add` puts a sound pack
+  into `packs`, `--group`, `--label`).
+
+Tests: swift-unit `testSoundPacks` and 4 manifest vectors, test/unit/plugins/sound-packs, settings "More sounds (D100)", self-test `plugins-packs` (two
+packs through Get and Remove; `RIG_SELFTEST_PACK_ZIPS=<zip>:<zip>` takes real ones). The plugin rows' budget is 157 s, check.sh's outer limit 357 s.

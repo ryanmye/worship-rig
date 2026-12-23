@@ -11,7 +11,7 @@ import { SCENE_GLIDE_SEC } from '../../../app/js/shared/scenes.js';
 import { stateError } from '../../../app/js/shared/bus.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
 
-async function setup() {
+async function setup({ now = () => 0 } = {}) {
   const store = makeStore();
   const engine = fakeEngine();
   let wheel = 1;
@@ -23,7 +23,7 @@ async function setup() {
   const midi = new MidiInput({ nav: null, warn: () => {} });
   midi.access = {}; // skip init() in start()
   const ctl = createController({ store, engine, midi, recorder: null, doc: fakeDoc(), nav: null, win: new EventTarget(),
-    rig: null, timers: fakeTimers(), now: () => 0 });
+    rig: null, timers: fakeTimers(), now });
   await ctl.start();
   await tick();
   return { store, engine, midi, ctl };
@@ -156,7 +156,8 @@ test('a learned MIDI fader moves the playing scene live (pickup on the level as 
 });
 
 test('Revert and a song switch go back to the song’s own levels; a deleted scene; Edit-style base writes', async () => {
-  const { store, engine, ctl } = await setup();
+  let t = 0;
+  const { store, engine, ctl } = await setup({ now: () => t });
   const id = sid(store);
   ctl.scenes.save(0);
   ctl.scenes.adjust('drone.gain', 0.05);
@@ -186,6 +187,7 @@ test('Revert and a song switch go back to the song’s own levels; a deleted sce
   await ctl.nextSong();
   await tick();
   assert.deepEqual(ctl.scenes.state(), { id: sid(store), n: null, count: 0 });
+  t += 20000; // later than Prev is Back (D91: that would bring the snapshot back too)
   await ctl.prevSong();
   await tick();
   assert.deepEqual(ctl.scenes.state(), { id, n: null, count: 1 }, 'back on the first song: its own levels');

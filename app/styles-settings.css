@@ -564,6 +564,9 @@
 .st-pl-state[data-tone="ok"] { border-color: var(--ok, #39d98a); color: var(--ok, #39d98a); }
 .st-pl-state[data-tone="busy"] { color: var(--muted, #a3acb8); }
 .st-pl-state[data-tone="bad"] { border-color: var(--warn, #ffb020); color: var(--warn, #ffb020); }
+.st-pl-hears { font-size: 12.5px; font-weight: 700; color: var(--accent, #ffb020); }
+.st-pl-hears::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%;
+  background: currentColor; }
 .st-pl-light { font-size: 12px; color: var(--muted, #a3acb8); }
 .st-pl-light[data-light="error"], .st-pl-light[data-light="bad-config"],
   .st-pl-light[data-light="warning"] { color: var(--warn, #ffb020); }
@@ -591,6 +594,17 @@
 .st-pl-sub { font-size: 12.5px; color: var(--muted, #a3acb8); }
 .st-pl-xlabel { min-width: 10em; overflow-wrap: anywhere; }
 .st-pl-buttons { flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+/* PACKS (2.9): sound packs under My Samples */
+.st-more-sounds { margin-top: 10px; }
+.st-more-sounds .st-pl-status { margin: 8px 0 0; }
+.st-pack { gap: 8px; }
+.st-pack-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.st-pack-top .st-pl-offer-main { flex: 1 1 220px; }
+.st-pack-size { flex: none; font-size: 13px; color: var(--muted, #a3acb8); font-variant-numeric: tabular-nums; }
+.st-pack-do { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-height: 44px; }
+.st-pack-say { flex: 1 1 200px; min-width: 0; font-size: 13.5px; }
+.st-more-sounds .st-pack .ed-btn.ed-btn { min-height: 44px; }
+.st-pack .ed-btn.danger { border-color: var(--danger, #ff5a5f); color: var(--danger, #ff5a5f); }
 /* PLUGSOUNDS (2.8): a plugin's download, with its sounds: one line, one bar */
 .st-pl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0; }
 .st-pl-bar[hidden], .st-pl-remove-sounds[hidden] { display: none; }

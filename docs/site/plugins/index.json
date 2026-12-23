@@ -1,6 +1,6 @@
 {
-  "seq": 7,
-  "generated": "2026-12-23T04:55:43.358Z",
+  "seq": 10,
+  "generated": "2026-12-23T16:44:11.809Z",
   "keyId": "rig-2026-a",
   "plugins": [
     {
@@ -27,18 +27,18 @@
       ],
       "large": [
         {
-          "version": "1.3.1",
+          "version": "1.4.0",
           "minRig": "2.8.0",
-          "description": "Generative music for Worship Rig: slow pads, light bells, a flute or a piano now and then, and real rain, wind or city underneath, in 26 moods. It adds each mood's song to your library when you first play it, follows your song's key, and pauses when you play. Its own sounds come along if you want them; without them it plays on Rig's own instruments. With Surround on, the music is all around you. Vary a piece, blend two, keep what you like.",
+          "description": "Generative music for Worship Rig: slow pads, light bells, a flute or a piano now and then, and real rain, wind or city underneath, in 27 moods. It adds each mood's song to your library when you first play it, follows your song's key, and pauses when you play. Its own sounds come along if you want them; without them it plays on Rig's own instruments. With Surround on, the music is all around you. Vary a piece, blend two, keep what you like.",
           "zip": {
-            "url": "https://github.com/ryanmye/ambient/releases/download/v1.3.1/com.ryanmye.ambient-1.3.1.zip",
-            "sha256": "156f286c27ec966a04463dda1603e120b1c5d6e7a0c1755d5c17671f3b898505",
-            "size": 109977601
+            "url": "https://github.com/ryanmye/ambient/releases/download/v1.4.0/com.ryanmye.ambient-1.4.0.zip",
+            "sha256": "8741fb62dd4ca1882892ca316c7ea276c6377985ad9f671270d5eaf9255acc8c",
+            "size": 146319238
           },
           "permissionsSummary": [
             "Sees the current song and your library's song list",
             "Controls Rig (1 action)",
-            "Adds 29 controls to MIDI Learn and pedals",
+            "Adds 30 controls to MIDI Learn and pedals",
             "Adds a tab to Perform's sidebar",
             "Opens its own window",
             "Plays its own sounds, and sounds you add to it",
@@ -94,6 +94,48 @@
       ]
     }
   ],
+  "packs": [
+    {
+      "id": "com.ryanmye.concert-grand",
+      "name": "Concert Grand",
+      "version": "1.0.0",
+      "minRig": "2.9.0",
+      "description": "A Steinway D concert grand in ten layers, soft to loud.",
+      "kind": "content",
+      "zip": {
+        "url": "https://github.com/ryanmye/worship-rig-concert-grand/releases/download/v1.0.0/com.ryanmye.concert-grand-1.0.0.zip",
+        "sha256": "70dbb6126b66b12ef3827beb40092f71de09f4a580c925aac87455a00befa323",
+        "size": 1843
+      },
+      "soundPack": {
+        "name": "concert-grand",
+        "version": "1.0.0",
+        "size": 112249635
+      },
+      "group": "concert-grand",
+      "label": "Full"
+    },
+    {
+      "id": "com.ryanmye.concert-grand-small",
+      "name": "Concert Grand (small)",
+      "version": "1.0.0",
+      "minRig": "2.9.0",
+      "description": "The same Steinway D in eight shorter layers, half the size.",
+      "kind": "content",
+      "zip": {
+        "url": "https://github.com/ryanmye/worship-rig-concert-grand/releases/download/v1.0.0/com.ryanmye.concert-grand-small-1.0.0.zip",
+        "sha256": "6aa69e5b6454dcf7a05146b64132e522b680c26a44dd3406edafcef5dc0dd4ed",
+        "size": 1879
+      },
+      "soundPack": {
+        "name": "concert-grand-small",
+        "version": "1.0.0",
+        "size": 54944387
+      },
+      "group": "concert-grand",
+      "label": "Small"
+    }
+  ],
   "revoked": [],
-  "sig": "ARF5QCGZXmkgW7TPToYsnYTLNo4Ws+mqU/RXord6TDDcHiuxU5cQepuh5n86ZnxSu262JpCuwgTF0CQWnORqAw=="
+  "sig": "pmZnbcEVFcRJEs6XDar23xnd61XKIN5hDXmVsHBPyqVBVj4RkCwSzIDuLpfIjRBfzCE8fHW2uNo4vUyoQndQBg=="
 }

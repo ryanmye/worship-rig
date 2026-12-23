@@ -3,6 +3,7 @@
 // swap, VoiceEnded, bend, tone, the allocation trap). The fixture samples are the JS suite's own
 // (test/phase1/engine/fixtures: test-keys soft/loud C4 + A4 WAVs, test-mp3 C4), served from a temporary app dir whose
 // manifest names them by absolute path.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -538,6 +539,207 @@ TEST_SUITE("sampler") {
     const double held = db(rms(L, 0.3, 0.45)), after = db(rms(L, 0.6, 0.8));
     INFO("held ", held, " after ", after);
     CHECK(after < held - 60);  // the instrument's own release would still be within ~25 dB here
+  }
+
+  // ---- ALIVE (D99): what a manifest may ask for; without it all of the above is untouched ----
+
+  TEST_CASE("ALIVE: the manifest's fields; key-up sounds are never a velocity's layer") {
+    const auto read = [](const std::string &json) {
+      yyjson_doc *d = yyjson_read(json.data(), json.size(), 0);
+      auto v = rig::samples::normalizeManifest(yyjson_doc_get_root(d), "/p/manifest.json", {});
+      yyjson_doc_free(d);
+      return v;
+    };
+    const auto a = read(R"({"instruments":[{"id":"g","takes":9,"halfPedal":true,"layers":[
+      {"role":"release","vel":[999,999],"dir":"rel","notes":["C4"],"level":-25,"fall":4},
+      {"vel":[64,127],"dir":"b","notes":["C4"],"level":-3,"gain":1.5},
+      {"vel":[0,63],"dir":"a","notes":["C4"],"level":-20,"gain":-6}]}]})");
+    REQUIRE(a.size() == 1);
+    CHECK(a[0].alive.smooth);
+    CHECK(a[0].alive.takes == 3);
+    CHECK(a[0].alive.pedal);
+    CHECK(a[0].alive.fall == 4);
+    CHECK(a[0].layers.back().release);
+    CHECK(a[0].layers[0].level == -20);
+    CHECK(a[0].layers[1].gain == 1.5);
+    for (int v : {0, 63, 64, 127}) CHECK(rig::samples::layerFor(a[0].layers, v) == (v > 63 ? 1 : 0));
+    // a level missing on one layer: the files' own levels, as ever; nothing asked: nothing on
+    const auto b = read(R"({"instruments":[{"id":"g","layers":[{"vel":[0,63],"dir":"a","notes":["C4"],"level":-20},
+      {"vel":[64,127],"dir":"b","notes":["C4"]}]}]})");
+    CHECK_FALSE(b[0].alive.smooth);
+    CHECK(b[0].alive.takes == 1);
+    CHECK_FALSE(b[0].alive.pedal);
+    CHECK(read(R"({"instruments":[{"id":"g","layers":[{"role":"release","dir":"r","notes":["C4"]}]}]})").empty());
+  }
+
+  TEST_CASE("ALIVE: levels join the layers, a repeated note takes another recording, the same one for the same seed") {
+    std::unique_ptr<rig::samples::Stored> buf[3];
+    for (auto &b : buf) b = loadWav(fixtures() + "/test-keys/loud/C4.wav", 60);
+    const auto setup = [](int takes) {
+      rig::SamplerSetup s;
+      s.multiLayer = true;
+      s.alive.takes = takes;
+      s.curve = {{20, -18}, {62, -14}, {106, -10}};
+      return s;
+    };
+    const auto zones = [&] {
+      auto *z = new rig::SamplerZones();
+      const double level[3] = {-18, -14, -10};
+      for (int i = 0; i < 3; ++i) {
+        rig::SamplerZones::Layer l;
+        l.lo = i == 0 ? 0 : i == 1 ? 41 : 85;
+        l.hi = i == 0 ? 40 : i == 1 ? 84 : 127;
+        l.level = l.gain = level[i];  // the files are equally loud
+        l.samples.push_back({60, buf[i].get()});
+        z->layers.push_back(std::move(l));
+      }
+      return z;
+    };
+    const auto loud = [&](int vel) {
+      rig::SamplerInstrument u(setup(1), zones(), kSR);
+      UnitRig r(u);
+      std::vector<float> out;
+      u.noteOn(60, vel, static_cast<float>(vel / 127.0), 0);
+      r.until(0.4, &out);
+      return db(rms(out, 0.05, 0.35));
+    };
+    CHECK(loud(41) - loud(40) == doctest::Approx(4.0 / 42).epsilon(0.05));  // over the edge as within a layer
+    CHECK(loud(62) - loud(61) == doctest::Approx(4.0 / 42).epsilon(0.05));
+    CHECK(loud(106) - loud(20) == doctest::Approx(8).epsilon(0.01));
+
+    const auto line = [&](int takes, std::uint32_t seed) {
+      auto s = setup(takes);
+      s.seed = seed;
+      rig::SamplerInstrument u(s, zones(), kSR);
+      UnitRig r(u);
+      std::vector<const rig::SampleBuffer *> out;
+      for (int i = 0; i < 40; ++i) {
+        u.noteOn(60, 62, static_cast<float>(62 / 127.0), r.frame);
+        out.push_back(u.lastSample());
+        r.quantum();
+        u.noteOff(60, r.frame, false);
+      }
+      return out;
+    };
+    const auto one = line(1, 1), three = line(3, 1);
+    CHECK(std::count(one.begin(), one.end(), buf[1].get()) == 40);
+    CHECK(three[0] == buf[1].get());  // a first strike is its own layer's
+    for (std::size_t i = 1; i < three.size(); ++i) CHECK(three[i] != three[i - 1]);
+    for (const auto &b : buf) CHECK(std::count(three.begin(), three.end(), b.get()) > 4);
+    CHECK(line(3, 1) == three);
+    CHECK(line(3, 2) != three);
+  }
+
+  TEST_CASE("ALIVE: the damper's sound, the pedal that catches a note, nothing allocated") {
+    auto c4 = loadWav(fixtures() + "/test-keys/loud/C4.wav", 60);
+    auto rel = loadWav(fixtures() + "/test-keys/soft/C4.wav", 60);
+    const auto make = [&](bool pedal, double fall) {
+      auto *z = new rig::SamplerZones();
+      z->layers.push_back({0, 127, {{60, c4.get()}}});
+      rig::SamplerZones::Layer l;
+      l.lo = l.hi = rig::samples::kReleaseVel;
+      l.release = true;
+      l.samples.push_back({60, rel.get()});
+      z->layers.push_back(std::move(l));
+      rig::SamplerSetup s;
+      s.alive.pedal = pedal;
+      s.alive.fall = fall;
+      return std::make_unique<rig::SamplerInstrument>(s, z, kSR);
+    };
+    const auto after = [&](bool halfPedal, double depth, double at) {  // how loud 0.5 s after the key was let go
+      auto u = make(halfPedal, 0);
+      UnitRig r(*u);
+      std::vector<float> out;
+      u->noteOn(60, 100, 100 / 127.0f, 0);
+      r.until(0.3, &out);
+      if (at < 0) u->pedalAt(depth, r.frame);
+      u->noteOff(60, r.frame, false);
+      r.until(0.35, &out);
+      if (at >= 0) u->pedalAt(depth, r.frame);
+      r.until(0.9, &out);
+      return db(rms(out, 0.8, 0.85));
+    };
+    const double damped = after(false, 1, -1), half = after(true, 45 / 127.0, -1), caught = after(true, 1, 0.05);
+    INFO("damped ", damped, " half ", half, " caught ", caught);
+    CHECK(after(true, 0, -1) == damped);
+    CHECK(after(true, 20 / 127.0, -1) == damped);  // the felt is still on the string
+    CHECK(half > damped + 6);
+    CHECK(caught > damped + 10);
+
+    auto u = make(true, 6);
+    UnitRig r(*u);
+    u->noteOn(60, 100, 100 / 127.0f, 0);
+    const long before = rigtest::g_rtAllocs;
+    {
+      rig::rt::RenderScope scope;
+      r.quantum();
+      u->noteOff(60, r.frame, false);
+      CHECK(u->keyUps() == 1);
+      for (int i = 0; i < 120; ++i) {  // more than there are places for
+        u->noteOn(60, 100, 100 / 127.0f, r.frame);
+        u->noteOff(60, r.frame, false);
+        u->pedalAt(i % 3 / 2.0, r.frame);
+        r.quantum();
+      }
+      CHECK(u->keyUps() <= 24);
+      CHECK(u->keyUps() > 8);
+      u->allNotesOff(r.frame);
+      for (int i = 0; i < 40; ++i) r.quantum();
+      CHECK(u->keyUps() == 0);
+    }
+    CHECK(rigtest::g_rtAllocs == before);
+    u->pedalAt(1, r.frame);
+    u->noteOn(60, 100, 100 / 127.0f, r.frame);
+    u->noteOff(60, r.frame, false);
+    CHECK(u->keyUps() == 0);  // a damper that is off the string makes no sound
+    u->kill();
+  }
+
+  TEST_CASE("ALIVE: play {e:'pedal', value} reaches a piano that asks for it, and holds nothing by itself") {
+    const std::string f = fixtures();
+    const auto manifest = [&](const char *more) {
+      return R"({"instruments":[{"id":"p","category":"piano","ext":"wav","release":0.12)" + std::string(more) +
+             R"(,"layers":[{"vel":[0,127],"dir":")" + f + R"(/test-keys/loud","notes":["C4"]}]}]})";
+    };
+    const auto run = [&](const char *more, const char *place) {
+      TempApp app("alive", manifest(more));
+      Eng e(app.app());
+      e.use("p");
+      e.on(60, 100, 0.1);
+      e.post(R"({"v":1,"op":"play","e":"pedal","value":1,"when":0.2})");
+      e.post(R"({"v":1,"op":"play","e":"pedal","down":true,"when":0.2})");
+      e.off(60, 0.4);
+      e.post(std::string(R"({"v":1,"op":"play","e":"pedal","value":)") + place + R"(,"when":0.6})");
+      e.post(R"({"v":1,"op":"play","e":"pedal","down":false,"when":0.6})");
+      const auto d = e.render(1.3);
+      CHECK(e.all().find("bad-request") == std::string::npos);
+      return db(rms(d, 1.1, 1.2));
+    };
+    const double plain = run("", "0.4"), up = run(R"(,"halfPedal":true)", "0"), half = run(R"(,"halfPedal":true)", "0.4");
+    INFO("plain ", plain, " up ", up, " half ", half);
+    CHECK(plain == up);
+    CHECK(half > up + 6);
+    // half way down and a PANIC: the pedal is up for Rig, so what is played next is damped as ever; a snapshot that brings an
+    // arpeggio while the foot is there takes the pedal away from the instrument too (2.9: the lanes together)
+    const auto next = [&](const char *between) {
+      TempApp a("alive-panic", manifest(R"(,"halfPedal":true)"));
+      Eng e(a.app());
+      e.use("p");
+      e.post(R"({"v":1,"op":"play","e":"pedal","value":0.4,"when":0.05})");
+      if (*between) e.post(between);
+      e.on(60, 100, 0.3);
+      e.off(60, 0.5);
+      const auto d = e.render(1.2);
+      return db(rms(d, 1.0, 1.1));
+    };
+    const double rings = next(""), damped = next(R"({"v":1,"op":"play","e":"panic","when":0.1})");
+    INFO("rings ", rings, " after a PANIC ", damped);
+    CHECK(rings > damped + 6);
+    CHECK(next(R"({"v":1,"op":"set","path":"slots.0.mono","value":"lowest","when":0.1})") < rings - 6);
+    TempApp app("alive-bad", manifest(""));
+    Eng e(app.app());
+    e.post(R"({"v":1,"op":"play","e":"pedal","id":9})");
+    CHECK(e.all().find("'down' is required") != std::string::npos);
   }
 
   TEST_CASE("cost per 128-frame block (printed; no timing assertion on a shared box)") {

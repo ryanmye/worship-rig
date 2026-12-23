@@ -197,6 +197,7 @@ TEST_SUITE("click") {
         yyjson_mut_val *mv = yyjson_val_mut_copy(md, v);
         yyjson_mut_obj_remove_key(mv, "v");
         yyjson_mut_obj_remove_key(mv, "ev");
+        yyjson_mut_obj_remove_key(mv, "bar");  // SNAPTIME (D98): the native core's own (test_click.cpp)
         char *s = yyjson_mut_val_write(mv, 0, nullptr);
         states.emplace_back(s);
         free(s);

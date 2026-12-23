@@ -51,6 +51,7 @@ class MidiServiceImpl final : public MidiService, private Perform {
   void noteOn(int note, int vel, double when, const yyjson_val *touch) override;
   void noteOff(int note, double when) override;
   void sustain(bool down, double when) override;
+  void pedalDepth(double x, double when) override;
   void wheel(const char *source, double value01, double when) override;
   void bend(double value, double when) override;
 
