@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "api/engine.h"
 #include "doctest.h"
 #include "helpers.h"
 #include "model/build_worker.h"  // BuildWorker::testPrebuildDelayMs (a starved prebuild, deterministic)
@@ -54,6 +55,8 @@ constexpr double kLongGapMs = kSanitized ? 250.0 : 100.0;
  *  CI log), so kLongGapMs is ~2 x below that there. kbd3-skeptic mutations: adoption off / an inline build fail
  *  :336 at 788 / 697 ms, a 150 ms stall per supersede fails the other four (151-154 ms). */
 constexpr double kAnswerMs = kLongGapMs;
+/** As runtime_preload's: a tick gap while no control-loop iteration ran long is the machine not running the thread. */
+constexpr double kStallCapMs = kSanitized ? 3000.0 : 1000.0;
 
 /** An idle box: the loop's own largest gap is one 30 Hz tick (33 ms) plus scheduling jitter (37 ms on this box). */
 constexpr double kIdleLoopMs = 40;
@@ -154,6 +157,21 @@ struct Rt {
         prev = v.at;
       }
     return std::max(worst, ms(prev, to));
+  }
+  /** The control loop was never held in [from, to]: no iteration of it (its own work and every lock it waited for, from its
+   *  wake to its flush; Engine records those of 10 ms or more) took `bound`. Tick gaps alone can't say that: on an M4's
+   *  efficiency cores an idle engine shows gaps of 177 to 208 ms, and on GitHub's Intel Mac (D93) the supersede case failed
+   *  with 102 and 124 ms. As runtime_preload's checkLive (core3f T3); a loop that stops ticking still fails. */
+  void checkLive(Clock::time_point from, const std::string &what, double bound = kLongGapMs) {
+    const auto to = Clock::now();
+    const double gap = maxGapMs(from, to);
+    double held = 0;
+    for (const auto &it : reinterpret_cast<rig::Engine *>(e)->longIterations())
+      if (it.start <= to && it.start + std::chrono::duration<double, std::milli>(it.ms) >= from) held = std::max(held, it.ms);
+    MESSAGE(what << ": largest tick gap " << gap << " ms; longest control-loop iteration " << held << " ms (0: none of 10); bound "
+                 << bound << " ms");
+    CHECK(held < bound);
+    CHECK(gap < kStallCapMs);
   }
   /** One request, its reply text. */
   std::string call(const std::string &body, int msMax = 5000) {
@@ -359,7 +377,7 @@ TEST_SUITE("core3") {
     CHECK(rt.stat("buildsAtCommit") == commit0);
     CHECK(rt.stat("channelsBuilt") - built0 == 10);
     CHECK(rt.stat("prebuilt") == 0);  // adopted, not copied
-    CHECK(rt.maxGapMs(tw, Clock::now()) < kLongGapMs);  // prebuilding never held the control loop either
+    rt.checkLive(tw, "prebuilding a neighbour and switching to it");
   }
 
   TEST_CASE("CORE3: supersede with prebuilt and unbuilt songs: the newest switch wins, an older prepare still "
@@ -389,8 +407,8 @@ TEST_SUITE("core3") {
     REQUIRE(Rt::tokenOf(ra.second) > Rt::tokenOf(rb.second));
     MESSAGE("superseded B answered " << ms(t1, rb.first) << " ms, prebuilt A " << ms(t1, ra.first)
                                      << " ms after A's prepare");
-    CHECK(ms(t1, rb.first) < kAnswerMs);
-    CHECK(ms(t1, ra.first) < kAnswerMs);
+    // both came while the switch lane was held, so neither waited for a build (a wait would have ended in the REQUIREs
+    // above, with no answer); that no build ran on the control loop instead is checkLive's, below
     CHECK(rt.replyIndex(pb) < rt.replyIndex(pa));
     CHECK(contains(rt.call("\"op\":\"commit\",\"token\":" + std::to_string(Rt::tokenOf(rb.second))), "\"ok\":false"));
     CHECK(contains(rt.call("\"op\":\"commit\",\"token\":" + std::to_string(Rt::tokenOf(ra.second))),
@@ -407,7 +425,7 @@ TEST_SUITE("core3") {
     CHECK(hits + busy == 10);
     CHECK(busy <= 1);
     CHECK(contains(rt.call("\"op\":\"commit\",\"token\":" + std::to_string(Rt::tokenOf(r2))), "\"committed\":true"));
-    CHECK(rt.maxGapMs(t0, Clock::now()) < kLongGapMs);
+    rt.checkLive(t0, "a superseded switch and back");
     MESSAGE("switch back to B answered after " << ms(t2, Clock::now()) << " ms");
 
     // two unbuilt songs: C superseded by D; D is built first (C's queued jobs move to the prebuild lane). D is posted
@@ -434,7 +452,7 @@ TEST_SUITE("core3") {
     REQUIRE(cOpen);
     MESSAGE("C answered " << ms(tD, rc.first) << " ms after D's prepare was posted (" << ms(t3, rc.first)
                           << " ms after its own)");
-    CHECK(ms(tD, rc.first) < kAnswerMs);  // before CORE3: after C's inline build, 0.6 s on this box
+    // C's answer came while the lane was held: it waited for no build (before CORE3: after C's inline build, 0.6 s)
     MESSAGE("D (newest) built after " << ms(tD, rd.first) << " ms; C's units done then: " << rt.stat("prebuiltDone")
                                       << " of 10");
     // C's 10 units (built, building, or queued in the prebuild lane) are kept for a switch back. That D never waits
@@ -442,7 +460,7 @@ TEST_SUITE("core3") {
     CHECK(rt.stat("prebuilt") == 10);
     CHECK(contains(rt.call("\"op\":\"commit\",\"token\":" + std::to_string(Rt::tokenOf(rd.second))),
                    "\"committed\":true"));
-    CHECK(rt.maxGapMs(t3, Clock::now()) < kLongGapMs);
+    rt.checkLive(t3, "two unbuilt songs, the newest first");
   }
 
   TEST_CASE("CORE3: a switch is never queued behind a neighbour prebuild in flight; its reply is bounded by its own "
@@ -567,7 +585,8 @@ TEST_SUITE("core3") {
     REQUIRE(cOpen);
     REQUIRE(Rt::tokenOf(rc.second) > 0);
     MESSAGE("older prepare answered " << ms(tD, rc.first) << " ms after the newer one (no id) was posted");
-    CHECK(ms(tD, rc.first) < kAnswerMs);  // before: never (its build callback died with the superseded plan)
+    // it came while the lane was held; before: never (its build callback died with the superseded plan)
+    rt.checkLive(tD, "a newer prepare without an id");
     rt.switchTo(lightSong());
   }
 
