@@ -39,8 +39,9 @@ If another program is using your keyboard, Windows 10 may not let Worship Rig ha
 
 ## What has been checked, and what hasn't
 
-- **Checked by a machine**, on Windows Server 2025 with a pretend sound card: it installs and uninstalls, starts, plays notes, records, switches songs, keeps your songs after closing or a crash, brings them back from a backup, and takes over a library from the Mac app.
-- **Tried by nobody**: a real sound card or USB interface, the delay between key and sound, a real keyboard, a normal Windows 10 or 11 PC, a full service.
+- **Checked by a machine** (Windows Server 2025, without a sound card): it installs and uninstalls, starts, plays notes, records, switches songs, keeps your songs after closing or a crash, brings them back from a backup, and takes over a library from the Mac app. The sound it makes matches the Mac's.
+- **Never tried at all: sound coming out of a real output.** The machine had none, so the part that hands the sound to Windows is written and read twice, but has never played through a sound card. If you hear nothing or it crackles, that is the first thing we want to know.
+- **Tried by nobody**: a real keyboard, a USB interface, the delay between key and sound, a normal Windows 10 or 11 PC, a full service.
 
 ## Tell us
 
@@ -48,6 +49,8 @@ What we most want to know: does it start, does your keyboard play, how is the de
 
 1. In Worship Rig: Settings › About › **Copy details**. Your name and folders are taken out.
 2. Open an issue at https://github.com/ryanmye/worship-rig/issues, paste, and say what you did and what you heard.
+
+No sound at all? Run **rig-win-probe.exe** from the app's folder too and paste what it says. It plays only silence.
 
 If the app closes by itself, it offers the same details the next time you open it.
 
