@@ -5,6 +5,7 @@
 import { h, setText, disposer } from '../components/util.js';
 import { openOverlay } from '../components/overlay.js';
 import { say } from '../components/voice.js';
+import { COME_IN_BARS, COME_IN_SECS, comeInOf } from '../../shared/come-in.js';
 import { scenesOf, sceneNameOf, applyScene, SCENE_NAME_MAX } from '../../shared/scenes.js';
 import { gainToDb, describe } from '../../shared/params.js';
 import { SPACE_PRESETS, ECHO_PRESETS, matchPreset } from '../../shared/fx-presets.js';
@@ -190,6 +191,23 @@ function nameField(pd, { value, label, caption, maxlength, testid, onEnter }) {
   return { input, cap, el: h('div.v6-dlg-namebox', {}, input, cap) };
 }
 
+/** SNAPTIME (D98): "Over 2 bars", "Over 4 seconds", "At once". @param {{bars:number}|{sec:number}|null} v */
+export function comeInLabel(v) {
+  if (!v) return 'At once';
+  const [n, unit] = v.bars ? [v.bars, 'bar'] : [v.sec, 'second'];
+  return `Over ${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+/** The select "How it comes in": bars for a song with a tempo, seconds without; what is set now is always there. */
+function comeInSelect(song, now) {
+  const list = song.tempo > 0 ? COME_IN_BARS.map((bars) => ({ bars })) : COME_IN_SECS.map((sec) => ({ sec }));
+  const id = (v) => (!v ? '' : v.bars ? `bars:${v.bars}` : `sec:${v.sec}`);
+  if (now && !list.some((v) => id(v) === id(now))) list.push(now);
+  const el = h('select.v6-savesnap-key.v6-comein', { 'data-testid': 'v6-savesnap-comein' },
+    ...[null, ...list].map((v) => h('option', { value: id(v), text: comeInLabel(v) })));
+  el.value = id(now);
+  return { el, value: () => [null, ...list].find((v) => id(v) === el.value) || null };
+}
+
 /**
  * Save snapshot (mockup "Save snapshot"; D25, D26.1): a name (suggested from what changed), what a snapshot keeps
  * (exactly what shared/scenes.js captureScene holds, with what plays now; UI-14: folded under "What it keeps"), then
@@ -284,6 +302,7 @@ export function saveSnapshotDialog(v, o = {}) {
       // away, closed each time it opens. Nothing in it changes what Save does by default.
       const fold = h('details.v6-keeps-fold', { 'data-testid': 'v6-savesnap-fold' },
         h('summary.v6-keeps-sum', { 'data-testid': 'v6-savesnap-more' }, 'What it keeps'), keeps);
+      const comeIn = comeInSelect(song, playing ? comeInOf(song, sc.n) : null); // SNAPTIME (D98)
       const cancel = button(pd, '.ghost.v6-savesnap-cancel', 'Cancel', { 'data-testid': 'v6-savesnap-cancel' });
       pd.listen(cancel, 'click', () => close());
       const update = playing ? button(pd, '.v6-savesnap-update', `Update “${playingName}”`, {
@@ -303,7 +322,7 @@ export function saveSnapshotDialog(v, o = {}) {
         if (!playing) return;
         const nm = touched ? sceneNameOf(nameNow()) : playing.name || null;
         close();
-        if (controller.scenes.save(sc.n, { name: nm, keyShift: keyShiftNow() })) {
+        if (controller.scenes.save(sc.n, { name: nm, keyShift: keyShiftNow(), comeIn: comeIn.value() })) {
           v.toast(`“${nm || say('sceneLabel', { n: sc.n + 1 })}” updated.`, 'ok', { ms: 2500 });
         }
       }
@@ -311,7 +330,7 @@ export function saveSnapshotDialog(v, o = {}) {
         if (list.length >= max) return;
         const nm = sceneNameOf(nameNow());
         close();
-        if (controller.scenes.save(list.length, { name: nm, keyShift: keyShiftNow() })) {
+        if (controller.scenes.save(list.length, { name: nm, keyShift: keyShiftNow(), comeIn: comeIn.value() })) {
           v.toast(`Saved “${nm || say('sceneLabel', { n: list.length + 1 })}”. A footswitch or a tap brings it back.`,
             'ok', { ms: 3000 });
         }
@@ -320,7 +339,7 @@ export function saveSnapshotDialog(v, o = {}) {
       pd.listen(saveNew, 'click', doNew);
       body.append(
         h('div.v6-pop-h', {}, 'Save snapshot ', h('span', { text: 'a sound you can bring back with one tap' })),
-        field.el, fold,
+        field.el, h('label.v6-comein-row', {}, h('span', { text: 'How it comes in' }), comeIn.el), fold,
         h('div.v6-dlg-btns', {}, cancel, update, saveNew));
       return field.input;
     },

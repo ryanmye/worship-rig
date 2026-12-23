@@ -40,8 +40,8 @@
 import { SLOT_COUNT, MAX_SLOTS, clamp, describe, isOffValue } from './params.js';
 import { mod12, transposeSemis } from './music.js';
 
-/** Scenes per song. */
-export const SCENE_MAX = 3;
+/** Scenes per song (SNAPTIME, D98: 5, was 3). */
+export const SCENE_MAX = 5;
 /** D25: the longest scene name kept (longer ones are cut there; the v6 dialog's field has the same maxlength). */
 export const SCENE_NAME_MAX = 40;
 /** A scene change glides every level this long (v11-scenes: agreed 300–800 ms, no setting). */

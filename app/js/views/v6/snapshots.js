@@ -7,9 +7,10 @@
 // one chip in the song bar (gold dot when edited), ▾ brings it back; the fold is remembered on this device.
 import { h, setText, disposer } from '../components/util.js';
 import { scenesOf, sceneMatches } from '../../shared/scenes.js';
+import { comeInOf } from '../../shared/come-in.js';
 import { say } from '../components/voice.js';
 import { button, SNAPS_FOLD_KEY } from './lib.js';
-import { saveSnapshotDialog } from './dialogs.js';
+import { saveSnapshotDialog, comeInLabel } from './dialogs.js';
 
 const readFold = () => {
   try {
@@ -122,6 +123,24 @@ export function snapshotsRow(v, o = {}) {
     applyFold();
   });
 
+  // SNAPTIME (D98): while a snapshot comes in over time, a thin line fills along its chip (and the folded row's chip):
+  // one CSS animation, so nothing is drawn from here meanwhile
+  let changing = '';
+  function showChange(sc) {
+    const ch = sc?.change || null;
+    const key = ch ? `${sc.id}:${sc.n}:${ch.sec.toFixed(2)}` : '';
+    const chips = [chip, ...list.children];
+    for (const b of chips) {
+      const on = !!ch && (b === chip || Number(b.dataset.n) === sc.n);
+      if (b.classList.contains('v6-coming') === on && key === changing) continue;
+      b.classList.toggle('v6-coming', on);
+      if (!on) continue;
+      b.style.setProperty('--come-sec', `${ch.sec.toFixed(2)}s`);
+      b.style.setProperty('--come-at', `${(ch.left - ch.sec).toFixed(2)}s`); // a negative delay: it is that far along
+    }
+    changing = key;
+  }
+
   function render(song) {
     const sc = controller.scenes?.state() || { id: null, n: null, count: 0 };
     const mine = !!song && sc.id === song.id;
@@ -142,13 +161,16 @@ export function snapshotsRow(v, o = {}) {
       const on = Number(b.dataset.n) === n;
       b.classList.toggle('plate', on);
       b.setAttribute('aria-pressed', String(on));
-      b.title = on ? 'Playing' : `Play ${b.textContent}`;
+      const comeIn = comeInOf(song, Number(b.dataset.n));
+      b.title = on && sc.change ? 'Coming in: tap again to have it at once' : on ? 'Playing'
+        : `Play ${b.textContent}${comeIn ? `, ${comeInLabel(comeIn).toLowerCase()}` : ''}`;
     }
     const max = controller.scenes?.max ?? 3;
     // U7c: at the most a song keeps, + Save still opens the dialog while one plays (Update it, or rename it)
     save.disabled = !mine || (count >= max && n === null);
     save.title = count >= max ? `${max} snapshots is the most a song keeps for now${n !== null
       ? ': update the one that plays' : ''}` : say('sceneSaveTitle', { n: count + 1 });
+    showChange(mine ? sc : null);
     const scene = n !== null ? scenes[n] : null;
     const edited = !!scene && !sceneMatches(scene, controller.scenes.view(song), song); // D26.1a: its key too
     dirty.hidden = !edited;

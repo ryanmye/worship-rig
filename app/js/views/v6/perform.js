@@ -89,6 +89,7 @@ export function mountPerformV6(root, ctx) {
   // song is shownId (both follow the same render)
   const range = rangeGuard({ store, view: 'perform', kb: () => bottom.kb });
   d.add(() => range.destroy());
+  let rowArgs = null; // the strips' last render: a snapshot coming in moves only their song (SNAPTIME)
   let snap = null; // {id, song, json}: the Revert snapshot, as perform.js
   // REMOTE-FULL §4.8 (R5): ctx.baseline = {get() → {id, song}|null, onChange(cb) → off, revert()}: the Revert
   // snapshot comes from outside (the remote's mirror of the Mac's), so every screen counts changes against the same
@@ -122,6 +123,8 @@ export function mountPerformV6(root, ctx) {
   // one it replaces' Revert snapshot, so a flip from Settings never makes unsaved changes the new baseline
   if (ctx.carrySnapshot) takeSnapshot(ctx.carrySnapshot);
   const liveOf = (song) => (song && controller.scenes ? controller.scenes.view(song) : song);
+  // SNAPTIME (D98): … and its levels on their way while a snapshot comes in over time: what the faders show
+  const shownOf = (song) => (song && controller.scenes?.shown ? controller.scenes.shown(song) : liveOf(song));
   /** While a scene plays, level moves are live moves on top of it (perform.js sceneLevel, v11-scenes). */
   const sceneLevel = (path, value) => !!(shownId && controller.scenes?.state().id === shownId
     && controller.scenes.adjust(path, value));
@@ -145,6 +148,7 @@ export function mountPerformV6(root, ctx) {
     },
     sceneLevel,
     liveOf,
+    shownOf,
     /** Open the sidebar on a module (UI-27: the song bar's BPM opens Click; the Notes module's Chart). */
     openSidebar: (id) => side?.open(id),
     /** U7a: the Song bank browser over the stage (the Setlist module's + Add song › From the Song bank). */
@@ -478,8 +482,8 @@ export function mountPerformV6(root, ctx) {
     side.render(state);
     lp.render({ song: live, names });
     snaps.render(song);
-    row.render({
-      song: live, base, changed, locked, names,
+    row.render(rowArgs = {
+      song: shownOf(song), base, changed, locked, names,
       auNote: (slot, i) => auSilentNote(controller, slot, i), // AUHOST (D90)
       playable: typeof controller.engineSlots === 'function' ? controller.engineSlots() : SLOT_COUNT,
       wheel: (i) => slotWheelFactor(live.patch, i, w),
@@ -489,6 +493,12 @@ export function mountPerformV6(root, ctx) {
     el.classList.toggle('locked', locked);
     if (quick.isOpen) renderQuick();
   }
+
+  const moveRow = rafCoalesce(() => {
+    const song = store.currentSong();
+    if (rowArgs && song && song.id === shownId && !root.hidden) row.render({ ...rowArgs, song: shownOf(song) });
+  });
+  d.add(() => moveRow.cancel());
 
   function renderQuick() {
     const state = store.get();
@@ -705,6 +715,7 @@ export function mountPerformV6(root, ctx) {
     }
   });
   d.listen(controller, 'scene', () => render(store.get()));
+  d.listen(controller, 'scene-move', () => moveRow.push());
   d.listen(controller, 'audio-units', () => render(store.get())); // AUHOST (D90)
   d.listen(controller, 'wheel', () => wheelRaf.push());
   // the chord readout is live only while ≥ 2 keys are physically held (perform.js polish-2A G1)

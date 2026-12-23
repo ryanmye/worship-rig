@@ -304,7 +304,7 @@ export const ACTIONS = Object.freeze({
   'scenes.go': { args: ['int?'] },
   'scenes.next': { args: [] },
   'scenes.prev': { args: [] },
-  'scenes.save': { args: ['int', { opts: { name: 'str', keyShift: 'any' } }] },
+  'scenes.save': { args: ['int', { opts: { name: 'str', keyShift: 'any', comeIn: 'any' } }] },
   'scenes.remove': { args: ['int'] },
   'scenes.adjust': { args: ['str', 'any'] },
   'scenes.take': { args: ['str', 'any'] },
