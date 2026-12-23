@@ -1,5 +1,7 @@
 #include "webview.h"
 
+#include "webview_options.h"
+
 #include <shlwapi.h>
 
 #include <yyjson.h>
@@ -7,133 +9,6 @@
 namespace rigwin {
 
 namespace {
-
-LPWSTR coCopy(const std::wstring &s) {
-  const size_t n = (s.size() + 1) * sizeof(wchar_t);
-  auto *p = static_cast<LPWSTR>(CoTaskMemAlloc(n));
-  if (p) memcpy(p, s.c_str(), n);
-  return p;
-}
-
-/** Shared plumbing of the two option objects below (Microsoft's own need WRL). */
-template <class Self>
-class Counted {
- protected:
-  std::atomic<ULONG> n_{0};
-  ULONG add() { return ++n_; }
-  ULONG drop(Self *s) {
-    const ULONG n = --n_;
-    if (n == 0) delete s;
-    return n;
-  }
-};
-
-/** rig://app: an address with a host, treated as secure, and only our own pages may ask it for anything. */
-class Scheme final : public ICoreWebView2CustomSchemeRegistration, Counted<Scheme> {
- public:
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
-    if (!out) return E_POINTER;
-    *out = nullptr;
-    if (id != __uuidof(IUnknown) && id != __uuidof(ICoreWebView2CustomSchemeRegistration)) return E_NOINTERFACE;
-    *out = static_cast<ICoreWebView2CustomSchemeRegistration *>(this);
-    AddRef();
-    return S_OK;
-  }
-  ULONG STDMETHODCALLTYPE AddRef() override { return add(); }
-  ULONG STDMETHODCALLTYPE Release() override { return drop(this); }
-  HRESULT STDMETHODCALLTYPE get_SchemeName(LPWSTR *v) override {
-    if (!v) return E_POINTER;
-    *v = coCopy(L"rig");
-    return *v ? S_OK : E_OUTOFMEMORY;
-  }
-  HRESULT STDMETHODCALLTYPE get_TreatAsSecure(BOOL *v) override { return give(v, TRUE); }
-  HRESULT STDMETHODCALLTYPE put_TreatAsSecure(BOOL) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE get_HasAuthorityComponent(BOOL *v) override { return give(v, TRUE); }
-  HRESULT STDMETHODCALLTYPE put_HasAuthorityComponent(BOOL) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE GetAllowedOrigins(UINT32 *n, LPWSTR **v) override {
-    if (!n || !v) return E_POINTER;
-    *n = 0;
-    *v = static_cast<LPWSTR *>(CoTaskMemAlloc(sizeof(LPWSTR)));
-    if (!*v) return E_OUTOFMEMORY;
-    (*v)[0] = coCopy(L"rig://app");
-    *n = 1;
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE SetAllowedOrigins(UINT32, LPCWSTR *) override { return S_OK; }
-
- private:
-  static HRESULT give(BOOL *v, BOOL x) {
-    if (!v) return E_POINTER;
-    *v = x;
-    return S_OK;
-  }
-};
-
-class Options final : public ICoreWebView2EnvironmentOptions,
-                      public ICoreWebView2EnvironmentOptions4,
-                      Counted<Options> {
- public:
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
-    if (!out) return E_POINTER;
-    *out = nullptr;
-    if (id == __uuidof(IUnknown) || id == __uuidof(ICoreWebView2EnvironmentOptions)) {
-      *out = static_cast<ICoreWebView2EnvironmentOptions *>(this);
-    } else if (id == __uuidof(ICoreWebView2EnvironmentOptions4)) {
-      *out = static_cast<ICoreWebView2EnvironmentOptions4 *>(this);
-    } else {
-      return E_NOINTERFACE;
-    }
-    AddRef();
-    return S_OK;
-  }
-  ULONG STDMETHODCALLTYPE AddRef() override { return add(); }
-  ULONG STDMETHODCALLTYPE Release() override { return drop(this); }
-
-  // Behind another window or minimised the page keeps its clocks (a set list still counts), and nothing in it needs a
-  // click before it may sound: the sound isn't the page's.
-  HRESULT STDMETHODCALLTYPE get_AdditionalBrowserArguments(LPWSTR *v) override {
-    return give(v, L"--disable-background-timer-throttling --disable-renderer-backgrounding "
-                   L"--disable-backgrounding-occluded-windows --autoplay-policy=no-user-gesture-required "
-                   L"--disable-features=CalculateNativeWinOcclusion,msSmartScreenProtection");
-  }
-  HRESULT STDMETHODCALLTYPE put_AdditionalBrowserArguments(LPCWSTR) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE get_Language(LPWSTR *v) override { return give(v, L""); }
-  HRESULT STDMETHODCALLTYPE put_Language(LPCWSTR) override { return S_OK; }
-  // The oldest runtime we take: 2023's, which has everything used here (custom schemes came with 113)
-  HRESULT STDMETHODCALLTYPE get_TargetCompatibleBrowserVersion(LPWSTR *v) override {
-    return give(v, L"118.0.2088.41");
-  }
-  HRESULT STDMETHODCALLTYPE put_TargetCompatibleBrowserVersion(LPCWSTR) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE get_AllowSingleSignOnUsingOSPrimaryAccount(BOOL *v) override {
-    if (!v) return E_POINTER;
-    *v = FALSE;
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE put_AllowSingleSignOnUsingOSPrimaryAccount(BOOL) override { return S_OK; }
-
-  HRESULT STDMETHODCALLTYPE GetCustomSchemeRegistrations(UINT32 *n,
-                                                         ICoreWebView2CustomSchemeRegistration ***v) override {
-    if (!n || !v) return E_POINTER;
-    *n = 0;
-    *v = static_cast<ICoreWebView2CustomSchemeRegistration **>(CoTaskMemAlloc(sizeof(void *)));
-    if (!*v) return E_OUTOFMEMORY;
-    (*v)[0] = new Scheme();
-    (*v)[0]->AddRef();
-    *n = 1;
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE SetCustomSchemeRegistrations(UINT32,
-                                                         ICoreWebView2CustomSchemeRegistration **) override {
-    return S_OK;
-  }
-
- private:
-  static HRESULT give(LPWSTR *v, const wchar_t *s) {
-    if (!v) return E_POINTER;
-    *v = coCopy(s);
-    return *v ? S_OK : E_OUTOFMEMORY;
-  }
-};
 
 std::string hr(HRESULT h) {
   char b[32];
@@ -168,7 +43,9 @@ void WebView::start(HWND parent, const fs::path &userData, std::string script, b
                     std::function<void(std::string)> done) {
   parent_ = parent;
   devTools_ = devTools;
-  const Com<ICoreWebView2EnvironmentOptions> options(new Options());
+  // Behind another window or minimised the page keeps its clocks (a set list still counts), and nothing in it needs a
+  // click before it may sound: the sound isn't the page's.
+  const auto options = environmentOptions(std::wstring(kAwake) + L" --autoplay-policy=no-user-gesture-required", L"rig", {L"rig://app"});
   const HRESULT h = CreateCoreWebView2EnvironmentWithOptions(
       nullptr, userData.c_str(), options.get(),
       on<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(

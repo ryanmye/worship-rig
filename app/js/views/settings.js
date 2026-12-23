@@ -142,7 +142,7 @@ export const PRIVACY_URL = 'https://ryanmye.github.io/worship-rig/privacy.html';
 
 /**
  * 2.0 Settings categories, in sidebar order. `mac`: only in the Mac app (rig.isElectron; the native 2.0 app once it
- * has a Mac-only feature: lane N0 `macFeatures`); in Chrome its Menu bar section (mini panel, low-resource) sits in
+ * has a Mac-only feature: lane N0 `macFeatures`; "PC" in the Windows app); in Chrome its Menu bar section (mini panel, low-resource) sits in
  * Look instead. `plugins`: only in the native Mac app (lane PL4; PLUGINS21: for everyone there since 2.1).
  */
 export const SETTINGS_CATEGORIES = Object.freeze([
@@ -151,7 +151,7 @@ export const SETTINGS_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'samples', label: 'Sounds & Samples' }),
   Object.freeze({ id: 'look', label: 'Look' }),
   Object.freeze({ id: 'library', label: 'Library & Backup' }),
-  Object.freeze({ id: 'mac', label: 'Mac', mac: true }),
+  Object.freeze({ id: 'mac', label: os('Mac'), mac: true }),
   // lane PL4: only where Swift injected window.rig.plugins (plugin-host/rig-plugins.js: every Mac launch since 2.1)
   Object.freeze({ id: 'plugins', label: 'Plugins', plugins: true }),
   Object.freeze({ id: 'about', label: 'About' }),
@@ -351,7 +351,7 @@ export function mountSettings(el, ctx) {
   // login item, N8 global shortcuts, N9 update check). Until then its one row (Low-resource) stays in Look, as in
   // Chrome
   // remote lane (D45): the browser remote (rig.remote, Mac app only) is one too
-  const hasRemote = !!(nativeShell && rig.platform === 'macos' && rig.remote
+  const hasRemote = !!(nativeShell && (rig.platform === 'macos' || rig.platform === 'windows') && rig.remote
     && typeof rig.remote.setEnabled === 'function');
   const macFeatures = isElectron || hasRemote || (nativeShell && rig.platform === 'macos'
     && ['setMenuBarMode', 'setLoginItem', 'setHotkeys', 'setUpdateCheck'].some((k) => typeof rig[k] === 'function'));
@@ -433,7 +433,7 @@ export function mountSettings(el, ctx) {
   // inside the scrolling .st-body; only the selected panel is shown
   // lane PL4: Settings › Plugins exists only while Swift gave the page rig.plugins (PLUGINS21: the Mac app, for
   // everyone). Elsewhere: no category, no DOM, and views/settings-plugins.js is never requested
-  const hasPlugins = !!(nativeShell && rig.platform === 'macos' && rig.plugins
+  const hasPlugins = !!(nativeShell && (rig.platform === 'macos' || rig.platform === 'windows') && rig.plugins
     && typeof rig.plugins.list === 'function');
   const cats = SETTINGS_CATEGORIES.filter((c) => (!c.mac || macFeatures) && (!c.plugins || hasPlugins));
   const uid = titleId.slice(9);
@@ -1801,7 +1801,7 @@ export function mountSettings(el, ctx) {
           + 'doesn’t look for updates by itself here.' }),
       ),
       said,
-      h('p.st-hint', { text: 'Not on Windows yet: plugins, the phone remote, global shortcuts, staying open in the '
+      h('p.st-hint', { text: 'Not on Windows yet: plugins, global shortcuts, staying open in the '
         + 'background, updating by itself, importing from GarageBand, and Audio Units (they only exist on the Mac).' }));
   }
   async function renderAbout() {

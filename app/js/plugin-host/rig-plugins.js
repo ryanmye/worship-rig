@@ -78,7 +78,7 @@
   var w = window;
   var rig = w.rig;
   var shell = w.__rigShell;
-  if (!rig || rig.shell !== 'native' || rig.platform !== 'macos' || !shell || typeof shell.call !== 'function') return;
+  if (!rig || rig.shell !== 'native' || (rig.platform !== 'macos' && rig.platform !== 'windows') || !shell || typeof shell.call !== 'function') return;
   if (rig.plugins) return; // injected once per document
 
   var cbs = [];

@@ -549,3 +549,18 @@ test('review B S7: the hints name every level; the requests group is not "for fu
   assert.match(FULL_REMOTE_HINT, /Control .*Charts & notes .*Full access/);
   assert.equal(s.q('remote-requests').getAttribute('aria-label'), 'Requests for access');
 });
+
+test('Windows: what keeps phones out is said until one has paired; the Mac’s info never says it', async () => {
+  const { networkHint } = await import('../../../app/js/views/settings-remote.js');
+  const on = (x) => networkHint({ on: true, paired: 0, ...x });
+  assert.equal(on({}), '');
+  assert.equal(on({ firewall: 'allowed', network: 'private' }), '');
+  assert.equal(on({ firewall: 'off', network: 'public' }), '');
+  assert.equal(on({ firewall: 'unknown', network: 'unknown' }), '');
+  assert.match(on({ firewall: 'blocked', network: 'public' }), /firewall is keeping phones out/);
+  assert.match(on({ firewall: 'allowed', network: 'public' }), /Private network/);
+  assert.match(on({ firewall: 'none', network: 'private' }), /If Windows asks/);
+  assert.equal(on({ firewall: 'blocked', paired: 1 }), '', 'a phone got through');
+  assert.equal(networkHint({ on: false, firewall: 'blocked' }), '');
+  assert.equal(networkHint(null), '');
+});

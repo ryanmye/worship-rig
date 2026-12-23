@@ -205,13 +205,24 @@ bool card() {
 
 /** Plays on and is heard: 440 Hz, whatever just happened. */
 void checkHeard(Playing &r, const std::string &when) {
-  Loopback l(r.field("id"));
-  REQUIRE_MESSAGE(l.ok(), when << ": the mixer can't be recorded");
-  std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-  l.stop();
-  const Tone t = listenTo(l.samples(), l.rate);
-  MESSAGE(when << ": " << r.field("device") << ", heard " << l.samples().size() << " samples at " << l.rate << " Hz, loudest "
-               << t.peak << ", " << t.hz << " Hz, holes " << t.holes);
+  Tone t;
+  // A hole is ours when our callback was late. Else it is the machine's or the recorder's (one came in run 51462749696):
+  // said, and heard again once; two in a row are looked into whoever's they are.
+  for (int take = 1; take <= 2; ++take) {
+    const std::string late = r.field("late");
+    Loopback l(r.field("id"));
+    REQUIRE_MESSAGE(l.ok(), when << ": the mixer can't be recorded");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    l.stop();
+    t = listenTo(l.samples(), l.rate);
+    MESSAGE(when << ": " << r.field("device") << ", heard " << l.samples().size() << " samples at " << l.rate << " Hz, loudest "
+                 << t.peak << ", " << t.hz << " Hz, holes " << t.holes << "; our late callbacks " << late << " -> "
+                 << r.field("late") << ", gaps the recorder reports " << l.gaps.load());
+    CHECK_MESSAGE(r.field("late") == late, "our callback was late");
+    if (!t.holes) break;
+    if (take == 1) MESSAGE("a hole that isn't from our callback; once more");
+  }
+  CHECK(t.holes == 0);
   CHECK(t.peak > 0.01f);
   CHECK(std::fabs(t.hz - 440) < 1.5);
 }

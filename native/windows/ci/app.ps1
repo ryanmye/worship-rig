@@ -97,6 +97,8 @@ foreach ($f in 'native/windows/third_party/webview2/LICENSE.txt', 'native/devhos
   New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
   Copy-Item (Join-Path $repo $f) $to
 }
+node (Join-Path $PSScriptRoot 'phone-words.mjs') (Join-Path $dir 'app/remote')
+if ($LASTEXITCODE) { Say 'The phone''s pages keep the Mac''s words.'; Finish 1 }
 $text = (Get-Content -Raw -Encoding utf8 (Join-Path $PSScriptRoot 'read-me-first.txt')).Replace('@VERSION@', $version)
 [IO.File]::WriteAllText((Join-Path $dir 'Read me first.txt'), ($text -replace "`r?`n", "`r`n"))
 # what the program needs from Windows: no file that a clean PC lacks

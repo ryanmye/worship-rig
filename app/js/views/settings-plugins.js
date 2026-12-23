@@ -27,6 +27,7 @@
 //   Pause all     (lane PL7) stops every running integration; none starts and no export fires until Resume.
 // The overlay (the sheet and Remove's confirmation) sets data-gb-import on <html> while open: the flag settings.js,
 // main.js, the subpages and the v6 Settings read as "a panel over Settings owns Esc", so Esc closes the overlay only.
+import { os } from '../shared/platform.js';
 import { cleanPluginName, cleanPluginText } from '../shared/plugin-text.js';
 import { pluginsSummary } from '../shared/plugin-summary.js';
 import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, parseField, HEARING_WORDS, UNSIGNED_LINE,
@@ -553,7 +554,7 @@ export function mountPlugins(d) {
     const id = `st-pl-auto-${p.id}`;
     const folder = p.updatesFrom === 'folder';
     const hint = folder ? 'When on, Worship Rig installs and runs any newer version put into its folder. Nobody checks it.'
-      : cat.off && on ? 'Update checks are off (Settings › Mac › Updates), so nothing new is found.'
+      : cat.off && on ? os('Update checks are off (Settings › Mac › Updates), so nothing new is found.')
         : on ? 'New versions install at a quiet moment. One that asks for more waits for you.'
           : 'New versions wait for you to press Update.';
     return [h('div.st-row', {},
@@ -1473,8 +1474,8 @@ export function mountPlugins(d) {
     let line = '';
     if (cat.fetching) line = 'Reading the catalogue…';
     else if (cat.off) {
-      line = 'Update checks are off (Settings › Mac › Updates), so the catalogue isn’t read. Turn them on to see and '
-        + 'update plugins.';
+      line = os('Update checks are off (Settings › Mac › Updates), so the catalogue isn’t read. Turn them on to see and '
+        + 'update plugins.');
     } else if (cat.error && cat.error.code !== 'unsupported') {
       line = `The catalogue couldn’t be read: ${cleanPluginText(cat.error.message, 200)}.`;
     }

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "files.h"
+#include "remote_shell.h"
 #include "webview.h"
 #include "win_io.h"
 
@@ -88,6 +89,7 @@ class App {
   void opSamples();
   void opPads();
   void opApp();
+  void opRemote();
   std::string info();
   std::string scan();             // worker thread: the My Samples scan's answer
   std::string applyScan(const std::string &answer);
@@ -136,6 +138,7 @@ class App {
   fs::path pads_;
   RECT rect_{};
   bool maximized_ = false;
+  RemoteSettings remoteSettings_;
 
   bool dark_ = true;
   bool minimized_ = false;
@@ -148,6 +151,7 @@ class App {
   std::string staged_;             // the backup latestBackup hands out next
   std::string crashNote_;
   bool offered_ = false;
+  bool restored_ = false;          // the remote was looked at once
   int exit_ = 0;
 
   // what the self-test reads
@@ -161,6 +165,7 @@ class App {
   int loads_ = 0;
   int failedPages_ = 0;
 
+  std::unique_ptr<RemoteShell> remote_;  // the phone remote and the page's bus; from ops() to finish()
   Worker worker_;  // the last member: it ends first, while what its work touches is still there
 };
 
