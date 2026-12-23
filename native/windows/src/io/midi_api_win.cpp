@@ -1,6 +1,4 @@
 // MidiApi over WinMM (midiInOpen, midiOutShortMsg), the MIDI interface every Windows has.
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
 #include <windows.h>
 #include <mmsystem.h>
 #include <mmddk.h>

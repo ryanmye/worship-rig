@@ -11,6 +11,8 @@
 #include "audio_driver.h"
 
 #ifdef _WIN32
+#include <objbase.h>
+#include <propidl.h>
 #include <audioclient.h>
 #include <mmdeviceapi.h>
 #endif

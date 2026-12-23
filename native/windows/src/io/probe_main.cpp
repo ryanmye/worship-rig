@@ -9,6 +9,8 @@
 #include <cstring>
 #include <thread>
 
+#include <windows.h>
+
 #include "audio_driver.h"
 #include "decode_mf.h"
 #include "midi_api.h"
@@ -43,6 +45,7 @@ const char *word(winio::MidiOpen r) {
 }  // namespace
 
 int main(int argc, char **argv) {
+  SetConsoleOutputCP(CP_UTF8);
   const int seconds = std::clamp(argc > 1 ? std::atoi(argv[1]) : 3, 1, 60);
   std::printf("Worship Rig sound and MIDI check. It plays silence for about %d seconds. Send us everything below.\n\n",
               4 * seconds);
@@ -102,5 +105,10 @@ int main(int argc, char **argv) {
   for (const auto &n : outNames) std::printf("  %s [%s]\n", n.name.c_str(), n.id.c_str());
   midi->uninit();
   std::printf("\n.m4a files: %s\n", winio::decoderThere() ? "Windows can read them" : "Media Foundation is missing");
+  DWORD pid = 0;
+  if (GetConsoleProcessList(&pid, 1) == 1) {  // started with a double click: the window would close at once
+    std::printf("\nSelect the text above, copy it, and press Enter to close.\n");
+    std::getchar();
+  }
   return 0;
 }
