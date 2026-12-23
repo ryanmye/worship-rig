@@ -64,7 +64,7 @@ final class RigSelfTestAudioUnits {
       const ms = await wait(() => au.status(0).window, 6000);
       return JSON.stringify({ ok, ms });
     }
-    if (phase === 'hung') return JSON.stringify({ state: au.status(0) });
+    if (phase === 'hung' || phase === 'which') return JSON.stringify({ state: au.status(0) });
     if (phase === 'retry') {
       const was = au.status(0).source;
       au.retry();
@@ -118,6 +118,14 @@ final class RigSelfTestAudioUnits {
         }
     }
     private var live: [RigAudioUnits.Instance] { Array(host.audioUnits.instances.values) }
+    /// The one the page says is playing. Others can be there too: loaded ahead, or fading out, which takes longer where the
+    /// output runs late (GitHub's Macs, a third of full speed).
+    private func playing(_ next: @escaping (RigAudioUnits.Instance?) -> Void) {
+        js("which") { [self] r in
+            let id = ((r["state"] as? [String: Any])?["source"] as? NSNumber)?.uint32Value
+            next(id.flatMap { host.audioUnits.instances[$0] })
+        }
+    }
 
     func run(_ done: @escaping () -> Void) {
         let t = Date()
@@ -153,19 +161,21 @@ final class RigSelfTestAudioUnits {
 
     /// Two seconds of notes: latency, late blocks and the render thread's time per block.
     private func measure(_ next: @escaping () -> Void) {
-        guard let i = live.first(where: { $0.loadedAt != nil }) else { return next() }
-        var avg = 0.0, worst = 0.0
-        rig_apple_au_times(i.thread, &avg, &worst)
-        for k in 0..<8 { after(Double(k) * 0.25) { [self] in note(true, 48 + k * 3) } }
-        after(2.2) { [self] in
+        playing { [self] i in
+            guard let i else { return next() }
+            var avg = 0.0, worst = 0.0
             rig_apple_au_times(i.thread, &avg, &worst)
-            let s = RigAudioUnits.stats(i)
-            section["latencyFrames"] = Int(s.latency)
-            section["late"] = Int(s.late)
-            section["renderAvgUs"] = (avg * 10).rounded() / 10
-            section["renderWorstUs"] = worst.rounded()
-            for k in 0..<8 { note(false, 48 + k * 3) }
-            next()
+            for k in 0..<8 { after(Double(k) * 0.25) { [self] in note(true, 48 + k * 3) } }
+            after(2.2) { [self] in
+                rig_apple_au_times(i.thread, &avg, &worst)
+                let s = RigAudioUnits.stats(i)
+                section["latencyFrames"] = Int(s.latency)
+                section["late"] = Int(s.late)
+                section["renderAvgUs"] = (avg * 10).rounded() / 10
+                section["renderWorstUs"] = worst.rounded()
+                for k in 0..<8 { note(false, 48 + k * 3) }
+                next()
+            }
         }
     }
 
@@ -190,8 +200,10 @@ final class RigSelfTestAudioUnits {
                         let s = r["state"] as? String ?? ""
                         section["stateChars"] = s.count
                         if !s.hasPrefix("z1:") { bad.append("the changed setting is not in the song") }
-                        if host.audioUnits.instances.values.filter({ !$0.closed }).count != 1 { bad.append("the change loaded it again") }
-                        next()
+                        playing { [self] now in
+                            if now !== i { bad.append("the change loaded it again") }
+                            next()
+                        }
                     } }
                 }
             }
@@ -239,15 +251,17 @@ final class RigSelfTestAudioUnits {
     /// The setting changed in its window, and whether a plugin loaded since still has it.
     private var moved: (AUParameterAddress, AUValue)?
     private func kept(_ what: String, _ next: @escaping () -> Void) {
-        guard let (address, want) = moved, let i = live.first(where: { $0.instrument == Self.dls && $0.loadedAt != nil }) else {
-            bad.append("\(what): no setting to compare")
-            return next()
-        }
-        i.queue.async { [self] in
-            let got = i.au?.parameterTree?.parameter(withAddress: address)?.value
-            DispatchQueue.main.async { [self] in
-                if got != want { bad.append("\(what): its setting is \(got.map { "\($0)" } ?? "gone"), not \(want)") }
-                next()
+        playing { [self] i in
+            guard let (address, want) = moved, let i, i.instrument == Self.dls, i.loadedAt != nil else {
+                bad.append("\(what): no setting to compare")
+                return next()
+            }
+            i.queue.async { [self] in
+                let got = i.au?.parameterTree?.parameter(withAddress: address)?.value
+                DispatchQueue.main.async { [self] in
+                    if got != want { bad.append("\(what): its setting is \(got.map { "\($0)" } ?? "gone"), not \(want)") }
+                    next()
+                }
             }
         }
     }
