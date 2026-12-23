@@ -365,7 +365,7 @@ export function quickSheet(o = {}) {
     const sc = st.scenes;
     sceneSave.hidden = !sc;
     if (!sc) return;
-    const max = Math.min(3, sc.max || 3); // SNAPTIME: a song keeps 5; the caption row has room for 3, Perform's for all
+    const max = sc.max || 3;
     setText(sceneSave.firstChild, say('sceneSaveCap'));
     const want = Math.min(max, sc.count + 1);
     if (sceneSave.childElementCount !== want + 1) {

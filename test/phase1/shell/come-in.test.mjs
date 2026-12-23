@@ -94,6 +94,11 @@ test('the song keeps it beside its snapshots (snapIn): absent at once, normalise
   s.save(1, { comeIn: { sec: 4 } });
   s.remove(0);
   assert.deepEqual(store.currentSong().snapIn, [{ sec: 4 }], 'it goes with its snapshot');
+  s.save(1);
+  assert.deepEqual(store.currentSong().snapIn, [{ sec: 4 }], 'a new one nobody said it for (Quick, a plugin): at once');
+  store.set(`songs.${sid}.scenes`, null);
+  s.save(0);
+  assert.equal('snapIn' in store.currentSong(), false, 'also where an earlier one had a time');
   assert.equal(store.set(`songs.${sid}.snapIn`, 'x'), false);
   const one = { slots: [{ gain: 0.5 }] };
   const once = migrate({ schema: 2, songs: {

@@ -18818,11 +18818,13 @@ Mac only; the iPad and Chrome have no plugins, and nothing changes there.
 
 - Song field `snapIn` (optional, absent = every snapshot at once): one entry per snapshot in the order of `scenes`, `{bars: 1|2|4|8}`,
   `{sec: 1..60}` or null. Written whole (`songs.<id>.snapIn`); trailing nulls and entries past the snapshots go. No SCHEMA change.
-- `SCENE_MAX` 5 (3). Quick's "Save as snapshot" row still offers the first three.
+- `SCENE_MAX` 5 (3), in Quick's "Save as snapshot" row too.
+- Per device, `localStorage` `worship-rig.v6.comein`: the last "How it comes in" (JSON of an entry, or `once`), offered for a new snapshot; else
+  two bars (4 s without a tempo).
 
 ### Controller
 
-- `scenes.save(n, {comeIn})`; without it a snapshot keeps its own. While a change runs, what is saved is where it goes.
+- `scenes.save(n, {comeIn})`; without it a snapshot keeps its own and a new one comes in at once. While a change runs, what is saved is where it goes.
 - `scenes.state()` has `change: {sec, left}` while a snapshot's own time runs. `scenes.shown(song)` is `view(song)` with the levels where they are
   now (faders, learned knobs' pickup); `view` stays where it goes. Event `scene-move` about every 0.1 s meanwhile.
 - `scenes.go(n)` for the snapshot that is coming in completes it in 0.5 s (within 80 ms of the first press: the same press).

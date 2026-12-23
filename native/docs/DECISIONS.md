@@ -1767,6 +1767,10 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **One choice per snapshot, "How it comes in"**, in the Save snapshot dialog: at once (as before, the default), over 1, 2, 4 or 8 bars; a
   song without a tempo offers 2, 4, 8 or 15 seconds. Beats were left out: a bar is what a band counts. Every way to a snapshot takes the
   snapshot's own time: tap, foot switch, menu bar, phones, plugins.
+- **A new snapshot is offered two bars** (the owner, after the demos), then whatever was chosen last on that device. One that exists keeps its
+  own: with one playing, the same dialog can save a new one or update it, so where the two differ the control's first line says both ("New:
+  over 2 bars · Update: at once") until somebody chooses. Quick's numbers have no such control: a new one from there comes in at once, as does a
+  plugin's or an import's that doesn't say.
 - **"As saved" comes back at once.** It is no snapshot and has no place for a setting. A verse to come back to over bars is saved as one.
 - **With the click it ends on a bar line**: the one nearest to its length, so a press a little early or late still arrives with the bar.
   Without the click it takes its bars from the press. A new tempo meanwhile keeps the bars. Rig sends MIDI clock and never follows one, and

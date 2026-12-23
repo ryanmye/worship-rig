@@ -1469,7 +1469,7 @@ export function createController(o) {
    * one (its key as heard, live moves included); else none.
    * @param {number} n 0-based, ≤ the count, < SCENE_MAX
    * SNAPTIME (D98): `o.comeIn` ({bars} | {sec} | null = at once, shared/come-in.js) is how it comes in; without it the
-   * scene keeps its own. While a change runs, what is saved is where it goes, not the middle of it.
+   * scene keeps its own, and a new one comes in at once. While a change runs, what is saved is where it goes, not the middle of it.
    * @param {{name?:string|null, keyShift?:{semis:number, minor?:boolean}|null, comeIn?:object|null}} [o]
    * @returns {boolean}
    */
@@ -1487,7 +1487,10 @@ export function createController(o) {
     const next = withScene(scenesOf(cur), n, scene);
     if (!next) return false;
     store.set(`songs.${appliedId}.scenes`, next); // false when unchanged (the same scene saved again)
-    if (o && 'comeIn' in o) store.set(`songs.${appliedId}.snapIn`, withComeIn(cur.snapIn, n, o.comeIn));
+    // a new one nobody said it for (Quick, a plugin) comes in at once, whatever an earlier snapshot left at its place
+    if ((o && 'comeIn' in o) || (cur.snapIn && n >= scenesOf(cur).length)) {
+      store.set(`songs.${appliedId}.snapIn`, withComeIn(cur.snapIn, n, o?.comeIn ?? null));
+    }
     const saved = store.getSong(appliedId);
     if (!scenesOf(saved)[n]) return false; // a read-only store
     leaveBase();
