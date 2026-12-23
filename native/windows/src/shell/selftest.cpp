@@ -443,11 +443,28 @@ void SelfTest::main() {
   const bool p2 = picture("edit");
   js("document.getElementById('btn-settings').click(); await new Promise((r) => setTimeout(r, 1500));", 5000);
   const bool p3 = picture("settings");
-  js("[...document.querySelectorAll('button, [role=tab]')].find((b) => /^About/.test(b.textContent.trim()))?.click(); await new Promise((r) => setTimeout(r, 1000));", 5000);
+  r = js(R"JS(
+    const bad = /.{0,40}(\u2318|\u2325|\u2303|Finder|[Mm]enu.bar|macOS|this Mac|Mac app|System Settings|Trash).{0,40}/g;
+    const found = [];
+    const look = (where) => {
+      const texts = [document.body.innerText, ...[...document.querySelectorAll('[title]')].map((e) => e.title)];
+      for (const t of texts) for (const m of t.matchAll(bad)) found.push(where + ': ' + m[0]);
+    };
+    const tabs = [...document.querySelectorAll('[data-testid=settings-nav] [role=tab]')];
+    for (const t of tabs) {
+      t.click();
+      await new Promise((r) => setTimeout(r, 400));
+      look(t.textContent.trim());
+    }
+    return { tabs: tabs.map((t) => t.textContent.trim()), found: [...new Set(found)] };
+  )JS", 20000, &e);
   const bool p4 = picture("settings-about");
-  r = js("return document.body.innerText.match(/.{0,40}(\\u2318|\\bMac\\b|Finder|menu bar|macOS).{0,40}/g) || [];", 5000, &e);
   row("pictures", p2 && p3 && p4, "perform, edit, settings, settings-about (.png)");
-  row("words", r == "[]", r == "[]" ? "no Mac words in Settings" : r + e);
+  {
+    const Json j(r);
+    yyjson_val *found = jget(j.root(), "found");
+    row("words", yyjson_is_arr(found) && yyjson_arr_size(found) == 0 && yyjson_arr_size(jget(j.root(), "tabs")) >= 5, e.empty() ? r : e);
+  }
   js("window.__rig.ctx.closeSettings(); window.__rig.ctx.setView('perform');", 5000);
 
   std::vector<std::string> errors;
