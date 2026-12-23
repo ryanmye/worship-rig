@@ -13,6 +13,7 @@
 #include "io_apple_m4a.h"
 #include "io_util.h"
 #include "mp4_trim.h"
+#include "sound_check.h"
 #include "sound/sound_stream.h"
 
 #ifdef _WIN32
@@ -49,6 +50,18 @@ Bytes header(std::uint32_t scale) { return be(0, 4) + be(0, 8) + be(scale, 4) + 
 Bytes trak(const Bytes &edts, std::uint32_t scale, std::uint32_t packets) {
   return box("trak", edts + box("mdia", box("mdhd", header(scale)) + box("hdlr", be(0, 8) + "soun" + be(0, 12)) +
                                             box("minf", box("stbl", box("stts", be(0, 4) + be(1, 4) + be(packets, 4) + be(1024, 4))))));
+}
+
+[[maybe_unused]] Bytes base64(const char *s) {
+  Bytes out;
+  std::uint32_t v = 0;
+  int bits = 0;
+  for (; *s && *s != '='; ++s) {
+    const char *k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    v = v << 6 | static_cast<std::uint32_t>(std::strchr(k, *s) - k);
+    if ((bits += 6) >= 8) out += static_cast<char>(v >> (bits -= 8));
+  }
+  return out;
 }
 
 std::string tempFile(const char *name) {
@@ -120,6 +133,58 @@ TEST_SUITE("io-decode") {
     CHECK(k.count == 5000);
     k = winio::keepOf(t, 100, 44100);  // a cut file
     CHECK(k.first + k.count <= 100);
+  }
+
+  TEST_CASE("may this file be a plugin's sound: the Mac's checks, order and words") {
+    const auto le = [](std::uint64_t v, int n) {
+      Bytes b;
+      for (int i = 0; i < n; ++i) b += static_cast<char>(v >> (8 * i));
+      return b;
+    };
+    const auto wav = [&](std::uint32_t rate, int ch, std::uint32_t frames) {
+      const std::uint32_t bytes = frames * 2 * static_cast<std::uint32_t>(ch);
+      return "RIFF" + le(36 + bytes, 4) + "WAVEfmt " + le(16, 4) + le(1, 2) + le(static_cast<unsigned>(ch), 2) + le(rate, 4) +
+             le(rate * 2 * static_cast<unsigned>(ch), 4) + le(2 * static_cast<unsigned>(ch), 2) + le(16, 2) + "data" + le(bytes, 4) +
+             Bytes(bytes, '\1');
+    };
+    const std::string p = tempFile("Klänge.wav");
+    const auto of = [&](const Bytes &b, std::int64_t most = 64 << 20) {
+      write(p, b);
+      return win_io_check_sound(p, most);
+    };
+    const SoundCheck good = of(wav(44100, 2, 44100));
+    CHECK(good.why == "");
+    CHECK(good.frames == 44100);
+    CHECK(good.rate == 44100);
+    CHECK(good.channels == 2);
+    CHECK(good.bytes == 44 + 44100 * 4);
+    CHECK(win_io_check_sound(tempFile("no.wav"), 100).why == "it can’t be found");
+    CHECK(win_io_check_sound(rig::io::fromPath(rig::io::toPath(p).parent_path()), 100).why == "it isn’t a file");
+    CHECK(of("").why == "it is empty");
+    CHECK(of(wav(44100, 2, 44100), 1 << 10).why == "it is over 0 MB");
+    CHECK(of(wav(8000, 1, 1200000), 2 << 20).why == "it is over 2 MB");
+    CHECK(of(Bytes(5000, 'x')).why == "it is damaged, or not a kind of audio file Worship Rig can play");
+    CHECK(of(wav(48000, 4, 48000)).why == "it has 4 channels (only mono and stereo files can be used)");
+    CHECK(of(wav(4000, 1, 48000)).why == "its sample rate is 4000 Hz (8000 to 192000 can be used)");
+    CHECK(of(wav(200000, 1, 48000)).why == "its sample rate is 200000 Hz (8000 to 192000 can be used)");
+    CHECK(of(wav(8000, 1, 900 * 8000)).why == "");
+    CHECK(of(wav(8000, 1, 900 * 8000 + 1)).why == "it is over 15 minutes long");
+    CHECK(of(wav(8000, 1, 399)).why == "it has no sound in it");
+    CHECK(of(wav(8000, 1, 400)).why == "");
+    const std::string m = tempFile("bought.m4a");
+    write(m, Bytes((1 << 20) - 2, 'x') + "drms" + Bytes(100, 'x'));  // the word lies across two pieces
+    CHECK(win_io_check_sound(m, 64 << 20).why == "it is copy-protected (DRM), so other apps can’t play it");
+#ifdef _WIN32
+    write(m, base64(kAppleM4a));
+    const SoundCheck a = win_io_check_sound(m, 64 << 20);
+    CHECK(a.why == "");
+    CHECK(a.frames == 16000);
+    CHECK(a.rate == 32000);
+    CHECK(a.channels == 1);
+    const std::string c = tempFile("bed.caf");
+    write(c, Bytes(100, 'x'));
+    CHECK(win_io_check_sound(c, 64 << 20).why.find("CAF") != std::string::npos);
+#endif
   }
 
 #ifdef _WIN32
@@ -268,17 +333,6 @@ TEST_SUITE("io-decode") {
     winio::freeDecoded(&a);
     CHECK(a.data == nullptr);
     return h;
-  }
-  Bytes base64(const char *s) {
-    Bytes out;
-    std::uint32_t v = 0;
-    int bits = 0;
-    for (; *s && *s != '='; ++s) {
-      const char *k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-      v = v << 6 | static_cast<std::uint32_t>(std::strchr(k, *s) - k);
-      if ((bits += 6) >= 8) out += static_cast<char>(v >> (bits -= 8));
-    }
-    return out;
   }
   bool haveDecoder() {
     if (winio::decoderThere()) return true;

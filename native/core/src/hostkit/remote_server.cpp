@@ -1,26 +1,16 @@
 // The browser remote's server (remote lane, D45). See remote_server.h and native/docs/lanes/REMOTE.md §2.4.
 #include "remote_server.h"
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <ifaddrs.h>
-#include <net/if.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <cctype>
-#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <map>
 
-
 #include "js_json.h"
 #include "js_text.h"
+#include "net_sys.h"
 #include "qrcodegen.hpp"
 #include "remote_net.h"
 #include "sha1.h"
@@ -37,39 +27,10 @@ constexpr std::size_t kCatchUpFree = 64 * 1024;      // bus v2: a catch-up this 
 // round 3 S3-2: the PANIC handed out again after what was queued before one (no id: never answered from dedupe)
 const std::string kPanicAgain = "{\"t\":\"cmd\",\"cmd\":\"panic\"}";
 
-void systemRandom(std::uint8_t *p, std::size_t n) {
-#if defined(__APPLE__)
-  arc4random_buf(p, n);  // a CSPRNG on every Apple OS; <sys/random.h> (getentropy) is missing from the iOS SDK
-#else
-  while (n > 0) {
-    const std::size_t k = n < 256 ? n : 256;
-    if (getentropy(p, k) != 0) std::abort();  // no randomness = no safe tokens: never fall back to something weak
-    p += k;
-    n -= k;
-  }
-#endif
-}
-
 std::int64_t steadyMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
       .count();
 }
-
-void setNonBlocking(int fd) {
-  const int fl = fcntl(fd, F_GETFL, 0);
-  fcntl(fd, F_SETFL, fl | O_NONBLOCK);
-  fcntl(fd, F_SETFD, FD_CLOEXEC);
-#if defined(SO_NOSIGPIPE)
-  int one = 1;
-  setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-#endif
-}
-
-#if defined(MSG_NOSIGNAL)
-constexpr int kSendFlags = MSG_NOSIGNAL;
-#else
-constexpr int kSendFlags = 0;
-#endif
 
 /**
  * Peer address as text (`ip`: the service's per-address budgets and failures), its socket-count key (`key`: an IPv6
@@ -83,7 +44,7 @@ constexpr int kSendFlags = 0;
 bool localIsLinkLocal(int fd) {
   sockaddr_storage ss{};
   socklen_t sl = sizeof ss;
-  if (getsockname(fd, reinterpret_cast<sockaddr *>(&ss), &sl) != 0) return false;
+  if (getsockname(sys::raw(fd), reinterpret_cast<sockaddr *>(&ss), &sl) != 0) return false;
   if (ss.ss_family == AF_INET) {
     return isLinkLocalIPv4(ntohl(reinterpret_cast<const sockaddr_in *>(&ss)->sin_addr.s_addr));
   }
@@ -273,7 +234,7 @@ struct Server::Client {
   Client(const Client &) = delete;
   Client &operator=(const Client &) = delete;
   ~Client() {
-    if (fileFd >= 0) ::close(fileFd);
+    if (fileFd >= 0) sys::closeFile(fileFd);
   }
 };
 
@@ -281,7 +242,7 @@ Server::Server(ServerHooks hooks, Limits limits, ServerTimeouts timeouts, Servic
     : hooks_(std::move(hooks)),
       to_(timeouts),
       now_(now ? std::move(now) : Service::NowMs(steadyMs)),
-      random_(random ? std::move(random) : Service::Random(systemRandom)),
+      random_(random ? std::move(random) : Service::Random(sys::random)),
       svc_(limits, now_, random_),
       registry_(v2lim_, now_, random_),
       feed_(v2lim_) {
@@ -320,12 +281,13 @@ bool Server::setStaticRoot(const std::string &dir, const std::string &build) {
 bool Server::start(const StartOptions &opt, std::string *err) {
   if (running_.load()) return true;
   auto fail = [&](const std::string &why) {
-    if (err) *err = why + (errno ? std::string(": ") + std::strerror(errno) : std::string());
-    if (listenFd_ >= 0) close(listenFd_);
+    if (err) *err = why + sys::whyFailed();
+    if (listenFd_ >= 0) sys::closeSocket(listenFd_);
     listenFd_ = -1;
     return false;
   };
-  errno = 0;
+  sys::init();
+  sys::clearError();
   std::vector<int> ports;
   if (opt.anyPort) ports = {0};
   else if (opt.port > 0) ports = {opt.port};
@@ -334,39 +296,38 @@ bool Server::start(const StartOptions &opt, std::string *err) {
     int fd = -1;
     bool ok = false;
     if (opt.bind.empty()) {  // every interface: IPv6 dual stack, else IPv4
-      fd = socket(AF_INET6, SOCK_STREAM, 0);
+      fd = sys::socket(AF_INET6, SOCK_STREAM);
       if (fd >= 0) {
-        int one = 1, zero = 0;
-        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-        setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof zero);
+        int zero = 0;
+        sys::ownPort(fd);
+        setsockopt(sys::raw(fd), IPPROTO_IPV6, IPV6_V6ONLY, sys::opt(&zero), sizeof zero);
         sockaddr_in6 a{};
         a.sin6_family = AF_INET6;
         a.sin6_addr = in6addr_any;
         a.sin6_port = htons(static_cast<std::uint16_t>(p));
-        ok = bind(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
+        ok = ::bind(sys::raw(fd), reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
         if (!ok) {
-          close(fd);
+          sys::closeSocket(fd);
           fd = -1;
         }
       }
     }
     if (!ok) {
-      fd = socket(AF_INET, SOCK_STREAM, 0);
+      fd = sys::socket(AF_INET, SOCK_STREAM);
       if (fd < 0) return fail("socket");
-      int one = 1;
-      setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+      sys::ownPort(fd);
       sockaddr_in a{};
       a.sin_family = AF_INET;
       a.sin_port = htons(static_cast<std::uint16_t>(p));
       if (opt.bind.empty()) a.sin_addr.s_addr = htonl(INADDR_ANY);
       else if (inet_pton(AF_INET, opt.bind.c_str(), &a.sin_addr) != 1) {
-        close(fd);
-        errno = 0;
+        sys::closeSocket(fd);
+        sys::clearError();
         return fail("bad bind address " + opt.bind);
       }
-      ok = bind(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
+      ok = ::bind(sys::raw(fd), reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
       if (!ok) {
-        close(fd);
+        sys::closeSocket(fd);
         fd = -1;
         continue;
       }
@@ -375,18 +336,16 @@ bool Server::start(const StartOptions &opt, std::string *err) {
     break;
   }
   if (listenFd_ < 0) return fail("no free port");
-  if (listen(listenFd_, 16) != 0) return fail("listen");
-  setNonBlocking(listenFd_);
+  if (::listen(sys::raw(listenFd_), 16) != 0) return fail("listen");
+  sys::setUp(listenFd_);
   sockaddr_storage bound{};
   socklen_t bl = sizeof bound;
-  getsockname(listenFd_, reinterpret_cast<sockaddr *>(&bound), &bl);
+  getsockname(sys::raw(listenFd_), reinterpret_cast<sockaddr *>(&bound), &bl);
   port_ = ntohs(bound.ss_family == AF_INET6 ? reinterpret_cast<sockaddr_in6 *>(&bound)->sin6_port
                                             : reinterpret_cast<sockaddr_in *>(&bound)->sin_port);
   {
     std::lock_guard<std::mutex> g(wakeMu_);
-    if (pipe(wakeFds_) != 0) return fail("pipe");
-    setNonBlocking(wakeFds_[0]);
-    setNonBlocking(wakeFds_[1]);
+    if (!sys::wakePair(wakeFds_)) return fail("pipe");
   }
   {
     std::lock_guard<std::mutex> g(mu_);
@@ -409,9 +368,9 @@ void Server::stop() {
       std::string bye;
       wsEncodeFrame(bye, WsOp::Text, "{\"t\":\"bye\",\"reason\":\"remote-off\"}");
       wsEncodeFrame(bye, WsOp::Close, wsClosePayload(kCloseNotPaired, "remote-off"));
-      [[maybe_unused]] auto n = send(c->fd, bye.data(), bye.size(), kSendFlags);
+      [[maybe_unused]] auto n = sys::send(c->fd, bye.data(), bye.size());
     }
-    close(c->fd);
+    sys::closeSocket(c->fd);
   }
   clients_.clear();
   needAskedAt_ = -1000000;
@@ -419,12 +378,11 @@ void Server::stop() {
   // the page's meter reader stops with the remote: tell it nothing is read any more (the thread is gone, so here)
   if (subsSent_.any() && v2Hook_ && !destroying_) v2Hook_("{\"device\":null}", v2::subsJson(v2::Sub{}));
   subsSent_ = v2::Sub{};
-  close(listenFd_);
+  sys::closeSocket(listenFd_);
   listenFd_ = -1;
   {
     std::lock_guard<std::mutex> g(wakeMu_);
-    close(wakeFds_[0]);
-    close(wakeFds_[1]);
+    sys::closeWake(wakeFds_);
     wakeFds_[0] = wakeFds_[1] = -1;
   }
   port_ = 0;
@@ -453,10 +411,7 @@ void Server::stop() {
 
 void Server::wake() {
   std::lock_guard<std::mutex> g(wakeMu_);
-  if (wakeFds_[1] >= 0) {
-    const char b = 1;
-    [[maybe_unused]] auto n = write(wakeFds_[1], &b, 1);  // non-blocking: a full pipe already means "wake up"
-  }
+  if (wakeFds_[1] >= 0) sys::wake(wakeFds_[1]);
 }
 
 bool Server::publishState(std::string_view json) {
@@ -599,30 +554,26 @@ void Server::loop() {
     try {
       loopOnce();
     } catch (...) {  // out of memory with a client's buffers: drop every connection rather than the process
-      for (auto &c : clients_) close(c->fd);
+      for (auto &c : clients_) sys::closeSocket(c->fd);
       clients_.clear();
     }
   }
 }
 
 void Server::loopOnce() {
-  std::vector<pollfd> fds;
+  std::vector<sys::Poll> fds;
   {
     fds.clear();
-    fds.push_back({listenFd_, POLLIN, 0});
-    fds.push_back({wakeFds_[0], POLLIN, 0});
+    fds.push_back(sys::pollFor(listenFd_, POLLIN));
+    fds.push_back(sys::pollFor(wakeFds_[0], POLLIN));
     for (auto &c : clients_) {
       short ev = POLLIN;
       if (!c->out.empty()) ev |= POLLOUT;
-      fds.push_back({c->fd, ev, 0});
+      fds.push_back(sys::pollFor(c->fd, ev));
     }
-    poll(fds.data(), static_cast<nfds_t>(fds.size()), 200);
+    sys::poll(fds, 200);
     if (stop_.load()) return;
-    if (fds[1].revents & POLLIN) {
-      char buf[64];
-      while (read(wakeFds_[0], buf, sizeof buf) > 0) {
-      }
-    }
+    if (fds[1].revents & POLLIN) sys::drainWake(wakeFds_[0]);
     // lane D52-ui3 (the round-7 flake): what already arrived is read before newcomers are accepted. Accepting first
     // let a reserve newcomer evict a socket whose whole head was waiting unread (reserveAdmit only spares a head it
     // has seen), so under load a pairing POST or a reconnect could be pushed out by a squatter
@@ -839,7 +790,7 @@ void Server::loopOnce() {
         std::lock_guard<std::mutex> g(mu_);
         svc_.plugins().close(c->token);
       }
-      if (c->dead && c->fd >= 0) close(c->fd);
+      if (c->dead && c->fd >= 0) sys::closeSocket(c->fd);
     }
     clients_.erase(std::remove_if(clients_.begin(), clients_.end(), [](const auto &c) { return c->dead; }),
                    clients_.end());
@@ -873,14 +824,14 @@ void Server::acceptAll() {
   for (;;) {
     sockaddr_storage ss{};
     socklen_t sl = sizeof ss;
-    const int fd = accept(listenFd_, reinterpret_cast<sockaddr *>(&ss), &sl);
+    const int fd = sys::accept(listenFd_, reinterpret_cast<sockaddr *>(&ss), &sl);
     if (fd < 0) return;
     // cifix N3: the newcomer's fd is this pass's until clients_ holds it. An exception on the way (a bad_alloc in
     // reserveAdmit's pre-read, which reads other sockets) unwound to loop()'s catch, which closes clients_ only
     struct Owned {
       int fd;
       ~Owned() {
-        if (fd >= 0) ::close(fd);
+        if (fd >= 0) sys::closeSocket(fd);
       }
     } owned{fd};
     std::string ip, key;
@@ -931,11 +882,11 @@ void Server::acceptAll() {
       if (!victim && fullOn()) reserve = reserveAdmit(key, &reserveVictim);  // round 7: the control-plane reserve
       if (reserveVictim) {
         reserveVictim->dead = true;
-        close(reserveVictim->fd);
+        sys::closeSocket(reserveVictim->fd);
         reserveVictim->fd = -1;
       }
       if (reserve) {
-        setNonBlocking(fd);
+        sys::setUp(fd);
         auto c = std::make_unique<Client>();
         c->fd = fd;
         c->ip = ip;
@@ -956,11 +907,11 @@ void Server::acceptAll() {
         if (!overflow) continue;  // (`owned` closes it)
       } else {
         victim->dead = true;
-        close(victim->fd);
+        sys::closeSocket(victim->fd);
         victim->fd = -1;
       }
       if (overflow) {
-        setNonBlocking(fd);
+        sys::setUp(fd);
         auto c = std::make_unique<Client>();
         c->fd = fd;
         c->ip = ip;
@@ -972,9 +923,9 @@ void Server::acceptAll() {
         continue;
       }
     }
-    setNonBlocking(fd);
+    sys::setUp(fd);
     if (to_.sendBufferBytes > 0) {  // tests (round 6 S6-1): drain like Wi-Fi, not like loopback
-      setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &to_.sendBufferBytes, sizeof to_.sendBufferBytes);
+      setsockopt(sys::raw(fd), SOL_SOCKET, SO_SNDBUF, sys::opt(&to_.sendBufferBytes), sizeof to_.sendBufferBytes);
     }
     auto c = std::make_unique<Client>();
     c->fd = fd;
@@ -1496,7 +1447,7 @@ bool Server::v2Admit(Client &c, Client **out) {
 void Server::onReadable(Client &c) {
   char buf[4096];
   for (;;) {
-    const ssize_t n = recv(c.fd, buf, sizeof buf, 0);
+    const std::ptrdiff_t n = sys::recv(c.fd, buf, sizeof buf);
     if (n > 0) {
       if (c.closing || (c.ws && c.parser.failed())) continue;  // closing: drain and drop (skeptic-2 C1)
       if (c.ws) {
@@ -1522,7 +1473,7 @@ void Server::onReadable(Client &c) {
       }
       continue;
     }
-    if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+    if (n == 0 || !sys::later()) {
       c.dead = true;
       return;
     }
@@ -1553,7 +1504,7 @@ void Server::flush(Client &c) {
       const std::size_t want = static_cast<std::size_t>(std::min<std::uint64_t>(c.fileLeft, kStreamChunk));
       const std::size_t at = c.out.size();
       c.out.resize(at + want);
-      const ssize_t r = want ? ::read(c.fileFd, c.out.data() + at, want) : 0;
+      const std::ptrdiff_t r = want ? sys::readFile(c.fileFd, c.out.data() + at, want) : 0;
       if (want && r <= 0) {  // the file shrank or failed under us: the response can't be finished honestly
         c.out.resize(at);
         c.dead = true;
@@ -1562,19 +1513,19 @@ void Server::flush(Client &c) {
       c.out.resize(at + static_cast<std::size_t>(r));
       c.fileLeft -= static_cast<std::uint64_t>(r);
       if (c.fileLeft == 0) {
-        ::close(c.fileFd);
+        sys::closeFile(c.fileFd);
         c.fileFd = -1;
       }
     }
     if (c.out.empty()) break;
-    const ssize_t n = send(c.fd, c.out.data(), c.out.size(), kSendFlags);
+    const std::ptrdiff_t n = sys::send(c.fd, c.out.data(), c.out.size());
     if (n > 0) {
       c.out.erase(0, static_cast<std::size_t>(n));
       c.progressAt = nowMs();
       c.noteSent(static_cast<std::size_t>(n), c.progressAt);
       continue;
     }
-    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;
+    if (n < 0 && sys::later()) break;
     c.dead = true;
     return;
   }
@@ -1883,7 +1834,7 @@ void Server::serveStatic(Client &c, const HttpRequest &req, const StaticTarget &
       if (!o) return notFound();
       c.out += staticHead(200, staticMime(t.rel), o->size, "public, max-age=31536000, immutable", kFileCsp, keep);
       if (head || o->size == 0) {
-        ::close(o->fd);
+        sys::closeFile(o->fd);
       } else {
         c.fileFd = o->fd;
         c.fileLeft = o->size;
@@ -2924,29 +2875,13 @@ void Server::v2UpdateSubs() {
 // ---- addresses and QR
 
 std::vector<std::pair<std::string, std::string>> localAddresses() {
-  std::vector<std::pair<std::string, std::string>> out;
-  ifaddrs *list = nullptr;
-  if (getifaddrs(&list) != 0) return out;
-  for (ifaddrs *i = list; i; i = i->ifa_next) {
-    if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
-    if (!(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK)) continue;
-    const auto *a = reinterpret_cast<const sockaddr_in *>(i->ifa_addr);
-    const std::uint32_t h = ntohl(a->sin_addr.s_addr);
-    if (!isLocalIPv4(h) || (h >> 24) == 127) continue;
-    char buf[INET_ADDRSTRLEN] = {0};
-    inet_ntop(AF_INET, &a->sin_addr, buf, sizeof buf);
-    out.emplace_back(i->ifa_name ? i->ifa_name : "", buf);
+  std::vector<sys::Address> list = sys::addresses();
+  for (sys::Address &a : list) {
+    if (a.ip.rfind("169.254.", 0) == 0) a.rank = 9;  // link-local: no DHCP; a phone rarely reaches it
   }
-  freeifaddrs(list);
-  auto rank = [](const std::pair<std::string, std::string> &p) {
-    if (p.second.rfind("169.254.", 0) == 0) return 9;  // link-local: no DHCP; a phone rarely reaches it
-    if (p.first == "en0") return 0;
-    if (p.first == "en1") return 1;
-    if (p.first.rfind("en", 0) == 0 || p.first.rfind("eth", 0) == 0 || p.first.rfind("wl", 0) == 0) return 2;
-    if (p.first.rfind("bridge", 0) == 0) return 3;  // Internet Sharing: a phone on the Mac's own hotspot
-    return 5;                                        // utun (VPN), docker…: last
-  };
-  std::stable_sort(out.begin(), out.end(), [&](const auto &a, const auto &b) { return rank(a) < rank(b); });
+  std::stable_sort(list.begin(), list.end(), [](const auto &a, const auto &b) { return a.rank < b.rank; });
+  std::vector<std::pair<std::string, std::string>> out;
+  for (sys::Address &a : list) out.emplace_back(std::move(a.name), std::move(a.ip));
   return out;
 }
 
