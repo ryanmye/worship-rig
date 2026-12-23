@@ -165,7 +165,10 @@ std::string place(const fs::path &from, const fs::path &to, const fs::path &work
     if (const std::string why = disk::move(to, aside); !why.empty()) return "the old folder could not be moved: " + why;
   }
   const std::string why = disk::move(from, to);
-  if (why.empty()) return "";
+  if (why.empty()) {
+    if (there) disk::move(old, work / disk::path("done-" + disk::unique()));  // no longer one to bring back
+    return "";
+  }
   if (there) disk::move(aside, to);
   return "the folder could not be put in My Samples: " + why;
 }

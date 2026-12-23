@@ -8,7 +8,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { compile } from '../../../tools/plugins/schema-lite.mjs';
 import { ruleCases } from './lib/rule-cases.mjs';
@@ -104,4 +105,71 @@ test('node:crypto\'s signatures over node\'s canonical JSON, byte for byte', { s
   });
   assert.equal(got.signature, '');
   assert.equal(got.catalogue, '');
+});
+
+test('the network on Windows: redirects, limits, a dropped line taken up again, cancel', {
+  skip: skip || (process.platform === 'win32' ? false : 'WinHTTP: Windows only'), timeout: 120000,
+}, async () => {
+  const big = crypto.randomBytes(3 << 20);
+  const sha = crypto.createHash('sha256').update(big).digest('hex');
+  const seen = [];
+  let drops = 1;
+  const other = http.createServer((q, r) => { seen.push(`OTHER ${q.url}`); r.end('no'); });
+  const srv = http.createServer((q, r) => {
+    seen.push(`${q.url} ${q.headers.range || ''}`.trim());
+    const send = (status, body, headers = {}) => { r.writeHead(status, { 'content-length': body.length, ...headers }); r.end(body); };
+    if (q.url === '/plain') return send(200, Buffer.from(JSON.stringify({ agent: q.headers['user-agent'], cookie: q.headers.cookie || null })), { 'set-cookie': 'a=b', 'x-ratelimit-remaining': '59' });
+    if (q.url === '/here') return send(302, Buffer.alloc(0), { location: '/plain' });
+    if (q.url === '/away') return send(302, Buffer.alloc(0), { location: `http://127.0.0.1:${other.address().port}/x` });
+    if (q.url === '/loop') return send(302, Buffer.alloc(0), { location: '/loop' });
+    if (q.url === '/gone') return send(404, Buffer.from('x'));
+    if (q.url === '/big') return send(200, big);
+    if (q.url === '/slow') { r.writeHead(200, { 'content-length': 1 << 30 }); const t = setInterval(() => r.write(Buffer.alloc(1 << 16)), 20); q.on('close', () => clearInterval(t)); return undefined; }
+    if (q.url === '/drops') {
+      const m = /^bytes=(\d+)-$/.exec(q.headers.range || '');
+      const from = m && q.headers['if-range'] === '"v1"' ? Number(m[1]) : 0;
+      r.writeHead(from ? 206 : 200, { 'content-length': big.length - from, etag: '"v1"', ...(from ? { 'content-range': `bytes ${from}-${big.length - 1}/${big.length}` } : {}) });
+      if (drops-- > 0) return r.write(big.subarray(from, from + (1 << 20)), () => setTimeout(() => r.destroy(), 100));
+      return r.end(big.subarray(from));
+    }
+    return send(500, Buffer.alloc(0));
+  });
+  await Promise.all([srv, other].map((s) => new Promise((ok) => { s.listen(0, '127.0.0.1', ok); })));
+  try {
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    const to = (n) => path.join(work, `got ü ${n}`);
+    const file = path.join(work, 'net.json');
+    fs.writeFileSync(file, JSON.stringify([
+      { what: 'get', url: `${base}/plain` }, { what: 'get', url: `${base}/here` }, { what: 'get', url: `${base}/away` },
+      { what: 'get', url: `${base}/loop` }, { what: 'get', url: `${base}/gone` }, { what: 'get', url: `${base}/big` },
+      { what: 'file', url: `${base}/big`, to: to(1), max: big.length }, { what: 'file', url: `${base}/big`, to: to(2), max: big.length - 1 },
+      { what: 'file', url: `${base}/drops`, to: to(3), max: big.length, retries: 2 }, { what: 'file', url: `${base}/gone`, to: to(4), max: 100, retries: 3 },
+      { what: 'file', url: `${base}/away`, to: to(5), max: 100 }, { what: 'file', url: `${base}/slow`, to: to(6), max: 2 ** 30, cancelMs: 400 },
+    ]));
+    // the servers are in this process: it must not wait for the tool
+    const got = JSON.parse(await new Promise((ok, no) => {
+      execFile(TOOL, ['--net', file], { encoding: 'utf8', maxBuffer: 64 << 20 }, (e, o, err) => (e ? no(new Error(`${e.message}\n${err}`)) : ok(o)));
+    }));
+    assert.deepEqual(JSON.parse(got[0].body), { agent: 'store_tool', cookie: null });
+    assert.equal(got[0].rate, '59');
+    assert.equal(got[1].status, 200);
+    assert.deepEqual(JSON.parse(got[1].body).cookie, null); // the first answer's cookie is not kept
+    assert.match(got[2].why, /refused/);
+    assert.match(got[3].why, /redirected too often/);
+    assert.equal(got[4].status, 404);
+    assert.match(got[5].why, /larger/);
+    assert.deepEqual([got[6].why, got[6].sha], ['', sha]);
+    assert.match(got[7].why, /larger/);
+    assert.deepEqual([got[8].why, got[8].sha], ['', sha]);
+    assert.ok(seen.some((s) => /^\/drops bytes=\d+-$/.test(s)), 'it went on where it stopped');
+    assert.equal(got[9].why, 'HTTP 404');
+    assert.match(got[10].why, /refused/);
+    assert.equal(got[11].why, 'cancelled');
+    assert.ok(!seen.some((s) => s.startsWith('OTHER')), 'the other server was never asked');
+  } finally {
+    srv.closeAllConnections();
+    other.closeAllConnections();
+    srv.close();
+    other.close();
+  }
 });
