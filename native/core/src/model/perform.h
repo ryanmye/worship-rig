@@ -167,8 +167,9 @@ class Perform {
 
   /** ATTACK (D73, `play {e:'level'}`): the level of a plugin's own notes on a place (-1 = every one), held ones
    *  included, from where it is to `level` (0..1.5) over `secs`; `cut` Hz (1000..20000 = open; NaN = leave it). Never
-   *  the player's notes, never the slot's own level. A NaN level: the session is over, back to 1 (settle). */
-  void pluginLevel(int slot, double level, double secs, double cut, double when);
+   *  the player's notes, never the slot's own level. A NaN level: the session is over, back to 1 (settle).
+   *  AFTERGLOW (D97): `room` = how much more of them goes to the song's Room (0..1, NaN = leave it). */
+  void pluginLevel(int slot, double level, double secs, double cut, double when, double room = NAN);
   void allNotesOff(double when);
   void fadeOutAll(double seconds, double when);
   void noteInput(double when);
@@ -374,6 +375,7 @@ class Perform {
   // ATTACK (D73): the plugin's level per place as sent, so a unit that comes later (a changed instrument) starts there
   struct PlaceLevel {
     inst::LevelRamp ramp;
+    inst::LevelRamp room{0, 0};  // AFTERGLOW (D97)
     std::uint32_t ch = 0;  // the channel that has it
   };
   PlaceLevel levels_[kMaxSlots];

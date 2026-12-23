@@ -264,9 +264,9 @@ void Perform::syncExternal(double t) {
     if (c.live && c.hasInst && c.kind == kKindSampler && samplers && samplers->wantsPedal(cfg.instId)) {
       // ALIVE (D99): a piano that knows its pedal. What it holds is still this file's business; it hears of the pedal so
       // that it can catch what rings, and damp by halves when the keyboard says how far down it is
-      const bool down = pedal_ && cfg.sustain && !(cfg.pedalHold > 0) && cfg.mono == 0 && !NoteFx::takes(cfg) && !routed_;
-      const bool part = !pedal_ && !routed_ && cfg.sustain && std::isfinite(depth_);
-      const double x = down ? 1 : part ? std::min(depth_, 63 / 127.0) : 0;
+      // (not where Rig itself lets notes go under a pedal: an arpeggio, a mono line, pedalHold; half way as all the way down)
+      const bool hears = cfg.sustain && !(cfg.pedalHold > 0) && cfg.mono == 0 && !NoteFx::takes(cfg) && !routed_;
+      const double x = !hears ? 0 : pedal_ ? 1 : std::isfinite(depth_) ? std::min(depth_, 63 / 127.0) : 0;
       double &sent = external_[c.id].depth;
       if (x == sent) return;
       sent = x;

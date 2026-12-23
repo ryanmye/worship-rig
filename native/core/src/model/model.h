@@ -149,7 +149,7 @@ class Model {
   // ATTACK (D72): `fade` = this note's fade-in in seconds (0..8) in place of its slots' own (NaN = theirs)
   bool noteOn(int note, int vel, double when, const yyjson_val *touch = nullptr, double fade = NAN);
   /** ATTACK (D73): Perform::pluginLevel (`play {e:'level'}`). */
-  void pluginLevel(int slot, double level, double secs, double cut, double when);
+  void pluginLevel(int slot, double level, double secs, double cut, double when, double room = NAN);
   bool noteOff(int note, double when);
   bool sustain(bool down, double when);
   // INTERFACE-CHANGE(KBD, D42): `play {from}` (a note's / pedal's source) and `song {inputs}` (layer filters)

@@ -130,6 +130,8 @@ inline constexpr std::uint16_t kNoteStep = 8;
 inline constexpr std::uint16_t kNoteGain = 16;
 /** Command::sub of an Op::PluginLevel. */
 inline constexpr std::uint16_t kLevelSettle = 1, kLevelFrom = 2;
+/** AFTERGLOW (D97): f.a is the extra send to the Room (0..1) in place of the level, f.c and f.e are not read. */
+inline constexpr std::uint16_t kLevelRoom = 4;
 
 /** A module opcode from its own enum (see the range table). */
 template <class E>

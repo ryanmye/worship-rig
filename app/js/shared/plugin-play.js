@@ -55,6 +55,11 @@ export const PLAY_CAPS = Object.freeze({
   levelSecMax: 60,
   cutMin: 1000,
   cutMax: 20000,
+  /** AFTERGLOW (Rig 2.9, API 1.7): play.level's `room`: how much more of its notes goes to the song's Room; play.start's
+   *  `away`: gone within this many seconds once the player plays */
+  roomMax: 1,
+  awayMin: 0.1,
+  awayMax: 5,
   /** SURROUND (Rig 2.5, API 1.4): play.spots: the places round the listener a session has, how long a move may take */
   spotsMax: 16,
   spotSecMin: 1,
@@ -188,16 +193,16 @@ export function checkSpots(a, caps = PLAY_CAPS) {
 
 /**
  * ATTACK (Rig 2.4, API 1.3): the checks of one play.level call (what Swift also checks): {level 0..levelMax, secs
- * levelSecMin..levelSecMax, place? 0..placeMax (whole), cut? cutMin..cutMax Hz}.
+ * levelSecMin..levelSecMax, place? 0..placeMax (whole), cut? cutMin..cutMax Hz, room? 0..roomMax (AFTERGLOW, API 1.7)}.
  * @param {*} a
  * @param {object} [caps]
- * @returns {{ok:true, value:{level:number, secs:number, place?:number, cut?:number}} |
+ * @returns {{ok:true, value:{level:number, secs:number, place?:number, cut?:number, room?:number}} |
  *   {ok:false, code:string, message:string}}
  */
 export function checkLevel(a, caps = PLAY_CAPS) {
   const bad = (why) => ({ ok: false, code: 'invalid', message: `play.level: ${why}` });
   const within = (v, lo, hi) => isNum(v) && v >= lo && v <= hi;
-  if (!isObj(a)) return bad('{place?, level, secs, cut?}');
+  if (!isObj(a)) return bad('{place?, level, secs, cut?, room?}');
   if (!within(a.level, 0, caps.levelMax)) return bad(`level is 0 to ${caps.levelMax}`);
   if (!within(a.secs, caps.levelSecMin, caps.levelSecMax)) {
     return bad(`secs is ${caps.levelSecMin} to ${caps.levelSecMax}`);
@@ -208,8 +213,20 @@ export function checkLevel(a, caps = PLAY_CAPS) {
   if (a.cut !== undefined && !within(a.cut, caps.cutMin, caps.cutMax)) {
     return bad(`cut is ${caps.cutMin} to ${caps.cutMax} Hz`);
   }
+  if (a.room !== undefined && !within(a.room, 0, caps.roomMax)) return bad(`room is 0 to ${caps.roomMax}`);
   return { ok: true, value: { level: a.level, secs: a.secs, ...(a.place === undefined ? {} : { place: a.place }),
-    ...(a.cut === undefined ? {} : { cut: a.cut }) } };
+    ...(a.cut === undefined ? {} : { cut: a.cut }), ...(a.room === undefined ? {} : { room: a.room }) } };
+}
+
+/**
+ * AFTERGLOW (Rig 2.9, API 1.7): play.start's `away` (what Swift also checks): seconds, awayMin..awayMax, or absent.
+ * @param {*} v
+ * @param {object} [caps]
+ * @returns {string|null} what is wrong with it
+ */
+export function checkAway(v, caps = PLAY_CAPS) {
+  return v === undefined || (isNum(v) && v >= caps.awayMin && v <= caps.awayMax) ? null
+    : `play.start: away is ${caps.awayMin} to ${caps.awayMax} seconds`;
 }
 
 /**

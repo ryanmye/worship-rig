@@ -13,6 +13,9 @@
 // - A voice that changes hands (a mono line's next note is the player's, the player presses a key the plugin holds)
 //   crosses between the two buses in 30 ms.
 //
+// `room` (AFTERGLOW, D97) sends more of the same bus to the song's Room, past the place's own send, so that what a plugin
+// plays on a place of the player's can sit further away than the player does. Sampled instruments only, as the fades.
+//
 // The cut is a 12 dB/octave low-pass as a trapezoidal state-variable filter: it can sweep at any speed without a tick.
 // Audio thread only; fixed storage.
 #pragma once
@@ -31,6 +34,7 @@ namespace rig::inst {
 inline constexpr double kPluginLevelMax = 1.5, kPluginLevelSecMin = 0.05, kPluginLevelSecMax = 60;
 inline constexpr double kPluginCutMin = 1000, kPluginCutOff = 20000;  // Hz; 20 kHz = open, no filter
 inline constexpr double kPluginSettleSec = 1.0;
+inline constexpr double kPluginRoomMax = 1;
 
 /** A ramp from one level (and cut) to another; the control side keeps the same one (Perform::levels_). */
 struct LevelRamp {
@@ -79,8 +83,20 @@ class SourceLevel {
     ramp_ = r;
     settling_ = false;
   }
+  /** AFTERGLOW (D97): the extra send to the Room, a ramp of its own (`level` = the send, 0 = none). */
+  void moveRoom(const LevelRamp &r) { room_ = r; }
+  void moveRoomFromNow(double to, double secs, double t) {
+    LevelRamp r;
+    r.from = room_.level(t);
+    r.to = to;
+    r.t0 = t;
+    r.dur = secs;
+    room_ = r;
+  }
+  double room(double t) const { return room_.level(t); }
   /** From where it is now at t. */
   void moveFromNow(double to, double secs, double cut, double t) {
+    if (settling_) moveRoomFromNow(0, secs, t);  // the last session's extra Room goes with its level
     LevelRamp r;
     r.from = ramp_.level(t);
     r.to = to;
@@ -92,6 +108,8 @@ class SourceLevel {
   }
   void settle(double t) {
     if (settling_) return;
+    room_.from = room_.to = room_.level(t);
+    room_.dur = 0;
     ramp_.from = ramp_.to = ramp_.level(t);
     ramp_.cutFrom = ramp_.cutTo = ramp_.cut(t);
     ramp_.dur = 0;
@@ -112,6 +130,7 @@ class SourceLevel {
   bool begin(double t, double sr, std::size_t n, const VoiceTags *tags) {
     if (settling_ && !(tags && tags->anyTagged())) {
       ramp_ = LevelRamp{};
+      room_ = noRoom();
       settling_ = false;
     }
     t_ = t;
@@ -121,7 +140,7 @@ class SourceLevel {
       placed_.mix = own_.mix;
     }
     placedNow_ = false;
-    split_ = !(ramp_.atRest(t) && own_.mix == 0 && placed_.mix == 0);
+    split_ = !(ramp_.atRest(t) && own_.mix == 0 && placed_.mix == 0 && !roomy());
     if (split_) {
       std::memset(l_, 0, n * sizeof(float));
       std::memset(r_, 0, n * sizeof(float));
@@ -214,8 +233,28 @@ class SourceLevel {
       if (main[c])
         for (std::size_t i = 0; i < n; ++i) main[c][i] += own[c][i] * g[i];
   }
+  /** AFTERGLOW (D97): after `end`: what goes to the Room beside the place's own send. False: nothing. */
+  bool far(std::size_t n, float *l, float *r) const {
+    if (!split_ || !roomy()) return false;
+    alignas(16) float g[kMax];
+    gains(g, n);
+    const float a = static_cast<float>(room_.level(t_)),
+                d = (static_cast<float>(room_.level(t_ + static_cast<double>(n) / sr_)) - a) / static_cast<float>(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      const float k = g[i] * (a + d * static_cast<float>(i));
+      l[i] = l_[i] * k;
+      r[i] = r_[i] * k;
+    }
+    return true;
+  }
 
  private:
+  static LevelRamp noRoom() {
+    LevelRamp r;
+    r.from = r.to = 0;
+    return r;
+  }
+  bool roomy() const { return room_.to != 0 || (!room_.done(t_) && room_.from != 0); }
   void gains(float *g, std::size_t n) const {
     if (ramp_.done(t_) || ramp_.from == ramp_.to) {
       std::fill(g, g + n, static_cast<float>(ramp_.to));
@@ -292,7 +331,7 @@ class SourceLevel {
     return true;
   }
 
-  LevelRamp ramp_;
+  LevelRamp ramp_, room_ = noRoom();
   bool settling_ = false, split_ = false, placedNow_ = false;
   double t_ = 0, sr_ = 48000;
   Cut own_, placed_;

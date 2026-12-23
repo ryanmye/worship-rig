@@ -719,6 +719,23 @@ TEST_SUITE("sampler") {
     INFO("plain ", plain, " up ", up, " half ", half);
     CHECK(plain == up);
     CHECK(half > up + 6);
+    // half way down and a PANIC: the pedal is up for Rig, so what is played next is damped as ever; a snapshot that brings an
+    // arpeggio while the foot is there takes the pedal away from the instrument too (2.9: the lanes together)
+    const auto next = [&](const char *between) {
+      TempApp a("alive-panic", manifest(R"(,"halfPedal":true)"));
+      Eng e(a.app());
+      e.use("p");
+      e.post(R"({"v":1,"op":"play","e":"pedal","value":0.4,"when":0.05})");
+      if (*between) e.post(between);
+      e.on(60, 100, 0.3);
+      e.off(60, 0.5);
+      const auto d = e.render(1.2);
+      return db(rms(d, 1.0, 1.1));
+    };
+    const double rings = next(""), damped = next(R"({"v":1,"op":"play","e":"panic","when":0.1})");
+    INFO("rings ", rings, " after a PANIC ", damped);
+    CHECK(rings > damped + 6);
+    CHECK(next(R"({"v":1,"op":"set","path":"slots.0.mono","value":"lowest"})") < rings - 6);
     TempApp app("alive-bad", manifest(""));
     Eng e(app.app());
     e.post(R"({"v":1,"op":"play","e":"pedal","id":9})");

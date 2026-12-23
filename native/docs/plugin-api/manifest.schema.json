@@ -372,6 +372,10 @@
         "songs": {
           "description": "API 1.4 (Rig 2.5): make songs of its own in the user's library, and see which instruments there are (api.md §9.10). Needs api \"1.4\" and should say minRig \"2.5.0\" (a host rule and a rigp rule).",
           "const": true
+        },
+        "keys": {
+          "description": "API 1.7 (Rig 2.9): hear the notes the player plays while the plugin listens: pitch, loudness, start and length, about a second late (api.md §9.13). Not together with net. Needs api \"1.7\" and should say minRig \"2.9.0\" (host rules and a rigp rule).",
+          "const": true
         }
       }
     },

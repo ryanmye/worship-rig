@@ -61,6 +61,11 @@ void Instrument::apply(const Command &c) {
       const double t = levelTime(c.frame);
       if (c.sub & kLevelSettle) {
         level_.settle(t);
+      } else if (c.sub & kLevelRoom) {  // INTERFACE-CHANGE(AFTERGLOW) D97
+        if (c.sub & kLevelFrom)
+          level_.moveRoom({c.f.d, c.f.a, inst::kPluginCutOff, inst::kPluginCutOff, t, c.f.b});
+        else
+          level_.moveRoomFromNow(c.f.a, c.f.b, t);
       } else if (c.sub & kLevelFrom) {
         level_.move({c.f.d, c.f.a, c.f.e, c.f.c, t, c.f.b});
       } else {

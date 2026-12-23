@@ -61,7 +61,8 @@ final class RigPluginPlay: NSObject, RigShellFeature {
         var req: [String: Any] = ["op": String(method.dropFirst(5))] // start | notes | stop | level | spots
         if method == "play.notes" { req["events"] = a["events"] ?? [] }
         if method == "play.spots" { for k in ["spots", "secs"] { if let v = a[k] { req[k] = v } } }
-        if method == "play.level" { for k in ["place", "level", "secs", "cut"] { if let v = a[k] { req[k] = v } } }
+        if method == "play.level" { for k in ["place", "level", "secs", "cut", "room"] { if let v = a[k] { req[k] = v } } }
+        if method == "play.start", let v = a["away"] { req["away"] = v } // AFTERGLOW (API 1.7)
         bump(method)
         let session = r.runSession
         let id = r.id

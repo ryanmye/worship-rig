@@ -18,7 +18,7 @@ test('contract: song takes outputs (minor 7), setOutputs / outputPairs are nativ
   const by = new Map(api.methods.map((m) => [m.name, m]));
   for (const n of ['setOutputs', 'outputPairs']) assert.equal(by.get(n).nativeOnly, true, n);
   assert.deepEqual(by.get('setOutputs').bridge, { op: 'song', field: 'outputs' });
-  assert.equal(api.contractVersion, '1.8.0'); // 1.8 = ALIVE (D99); 1.7 = AUHOST (D90); 1.6 = STEMS (D78), SHIMMER (D77), ARP (D76); 1.5 = SURROUND (D75); OUT; 1.2 = PLAYNOTES (D67); 1.3 = SOUNDS (D71); 1.4 = ATTACK (D72)
+  assert.equal(api.contractVersion, '1.9.0'); // 1.9 = AFTERGLOW (D97); 1.8 = ALIVE (D99); 1.7 = AUHOST (D90); 1.6 = STEMS (D78), SHIMMER (D77), ARP (D76); 1.5 = SURROUND (D75); OUT; 1.2 = PLAYNOTES (D67); 1.3 = SOUNDS (D71); 1.4 = ATTACK (D72)
 });
 
 test('outputsAvailable follows hello; without it setOutputs sends nothing', async () => {

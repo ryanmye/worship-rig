@@ -270,7 +270,8 @@
                   "instruments.find",
                   "play.spots",
                   "surround.set",
-                  "soundPack.get"
+                  "soundPack.get",
+                  "keys.listen"
                 ]
               }
             }
@@ -622,7 +623,8 @@
             "instruments.find",
             "play.spots",
             "surround.set",
-            "soundPack.get"
+            "soundPack.get",
+            "keys.listen"
           ]
         },
         "args": {
@@ -1528,6 +1530,47 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "keys.listen"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "args"
+            ],
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.keys.listen"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "play.start"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "args": {
+                "$ref": "#/$defs/args.play.start"
+              }
+            }
+          }
         }
       ]
     },
@@ -1627,7 +1670,9 @@
                 "sounds.stopped",
                 "surround.changed",
                 "soundPack.changed",
-                "instruments.changed"
+                "instruments.changed",
+                "keys.notes",
+                "keys.forget"
               ]
             },
             {
@@ -1965,6 +2010,50 @@
             "properties": {
               "data": {
                 "$ref": "#/$defs/data.soundPack.changed"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "keys.notes"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.keys.notes"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "keys.forget"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.keys.forget"
               }
             }
           }
@@ -3258,6 +3347,12 @@
           "type": "number",
           "minimum": 1000,
           "maximum": 20000
+        },
+        "room": {
+          "description": "API 1.7 (Rig 2.9): how much more of these notes goes to the song's Room, beside the place's own send (sampled instruments; caps.room says whether it works). Absent: as it is.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
         }
       }
     },
@@ -4481,6 +4576,98 @@
       "properties": {
         "state": {
           "type": "string"
+        }
+      }
+    },
+    "args.play.start": {
+      "description": "API 1.7 (Rig 2.9): away: once the player plays, or the plugin stops, this session's notes are gone within so many seconds, whatever their places' own release (api.md §9.5). Before 1.7: {}.",
+      "type": "object",
+      "properties": {
+        "away": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 5
+        }
+      }
+    },
+    "args.keys.listen": {
+      "description": "API 1.7 (Rig 2.9): begin or stop hearing the notes the player plays (api.md §9.13). The answer: {listening, now}, now = the seconds of keys.notes' clock.",
+      "type": "object",
+      "required": [
+        "on"
+      ],
+      "properties": {
+        "on": {
+          "type": "boolean"
+        }
+      }
+    },
+    "data.keys.notes": {
+      "description": "API 1.7 (Rig 2.9): notes of the player's own that are over, about a second after the first of them ended, and whether one is held now (by a key or the pedal). Times in seconds since the plugin began to listen; dur is as long as the key or the pedal held it. No keyboard, pedal or controller is told.",
+      "type": "object",
+      "required": [
+        "now",
+        "playing",
+        "notes"
+      ],
+      "properties": {
+        "now": {
+          "type": "number",
+          "minimum": 0
+        },
+        "playing": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": [
+              "note",
+              "vel",
+              "at",
+              "dur"
+            ],
+            "properties": {
+              "note": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 127
+              },
+              "vel": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 127
+              },
+              "at": {
+                "type": "number",
+                "minimum": 0
+              },
+              "dur": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 600
+              }
+            }
+          }
+        }
+      }
+    },
+    "data.keys.forget": {
+      "description": "API 1.7 (Rig 2.9): Rig has forgotten what it heard; the plugin forgets it too.",
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "enum": [
+            "panic",
+            "song",
+            "audio",
+            "page"
+          ]
         }
       }
     }

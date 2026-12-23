@@ -64,7 +64,7 @@ async function setup({ comeIn = { bars: 2 }, tempo = 120, click = null } = {}) {
   run(1);
   engine.clear();
   const last = (path) => engine.of('setParam').filter((c) => c[1] === path).at(-1);
-  return { store, engine, ctl, s, sid, run, last, now: () => t };
+  return { store, engine, ctl, midi, s, sid, run, last, now: () => t };
 }
 const near = (a, b, eps = 0.02) => assert.ok(Math.abs(a - b) <= eps, `${a} is not ${b}`);
 
@@ -224,4 +224,32 @@ test('another song, and Revert, end it', async () => {
   run(6);
   assert.deepEqual(engine.of('setParam'), []);
   assert.equal(engine.of('drone.configure').length, 0);
+});
+
+// 2.9: the three lanes together (D97 a plugin that hears the player, D98 this, D99 half pedal)
+test('a snapshot comes in while the pedal is half way and a plugin listens; PANIC ends all three, in order', async () => {
+  const { engine, ctl, midi, s, store, run, last } = await setup();
+  engine.pedalDepths = true;
+  engine.pedalDepth = (v) => engine.calls.push(['pedalDepth', v]);
+  store.set('settings.midiInputId', 'all');
+  const heard = [];
+  ctl.onPlayerKeys((e) => heard.push(e.type === 'pedal' ? `pedal ${e.down}` : e.type));
+  s.go(1);
+  run(1);
+  const before = s.state().change.left;
+  midi._inject([0x90, 60, 80], 0, 'a');
+  midi._inject([0xb0, 64, 50], 0, 'a'); // half way: no pedal for the plugin, a place for the piano
+  midi._inject([0xb0, 64, 90], 0, 'a');
+  midi._inject([0xb0, 64, 45], 0, 'a');
+  assert.deepEqual(engine.of('pedalDepth').map((c) => Math.round(c[1] * 127)), [50, 90, 45]);
+  assert.deepEqual(heard, ['on', 'pedal true', 'pedal false']);
+  assert.equal(s.state().change.left, before, 'playing stops no change');
+  engine.clear();
+  ctl.panic();
+  assert.equal(engine.calls[0][0], 'allNotesOff');
+  assert.deepEqual(heard.slice(3), ['reset']);
+  assert.equal(last('slots.0.gain')[3].glide, SCENE_GLIDE_SEC);
+  run(0.6);
+  assert.equal(last('slots.0.sends.reverb')[2], 0.6);
+  assert.equal(engine.of('pedalDepth').length, 0, 'the core has forgotten the foot by itself (allNotesOff)');
 });

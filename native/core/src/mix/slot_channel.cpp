@@ -203,6 +203,11 @@ void SlotChannel::process(const RenderContext &ctx, UnitIO &io) {
     wa::Gain::apply(gains.g[2 + k], gains.constant[2 + k], o2, sp, 2, kQ);
     addToSend(io.sends[k], s);
   }
+  if (io.far) {  // AFTERGLOW (D97): the fader and the wheel hold for it too
+    float *f[2] = {io.far->ch[0], io.far->ch[1]};
+    for (std::size_t k = 0; k < 2; ++k) wa::Gain::apply(gains.g[k], gains.constant[k], f, f, 2, kQ);
+    addToSend(io.sends[kSendReverb], io.far->ch);
+  }
   if (placed_) processPlaced(gains, ctx, io);
 }
 

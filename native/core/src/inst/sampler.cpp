@@ -71,6 +71,7 @@ SamplerInstrument::SamplerInstrument(const SamplerSetup &s, SamplerZones *zones,
       toneLp_(wa::BiquadType::Lowpass, 0, 0, 0) {
   toneLp_.reinit(wa::BiquadType::Lowpass, toneHz(), butter2Q(), 0);
   toneLpPlaced_.reinit(wa::BiquadType::Lowpass, toneHz(), butter2Q(), 0);
+  toneLpFar_.reinit(wa::BiquadType::Lowpass, toneHz(), butter2Q(), 0);
 }
 
 SamplerInstrument::~SamplerInstrument() {
@@ -114,7 +115,7 @@ void SamplerInstrument::deferGarbage(Owned *p) {
 }
 
 void SamplerInstrument::rampTone(double t, double tau) {
-  for (wa::BiquadFilter *f : {&toneLp_, &toneLpPlaced_}) {
+  for (wa::BiquadFilter *f : {&toneLp_, &toneLpPlaced_, &toneLpFar_}) {
     f->frequency().setContextTime(frame0_, sr_);
     wa::rampTo(f->frequency(), toneHz(), t, tau);
   }
@@ -141,6 +142,7 @@ void SamplerInstrument::setSampleRate(double sr) {
   sr_ = sr;
   toneLp_.frequency().setValue(toneHz());
   toneLpPlaced_.frequency().setValue(toneHz());
+  toneLpFar_.frequency().setValue(toneHz());
 }
 
 // ---- voice life (instruments.js BasicVoice; BasicAllocator = inst::VoicePool, StealPolicy::AnyReleased) ------------
@@ -622,6 +624,14 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
   });
   level_.end(n, mix[0], mix[1], nullptr);
   if (keyUpsOn_) renderKeyUps(ctx.frame0, n, mix);  // ALIVE (D99)
+  if (io.far && level_.far(n, io.far->ch[0], io.far->ch[1])) {  // AFTERGLOW (D97)
+    io.far->channels = 2;
+    float *const f[2] = {io.far->ch[0], io.far->ch[1]};
+    toneLpFar_.process(f, 2, n, ctx.frame0, sr_);
+    if (trim_ != 1.0f)
+      for (unsigned c = 0; c < 2; ++c)
+        for (std::size_t i = 0; i < n; ++i) f[c][i] *= trim_;
+  }
   toneLp_.process(mix, 2, n, ctx.frame0, sr_);
   if (trim_ != 1.0f)
     for (unsigned c = 0; c < 2; ++c)

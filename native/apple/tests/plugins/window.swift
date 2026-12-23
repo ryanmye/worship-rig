@@ -22,7 +22,7 @@ private func windowSession(_ perms: [String: Any] = ["window": true]) -> RigPlug
                              extraMethods: ["window.open", "window.close", "window.send"])
     _ = s.receive(up, now: 0)
     let out = s.receive(msg(#"{"v":1,"t":"hello","api":"1.2","id":"org.example.w","version":"1.0.0"}"#), now: 0)
-    expect(sends(out).first?["api"] as? String == "1.6", "window: welcome says API 1.6")
+    expect(sends(out).first?["api"] as? String == "1.7", "window: welcome says API 1.7")
     return s
 }
 

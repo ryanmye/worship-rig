@@ -32,6 +32,11 @@ enum RigPluginPlayPolicy {
     static let levelSecMax = 60.0
     static let cutMin = 1000
     static let cutMax = 20000
+    /// AFTERGLOW (Rig 2.9, API 1.7): play.level's `room` (more of the plugin's notes to the song's Room) and play.start's
+    /// `away` (its notes are gone within so many seconds once the player plays)
+    static let roomMax = 1.0
+    static let awayMin = 0.1
+    static let awayMax = 5.0
     /// play.spots (SURROUND, Rig 2.5, API 1.4): places round the listener, and a position's ranges
     static let spotsMax = 16
     static let spotSecMin = 1
@@ -61,6 +66,7 @@ enum RigPluginPlayPolicy {
         var caps = self.caps
         caps["places"] = (page["places"] as? Bool) == true
         caps["level"] = (page["level"] as? Bool) == true
+        caps["room"] = (page["room"] as? Bool) == true // AFTERGLOW: whether play.level's `room` works
         if let m = (page["surround"] as? [String: Any])?["mode"] as? String, RigPluginSurroundPolicy.modes.contains(m) {
             caps["surround"] = ["mode": m, "spots": spotsMax] as [String: Any]
         }
@@ -74,6 +80,12 @@ enum RigPluginPlayPolicy {
     static func check(_ method: String, _ args: [String: Any],
                       minor: Int = RigPluginAPI.minor) -> (code: String, message: String)? {
         if method == "play.level" { return checkLevel(args, minor: minor) }
+        if method == "play.start", args["away"] != nil {
+            if minor < 7 { return ("invalid", "play.start: away needs plugin API 1.7 (set api to \"1.7\")") }
+            guard let s = number(args["away"]), s >= awayMin, s <= awayMax else {
+                return ("invalid", "play.start: away is \(awayMin) to \(Int(awayMax)) seconds")
+            }
+        }
         if method == "play.spots" { return checkSpots(args, minor: minor) }
         guard method == "play.notes" else { return nil }
         guard let list = args["events"] as? [Any], !list.isEmpty else {
@@ -133,6 +145,10 @@ enum RigPluginPlayPolicy {
             guard let c = number(a["cut"]), c >= Double(cutMin), c <= Double(cutMax) else {
                 return bad("cut is \(cutMin) to \(cutMax) Hz")
             }
+        }
+        if a["room"] != nil {
+            if minor < 7 { return bad("room needs plugin API 1.7 (set api to \"1.7\")") }
+            guard let r = number(a["room"]), r >= 0, r <= roomMax else { return bad("room is 0 to \(Int(roomMax))") }
         }
         return nil
     }

@@ -29,7 +29,7 @@
 // main.js, the subpages and the v6 Settings read as "a panel over Settings owns Esc", so Esc closes the overlay only.
 import { cleanPluginName, cleanPluginText } from '../shared/plugin-text.js';
 import { pluginsSummary } from '../shared/plugin-summary.js';
-import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, parseField, UNSIGNED_LINE,
+import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, parseField, HEARING_WORDS, UNSIGNED_LINE,
   SIGNED_LINE, FOLDER_LINE, FOLDER_SIGNED_LINE, countText, packAsk, packLine, sizeText } from '../shared/plugin-sheet.js';
 import { songsUsing, usageText } from '../shared/sample-usage.js';
 
@@ -1018,6 +1018,11 @@ export function mountPlugins(d) {
     : h('span.st-pl-badge', { text: fromFolder(p) ? 'From a folder' : 'Unsigned', title: unsignedLine(p),
       'data-testid': `pl-unsigned-${p.id}` }));
 
+  /** AFTERGLOW (2.9): it hears what the player plays, now (RigPlugins.list `hearing`). */
+  const hearing = (p) => p.hearing === true && p.state === 'running';
+  const hears = (p, key) => (hearing(p) ? h('span.st-pl-hears', {
+    'data-testid': `pl-${key}-${p.id}`, text: HEARING_WORDS }) : null);
+
   function row(p) {
     const st = stateOf(p);
     const line = lineOf(p);
@@ -1027,11 +1032,12 @@ export function mountPlugins(d) {
         title: p.enabled ? 'Turn it off (it keeps your approval)' : needsSheet(p)
           ? 'Turn it on: see what it asks for first' : 'Turn it on' });
     const open = h('button.st-pl-open', { type: 'button', 'data-testid': `pl-open-${p.id}`,
-      'aria-label': `${nameOf(p)}: ${st.text}. Open its page`, on: { click: () => openPage(p.id) } },
+      'aria-label': `${nameOf(p)}: ${st.text}.${hearing(p) ? ` ${HEARING_WORDS}.` : ''} Open its page`, on: { click: () => openPage(p.id) } },
     h('span.st-pl-top', {},
       h('span.st-pl-name', { text: nameOf(p) }),
       h('span.st-pl-ver', { text: String(p.version || '') }),
       badge(p),
+      hears(p, 'hears'),
       h('span.st-pl-state', { 'data-tone': st.tone, 'data-testid': `pl-state-${p.id}`, text: st.text })),
     h('span.st-pl-line', { 'data-tone': line.tone, 'data-light': line.light || null, 'data-testid': `pl-line-${p.id}`,
       text: line.text }),
@@ -1171,7 +1177,7 @@ export function mountPlugins(d) {
     fill(pg.state, 
       h('div.st-pl-top', {},
         h('span.st-pl-state.st-pl-state-lead', { 'data-tone': st.tone, 'data-testid': `pl-page-state-${p.id}`,
-          text: st.text }), light),
+          text: st.text }), hears(p, 'page-hears'), light),
       netLine(p),
       err ? h('div.st-pl-error', { 'data-testid': `pl-error-${p.id}`, text: `Last error: ${err}` }) : null,
       blocked ? h('div.st-pl-error', { 'data-testid': `pl-blocked-${p.id}`, text: `Can’t run: ${blocked}.` }) : null,
