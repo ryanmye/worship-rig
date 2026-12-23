@@ -1,0 +1,45 @@
+// Worship Rig.exe
+//   --self-test --out <folder>   the self-test (selftest.h); ends with 0 or 1
+//   --dev-tools                  F12 and the context menu
+//   --data-root <folder>         everything the app writes goes there
+#include <windows.h>
+
+#include <commctrl.h>
+#include <shellapi.h>
+#include <shobjidl.h>
+
+#include "app.h"
+#include "selftest.h"
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+  using namespace rigwin;
+  SetCurrentProcessExplicitAppUserModelID(L"RyanYe.WorshipRig");
+  Launch l;
+  bool conduct = false;
+  int n = 0;
+  LPWSTR *a = CommandLineToArgvW(GetCommandLineW(), &n);
+  for (int i = 1; a && i < n; ++i) {
+    const std::wstring s = a[i];
+    const auto value = [&] { return i + 1 < n ? std::wstring(a[++i]) : std::wstring(); };
+    if (s == L"--self-test") conduct = true;
+    else if (s == L"--self-test-phase") {
+      l.selfTest = true;
+      l.phase = narrow(value());
+    } else if (s == L"--out") l.out = value();
+    else if (s == L"--data-root") l.root = value();
+    else if (s == L"--dev-tools") l.devTools = true;
+  }
+  LocalFree(a);
+  if (conduct) return runSelfTest(l.out.empty() ? fs::path("self-test") : l.out);
+
+  if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
+  const INITCOMMONCONTROLSEX ic{sizeof ic, ICC_STANDARD_CLASSES};
+  InitCommonControlsEx(&ic);
+  int code;
+  {
+    App app(l);
+    code = app.run(instance, show);
+  }
+  CoUninitialize();
+  return code;
+}
