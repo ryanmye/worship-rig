@@ -62,7 +62,7 @@ std::vector<std::vector<float>> lfoNote(double sec, double sr) {
 /** The LFO pad's file (60 s, written once per process next to the test pack). */
 const std::string &lfoPath() {
   static const std::string p = [] {
-    const std::string path = (pack().dir / "lfo-pad-G3.wav").string();
+    const std::string path = (pack().dir / "lfo-pad-G3.wav").generic_string();
     rig::io::writeWavPcm16(path, lfoNote(60, kSr), kSr);
     return path;
   }();
@@ -78,7 +78,7 @@ struct MidPack {
     dir = std::filesystem::temp_directory_path() / ("rig-dronespeed-mid-" + std::to_string(::getpid()));
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir / "mid-pad");
-    rig::io::writeWavPcm16((dir / "mid-pad" / "C3.wav").string(), padNote(48, 6, kSr, 0.5, 0.5), kSr);
+    rig::io::writeWavPcm16((dir / "mid-pad" / "C3.wav").generic_string(), padNote(48, 6, kSr, 0.5, 0.5), kSr);
     std::ofstream(dir / "manifest.json") << R"({"instruments":[
       {"id":"mid-pad","name":"Mid Pad","category":"pad","ext":"wav","layers":[{"dir":"mid-pad","notes":["C3"]}]}
     ]})";
@@ -87,8 +87,8 @@ struct MidPack {
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
   }
-  std::string manifest() const { return (dir / "manifest.json").string(); }
-  std::string note() const { return (dir / "mid-pad" / "C3.wav").string(); }
+  std::string manifest() const { return (dir / "manifest.json").generic_string(); }
+  std::string note() const { return (dir / "mid-pad" / "C3.wav").generic_string(); }
 };
 
 MidPack &midPack() {

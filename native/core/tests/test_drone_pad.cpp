@@ -167,13 +167,13 @@ TEST_SUITE("drone_pad") {
     CHECK(h.buffer->sb.bytes < a.buffer->sb.bytes);
     // a file that is not there, and too short a body
     dp::PadBakeRequest bad = req;
-    bad.notes[1].path = (pk.dir / "nope.wav").string();
+    bad.notes[1].path = (pk.dir / "nope.wav").generic_string();
     const dp::PadBakeResult m1 = dp::bakePadLoop(bad, nullptr);
     CHECK_FALSE(m1.buffer);
     CHECK(rigtest::contains(m1.error, "could not decode nope.wav"));
     dp::PadBakeRequest shortReq;
     shortReq.sampleRate = kSr;
-    shortReq.notes = {{48, 48, (pk.dir / "short-pad" / "v" / "C3.wav").string(), {}}};
+    shortReq.notes = {{48, 48, (pk.dir / "short-pad" / "v" / "C3.wav").generic_string(), {}}};
     const dp::PadBakeResult m2 = dp::bakePadLoop(shortReq, nullptr);
     CHECK_FALSE(m2.buffer);
     CHECK(rigtest::contains(m2.error, "too short"));
@@ -629,7 +629,7 @@ TEST_SUITE("drone_pad") {
       }
     CHECK(r.buffer->sb.bytes == held);
     // a long file: only its first kPadMaxFileSec is held; a file past maxFileBytes is not read
-    const std::string longPath = (pk.dir / "long-70s.wav").string();
+    const std::string longPath = (pk.dir / "long-70s.wav").generic_string();
     if (!std::filesystem::exists(longPath)) {
       const auto ch = padNote(48, 70, kSr, 1.5, 1.5);
       rig::io::writeWavPcm16(longPath, std::vector<std::vector<float>>{ch[0]}, kSr);
@@ -678,7 +678,7 @@ TEST_SUITE("drone_pad") {
     }
     // M8: the nearest sample does not decode: the next nearest plays the note (as the sampler's zone table)
     dp::PadInst in;
-    in.layers = {{0, 127, {{48, (pk.dir / "nope-48.wav").string()}, {54, pk.note("Gb3")}, {60, pk.note("C4")}}}};
+    in.layers = {{0, 127, {{48, (pk.dir / "nope-48.wav").generic_string()}, {54, pk.note("Gb3")}, {60, pk.note("C4")}}}};
     const auto notes = dp::padNotes(in, {50});
     REQUIRE(notes.size() == 1);
     CHECK(notes[0].sampleMidi == 48);
@@ -697,7 +697,7 @@ TEST_SUITE("drone_pad") {
     CHECK_FALSE(none.buffer);
     CHECK(rigtest::contains(none.error, "could not decode nope-48.wav"));
     // M11: a silent file says so (not "too short")
-    const std::string silent = (pk.dir / "silent.wav").string();
+    const std::string silent = (pk.dir / "silent.wav").generic_string();
     rig::io::writeWavPcm16(silent, std::vector<std::vector<float>>{std::vector<float>(5 * 44100, 0.0f)}, kSr);
     dp::PadBakeRequest sr;
     sr.sampleRate = kSr;

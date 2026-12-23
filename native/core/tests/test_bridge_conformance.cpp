@@ -259,7 +259,7 @@ TEST_SUITE("bridge-conformance") {
   TEST_CASE("every error code of messages.errors has a scenario that produces it") {
     Contract c;
     const std::string dir = (std::filesystem::temp_directory_path() / ("rig_t08_conf_" + std::to_string(::getpid())))
-                                .string();
+                                .generic_string();
     std::filesystem::create_directories(dir);
     // a My Samples manifest whose sample file does not exist -> the cache service's `decode` warning (T06)
     const std::string man = dir + "/manifest.json";
@@ -372,7 +372,7 @@ TEST_SUITE("bridge-conformance") {
     }
     CHECK(owners.size() == yyjson_arr_size(evs));
     const std::string dir = (std::filesystem::temp_directory_path() / ("rig_t08_ev_" + std::to_string(::getpid())))
-                                .string();
+                                .generic_string();
     std::filesystem::create_directories(dir);
     OfflineEngine e;
     e.hello();

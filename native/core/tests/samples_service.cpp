@@ -68,7 +68,7 @@ std::string tmpDir(const char *name) {
   auto p = std::filesystem::temp_directory_path() / (std::string("rig_t06_") + std::to_string(::getpid()) + name);
   std::filesystem::remove_all(p);
   std::filesystem::create_directories(p);
-  return p.string();
+  return p.generic_string();
 }
 void writeText(const std::string &path, const std::string &text) {
   if (std::FILE *f = std::fopen(path.c_str(), "wb")) {
@@ -882,7 +882,7 @@ TEST_SUITE("samples_service") {
       auto fixed = std::make_shared<std::atomic<bool>>(false);
       c.setLoader([fixed](const rig::samples::LoadRequest &rq) {
         rig::samples::LoadOutcome o;
-        const std::string base = std::filesystem::path(rq.url).filename().string();
+        const std::string base = std::filesystem::path(rq.url).filename().generic_string();
         if (!fixed->load() && (base == "f2.wav" || base[0] == 'g')) {
           // a partial decode failure (f's 2nd sample) and a sampler whose every sample fails (g: reads settled)
           o.status = rig::samples::LoadOutcome::Status::Permanent;

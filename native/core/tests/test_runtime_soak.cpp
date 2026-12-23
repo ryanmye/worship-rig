@@ -52,7 +52,7 @@ TEST_SUITE("soak") {
     const char *env = std::getenv("RIG_SOAK_SECONDS");
     const double seconds = env ? std::atof(env) : 4.0;
     const std::string dir =
-        (std::filesystem::temp_directory_path() / ("rig_t08_soak_" + std::to_string(::getpid()))).string();
+        (std::filesystem::temp_directory_path() / ("rig_t08_soak_" + std::to_string(::getpid()))).generic_string();
     std::filesystem::create_directories(dir);
     Soak s;
     g_soak = &s;

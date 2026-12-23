@@ -68,7 +68,7 @@ Cmp compare(const std::vector<float> &a, const std::vector<float> &b) {
 namespace {
 std::string tmpPath(const char *name) {
   return (std::filesystem::temp_directory_path() / (std::string("rig_t06_") + std::to_string(::getpid()) + name))
-      .string();
+      .generic_string();
 }
 }  // namespace
 

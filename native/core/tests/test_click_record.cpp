@@ -46,7 +46,7 @@ Take renderClick(bool record) {
   e.call(R"({"v":1,"op":"song","id":3,"tempo":120})");
   e.call(std::string(R"({"v":1,"op":"click","action":"config","id":4,"output":"main","level":1,"record":)") +
          (record ? "true" : "false") + "}");
-  const std::string r = e.call(R"({"v":1,"op":"rec","action":"start","dir":")" + dir.string() + R"(","id":5})");
+  const std::string r = e.call(R"({"v":1,"op":"rec","action":"start","dir":")" + dir.generic_string() + R"(","id":5})");
   const std::string path = resultPath(r);
   REQUIRE(!path.empty());
   e.call(R"({"v":1,"op":"click","action":"start","id":6,"when":0.01})");

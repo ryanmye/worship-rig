@@ -116,7 +116,7 @@ using padtest::PadApp;
 using t13::kSR;
 
 struct E : t13::Eng {
-  explicit E(const PadApp &a, const std::vector<std::string> &slots) : t13::Eng(true, kSR, a.dir.string()) {
+  explicit E(const PadApp &a, const std::vector<std::string> &slots) : t13::Eng(true, kSR, a.dir.generic_string()) {
     REQUIRE(use(t13::patch(slots)));
   }
   std::string mode(const char *m) {

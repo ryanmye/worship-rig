@@ -47,7 +47,7 @@ void writeWav(const std::string &path, double hz, double amp) {
 struct Files {
   std::string dir;
   Files() {
-    dir = (std::filesystem::temp_directory_path() / ("rig_refill_" + std::to_string(::getpid()))).string();
+    dir = (std::filesystem::temp_directory_path() / ("rig_refill_" + std::to_string(::getpid()))).generic_string();
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
   }

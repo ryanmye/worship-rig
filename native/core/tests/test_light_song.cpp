@@ -39,14 +39,14 @@ struct Kit {
           const double p = 6.283185307179586 * hz * static_cast<double>(i) / kSR;
           x[i] = static_cast<float>(0.3 * std::sin(p) + (l ? 0.1 : 0.03) * std::sin((k % 5 + 2) * p));
         }
-        REQUIRE(rig::io::writeWavF32((at / (std::to_string(k) + ".wav")).string(), {x}, kSR));
+        REQUIRE(rig::io::writeWavF32((at / (std::to_string(k) + ".wav")).generic_string(), {x}, kSR));
         notes += (notes.empty() ? "" : ",") + std::to_string(k);
       }
-      layers += std::string(l ? "," : "") + R"({"vel":)" + (l ? "[64,127]" : "[0,63]") + R"(,"dir":")" + at.string() +
+      layers += std::string(l ? "," : "") + R"({"vel":)" + (l ? "[64,127]" : "[0,63]") + R"(,"dir":")" + at.generic_string() +
                 R"(","notes":[)" + notes + "]}";
     }
     app = RIG_REPO_DIR "/app";
-    user = (dir / "manifest.json").string();
+    user = (dir / "manifest.json").generic_string();
     std::ofstream(user) << R"([{"id":"kit","name":"Kit","ext":"wav","release":0.05,"layers":[)" << layers << "]}]";
   }
   ~Kit() {
