@@ -8,9 +8,11 @@
 #include <limits>
 #include <sstream>
 
+#include "disk.h"
 #include "policy.h"
 #include "session.h"
 #include "text.h"
+#include "user_sounds.h"
 
 using namespace rigplug;
 using Do = Out::Do;
@@ -876,4 +878,60 @@ TEST_CASE("setlist") {
   CHECK(went(s.message(call(2, "setlist.undo", "{}"), 1)) == "setlist.undo");
   Session none = session({"{}", "1.1"}, {"setlist.set"});
   CHECK(code(none.message(call(1, "setlist.set", "{}"), 1)) == "no-permission");
+}
+
+TEST_CASE("the person's own sounds") {
+  const fs::path dir = fs::temp_directory_path() / ("rig-run-" + disk::unique());
+  const fs::path base = dir / "org.example.t", mine = base / ".sounds";
+  fs::create_directories(dir);
+  const auto file = [&](const char *name, size_t bytes) {
+    const fs::path p = dir / disk::path(name);
+    CHECK(disk::writeNew(p, std::string(bytes, 'x')) == "");
+    return p;
+  };
+  // decoding is win_io_check_sound's, with tests of its own; here the size says how long it is
+  UserSounds st(mine, [](const fs::path &p, std::int64_t) -> Result<SoundInfo> {
+    const auto n = disk::look(p).size;
+    if (n < 10) return Error{"invalid", "it is damaged, or not a recording"};
+    return SoundInfo{n * 100, n, 100, 1};
+  });
+  const auto why = [&](const fs::path &p, UserSounds::Room r = {}) {
+    if (r.free < 0) r.free = 1ll << 40;
+    const auto s = st.add(p, r);
+    return s ? "" : s.error().message;
+  };
+  const fs::path sea = file("See bei Nacht ♪.wav", 12);
+  CHECK(why(sea).find("removed") != std::string::npos);
+  CHECK(!fs::exists(base));
+  fs::create_directories(base);
+  CHECK(why(sea) == "");
+  CHECK(why(file("clap.WAV", 11 - 1)) == "");
+  auto l = st.list();
+  REQUIRE(l.size() == 2);
+  CHECK(l[0].label == "See bei Nacht ♪");
+  CHECK(sounds::validId(l[0].id));
+  CHECK(l[0].id.rfind("u-", 0) == 0);
+  CHECK(l[0].loop());  // 12 s
+  CHECK(st.there(l[0]));
+  CHECK(UserSounds::used(l) == 22);
+  const auto files = [&] { return disk::names(mine)->size(); };
+  const size_t before = files();
+  CHECK(why(sea, {30}).find("remove one first") != std::string::npos);
+  CHECK(why(sea, {1 << 20, 5}).find("MB") != std::string::npos);
+  CHECK(why(sea, {1 << 20, 100, 2ll << 30}).find("almost full") != std::string::npos);
+  CHECK(why(file("junk.wav", 1)).find("damaged") != std::string::npos);
+  CHECK(why(file("junk.txt", 20)).find("isn’t a WAV") != std::string::npos);
+  CHECK(why(file("song.m4p", 20)).find("copy-protected") != std::string::npos);
+  CHECK(why(dir / "none.wav").find("can’t be found") != std::string::npos);
+  CHECK(files() == before);
+  disk::remove(st.path(l[0]));
+  CHECK(!st.there(l[0]));
+  CHECK(st.list().size() == 2);
+  CHECK(st.remove(l[0].id));
+  CHECK(!st.remove(l[0].id));
+  CHECK(st.list().size() == 1);
+  // an index somebody edited names nothing outside
+  CHECK(disk::writeOver(mine / "index.json", R"([{"id":"u-1","label":"x","file":"../installed.json","frames":1,"rate":1,"channels":1,"bytes":1}])") == "");
+  CHECK(st.list().empty());
+  disk::remove(dir);
 }

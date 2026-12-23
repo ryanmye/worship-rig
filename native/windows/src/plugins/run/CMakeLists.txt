@@ -1,6 +1,6 @@
-# Plugins, the half that runs them. This library is plain C++ (the rules and one run's session: tested on any system);
+# Plugins, the half that runs them. This library is plain C++ (the rules, one run's session, the person's own sounds: tested on any system);
 # the browser part (runner, host, windows) is compiled into the app, ../../../CMakeLists.txt.
-add_library(win_plugins_run STATIC policy.cpp session.cpp)
+add_library(win_plugins_run STATIC policy.cpp session.cpp user_sounds.cpp)
 target_include_directories(win_plugins_run PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(win_plugins_run PUBLIC win_plugins_store)
 rig_target_defaults(win_plugins_run)

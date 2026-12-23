@@ -19,14 +19,16 @@
 namespace rigwin {
 
 class SelfTest;
+class PluginHost;
 
 struct Launch {
   bool selfTest = false;   // a child of --self-test: nothing asks, nothing opens, no sound card
-  std::string phase;       // main | again | lost | crash | sound | mac
+  std::string phase;       // main | again | lost | crash | sound | mac | plugins | ambient
   fs::path out;            // the self-test's results
   fs::path root;           // everything the app writes goes under here (the self-test); empty = the normal places
   fs::path macLibrary;     // the self-test: a library exported in the Mac app
   bool devTools = false;   // --dev-tools: F12
+  bool noPlugins = false;  // Shift held, or --no-plugins: none starts by itself
 };
 
 /** A thread that does file work, one thing after another. */
@@ -49,7 +51,8 @@ class App {
   using Reply = std::function<void(std::string json)>;
   using Op = std::function<void(yyjson_val *body, Reply reply)>;
 
-  explicit App(Launch l) : launch_(std::move(l)) {}
+  explicit App(Launch l);
+  ~App();
   int run(HINSTANCE instance, int show);
 
   /** Runs `f` on the UI thread, in order, outside any browser callback. Any thread. */
@@ -61,6 +64,9 @@ class App {
   static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l);
   LRESULT message(UINT m, WPARAM w, LPARAM l);
   void drain();
+  /** On the UI thread after `ms`. From the UI thread. */
+  void later(int ms, std::function<void()> f);
+  bool laterTimer(UINT_PTR id);
 
   // start
   bool claim();                   // false: the app runs already and has been brought forward
@@ -90,6 +96,9 @@ class App {
   void opPads();
   void opApp();
   void opRemote();
+  void opPlugins();
+  std::string pluginScript();
+  void launchPlugins();
   std::string info();
   std::string scan();             // worker thread: the My Samples scan's answer
   std::string applyScan(const std::string &answer);
@@ -160,11 +169,18 @@ class App {
   std::vector<std::string> opened_;    // addresses and folders that would have opened
   std::vector<std::string> asked_;     // messages that would have been shown
   std::vector<std::string> pageErrors_;
+  fs::path testFolder_;                // the folder and the sounds it picks
+  std::vector<fs::path> testSounds_;
   int answer_ = 0;                     // the button the self-test presses
   int activations_ = 0;
   int loads_ = 0;
   int failedPages_ = 0;
 
+  std::map<UINT_PTR, std::function<void()>> later_;
+  uint32_t laterSeq_ = 0;
+  bool updates_ = true;            // the plugins' catalogue and updates may be looked up
+  bool pluginsLaunched_ = false;
+  std::unique_ptr<PluginHost> plugins_;  // from ops() to finish()
   std::unique_ptr<RemoteShell> remote_;  // the phone remote and the page's bus; from ops() to finish()
   Worker worker_;  // the last member: it ends first, while what its work touches is still there
 };

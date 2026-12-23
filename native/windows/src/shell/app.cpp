@@ -15,6 +15,7 @@
 #include <rig/rig_bus.h>
 #include <rig/rig_hostkit.h>
 
+#include "host.h"
 #include "net_look.h"
 #include "page_scripts.h"
 #include "resource.h"
@@ -49,6 +50,9 @@ std::string narrow(const wchar_t *w, int len) {
 }
 
 std::string appVersion() { return RIG_WIN_VERSION; }
+
+App::App(Launch l) : launch_(std::move(l)) {}
+App::~App() = default;
 
 static std::string regText(HKEY root, const wchar_t *key, const wchar_t *name) {
   wchar_t b[256];
@@ -158,6 +162,7 @@ LRESULT App::message(UINT m, WPARAM w, LPARAM l) {
       SetForegroundWindow(hwnd_);
       return 1;
     case WM_TIMER:
+      if (laterTimer(w)) return 0;
       if (w >= WebView::kAskTimer) web_.askTimer(w);
       else if (w == kAwakeTimer) SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
       else if (w == kSlowScanTimer && !started_) {
@@ -522,6 +527,7 @@ void App::startPage() {
     log(std::string("page ") + (ok ? "loaded" : "failed to load, status " + std::to_string(status)) + ": " + url);
     if (ok) post([this] {
       if (remote_ && !launch_.selfTest && !std::exchange(restored_, true)) remote_->restore();
+      launchPlugins();
       lastCrash();
     });
   };
@@ -529,7 +535,7 @@ void App::startPage() {
 
   std::vector<std::string> problems;
   const std::string config = obj({{"platform", q("windows")}, {"menuOwnsShortcuts", "false"}, {"keepsAwake", "true"}});
-  std::string script = documentStart(paths_.app, kBridgeJs, config, kWindowsJs, &problems);
+  std::string script = documentStart(paths_.app, kBridgeJs, config, pluginScript() + "\n;\n" + kWindowsJs, &problems);
   if (launch_.selfTest) script = std::string(kSelfTestHookJs) + "\n;\n" + script;
   for (const auto &p : problems) log(p);
   web_.start(hwnd_, paths_.web, script, launch_.devTools, [this](std::string why) {
@@ -591,6 +597,7 @@ void App::flush() {
 void App::pageCommitted() {
   if (remote_) remote_->pageGone();  // the old page's state isn't the new one's
   enginePost(kReleasePage);
+  post([this] { if (plugins_) plugins_->pageReloaded(); });
 }
 
 void App::pageFailed(bool gone, const std::string &what) {
@@ -731,11 +738,13 @@ void App::quitNow() {
 }
 
 void App::finish() {
+  if (plugins_) plugins_->quit();  // before the engine and the page they play through
   enginePost(kReleasePage);
   const DWORD pid = web_.browserPid();
   if (hwnd_) WTSUnRegisterSessionNotification(hwnd_);
   remote_.reset();  // the phones hear that it is off
   web_.close();
+  plugins_.reset();
   if (io_) win_io_detach(io_);
   rig_destroy(engine_);  // an open recording becomes a whole file here
   engine_ = nullptr;
