@@ -1705,7 +1705,8 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   and every withdrawal in it included.
 - **320, first 160.** An hour of a train ride without a repeat takes about 250 short recordings. Measured with 320 (61 long ones, 259 of
   15 s; 105 MB): installing takes 2.8 s, off the main thread (1.9 s with the 61), nearly all of it decoding each one once, and the
-  memory stays at one buffer; reading the plugin at launch and for each click 4.2 ms (1.2). Six at once per plugin and 12 in all stay.
+  memory stays at one buffer; reading the plugin at launch
+  and for each click 10 ms when it is signed (4.2 unsigned, 1.2 unsigned with the 61). Six at once per plugin and 12 in all stay.
 - **What went with it.** The manifest was held to 64 KiB, and 320 recordings with their labels and credits come to 94: 192 KiB from
   API 1.6. The answer to `sounds.list` could pass a message's 64 KiB: 256 KiB for it, from API 1.6. And a plugin's page in Settings
   lists 12; a longer list is one line until it is opened, with a missing recording always in sight.
