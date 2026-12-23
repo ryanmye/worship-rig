@@ -12,6 +12,7 @@ import { LEARNABLE, SLOT_COUNT, MAX_SLOTS, slotGainIndex, formatValue, describe 
   from '../shared/params.js';
 import { isCustomLearn, isLearnablePath, learnLabel, pluginControl, isPluginControl } from '../shared/learn.js';
 import { noteName } from '../shared/music.js';
+import { isWindows, os } from '../shared/platform.js';
 import { pickableThemes, resolveThemeId, lightSiblings, byId as themeById, LIGHT_AUTO_KEY } from '../shared/themes.js';
 import { latencyHint } from './components/latencyHint.js';
 import { mountHotkeys, mountUpdates } from './settings-mac.js';
@@ -345,7 +346,7 @@ export function mountSettings(el, ctx) {
   // Mac-app copy and gates read `isApp`, and each native feature is gated on its own window.rig member
   const nativeShell = !!(rig && rig.shell === 'native');
   const isApp = isElectron || nativeShell;
-  const appName = nativeShell && rig.platform === 'ipados' ? 'iPad app' : 'Mac app';
+  const appName = nativeShell && rig.platform === 'ipados' ? 'iPad app' : os('Mac app');
   // the Mac category: Electron always; the native Mac app once a lane gives it a Mac-only feature (N7 menu bar and
   // login item, N8 global shortcuts, N9 update check). Until then its one row (Low-resource) stays in Look, as in
   // Chrome
@@ -1771,6 +1772,38 @@ export function mountSettings(el, ctx) {
       bankSongs: () => (controller && typeof controller.bankSongs === 'function' ? controller.bankSongs() : []) })
     : null;
   if (delSounds) cleanups.push(() => delSounds.destroy());
+  /** Windows: where the Mac's GarageBand steps are. Its packs play here as they are. */
+  function macSoundsHowTo() {
+    return h('details.st-howto', {},
+      h('summary', { text: 'Bringing sounds from a Mac' }),
+      samplesPath,
+      h('ol.st-howto-steps', {},
+        h('li', { text: 'On the Mac, open Settings › Sounds & Samples in Worship Rig and press Open folder.' }),
+        h('li', { text: 'Copy the pack folders you want (a USB stick will do) into the My Samples folder here.' }),
+        h('li', { text: 'Press Rescan. They show up under “My Samples” in the instrument picker.' }),
+      ),
+      h('p.st-hint', { text: 'Importing from GarageBand or Logic itself works on the Mac only. For your own playing only: '
+        + 'Apple’s sounds must not be shared or copied to other people.' }));
+  }
+  /** Windows, an alpha: what a report needs, where newer versions are, and what isn't there yet. */
+  function windowsAbout() {
+    const said = h('p.st-status', { 'aria-live': 'polite' });
+    return h('div.st-windows', { 'data-testid': 'windows-about' },
+      h('p.st-hint', { text: 'An early version for Windows. Please don’t rely on it in a service yet.' }),
+      h('div.st-inline', {},
+        btn('Copy details', async () => {
+          const r = await rig.copyDetails();
+          setText(said, r && r.ok ? 'Copied. Paste it into your report and say what you did and what you heard.'
+            : 'The details could not be copied. Try again.');
+        }, { 'data-testid': 'copy-details' }),
+        btn('Open log folder', () => rig.openLogs()),
+        btn('Newer versions…', () => rig.openReleases(), { title: 'Opens the download page in your browser. Worship Rig '
+          + 'doesn’t look for updates by itself here.' }),
+      ),
+      said,
+      h('p.st-hint', { text: 'Not on Windows yet: plugins, the phone remote, global shortcuts, staying open in the '
+        + 'background, updating by itself, importing from GarageBand, and Audio Units (they only exist on the Mac).' }));
+  }
   async function renderAbout() {
     const rows = [];
     let info = null;
@@ -1833,7 +1866,8 @@ export function mountSettings(el, ctx) {
     ),
     h('section.st-section.st-samples', { 'aria-label': 'My Samples', 'data-section': 'samples' },
       h('h2.st-h2', { text: 'My Samples' }),
-      h('p.st-hint', { text: 'Extra sampled instruments on this Mac, such as GarageBand’s pianos.' }),
+      h('p.st-hint', { text: isWindows(rig)
+        ? 'Extra sampled instruments you add.' : 'Extra sampled instruments on this Mac, such as GarageBand’s pianos.' }),
       samplesNote,
       samplesBtns,
       samplesStatus,
@@ -1844,7 +1878,7 @@ export function mountSettings(el, ctx) {
       gbImport ? h('div.st-inline.st-gb-entry', {}, gbImport.button) : null,
       gbImport ? gbImport.line : null,
       delSounds ? h('div.st-inline.st-del-entry', {}, delSounds.button) : null,
-      h('details.st-howto', {},
+      isWindows(rig) ? macSoundsHowTo() : h('details.st-howto', {},
         h('summary', { text: gbImport ? 'More about GarageBand instruments' : 'Bringing GarageBand instruments over' }),
         samplesPath,
         // v11-importer: the Mac app has the button above; the Chrome version keeps the Terminal steps
@@ -1919,7 +1953,7 @@ export function mountSettings(el, ctx) {
   const escTog = tog('escPanics', 'On');
   escTog.el.dataset.testid = 'setting-esc-panics';
   // UI-24: one line (it was five)
-  const escRow = row('Esc always panics', escTog.el, 'Off: Esc first closes an open menu. ⌘. (Ctrl+.) always panics.');
+  const escRow = row('Esc always panics', escTog.el, os('Off: Esc first closes an open menu. ⌘. (Ctrl+.) always panics.'));
   escRow.dataset.testid = 'setting-row-esc-panics';
   place('look', perfSection);
   place('keyboards',
@@ -1943,7 +1977,7 @@ export function mountSettings(el, ctx) {
       ),
       importOffer,
       h('p.st-hint', { text: nativeShell
-        ? 'This app keeps its own library. To bring one from Chrome or Worship Rig 1.x, Export there and Import here.'
+        ? `This app keeps its own library. To bring one from ${isWindows(rig) ? 'a Mac' : 'Chrome or Worship Rig 1.x'}, Export there and Import here.`
         : 'Chrome and the Mac app keep separate libraries: Export in one, Import in the other.' }),
       storageNote,
       backupBox,
@@ -1951,7 +1985,8 @@ export function mountSettings(el, ctx) {
     ),
   );
   const aboutSection = h('section.st-section', { 'aria-label': 'About', 'data-section': 'about' },
-    h('h2.st-h2', { text: 'About' }), aboutBox);
+    h('h2.st-h2', { text: 'About' }), aboutBox,
+    isWindows(rig) && typeof rig.copyDetails === 'function' ? windowsAbout() : null);
   const diag = h('details.st-section.st-diag', { 'aria-label': 'Diagnostics', 'data-section': 'diagnostics' },
     h('summary.st-h2', { text: 'Diagnostics' }), stats);
   place('about', aboutSection, diag);
@@ -2207,7 +2242,7 @@ export function mountSettings(el, ctx) {
     options: [
       { value: 'day', label: 'Day', title: 'Paper and ink, for a bright room' },
       { value: 'stage', label: 'Stage', title: 'Dark, for a dark room' },
-      { value: 'auto', label: 'Auto', title: 'Follows this Mac’s light or dark appearance' },
+      { value: 'auto', label: 'Auto', title: os('Follows this Mac’s light or dark appearance') },
     ],
     onChange: (v) => {
       const sib = lightSiblings(S().theme);
@@ -2220,7 +2255,7 @@ export function mountSettings(el, ctx) {
   comps.push(lightSeg);
   const lightRow = h('div.st-row.st-row-light', { hidden: true },
     h('div.st-label', {}, h('span', { text: 'Light' }),
-      h('span.st-hint', { text: 'Auto follows this Mac. Lock always shows Stage.' })),
+      h('span.st-hint', { text: os('Auto follows this Mac. Lock always shows Stage.') })),
     h('div.st-control', {}, lightSeg.el));
   const renderLight = (s = S()) => {
     const sib = lightSiblings(s.theme);

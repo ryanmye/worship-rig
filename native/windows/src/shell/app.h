@@ -119,7 +119,6 @@ class App {
   HWND hwnd_ = nullptr;
   HANDLE mutex_ = nullptr;
   WebView web_;
-  Worker worker_;
   WinIo *io_ = nullptr;
   rig_engine *engine_ = nullptr;
   rig_host host_{};
@@ -142,6 +141,8 @@ class App {
   bool closing_ = false;
   bool finished_ = false;
   bool pageLoaded_ = false;
+  bool started_ = false;           // the page is on its way (or was)
+  DWORD closeWait_ = 6000;
   std::vector<ULONGLONG> failures_;
   std::string staged_;             // the backup latestBackup hands out next
   std::string crashNote_;
@@ -158,6 +159,8 @@ class App {
   int activations_ = 0;
   int loads_ = 0;
   int failedPages_ = 0;
+
+  Worker worker_;  // the last member: it ends first, while what its work touches is still there
 };
 
 /** Writes crash notes into `dir` from now on, and lets nothing but the note come up when it ends badly. */
