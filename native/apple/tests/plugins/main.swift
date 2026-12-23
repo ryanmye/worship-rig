@@ -1600,6 +1600,8 @@ func testInstallAndFence(_ scratch: String) {
 let args = CommandLine.arguments
 if args.count > 2 && args[1] == "--classify" { classify(args[2]) }
 if args.count > 2 && args[1] == "--sign-vectors" { signVectors(args[2]) } // lane PLUGINS21 (signing.swift)
+if args.count > 3 && args[1] == "--install" { installFile(args[2], args[3], key: args.count > 4 ? args[4] : nil) } // D95 (pack.swift)
+if args.count > 4 && args[1] == "--sound-pack" { packFile(args[2], args[3], args[4]) } // PLUGSOUNDS (pack.swift)
 if args.count > 7 && args[1] == "--catalog-e2e" { catalogE2E(Array(args[2...7])) }
 runVectors(args.count > 1 ? args[1] : "manifest-vectors.json")
 testSemver()
@@ -1709,6 +1711,7 @@ testPanelCard()
 testPhoneCards()
 testWindow(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane WINDOW (window.swift): API 1.2 `window`
 testSounds(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane SOUNDS (sounds.swift): API 1.2 `sounds`
+testPacks(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PLUGSOUNDS (pack.swift): API 1.6 `soundPack`
 testSongs(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
     .appendingPathComponent("songs-vectors.json")) // lane SONGMAKE (songs.swift): API 1.4 `songs`
 testSurround(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()

@@ -21,6 +21,18 @@
 //   rig.plugins.setAutoUpdate(id, on)  → {ok} | {ok:false, error}   PLUGAUTO (2.6, D80): "Update automatically".
 //                                        list(): each plugin's autoUpdate (null: it can't), updatesFrom ('catalogue' |
 //                                        'folder' | null), folderChanged and lastUpdate {version, at (ms)}
+// Lane PLUGSOUNDS (2.8, D96: the sampled sounds a plugin brings to My Samples; RigPluginPacks):
+//   list(): each plugin's soundPack (null: none) {name, version, size, bytes, state: checking|ready|getting|waiting|
+//                                        missing|old|changed, wanted (null: never asked), can, got, total, why}
+//   catalog(): an offer's soundPack {name, version, size}
+//   rig.plugins.approve(…, sounds)     → sounds true / false: the sheet's answer about them (left out: not asked)
+//   rig.plugins.getSounds(id)          → {ok}   get them, or bring them up to date; list() and onProgress say how it goes
+//   rig.plugins.replaceSounds(id)      → {ok}   the same, though the folder there isn't Rig's (it goes to the Trash)
+//   rig.plugins.cancelDownload(id)     → {ok}   the plugin's own download, or its sounds'
+//   rig.plugins.soundIds(id)           → {ok, ids, known, name}   the instruments My Samples has from its folder; known:
+//                                        false when it isn't as Rig left it (Remove leaves it then)
+//   rig.plugins.remove(id, sounds)     → {ok, soundsStayed?}   sounds true: its folder goes to the Trash too
+//   rig.plugins.onProgress(cb)         → unsubscribe; cb({id, got, total, over}) in bytes, while watched
 //   rig.plugins.install()              → {ok, id, version} | {ok:false, cancelled} | {ok:false, error, code}
 //                                        a folder picked in the native panel, copied and hashed off the main thread,
 //                                        installed disabled (PL2 review S1)
@@ -70,6 +82,12 @@
       try { cb(); } catch (e) { console.warn('[rig] plugin change handler failed', e); }
     });
   };
+  var bars = [];
+  shell.pluginProgress = function (p) {
+    bars.slice().forEach(function (cb) {
+      try { cb(p); } catch (e) { console.warn('[rig] plugin progress handler failed', e); }
+    });
+  };
   var str = function (v) { return typeof v === 'string' ? v : ''; };
   // pl7-skeptic S1: the export controls a learned button may fire now (a key learned to one that is gone plays again)
   var live = Object.create(null);
@@ -97,13 +115,24 @@
     installAvailable: byId('pluginInstallAvailable'),
     reload: byId('pluginReload'),
     setAutoUpdate: function (id, on) { return shell.call('pluginSetAutoUpdate', { id: str(id), on: on === true }); },
-    approve: function (id, version, permissions) {
-      return shell.call('pluginApprove', { id: str(id), version: str(version), permissions: obj(permissions) });
+    approve: function (id, version, permissions, sounds) {
+      var b = { id: str(id), version: str(version), permissions: obj(permissions) };
+      if (typeof sounds === 'boolean') b.sounds = sounds;
+      return shell.call('pluginApprove', b);
+    },
+    getSounds: byId('pluginPackGet'),
+    replaceSounds: byId('pluginPackReplace'),
+    cancelDownload: byId('pluginDownloadCancel'),
+    soundIds: byId('pluginPackInstruments'),
+    onProgress: function (cb) {
+      if (typeof cb !== 'function') return function () {};
+      bars.push(cb);
+      return function () { bars = bars.filter(function (f) { return f !== cb; }); };
     },
     setEnabled: function (id, on) { return shell.call('pluginSetEnabled', { id: str(id), on: on === true }); },
     start: byId('pluginStart'),
     stop: byId('pluginStop'),
-    remove: byId('pluginRemove'),
+    remove: function (id, sounds) { return shell.call('pluginRemove', { id: str(id), sounds: sounds === true }); },
     settings: byId('pluginSettings'),
     saveSettings: function (id, values, secrets, unset) {
       return shell.call('pluginSetSettings', { id: str(id), values: obj(values), secrets: obj(secrets),

@@ -315,3 +315,55 @@ export function parseField(f, text) {
 export function countText(n, isNew = false) {
   return plural(n, isNew ? 'new permission' : 'permission');
 }
+
+// ---- PLUGSOUNDS (2.8, D96): the sampled sounds a plugin brings to My Samples (RigPluginPacks.info)
+
+/** Bytes as people read them: "155 MB". */
+export const sizeText = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round((Number(n) || 0) / 1e6))} MB`);
+
+/**
+ * What the permission sheet says of them, or null when nothing would come: {text, asks}. `asks`: saying yes fetches or
+ * replaces something, so "without the sounds" is a choice too.
+ * @param {object|null} pack list()'s soundPack
+ * @returns {{text:string, asks:boolean}|null}
+ */
+export function packAsk(pack) {
+  if (!isObj(pack)) return null;
+  const name = quoted(clean(pack.name, 64));
+  const size = sizeText(pack.size);
+  if (pack.state === 'ready') return { text: `Use its own sounds, ${name}, already in My Samples`, asks: false };
+  if (pack.state === 'changed') {
+    return { text: `Its sounds stay as they are: the folder ${name} in My Samples isn’t as it came`, asks: false };
+  }
+  if (!pack.can) return null;
+  return pack.state === 'old' ? { text: `Bring its own sounds up to date, ${size}, in My Samples`, asks: true }
+    : { text: `Bring its own sounds, ${size}, into My Samples`, asks: true };
+}
+
+/**
+ * The line about them on the plugin's page, and its button: {text, bad?, action?: 'get'|'replace', label?}.
+ * @param {object} pack list()'s soundPack
+ * @param {boolean} auto "Update automatically" is on
+ */
+export function packLine(pack, auto) {
+  const name = quoted(clean(pack.name, 64));
+  const size = sizeText(pack.size);
+  const why = clean(pack.why, 300);
+  const get = { action: 'get', label: `Get its sounds (${size})` };
+  switch (pack.state) {
+    case 'ready': return { text: `${name} is in My Samples, ${sizeText(pack.bytes)}.` };
+    case 'getting': return { text: `Its sounds are on their way to My Samples. It plays without them until then.` };
+    case 'waiting': return { text: 'Its new sounds are here. They go into My Samples at a quiet moment.' };
+    case 'checking': return { text: 'Looking in My Samples…' };
+    case 'changed': return { text: `The folder ${name} in My Samples isn’t as it came, so Worship Rig leaves it alone and `
+      + 'it gets no new sounds.', ...(pack.can ? { action: 'replace', label: 'Replace it…' } : {}) };
+    case 'old':
+      if (why) return { text: `Its new sounds didn’t come: ${why}. The ones it has stay.`, bad: true, action: 'get', label: 'Try again' };
+      return { text: `${name} in My Samples is from an earlier version.${auto ? ' It is brought up to date by itself.' : ''}`,
+        ...(pack.can ? { action: 'get', label: `Update its sounds (${size})` } : {}) };
+    default:
+      if (why) return { text: `Its sounds didn’t come: ${why}.`, bad: true, ...(pack.can ? { action: 'get', label: 'Try again' } : {}) };
+      return pack.can ? { text: 'Its own sounds aren’t in My Samples. It plays without them.', ...get }
+        : { text: `Its own sounds aren’t here. They come in a folder, ${name}, beside the plugin’s own: add it again from there.` };
+  }
+}

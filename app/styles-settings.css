@@ -591,6 +591,12 @@
 .st-pl-sub { font-size: 12.5px; color: var(--muted, #a3acb8); }
 .st-pl-xlabel { min-width: 10em; overflow-wrap: anywhere; }
 .st-pl-buttons { flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+/* PLUGSOUNDS (2.8): a plugin's download, with its sounds: one line, one bar */
+.st-pl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0; }
+.st-pl-bar[hidden], .st-pl-remove-sounds[hidden] { display: none; }
+.st-pl-bar-t { flex: 1 1 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.st-pl-bar .st-update-progress { flex: 1 1 160px; }
+.st-pl-remove-sounds label { padding: 10px 0; }
 .st-plugins .ed-btn.danger, .st-pl-overlay .ed-btn.danger, .st-pl-sec .ed-btn.danger {
   border-color: var(--danger, #ff5a5f);
   color: var(--danger, #ff5a5f); }

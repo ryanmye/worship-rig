@@ -172,6 +172,14 @@ enum RigPluginFiles {
         SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// PLUGSOUNDS (D96): the SHA-256 of `rel` under `dir`, opened as every file here is; nil when it isn't a plain file of
+    /// at most `max` bytes.
+    static func sha256(_ dir: URL, _ rel: String, max: Int) -> String? {
+        let fd = openNoFollow(dir.path, rel)
+        guard fd >= 0, let d = readAll(fd, max: max) else { return nil }
+        return sha256Hex(d)
+    }
+
     /// Copy `files` from `src` into the new folder `dst` (made here, mode 0700); returns path → SHA-256 of the bytes
     /// written.
     static func copy(_ src: URL, _ files: [String], to dst: URL,

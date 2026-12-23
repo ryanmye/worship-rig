@@ -25,10 +25,11 @@ const vectors = json('native/apple/tests/plugins/manifest-vectors.json');
 // api-1.1 9ba2f49 copies (API 1.1: play, panel, settings.set, setlist); 2.3: api-1.2-sounds' (API 1.2: window, sounds);
 // 2.4: api-1.3-fade's (API 1.3: play.notes fade, play.level); 2.5: api-1.4's (API 1.4: songs, instruments.find,
 // play.spots, spot, pos, surround.set); 2.6: messages is rigbuild/26/menubar-sdk.patch's (API 1.5: mini on a panel item);
-// 2.8: both are rigbuild/28/lean-sdk.patch's (API 1.6: 160 sounds, 48 options, a song's halfMemory and reach)
+// 2.8: both are rigbuild/28/lean-sdk.patch's (API 1.6: 160 sounds, 48 options, a song's halfMemory and reach),
+// then rigbuild/28/plugsounds-sdk.patch's (soundPack, 320 sounds)
 const PINNED = {
-  'native/docs/plugin-api/manifest.schema.json': '02f5ad9bdbcb88f7d169af6dd4a3fb7ff430b4382929a017b00d59f8a90b1f89',
-  'native/docs/plugin-api/messages.schema.json': '51c9f4d4198d26b4e8282dc8a2ecc92f1adb9c54cd855e7a4712275769b3916a',
+  'native/docs/plugin-api/manifest.schema.json': 'a21c7c071ee1d02d1a7320b183f728ed8680719b2d2e1652337279ff86029933',
+  'native/docs/plugin-api/messages.schema.json': 'db2e584db94d48f2f88dc851ee32fe93ccb92facd2e637f9d72c034309b2c955',
   'tools/plugins/schema-lite.mjs': '8bdb657def1edd96e031b18455bbe1ec36b589dced76838ea57bef745462642d',
   'test/unit/plugins/lib/fixtures.mjs': 'e4a23fb55b167b6e93d41f65a5926e1d701d50463b0ba6ca426fd6311a850f8d',
 };

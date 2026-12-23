@@ -82,7 +82,7 @@ struct RigPluginFolderLook: Equatable {
     }
 
     /// nil: the folder is gone, or can't be read.
-    static func at(_ dir: URL) -> RigPluginFolderLook? {
+    static func at(_ dir: URL, max: Int = RigPluginFiles.maxFiles) -> RigPluginFolderLook? {
         guard let root = RigPluginFiles.realpath(dir.path) else { return nil }
         var st = stat()
         guard lstat(root, &st) == 0, isDir(st) else { return nil }
@@ -91,10 +91,11 @@ struct RigPluginFolderLook: Equatable {
             out.waiting = "the folder is not on this Mac"
             return out
         }
-        return walk(root, "", 0, &out) ? out : nil
+        return walk(root, "", 0, max, &out) ? out : nil
     }
 
-    private static func walk(_ root: String, _ rel: String, _ depth: Int, _ out: inout RigPluginFolderLook) -> Bool {
+    private static func walk(_ root: String, _ rel: String, _ depth: Int, _ max: Int,
+                             _ out: inout RigPluginFolderLook) -> Bool {
         guard depth <= 32, let d = opendir(rel.isEmpty ? root : root + "/" + rel) else { return false }
         defer { closedir(d) }
         while let e = readdir(d) {
@@ -111,11 +112,11 @@ struct RigPluginFolderLook: Equatable {
             let away = st.st_flags & dataless != 0
             if away { out.waiting = "\(r) is not on this Mac" }
             if isDir(st) {
-                if !away, !walk(root, r, depth + 1, &out) { return false }
+                if !away, !walk(root, r, depth + 1, max, &out) { return false }
                 continue
             }
             out.files[r] = Entry(size: Int64(st.st_size), mtime: ns(st), ino: UInt64(st.st_ino))
-            if out.files.count > RigPluginFiles.maxFiles { return false }
+            if out.files.count > max { return false }
         }
         return true
     }
@@ -140,7 +141,7 @@ struct RigPluginFolderLook: Equatable {
     /// The id and version its manifest.json names (not checked further: `stage` does), read without fetching it.
     static func names(_ dir: URL) -> (id: String, version: String)? {
         guard let d = withoutFetching({
-            RigPluginFiles.readSmall(dir, "manifest.json", max: RigPluginManifest.maxBytes)
+            RigPluginFiles.readSmall(dir, "manifest.json", max: RigPluginManifest.maxBytes16)
         }), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let id = o["id"] as? String,
             let v = o["version"] as? String, RigPluginManifest.validId(id), RigPluginManifest.semver(v) != nil
         else { return nil }

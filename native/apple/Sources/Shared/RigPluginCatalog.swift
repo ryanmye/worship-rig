@@ -5,6 +5,7 @@
 //   {"seq": <int>, "generated": "<ISO 8601>", "keyId": "rig-2026-a",
 //    "plugins": [{"id", "name", "version", "minRig", "description", "kind",
 //                 "zip": {"url", "sha256", "size"}, "permissionsSummary"?: ["…"],
+//                 "soundPack"?: {"name", "version", "size"},   (Rig 2.8, D96; in "newer" and "large" too)
 //                 "newer"?: [{"version", "minRig", "description"?, "zip": {…}, "permissionsSummary"?}],
 //                 "large"?: [the same]}],
 //    "revoked": [{"id", "versions": ["1.0.0"]}],
@@ -53,6 +54,13 @@ struct RigPluginCatalogEntry: Equatable {
     let sha256: String
     let size: Int
     let permissionsSummary: [String]
+    /// PLUGSOUNDS (D96): the sounds that come with it. Only said here: what is fetched is what its signed manifest names.
+    var pack: Pack? = nil
+    struct Pack: Equatable {
+        let name: String
+        let version: String
+        let size: Int
+    }
 }
 
 struct RigPluginCatalog {
@@ -226,6 +234,15 @@ struct RigPluginCatalog {
         guard let sha = zip["sha256"] as? String, RigPluginSignature.isHex64(sha) else { return bad("zip.sha256") }
         guard let sizeN = zip["size"] as? NSNumber, CFGetTypeID(sizeN) != CFBooleanGetTypeID(),
               let size = Int(exactly: sizeN.doubleValue), size > 0, size <= maxZip else { return bad("zip.size") }
+        var pack: RigPluginCatalogEntry.Pack?
+        if let x = e["soundPack"] { // PLUGSOUNDS (D96): what comes with it, to say so before the install
+            guard let p = x as? [String: Any], let n = p["name"] as? String,
+                  RigPluginManifest.matches(n, RigPluginPack.namePattern), let v = p["version"] as? String,
+                  RigPluginManifest.semver(v) != nil, let sN = p["size"] as? NSNumber,
+                  CFGetTypeID(sN) != CFBooleanGetTypeID(), let s = Int(exactly: sN.doubleValue), s > 0,
+                  s <= RigPluginPack.zipMax else { return bad("soundPack") }
+            pack = .init(name: n, version: v, size: s)
+        }
         var summary: [String] = []
         if let s = e["permissionsSummary"] {
             guard let a = s as? [Any], a.count <= 32 else { return bad("permissionsSummary") }
@@ -238,7 +255,7 @@ struct RigPluginCatalog {
         }
         return .success(RigPluginCatalogEntry(id: id, name: name, version: version, minRig: minRig,
                                               description: description, kind: kind, zipURL: url, sha256: sha,
-                                              size: size, permissionsSummary: summary))
+                                              size: size, permissionsSummary: summary, pack: pack))
     }
 
     /// nil when `new` may replace the catalogue last accepted (`lastSeq`, `lastDigest`; nil for none); else why not.
@@ -269,6 +286,7 @@ struct RigPluginCatalog {
             o["state"] = installed[e.id] != nil && fromFolder.contains(e.id) ? "folder"
                 : Self.state(e, installed: installed[e.id], rigVersion: rigVersion)
             if let v = installed[e.id] { o["installed"] = v }
+            if let p = e.pack { o["soundPack"] = ["name": p.name, "version": p.version, "size": p.size] }
             return o
         }
     }
@@ -415,13 +433,13 @@ enum RigPluginPackage {
     /// The whole download: `entry`'s zip to `work` (made here; the caller deletes it), checked and unpacked, then
     /// staged into `store` as a signed plugin that must be `entry.id` `entry.version`. `done` on the main queue.
     static func fetch(_ entry: RigPluginCatalogEntry, store: RigPluginStore, rigVersion: String, downloadBase: String,
-                      work: URL, userAgent: String,
+                      work: URL, userAgent: String, progress: ((Int64, Int64) -> Void)? = nil,
                       done: @escaping (Result<RigPluginStore.Staged, RigPluginFilesError>) -> Void) -> RigUpdateDownloader {
         let dl = RigUpdateDownloader(base: downloadBase, maxBytes: Int64(entry.size), userAgent: userAgent)
         let zip = work.appendingPathComponent("package.zip")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
-        dl.fetch(entry.zipURL, to: zip, progress: nil) { err in
+        dl.fetch(entry.zipURL, to: zip, progress: progress) { err in
             if let err { return done(.failure(RigPluginFilesError(code: "download", message: err))) }
             RigPluginStore.installQueue.async {
                 let r: Result<RigPluginStore.Staged, RigPluginFilesError>

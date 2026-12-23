@@ -18754,7 +18754,7 @@ untouched; no new third-party code; no bridge change.
 ### Plugins: API 1.6 (minRig 2.8.0)
 
 - `songs.make`: `song.halfMemory`, `places[].reach`; `songs.read` gives them back. Song files (patch packs) may have them in `patch`.
-- `sounds`: 160 (64 from API 1.3, 32 before). A panel's `choice`: 48 options (24 before). Both by the plugin's own `api`.
+- `sounds`: 320 (64 from API 1.3, 32 before), and with it a `manifest.json` of 192 KiB (64) and an answer to `sounds.list` of 256 KiB (64). A panel's `choice`: 48 options (24 before). Both by the plugin's own `api`.
 - Catalogue: an entry's `large`, the same list as `newer`, for zips over 72 MiB; Rig 2.8 reads both. `rigp` writes at most 160 MiB there,
   only with minRig 2.8.0, and only beside a release of at most 72 MiB. Rig itself takes 264 MiB, as since 2.3.
 - The menu bar's card and both phone pages: from six options on (`LIST_FROM`) the choice's name opens a list.
@@ -18766,3 +18766,37 @@ untouched; no new third-party code; no bridge change.
   `--wav`. `tools/lean/ambient-messages.mjs` writes one from the Ambient plugin itself (`--half yes`, `--reach N`).
 - ctest `biquad` (chain), `pluginlevel` (the three buses), `lightsong`, `sample_refill` (realtime); swift-unit; test/unit/plugins/{songs,
   manifest-schema}; test/phase2/{mini,remote,remote-full}/cards.mjs.
+
+## PLUGSOUNDS (2.8): the sampled sounds a plugin brings (D96)
+
+Mac only; the iPad and Chrome have no plugins, and nothing changes there.
+
+### Plugin API 1.6 (unreleased, so no 1.7)
+
+- Manifest `soundPack` (integrations): `{name, version, files, bytes, earlier?, url?, sha256?, size?}`; `url`, `sha256`, `size` together or
+  none. `files` is SHA-256 of the canonical JSON `{path: sha256}` of the folder's files, dot files and Finder's Icon left out.
+- `welcome.soundPack` and the event `soundPack.changed`: `{state, version}`, state `ready | getting | missing | old | changed`. Only for a
+  plugin with a `soundPack`.
+- Event `instruments.changed` `{}`: My Samples was read again. For a plugin with `songs` and `"api": "1.6"`.
+- Catalogue: `soundPack` `{name, version, size}` on an entry and on a release in `newer` or `large`, to show only. Rigs before 2.8 ignore it
+  (checked with the code of 2.1.2, 2.2.0, 2.4.0 and 2.6.0).
+- The SDK's side (spec, schemas, `rigp sounds pack | check`, tests) is `rigbuild/28/plugsounds-sdk.patch`, on top of lean-sdk.patch.
+
+### The app
+
+- `RigPluginPack.swift` (rules, digest, unpack, swap; no app in it) and `RigPluginPacks.swift` (when, from where, what is said). Work folders are
+  `.rig-pack-<UUID>` in My Samples, which the scanner skips; an earlier run's are removed at launch.
+- Shell methods: `pluginPackGet`, `pluginPackReplace`, `pluginDownloadCancel`, `pluginPackInstruments` `{id}`; `pluginInstrumentsChanged` (the page
+  says it after every read of My Samples). `pluginApprove` takes `sounds?: boolean`, `pluginRemove` `sounds?: boolean`, and answers
+  `soundsStayed` when the folder could not go. `pluginList` rows and catalogue rows have `soundPack`.
+- `window.rig.plugins`: `getSounds`, `replaceSounds`, `cancelDownload`, `soundIds`, `onProgress`; `approve(…, sounds)`, `remove(id, sounds)`.
+- The plugin store's record has `pack` (the user's yes or no) and `packBusy`; `<plugins>/<id>/.pack.json` is what Rig put in My Samples. A Rig
+  before 2.8 leaves both alone.
+- `RigUpdateDownloader` can be cancelled, goes on after a dropped line (4 times) and takes a longer limit; Rig's own update is as before.
+- A plugin's folder and its sounds side by side: choosing either the plugin's or the one above installs both.
+
+### Tests
+
+- swift-unit `pack.swift` (`plugin-unit --sound-pack <zip> <soundPack.json> <folder>` reads a zip that rigp made), manifest vectors,
+  test/unit/plugins/sound-pack, test/phase2/settings/plugins.mjs, self-test `plugins-packs` (the plugin rows' budget is 153 s, was 141;
+  check.sh's outer limit 353 s, was 341).

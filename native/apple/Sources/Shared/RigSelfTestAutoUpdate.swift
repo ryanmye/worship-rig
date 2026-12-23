@@ -285,6 +285,9 @@ final class RigSelfTestFiles {
     private var listener: NWListener?
 
     func set(_ path: String, _ d: Data) { queue.sync { files[path] = d } }
+    private var asked: [String: Int] = [:]
+    /// How often `path` was fetched.
+    func hits(_ path: String) -> Int { queue.sync { asked[path] ?? 0 } }
 
     /// `done` on the main queue with the port, 0 when it could not start.
     func start(_ done: @escaping (UInt16) -> Void) {
@@ -321,6 +324,7 @@ final class RigSelfTestFiles {
             guard all.range(of: Data("\r\n\r\n".utf8)) != nil else { return end ? c.cancel() : self.head(c, all) }
             let path = String(decoding: all, as: UTF8.self).split(separator: " ").dropFirst().first.map(String.init) ?? ""
             let body = self.files[path]
+            self.asked[path, default: 0] += 1
             var out = Data(("HTTP/1.1 \(body == nil ? "404 Not Found" : "200 OK")\r\nContent-Length: \(body?.count ?? 0)\r\n"
                 + "Connection: close\r\n\r\n").utf8)
             out.append(body ?? Data())

@@ -135,6 +135,8 @@ struct RigPluginManifest {
     let window: RigPluginWindowSpec?
     /// SOUNDS (API 1.2): the package's own recordings.
     let sounds: [RigPluginSoundSpec]
+    /// PLUGSOUNDS (API 1.6, D96): its own sampled sounds for My Samples, nil without any.
+    let pack: RigPluginPackSpec?
     /// `com.ryanmye.*` (§3.1). Ruling (k), 2.0: there is no signing and the developer switch is the only gate, so an
     /// unsigned folder install may use any id, reserved or not; this flag is only shown (PL4) and logged.
     /// TODO(2.1 signing, PL6): refuse a reserved id unless Ryan's key signed it, in
@@ -144,10 +146,13 @@ struct RigPluginManifest {
     let raw: [String: Any]
 
     static let maxBytes = 64 * 1024
+    /// From API 1.6 (Rig 2.8, D95): 320 recordings with their labels and credits, printed for people to read. What readers
+    /// of the file allow; `parse` holds an older `api` to `maxBytes`.
+    static let maxBytes16 = 192 * 1024
     static let kinds = ["importer", "integration", "content"]
     static let topLevel: Set<String> = ["api", "id", "name", "version", "author", "description", "kind", "minRig",
                                         "entry", "license", "permissions", "settings", "settingsVersion", "importer",
-                                        "integration", "content", "panel", "window", "sounds"]
+                                        "integration", "content", "panel", "window", "sounds", "soundPack"]
     static let required = ["api", "id", "name", "version", "author", "kind", "minRig", "license", "permissions"]
     static let settingTypes: Set<String> = ["text", "number", "bool", "choice", "lan-host", "secret", "map"]
     static let integrationTopics: Set<String> = ["song", "setlist", "snapshot", "transport", "lock", "library.index",
@@ -219,10 +224,13 @@ struct RigPluginManifest {
 
     /// Parse and check `data` (manifest.json's bytes) for a host whose version is `rigVersion` ("2.0.0").
     static func parse(_ data: Data, rigVersion: String) -> Result<RigPluginManifest, RigPluginManifestError> {
-        if data.count > maxBytes {
-            return .failure(.init(code: "too-large", field: "", message: "manifest.json is over \(maxBytes) bytes"))
+        let obj = data.count > maxBytes16 ? nil : (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let most = (obj?["api"] as? String).flatMap { $0.hasPrefix("1.") ? Int($0.dropFirst(2)) : nil }.map { $0 >= 6 } == true
+            ? maxBytes16 : maxBytes
+        if data.count > most {
+            return .failure(.init(code: "too-large", field: "", message: "manifest.json is over \(most) bytes"))
         }
-        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        guard let obj else {
             return .failure(.init(code: "invalid", field: "", message: "manifest.json is not a JSON object"))
         }
         do {
@@ -464,11 +472,21 @@ private struct RigPluginManifestChecker {
         let panelTitle = try checkPanel(perms, minor: minor)
         let window = try checkWindow(perms, kind: kind, minor: minor)
         let sounds = try checkSounds(perms, kind: kind, minor: minor)
+        var pack: RigPluginPackSpec?
+        if let x = o["soundPack"] { // PLUGSOUNDS
+            if kind != .integration { throw bad("soundPack", "soundPack is not allowed when kind is \(kind.rawValue)") }
+            if minor < 6 { throw bad("soundPack", "soundPack needs plugin API 1.6 (set api to \"1.6\")") }
+            switch RigPluginPack.parse(x) {
+            case .failure(let e): throw bad("soundPack", e.message)
+            case .success(let p): pack = p
+            }
+        }
 
         return RigPluginManifest(api: api, id: id, name: name, version: version, author: author,
                                  description: description, kind: kind, minRig: minRig, entry: entry, license: license,
                                  permissions: perms, actions: actions, notify: notify, settings: settings,
                                  settingsVersion: settingsVersion, panelTitle: panelTitle, window: window, sounds: sounds,
+                                 pack: pack,
                                  reserved: RigPluginManifest.isReserved(id), raw: o)
     }
 
@@ -768,7 +786,7 @@ private struct RigPluginManifestChecker {
         return spec
     }
 
-    /// SOUNDS (API 1.2, D71): `permissions.sounds: true`, and optionally `sounds`: 1 to 32 recordings of the package (64 from API 1.3, 160 from 1.6). A
+    /// SOUNDS (API 1.2, D71): `permissions.sounds: true`, and optionally `sounds`: 1 to 32 recordings of the package (64 from API 1.3, 320 from 1.6). A
     /// plugin without the list plays only what the user adds.
     private func checkSounds(_ perms: [String: Any], kind: RigPluginManifest.Kind,
                              minor: Int) throws -> [RigPluginSoundSpec] {

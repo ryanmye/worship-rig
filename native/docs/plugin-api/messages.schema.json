@@ -502,6 +502,10 @@
         },
         "limits": {
           "$ref": "#/$defs/limits"
+        },
+        "soundPack": {
+          "description": "API 1.6: its own sounds in My Samples (api.md §9.12); only for a plugin whose manifest has soundPack.",
+          "$ref": "#/$defs/data.soundPack.changed"
         }
       }
     },
@@ -1619,7 +1623,9 @@
                 "sounds.changed",
                 "sounds.ended",
                 "sounds.stopped",
-                "surround.changed"
+                "surround.changed",
+                "soundPack.changed",
+                "instruments.changed"
               ]
             },
             {
@@ -1935,6 +1941,28 @@
             "properties": {
               "data": {
                 "$ref": "#/$defs/data.surround.changed"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "soundPack.changed"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "then": {
+            "required": [
+              "data"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/data.soundPack.changed"
               }
             }
           }
@@ -4421,6 +4449,23 @@
       ],
       "properties": {
         "mode": {
+          "type": "string"
+        }
+      }
+    },
+    "data.soundPack.changed": {
+      "type": "object",
+      "required": [
+        "state",
+        "version"
+      ],
+      "properties": {
+        "state": {
+          "description": "ready, getting, missing, old or changed; read one you don't know as missing.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The version the manifest names.",
           "type": "string"
         }
       }

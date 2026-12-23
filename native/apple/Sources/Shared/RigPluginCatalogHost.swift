@@ -30,6 +30,8 @@
 //     last check  RigPluginAutoUpdate.check when an update is staged and again right before it is installed. Not while a
 //                plugin plays or this one has a window or an import open (RigPlugins.updateBusy)
 //     notice      "X updated to version 1.2.0.", not while Perform is locked (main.js __rigShell.pluginUpdated)
+//   PLUGSOUNDS (Rig 2.8, D96): an update's own sampled sounds are made ready before it is asked for a quiet moment, and go in
+//                right after it (RigPluginPacks); an install's bar counts them too
 // Tests only, gated like RIG_UPDATE_FEED (RigUpdate.feedAllowed: a Debug build, the self-test, or the
 // RigUpdateFeedAllowed default): RIG_PLUGIN_CATALOG (a file path / file URL, or an http://127.0.0.1 or https URL),
 // RIG_PLUGIN_DOWNLOAD_BASE (packages from that origin instead of GitHub) and RIG_PLUGIN_TEST_KEY ("test-…:base64",
@@ -94,6 +96,8 @@ final class RigPluginCatalogHost {
     /// The self-test: asked instead of the page whether now is a quiet moment.
     var quietForTest: (() -> Bool)?
     private var quitObserver: NSObjectProtocol?
+    /// PLUGSOUNDS: the size of each package that came (its sounds' bar goes on from there).
+    private var downloaded: [String: Int64] = [:]
 
     init(plugins: RigPlugins, persist: Bool, env: [String: String] = ProcessInfo.processInfo.environment,
          gated: Bool = RigUpdate.feedAllowed) {
@@ -150,7 +154,7 @@ final class RigPluginCatalogHost {
 
     private var store: RigPluginStore? { plugins?.store }
     private var rigVersion: String { plugins?.rigVersion ?? "0.0.0" }
-    private var userAgent: String { "Worship-Rig/\(RigUpdate.currentVersion)" }
+    var userAgent: String { "Worship-Rig/\(RigUpdate.currentVersion)" }
 
     // MARK: kept catalogue
 
@@ -241,6 +245,7 @@ final class RigPluginCatalogHost {
             guard fresh else { return self.settle() }
             self.examine { [weak self] in
                 self?.planUpdates()
+                self?.plugins?.packs?.plan() // PLUGSOUNDS
                 self?.settle()
             }
         }
@@ -354,21 +359,30 @@ final class RigPluginCatalogHost {
     }
 
     /// A staged update: installed at a quiet moment, or it waits for the user's Update, or it goes.
-    private func offer(_ staged: RigPluginStore.Staged, _ route: RigPluginAutoUpdate.Route) {
+    /// PLUGSOUNDS: with the sounds it brings, if they changed: made ready first, so both go in at once. `then`: that is done.
+    private func offer(_ staged: RigPluginStore.Staged, _ route: RigPluginAutoUpdate.Route, _ then: @escaping () -> Void = {}) {
         let id = staged.manifest.id, version = staged.manifest.version
         if let old = pending.removeValue(forKey: id) { store?.discard(old.staged) }
         needsOK.removeValue(forKey: id)
         switch verdict(staged, route) {
         case .install:
             pending[id] = Pending(staged: staged, route: route)
+            if let packs = plugins?.packs {
+                packs.prepare(staged) { [weak self] in // before the quiet moment is asked about: that may be now
+                    self?.tryQuiet()
+                    then()
+                }
+            } else { then() }
             scheduleQuiet()
         case .ask:
             store?.discard(staged)
             needsOK[id] = version
             NSLog("rig plugins: %@ %@ asks for more: it waits for the user", id, version)
+            then()
         case .no(let why):
             store?.discard(staged)
             NSLog("rig plugins: %@ %@ not taken: %@", id, version, why)
+            then()
         }
         plugins?.changed()
     }
@@ -547,18 +561,39 @@ final class RigPluginCatalogHost {
         guard installing[id] == nil, let entry = c.pick(id, rigVersion: rigVersion) else {
             return done(.failure(RigPluginFilesError(code: "busy", message: "it is being installed already")))
         }
+        bars.insert(id)
         fetch(entry) { [weak self] r in
             guard let self else { return }
+            self.bars.remove(id)
+            self.downloaded[id] = Int64(entry.size)
+            self.plugins?.pushProgress(id, got: Int64(entry.size), total: Int64(entry.size + (self.soundsToCome(entry) ?? 0)),
+                                       over: true, force: true)
             switch r {
             case .failure(let e): done(.failure(e))
             case .success(let staged):
                 self.needsOK.removeValue(forKey: id)
-                plugins.commitStaged(staged, origin: "catalogue", done: done)
+                plugins.commitStaged(staged, origin: "catalogue") { r in
+                    if case .success(let p) = r { plugins.packs?.follow(p.id) }
+                    done(r)
+                }
             }
             self.plugins?.changed()
         }
         plugins.changed()
     }
+
+    /// Updates that are going in right now.
+    private var updating = Set<String>()
+    /// The user's own installs, which have a bar.
+    private var bars = Set<String>()
+
+    /// PLUGSOUNDS: the size of the sounds that would come after `e`; nil: none, or it is said that they aren't wanted.
+    private func soundsToCome(_ e: RigPluginCatalogEntry) -> Int? { store?.packWanted(e.id) == false ? nil : e.pack?.size }
+
+    /// PLUGSOUNDS: the package just downloaded for `id`, once.
+    func takeDownloaded(_ id: String) -> Int64? { downloaded.removeValue(forKey: id) }
+
+    func cancelInstall(_ id: String) { if bars.contains(id) { installing[id]?.cancel() } }
 
     private func fetch(_ entry: RigPluginCatalogEntry,
                        _ done: @escaping (Result<RigPluginStore.Staged, RigPluginFilesError>) -> Void) {
@@ -567,8 +602,12 @@ final class RigPluginCatalogHost {
             .appendingPathComponent("rig-plugin-\(UUID().uuidString)", isDirectory: true)
         NSLog("rig plugins: downloading %@ %@", entry.id, entry.version)
         installing[entry.id] = RigPluginPackage.fetch(entry, store: store, rigVersion: rigVersion,
-                                                      downloadBase: downloadBase, work: work, userAgent: userAgent) {
-            [weak self] r in
+                                                      downloadBase: downloadBase, work: work, userAgent: userAgent,
+                                                      progress: { [weak self] got, _ in
+            // PLUGSOUNDS: one bar for the plugin and the sounds that will come after it
+            guard let self, self.bars.contains(entry.id) else { return }
+            self.plugins?.pushProgress(entry.id, got: got, total: Int64(entry.size + (self.soundsToCome(entry) ?? 0)))
+        }) { [weak self] r in
             try? FileManager.default.removeItem(at: work)
             self?.installing.removeValue(forKey: entry.id)
             if case .failure(let e) = r { NSLog("rig plugins: %@ not installed: %@", entry.id, e.message) }
@@ -600,8 +639,8 @@ final class RigPluginCatalogHost {
         }
         fetch(e) { [weak self] r in
             guard let self else { return }
-            if case .success(let staged) = r { self.offer(staged, .catalogue) }
-            self.next(todo.dropFirst())
+            guard case .success(let staged) = r else { return self.next(todo.dropFirst()) }
+            self.offer(staged, .catalogue) { [weak self] in self?.next(todo.dropFirst()) }
         }
     }
 
@@ -615,7 +654,7 @@ final class RigPluginCatalogHost {
 
     /// Asks the page whether now is a quiet moment; applies the pending updates if so.
     private func tryQuiet() {
-        guard !pending.isEmpty else {
+        guard !pending.isEmpty || plugins?.packs?.waiting == true else {
             quietTimer?.invalidate()
             quietTimer = nil
             return
@@ -642,8 +681,10 @@ final class RigPluginCatalogHost {
         for (id, u) in pending {
             // PLUGAUTO: not while a plugin plays, or this one has a window or an import open; it stays for the next time
             if plugins.updateBusy?(id) == true { continue }
+            if plugins.packs?.preparing(id) == true { continue } // PLUGSOUNDS: its sounds are on their way
             if let s = plugins.runner(id)?.state, [.starting, .stopping, .restarting].contains(s) { continue }
             pending.removeValue(forKey: id)
+            updating.insert(id)
             let wasRunning = plugins.runner(id).map { RigPlugins.live($0.state) } ?? false
             var wasEnabled = store.isEnabled(id)
             plugins.commitStaged(u.staged, origin: u.route.rawValue, refuse: { [weak self] in
@@ -657,6 +698,7 @@ final class RigPluginCatalogHost {
                 case .no(let why): return .init(code: "refused", message: why)
                 }
             }, done: { [weak self, weak plugins] r in
+                self?.updating.remove(id)
                 guard let plugins else { return }
                 switch r {
                 case .success(let p):
@@ -670,14 +712,23 @@ final class RigPluginCatalogHost {
                     NSLog("rig plugins: %@ not updated: %@", id, e.message)
                     if wasEnabled, wasRunning { _ = plugins.start(id, user: false) } // as it was
                 }
+                plugins.packs?.putHeld(id) // PLUGSOUNDS: in the same moment (it goes, should the plugin not have changed)
                 plugins.changed()
             })
         }
-        if pending.isEmpty {
+        // PLUGSOUNDS: sounds that were made ready by themselves (the plugin was updated before)
+        for id in plugins.packs?.held.keys.sorted() ?? []
+        where pending[id] == nil && !updating.contains(id) && plugins.updateBusy?(id) != true {
+            plugins.packs?.putHeld(id)
+        }
+        if pending.isEmpty, plugins.packs?.waiting != true {
             quietTimer?.invalidate()
             quietTimer = nil
         }
     }
+
+    /// PLUGSOUNDS: a plugin's sounds are ready and wait for a quiet moment.
+    func packReady() { scheduleQuiet() }
 
     private func tellUpdated(_ p: RigInstalledPlugin) {
         host?.webView.callAsyncJavaScript(

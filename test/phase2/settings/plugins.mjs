@@ -65,6 +65,19 @@ function installFakeNative(o) {
   if (!F.list) return; // the developer switch off: no rig.plugins (RigHost injects rig-plugins.js only when on)
   F.secrets['org.example.secret'] = { token: 'hunter22-STORED-SECRET' };
   const covered = (p) => p.approved && JSON.stringify(p.approved) === JSON.stringify(p.permissions);
+  const bars = new Set();
+  const getPack = (id, base = 0) => {
+    const k = find(id).soundPack;
+    window.__plPack(id, { state: 'getting', wanted: true, why: null, got: base, total: base + k.size });
+    return { ok: true };
+  };
+  window.__plPack = (id, v) => {
+    Object.assign(find(id).soundPack, v);
+    const k = find(id).soundPack;
+    for (const cb of bars) cb({ id, got: k.got, total: k.total, over: k.state !== 'getting' });
+    F.change();
+  };
+  window.__plBar = (p) => { for (const cb of bars) cb(p); };
   window.rig.plugins = {
     list: () => {
       F.calls.push(['list']);
@@ -99,8 +112,29 @@ function installFakeNative(o) {
       p.autoUpdate = on;
       return { ok: true };
     },
-    approve: async (id, version, permissions) => {
-      F.calls.push(['approve', id, version]);
+    // PLUGSOUNDS (D96): RigPluginPacks, as far as the page sees it: the test moves the download on (window.__plPack)
+    onProgress: (cb) => {
+      bars.add(cb);
+      return () => bars.delete(cb);
+    },
+    getSounds: async (id) => {
+      F.calls.push(['getSounds', id]);
+      return getPack(id);
+    },
+    replaceSounds: async (id) => {
+      F.calls.push(['replaceSounds', id]);
+      return getPack(id);
+    },
+    cancelDownload: async (id) => {
+      F.calls.push(['cancelDownload', id]);
+      window.__plPack(id, { state: 'missing', wanted: false });
+      return { ok: true };
+    },
+    soundIds: async () => later({ ok: true, ids: ['bell', 'gong'], known: F.packKnown !== false, name: 'Test sounds' }),
+    approve: async (id, version, permissions, sounds) => {
+      F.calls.push(['approve', id, version, ...(sounds === undefined ? [] : [sounds])]);
+      if (sounds === true && find(id).soundPack.state !== 'ready') setTimeout(() => getPack(id, find(id).base || 0), 30);
+      if (sounds === false) find(id).soundPack.wanted = false;
       F.approvedShown = clone(permissions ?? null);
       const p = find(id);
       if (p.version !== version) return { ok: false, error: 'another version' };
@@ -134,8 +168,8 @@ function installFakeNative(o) {
       find(id).state = 'stopped';
       return { ok: true };
     },
-    remove: async (id) => {
-      F.calls.push(['remove', id]);
+    remove: async (id, sounds) => {
+      F.calls.push(['remove', id, ...(sounds ? [true] : [])]);
       F.list = F.list.filter((p) => p.id !== id);
       delete F.problems[id];
       return later({ ok: true });
@@ -246,7 +280,9 @@ function installFakeNative(o) {
       license: 'MIT', signed: true, keyId: 'rig-2026-a', reserved: false, enabled: false, state: 'stopped',
       reason: null, permissions: F.catalog.permissions[id] || { notify: true }, settings: [],
       approved: old ? old.approved : null, canReload: false, crashStopped: false, missing: [], status: null, logs: 0,
-      blocked: null, update: null, origin: 'catalogue' };
+      blocked: null, update: null, origin: 'catalogue', autoUpdate: true, base: a.size,
+      soundPack: a.soundPack ? { ...a.soundPack, bytes: a.soundPack.size + 6e6, state: 'missing', wanted: null, can: true, got: 0,
+        total: 0, why: null } : null };
     F.list = F.list.filter((p) => p.id !== id).concat([entry]);
     a.state = 'installed';
     return later({ ok: true, id, version: a.version }, 80);
@@ -289,6 +325,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
   const fixture = `${origin}/test/phase2/settings/fixture.html?key=rig.v1`;
   const errors = [];
   const T = async (name, fn) => {
+    if (process.env.RIG_ONLY && !new RegExp(process.env.RIG_ONLY).test(name)) return;
     const t0 = Date.now();
     try {
       await fn();
@@ -564,6 +601,110 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         await o.context.close();
       }
     });
+
+    await T('Plugins, the sounds that come with one (D96): one Install, the sheet’s line, one bar, without them, later, Remove',
+      async () => {
+        const id = 'org.example.moods';
+        const size = 155e6;
+        const catalog = { available: [offer(id, { name: 'Moods', version: '1.3.0', size: 68e6,
+          soundPack: { name: 'Test sounds', version: '1.3.0', size } })], permissions: { [id]: { notify: true } } };
+        const o = await open({ plugins: [], developer: false, catalog });
+        const text = (t) => o.page.textContent(`[data-testid="${t}"]`);
+        const line = (t, re) => o.until(([i, s]) => new RegExp(s).test(document.querySelector(`[data-testid="${i}"]`)
+          ?.textContent || ''), [t, re]);
+        const shown = (t) => o.page.isVisible(`[data-testid="${t}"]`);
+        const shot = (n) => o.page.screenshot({ path: path.join(SHOTS, `plugsounds-${n}.png`) });
+        const pack = (v) => o.ev(([i, x]) => window.__plPack(i, x), [id, v]);
+        try {
+          await o.show();
+          await line(`pl-avail-sounds-${id}`, '^Comes with its own sounds: 155 MB for My Samples, if you want them\\.$');
+          await shot('1-available');
+          // Install: one bar for both from the start
+          await o.ev((i) => {
+            const was = window.rig.plugins.installAvailable;
+            window.rig.plugins.installAvailable = async (x) => {
+              await new Promise((r) => { window.__go = r; });
+              return was(x);
+            };
+          }, id);
+          await o.page.click(`[data-testid="pl-avail-btn-${id}"]`);
+          await o.until(() => !!window.__go);
+          await o.ev((i) => window.__plBar({ id: i, got: 30e6, total: 223e6, over: false }), id);
+          await line('pl-bar', '^Downloading Moods and its sounds: 30 MB of 223 MB');
+          await shot('2-plugin');
+          await o.ev(() => window.__go());
+          await line('pl-perms', 'Bring its own sounds, 155 MB, into My Samples$');
+          assert.equal(await text('pl-sheet-nosounds'), 'Without the sounds');
+          await shot('3-sheet');
+          await o.page.click('[data-testid="pl-sheet-enable"]');
+          await o.until((i) => window.__pl.list.find((p) => p.id === i)?.soundPack.state === 'getting', id);
+          assert.deepEqual(await o.calls('approve'), [[id, '1.3.0', true]]);
+          await o.ev((i) => window.__plBar({ id: i, got: 152e6, total: 223e6, over: false }), id);
+          await line('pl-bar', '^Downloading Moods and its sounds: 152 MB of 223 MB');
+          assert.ok(Math.abs(await o.ev(() => document.querySelector('[data-testid="pl-bar"] progress').value) - 152 / 223) < 0.001);
+          assert.equal(await o.ev((i) => window.__pl.list.find((p) => p.id === i).state, id), 'running', 'it plays meanwhile');
+          await shot('4-sounds');
+          await o.plPage(id);
+          await line('pl-page-bar', '^Downloading Moods and its sounds: 152 MB of 223 MB');
+          await line(`pl-pack-${id}`, '^Its sounds are on their way to My Samples');
+          await shot('5-page');
+          await pack({ state: 'ready', got: 0, total: 0 });
+          await line('pl-page-status', '^Moods’s sounds are in My Samples\\.$');
+          await line(`pl-pack-${id}`, '^“Test sounds” is in My Samples, 161 MB\\.$');
+          assert.equal(await shown('pl-page-bar'), false);
+          // what can come of it later
+          await pack({ state: 'old', why: 'the Internet connection appears to be offline' });
+          await line(`pl-pack-${id}`, 'didn’t come: the Internet connection appears to be offline\\. The ones it has stay');
+          await o.page.click(`[data-testid="pl-pack-get-${id}"]`);
+          await o.until(() => window.__pl.calls.some((c) => c[0] === 'getSounds'));
+          await o.page.click('[data-testid="pl-page-bar"] [data-testid="pl-bar-cancel"]');
+          await line(`pl-pack-${id}`, '^Its own sounds aren’t in My Samples\\. It plays without them\\.$');
+          assert.equal(await text(`pl-pack-get-${id}`), 'Get its sounds (155 MB)');
+          assert.equal(await text('pl-page-status'), 'Moods goes on without its sounds.');
+          // a folder that isn't Rig's: only on the user's word
+          await pack({ state: 'changed' });
+          await line(`pl-pack-${id}`, 'isn’t as it came, so Worship Rig leaves it alone');
+          await o.page.click(`[data-testid="pl-pack-get-${id}"]`);
+          assert.match(await text('pl-overlay-body'), /^Your folder “Test sounds” goes to the Trash/);
+          assert.deepEqual(await o.calls('replaceSounds'), []);
+          await o.page.click('[data-testid="pl-replace-confirm"]');
+          await o.until(() => window.__pl.calls.some((c) => c[0] === 'replaceSounds'));
+          await pack({ state: 'ready' });
+          await line(`pl-pack-${id}`, 'is in My Samples');
+          // Remove: asked once, with the songs that use them
+          await o.ev(() => {
+            const st = window.__rig.ctx.store;
+            const s = st.get();
+            const from = structuredClone(s.songs[s.songOrder[0]]);
+            from.patch.slots[0].instrument = { type: 'sampler', id: 'user:gong' };
+            st.addSong(from, { name: 'Evening' });
+          });
+          await o.page.click(`[data-testid="pl-remove-${id}"]`);
+          await o.until(() => !document.querySelector('[data-testid="pl-remove-sounds"]').hidden);
+          assert.match(await text('pl-remove-sounds'), /Also move its sounds, “Test sounds” \(161 MB\), to the Trash/);
+          assert.match(await text('pl-remove-songs'), /^Used in “Evening”\. Without the sounds those places are silent\.$/);
+          assert.equal(await o.page.isChecked('[data-testid="pl-remove-sounds-box"]'), false);
+          await shot('6-remove');
+          await o.page.check('[data-testid="pl-remove-sounds-box"]');
+          await o.page.click('[data-testid="pl-remove-confirm"]');
+          await line('pl-status', '^Removed Moods\\. Its sounds are in the Trash\\.$');
+          assert.deepEqual(await o.calls('remove'), [[id, true]]);
+        } finally {
+          await o.context.close();
+        }
+        // "Without the sounds": nothing is fetched
+        const w = await open({ plugins: [], developer: false, catalog: JSON.parse(JSON.stringify({ ...catalog, available: catalog.available.map((a) => ({ ...a, state: 'install' })) })) });
+        try {
+          await w.show();
+          await w.page.click(`[data-testid="pl-avail-btn-${id}"]`);
+          await w.page.click('[data-testid="pl-sheet-nosounds"]');
+          await w.until((i) => window.__pl.list.find((p) => p.id === i)?.enabled, id);
+          assert.deepEqual(await w.calls('approve'), [[id, '1.3.0', false]]);
+          assert.deepEqual(await w.calls('getSounds'), []);
+        } finally {
+          await w.context.close();
+        }
+      });
 
     await T('Plugins, nothing installed (switch off): the empty line points at Available and Add from a folder',
       async () => {
@@ -1432,6 +1573,26 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           assert.match(await page.textContent(tid('pl-sound-thunder')), /Its file is gone\. Install the plugin again\./);
           assert.equal(await page.isVisible(tid('pl-sound-remove-rain')), false, 'its own can\'t be removed');
           assert.ok(await page.isVisible(tid(`pl-under-${id}`)), '“Keep playing quietly while I play” holds for sounds');
+          // D95: 320 recordings are one line until it is opened, and stay open through a redraw; a missing one shows at once
+          const few = await ev((i) => window.__pl.sounds[i], id);
+          await ev(([i, s]) => {
+            window.__pl.sounds[i] = [...s, ...Array.from({ length: 318 }, (_, n) => ({ id: `m${n}`, label: `Metro ${n}`,
+              user: false, duration: 15, bytes: 1.5e5, credit: 'A. Person, CC0' }))];
+            window.__pl.change();
+          }, [id, few]);
+          await until(() => !!document.querySelector('[data-testid="pl-sounds-fold"]'));
+          const rows = () => page.locator('.st-pl-sound').count();
+          assert.equal(await page.textContent('[data-testid="pl-sounds-fold"] summary'),
+            '320 recordings of its own, 51 MB: what they are, and who made them');
+          assert.deepEqual([await rows(), await page.isVisible(tid('pl-sound-thunder'))], [1, true]);
+          await page.click('[data-testid="pl-sounds-fold"] summary');
+          await until(() => document.querySelectorAll('.st-pl-sound').length === 320);
+          assert.match(await page.textContent(tid('pl-sound-m317')), /A\. Person, CC0/);
+          await ev((i) => { window.__pl.sounds[i][5].playing = true; window.__pl.change(); }, id);
+          await until(() => /playing now/.test(document.querySelector('[data-testid="pl-sound-m3"]')?.textContent || ''));
+          await ev(([i, s]) => { window.__pl.sounds[i] = s; window.__pl.change(); }, [id, few]);
+          await until(() => !document.querySelector('[data-testid="pl-sounds-fold"]'));
+          assert.equal(await rows(), 2);
           // cancelled: nothing said, nothing changed
           await page.click(tid(`pl-sounds-add-${id}`));
           await until((i) => !document.querySelector(`[data-testid="pl-sounds-add-${i}"]`).disabled, id);
