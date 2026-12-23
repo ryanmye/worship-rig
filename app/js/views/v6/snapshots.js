@@ -1,5 +1,5 @@
 // UI v6 snapshots row (D16; UI6-build-plan U1). Shows the song's existing scenes (shared/scenes.js, controller.scenes:
-// up to 3 saved sets of levels / ON switches / drone level / wheel) as chips: "As saved" (the song itself; UI-28: was
+// up to 5 saved sets of levels / ON switches / drone level / wheel) as chips: "As saved" (the song itself; UI-28: was
 // "Own levels") and each scene by its name (D25, U7c: the optional scene `name`; "Scene n" without one). A tap plays
 // that one; "+ Save" opens the Save snapshot dialog (dialogs.js: a name, what it keeps, Update / Save as new). While a scene plays and the
 // levels moved since, "edited · Update · Save as new" appears (Update saves at once and keeps the name; Save as new

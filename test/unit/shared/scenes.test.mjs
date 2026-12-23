@@ -20,8 +20,8 @@ const song = (o = {}) => ({
   ...o,
 });
 
-test('constants: at most 3 scenes, a glide inside the agreed 300–800 ms', () => {
-  assert.equal(SCENE_MAX, 3);
+test('constants: at most 5 scenes (D98), a glide inside the agreed 300–800 ms', () => {
+  assert.equal(SCENE_MAX, 5);
   assert.ok(SCENE_GLIDE_SEC >= 0.3 && SCENE_GLIDE_SEC <= 0.8);
 });
 
@@ -36,9 +36,9 @@ test('normalizeScene / normalizeScenes: clamps, drops junk, absent when empty, i
   assert.equal(normalizeScenes(undefined), undefined);
   assert.equal(normalizeScenes([]), undefined);
   assert.equal(normalizeScenes([null, {}]), undefined);
-  const four = [n, n, n, n];
-  assert.equal(normalizeScenes(four).length, SCENE_MAX);
-  assert.deepEqual(normalizeScenes(normalizeScenes(four)), normalizeScenes(four));
+  const six = [n, n, n, n, n, n];
+  assert.equal(normalizeScenes(six).length, SCENE_MAX);
+  assert.deepEqual(normalizeScenes(normalizeScenes(six)), normalizeScenes(six));
   assert.deepEqual(scenesOf(null), []);
   assert.deepEqual(scenesOf({ scenes: [n] }), [n]);
 });
@@ -109,7 +109,7 @@ test('withScene / withoutScene: replace or add the next one, never a gap, never 
   assert.equal(withScene([], 1, a), null, 'no gap');
   assert.deepEqual(withScene([a], 0, b), [b], 'replace');
   assert.deepEqual(withScene([a, a], 2, b), [a, a, b]);
-  assert.equal(withScene([a, a, a], 3, b), null, 'max 3');
+  assert.equal(withScene([a, a, a, a, a], 5, b), null, 'max 5');
   assert.equal(withScene([a], 0, null), null);
   assert.deepEqual(withoutScene([a, b], 0), [b]);
   assert.deepEqual(withoutScene([a, b], 5), [a, b]);

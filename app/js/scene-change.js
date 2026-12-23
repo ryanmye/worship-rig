@@ -85,7 +85,7 @@ export function createSceneChange(o) {
     o.onEnd();
   }
 
-  /** The drone that has faded out goes off, its level still 0: raised now, it would be heard in the drone's own fade. */
+  /** The drone that has faded out goes off, its level still 0: raised now, it would be heard in its own fade. */
   function droneOff(held) {
     const song = o.target();
     if (!song?.drone || isOn(song.drone)) return;

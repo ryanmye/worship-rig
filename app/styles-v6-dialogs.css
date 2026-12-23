@@ -66,6 +66,8 @@ body.v6-learning .v6-learnable input[type="range"] { pointer-events: none; }
 .v6 .v6-snap:not(.v6-snap-save) { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v6 .v6-snapchip-n { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* SNAPTIME (D98): four or five snapshots on an upright iPad: the names need the room more than the caption */
+@media (max-width: 900px) { .v6 .v6-snaps:has(.v6-snap-list > :nth-child(4)) > .v6-cap { display: none; } }
 /* SNAPTIME (D98): a snapshot that comes in over bars: a line fills along its chip, once, in that time. The chips clip
    (names), so it lies inside the edge. Reduced motion: the line is there, still. */
 .v6 .v6-snapchip { position: relative; }

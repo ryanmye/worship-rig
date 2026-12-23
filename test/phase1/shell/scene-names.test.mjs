@@ -101,7 +101,9 @@ test('controller.scenes.save(n, {name}): a new scene named; Update keeps the nam
     assert.equal(ctl.scenes.save(1, { name: 'Big' }), true);
     assert.equal(ctl.scenes.save(2), true);
     assert.deepEqual(store.currentSong().scenes.map((s) => s.name ?? null), [null, 'Big', null]);
-    assert.equal(ctl.scenes.save(3, { name: 'Too many' }), false, 'SCENE_MAX stays 3');
+    assert.equal(ctl.scenes.save(3), true);
+    assert.equal(ctl.scenes.save(4), true);
+    assert.equal(ctl.scenes.save(5, { name: 'Too many' }), false, 'at most 5 (D98)');
   });
 
 test('U7c knob first: learnCapture takes the next control (structural CCs skipped), learn(id, {heard}) stores it '

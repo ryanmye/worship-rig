@@ -18811,3 +18811,32 @@ Mac only; the iPad and Chrome have no plugins, and nothing changes there.
 - swift-unit `pack.swift` (`plugin-unit --sound-pack <zip> <soundPack.json> <folder>` reads a zip that rigp made), manifest vectors,
   test/unit/plugins/sound-pack, test/phase2/settings/plugins.mjs, self-test `plugins-packs` (the plugin rows' budget is 155 s, was 141;
   check.sh's outer limit 355 s, was 341).
+
+## SNAPTIME (2.9): a snapshot comes in over bars or seconds, up to 5 per song (D98)
+
+### Store
+
+- Song field `snapIn` (optional, absent = every snapshot at once): one entry per snapshot in the order of `scenes`, `{bars: 1|2|4|8}`,
+  `{sec: 1..60}` or null. Written whole (`songs.<id>.snapIn`); trailing nulls and entries past the snapshots go. No SCHEMA change.
+- `SCENE_MAX` 5 (3). Quick's "Save as snapshot" row still offers the first three.
+
+### Controller
+
+- `scenes.save(n, {comeIn})`; without it a snapshot keeps its own. While a change runs, what is saved is where it goes.
+- `scenes.state()` has `change: {sec, left}` while a snapshot's own time runs. `scenes.shown(song)` is `view(song)` with the levels where they are
+  now (faders, learned knobs' pickup); `view` stays where it goes. Event `scene-move` about every 0.1 s meanwhile.
+- `scenes.go(n)` for the snapshot that is coming in completes it in 0.5 s (within 80 ms of the first press: the same press).
+- New modules: `shared/come-in.js` (the field, seconds, the nearest bar line), `scene-change.js` (the running change). A change at once with none
+  running makes the same engine calls as 2.8.
+- Remote: `act scenes.save` takes `comeIn`; `ctl.scenes.change` `{sec, left}` while it runs. The bus and the plugin topics are unchanged.
+
+### Core (additive; an older core ignores both)
+
+- `set fx.reverb.size | damp` with `glide`: no 0.3 s wait, the crossfade ends `glide` s from now (0.8 s at least, from when the room is built).
+  `ReverbOp::Fade` moves a room's level from where it is, so a room on its way out can come back, and a commit or a shorter `glide` ends a long
+  crossfade in 0.8 s. Without `glide` nothing changes.
+- The metronome's state (`click` event) has `bar`: the time of a bar line at the present tempo, while the click runs.
+
+### Tests
+
+- `test/phase1/shell/come-in.test.mjs`, ui-v6 `D98`, ctest `reverb` ("a room over seconds"), `click` (`bar`); scenes, scene-names and dialogs for 5.
