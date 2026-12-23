@@ -97,27 +97,31 @@ if ($Step -eq 'card') {
       $store.Close()
     }
   }
-  Trust (Get-AuthenticodeSignature (Join-Path $drv 'scream.cat')).SignerCertificate @('TrustedPublisher')
+  # The author's certificate has run out, so Windows asks on a screen nobody sees whether to install the driver, and until
+  # somebody answers there is a device without a driver (run 51453174346). So its list of files is signed with a key made
+  # here and now, trusted on this machine only. These machines run in Windows' test mode, which loads the driver.
+  $key = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Rig CI sound card' -CertStoreLocation Cert:\LocalMachine\My
+  Trust ([Security.Cryptography.X509Certificates.X509Certificate2]::new($key.RawData)) @('Root', 'TrustedPublisher')
+  $cat = Join-Path $drv 'scream.cat'
+  $sig = Set-AuthenticodeSignature -FilePath $cat -Certificate $key -HashAlgorithm SHA256
+  Say "The driver's list of files, signed here: $($sig.Status) $($sig.StatusMessage)"
   # It sends what it plays over the network. Told to write into a shared memory device, which isn't there, it drops
   # everything instead (Scream's ivshmemsavedata.cpp); the address is for the case that it doesn't.
   $opt = 'HKLM:\SYSTEM\CurrentControlSet\Services\Scream\Options'
   New-Item -Force $opt | Out-Null
   New-ItemProperty -Force $opt -Name UseIVSHMEM -Value 1 -PropertyType DWord | Out-Null
   New-ItemProperty -Force $opt -Name UnicastIPv4 -Value '127.0.0.1' | Out-Null
-  # Windows asks on a screen nobody sees whether to trust the author, whose certificate has run out: devcon may hang there
-  # and is ended. One card only: two of them share one piece of the driver's memory.
-  $n = 0
-  foreach ($most in 80, 80) {
-    if (Cards | Where-Object Status -eq 'OK') { break }
-    $code = Exec $devcon @('install', 'Scream.inf', '*Scream') $most "devcon-$((++$n))" $drv
-    Say "devcon $n`: $(if ($null -eq $code) { 'ended by the clock' } else { "ended with $code" })"
-  }
-  $keep = Cards | Where-Object Status -eq 'OK' | Select-Object -First 1
+  # one card only: two of them share one piece of the driver's memory (its static work item)
+  $code = Exec $devcon @('install', 'Scream.inf', '*Scream') 90 'devcon' $drv
+  Say "devcon: $(if ($null -eq $code) { 'ended by the clock (devcon-stuck.png)' } else { "ended with $code" })"
   foreach ($c in Cards) {
-    Say "$($c.InstanceId): $($c.Status) $($c.Problem)"
-    if ($keep -and $c.InstanceId -ne $keep.InstanceId) { $null = Exec $devcon @('remove', "`"@$($c.InstanceId)`"") 20 'devcon-remove' }
+    $inf = (Get-PnpDeviceProperty -InstanceId $c.InstanceId -KeyName DEVPKEY_Device_DriverInfPath -ErrorAction SilentlyContinue).Data
+    Say "$($c.InstanceId): $($c.Status) $($c.Problem), driver $(if ($inf) { $inf } else { 'NONE: the device is only a name' })"
+    if (-not $inf) { $script:bad = $true }
   }
-  $script:bad = -not (Cards | Where-Object Status -eq 'OK')
+  if (-not (Cards)) { $script:bad = $true }
+  Get-CimInstance Win32_SystemDriver -Filter "Name='Scream'" | ForEach-Object { Say "The driver is $($_.State)" }
+  Copy-Item "$env:windir\INF\setupapi.dev.log" $logs -ErrorAction SilentlyContinue
   Finish
 }
 if ($Step -eq 'outputs') {
