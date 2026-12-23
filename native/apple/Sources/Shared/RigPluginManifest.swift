@@ -146,6 +146,9 @@ struct RigPluginManifest {
     let raw: [String: Any]
 
     static let maxBytes = 64 * 1024
+    /// From API 1.6 (Rig 2.8, D95): 320 recordings with their labels and credits, printed for people to read. What readers
+    /// of the file allow; `parse` holds an older `api` to `maxBytes`.
+    static let maxBytes16 = 192 * 1024
     static let kinds = ["importer", "integration", "content"]
     static let topLevel: Set<String> = ["api", "id", "name", "version", "author", "description", "kind", "minRig",
                                         "entry", "license", "permissions", "settings", "settingsVersion", "importer",
@@ -221,10 +224,13 @@ struct RigPluginManifest {
 
     /// Parse and check `data` (manifest.json's bytes) for a host whose version is `rigVersion` ("2.0.0").
     static func parse(_ data: Data, rigVersion: String) -> Result<RigPluginManifest, RigPluginManifestError> {
-        if data.count > maxBytes {
-            return .failure(.init(code: "too-large", field: "", message: "manifest.json is over \(maxBytes) bytes"))
+        let obj = data.count > maxBytes16 ? nil : (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let most = (obj?["api"] as? String).flatMap { $0.hasPrefix("1.") ? Int($0.dropFirst(2)) : nil }.map { $0 >= 6 } == true
+            ? maxBytes16 : maxBytes
+        if data.count > most {
+            return .failure(.init(code: "too-large", field: "", message: "manifest.json is over \(most) bytes"))
         }
-        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        guard let obj else {
             return .failure(.init(code: "invalid", field: "", message: "manifest.json is not a JSON object"))
         }
         do {
@@ -780,7 +786,7 @@ private struct RigPluginManifestChecker {
         return spec
     }
 
-    /// SOUNDS (API 1.2, D71): `permissions.sounds: true`, and optionally `sounds`: 1 to 32 recordings of the package (64 from API 1.3, 160 from 1.6). A
+    /// SOUNDS (API 1.2, D71): `permissions.sounds: true`, and optionally `sounds`: 1 to 32 recordings of the package (64 from API 1.3, 320 from 1.6). A
     /// plugin without the list plays only what the user adds.
     private func checkSounds(_ perms: [String: Any], kind: RigPluginManifest.Kind,
                              minor: Int) throws -> [RigPluginSoundSpec] {

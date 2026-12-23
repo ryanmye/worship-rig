@@ -1720,6 +1720,13 @@ final class RigPluginSession {
          "error": ["code": RigPluginError.codes.contains(code) ? code : "failed", "message": message]]
     }
 
+    /// How large a message to this plugin may be: 64 KiB. From API 1.6 (D95) an answer to one with a list of recordings may
+    /// be longer: sounds.list has up to 420 rows.
+    static func mostBytes(_ d: [String: Any], _ m: RigPluginManifest, _ limits: RigPluginLimits) -> Int {
+        d["t"] as? String == "result" && !m.sounds.isEmpty && RigPluginSurroundPolicy.minor(m) >= 6
+            ? max(limits.maxMessageBytes, RigPluginSoundPolicy.listBytes) : limits.maxMessageBytes
+    }
+
     /// A host message as it goes on the wire (RigPluginRunner.deliver), or nil with why. '/' is not escaped, so the
     /// 64 KiB of api.md §8.1 is what the page's JSON.stringify measured (pl7-security-midway S8). A result that can't
     /// be encoded (a lone UTF-16 surrogate from the page, S7) or is over 64 KiB is answered `failed` / `too-large`, so
@@ -1742,7 +1749,7 @@ final class RigPluginSession {
         } catch {
             return instead("failed", "it could not be encoded (\((error as NSError).code))")
         }
-        if data.count > maxBytes { return instead("too-large", "over 64 KiB") }
+        if data.count > maxBytes { return instead("too-large", "over \(maxBytes >> 10) KiB") }
         return (data, nil)
     }
 

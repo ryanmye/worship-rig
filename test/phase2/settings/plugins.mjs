@@ -1573,6 +1573,26 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           assert.match(await page.textContent(tid('pl-sound-thunder')), /Its file is gone\. Install the plugin again\./);
           assert.equal(await page.isVisible(tid('pl-sound-remove-rain')), false, 'its own can\'t be removed');
           assert.ok(await page.isVisible(tid(`pl-under-${id}`)), '“Keep playing quietly while I play” holds for sounds');
+          // D95: 320 recordings are one line until it is opened, and stay open through a redraw; a missing one shows at once
+          const few = await ev((i) => window.__pl.sounds[i], id);
+          await ev(([i, s]) => {
+            window.__pl.sounds[i] = [...s, ...Array.from({ length: 318 }, (_, n) => ({ id: `m${n}`, label: `Metro ${n}`,
+              user: false, duration: 15, bytes: 1.5e5, credit: 'A. Person, CC0' }))];
+            window.__pl.change();
+          }, [id, few]);
+          await until(() => !!document.querySelector('[data-testid="pl-sounds-fold"]'));
+          const rows = () => page.locator('.st-pl-sound').count();
+          assert.equal(await page.textContent('[data-testid="pl-sounds-fold"] summary'),
+            '320 recordings of its own, 51 MB: what they are, and who made them');
+          assert.deepEqual([await rows(), await page.isVisible(tid('pl-sound-thunder'))], [1, true]);
+          await page.click('[data-testid="pl-sounds-fold"] summary');
+          await until(() => document.querySelectorAll('.st-pl-sound').length === 320);
+          assert.match(await page.textContent(tid('pl-sound-m317')), /A\. Person, CC0/);
+          await ev((i) => { window.__pl.sounds[i][5].playing = true; window.__pl.change(); }, id);
+          await until(() => /playing now/.test(document.querySelector('[data-testid="pl-sound-m3"]')?.textContent || ''));
+          await ev(([i, s]) => { window.__pl.sounds[i] = s; window.__pl.change(); }, [id, few]);
+          await until(() => !document.querySelector('[data-testid="pl-sounds-fold"]'));
+          assert.equal(await rows(), 2);
           // cancelled: nothing said, nothing changed
           await page.click(tid(`pl-sounds-add-${id}`));
           await until((i) => !document.querySelector(`[data-testid="pl-sounds-add-${i}"]`).disabled, id);

@@ -442,7 +442,7 @@ final class RigPluginStore {
             }
         }
         guard let sha = files["manifest.json"],
-              let mdata = RigPluginFiles.readVerified(dir, "manifest.json", sha: sha, max: RigPluginManifest.maxBytes)
+              let mdata = RigPluginFiles.readVerified(dir, "manifest.json", sha: sha, max: RigPluginManifest.maxBytes16)
         else {
             return .failure(.init(code: "invalid", message: "manifest.json changed since it was installed"))
         }
@@ -514,7 +514,7 @@ final class RigPluginStore {
     /// SOUNDS (D71): the files the folder's manifest declares as sounds, read before the folder is listed (they may be
     /// larger). The manifest is checked after.
     static func declaredSounds(_ src: URL) -> Set<String> {
-        guard let d = RigPluginFiles.readSmall(src, "manifest.json", max: RigPluginManifest.maxBytes),
+        guard let d = RigPluginFiles.readSmall(src, "manifest.json", max: RigPluginManifest.maxBytes16),
               let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
               (o["permissions"] as? [String: Any])?["sounds"] as? Bool == true else { return [] }
         return Set((o["sounds"] as? [[String: Any]] ?? []).compactMap { $0["file"] as? String }
@@ -556,7 +556,7 @@ final class RigPluginStore {
             }
         }
         guard listing.files.contains("manifest.json"),
-              let mdata = RigPluginFiles.readSmall(src, "manifest.json", max: RigPluginManifest.maxBytes + 1) else {
+              let mdata = RigPluginFiles.readSmall(src, "manifest.json", max: RigPluginManifest.maxBytes16 + 1) else {
             throw RigPluginFilesError(code: "invalid", message: "the folder has no manifest.json")
         }
         let m: RigPluginManifest

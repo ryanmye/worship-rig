@@ -18754,7 +18754,7 @@ untouched; no new third-party code; no bridge change.
 ### Plugins: API 1.6 (minRig 2.8.0)
 
 - `songs.make`: `song.halfMemory`, `places[].reach`; `songs.read` gives them back. Song files (patch packs) may have them in `patch`.
-- `sounds`: 160 (64 from API 1.3, 32 before). A panel's `choice`: 48 options (24 before). Both by the plugin's own `api`.
+- `sounds`: 320 (64 from API 1.3, 32 before), and with it a `manifest.json` of 192 KiB (64) and an answer to `sounds.list` of 256 KiB (64). A panel's `choice`: 48 options (24 before). Both by the plugin's own `api`.
 - Catalogue: an entry's `large`, the same list as `newer`, for zips over 72 MiB; Rig 2.8 reads both. `rigp` writes at most 160 MiB there,
   only with minRig 2.8.0, and only beside a release of at most 72 MiB. Rig itself takes 264 MiB, as since 2.3.
 - The menu bar's card and both phone pages: from six options on (`LIST_FROM`) the choice's name opens a list.

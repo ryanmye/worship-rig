@@ -26,9 +26,9 @@ const vectors = json('native/apple/tests/plugins/manifest-vectors.json');
 // 2.4: api-1.3-fade's (API 1.3: play.notes fade, play.level); 2.5: api-1.4's (API 1.4: songs, instruments.find,
 // play.spots, spot, pos, surround.set); 2.6: messages is rigbuild/26/menubar-sdk.patch's (API 1.5: mini on a panel item);
 // 2.8: both are rigbuild/28/lean-sdk.patch's (API 1.6: 160 sounds, 48 options, a song's halfMemory and reach),
-// then rigbuild/28/plugsounds-sdk.patch's (soundPack)
+// then rigbuild/28/plugsounds-sdk.patch's (soundPack, 320 sounds)
 const PINNED = {
-  'native/docs/plugin-api/manifest.schema.json': '297629198ad92f1ddc6ffff10fd22427d26abc5ab684f14247ce7548154c716b',
+  'native/docs/plugin-api/manifest.schema.json': 'a21c7c071ee1d02d1a7320b183f728ed8680719b2d2e1652337279ff86029933',
   'native/docs/plugin-api/messages.schema.json': 'db2e584db94d48f2f88dc851ee32fe93ccb92facd2e637f9d72c034309b2c955',
   'tools/plugins/schema-lite.mjs': '8bdb657def1edd96e031b18455bbe1ec36b589dced76838ea57bef745462642d',
   'test/unit/plugins/lib/fixtures.mjs': 'e4a23fb55b167b6e93d41f65a5926e1d701d50463b0ba6ca426fd6311a850f8d',

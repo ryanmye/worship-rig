@@ -14,6 +14,7 @@ func testPacks(_ scratch: String) {
     testPackLook(root.appendingPathComponent("look"))
     testPackZip(root.appendingPathComponent("zip"))
     testPackPlace(root.appendingPathComponent("place"))
+    testManySounds()
     testPackBeside(root.appendingPathComponent("beside"))
     testPackStore(root.appendingPathComponent("store"))
 }
@@ -220,6 +221,55 @@ private func testPackStore(_ root: URL) {
     expect(again.packRecord(id) == r && store.packWanted(id) == true, "an update keeps the record, to the nanosecond, and the user's yes")
     try! store.remove(id)
     expect(store.packRecord(id) == nil && store.packWanted(id) == nil, "Remove forgets both")
+}
+
+/// D95: 320 recordings: the manifest may be 192 KiB and the list's answer 256 KiB, both from API 1.6 only.
+func testManySounds() {
+    func manifest(_ api: String, _ n: Int, pad: Int = 0) -> Result<RigPluginManifest, RigPluginManifestError> {
+        let sounds = (0..<n).map { ["id": "s\($0)", "file": "sounds/s\($0).m4a", "label": String(repeating: "\u{1F30A}", count: 64),
+                                    "credit": String(repeating: "c", count: 200)] }
+        let o: [String: Any] = ["api": api, "id": "org.example.p", "name": "P", "version": "1.0.0", "kind": "integration", "minRig": "2.0.0",
+                                "entry": "main.js", "author": "a", "license": "MIT", "permissions": ["sounds": true],
+                                "integration": [String: Any](), "sounds": sounds]
+        var d = try! JSONSerialization.data(withJSONObject: o)
+        if pad > d.count { d += Data(repeating: 0x20, count: pad - d.count) }
+        return RigPluginManifest.parse(d, rigVersion: "2.8.0")
+    }
+    func code(_ r: Result<RigPluginManifest, RigPluginManifestError>) -> String {
+        if case .failure(let e) = r { return e.code } else { return "ok" }
+    }
+    expect(code(manifest("1.6", 32, pad: 192 << 10)) == "ok", "a manifest of 192 KiB from API 1.6")
+    expect(code(manifest("1.6", 32, pad: 192 << 10 + 1)) == "too-large", "and no more")
+    expect(code(manifest("1.5", 32, pad: 64 << 10 + 1)) == "too-large", "64 KiB below API 1.6")
+    for (api, n, ok) in [("1.6", 200, true), ("1.5", 60, false)] {
+        guard case .success(let m) = manifest(api, n) else { failures.append("many sounds: \(api)"); continue }
+        let row: [String: Any] = ["id": "u-" + String(repeating: "a", count: 30), "label": String(repeating: "\u{1F30A}", count: 64),
+                                  "user": true, "loop": true, "duration": 899.123456789, "bytes": 320 << 20, "playing": false, "missing": true]
+        let answer: [String: Any] = ["v": 1, "t": "result", "id": "c1", "ok": true,
+                                     "value": ["sounds": [Any](repeating: row, count: 420), "used": 1 << 30, "quota": 1 << 30]]
+        let most = RigPluginSession.mostBytes(answer, m, RigPluginLimits())
+        let sent = RigPluginSession.wire(answer, maxBytes: most).data.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        expect(sent.contains("\"ok\":true") == ok, "the longest list there can be, API \(api)")
+        expect(RigPluginSession.mostBytes(["t": "event"], m, RigPluginLimits()) == 64 << 10, "an event stays at 64 KiB")
+    }
+}
+
+/// `plugin-unit --install <plugin folder> <new folder> [test key]`: how long Rig takes over a real plugin: the install, each load after it,
+/// the list, and the answer to sounds.list.
+func installFile(_ from: String, _ to: String, key: String?) -> Never {
+    if let key { RigPluginKeys.addTestKey(spec: key) }
+    func ms(_ n: Int = 1, _ f: () -> Void) -> String {
+        let t = Date()
+        for _ in 0..<n { f() }
+        return String(format: "%.2f ms", Date().timeIntervalSince(t) * 1000 / Double(n))
+    }
+    let s = RigPluginStore(root: URL(fileURLWithPath: to), persist: false)
+    var id = "", why = ""
+    let took = ms { do { id = try s.install(from: URL(fileURLWithPath: from), rigVersion: "2.8.0").id } catch { why = "\(error)" } }
+    guard !id.isEmpty, case .success(let p) = s.load(id, rigVersion: "2.8.0") else { print("refused: \(why)"); exit(1) }
+    print("\(p.manifest.sounds.count) sounds, \(p.files.count) files\(p.signed ? ", signed" : ""): install \(took), load \(ms(50) { _ = s.load(id, rigVersion: "2.8.0") }), "
+        + "list \(ms(50) { _ = s.list(rigVersion: "2.8.0") })")
+    exit(0)
 }
 
 /// `plugin-unit --sound-pack <zip> <soundPack.json> <work folder>`: a zip that rigp made, as Rig unpacks it.

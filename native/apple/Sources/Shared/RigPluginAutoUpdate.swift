@@ -141,7 +141,7 @@ struct RigPluginFolderLook: Equatable {
     /// The id and version its manifest.json names (not checked further: `stage` does), read without fetching it.
     static func names(_ dir: URL) -> (id: String, version: String)? {
         guard let d = withoutFetching({
-            RigPluginFiles.readSmall(dir, "manifest.json", max: RigPluginManifest.maxBytes)
+            RigPluginFiles.readSmall(dir, "manifest.json", max: RigPluginManifest.maxBytes16)
         }), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let id = o["id"] as? String,
             let v = o["version"] as? String, RigPluginManifest.validId(id), RigPluginManifest.semver(v) != nil
         else { return nil }

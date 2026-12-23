@@ -358,7 +358,7 @@ final class RigPluginRunner: NSObject, RigPluginPage {
         // importer.scan page under PL1 review S4; until then this keeps the cap); one that can't be encoded is
         // answered `failed` (pl7-security-midway S7: it was dropped, and the call never answered); an event that
         // can't go is dropped and logged. RigPluginSession.wire, unit-tested
-        let (out, note) = RigPluginSession.wire(d, maxBytes: limits.maxMessageBytes)
+        let (out, note) = RigPluginSession.wire(d, maxBytes: RigPluginSession.mostBytes(d, plugin.manifest, limits))
         if let note { NSLog("rig plugin %@: %@", plugin.id, note) }
         guard let data = out else { return }
         let s = String(decoding: data, as: UTF8.self)

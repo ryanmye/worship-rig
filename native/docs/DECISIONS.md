@@ -1698,11 +1698,17 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 
 ## D95: Room for more in a plugin (Rig 2.8, plugin API 1.6; coordinator's brief, 2026-12-22)
 
-- **160 recordings a plugin** (64 from API 1.3), **48 options in a choice** (24), and **a zip of 160 MiB in the catalogue** (72).
+- **320 recordings a plugin** (64 from API 1.3), **48 options in a choice** (24), and **a zip of 160 MiB in the catalogue** (72).
 - **Why they were what they were.** Recordings and options: round numbers for what was there then; nothing depends on them. Recordings
   are played from disk, about 2 MB of memory each while they play and six at once, so more of them cost memory nowhere; each is decoded
   once when the plugin is installed. 72 MiB: Rig 2.2 and earlier refuse the whole catalogue for one larger zip, every other plugin
   and every withdrawal in it included.
+- **320, first 160.** An hour of a train ride without a repeat takes about 250 short recordings. Measured with 320 (61 long ones, 259 of
+  15 s; 105 MB): installing takes 2.8 s, off the main thread (1.9 s with the 61), nearly all of it decoding each one once, and the
+  memory stays at one buffer; reading the plugin at launch and for each click 4.2 ms (1.2). Six at once per plugin and 12 in all stay.
+- **What went with it.** The manifest was held to 64 KiB, and 320 recordings with their labels and credits come to 94: 192 KiB from
+  API 1.6. The answer to `sounds.list` could pass a message's 64 KiB: 256 KiB for it, from API 1.6. And a plugin's page in Settings
+  lists 12; a longer list is one line until it is opened, with a missing recording always in sight.
 - **More needs `"api": "1.6"`**, and that needs Rig 2.8. An older Rig refuses the plugin with "needs plugin API 1.6", as always, and Rig 2.8
   holds a plugin of an older API to the older numbers, so nobody publishes one that an older Rig chokes on.
 - **Large zips have a list of their own.** `newer` (D69) won't do: Rig 2.2 reads it. An entry's `large` is the same list again,

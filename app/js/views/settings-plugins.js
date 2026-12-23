@@ -33,6 +33,8 @@ import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, pa
   SIGNED_LINE, FOLDER_LINE, FOLDER_SIGNED_LINE, countText, packAsk, packLine, sizeText } from '../shared/plugin-sheet.js';
 import { songsUsing, usageText } from '../shared/sample-usage.js';
 
+/** So many of a plugin's own recordings are listed on its page as they are; more are folded away (SOUNDS, D95). */
+const SOUNDS_SHOWN = 12;
 const KIND_WORDS = { importer: 'Importer', integration: 'Integration', content: 'Content pack' };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 /** replaceChildren without the absent parts (replaceChildren would print a null as "null"). */
@@ -1235,8 +1237,23 @@ export function mountPlugins(d) {
     const own = r.sounds.filter((s) => s.user === true);
     const theirs = r.sounds.filter((s) => s.user !== true);
     const at = pg.soundsBox.contains(document.activeElement) ? document.activeElement.dataset.testid : null;
+    // D95: up to 320 of them: a long list is one line until it is opened; what is missing always shows
+    const few = theirs.length <= SOUNDS_SHOWN ? theirs : theirs.filter((s) => s.missing === true);
+    let fold = null;
+    if (few !== theirs) {
+      const rest = h('div');
+      const draw = () => { if (!rest.childElementCount) rest.append(...theirs.filter((s) => s.missing !== true).map(rowOf)); };
+      fold = h('details.st-howto', { open: pg.soundsOpen === true, 'data-testid': 'pl-sounds-fold' },
+        h('summary', { text: `${theirs.length} recordings of its own, ${mb(theirs.reduce((n, s) => n + (Number(s.bytes) || 0), 0))}: `
+          + 'what they are, and who made them' }), rest);
+      fold.addEventListener('toggle', () => {
+        pg.soundsOpen = fold.open;
+        if (fold.open) draw();
+      });
+      if (pg.soundsOpen) draw();
+    }
     fill(pg.soundsBox,
-      ...theirs.map(rowOf),
+      ...few.map(rowOf), fold,
       theirs.length ? null : h('p.st-hint', { text: 'It came with no sounds of its own.' }),
       h('h3.st-h3', { text: 'Your sounds' }),
       ...own.map(rowOf),
