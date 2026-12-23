@@ -456,17 +456,18 @@ std::string Installs::remove(const std::string &id) {
   return "";
 }
 
-void Installs::sweep(const fs::path &root) {
+std::vector<fs::path> Installs::leftovers() const {
   const auto old = [](const std::string &n) {
-    return n.starts_with(".old-") || n.starts_with(".staging-") || n.starts_with(".tmp-");
+    return n.starts_with(".old-") || n.starts_with(".staging-") || n.starts_with(".tmp-") || n.starts_with(".work-");
   };
-  const fs::path r = disk::deep(root);
-  for (const std::string &n : disk::names(r).value_or(std::vector<std::string>())) {
-    if (old(n)) disk::remove(r / disk::path(n));
+  std::vector<fs::path> out;
+  for (const std::string &n : disk::names(root).value_or(std::vector<std::string>())) {
+    if (old(n)) out.push_back(root / disk::path(n));
     if (n[0] == '.') continue;
-    for (const std::string &x : disk::names(r / disk::path(n)).value_or(std::vector<std::string>()))
-      if (old(x)) disk::remove(r / disk::path(n) / disk::path(x));
+    for (const std::string &x : disk::names(root / disk::path(n)).value_or(std::vector<std::string>()))
+      if (old(x)) out.push_back(root / disk::path(n) / disk::path(x));
   }
+  return out;
 }
 
 // ---- storage ------------------------------------------------------------------------------------------------------

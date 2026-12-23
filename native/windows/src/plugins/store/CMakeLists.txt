@@ -10,7 +10,8 @@ target_compile_definitions(win_plugins_third_party PUBLIC MINIZ_NO_STDIO MINIZ_N
 target_compile_options(win_plugins_third_party PRIVATE -w)
 
 add_library(win_plugins_store STATIC manifest.cpp grants.cpp signing.cpp sha256.cpp disk.cpp files.cpp zip.cpp catalog.cpp
-  queue.cpp installs.cpp autoupdate.cpp pack.cpp)
+  queue.cpp installs.cpp autoupdate.cpp pack.cpp
+  net_win.cpp plugins.cpp catalog_host.cpp packs.cpp)
 target_include_directories(win_plugins_store PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(win_plugins_store PUBLIC win_plugins_base PRIVATE rig_hostkit win_plugins_third_party)
 if(WIN32)

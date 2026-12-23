@@ -49,8 +49,8 @@ class Installs {
   /** "" = gone, else why not. */
   std::string remove(const std::string &id);
   std::function<bool(const std::string &id, const std::string &version)> revokedCheck;
-  /** What an earlier run left half done. On a worker. */
-  static void sweep(const fs::path &root);
+  /** What an earlier run left half done: asked before this one begins anything. */
+  std::vector<fs::path> leftovers() const;
 
   // ---- remembered
   const J &of(const std::string &id) const;
