@@ -131,10 +131,14 @@ TEST_SUITE("win-shell") {
       CHECK(r.find("\"path\"") != std::string::npos);
     }
     CHECK(count(d) == 10);
-    CHECK(fs::exists(d / "rig-20261223-100012.json"));
+    CHECK(fs::exists(d / "rig-20261223-100012.json"));  // the thirteenth
     CHECK_FALSE(fs::exists(d / "rig-20261223-100000.json"));
-    backups::write(d, kLibrary, false, "20261223-100012");
-    CHECK(fs::exists(d / "rig-20261223-100012-1.json"));
+    for (int i = 0; i < 10; ++i) backups::write(d, kLibrary, false, "20261223-100012");
+    CHECK(fs::exists(d / "rig-20261223-100012-10.json"));
+    // copied files can all have one time: then the names decide, and a number is a number
+    const auto same = fs::last_write_time(d / "rig-20261223-100012-10.json");
+    for (const auto &e : fs::directory_iterator(d)) fs::last_write_time(e.path(), same);
+    CHECK(backups::latest(d)->path.filename() == "rig-20261223-100012-10.json");
     // a cut-off file, a song file, a newer app's: skipped
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     backups::write(d, kLibrary.substr(0, 30), false, "20261224-000000");
@@ -144,7 +148,7 @@ TEST_SUITE("win-shell") {
     writeFile(d / "notes.json", kLibrary);
     const auto f = backups::latest(d);
     REQUIRE(f);
-    CHECK(f->path.filename() == "rig-20261223-100012-1.json");
+    CHECK(f->path.filename() == "rig-20261223-100012-10.json");
     const Json j(backups::payload(*f, "backups"));
     CHECK(jstr(j.root(), "origin") == "rig://app");
     CHECK(jstr(j.root(), "text") == kLibrary);
@@ -179,7 +183,12 @@ TEST_SUITE("win-shell") {
     CHECK(s.find("%USERPROFILE%\\\\x") != std::string::npos);
     CHECK(s.find("by (user) on (computer), desk-10") != std::string::npos);
     CHECK(redact("maximum", "C:\\Users\\max", "max", "") == "maximum");  // a name inside a word is a word
-    CHECK(redact("C:\\Users\\maxine", "C:\\Users\\max", "", "") == "C:\\Users\\maxine");
+    CHECK(redact("D:\\Leute\\maxine D:\\Leute\\max\\x", "D:\\Leute\\max", "", "") == "D:\\Leute\\maxine %USERPROFILE%\\x");
+    // the short name Windows gives a long one, in a log line, in JSON, and at the end of a line
+    const std::string log = "a C:\\Users\\RUNNER~1\\AppData\\x \"C:\\\\Users\\\\RUNNER~1\\\\y\" c:/users/runner~1/z\r\nC:\\Users\\Jo Ann\r\nend";
+    CHECK(redact(log, "C:\\Users\\runneradmin", "runneradmin", "") ==
+          "a %USERPROFILE%\\AppData\\x \"%USERPROFILE%\\\\y\" %USERPROFILE%/z\r\n%USERPROFILE%\r\nend");
+    CHECK(redact("C:\\Users\\Public\\a C:\\Usersx\\b", "", "", "") == "C:\\Users\\Public\\a C:\\Usersx\\b");
   }
 
   TEST_CASE("file names Windows can have") {

@@ -21,7 +21,7 @@ class SelfTest;
 
 struct Launch {
   bool selfTest = false;   // a child of --self-test: nothing asks, nothing opens, no sound card
-  std::string phase;       // main | again | crash
+  std::string phase;       // main | again | lost | crash | sound
   fs::path out;            // the self-test's results
   fs::path root;           // everything the app writes goes under here (the self-test); empty = the normal places
   bool devTools = false;   // --dev-tools: F12

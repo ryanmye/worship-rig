@@ -1,6 +1,6 @@
 # Worship Rig for Windows: a first alpha
 
-**This is an early version and it has hardly been tested.** It was built and checked by machines; nobody has played it on a real Windows PC yet. Please try it at home and tell us what happens. **Don't use it in a service.**
+**Nobody has played this version on a real Windows PC yet.** Please try it at home and tell us what happens. **Don't use it in a service.**
 
 It has the same sounds, songs and screens as the Mac app.
 
@@ -35,6 +35,11 @@ Windows will probably say **"Windows protected your PC"**, because the app isn't
 - ASIO drivers. The app uses Windows' own sound system, so the delay between key and sound may be longer than on a Mac. We don't know yet how it feels on real audio interfaces
 
 If another program is using your keyboard, Windows 10 may not let Worship Rig have it. Close the other program and plug the keyboard in again.
+
+## What has been checked, and what hasn't
+
+- **Checked by a machine**, on Windows Server 2025 with a pretend sound card: it installs and uninstalls, starts, plays notes, records, switches songs, keeps your songs after closing or a crash, and brings them back from a backup.
+- **Tried by nobody**: a real sound card or USB interface, the delay between key and sound, a real keyboard, a normal Windows 10 or 11 PC, a full service.
 
 ## Tell us
 

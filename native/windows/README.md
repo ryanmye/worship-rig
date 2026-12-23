@@ -21,7 +21,7 @@ rig://app/… -> webview.cpp request() -> App::serve -> files.cpp serveFile (app
 | `src/shell/crash.cpp` | the note a crash leaves |
 | `src/shell/page/` | the scripts put in at document start: `bridge.js`, then the config line, `app/js/native-shell/*.js`, `windows.js`; `stopped.html` |
 | `src/io/` | sound, MIDI, m4a decoding (`win_io.h`) |
-| `ci/app.ps1` | build, test, self-test, package. `ci/setup.nsi` the installer |
+| `ci/app.ps1` | build, test, self-test, package. `ci/setup.iss` the installer (Inno Setup) |
 
 ## Build
 
@@ -83,7 +83,12 @@ Words: `app/js/shared/platform.js` (`os()`), one flag (`rig.platform === 'window
 ## Self-test
 
 `"Worship Rig.exe" --self-test --out <folder>`: no sound card, no keyboard, nobody there; data under
-`%TEMP%\Rig José Ñandú 音 <n>`. It starts the app four times: `main` (page, bridge, songs, a key, a switch, snapshots, the
-drone, a recording, files, links, pads, My Samples, backup, pictures, a page crash), `again` (the library is still there;
-a second start; two crashes), `lost` (storage deleted, songs back from the backup), `crash` (the note). Results:
-`self-test.json`, `self-test.txt`, pictures and logs.
+`%TEMP%\Rig José Ñandú 音 <n>`. It starts the app five times: `main` (page, bridge, songs, what it costs, a key, a switch,
+snapshots, the drone, a recording, files, links, pads, My Samples, details, backup, pictures, every Settings page's words,
+a page crash), `again` (the library is still there; a second start; two crashes), `lost` (storage deleted, songs back
+from the backup), `crash` (the note), `sound` (Windows' own sound: with an output it plays, without one the page says so;
+`--only sound` runs this one alone). Results: `self-test.json`, `self-test.txt`, pictures and logs.
+
+`ci/app.ps1` runs it three times: `--only sound` on the bare machine (no sound output), everything with the virtual sound
+card of `ci/sound-card.ps1` from a folder named `Rig Jörg é`, and everything again where the installer put the app; then it
+uninstalls and checks that the program is gone and the songs' folders are not.

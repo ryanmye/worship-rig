@@ -413,8 +413,14 @@ static std::vector<Entry> list(const fs::path &dir, bool unreadable) {
     std::error_code e2;
     if (mine) v.push_back({it->path(), it->last_write_time(e2)});
   }
+  // files of one moment (Windows' clock ticks coarsely): by the name's own time, then its number, "-10" after "-9"
   std::sort(v.begin(), v.end(), [](const Entry &a, const Entry &b) {
-    return a.time != b.time ? a.time > b.time : a.path.filename() > b.path.filename();
+    if (a.time != b.time) return a.time > b.time;
+    const std::string x = U(a.path.stem());
+    const std::string y = U(b.path.stem());
+    const int day = x.compare(0, 19, y, 0, 19);
+    if (day != 0) return day > 0;
+    return x.size() != y.size() ? x.size() > y.size() : x > y;
   });
   return v;
 }
@@ -549,8 +555,36 @@ static std::string replaced(const std::string &s, const std::string &what, const
   return o;
 }
 
+/** "C:\Users\<anyone>" in every spelling, the short one Windows makes (RUNNER~1) too → "%USERPROFILE%". */
+static std::string noProfiles(const std::string &s) {
+  const auto slashes = [&s](size_t at) {  // how many \ or / there are
+    size_t n = 0;
+    while (at + n < s.size() && (s[at + n] == '\\' || s[at + n] == '/')) ++n;
+    return n;
+  };
+  std::string o;
+  for (size_t i = 0; i < s.size();) {
+    const char d = s[i];
+    const bool drive = ((d >= 'A' && d <= 'Z') || (d >= 'a' && d <= 'z')) && i + 1 < s.size() && s[i + 1] == ':';
+    const size_t one = drive ? slashes(i + 2) : 0;
+    const size_t users = i + 2 + one;
+    if (one && one <= 2 && lower(s.substr(users, 5)) == "users") {
+      const size_t two = slashes(users + 5);
+      const size_t name = users + 5 + two;
+      const size_t end = std::min(s.find_first_of("\\/:*?\"<>|\r\n", name), s.size());
+      if (two && two <= 2 && end > name && lower(s.substr(name, end - name)) != "public") {
+        o += "%USERPROFILE%";
+        i = end;
+        continue;
+      }
+    }
+    o += s[i++];
+  }
+  return o;
+}
+
 std::string redact(std::string t, const std::string &profile, const std::string &user, const std::string &computer) {
-  t = replaced(t, profile, "%USERPROFILE%", true);
+  t = noProfiles(replaced(t, profile, "%USERPROFILE%", true));  // the first: a profile that isn't under \Users
   t = replaced(t, user, "(user)", false);
   return replaced(t, computer, "(computer)", false);
 }

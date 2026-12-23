@@ -230,7 +230,10 @@ static std::wstring mutexName(const fs::path &data) {  // one app per library
 bool App::claim() {
   const std::wstring name = mutexName(paths_.data);
   mutex_ = CreateMutexW(nullptr, TRUE, name.c_str());
-  if (mutex_ && GetLastError() != ERROR_ALREADY_EXISTS) return true;
+  if (mutex_ && GetLastError() != ERROR_ALREADY_EXISTS) {
+    CreateMutexW(nullptr, FALSE, L"WorshipRigRunning");  // setup.iss waits for it; held until the end
+    return true;
+  }
   // the window may still be on its way up
   for (int i = 0; i < 50; ++i) {
     struct Look { std::wstring name; HWND hwnd; } look{name, nullptr};
@@ -439,7 +442,7 @@ void App::header() {
 
 bool App::makeEngine() {
   WinIoOptions o;
-  o.null_audio = o.null_midi = launch_.selfTest;
+  o.null_audio = o.null_midi = launch_.selfTest && launch_.phase != "sound";
   o.log = [](void *c, const char *s) { static_cast<App *>(c)->log(std::string("io: ") + s); };
   o.log_ctx = this;
   io_ = win_io_create(o);
