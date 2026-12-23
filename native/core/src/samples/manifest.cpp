@@ -424,6 +424,55 @@ const SamplerDef *SampleRegistry::find(std::string_view id) const {
   return it == defs_.end() ? nullptr : &it->second;
 }
 
+std::string fileOf(const std::string &url) {
+  const std::string_view s = kHalfSep;
+  return url.size() > s.size() && url.compare(url.size() - s.size(), s.size(), s) == 0 ? url.substr(0, url.size() - s.size())
+                                                                                      : url;
+}
+
+int nearestSample(const Layer &L, int key) {
+  int best = -1;
+  for (std::size_t i = 0; i < L.samples.size(); ++i)
+    if (best < 0 || std::abs(L.samples[i].midi - key) < std::abs(L.samples[static_cast<std::size_t>(best)].midi - key))
+      best = static_cast<int>(i);
+  return best;
+}
+
+int layerFor(const std::vector<Layer> &layers, int v) {
+  int best = -1, bd = 1 << 20;
+  for (std::size_t i = 0; i < layers.size(); ++i) {
+    const Layer &L = layers[i];
+    if (L.samples.empty()) continue;
+    const int d = v < L.lo ? L.lo - v : v > L.hi ? v - L.hi : 0;
+    if (d < bd) bd = d, best = static_cast<int>(i);
+  }
+  return best;
+}
+
+const SamplerDef *SampleRegistry::light(const SamplerDef &def, bool half, int lo, int hi) const {
+  const bool some = lo <= hi;
+  if (!half && !some) return &def;
+  const std::string key = def.id + (half ? "#h#" : "#f#") + (some ? std::to_string(lo) + "#" + std::to_string(hi) : "");
+  auto [it, made] = light_.try_emplace(key);
+  if (!made) return &it->second;
+  SamplerDef &d = it->second = def;
+  if (half) d.decodeOpts.storeInt16 = true;
+  for (Layer &L : d.layers) {
+    if (some) {
+      std::vector<char> keep(L.samples.size(), 0);
+      for (int k = std::max(0, lo); k <= std::min(127, hi); ++k)
+        if (const int n = nearestSample(L, k); n >= 0) keep[static_cast<std::size_t>(n)] = 1;
+      std::vector<SampleRef> kept;
+      for (std::size_t i = 0; i < keep.size(); ++i)
+        if (keep[i]) kept.push_back(L.samples[i]);
+      L.samples = std::move(kept);
+    }
+    if (half)
+      for (SampleRef &s : L.samples) s.url += kHalfSep;
+  }
+  return &d;
+}
+
 SampleRegistry::UserResult SampleRegistry::reloadUser(const std::string &path, const Warn &warn,
                                                       std::vector<std::string> &dropped) {
   auto collect = [&](const SamplerDef &d) {
@@ -447,6 +496,7 @@ SampleRegistry::UserResult SampleRegistry::reloadUser(const std::string &path, c
       }
     }
   }
+  light_.clear();
   for (const auto &id : oldIds) {
     collect(defs_[id]);
     defs_.erase(id);

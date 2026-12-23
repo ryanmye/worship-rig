@@ -331,6 +331,9 @@ std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token, const S
     // different instrument does. Everything on Main: always equal, so the reuse (and the render) is as before.
     if (cur.live && cur.cfg.instType == s.instType && cur.cfg.instId == s.instId &&
         paramsMatch(m_.active_.slots[i], s) && m_.active_.slots[i].instState == s.instState &&
+        // LEAN (D94): a song that didn't ask for less never plays on what one that did has loaded
+        m_.active_.slots[i].half == s.half && m_.active_.slots[i].reachLo == s.reachLo &&
+        m_.active_.slots[i].reachHi == s.reachHi &&
         !(s.instType == ext::kTypeAu && ext::ExtService::failed(cur.shell)) &&  // AUHOST (D90): "Try again"
         m_.effectivePair(m_.active_.slots[i].output) == m_.effectivePair(s.output) &&
         !(o.carry && cur.shell && cur.shell->publishedVoices() > 0 &&

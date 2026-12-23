@@ -258,12 +258,18 @@ bool parsePatch(const yyjson_val *patch, PatchSpec &out, std::string *err) {
     return false;
   }
   out.slotCount = static_cast<int>(yyjson_arr_size(slots));
+  const bool half = yyjson_is_true(yyjson_obj_get(p, "halfMemory"));  // LEAN (D94)
   std::size_t idx, max;
   yyjson_val *s;
   yyjson_arr_foreach(slots, idx, max, s) {
     if (!yyjson_is_obj(s)) continue;
     SlotPatch &sp = out.slots[idx];
     sp.present = true;
+    sp.half = half;
+    if (yyjson_val *re = yyjson_obj_get(s, "reach"); re && yyjson_is_arr(re) && yyjson_arr_size(re) == 2) {
+      const double lo = yyjson_get_num(yyjson_arr_get(re, 0)), hi = yyjson_get_num(yyjson_arr_get(re, 1));
+      if (lo >= 0 && hi <= 127 && lo <= hi) sp.reachLo = static_cast<int>(lo), sp.reachHi = static_cast<int>(hi);
+    }
     yyjson_val *inst = yyjson_obj_get(s, "instrument");
     if (inst && yyjson_is_obj(inst)) {
       yyjson_val *t = yyjson_obj_get(inst, "type"), *id = yyjson_obj_get(inst, "id");

@@ -1,7 +1,7 @@
 // LEAN (D94): what the Ambient plugin plays, as timed bridge messages for native/core/tools/rig_replay.
 //   node tools/lean/ambient-messages.mjs --plugin <Ambient folder> --mock <Ambient repository>/test/lib/mock-rig.mjs
 //     --samples <Ambient sounds folder> --mood night [--seconds 600] [--seed 3] [--surround headphones] [--nature off]
-//     [--set '{"halfMemory":true}'] > night.jsonl
+//     [--half yes] [--reach 6] > night.jsonl
 // It runs the plugin itself against its own tests' fake Rig and clock, makes the mood's song as Rig's songs.make does and
 // writes what Rig's page would send the engine. No sound, no app, seconds of work. stderr: which samples were played.
 import { existsSync, readFileSync } from 'node:fs';
@@ -48,7 +48,16 @@ await time.advance(seconds + 5);
 const made = rig.library.find((s) => s.song);
 if (!made) throw new Error(`no song for ${mood} (${rig.logs.slice(-3).join(' | ')})`);
 const { song } = buildSong(made.name, parseSong(made.song), catalog);
-Object.assign(song.patch, JSON.parse(arg('set', '{}')));
+if (arg('half') === 'yes') song.patch.halfMemory = true;
+if (arg('reach')) { // each place's keys, as this run plays them, so many semitones wider both ways
+  const by = Number(arg('reach'));
+  song.patch.slots.forEach((s, i) => {
+    const n = rig.allNotes.filter((x) => x.place === i).map((x) => x.note);
+    if (s?.instrument.type === 'sampler') {
+      s.reach = n.length ? [Math.max(0, Math.min(...n) - by), Math.min(127, Math.max(...n) + by)] : [60, 60];
+    }
+  });
+}
 const zero = Math.min(...rig.allNotes.map((n) => n.abs));
 const at = (t) => Math.max(0, Math.round((t - zero + 0.5) * 1e6) / 1e6);
 const out = [];

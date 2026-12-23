@@ -55,6 +55,12 @@ struct SamplerService::Load {
   bool asking = false;                         // FULLER: a refill's decodes are on their way
   bool attached = false;                       // NEXTSONG: its unit plays while samples are still on their way
   int tabled = 0;                              // NEXTSONG: `pending` when the last partial table was made
+  // LEAN (D94): the instrument as a whole when only a part of it is loaded, and what has been played on this unit
+  std::vector<samples::Layer> whole;
+  samples::DecodeOpts opts;
+  std::shared_ptr<samples::PlayedNotes> played;
+  std::uint64_t seenKeys[2] = {0, 0};
+  std::uint32_t seenLoud = 0;
 };
 
 SamplerService::SamplerService(Model &m) : m_(m), leases_(std::make_shared<SamplerLeases>(nullptr)) {
@@ -75,8 +81,10 @@ SamplerService::~SamplerService() {
   leases_->detach();
   for (auto &ld : loads_) ld->cancelled = true;
   for (auto &ld : short_) ld->cancelled = true;
+  for (auto &ld : reach_) ld->cancelled = true;
   loads_.clear();
   short_.clear();
+  reach_.clear();
   unattached_.clear();
 }
 
@@ -158,7 +166,7 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
     return nullptr;
   const SlotPatch &sp = spec.patch->slots[spec.channel];
   samples::CacheServiceImpl *cs = cacheService();
-  const samples::SamplerDef *d = cs ? cs->registry().find(sp.instId) : nullptr;
+  const samples::SamplerDef *d = cs ? cs->defOf(sp) : nullptr;  // LEAN (D94): what this song has of it
   if (!d) {
     m_.warn("sampler '" + sp.instId + "' is not in the sample manifest (slot stays silent)", "unsupported");
     return nullptr;
@@ -193,6 +201,7 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
   ld->channel = spec.channel;
   ld->name = d->name;
   ld->instId = sp.instId;
+  ld->opts = d->decodeOpts;
   samples::BufferCache &bc = cs->cache();
   for (std::size_t li = 0; li < d->layers.size(); ++li) {
     ld->layers.emplace_back(d->layers[li].lo, d->layers[li].hi);
@@ -205,6 +214,17 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
       e.job.midi = smp.midi;
       e.job.opts = d->decodeOpts;
       ld->entries.push_back(std::move(e));
+    }
+  }
+  if (sp.hasReach()) {  // LEAN (D94)
+    if (const samples::SamplerDef *all = cs->defOf([&] {
+          SlotPatch w = sp;
+          w.reachLo = 1, w.reachHi = 0;
+          return w;
+        }())) {
+      ld->whole = all->layers;
+      ld->played = s.played;
+      reach_.push_back(ld);
     }
   }
   loads_.push_back(ld);
@@ -333,19 +353,74 @@ void SamplerService::refill(double t) {
     ++a.ld->pending;
     a.ld->asking = true;
   }
-  for (Ask &a : now) {
-    std::weak_ptr<Load> w = a.ld;
-    auto leases = leases_;
-    const std::size_t idx = a.entry;
-    bc.requestJob(a.ld->entries[idx].job, 0, true, [this, w, leases, idx](const SampleBuffer *b) {
-      std::shared_ptr<Load> l = w.lock();
-      if (!l) return leases->release(b);
-      if (l->cancelled) leases->release(b);
-      else l->entries[idx].buf = b;
-      if (--l->pending == 0) refillDone(l);
-    });
-  }
+  for (Ask &a : now) request(a.ld, a.entry, 0);
   armRefill(t);
+}
+
+/** One sample of a unit that plays: decoded and into its next table (`pending` counts it already). */
+void SamplerService::request(const std::shared_ptr<Load> &ld, std::size_t idx, int priority) {
+  std::weak_ptr<Load> w = ld;
+  auto leases = leases_;
+  cacheService()->cache().requestJob(ld->entries[idx].job, priority, true, [this, w, leases, idx](const SampleBuffer *b) {
+    std::shared_ptr<Load> l = w.lock();
+    if (!l) return leases->release(b);
+    if (l->cancelled) leases->release(b);
+    else l->entries[idx].buf = b;
+    if (--l->pending == 0) refillDone(l);
+  });
+}
+
+// ---- LEAN (D94): a key outside what the song said it would play -----------------------------------------------------
+
+void SamplerService::armReach(double t) {
+  if (reachArmed_ || reach_.empty()) return;
+  reachArmed_ = true;
+  m_.sink().at(t + 0.2, [this](double tt) { lookReach(tt); });
+}
+
+void SamplerService::lookReach(double t) {
+  reachArmed_ = false;
+  // the unit is gone when nobody but the load holds its note
+  reach_.erase(std::remove_if(reach_.begin(), reach_.end(),
+                              [](const auto &l) { return l->cancelled || l->lastNote.use_count() < 2; }),
+               reach_.end());
+  samples::CacheServiceImpl *cs = cacheService();
+  if (!cs) return;
+  for (const auto &ld : reach_) {
+    if (ld->pending || ld->commitsAtBuild == commits_) continue;  // its samples are on their way, or it isn't on yet
+    const std::uint64_t keys[2] = {ld->played->keys[0].load(std::memory_order_relaxed),
+                                   ld->played->keys[1].load(std::memory_order_relaxed)};
+    const std::uint32_t loud = ld->played->loud.load(std::memory_order_relaxed);
+    if (keys[0] == ld->seenKeys[0] && keys[1] == ld->seenKeys[1] && loud == ld->seenLoud) continue;
+    ld->seenKeys[0] = keys[0], ld->seenKeys[1] = keys[1], ld->seenLoud = loud;
+    std::vector<char> layers(ld->whole.size(), 0);
+    for (int v = 0; v < 128; ++v)
+      if (loud >> (v >> 2) & 1)
+        if (const int l = samples::layerFor(ld->whole, v); l >= 0) layers[static_cast<std::size_t>(l)] = 1;
+    std::vector<std::size_t> add;
+    for (std::size_t l = 0; l < layers.size(); ++l)
+      for (int k = 0; layers[l] && k < 128; ++k) {
+        if (!(keys[k >> 6] >> (k & 63) & 1)) continue;
+        const int n = samples::nearestSample(ld->whole[l], k);
+        if (n < 0) continue;
+        const samples::SampleRef &smp = ld->whole[l].samples[static_cast<std::size_t>(n)];
+        if (std::any_of(ld->entries.begin(), ld->entries.end(), [&](const Load::Entry &e) { return e.job.url == smp.url; }))
+          continue;
+        Load::Entry e;
+        e.layer = l;
+        e.midi = smp.midi;
+        e.job = {smp.url, smp.midi, ld->opts};
+        e.key = cs->cache().keyOf(smp.url, smp.midi, ld->opts.maxSec);
+        add.push_back(ld->entries.size());
+        ld->entries.push_back(std::move(e));
+      }
+    if (add.empty()) continue;
+    reached_ += add.size();
+    ld->pending += static_cast<int>(add.size());
+    ld->asking = true;
+    for (const std::size_t i : add) request(ld, i, -1);
+  }
+  armReach(t);
 }
 
 /** A refill's decodes have landed: the unit gets a whole table, what it had and what came. */
@@ -364,6 +439,7 @@ void SamplerService::refillDone(const std::shared_ptr<Load> &ld) {
   ++refilled_;
   m_.sendOwned(instSlot(static_cast<std::size_t>(ld->channel)), opOf(SamplerOp::Zones), z, -1.0, ld->instSeq);
   if (!lacking(*ld)) short_.erase(std::remove(short_.begin(), short_.end(), ld), short_.end());
+  else keepShort(ld);  // LEAN (D94): one that was asked for by a played key and refused for room
 }
 
 void SamplerService::onCommit(const PatchSpec &patch, double when) {
@@ -393,7 +469,12 @@ void SamplerService::onCommit(const PatchSpec &patch, double when) {
     });
     if (ld->attached) sendPartial(*ld, when);
   }
+  for (auto &ld : reach_) {  // LEAN (D94)
+    const auto ch = static_cast<std::size_t>(ld->channel);
+    if (ch >= slots || !patch.slots[ch].present || patch.slots[ch].instId != ld->instId) ld->cancelled = true;
+  }
   armGrow(std::max(when, m_.now()));
+  armReach(std::max(when, m_.now()));
   ++commits_;
   std::vector<std::shared_ptr<Load>> done;
   done.swap(unattached_);
@@ -424,7 +505,7 @@ std::string SamplerService::statsFields() {
   for (const auto &ld : short_) lacks += lacking(*ld);
   return "\"samplersBuilt\":" + std::to_string(built_) + ",\"samplerLateTables\":" + std::to_string(lateTables_) +
          ",\"samplesLacking\":" + std::to_string(lacks) + ",\"samplesRefilled\":" + std::to_string(refilled_) +
-         ",\"samplesComing\":" + std::to_string(coming) + ",\"samplerPartialTables\":" + std::to_string(grown_);
+         ",\"samplesReached\":" + std::to_string(reached_) + ",\"samplesComing\":" + std::to_string(coming) + ",\"samplerPartialTables\":" + std::to_string(grown_);
 }
 
 }  // namespace rig
