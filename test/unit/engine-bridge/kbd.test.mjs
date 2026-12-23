@@ -75,6 +75,19 @@ test('ATTACK (D72): a note\'s own fade goes only to a core with noteFade, clampe
   r.mock.close();
 });
 
+test('ALIVE (D99): the pedal\'s place goes only to a core with pedalDepth, and moves no sustain', async () => {
+  const r = rig();
+  assert.equal(r.engine.pedalDepth(0.4), false, 'before hello answers');
+  await r.engine.start();
+  assert.equal(r.engine.pedalDepth(0.4), true);
+  r.engine._info = { ...r.engine._info, caps: r.engine._info.caps.filter((c) => c !== 'pedalDepth') };
+  assert.equal(r.engine.pedalDepth(0.5), false, 'an older core');
+  await flush();
+  const got = sent(r.log, 'play').filter((m) => m.e === 'pedal').map(({ v: _v, op: _o, id: _i, ...m }) => m);
+  assert.deepEqual(got, [{ e: 'pedal', value: 0.4 }]);
+  r.mock.close();
+});
+
 test('ATTACK (D73): pluginLevel goes only to a core with noteLevel; null = the session is over', async () => {
   const r = rig();
   assert.equal(r.engine.pluginLevel({ level: 1, secs: 1 }), false, 'before hello answers');

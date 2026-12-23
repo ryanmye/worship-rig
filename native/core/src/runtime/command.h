@@ -119,6 +119,8 @@ inline constexpr std::uint32_t kFadeNoteKilled = 0x100;
 /** ATTACK (D72): Command::sub flags of an Op::NoteOn. kNoteFade: the note fades in over f.d seconds. kNoteCarry (with
  *  it): the note carries a mono line on, so its fade-in starts at the level the line's last voice had reached. */
 inline constexpr std::uint16_t kNoteFade = 1, kNoteCarry = 2;
+/** ALIVE (D99): Command::sub of an Op::Sustain that says where the pedal is: f.a = 0 (up) .. 1 (down). */
+inline constexpr std::uint16_t kPedalDepth = 1;
 /** ATTACK (D73): the note is a plugin's (its voices follow Op::PluginLevel). Op::LegatoTo carries it in f.b (1 / 0). */
 inline constexpr std::uint16_t kNotePlugin = 4;
 /** ARP (D76): Command::sub flag of a NoteOn and its NoteOff: a step sent ahead (f.e = its number); see Op::StepCut. */

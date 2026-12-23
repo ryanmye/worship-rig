@@ -136,6 +136,9 @@ class Perform {
   bool noteOnTouch(int note, int vel, double when, const Touch *kbd, NoteOwn own = {});
   bool noteOff(int note, double when);
   bool sustain(bool down, double when);
+  /** ALIVE (D99): where the pedal is, 0 (up) .. 1 (down), from a keyboard that says so. Holds nothing and lets go of
+   *  nothing (`sustain` does); only a sampler whose manifest asks for half pedalling hears it. */
+  bool pedalDepth(double x, double when);
 
   // ---- KBD (D42): notes and pedals with a source (perform.cpp "per-source notes") ---------------------------------
   // The controller sends every source's note-on / note-off and every input's pedal (it no longer nets them itself
@@ -405,8 +408,10 @@ class Perform {
   struct External {  // AUHOST (D90): as last sent, by channel id
     bool pedal = false;
     double range = -1, wheel[2] = {NAN, NAN};
+    double depth = 0;  // ALIVE (D99): the pedal, as a sampler that asked was told
   };
   std::map<std::uint32_t, External> external_;
+  double depth_ = NAN;  // ALIVE (D99)
   double modMoved_ = NAN, exprMoved_ = NAN;  // the wheels since launch; NaN = never touched
   std::vector<TapeSeg> tapeSegs_;
   std::uint32_t tapeSeq_ = 0;

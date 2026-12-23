@@ -56,6 +56,8 @@ class SamplerService final : public Service {
 
   /** The resolved manifest entry of a sampler id (null: unknown, or no cache service). */
   const samples::SamplerDef *def(const std::string &id);
+  /** ALIVE (D99): this sampler wants to know where the pedal is (key-up sounds, half pedal). */
+  bool wantsPedal(const std::string &id);
 
  private:
   struct Load;

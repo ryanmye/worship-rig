@@ -442,9 +442,9 @@ The full remote stays off by default; none of these is reachable with it off.
       - **Measured, not invented:** timing against the beat, touch per voice (bass, inner, top), note lengths and when the
         pedal changes, which figure follows which; then figures cut from real bars and fitted to the chord, checked against
         playing that was held back.
-      - **A more alive piano.** The bundled grand has three velocity layers, few recorded notes and one take of each, so a
-        repeated note is the same sound again: more layers, more than one take a note, half pedal, string resonance. Try the same MIDI on a richer piano
-        first: that tells how much of the stiffness is the sound.
+      - **A more alive piano: built for 2.9 (D99)** as an optional pack (a Steinway D, CC BY 4.0) with the core's half: even levels, another
+        take for a repeated note, key-up sounds, half pedal. Open: Ryan's ear; whether the bundled grand gets even levels too (free, but
+        it changes old songs); the page in Settings that offers packs (proposal in D99); where the pack is hosted.
       **M to L; starts with a recording from Ryan.**
 - [ ] **Plugin hosting (Sunday Keys gap).** Audio Unit instruments on the Mac: built for 2.7 as a beta, off (D90). To leave the beta: a
       few evenings with real plugins (a sampler with a big library, a synth, a piano), Intel-only ones, windows that resize. Left out so

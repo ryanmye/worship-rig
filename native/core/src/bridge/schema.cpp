@@ -130,7 +130,6 @@ constexpr OpSpec kOps[] = {RIG_OP("hello", kHello),   RIG_OP("audio", kAudio),  
 
 constexpr VariantSpec kVariants[] = {{"play", "e", "on", "n|vel"},
                                      {"play", "e", "off", "n"},
-                                     {"play", "e", "pedal", "down"},
                                      {"play", "e", "wheel", "src|value"},
                                      {"play", "e", "bend", "x"},
                                      {"play", "e", "spot", "spot|pos"},

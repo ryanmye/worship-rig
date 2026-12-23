@@ -1191,6 +1191,22 @@ export class BridgeEngine extends EventTarget {
     return true;
   }
 
+  /**
+   * ALIVE (D99): the pedal's place, 0 (up) to 1 (down). It holds nothing and lets go of nothing (`sustain` does): a
+   * piano made for half pedalling damps by it. Only to a core with `pedalDepths`.
+   * @param {number} value
+   * @returns {boolean}
+   */
+  pedalDepth(value) {
+    if (!this._started || !this.pedalDepths) return false;
+    this._send('play', { e: 'pedal', value });
+    return true;
+  }
+  /** @returns {boolean} the core takes the pedal's place: hello capability 'pedalDepth' (minor 14) */
+  get pedalDepths() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('pedalDepth'));
+  }
+
   sustain(down, { when, from } = {}) {
     if (!this._started) return false;
     const f = this._fromArg(from);

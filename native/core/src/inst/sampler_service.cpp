@@ -49,7 +49,7 @@ struct SamplerService::Load {
   std::uint64_t commitsAtBuild = 0;  // CORE2A: SamplerService::commits_ when the unit was built
   bool issued = false, cancelled = false;
   std::string name, instId;
-  std::vector<std::pair<int, int>> layers;  // lo, hi (def order: sorted by lo)
+  std::vector<SamplerZones::Layer> layers;  // without their samples (def order: sorted by lo)
   std::vector<Entry> entries;
   std::shared_ptr<std::atomic<int>> lastNote;  // FULLER: SamplerSetup::lastNote
   bool asking = false;                         // FULLER: a refill's decodes are on their way
@@ -101,6 +101,11 @@ samples::CacheServiceImpl *SamplerService::cacheService() {
   return cs;
 }
 
+bool SamplerService::wantsPedal(const std::string &id) {
+  const samples::SamplerDef *d = def(id);
+  return d && (d->alive.pedal || d->alive.fall > 0);
+}
+
 const samples::SamplerDef *SamplerService::def(const std::string &id) {
   samples::CacheServiceImpl *cs = cacheService();
   return cs ? cs->registry().find(id) : nullptr;
@@ -112,9 +117,7 @@ SamplerZones *SamplerService::makeTable(Load &ld, bool final) {
   z->leases = leases_;
   samples::CacheServiceImpl *cs = final ? nullptr : cacheService();
   for (std::size_t li = 0; li < ld.layers.size(); ++li) {
-    SamplerZones::Layer L;
-    L.lo = ld.layers[li].first;
-    L.hi = ld.layers[li].second;
+    SamplerZones::Layer L = ld.layers[li];
     for (auto &e : ld.entries) {
       if (e.layer != li) continue;
       const SampleBuffer *b = e.buf;
@@ -172,7 +175,12 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
     return nullptr;
   }
   SamplerSetup s;
-  s.multiLayer = d->layers.size() > 1;
+  s.multiLayer = std::count_if(d->layers.begin(), d->layers.end(), [](const samples::Layer &l) { return !l.release; }) > 1;
+  s.alive = d->alive;  // ALIVE (D99)
+  s.seed = env.seed;
+  if (d->alive.smooth)
+    for (const samples::Layer &l : d->layers)
+      if (!l.release) s.curve.emplace_back((l.lo + l.hi) / 2.0, l.level);
   s.gainTrimDb = d->gainTrimDb;
   s.undampedFrom = d->undampedFrom;
   s.instSeq = spec.instSeq;
@@ -204,7 +212,10 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
   ld->opts = d->decodeOpts;
   samples::BufferCache &bc = cs->cache();
   for (std::size_t li = 0; li < d->layers.size(); ++li) {
-    ld->layers.emplace_back(d->layers[li].lo, d->layers[li].hi);
+    {
+      const samples::Layer &l = d->layers[li];
+      ld->layers.push_back({l.lo, l.hi, {}, l.level, l.gain, l.release});
+    }
     for (const auto &smp : d->layers[li].samples) {
       Load::Entry e;
       e.layer = li;

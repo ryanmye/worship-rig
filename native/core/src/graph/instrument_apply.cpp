@@ -34,7 +34,8 @@ void Instrument::apply(const Command &c) {
       kill();
       break;
     case Op::Sustain:
-      sustain(c.aux != 0, c.frame);
+      if (c.sub == kPedalDepth) pedalAt(c.f.a, c.frame);  // INTERFACE-CHANGE(ALIVE) D99
+      else sustain(c.aux != 0, c.frame);
       break;
     case Op::Bend:
       setBendRange(c.f.a, c.f.b, c.frame);

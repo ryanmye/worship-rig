@@ -127,8 +127,9 @@ void opHello(Engine &e, const Req &r) {
   // INTERFACE-CHANGE(SHIMMER) D77: minor 12 = the rows fx.reverb.shimmer / shimmerFifth, capability "roomShimmer"
   // INTERFACE-CHANGE(NEXTSONG) D91: minor 13 = `prepare {first, carry, padFade, pads}`, `cache {parts, now}`, `first` in
   // the sampleStatus reply and the `samples` event; capability "firstNotes"
+  // INTERFACE-CHANGE(ALIVE) D99: minor 14 = `play {e:'pedal', value}` (the pedal's place), capability "pedalDepth"
   // INTERFACE-CHANGE(ARP) D76: minor 12 = the rows slots.<i>.arp* and slots.<i>.chord*, capability "noteFx"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 13).kv("engine", rig_version_string());
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 14).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -137,6 +138,7 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("getParam");  // INTERFACE-CHANGE(CORE2B) (additive, minor 5)
   j.elemStr("noteSource");  // INTERFACE-CHANGE(KBD, D42) (additive, minor 6)
   j.elemStr("outputs");     // INTERFACE-CHANGE(OUT) D42 (additive, minor 7)
+  j.elemStr("pedalDepth");  // INTERFACE-CHANGE(ALIVE) D99
   j.elemStr("noteSlot");    // INTERFACE-CHANGE(PLAYNOTES) D67 (additive, minor 8)
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
   j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
@@ -335,7 +337,13 @@ void opPlay(Engine &e, const Req &r) {
     done = true;
   } else if (k == "pedal") {  // bool-returning skeletons answer {ok:false} until T14 implements them
     const bool down = yyjson_is_true(yyjson_obj_get(r.m, "down"));
-    done = hasFrom ? m.sustainSrc(from, down, when) : m.sustain(down, when);
+    // INTERFACE-CHANGE(ALIVE) D99: `value` = the pedal's place, 0 .. 1. It goes first, so a lift knows where it stopped
+    yyjson_val *const v = yyjson_obj_get(r.m, "value");
+    yyjson_val *const v0 = yyjson_obj_get(r.m, "down");
+    const bool moves = v0 && !yyjson_is_null(v0);
+    if (!moves && !yyjson_is_num(v)) return fail(e, r, "bad-request", "play pedal: 'down' is required");
+    if (yyjson_is_num(v)) done = m.perform().pedalDepth(yyjson_get_num(v), when);
+    if (moves) done = hasFrom ? m.sustainSrc(from, down, when) : m.sustain(down, when);
   } else if (k == "wheel") {
     const char *src = getStr(r.m, "src");
     done = m.setWheel(src ? src : "mod", getNum(r.m, "value", 0.0), when, getNum(r.m, "glide", 0.0));

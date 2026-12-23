@@ -53,6 +53,24 @@ No pitch, tuning, or timbral changes were made.
 
 ---
 
+## bitKlavier Grand (CC-BY 4.0) — optional pack, not in the app
+
+- **Title:** The bitKlavier Grand, microphones "Stage Lid ORTF" (a Steinway D, Taplin Auditorium, Princeton University, 2021)
+- **Authors:** recorded by Andrés Villalta, played by Matt Wang, edited and denoised by Jeff Gordon, Katie Chou, Christien Ayers, Matt Wang
+  and Dan Trueman; producer Dan Trueman
+- **License:** Creative Commons Attribution 4.0 International — https://creativecommons.org/licenses/by/4.0/ (stated on the source's page and
+  on the archive's)
+- **Source URL:** https://bitklavier.com/the-bitklavier-grand/ and https://archive.org/details/bitKlavierGrand_StageLidORTF_48k24b
+
+Used in: the optional packs "Concert Grand" and "Concert Grand (small)" (`tools/samples/piano-pack/`). The audio is not in this repository
+and not in the app; the pack carries this attribution in its manifest and in "About these sounds.txt".
+
+**Modifications from the original:** 10 (small: 8) of the 16 velocity layers; silence before the hammer trimmed; every file brought to its
+layer's level; keys more than 3 cents off their neighbours repitched; ends cut and faded (up to 15 s; small: 8 s); every third of the
+key-release sounds; 24-bit WAV to 16-bit FLAC with dither. Neither the authors nor Princeton University endorse Worship Rig.
+
+---
+
 ## VS Chamber Orchestra 2: Community Edition — Upright Piano (CC0 1.0)
 
 - **Title:** VS Chamber Orchestra 2: Community Edition (VSCO 2 CE), instrument "Upright Piano"

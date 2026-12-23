@@ -18842,3 +18842,44 @@ Mac only; the iPad and Chrome have no plugins, and nothing changes there.
 ### Tests
 
 - `test/phase1/shell/come-in.test.mjs`, ui-v6 `D98`, ctest `reverb` ("a room over seconds"), `click` (`bar`); scenes, scene-names and dialogs for 5.
+
+## ALIVE (2.9): a piano that answers the hand (D99)
+
+Why, in numbers. Four pieces written as human playing (`dry`, offline, the same notes on every piano):
+
+| | today's grand | the new pack |
+| --- | --- | --- |
+| loudness, velocity 16 to 52 | 2.8 dB in all, then 4 to 7 dB from 52 to 53 and again from 96 to 97 | even, no step over 1.1 dB for 2 velocities |
+| a clearly different touch (8 or more) that comes out equally loud (within 1 dB): soft chords / hymn / arpeggio / ballad | 78 / 57 / 40 / 19 % | 0 % |
+| notes that are the same recording at the same level as one within the last 6 s: soft chords / hymn / arpeggio / ballad | 82 / 41 / 35 / 24 % | never twice in a row on one key |
+| the same key again, same touch: spectrum differs by | 0.00 dB | 2.2 dB (small pack 4.0) |
+
+### Sample manifests: new optional fields (native core; the web engine ignores them, and so does an older Rig)
+
+- `layers[].level` (dB, 0 = the loudest): how loud the layer is in the middle of its `vel`; `layers[].gain` (dB): what its files need
+  for that. With `level` on **every** layer the levels are joined to one curve and the 10 dB of a layered sampler no longer applies (the
+  dynamic range setting still widens it). One without: the files' own levels, as before.
+- `takes` 1..3: a key struck again takes another recording: its layer's or that of a layer beside it (up to 5 dB away, the same sampled
+  key), at the note's own loudness, never the one it had last. By the engine's seed, so a render repeats.
+- `halfPedal: true`: the pedal catches what still rings, and between 28 and 63 of 127 it damps by halves (up to 14 s to -60 dB).
+- A layer `{"role": "release", "vel": [999, 999], "dir", "notes", "level", "fall"}`: key-up sounds, `fall` dB quieter a second the note
+  was held; not while the damper is off the string. No velocity reaches 999, so an older Rig plays the piano without them.
+- Nothing of this in a manifest = bit-identical (checked: a piece with pedal on the bundled grand against 2.8, byte for byte).
+
+### Core, bridge
+
+- `Op::Sustain` sub `kPedalDepth` (f.a = 0..1) -> `Instrument::pedalAt`; only samplers whose manifest asks get it (`Perform::syncExternal`).
+- `play {e: 'pedal', value: 0..1}` (hello minor 14, capability `pedalDepth`, contract 1.8.0): the pedal's place. It holds nothing and lets
+  go of nothing; `down` still does. The controller sends it only for a pedal that has sent something between 0 and 127, and before the
+  sustain it leads to. A pedal whose notes are held per keyboard (KBD) counts as on or off.
+- `SamplerInstrument::lastSample`, `keyUps` (tests).
+
+### The pack (`tools/samples/piano-pack`; the audio is not in git)
+
+`measure.py`, `build.py`, `full.json` (10 layers), `small.json` (8 shorter layers): 30 keys a layer, 16-bit FLAC, 48 kHz.
+
+| | on disk | in memory | processor (arpeggio, a core) |
+| --- | --- | --- | --- |
+| today's grand | 21 MB of mp3 | 403 MB | 0.7 % |
+| Concert Grand | 112 MB | 539 MB (`storage: int16`), 393 with `reach` C2 to C6 | 0.7 % |
+| Concert Grand (small) | 55 MB | 251 MB, 179 with `reach` | 0.7 % |
