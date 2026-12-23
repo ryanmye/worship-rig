@@ -685,12 +685,16 @@ function setBanner(id, b) {
 function layoutBanners() {
   requestAnimationFrame(() => document.documentElement.style.setProperty('--banner-h', `${bannersEl.offsetHeight}px`));
 }
+/** The Windows app starts the sound by itself as soon as there is an output (src/io), so there it says what to plug in. */
+const noOutput = () => isWindows(rig) && engine.ctx?.state === 'closed';
+const stoppedText = () => (noOutput() ? 'No sound output. Plug in headphones or an interface, or turn one on in Windows’ '
+  + 'sound settings. The sound starts by itself then.' : say('audioStopped'));
 function setAudioBanner(state) {
   const on = state === 'stalled' || state === 'restarting';
   if (on === !audioBanner.hidden && !on) return;
   audioBanner.hidden = !on;
   if (state === 'stalled') {
-    setText(audioBanner.querySelector('.banner-msg'), say('audioStopped'));
+    setText(audioBanner.querySelector('.banner-msg'), stoppedText());
     restartBtn.disabled = false;
   } else if (state === 'restarting') setText(audioBanner.querySelector('.banner-msg'), 'Restarting sound…');
   layoutBanners();
@@ -1148,7 +1152,7 @@ controller.addEventListener('warn', (e) => {
   plainToast(m, 'warn');
 });
 controller.addEventListener('statechange', (e) => {
-  if (e.detail?.state === 'restarted') toast(e.detail.auto ? 'Sound was restarted automatically.' : 'Sound restarted.', 'ok');
+  if (e.detail?.state === 'restarted' && !noOutput()) toast(e.detail.auto ? 'Sound was restarted automatically.' : 'Sound restarted.', 'ok');
 });
 // TOUCH3 (D51): the first time a keyboard whose MIDI name names a model of shared/keyboard-models.js connects (and it
 // plays no curve of its own), one toast offers that model's starter curve. Shown once per device: `modelOffered` is
@@ -1539,7 +1543,7 @@ function audioRunning() {
   return !!(engine.ctx && engine.ctx.state === 'running');
 }
 function showOverlay() {
-  if (audioRunning() || overlayArmed) return;
+  if (audioRunning() || overlayArmed || isWindows(rig)) return; // no click starts a missing output: the banner says it
   overlayArmed = true;
   renderOverlayText();
   els.overlay.hidden = false;
@@ -1565,7 +1569,7 @@ onVoiceChange(() => {
   renderOverlayText();
   if (!lastStatus) return;
   renderMidiStatus(lastStatus);
-  if (lastStatus.audio === 'stalled') setText(audioBanner.querySelector('.banner-msg'), say('audioStopped'));
+  if (lastStatus.audio === 'stalled') setText(audioBanner.querySelector('.banner-msg'), stoppedText());
   renderReady(lastStatus);
 });
 function hideOverlay() {

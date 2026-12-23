@@ -363,7 +363,8 @@
       const i = radios.indexOf(document.activeElement);
       if (i < 0 || !['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
       e.preventDefault();
-      pick(radios[(i + 1) % radios.length].dataset.arch, true);
+      const step = ['ArrowLeft', 'ArrowUp'].includes(e.key) ? radios.length - 1 : 1;
+      pick(radios[(i + step) % radios.length].dataset.arch, true);
     });
     // A guess, never a request: Chromium tells the CPU (userAgentData); Safari and Firefox don't, so they keep the
     // default (Apple Silicon) unless the WebGL renderer names an Intel GPU. Old macOS can't be told apart here.
@@ -371,8 +372,13 @@
     const say = (t) => { note.textContent = t; note.hidden = false; };
     const guess = async () => {
       const ua = navigator.userAgent;
+      if (/Windows NT/.test(ua)) {
+        pick('windows', false);
+        say('This looks like a Windows PC. The Windows version is a first alpha.');
+        return;
+      }
       if (!/Macintosh|Mac OS X/.test(ua) || 'ontouchend' in document) {
-        say('Worship Rig is for the Mac (and the iPad, from Xcode). Open this page on your Mac to download.');
+        say('Worship Rig is for the Mac (and the iPad, from Xcode), with a first Windows alpha. Open this page on that computer to download.');
         return;
       }
       let arch = null;

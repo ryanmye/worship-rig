@@ -54,7 +54,7 @@ struct Lines {
   }
 };
 
-inline winio::AudioTimings quickAudio() { return {10, 150, 5, 20, 60, 8000}; }
+inline winio::AudioTimings quickAudio() { return {10, 150, 5, 20, 60, 40, 8000}; }
 inline winio::MidiTimings quickMidi() { return {20, 40, 8000}; }
 
 /** WinIo plus an engine wired as the shell wires them. */

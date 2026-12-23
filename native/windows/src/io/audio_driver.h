@@ -51,6 +51,12 @@ class AudioDriver {
   virtual const char *name() const = 0;
 };
 
+/**
+ * The engine's channels into the device's, by number: output 3 is output 3, whatever loudspeaker Windows takes it for.
+ * A mono device gets left and right together; what one side has more of is silent or left out. No allocation.
+ */
+void fitChannels(const float *in, std::uint32_t inChannels, float *out, std::uint32_t outChannels, std::uint32_t frames);
+
 std::unique_ptr<AudioDriver> makeNullAudioDriver();
 #ifdef _WIN32
 std::unique_ptr<AudioDriver> makeWasapiDriver(LogFn log);

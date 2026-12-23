@@ -2,6 +2,8 @@
 
 **Nobody has played this version on a real Windows PC yet.** Please try it at home and tell us what happens. **Don't use it in a service.**
 
+**If anything doesn't work, please [open a GitHub issue](https://github.com/ryanmye/worship-rig/issues/new).** What to put in it is at the bottom.
+
 It has the same sounds, songs and screens as the Mac app.
 
 ## You need
@@ -22,7 +24,7 @@ Windows will probably say **"Windows protected your PC"**, because the app isn't
 - Playing: all built-in sounds, layers, effects, the drone, snapshots, setlists, the metronome, chord charts, Easy Transpose
 - USB keyboards and controllers, and the computer's own keyboard
 - Recording to WAV
-- Your own samples, pads and song packs. Packs made on a Mac play here: copy their folders
+- Your own samples, pads and song packs, also .m4a files
 - Your songs from a Mac: *Export library* there, *Import…* here (both in Settings › Library & Backup). Setlists, snapshots and chord charts come along
 - Automatic backups of your songs
 
@@ -30,6 +32,7 @@ Windows will probably say **"Windows protected your PC"**, because the app isn't
 
 - Plugins, and the phone remote
 - Global shortcuts, and staying open in the background
+- Deleting your own sounds inside the app. Delete their folder in Explorer instead
 - Updating by itself. Look at this page for newer versions; the app never goes online to check
 - Importing from GarageBand, and Audio Units: these only exist on a Mac
 - ASIO drivers. The app uses Windows' own sound system, so the delay between key and sound may be longer than on a Mac. We don't know yet how it feels on real audio interfaces
@@ -38,8 +41,8 @@ If another program is using your keyboard, Windows 10 may not let Worship Rig ha
 
 ## What has been checked, and what hasn't
 
-- **Checked by a machine**, on Windows Server 2025 with a pretend sound card: it installs and uninstalls, starts, plays notes, records, switches songs, keeps your songs after closing or a crash, brings them back from a backup, and takes over a library from the Mac app.
-- **Tried by nobody**: a real sound card or USB interface, the delay between key and sound, a real keyboard, a normal Windows 10 or 11 PC, a full service.
+- **Checked by a machine** (Windows Server 2022 and 2025, with a virtual sound card): it plays through Windows' sound system, a full minute without a dropout; it installs and uninstalls, records, switches songs, keeps your songs after closing or a crash, brings them back from a backup, and takes over a library from the Mac app. The sound it makes matches the Mac's.
+- **Tried by nobody**: a real sound card or USB interface, the delay between key and sound, a real keyboard, unplugging things while you play, a normal Windows 10 or 11 PC, a full service.
 
 ## Tell us
 
@@ -47,6 +50,8 @@ What we most want to know: does it start, does your keyboard play, how is the de
 
 1. In Worship Rig: Settings › About › **Copy details**. Your name and folders are taken out.
 2. Open an issue at https://github.com/ryanmye/worship-rig/issues, paste, and say what you did and what you heard.
+
+No sound at all? Run **rig-win-probe.exe** from the app's folder too and paste what it says. It plays only silence.
 
 If the app closes by itself, it offers the same details the next time you open it.
 

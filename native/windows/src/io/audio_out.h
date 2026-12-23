@@ -14,9 +14,11 @@ namespace winio {
 
 struct AudioTimings {  // ms
   int tick = 250;         // how often a running stream is looked at
-  int stall = 2000;       // no callback for this long = the stream is dead, whatever Windows says
+  int stall = 4000;       // no callback for this long = the stream is dead, whatever Windows says (a Bluetooth
+                          // headset may take a second or two to wake)
   int settle = 100;       // device notices come in bursts
   int retry = 500, retryMax = 3000;  // while there is nothing to play on
+  int steady = 3000;      // a stream that ends sooner than this, three times running, isn't opened at once again
   int giveUp = 8000;      // detach() leaves a driver that doesn't close behind
 };
 

@@ -22,6 +22,7 @@ struct World {
   std::string openId;
   std::atomic<bool> pump{false}, alive{false}, closed{true};
   std::atomic<int> opens{0};
+  std::atomic<bool> dies{false};  // a stream ends as soon as it starts
   std::atomic<bool> hang{false};  // close() doesn't return
   winio::OpenRequest last;
   std::atomic<float> peak{0};
@@ -93,7 +94,7 @@ class FakeDriver final : public winio::AudioDriver {
     return false;
   }
   bool start(std::string *) override {
-    w_.pump = w_.alive = true;
+    w_.pump = w_.alive = !w_.dies;
     running_ = true;
     th_ = std::thread([this] {
       std::vector<float> buf(frames_ * channels_);
@@ -140,7 +141,7 @@ TEST_SUITE("io-audio") {
   TEST_CASE("the callback: long calls in pieces, every channel written, no allocation; silence after detach") {
     World w;
     w.outs = {dev("card", true)};
-    FakeRig r(w, {60000, 60000, 5, 20, 60, 8000});  // no watching: the test stops the calls itself
+    FakeRig r(w, {60000, 60000, 5, 20, 60, 40, 8000});  // no watching: the test stops the calls itself
     r.start();
     REQUIRE(r.events.waitFor("\"state\":\"running\""));
     r.post(R"({"v":1,"op":"prepare","id":3,"patch":{"slots":[{"instrument":{"type":"test","id":"sine"},)"
@@ -302,6 +303,36 @@ TEST_SUITE("io-audio") {
     CHECK(eventually([&] { return rig_engine_time(r.e) > t; }));
   }
 
+  TEST_CASE("a stream that dies as soon as it is opened isn't opened without end; sound returns when it holds") {
+    World w;
+    w.outs = {dev("speakers", true)};
+    FakeRig r(w, {5, 60000, 5, 20, 200, 60000, 8000});  // every life here is a short one
+    r.start();
+    REQUIRE(r.events.waitFor("\"state\":\"running\""));
+    w.dies = true;
+    w.pump = w.alive = false;
+    CHECK(r.log.waitFor("keeps stopping"));
+    const int n = w.opens;
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    CHECK(w.opens - n <= 4);  // one in 200 ms
+    CHECK(w.opens - n >= 1);
+    r.events.clear();
+    w.dies = false;
+    CHECK(eventually([&] { return !w.closed && w.alive; }));
+    CHECK(r.events.waitFor("\"state\":\"running\""));
+  }
+
+  TEST_CASE("channels go by number, whatever Windows calls them; mono gets both sides") {
+    const float in[] = {1, 2, 3, 4, 5, 6, 7, 8};  // two frames of four
+    float out[12];
+    winio::fitChannels(in, 4, out, 6, 2);
+    CHECK(std::vector<float>(out, out + 12) == std::vector<float>{1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 0, 0});
+    winio::fitChannels(in, 4, out, 2, 2);
+    CHECK(std::vector<float>(out, out + 4) == std::vector<float>{1, 2, 5, 6});
+    winio::fitChannels(in, 2, out, 1, 4);
+    CHECK(std::vector<float>(out, out + 4) == std::vector<float>{1.5f, 3.5f, 5.5f, 7.5f});
+  }
+
   TEST_CASE("the chosen output is held by another program: said in words, the default plays") {
     World w;
     w.outs = {dev("speakers", true), dev("interface", false)};
@@ -344,7 +375,7 @@ TEST_SUITE("io-audio") {
   TEST_CASE("a driver that never closes: the app goes on, a waiting stop returns, the engine can go") {
     static World w;  // the thread left behind may still look at it
     w.outs = {dev("speakers", true)};
-    FakeRig r(w, {10, 150, 5, 20, 60, 100});
+    FakeRig r(w, {10, 150, 5, 20, 60, 40, 100});
     r.start();
     REQUIRE(r.events.waitFor("\"state\":\"running\""));
     w.hang = true;
