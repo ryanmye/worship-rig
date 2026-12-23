@@ -65,6 +65,7 @@ void setUp(int fd) {
 std::ptrdiff_t recv(int fd, char *p, std::size_t n) { return ::recv(fd, p, n, 0); }
 std::ptrdiff_t send(int fd, const char *p, std::size_t n) { return ::send(fd, p, n, kSendFlags); }
 void closeSocket(int fd) { ::close(fd); }
+void part(int fd) { ::close(fd); }
 bool later() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
 std::string whyFailed() { return errno ? std::string(": ") + std::strerror(errno) : std::string(); }
 void clearError() { errno = 0; }

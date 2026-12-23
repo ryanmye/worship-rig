@@ -790,7 +790,7 @@ void Server::loopOnce() {
         std::lock_guard<std::mutex> g(mu_);
         svc_.plugins().close(c->token);
       }
-      if (c->dead && c->fd >= 0) sys::closeSocket(c->fd);
+      if (c->dead && c->fd >= 0) sys::part(c->fd);
     }
     clients_.erase(std::remove_if(clients_.begin(), clients_.end(), [](const auto &c) { return c->dead; }),
                    clients_.end());

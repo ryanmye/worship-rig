@@ -158,13 +158,12 @@ LRESULT App::message(UINT m, WPARAM w, LPARAM l) {
       return 0;
     case kForward:
       ++activations_;
-      if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
-      SetForegroundWindow(hwnd_);
+      showMain();
       return 1;
     case WM_TIMER:
       if (laterTimer(w)) return 0;
       if (w >= WebView::kAskTimer) web_.askTimer(w);
-      else if (w == kAwakeTimer) SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+      else if (w == kAwakeTimer) awake();
       else if (w == kSlowScanTimer && !started_) {
         log("My Samples takes long; the page starts without it");
         startPage();
@@ -213,7 +212,8 @@ LRESULT App::message(UINT m, WPARAM w, LPARAM l) {
       if (remote_ && (w == WTS_SESSION_LOCK || w == WTS_SESSION_UNLOCK)) remote_->screenLocked(w == WTS_SESSION_LOCK);
       return 0;
     case WM_CLOSE:
-      post([this] { closing(); });
+      if (tray_) hideMain();
+      else post([this] { closing(); });
       return 0;
     case WM_QUERYENDSESSION:
       return TRUE;
@@ -309,6 +309,7 @@ void App::place(int show) {
   WINDOWPLACEMENT p{};
   p.length = sizeof p;
   p.rcNormalPosition = rect_;
+  placed_ = show != SW_HIDE;
   p.showCmd = static_cast<UINT>(maximized_ && (show == SW_SHOWNORMAL || show == SW_SHOWDEFAULT) ? SW_SHOWMAXIMIZED : show);
   SetWindowPlacement(hwnd_, &p);
 }
@@ -316,7 +317,7 @@ void App::place(int show) {
 void App::rememberPlace() {
   WINDOWPLACEMENT p{};
   p.length = sizeof p;
-  if (launch_.selfTest || !GetWindowPlacement(hwnd_, &p)) return;
+  if (launch_.selfTest || !placed_ || !GetWindowPlacement(hwnd_, &p)) return;
   rect_ = p.rcNormalPosition;
   maximized_ = p.showCmd == SW_SHOWMAXIMIZED || (p.showCmd == SW_SHOWMINIMIZED && (p.flags & WPF_RESTORETOMAXIMIZED));
   saveSettings();
@@ -327,6 +328,7 @@ void App::saveSettings() {
   const std::string s = obj({{"window", arr({n(rect_.left), n(rect_.top), n(rect_.right), n(rect_.bottom)})},
                              {"maximized", maximized_ ? "true" : "false"},
                              {"padFolder", pads_.empty() ? "null" : q(U(pads_))},
+                             {"tray", tray_ ? "true" : "false"},
                              {"remote", remoteSettings_.json().dump()}});
   const std::string why = writeFile(paths_.data / "settings.json", s);
   if (!why.empty()) log("settings.json: " + why);
@@ -347,7 +349,7 @@ int App::ask(const std::wstring &title, const std::wstring &text, const std::vec
   for (size_t i = 0; i < buttons.size(); ++i) b.push_back({static_cast<int>(100 + i), buttons[i].c_str()});
   TASKDIALOGCONFIG c{};
   c.cbSize = sizeof c;
-  c.hwndParent = hwnd_;
+  c.hwndParent = hidden_ ? nullptr : hwnd_;
   c.hInstance = instance_;
   c.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_SIZE_TO_CONTENT;
   c.pszWindowTitle = L"Worship Rig";
@@ -394,6 +396,7 @@ int App::run(HINSTANCE instance, int show) {
     }
     maximized_ = jbool(j.root(), "maximized");
     pads_ = P(jstr(j.root(), "padFolder"));
+    tray_ = jbool(j.root(), "tray");
     if (const auto all = rigplug::J::parse(*s)) remoteSettings_ = RemoteSettings::from((*all)["remote"]);
   }
 
@@ -406,7 +409,8 @@ int App::run(HINSTANCE instance, int show) {
     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &pt, sizeof pt);
   }
 
-  if (!makeWindow(show)) return 1;
+  hidden_ = launch_.hidden && tray_;
+  if (!makeWindow(hidden_ ? SW_HIDE : show)) return 1;
   std::error_code ec;
   if (!fs::is_regular_file(paths_.app / "index.html", ec) || !fs::is_regular_file(paths_.app / "samples" / "manifest.json", ec)) {
     ask(L"Worship Rig’s files aren’t here",
@@ -425,12 +429,13 @@ int App::run(HINSTANCE instance, int show) {
     return 1;
   }
   ops();
+  makeDesk();
   if (!makeEngine()) {
     ask(L"The sound part didn’t start", L"Close Worship Rig and start it again. If it happens every time, please report "
         L"it with the log file in\n" + paths_.logs.wstring(), {L"Close"}, true);
     return 1;
   }
-  SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+  awake();
   SetTimer(hwnd_, kAwakeTimer, 30000, nullptr);
   WTSRegisterSessionNotification(hwnd_, NOTIFY_FOR_THIS_SESSION);
   remote_->screenLocked(sessionLocked());
@@ -601,6 +606,9 @@ void App::flush() {
 
 void App::pageCommitted() {
   if (remote_) remote_->pageGone();  // the old page's state isn't the new one's
+  post([this] {  // behind what the old page still asked for
+    if (desk_) desk_->releaseShortcuts();
+  });
   enginePost(kReleasePage);
   post([this] { if (plugins_) plugins_->pageReloaded(); });
 }
@@ -614,6 +622,7 @@ void App::pageFailed(bool gone, const std::string &what) {
     events_.clear();  // they were for the page that is gone
   }
   if (remote_) remote_->pageGone();
+  if (desk_) desk_->releaseShortcuts();
   enginePost(kReleasePage);
   const ULONGLONG now = GetTickCount64();
   std::erase_if(failures_, [now](ULONGLONG t) { return now - t > 60000; });
@@ -694,7 +703,7 @@ void App::shellCall(const std::string &id, yyjson_val *body) {
 
 void App::tellVisible() {
   web_.run(std::string("window.__rigShell&&__rigShell.windowVisible&&__rigShell.windowVisible(") +
-           (minimized_ ? "false" : "true") + ");");
+           (visible() ? "true" : "false") + ");");
 }
 
 void App::menu(const std::string &id) { web_.run("window.__rigShell&&__rigShell.menu&&__rigShell.menu(" + q(id) + ");"); }
@@ -720,6 +729,7 @@ void App::closing() {
     };
     if (!recording) return post(end);
     post([this, end] {
+      if (hidden_) showMain();
       if (ask(L"A recording is running", L"Stop it and close Worship Rig? The recording so far is kept.",
               {L"Stop recording and close", L"Cancel"}) != 0) {
         closing_ = false;
@@ -738,6 +748,7 @@ void App::quitNow() {
   if (finished_) return;
   finished_ = true;
   rememberPlace();
+  desk_.reset();
   ShowWindow(hwnd_, SW_HIDE);
   finish();
   DestroyWindow(hwnd_);

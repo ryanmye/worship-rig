@@ -34,6 +34,7 @@ class SelfTest {
   void mac();
   void feel();
   void remote();  // src/remote/selftest_remote.cpp
+  void desk();    // src/desk/selftest_desk.cpp
   void plugins();  // src/plugins/run/selftest_plugins.cpp
   void ambient();
   std::string probe(const std::string &id, const std::string &body, int ms = 15000, bool window = false);

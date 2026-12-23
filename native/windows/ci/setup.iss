@@ -44,6 +44,10 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs i
 [Icons]
 Name: "{autoprograms}\Worship Rig"; Filename: "{app}\Worship Rig.exe"; AppUserModelID: "RyanYe.WorshipRig"
 
+[Registry]
+; "Start with Windows" (Settings › PC) is the app's own entry; the uninstaller takes it away
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Worship Rig"; Flags: uninsdeletevalue dontcreatekey
+
 [Run]
 Filename: "{app}\Worship Rig.exe"; Description: "Open Worship Rig"; Flags: nowait postinstall skipifsilent
 ; the app updated itself (src/update): it is opened again

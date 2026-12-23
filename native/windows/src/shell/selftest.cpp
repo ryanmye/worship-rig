@@ -259,7 +259,7 @@ void SelfTest::main() {
     const i = await window.rig.getInfo();
     return { shell: window.rig.shell, platform: window.rig.platform, version: i.version, licences: (i.licenses || []).length,
       menu: window.__rigShell.menuReady(), webMidi: navigator.requestMIDIAccess && !!navigator.requestMIDIAccess.nativeMidi,
-      mac: ['garageBandScan', 'setMenuBarMode', 'audioUnits'].filter((k) => k in window.rig),
+      mac: ['garageBandScan', 'audioUnits'].filter((k) => k in window.rig),
       updates: (await window.rig.getUpdateStatus()).state };
   )JS", 10000, &e);
   {
@@ -494,6 +494,7 @@ void SelfTest::main() {
   js("window.__rig.ctx.closeSettings(); window.__rig.ctx.setView('perform');", 5000);
 
   remote();
+  desk();
 
   std::vector<std::string> errors;
   std::vector<std::string> bad;

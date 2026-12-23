@@ -47,7 +47,48 @@ void random(std::uint8_t *p, std::size_t n) {
   if (BCryptGenRandom(nullptr, p, static_cast<ULONG>(n), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) std::abort();
 }
 
-int poll(std::vector<Poll> &fds, int ms) { return WSAPoll(fds.data(), static_cast<ULONG>(fds.size()), ms); }
+namespace {
+
+/** Reads what is there; true = the other side has closed too (or is gone). */
+bool drained(int fd) {
+  char buf[4096];
+  for (int i = 0; i < 16; ++i) {
+    const int r = ::recv(raw(fd), buf, sizeof buf, 0);
+    if (r == 0) return true;
+    if (r < 0) return WSAGetLastError() != WSAEWOULDBLOCK;
+  }
+  return false;
+}
+
+struct Parting {
+  struct One {
+    int fd;
+    ULONGLONG until;
+  };
+  std::vector<One> list;
+  void tidy() {
+    const ULONGLONG now = GetTickCount64();
+    std::erase_if(list, [now](const One &o) {
+      if (!drained(o.fd) && now < o.until) return false;
+      ::closesocket(raw(o.fd));
+      return true;
+    });
+  }
+  ~Parting() {
+    for (const One &o : list) closeSocket(o.fd);
+  }
+};
+thread_local Parting gParting;
+
+}  // namespace
+
+int poll(std::vector<Poll> &fds, int ms) {
+  if (!gParting.list.empty()) {
+    gParting.tidy();
+    ms = std::min(ms, 50);
+  }
+  return WSAPoll(fds.data(), static_cast<ULONG>(fds.size()), ms);
+}
 
 int socket(int family, int type) {
   init();
@@ -77,7 +118,21 @@ std::ptrdiff_t send(int fd, const char *p, std::size_t n) {
   if (r < 0) gError = WSAGetLastError();
   return r;
 }
-void closeSocket(int fd) { ::closesocket(raw(fd)); }
+void closeSocket(int fd) {
+  ::shutdown(raw(fd), SD_SEND);
+  u_long on = 1;
+  ioctlsocket(raw(fd), static_cast<long>(FIONBIO), &on);
+  drained(fd);
+  ::closesocket(raw(fd));
+}
+void part(int fd) {
+  ::shutdown(raw(fd), SD_SEND);
+  if (gParting.list.size() >= 64) {
+    closeSocket(gParting.list.front().fd);
+    gParting.list.erase(gParting.list.begin());
+  }
+  gParting.list.push_back({fd, GetTickCount64() + 1000});
+}
 bool later() { return gError == WSAEWOULDBLOCK || gError == WSAEINTR; }
 std::string whyFailed() {
   const int e = gError ? gError : WSAGetLastError();

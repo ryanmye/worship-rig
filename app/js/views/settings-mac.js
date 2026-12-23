@@ -61,6 +61,11 @@ export function isMacPlatform(platform) {
   return !platform || platform === 'darwin' || platform === 'macos';
 }
 
+/** The Windows app's own hints: its icon has a menu, and AltGr is Ctrl+Alt there. */
+export const WINDOWS_KEYS_HINT = 'Click a shortcut, then press the new keys. Esc cancels; Delete leaves that one without '
+  + 'a shortcut. Next and previous song go through the setlist like → and ← in Perform. If your keyboard has an AltGr '
+  + 'key, include the Windows key: Ctrl+Alt alone types characters there.';
+
 /** v11-decisions: actions whose label is voice copy (shared/voice.js); the rest read HOTKEY_ACTIONS' label. */
 const LABEL_VOICE = Object.freeze({ nextSong: 'hotkeyNextSong', prevSong: 'hotkeyPrevSong' });
 const labelOf = (a) => (LABEL_VOICE[a.id] ? say(LABEL_VOICE[a.id]) : a.label);
@@ -136,7 +141,7 @@ export function mountHotkeys(d) {
   }, { class: 'st-hk-reset', 'data-testid': 'hotkey-reset' });
   const list = h('div.st-hk-list', { 'data-testid': 'hotkey-list', hidden: true },
     ...rows,
-    h('p.st-hint', { text: say('hotkeysListHint') }),
+    h('p.st-hint', { text: isWindows(rig) ? WINDOWS_KEYS_HINT : say('hotkeysListHint') }),
     mac ? h('p.st-hint', { 'data-testid': 'hotkey-mac-taken', text: say('hotkeysMacTakenHint') }) : null,
     msg,
     h('div.st-inline', {}, reset));
