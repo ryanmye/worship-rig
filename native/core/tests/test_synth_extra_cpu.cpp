@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "thread_clock.h"
 #include "helpers.h"
 
 using rigtest::contains;

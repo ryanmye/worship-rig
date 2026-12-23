@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "thread_clock.h"
 #include "api/engine.h"
 #include "io/wav.h"
 #include "test_click_detector.h"

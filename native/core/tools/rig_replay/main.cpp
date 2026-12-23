@@ -19,6 +19,7 @@
 
 #include <time.h>
 
+#include "../common/thread_clock.h"
 #include "io/wav.h"
 #include "rig/rig_engine.h"
 #include "yyjson.h"

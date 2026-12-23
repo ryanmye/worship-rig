@@ -2,7 +2,10 @@
 // same revision's renders from other systems (windows.yml's `renders` job).
 //   node identity.mjs <windows golden-out> <out dir> <name>=<golden-out> [<name>=<golden-out> ...]
 // A golden-out holds <list>/<id>.wav (cmake/run_golden.cmake). Writes identity.txt and identity.json. Differences are
-// reported, never a failure: the goldens' own tolerances decide (ctest golden.*).
+// reported, never a failure: the goldens' own tolerances decide (ctest golden.*). Files that differ from `linux` (the
+// same instruction set) are kept in <out dir>/differ, to be compared elsewhere too.
+// Known without Windows (23 December 2026): an Apple Silicon Mac and x86-64 Linux agree byte for byte in 67 of 118; the
+// largest difference in the others is -82.2 dBFS (NEON and SSE add in another order).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -51,6 +54,10 @@ for (const arg of refArgs) {
   }
   differ.sort((x, y) => y.max - x.max);
   out.against[name] = { same: same.length, differ, missing };
+  if (name === 'linux' && differ.length) {
+    fs.mkdirSync(path.join(outDir, 'differ'), { recursive: true });
+    for (const d of differ) fs.copyFileSync(win.get(d.id), path.join(outDir, 'differ', `${d.id}.wav`));
+  }
   lines.push(`${name}: ${same.length} of ${same.length + differ.length} byte-identical`
     + `${differ.length ? `; largest difference ${differ[0].maxDb} dBFS (${differ[0].id})` : ''}`
     + `${missing.length ? `; not on both: ${missing.join(', ')}` : ''}`);

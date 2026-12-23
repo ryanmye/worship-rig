@@ -15,6 +15,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "thread_clock.h"
 #include "api/engine.h"
 #include "doctest.h"
 #include "helpers.h"
