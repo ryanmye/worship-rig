@@ -724,7 +724,7 @@ test('PL8 S1: every check goes through RigSelfTestCI.policy, and its list names 
   // (SONGMAKE): the songs row, new on macos-15
   const added = ['RigSelfTestPlay.swift', 'RigSelfTestPanel.swift', 'RigSelfTestWindow.swift',
     'RigSelfTestSounds.swift', 'RigSelfTestSongs.swift', 'RigSelfTestSurround.swift',
-    'RigSelfTestAutoUpdate.swift'].map((f) => {
+    'RigSelfTestAutoUpdate.swift', 'RigSelfTestPacks.swift'].map((f) => {
     const m = /static let row = "([^"]+)"/.exec(src(f));
     assert.ok(m, `${f}: row not found`);
     return m[1];
