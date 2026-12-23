@@ -230,7 +230,13 @@ say "checking the zip and the dmg"
 mkdir -p "$work/unzip"
 ditto -x -k "$zip" "$work/unzip"
 codesign --verify --deep --strict "$work/unzip/Worship Rig.app" || die "the app in $NAME.zip does not verify"
-hdiutil verify "$dmg" > /dev/null || die "hdiutil verify $NAME.dmg failed"
+# a fresh image can be "temporarily unavailable" for a moment (GitHub, 12-23); a broken one fails every time
+verified=0
+for wait in 0 5 15; do
+  sleep "$wait"
+  if hdiutil verify "$dmg" > /dev/null; then verified=1; break; fi
+done
+[ "$verified" = 1 ] || die "hdiutil verify $NAME.dmg failed"
 mnt="$work/mnt"
 mkdir -p "$mnt"
 hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$mnt" "$dmg" > /dev/null || die "cannot attach $NAME.dmg"
