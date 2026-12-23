@@ -3,11 +3,6 @@
 // directory, realpath '<path>'": libuv's uv_strerror table).
 #include "patches.h"
 
-#include <dirent.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <cerrno>
 #include <climits>
@@ -48,9 +43,9 @@ std::vector<PackDir> listPackDirs(const std::vector<std::string> &roots, std::ve
   bool capped = false;
   for (const std::string &root : roots) {
     std::string rootReal;
-    struct stat st;
+    FsStat st;
     std::vector<Dirent> entries;
-    if (!fsRealpath(root, &rootReal, nullptr) || !fsStat(rootReal, &st, nullptr) || !S_ISDIR(st.st_mode)) continue;
+    if (!fsRealpath(root, &rootReal, nullptr) || !fsStat(rootReal, &st, nullptr) || !isDirectory(st)) continue;
     if (!fsReaddir(rootReal, &entries)) continue;
     localeSort(entries, [](const Dirent &e) -> const std::string & { return e.name; });
     for (const Dirent &e : entries) {
@@ -62,9 +57,9 @@ std::vector<PackDir> listPackDirs(const std::vector<std::string> &roots, std::ve
         break;
       }
       std::string dir;
-      struct stat ds;
+      FsStat ds;
       if (!fsRealpath(jsPathJoin(rootReal, e.name), &dir, nullptr) || !fsStat(dir, &ds, nullptr) ||
-          !S_ISDIR(ds.st_mode)) {
+          !isDirectory(ds)) {
         continue;
       }
       if (!within(rootReal, dir)) {
@@ -117,7 +112,7 @@ PackMeta readPackJson(const std::string &dir, const std::string &label, std::vec
     errors.push_back(label + "/pack.json: " + msg + "; read as \"auto\"");
     return PackMeta{};
   };
-  struct stat st;
+  FsStat st;
   FsError err;
   if (!fsStat(f, &st, &err)) return err.enoent ? PackMeta{} : bad(err.message);
   if (st.st_size > kPackJsonMaxBytes) return bad("pack.json is too large");
@@ -287,7 +282,7 @@ std::string scanUserPatchesJson(const std::vector<std::string> &roots, const Sca
       }
       const std::string abs = join3(p.dir, "songs", file);
       std::string real, text;
-      struct stat st;
+      FsStat st;
       FsError err;
       std::optional<std::string> why;
       if (!fsRealpath(abs, &real, &err)) {
@@ -296,7 +291,7 @@ std::string scanUserPatchesJson(const std::vector<std::string> &roots, const Sca
         why = "is a link to a file outside the pack";
       } else if (!fsStat(real, &st, &err)) {
         why = err.message;
-      } else if (!S_ISREG(st.st_mode)) {
+      } else if (!isRegular(st)) {
         continue;
       } else if (st.st_size > kFileMaxBytes) {
         why = "is larger than " + std::to_string(kFileMaxBytes / 1048576) + " MB";

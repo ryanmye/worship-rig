@@ -4,10 +4,13 @@
 #include <string>
 #include <vector>
 
+#include "fs_node.h"
 #include "js_json.h"
 #include "pads.h"
 #include "patches.h"
+#if !defined(_WIN32)
 #include "sample_delete.h"
+#endif
 #include "samples.h"
 #include "rig/rig_hostkit.h"
 
@@ -50,6 +53,7 @@ char *dup(const std::string &s) {
   return p;
 }
 
+#if !defined(_WIN32)
 struct CTrash {
   rig_hostkit_trash_fn fn;
   void *user;
@@ -66,6 +70,7 @@ bool noTrash(const std::string &, std::string *err, void *) {
   if (err) *err = "no trash";
   return false;
 }
+#endif
 
 }  // namespace
 
@@ -155,6 +160,8 @@ char *rig_hostkit_user_patches_checked_json(const char *roots_json) {
   }
 }
 
+#if !defined(_WIN32)  // rig_hostkit.h: Mac only
+
 char *rig_hostkit_deletable_samples(const char *roots_json, const char *protect_json) {
   try {
     return dup(deletableSamplesJson(roots(roots_json), stringList(protect_json, nullptr)));
@@ -173,6 +180,8 @@ char *rig_hostkit_trash_samples(const char *roots_json, const char *ids_json, co
     return nullptr;
   }
 }
+
+#endif
 
 char *rig_hostkit_list_pads(const char *dir) {
   try {

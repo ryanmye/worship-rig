@@ -24,9 +24,46 @@ jobs:
     if: inputs.parts != 'app'
     uses: ./.github/workflows/goldens.yml
 
-  core:
+  # the same revision's golden renders on Linux and on a Mac, for "Windows sounds like the Mac" (ci/identity.mjs)
+  renders:
     if: inputs.parts != 'app'
     needs: goldens
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, name: linux}
+          - {os: macos-15, name: mac}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: goldens
+          path: native/golden/out
+      - name: Install ninja
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y ninja-build; else brew install ninja; fi
+      - name: Render the goldens
+        working-directory: native/core
+        run: |
+          cmake --preset release
+          cmake --build build/release --target rig_render
+          ctest --test-dir build/release -L golden --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: renders-${{ matrix.name }}
+          path: native/core/build/release/golden-out
+          retention-days: 3
+
+  core:
+    # a render job that fails only leaves its comparison out
+    if: always() && inputs.parts != 'app' && needs.goldens.result == 'success'
+    needs: [goldens, renders]
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -38,6 +75,16 @@ jobs:
         with:
           name: goldens
           path: native/golden/out
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: renders-linux
+          path: native/windows/ref/linux
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: renders-mac
+          path: native/windows/ref/mac
       - name: Build and test the core
         shell: pwsh
         run: ./native/windows/ci/core.ps1

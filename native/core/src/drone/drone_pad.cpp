@@ -11,6 +11,7 @@
 #include "drone/drone_core.h"
 #include "inst/instrument.h"
 #include "inst/synth.h"
+#include "io/files.h"
 #include "model/patch.h"
 #include "num/js_math.h"
 #include "pffft.h"
@@ -237,7 +238,7 @@ PadParts padParts(const PadBakeRequest &req, const samples::HostDecodeFn &host) 
     // review M3: a huge file is not read at all, and only the first kPadMaxFileSec of a long one is kept (a pad's
     // body is in its first minute; the parts read at most padPartFrames of it)
     std::error_code ec;
-    const std::uintmax_t bytes = std::filesystem::file_size(path, ec);
+    const std::uintmax_t bytes = std::filesystem::file_size(io::toPath(path), ec);
     if (!ec && bytes > req.maxFileBytes) {
       failed[path] = baseName(path) + " is too large for a drone pad";
       return nullptr;

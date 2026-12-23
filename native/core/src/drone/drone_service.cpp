@@ -10,6 +10,7 @@
 #include "fx/reverb.h"
 #include "inst/synth_extra_voices.h"
 #include "inst/synth_patches.h"
+#include "io/files.h"
 #include "model/model.h"
 #include "model/song.h"
 #include "samples/cache_service.h"
@@ -279,8 +280,8 @@ int DroneServiceImpl::attachFiles(const yyjson_val *filesv) {
     if (yyjson_val *v = yyjson_obj_get(it, "name"); v && yyjson_is_str(v)) f.name = yyjson_get_str(v);
     yyjson_val *p = yyjson_obj_get(it, "path");
     if (!p || !yyjson_is_str(p)) p = yyjson_obj_get(it, "url");  // the web shim's {name, url}
-    if (p && yyjson_is_str(p)) f.path = yyjson_get_str(p);
-    if (!f.path.empty() && f.path[0] != '/' && !padsDir_.empty() && f.path.find("://") == std::string::npos)
+    if (p && yyjson_is_str(p)) f.path = io::cleanPath(yyjson_get_str(p));
+    if (!f.path.empty() && !io::isAbsolute(f.path) && !padsDir_.empty() && f.path.find("://") == std::string::npos)
       f.path = padsDir_ + "/" + f.path;
     list.push_back(std::move(f));
   }

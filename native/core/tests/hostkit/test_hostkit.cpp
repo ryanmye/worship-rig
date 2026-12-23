@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -40,8 +41,9 @@ struct TempDir {
     std::free(real);
   }
   ~TempDir() {
-    const std::string cmd = "rm -rf '" + path + "'";
-    if (std::system(cmd.c_str()) != 0) MESSAGE("could not remove " << path);
+    std::error_code ec;
+    std::filesystem::remove_all(std::filesystem::path(std::u8string(path.begin(), path.end())), ec);
+    if (ec) MESSAGE("could not remove " << path);
   }
   std::string file(const std::string &rel, const std::string &body) const {
     const std::string p = path + "/" + rel;
@@ -281,7 +283,9 @@ TEST_SUITE("hostkit-scan") {
     t.file("one/Cedar/songs/a.json", kSong);
     t.file("two/Cedar/songs/b.json", kSong);
     t.file("two/Instruments/manifest.json", "{}");
+#if !defined(_WIN32)  // no ':' in a Windows name
     t.file("one/col:on/songs/c.json", kSong);
+#endif
     t.file("one/\xED\x95\x9C\xEA\xB8\x80 \xF0\x9F\x8E\xB9/songs/\xE8\xB5\x9E\xE7\xBE\x8E.json", kSong);
     t.file("elsewhere/E/songs/e.json", kSong);
     REQUIRE(::symlink((t.path + "/elsewhere/E").c_str(), (t.path + "/one/E-link").c_str()) == 0);
@@ -294,7 +298,9 @@ TEST_SUITE("hostkit-scan") {
           std::string::npos);
     CHECK(out.find("\"" + t.path + "/one/E-link: is a link to a folder outside My Samples (" + t.path +
                    "/elsewhere/E); skipped\"") != std::string::npos);
+#if !defined(_WIN32)
     CHECK(out.find(R"("col:on: a pack folder name must not contain \":\"; skipped")") != std::string::npos);
+#endif
     // .slice(0, 40) cuts the emoji's surrogate pair: JSON.stringify escapes the lone half
     CHECK(out.find("\"" + std::string(39, 'L') +
                    "\\ud83c\xE2\x80\xA6: a pack folder name must be at most 200 characters; skipped\"") !=
@@ -334,6 +340,32 @@ TEST_SUITE("hostkit-scan") {
     CHECK(out.find(R"({"slug":"List","mode":"auto","songs":100,"files":1})") != std::string::npos);
   }
 
+#if defined(_WIN32)
+  TEST_CASE("paths on Windows: drives, shares and either slash; answers have '/'") {
+    CHECK(jsPathResolve("C:\\a\\b\\..\\c\\.\\d\\") == "C:/a/c/d");
+    CHECK(jsPathResolve("c:/") == "c:/");
+    CHECK(jsPathResolve("C:/../..") == "C:/");
+    CHECK(jsPathResolve("\\\\nas\\music\\..\\pads\\") == "//nas/music/pads");
+    CHECK(jsPathResolve("//nas/music") == "//nas/music/");
+    CHECK(jsPathResolve("\\\\?\\C:\\x y\\z") == "C:/x y/z");
+    CHECK(jsPathResolve("\\\\?\\UNC\\nas\\music\\z") == "//nas/music/z");
+    CHECK(jsPathResolve("x").substr(1, 2) == ":/");
+    CHECK(jsPathResolve("/x").substr(1) == ":/x");
+    CHECK(jsPathJoin("C:/", "b") == "C:/b");
+    CHECK(jsPathJoin("C:/a", "../b") == "C:/b");
+    CHECK(within("C:/a", "C:/a/b"));
+    CHECK(within("C:/", "C:/a"));
+    CHECK_FALSE(within("C:/a", "C:/ab"));
+
+    TempDir t;
+    t.file("Jos\xC3\xA9/P/songs/s.json", kSong);
+    std::string back = t.path + "/Jos\xC3\xA9";
+    const std::string want = scan("[" + q(back) + "]");
+    for (char &c : back) c = c == '/' ? '\\' : c;
+    CHECK(want.find("\"packId\":\"P:s.json\"") != std::string::npos);
+    CHECK(scan("[" + q(back) + "]") == want);
+  }
+#else
   TEST_CASE("paths: path.resolve and path.join") {
     CHECK(jsPathResolve("/a/b/../c/./d/") == "/a/c/d");
     CHECK(jsPathResolve("/") == "/");
@@ -341,4 +373,5 @@ TEST_SUITE("hostkit-scan") {
     CHECK(jsPathJoin("/a/", "b") == "/a/b");
     CHECK(jsPathJoin("/", "b") == "/b");
   }
+#endif
 }

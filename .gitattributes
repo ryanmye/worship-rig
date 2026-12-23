@@ -1,0 +1,3 @@
+# Files are checked out as they are committed, on Windows too (git there would write CRLF: generated files, test
+# vectors and the app's own files are compared and shipped byte for byte).
+* -text

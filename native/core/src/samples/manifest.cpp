@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "io/files.h"
 #include "yyjson.h"
 
 namespace rig::samples {
@@ -57,6 +58,21 @@ std::string strOr(const yyjson_val *v, const std::string &d = {}) {
   return v && yyjson_is_str(p) ? std::string(yyjson_get_str(p), yyjson_get_len(p)) : d;
 }
 
+yyjson_doc *readJson(const std::string &path, yyjson_read_err *e) {
+#if defined(_WIN32)
+  std::FILE *f = io::openFile(path, "rb");
+  if (!f) {
+    *e = {YYJSON_READ_ERROR_FILE_OPEN, "failed to open file", 0};
+    return nullptr;
+  }
+  yyjson_doc *doc = yyjson_read_fp(f, 0, nullptr, e);
+  std::fclose(f);
+  return doc;
+#else
+  return yyjson_read_file(path.c_str(), 0, nullptr, e);
+#endif
+}
+
 std::string dirOf(const std::string &path) {
   const std::size_t i = path.find_last_of('/');
   return i == std::string::npos ? std::string(".") : (i == 0 ? "/" : path.substr(0, i));
@@ -64,7 +80,7 @@ std::string dirOf(const std::string &path) {
 
 /** URL-style join: absolute `rel` replaces the base; "." and ".." segments are resolved. */
 std::string joinPath(const std::string &base, const std::string &rel) {
-  std::string full = !rel.empty() && rel[0] == '/' ? rel : base + "/" + rel;
+  std::string full = io::isAbsolute(rel) ? rel : base + "/" + rel;
   std::vector<std::string> parts;
   std::size_t i = 0;
   const bool abs = !full.empty() && full[0] == '/';
@@ -83,6 +99,9 @@ std::string joinPath(const std::string &base, const std::string &rel) {
     i = j + 1;
   }
   std::string out = abs ? "/" : "";
+#if defined(_WIN32)
+  if (full.rfind("//", 0) == 0) out = "//";  // a share: "//server/music"
+#endif
   for (std::size_t k = 0; k < parts.size(); ++k) out += (k ? "/" : "") + parts[k];
   return out;
 }
@@ -388,7 +407,7 @@ std::vector<SamplerDef> normalizeManifest(const yyjson_val *json, const std::str
 bool loadGainTrims(const std::string &path, GainTrims &trims, std::string *err) {
   trims = GainTrims{};
   yyjson_read_err e;
-  yyjson_doc *doc = yyjson_read_file(path.c_str(), 0, nullptr, &e);
+  yyjson_doc *doc = readJson(path, &e);
   if (!doc) {
     if (err) *err = e.msg ? e.msg : "unreadable";
     return false;
@@ -415,7 +434,7 @@ bool loadGainTrims(const std::string &path, GainTrims &trims, std::string *err) 
 void SampleRegistry::loadFactory(const std::string &appDir, const Warn &warn) {
   const std::string path = appDir + "/samples/manifest.json";
   yyjson_read_err e;
-  yyjson_doc *doc = yyjson_read_file(path.c_str(), 0, nullptr, &e);
+  yyjson_doc *doc = readJson(path, &e);
   if (!doc) {
     if (warn)
       warn("Sample manifest unavailable (" + path + "): " + (e.msg ? e.msg : "unreadable") +
@@ -505,10 +524,10 @@ SampleRegistry::UserResult SampleRegistry::reloadUser(const std::string &path, c
     if (kv.first.rfind("user:", 0) == 0) oldIds.push_back(kv.first);
   yyjson_doc *doc = nullptr;
   if (!path.empty()) {
-    if (std::FILE *f = std::fopen(path.c_str(), "rb")) {
+    if (std::FILE *f = io::openFile(path, "rb")) {
       std::fclose(f);
       yyjson_read_err e;
-      doc = yyjson_read_file(path.c_str(), 0, nullptr, &e);
+      doc = readJson(path, &e);
       if (!doc) {
         if (warn)
           warn(std::string("My Samples reload failed (") + (e.msg ? e.msg : "unreadable") + "); keeping the " +

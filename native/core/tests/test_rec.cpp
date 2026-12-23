@@ -26,7 +26,7 @@ std::string tmp(const char *name) {
   const fs::path p = fs::temp_directory_path() / ("rig_t08_rec_" + std::to_string(::getpid()) + name);
   fs::remove_all(p);
   fs::create_directories(p);
-  return p.string();
+  return p.generic_string();
 }
 
 /** `Rig YYYY-MM-DD HHmm.wav` (no std::regex: g++ 13 -Werror=maybe-uninitialized trips on it under ASan) */
@@ -100,7 +100,7 @@ TEST_SUITE("rec") {
     REQUIRE(contains(r, "\"ok\":true"));
     const std::string path = field(r, "path");
     REQUIRE(!path.empty());
-    CHECK(defaultNamed(fs::path(path).filename().string()));
+    CHECK(defaultNamed(fs::path(path).filename().generic_string()));
     e.call(R"({"v":1,"op":"play","e":"on","n":69,"vel":127,"when":0.01})");
     e.call(R"({"v":1,"op":"play","e":"off","n":69,"when":0.5})");
     std::vector<std::vector<float>> got(2);
