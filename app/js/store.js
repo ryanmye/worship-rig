@@ -1505,9 +1505,11 @@ export const FAVORITE_INSTRUMENTS_MAX = 2000;
 /**
  * MENU900 (menu900-skeptic R2-N2): a starred instrument, 'type:id' with an id of the engine's and the converters'
  * shape (letters, digits, `:_.-`; `user:` ids are pack slugs), so a crafted backup can't mirror free text to the
- * phones through this field.
+ * phones through this field. A sound of My Samples may have a name for an id, in any script ("My Piano", a pack made by
+ * hand): the scanners take it and it plays, so it can be starred (menu900-skeptic R3-N1); still no slash and no markup.
  */
-export const FAVORITE_INSTRUMENT_RE = /^[a-z][a-z0-9-]{0,15}:[A-Za-z0-9][A-Za-z0-9:_.-]{0,279}$/;
+export const FAVORITE_INSTRUMENT_RE = new RegExp('^(?:[a-z][a-z0-9-]{0,15}:[A-Za-z0-9][A-Za-z0-9:_.-]{0,279}'
+  + "|sampler:user:[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} :_.()&'’,+#!-]{0,266})$", 'u');
 /**
  * MENU900: settings.favoriteInstruments as stored: unique FAVORITE_INSTRUMENT_RE strings, at most
  * FAVORITE_INSTRUMENTS_MAX (the first kept), in the given order. An id need not be installed: a starred My Samples
