@@ -51,7 +51,7 @@ func testPlay(_ scratch: String) {
     } else { failures.append("play: a list is refused") }
     if case .success = playManifest(kind: "importer") { failures.append("play: an importer can't ask for play") }
     if case .failure(let e) = playManifest(api: "1.8") {
-        expect(e.code == "api-version", "play: API 1.7 is newer than this host")
+        expect(e.code == "api-version", "play: API 1.8 is newer than this host")
     } else { failures.append("play: API 1.8 refused") }
     // an API 1.0 manifest still loads, unchanged
     if case .failure(let e) = playManifest(api: "1.0", play: nil) { failures.append("play: 1.0 still loads: \(e)") }
