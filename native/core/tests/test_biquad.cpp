@@ -1,13 +1,17 @@
 // T02: wa::Biquad / wa::BiquadFilter against BiquadFilterNode renders of the golden Chromium (157.0.8103.78),
 // tools/golden/vectors/data/biquad.txt (dump-biquad.mjs): every type, edge frequencies, mono / stereo, k-rate and
 // a-rate automation, a type change. Plus analytic sanity checks of the formulas.
+#include <bit>
 #include <cmath>
 #include <complex>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "doctest.h"
 #include "dsp/biquad.h"
+#include "runtime/rt_guard.h"
 #include "test_strip_vectors.h"
 
 using namespace rig::wa;
@@ -118,5 +122,59 @@ TEST_SUITE("biquad") {
     for (std::size_t i = 0; i < 1000; i += 128)
       b.process(x.data() + i, yb.data() + i, std::min<std::size_t>(128, 1000 - i));
     CHECK(ya == yb);
+  }
+
+  // LEAN (D94): several sections and both channels at once give the bits of one section and one channel after another
+  TEST_CASE("chain = every section on every channel by itself, bit for bit") {
+    constexpr std::size_t kN = 128;
+    const auto bits = [](float x) { return std::bit_cast<std::uint32_t>(x); };
+    const BiquadCoeffs shapes[] = {biquadCoeffs(BiquadType::Highpass, 160, -3, 0, 48000),
+                                   biquadCoeffs(BiquadType::Lowpass, 2200, -3, 0, 48000),
+                                   biquadCoeffs(BiquadType::Lowpass, 24000, -3, 0, 48000),  // nyquist: changes nothing
+                                   biquadCoeffs(BiquadType::Peaking, 900, 1.4, -5, 48000),
+                                   biquadCoeffs(BiquadType::Highshelf, 5000, 1, 4, 48000)};
+    std::uint32_t seed = 7;
+    const auto rnd = [&seed] {
+      seed = seed * 1664525u + 1013904223u;
+      return static_cast<double>(seed >> 8) / 8388608.0 - 1;
+    };
+    for (const bool flush : {false, true})
+      for (unsigned nch = 1; nch <= 2; ++nch)
+        for (unsigned count = 1; count <= 5; ++count)
+          for (unsigned first = 0; first < 5; ++first) {
+            CAPTURE(flush);
+            CAPTURE(nch);
+            CAPTURE(count);
+            CAPTURE(first);
+            std::optional<rig::rt::RenderScope> scope;
+            if (flush) scope.emplace();
+            Biquad one[5][2], many[5][2], *f[5];
+            for (unsigned i = 0; i < count; ++i) {
+              f[i] = many[i];
+              for (unsigned c = 0; c < 2; ++c) one[i][c].set(shapes[(first + i) % 5]), many[i][c].set(shapes[(first + i) % 5]);
+            }
+            bool same = true;
+            // sound, silence until the filters are empty, sound again; tiny numbers, zeros of both signs among them
+            for (int q = 0; q < 400; ++q) {
+              float a[2][kN], b[2][kN];
+              for (unsigned c = 0; c < 2; ++c)
+                for (std::size_t k = 0; k < kN; ++k) {
+                  const double r = rnd();
+                  double x = q < 6 || q > 395 ? r * 0.4 : 0;
+                  if (q == 2) x = r * 1e-38;
+                  if (q == 3 && k % 9 == 0) x = 0;
+                  if ((q == 4 || q == 30) && k % 7 == 0) x = -0.0;
+                  if (q == 397 && c == 1) x = 0;
+                  a[c][k] = b[c][k] = static_cast<float>(x);
+                }
+              for (unsigned i = 0; i < count; ++i)
+                for (unsigned c = 0; c < nch; ++c) one[i][c].process(a[c], a[c], kN);
+              float *const p[2] = {b[0], b[1]};
+              Biquad::chain(f, count, p, nch, kN);
+              for (unsigned c = 0; c < nch; ++c)
+                for (std::size_t k = 0; k < kN; ++k) same = same && bits(a[c][k]) == bits(b[c][k]);
+            }
+            CHECK(same);
+          }
   }
 }

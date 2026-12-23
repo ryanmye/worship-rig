@@ -39,8 +39,18 @@ export function cleanPluginName(s) {
  * PLUGAUTO (2.6): the one notice after a plugin updated by itself.
  * @param {*} name
  * @param {*} version
+ * @param {{added?:number, gone?:string[]}} [controls] LAST28: new names for MIDI Learn and pedals, and the labels of the ones the
+ *   user had taught that it no longer has
  * @returns {string}
  */
-export function updatedText(name, version) {
-  return `${cleanPluginName(name)} updated to version ${cleanPluginText(version, 32)}.`;
+export function updatedText(name, version, { added = 0, gone = [] } = {}) {
+  const out = [`${cleanPluginName(name)} updated to version ${cleanPluginText(version, 32)}.`];
+  if (added > 0) out.push(`${added} new control${added === 1 ? '' : 's'} for MIDI Learn and pedals.`);
+  const names = gone.map((x) => `“${cleanPluginText(x, 64)}”`);
+  if (names.length === 1) out.push(`${names[0]} is gone: its pedal or key is free again.`);
+  else if (names.length) {
+    out.push(`${names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
+      : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`} are gone: their pedals or keys are free again.`);
+  }
+  return out.join(' ');
 }

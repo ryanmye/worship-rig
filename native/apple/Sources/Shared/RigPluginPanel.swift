@@ -31,7 +31,9 @@ enum RigPluginPanelRules {
     static let valueTextMax = 40
     static let optionValueMax = 64
     static let optionsMin = 2
-    static let optionsMax = 24
+    /// LEAN (Rig 2.8, API 1.6, D95): 48; a plugin of an older `api` keeps 24, as an older Rig would refuse more.
+    static let optionsMax = 48
+    static let optionsMaxBefore16 = 24
     static let rowMax = 4
     static let settingsKeysMax = 32
     /// ≤ 5 options draw as segmented buttons, more as the sidebar's list (UI-26, views/v6/edit/choice.js SEG_MAX).
@@ -163,7 +165,7 @@ struct RigPluginPanelModel {
             }
             guard let opts = o["options"] as? [Any], opts.count >= RigPluginPanelRules.optionsMin,
                   opts.count <= RigPluginPanelRules.optionsMax else {
-                throw RigPanelError.invalid("\(at).options must be a list of 2 to 24 options")
+                throw RigPanelError.invalid("\(at).options must be a list of 2 to \(RigPluginPanelRules.optionsMax) options")
             }
             var clean: [[String: Any]] = []
             for (i, x) in opts.enumerated() {

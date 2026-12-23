@@ -60,5 +60,14 @@
   {"why": "find: limit true", "method": "instruments.find", "args": {"limit": true}, "code": "invalid"},
   {"why": "find: kind", "method": "instruments.find", "args": {"kind": "kazoo"}, "code": "invalid"},
   {"why": "find: empty name", "method": "instruments.find", "args": {"name": ""}, "code": "invalid"},
-  {"why": "find: path", "method": "instruments.find", "args": {"path": "/"}, "code": "invalid"}
+  {"why": "find: path", "method": "instruments.find", "args": {"path": "/"}, "code": "invalid"},
+  {"why": "LEAN: half the memory, and the keys that need samples", "method": "songs.make", "args": {"name": "Cavern", "song": {"halfMemory": true, "places": [{"instrument": [{"kind": "pad"}], "reach": [36, 84]}]}}},
+  {"why": "LEAN: halfMemory false", "method": "songs.make", "args": {"name": "Cavern", "song": {"halfMemory": false, "places": [{"instrument": [{"kind": "pad"}]}]}}},
+  {"why": "LEAN: halfMemory a word", "method": "songs.make", "args": {"name": "Cavern", "song": {"halfMemory": "yes", "places": [{"instrument": [{"kind": "pad"}]}]}}, "code": "invalid"},
+  {"why": "LEAN: halfMemory 1", "method": "songs.make", "args": {"name": "Cavern", "song": {"halfMemory": 1, "places": [{"instrument": [{"kind": "pad"}]}]}}, "code": "invalid"},
+  {"why": "LEAN: reach one key", "method": "songs.make", "args": {"name": "Cavern", "song": {"places": [{"instrument": [{"kind": "pad"}], "reach": [60]}]}}, "code": "invalid"},
+  {"why": "LEAN: reach past the keys", "method": "songs.make", "args": {"name": "Cavern", "song": {"places": [{"instrument": [{"kind": "pad"}], "reach": [60, 128]}]}}, "code": "invalid"},
+  {"why": "LEAN: reach half a key", "method": "songs.make", "args": {"name": "Cavern", "song": {"places": [{"instrument": [{"kind": "pad"}], "reach": [60.5, 72]}]}}, "code": "invalid"},
+  {"why": "LEAN: reach a word", "method": "songs.make", "args": {"name": "Cavern", "song": {"places": [{"instrument": [{"kind": "pad"}], "reach": "all"}]}}, "code": "invalid"},
+  {"why": "LEAN: halfMemory on a place", "method": "songs.make", "args": {"name": "Cavern", "song": {"places": [{"instrument": [{"kind": "pad"}], "halfMemory": true}]}}, "code": "invalid"}
 ]

@@ -761,6 +761,8 @@ final class RigPluginSession {
         "songs.read": Method(kind: .integration, permission: "songs"),
         "songs.remove": Method(kind: .integration, permission: "songs"),
         "instruments.find": Method(kind: .integration, permission: "songs"),
+        // PLUGSOUNDS (API 1.6): answered by RigPluginPacks (extraMethods) after packGate
+        "soundPack.get": Method(kind: .integration, permission: nil),
     ]
     /// Answered here, in this file or by the runner (storage): PL2's own methods.
     static let builtIn: Set<String> = ["rig.info", "settings.get", "storage.get", "storage.set", "status.set",
@@ -879,10 +881,14 @@ final class RigPluginSession {
     private(set) var stats: [String: Int] = [:]
     private(set) var lastStatus: (state: String, text: String)?
 
+    /// PLUGSOUNDS: its own sounds, asked as it is welcomed (RigPluginPacks.greeting).
+    private let soundPack: () -> [String: Any]?
+
     init(manifest: RigPluginManifest, limits: RigPluginLimits, rigVersion: String, extraMethods: Set<String> = [],
          stored: RigPluginSettingsRecord? = nil, grants: [String: Any] = [:], speechGated: Bool = false,
-         pastSecrets: [String] = []) {
+         pastSecrets: [String] = [], soundPack: @escaping () -> [String: Any]? = { nil }) {
         self.manifest = manifest
+        self.soundPack = soundPack
         self.speechGated = speechGated
         self.limits = limits
         self.rigVersion = rigVersion
@@ -1082,8 +1088,9 @@ final class RigPluginSession {
             lim["chunk"] = limits.chunkBytes
             lim["quotaGB"] = (manifest.permissions["quotaGB"] as? NSNumber)?.doubleValue ?? 2
         }
-        let welcome: [String: Any] = ["v": 1, "t": "welcome", "api": RigPluginAPI.version, "rig": rigVersion,
+        var welcome: [String: Any] = ["v": 1, "t": "welcome", "api": RigPluginAPI.version, "rig": rigVersion,
                                       "grants": grants, "settings": settings, "limits": lim]
+        if let soundPack = soundPack() { welcome["soundPack"] = soundPack } // PLUGSOUNDS (API 1.6)
         return [.send(welcome), .ready]
     }
 
@@ -1186,6 +1193,7 @@ final class RigPluginSession {
             if let out = soundsGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = songsGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = surroundGate(id, method, args as? [String: Any] ?? [:], now) { return out }
+            if let out = packGate(id, method, now) { return out }
             if let out = integrationGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if extraMethods.contains(method) {
                 if pluginCalls.count >= Self.maxPendingCalls {
@@ -1338,6 +1346,14 @@ final class RigPluginSession {
         }
     }
 
+    /// LEAN (D95): a choice with more options than Rig 2.7 and earlier take, in `items` or their rows' items.
+    private static func hasLongChoice(_ items: Any?) -> Bool {
+        (items as? [Any] ?? []).contains { x in isLongChoice(x) || hasLongChoice((x as? [String: Any])?["items"]) }
+    }
+    private static func isLongChoice(_ x: Any?) -> Bool {
+        ((x as? [String: Any])?["options"] as? [Any])?.count ?? 0 > RigPluginPanelRules.optionsMaxBefore16
+    }
+
     /// PANELS (PANEL.md): panel.set / panel.update / settings.set take their §12 bucket (else `rate-limited`, counted
     /// toward the suspension), then their items or values are checked here (RigPluginPanel), so a refused call
     /// changes nothing and never reaches the main page. nil: go on to the method's handler (RigPluginPanels).
@@ -1362,6 +1378,11 @@ final class RigPluginSession {
              "panel.update" where RigPluginSurroundPolicy.minor(manifest) < 5
                 && (a["props"] as? [String: Any])?["mini"] != nil:
             why = .invalid("mini needs plugin API 1.5 (set api to \"1.5\")")
+        // LEAN (D95): so are more than 24 options API 1.6's
+        case "panel.set" where RigPluginSurroundPolicy.minor(manifest) < 6 && Self.hasLongChoice(a["items"]),
+             "panel.update" where RigPluginSurroundPolicy.minor(manifest) < 6 && Self.isLongChoice(a["props"]):
+            why = .invalid("more than \(RigPluginPanelRules.optionsMaxBefore16) options need plugin API 1.6 "
+                           + "(set api to \"1.6\")")
         case "panel.set":
             if case .failure(let e) = panel.set(a) { why = e } else { why = nil }
         case "panel.update":
@@ -1445,7 +1466,7 @@ final class RigPluginSession {
         default: return nil
         }
         if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
-        if let why = RigPluginSongPolicy.check(method, a) {
+        if let why = RigPluginSongPolicy.check(method, a, minor: RigPluginSurroundPolicy.minor(manifest)) {
             bump("songsRefused")
             return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
         }
@@ -1483,6 +1504,24 @@ final class RigPluginSession {
         return nil
     }
 
+    /// PLUGSOUNDS (API 1.6): soundPack.get downloads into the user's folder, so only for a plugin that names sounds of its own,
+    /// and only on the user's own input just before. nil: go on to RigPluginPacks.
+    private func packGate(_ id: Any, _ method: String, _ now: TimeInterval) -> [Output]? {
+        guard method == "soundPack.get" else { return nil }
+        if !soundListBucket.take(now) {
+            return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))]
+        }
+        guard manifest.pack != nil else { // a manifest that has one is of API 1.6
+            return [.send(error(id, "invalid", "soundPack.get needs a soundPack in the manifest"))]
+        }
+        guard takeUserInput(now) else {
+            return [.send(error(id, "refused", "soundPack.get works only within 2 s of the user's input on your panel or window")),
+                    .refused(what: method, code: "refused")]
+        }
+        bump("packGets")
+        return nil
+    }
+
     /// The user's input on the panel or in the plugin's window no more than 2 s ago, not used yet: used now.
     private func takeUserInput(_ now: TimeInterval) -> Bool {
         let at = [lastUserInput, lastWindowInput].compactMap { $0 }.max()
@@ -1496,6 +1535,18 @@ final class RigPluginSession {
     func surroundEvent(_ mode: String) -> [String: Any]? {
         guard welcomed, !stopping, !ended, RigPluginSurroundPolicy.hears(manifest) else { return nil }
         return ["v": 1, "t": "event", "name": RigPluginSurroundPolicy.event, "data": ["mode": mode]]
+    }
+
+    /// PLUGSOUNDS (API 1.6): soundPack.changed {state, version}, for a plugin that brings sounds.
+    func packEvent(_ data: [String: Any]) -> [String: Any]? {
+        guard welcomed, !stopping, !ended, manifest.pack != nil else { return nil }
+        return ["v": 1, "t": "event", "name": "soundPack.changed", "data": data]
+    }
+
+    /// PLUGSOUNDS (API 1.6): instruments.changed {}: My Samples was read again. For a plugin that may see instruments.
+    func instrumentsEvent() -> [String: Any]? {
+        guard welcomed, !stopping, !ended, has("songs"), RigPluginSurroundPolicy.minor(manifest) >= 6 else { return nil }
+        return ["v": 1, "t": "event", "name": "instruments.changed", "data": [String: Any]()]
     }
 
     /// SOUNDS: a click or a key in the plugin's own window (RigPluginNSWindow). It never lets window.open through.
@@ -1690,6 +1741,13 @@ final class RigPluginSession {
          "error": ["code": RigPluginError.codes.contains(code) ? code : "failed", "message": message]]
     }
 
+    /// How large a message to this plugin may be: 64 KiB. From API 1.6 (D95) an answer to one with a list of recordings may
+    /// be longer: sounds.list has up to 420 rows.
+    static func mostBytes(_ d: [String: Any], _ m: RigPluginManifest, _ limits: RigPluginLimits) -> Int {
+        d["t"] as? String == "result" && !m.sounds.isEmpty && RigPluginSurroundPolicy.minor(m) >= 6
+            ? max(limits.maxMessageBytes, RigPluginSoundPolicy.listBytes) : limits.maxMessageBytes
+    }
+
     /// A host message as it goes on the wire (RigPluginRunner.deliver), or nil with why. '/' is not escaped, so the
     /// 64 KiB of api.md §8.1 is what the page's JSON.stringify measured (pl7-security-midway S8). A result that can't
     /// be encoded (a lone UTF-16 surrogate from the page, S7) or is over 64 KiB is answered `failed` / `too-large`, so
@@ -1712,7 +1770,7 @@ final class RigPluginSession {
         } catch {
             return instead("failed", "it could not be encoded (\((error as NSError).code))")
         }
-        if data.count > maxBytes { return instead("too-large", "over 64 KiB") }
+        if data.count > maxBytes { return instead("too-large", "over \(maxBytes >> 10) KiB") }
         return (data, nil)
     }
 

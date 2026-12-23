@@ -7,24 +7,12 @@
 namespace rig::samples {
 namespace {
 
-/** The layer that plays velocity `v` (the sampler's own rule: the one that holds it, else the nearest). */
 std::size_t layerAt(const SamplerDef &def, int v) {
-  std::size_t best = 0;
-  int bd = 1 << 20;
-  for (std::size_t i = 0; i < def.layers.size(); ++i) {
-    const Layer &L = def.layers[i];
-    if (L.samples.empty()) continue;
-    const int d = v < L.lo ? L.lo - v : v > L.hi ? v - L.hi : 0;
-    if (d < bd) bd = d, best = i;
-  }
-  return best;
+  return static_cast<std::size_t>(std::max(0, layerFor(def.layers, v)));
 }
 
 std::size_t nearest(const Layer &L, int key) {
-  std::size_t best = 0;
-  for (std::size_t i = 1; i < L.samples.size(); ++i)
-    if (std::abs(L.samples[i].midi - key) < std::abs(L.samples[best].midi - key)) best = i;
-  return best;
+  return static_cast<std::size_t>(std::max(0, nearestSample(L, key)));
 }
 
 }  // namespace

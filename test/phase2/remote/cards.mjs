@@ -200,6 +200,30 @@ try {
     await ctx.close();
   });
 
+  await T('LEAN (D95): 48 moods: the phone’s own list lies over the name; five have none', async () => {
+    const few = m.plug.st.moods;
+    const { ctx, page } = await phone(m);
+    try {
+      await waitCard(page, /^Morning/);
+      assert.equal(await page.locator('#card select').count(), 0);
+      m.plug.set({ moods: [...few, ...Array.from({ length: 43 }, (_, i) => `Mood ${i + 6}`)] });
+      await until(() => page.locator('#card select').count(), 3000, 'the list');
+      m.plug.got.splice(0);
+      const box = await page.locator('#card select').boundingBox();
+      assert.ok(box.height >= 44 && box.width >= 100 && box.x >= 0 && box.x + box.width <= 390, JSON.stringify(box));
+      assert.equal(await page.$eval('#card select', (e) => `${e.options.length} ${e.selectedOptions[0].text}`), '48 Morning');
+      await page.selectOption('#card select', { label: 'Mood 40' });
+      await waitCard(page, /^Mood 40 · Playing · Mood 40/);
+      await page.locator('#card .pick .btn').nth(1).tap();
+      await waitCard(page, /^Mood 41 · Playing · Mood 41/);
+      assert.deepEqual(inputs(m), ['input mood mood-40', 'input mood mood-41']);
+      await shot(page, 'phone-48');
+    } finally {
+      m.plug.set({ moods: few, mood: 'morning' }); // as it was, for the tests after this one
+      await ctx.close();
+    }
+  });
+
   await T('what the Mac refuses comes back; a Stop that is a Start by now does nothing', async () => {
     const { ctx, page } = await phone(m);
     await waitCard(page, /^Morning/);

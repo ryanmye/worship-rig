@@ -14,8 +14,12 @@
 #include "dsp/biquad.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <type_traits>
 
+#include "dsp/two.h"
 #include "num/js_math.h"
 
 namespace rig::wa {
@@ -208,6 +212,145 @@ void Biquad::processVarying(const float *in, float *out, std::size_t n, const Bi
   c_ = c[0];  // Chromium's fixed path reads index 0 (b0_[0]) until the next coefficient update
 }
 
+// ---- LEAN (D94): several sections, both channels ------------------------------------------------------------------
+// A section waits for its own last output (some 16 cycles a frame), so one channel of one section leaves most of the
+// processor idle. Two channels in one vector and a second section a frame behind fill it. Every lane does the scalar
+// loop's operations in its order, so every bit is the same.
+
+namespace {
+
+
+template <class V>
+struct Section {
+  V b0, b1, b2, a1, a2, x1, x2, y1, y2;
+  V step(V x) {
+    const V y = rounded(b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2);
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    return y;
+  }
+};
+
+template <class V>
+V frame(float *const *ch, std::size_t k) {
+  if constexpr (std::is_same_v<V, double>) return ch[0][k];
+  else return both(ch[0][k], ch[1][k]);
+}
+template <class V>
+void keep(float *const *ch, std::size_t k, V y) {
+  if constexpr (std::is_same_v<V, double>) {
+    ch[0][k] = static_cast<float>(y);
+  } else {
+    ch[0][k] = static_cast<float>(y[0]);
+    ch[1][k] = static_cast<float>(y[1]);
+  }
+}
+
+template <class V>
+void run(Section<V> s, Section<V> &back, float *const *ch, std::size_t n) {
+  for (std::size_t k = 0; k < n; ++k) keep<V>(ch, k, s.step(frame<V>(ch, k)));
+  back = s;
+}
+template <class V>
+void run(Section<V> s, Section<V> t, Section<V> &backS, Section<V> &backT, float *const *ch, std::size_t n) {
+  V w = s.step(frame<V>(ch, 0));
+  for (std::size_t k = 1; k < n; ++k) {
+    const V y = s.step(frame<V>(ch, k));
+    keep<V>(ch, k - 1, t.step(w));
+    w = y;
+  }
+  keep<V>(ch, n - 1, t.step(w));
+  backS = s;
+  backT = t;
+}
+
+bool allZero(const float *x, std::size_t n) {
+  std::uint32_t any = 0;
+  for (std::size_t k = 0; k < n; ++k) any |= std::bit_cast<std::uint32_t>(x[k]);
+  return any == 0;  // +0 only
+}
+/** Each is +0 or a normal number: what 1 * x + 0 * ... gives back unchanged. */
+bool plain(const float *x, std::size_t n) {
+  std::uint32_t bad = 0;
+  for (std::size_t k = 0; k < n; ++k) {
+    const std::uint32_t u = std::bit_cast<std::uint32_t>(x[k]), a = u & 0x7fffffffu;
+    bad |= static_cast<std::uint32_t>((u != 0) & (a - 0x00800000u >= 0x7f000000u));
+  }
+  return bad == 0;
+}
+bool bitsZero(double v) {
+  return std::bit_cast<std::uint64_t>(v) == 0;
+}
+
+}  // namespace
+
+bool Biquad::atRest() const {
+  return bitsZero(x1_) && bitsZero(x2_) && bitsZero(y1_) && bitsZero(y2_) && !std::signbit(c_.b0);
+}
+
+bool Biquad::identity() const {
+  return c_.b0 == 1 && bitsZero(c_.b1) && bitsZero(c_.b2) && bitsZero(c_.a1) && bitsZero(c_.a2) &&
+         std::isfinite(x1_) && std::isfinite(x2_) && std::isfinite(y1_) && std::isfinite(y2_);
+}
+
+void Biquad::chain(Biquad *const *f, unsigned count, float *const *ch, unsigned nch, std::size_t n) {
+  if (n < 2) {
+    for (unsigned i = 0; i < count; ++i)
+      for (unsigned c = 0; c < nch; ++c) f[i][c].process(ch[c], ch[c], n);
+    return;
+  }
+  const auto idle = [&](Biquad *b) {
+    bool rest = true, same = true;
+    for (unsigned c = 0; c < nch; ++c) rest = rest && b[c].atRest(), same = same && b[c].identity();
+    for (unsigned c = 0; rest && c < nch; ++c) rest = allZero(ch[c], n);
+    if (rest) return true;
+    for (unsigned c = 0; same && c < nch; ++c) same = plain(ch[c], n);
+    if (!same) return false;
+    for (unsigned c = 0; c < nch; ++c) {
+      b[c].x1_ = b[c].y1_ = ch[c][n - 1];
+      b[c].x2_ = b[c].y2_ = ch[c][n - 2];
+    }
+    return true;
+  };
+  const auto take = [&]<class V>(Biquad *b, Section<V> &s) {
+    const Biquad &l = b[0];
+    if constexpr (std::is_same_v<V, double>) {
+      s = {l.c_.b0, l.c_.b1, l.c_.b2, l.c_.a1, l.c_.a2, l.x1_, l.x2_, l.y1_, l.y2_};
+    } else {
+      const Biquad &r = b[1];
+      s = {both(l.c_.b0, r.c_.b0), both(l.c_.b1, r.c_.b1), both(l.c_.b2, r.c_.b2), both(l.c_.a1, r.c_.a1),
+           both(l.c_.a2, r.c_.a2), both(l.x1_, r.x1_),     both(l.x2_, r.x2_),     both(l.y1_, r.y1_),
+           both(l.y2_, r.y2_)};
+    }
+  };
+  const auto give = [&]<class V>(Biquad *b, const Section<V> &s) {
+    if constexpr (std::is_same_v<V, double>) {
+      b->x1_ = s.x1, b->x2_ = s.x2, b->y1_ = s.y1, b->y2_ = s.y2;
+    } else {
+      for (int c = 0; c < 2; ++c) b[c].x1_ = s.x1[c], b[c].x2_ = s.x2[c], b[c].y1_ = s.y1[c], b[c].y2_ = s.y2[c];
+    }
+  };
+  const auto go = [&]<class V>(Section<V> s, Section<V> t) {
+    for (unsigned i = 0; i < count; ++i) {
+      if (idle(f[i])) continue;
+      take(f[i], s);
+      if (i + 1 < count && !f[i + 1]->identity()) {
+        take(f[i + 1], t);
+        run(s, t, s, t, ch, n);
+        give(f[i], s);
+        give(f[++i], t);
+      } else {
+        run(s, s, ch, n);
+        give(f[i], s);
+      }
+    }
+  };
+  if (nch == 1) go(Section<double>{}, Section<double>{});
+  else go(Section<Two>{}, Section<Two>{});
+}
+
 // ---- BiquadFilter -------------------------------------------------------------------------------------------------
 
 namespace {
@@ -273,21 +416,33 @@ void BiquadFilter::update(std::size_t n, std::int64_t frame0, double sr, bool &v
   lastSr_ = sr;
 }
 
-void BiquadFilter::process(float *const *ch, unsigned nch, std::size_t n, std::int64_t frame0, double sr) {
+void BiquadFilter::chain(BiquadFilter *const *f, unsigned count, float *const *ch, unsigned nch, std::size_t n,
+                         std::int64_t frame0, double sr) {
   nch = std::clamp(nch, 1u, 2u);
-  if (nch != channels_) {  // CheckNumberOfChannelsForInput: new kernels (zero state), has_just_reset_
-    for (auto &k : k_) k.reset();
-    channels_ = nch;
-    dirty_ = true;
+  Biquad *fixed[kMaxChain];
+  unsigned waiting = 0;
+  const auto flush = [&] {
+    if (waiting) Biquad::chain(fixed, waiting, ch, nch, n);
+    waiting = 0;
+  };
+  for (unsigned i = 0; i < count; ++i) {
+    BiquadFilter &q = *f[i];
+    if (nch != q.channels_) {  // CheckNumberOfChannelsForInput: new kernels (zero state), has_just_reset_
+      for (auto &k : q.k_) k.reset();
+      q.channels_ = nch;
+      q.dirty_ = true;
+    }
+    bool varying = false;
+    q.update(n, frame0, sr, varying);
+    if (!varying) {
+      if (waiting == kMaxChain) flush();
+      fixed[waiting++] = q.k_;
+      continue;
+    }
+    flush();
+    for (unsigned c = 0; c < nch; ++c) q.k_[c].processVarying(ch[c], ch[c], n, q.var_);
   }
-  bool varying = false;
-  update(n, frame0, sr, varying);
-  for (unsigned c = 0; c < nch; ++c) {
-    if (varying)
-      k_[c].processVarying(ch[c], ch[c], n, var_);
-    else
-      k_[c].process(ch[c], ch[c], n);
-  }
+  flush();
 }
 
 void BiquadFilter::processParamsOnly(std::size_t n, std::int64_t frame0, double sr) {

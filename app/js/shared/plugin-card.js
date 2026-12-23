@@ -41,6 +41,9 @@ export function cardWords(c) {
   return { playing: 'Playing', paused: 'Paused while you play' }[c.play] || 'Not playing';
 }
 
+/** LEAN (D95): a choice with more options than this can also be picked from a list, by a tap on its name. */
+export const LIST_FROM = 6;
+
 /** The option `by` steps from the choice's own, round the end (null when it has none picked: the first or last). */
 export function stepOption(item, by) {
   const n = item.options.length;

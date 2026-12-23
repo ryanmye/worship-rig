@@ -45,9 +45,10 @@ run them one at a time; `run-all` does that for you.
   (`test/phase1/shell/shell3.test.mjs`).
 - **Store schema** is `SCHEMA = 2` (2.0, UIA: 1..16 slots per song, `slots.0..15`; a schema-1 library migrates with
   its 4-slot songs unchanged). `migrate()` is idempotent and keeps unknown fields. Optional fields (slot
-  `width`/`eq`/`release`/`pedalHold`/`attack`, `fx.eq`, `fx.comp`, `fx.reverb.lowCut`/`highCut`/`shimmer`/`shimmerFifth`) stay absent until
-  they are set. PARAMS flags (D72): `offAbsent` = the default means off and is stored as absent; `native` = only the
-  native core plays it (the controller never sends it to the frozen web engine).
+  `width`/`eq`/`release`/`pedalHold`/`attack`, `fx.eq`, `fx.comp`, `fx.reverb.lowCut`/`highCut`/`shimmer`/`shimmerFifth`; not in
+  PARAMS: `patch.halfMemory`, slot `reach`, D94) stay absent until they are set. PARAMS flags (D72): `offAbsent` = the
+  default means off and is stored as absent; `native` = only the native core plays it (the controller never sends it to the
+  frozen web engine).
 - **A plugin's song** (2.5, D74) carries `plugin` (its id) and `pluginMade` {name, sig, was}. Only
   `store.putPluginSong` writes them (`plugin-songs.js`); a copy (`addSong`, `duplicateSong`) drops them. A new song field
   counts as the user's edit there unless `songSig` leaves it out.

@@ -102,7 +102,7 @@ func testPanelManifest() {
     expect(m.panelTitle == "Ambient", "panel: title")
     expect(panelManifest(panel: false).panelTitle == nil, "panel: none without the block")
     expect(panelManifest("importer").panelTitle == "Ambient", "panel: an importer may have one")
-    expect(RigPluginAPI.version == "1.5", "panel: this host speaks API 1.5")
+    expect(RigPluginAPI.version == "1.6", "panel: this host speaks API 1.6")
 }
 
 func testPanelSession() {
@@ -294,6 +294,19 @@ func testPanelCard() {
         expect(errCode(s.receive(callMsg(3, "panel.update", ["id": "b", "props": ["mini": true]]), now: 1)) == code,
                "card: mini by an update from API \(api)")
     }
+    // LEAN (D95): so are 25 to 48 options API 1.6's, also in an update
+    let long = (0..<48).map { ["value": "v\($0)", "label": "Mood \($0)"] }
+    for (api, code) in [("1.5", "invalid"), ("1.6", nil)] as [(String, String?)] {
+        let s = panelSession(panelManifest(api: api))
+        let choice: [String: Any] = ["type": "choice", "id": "m", "options": long, "value": "v47"]
+        expect(errCode(s.receive(callMsg(1, "panel.set", ["items": [choice]]), now: 1)) == code, "48 options from API \(api)")
+        s.answered(1)
+        let few: [String: Any] = ["type": "choice", "id": "m", "options": Array(long.prefix(24)), "value": "v1"]
+        expect(errCode(s.receive(callMsg(2, "panel.set", ["items": [few]]), now: 1)) == nil, "24 from API \(api)")
+        s.answered(2)
+        expect(errCode(s.receive(callMsg(3, "panel.update", ["id": "m", "props": ["options": long]]), now: 1)) == code,
+               "48 options by an update from API \(api)")
+    }
 }
 
 /// PHONECARD (D92): the card on the phones: what they get and when, what a phone's press may do and what it never counts as.
@@ -323,21 +336,23 @@ func testPhoneCards() {
 
     // a phone's press: an item of the card, while the button is still what the phone showed
     let perms: [String: Any] = ["panel": true, "window": true, "sounds": true, "songs": true, "play": true]
-    let o: [String: Any] = ["api": "1.5", "id": "org.example.t", "name": "T", "version": "1.0.0", "kind": "integration",
+    let o: [String: Any] = ["api": "1.6", "id": "org.example.t", "name": "T", "version": "1.0.0", "kind": "integration",
                             "minRig": "2.0.0", "entry": "main.js", "author": "a", "license": "MIT", "permissions": perms,
                             "panel": ["title": "T"], "window": ["entry": "w.html", "title": "T", "width": 400, "height": 300],
-                            "integration": [String: Any]()]
+                            "integration": [String: Any](),
+                            "soundPack": ["name": "T sounds", "version": "1.0.0", "files": String(repeating: "a", count: 64), "bytes": 1]]
     let r = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.6.0")
     guard case .success(let m) = r else { return failures.append("phone: the manifest: \(r)") }
     let gated: [(String, Any)] = [
         ("window.open", [String: Any]()), ("sounds.import", [String: Any]()), ("surround.set", ["mode": "headphones"]),
+        ("soundPack.get", [String: Any]()),
         ("songs.make", ["name": "C", "force": true, "song": ["places": [["instrument": [["kind": "pad"]]]]]]),
     ]
     func run() -> RigPluginSession {
         let s = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.6.0",
                                  extraMethods: Set(gated.map(\.0) + ["panel.set"]))
         _ = s.receive(up, now: 0)
-        _ = s.receive(msg(#"{"v":1,"t":"hello","api":"1.5","id":"org.example.t","version":"1.0.0"}"#), now: 0)
+        _ = s.receive(msg(#"{"v":1,"t":"hello","api":"1.6","id":"org.example.t","version":"1.0.0"}"#), now: 0)
         let items: [[String: Any]] = [
             ["type": "status", "id": "s", "text": "x"],
             ["type": "button", "id": "go", "label": "Stop", "style": "primary", "pressed": true],

@@ -72,6 +72,17 @@ test('sheet: every permission kind in plain words; the spec\'s own wording where
     ['library.charts', 'library.index', 'lock', 'setlist', 'snapshot', 'song', 'transport']);
 });
 
+test('sheet: many controls are one line, with their names (LAST28)', () => {
+  const ex = Array.from({ length: 29 }, (_, i) => ({ name: `n${i}`, label: `Mood ${i}\u202e` }));
+  const lines = permissionLines({ exports: ex }, 'integration');
+  assert.deepEqual(lines.map((l) => [l.key, l.text]), [['exports', 'Add 29 controls to MIDI Learn and pedals']]);
+  assert.equal(lines[0].names.length, 29);
+  assert.equal(lines[0].names[28], 'Mood 28');
+  // an update that adds two asks for those
+  const added = permissionLines(addedPermissions({ exports: ex.slice(2) }, { exports: ex }), 'integration');
+  assert.equal(added[0].text, 'Add 2 controls to MIDI Learn and pedals');
+});
+
 test('sheet: plugin text is cleaned (plainText rules) before it is worded', () => {
   const evil = { read: [{ pick: 'folder', label: 'A‮GOOD‬\nline​ two', types: ['.w\u0000av'] }],
     exports: [{ name: 'x', label: 'é́́́́́́' }] };
@@ -262,7 +273,7 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
     { m: 'pluginList' }, { m: 'pluginInstallFromFolder' }, { id: 'a.b', m: 'pluginReload' },
     { id: 'a.b', version: '1.0.0', permissions: { notify: true }, m: 'pluginApprove' },
     { id: 'a.b', on: false, m: 'pluginSetEnabled' },
-    { id: 'a.b', m: 'pluginStart' }, { id: 'a.b', m: 'pluginStop' }, { id: 'a.b', m: 'pluginRemove' },
+    { id: 'a.b', m: 'pluginStart' }, { id: 'a.b', m: 'pluginStop' }, { id: 'a.b', m: 'pluginRemove', sounds: false },
     { id: 'a.b', m: 'pluginSettings' },
     { id: 'a.b', values: { n: 1 }, secrets: { token: 's' }, unset: ['host'], m: 'pluginSetSettings' },
     { id: 'a.b', values: {}, secrets: {}, unset: [], m: 'pluginSetSettings' }, { id: '', m: 'pluginLogs' },
@@ -318,5 +329,10 @@ test('PLUGAUTO: the notice after a plugin updated by itself, in its cleaned name
   const { updatedText } = await import('../../../app/js/shared/plugin-text.js');
   assert.equal(updatedText('Set\u202eFlow', '1.2.0'), 'SetFlow updated to version 1.2.0.');
   assert.equal(updatedText(null, '1.2.0'), 'a plugin updated to version 1.2.0.');
-  assert.match(read('app/js/main.js'), /pluginUpdated = \(name, version\) => \{\s+if \(locked\(\)\) return;/);
+  // LAST28: its new controls, and the ones the user had taught that are gone
+  assert.equal(updatedText('Moods', '1.3.0', { added: 8 }), 'Moods updated to version 1.3.0. 8 new controls for MIDI Learn and pedals.');
+  assert.equal(updatedText('Moods', '1.3.0', { added: 1, gone: ['Next\u202e'] }),
+    'Moods updated to version 1.3.0. 1 new control for MIDI Learn and pedals. “Next” is gone: its pedal or key is free again.');
+  assert.match(updatedText('Moods', '1.3.0', { gone: ['A', 'B'] }), /“A” and “B” are gone: their pedals or keys are free again\.$/);
+  assert.match(read('app/js/main.js'), /pluginUpdated = \(name, version, controls = null\) => \{\s+if \(locked\(\)\) return;/);
 });

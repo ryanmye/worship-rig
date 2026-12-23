@@ -1528,6 +1528,12 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **When**: the quiet moment of D65 (2 minutes without input, no drone, no recording, no plugin's sound), and not while any
   plugin holds a play session or this one has a window or an import open. One short notice after it, none while Perform is
   locked.
+- **Amended in 2.8: other `exports` are no request for more**, for a signed plugin's update from the catalogue. A plugin's update with eight
+  new moods waited for the user, for eight names. An export is a name that can be taught to a pedal or key: nothing happens until the
+  user does that, the plugin then hears only the name, and it is no press that opens a picker, a window or a download. The new list
+  is taken over into the approval, so the new ones can be taught; the notice says how many there are, and names a taught one that is
+  gone. Another label for the same name keeps its pedal. Every other permission waits as before, also together with new exports, and
+  then the sheet names all of it. An unsigned plugin waits as before.
 
 ## D81: The menu-bar popover shows the plugin that plays (Rig 2.6, plugin API 1.5; owner's ask, 2026-12-22)
 
@@ -1671,3 +1677,85 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - The order is changed in a small list behind the set's name; the Setlist module itself keeps its shape. Under Lock it is shut.
 - Not chosen: more memory for songs that don't sound (against D83), remembering played notes in the song file (a file that changes
   by playing it), an automatic Next, tempo glides.
+
+## D94: Less processor for everything, less memory for songs that ask (Rig 2.8; owner's ask, 2026-12-22)
+
+- The ask: "is there any way to modify the engine nondestructively in a 2.7/2.8 to make ambient more resource efficient?" Measured first,
+  with the plugin itself driving the core offline (`tools/lean/ambient-messages.mjs`, `rig_replay`; an M4, 13 to 16 places).
+- **Processor: filters were most of it.** A place's EQ, its instrument's filters and the plugin level's cut took 60 % of a mood without
+  Surround; resampling 5 %, the Room 14 %. A filter waits for its own last output, so one channel at a time leaves most of the
+  processor idle. Now both channels run side by side and two filters at once, silence costs a filter at rest nothing, and one that
+  changes nothing (a low-pass at the very top) is passed by. Every bit is the same, for every song: all 118 golden renders are
+  identical files. So it needs no switch. CONTRACT_CHANGES "LEAN" has the numbers: 38 to 47 % less.
+- **Left alone:** quiet voices under loud ones (all voices' resampling together is a fifth of a percent of a core, and leaving one out
+  changes the sound), the Room, Surround's own filters (already four at a time), the mixer.
+- **Memory: two things a song can ask for, off for every other song.** `patch.halfMemory`: its samples are kept at 16 bits.
+  `slots.<i>.reach` [low, high]: only the samples that these keys use are loaded with it. Of the 300 to 420 MB of a mood, 100 to
+  140 MB were ever played in hours: whole sets of 84 bells for six notes. The plugin knows its keys; Rig can't guess them.
+- **`reach` is not `range`.** Every key still plays. One outside it plays from the nearest sample there is, and its own is there
+  within a moment and stays. So a wrong guess costs one note's tone once, never silence.
+- **By song, not by instrument.** `"storage": "int16"` in a manifest (HALFMEM) stays and is right for a pack made for this. But the same
+  pack may play in a worship song, and that one must stay bit for bit what it was. So a 16-bit copy is a sample of its own in the
+  cache, and a channel is never carried over between a song that asks and one that doesn't.
+- **What 16 bits sound like**: the difference lies about 90 dB under the music, 113 dB under full scale.
+- **Asked for by** a plugin's `songs.make` (API 1.6) or a song file (patch packs). No switch in Edit: nobody should have to know.
+- Not chosen: 16 bits for everything (D83), streaming from disk (a disk that sleeps or is busy is a risk on stage), guessing the keys
+  from what was played the last time (the first evening would be full size, and a wrong guess would be ours).
+
+## D95: Room for more in a plugin (Rig 2.8, plugin API 1.6; coordinator's brief, 2026-12-22)
+
+- **320 recordings a plugin** (64 from API 1.3), **48 options in a choice** (24), and **a zip of 160 MiB in the catalogue** (72).
+- **Why they were what they were.** Recordings and options: round numbers for what was there then; nothing depends on them. Recordings
+  are played from disk, about 2 MB of memory each while they play and six at once, so more of them cost memory nowhere; each is decoded
+  once when the plugin is installed. 72 MiB: Rig 2.2 and earlier refuse the whole catalogue for one larger zip, every other plugin
+  and every withdrawal in it included.
+- **320, first 160.** An hour of a train ride without a repeat takes about 250 short recordings. Measured with 320 (61 long ones, 259 of
+  15 s; 105 MB): installing takes 2.8 s, off the main thread (1.9 s with the 61), nearly all of it decoding each one once, and the
+  memory stays at one buffer; reading the plugin at launch
+  and for each click 10 ms when it is signed (4.2 unsigned, 1.2 unsigned with the 61). Six at once per plugin and 12 in all stay.
+- **What went with it.** The manifest was held to 64 KiB, and 320 recordings with their labels and credits come to 94: 192 KiB from
+  API 1.6. The answer to `sounds.list` could pass a message's 64 KiB: 256 KiB for it, from API 1.6. And a plugin's page in Settings
+  lists 12; a longer list is one line until it is opened, with a missing recording always in sight.
+- **More needs `"api": "1.6"`**, and that needs Rig 2.8. An older Rig refuses the plugin with "needs plugin API 1.6", as always, and Rig 2.8
+  holds a plugin of an older API to the older numbers, so nobody publishes one that an older Rig chokes on.
+- **Large zips have a list of their own.** `newer` (D69) won't do: Rig 2.2 reads it. An entry's `large` is the same list again,
+  read by Rig 2.8 and later; the others don't know the word, skip it and offer what they offered. Checked with the code of 2.1.2, 2.2.0,
+  2.4.0 and 2.6.0. A plugin therefore needs a release of at most 72 MiB in the catalogue before a large one, and `rigp` says so.
+- **160 MiB is the tool's rule, not Rig's** (264 MiB since 2.3): it is what somebody should have to download for a plugin.
+- **48 is as many as a list can hold and still be read.** The sidebar already drew more than five as the system's own list. The menu
+  bar's card and the phones had only arrows: 24 taps to the other end. There the name now opens a list, from six options on; the
+  arrows stay. The phones use their own (a finger knows it; the select over the name has no
+  look of its own, or WebKit gives it 21 px of height); the popover draws one over the card, as it does for the drone's keys.
+
+## D96: A plugin brings its own sounds (Rig 2.8, plugin API 1.6; owner's ask, 2026-12-22)
+
+- The ask: "can you also make it so that you can download sounds automatically while downloading plugin, and it's one process?" Until
+  now a plugin with sampled instruments of its own meant a second download, an unzip, a drag into My Samples and Rescan, and nobody was
+  told when that folder had grown old.
+- **One button, one bar, one line in the sheet** ("Bring its own sounds, 155 MB, into My Samples"), and a quiet "Without the sounds". The
+  sheet still comes before the first byte of them: they are the user's folder and the user's disk. The plugin runs meanwhile.
+- **The manifest names them** (`soundPack`), so the plugin's signature covers them: address, size, SHA-256 and the digest of the files.
+  The catalogue only repeats name and size, to say so in Available. Rig fetches from GitHub's release assets, as plugins do, and
+  nowhere else. Not chosen: a pack signed and listed by itself. It would be a second thing to publish, revoke and trust, and no pack
+  is shared by two plugins.
+- **A folder is known by what is in it.** Its digest covers every file's path and hash. So a folder put there by hand is recognised and
+  looked after, the same sounds are never fetched twice, and the manifest's `earlier` tells an old release from a folder the user has
+  changed. **A changed one is never written over**: Rig says so and offers Replace, which puts it in the Trash.
+- **Never half a folder**: made ready in a hidden folder beside it, checked, then the two change places in one step.
+- **Updates** go in with the plugin at the same quiet moment. If the sounds can't be had, the plugin updates alone and says what is
+  missing; Rig tries again with its next check. Nobody who was never asked gets a download: only a folder that is there already is
+  kept up to date. A folder the user deleted stays deleted.
+- **The plugin may ask for them itself** (`soundPack.get`), only within 2 s of the user's press on its panel or window at the Mac: the
+  place where somebody notices that a sound is missing is the plugin, not Settings. It is the same as "Get its sounds", and the yes of
+  someone who said no before.
+- **Somebody whose plugin brought none and whose folder came by hand** needs to do nothing: the version that brings them is no request
+  for more (nor are new `exports`: D80), so it installs by itself, and a folder that is an earlier release is brought up to date with
+  it. With a file of the user's in it the plugin updates and the folder stays. Checked in the app.
+- **A plugin that renews its songs after that** (`songs.make`) says so once: what it does within 10 s is one message with one Undo. A song
+  the user changed in between stays, and is named.
+- **Only sound and text**, one folder, no songs: a plugin asks for its songs (`songs.make`), and the user sees whose they are.
+- **512 MiB** for the zip, 640 MiB unpacked, 4000 files, 64 MiB a file, and 1 GiB has to stay free. The largest one known is 155 MB and
+  may become 250. Twice that leaves room for years, and is about half an hour on a slow line. A longer download than that would
+  need a page of its own.
+- Not chosen: the sounds inside the plugin's zip. Each release of the plugin would download them again, the catalogue holds 160 MiB, and
+  My Samples would not have them for anything else.

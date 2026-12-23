@@ -216,7 +216,10 @@ struct RigPluginSignature {
 
 enum RigPluginZip {
     /// The regular files a zip holds (relative paths), or why it can't be a plugin. Reads only the central directory.
-    static func scan(_ url: URL) -> Result<[String], RigPluginFilesError> {
+    /// The limits are a plugin's; PLUGSOUNDS (D96) gives a sound pack's.
+    static func scan(_ url: URL, files maxFiles: Int = RigPluginFiles.maxFiles,
+                     bytes maxBytes: Int64 = RigPluginSoundPolicy.packageMax,
+                     file maxFile: Int = RigPluginSoundPolicy.packageFileMax) -> Result<[String], RigPluginFilesError> {
         func bad(_ m: String) -> Result<[String], RigPluginFilesError> {
             .failure(RigPluginFilesError(code: "invalid", message: "the package \(m)"))
         }
@@ -240,7 +243,7 @@ enum RigPluginZip {
         let count = u16(t, eocd + 10), cdSize = u32(t, eocd + 12), cdOffset = u32(t, eocd + 16)
         guard disk == 0, cdDisk == 0, u16(t, eocd + 8) == count else { return bad("spans disks") }
         guard count != 0xFFFF, cdSize != 0xFFFF_FFFF, cdOffset != 0xFFFF_FFFF else { return bad("is zip64") }
-        guard count <= RigPluginFiles.maxFiles + 512 else { return bad("has too many entries") }
+        guard count <= maxFiles + 512 + maxFiles / 4 else { return bad("has too many entries") }
         guard UInt64(cdOffset + cdSize) <= size, cdSize <= 16 << 20,
               (try? fh.seek(toOffset: UInt64(cdOffset))) != nil, let cdData = try? fh.read(upToCount: cdSize),
               cdData.count == cdSize else { return bad("has a damaged directory") }
@@ -281,9 +284,9 @@ enum RigPluginZip {
             if isDir { continue }
             files.append(name)
             total += Int64(usize)
-            if files.count > RigPluginFiles.maxFiles || total > RigPluginSoundPolicy.packageMax
-                || usize > RigPluginSoundPolicy.packageFileMax { // stage() holds a package without sounds to less
-                return bad("is over \(RigPluginSoundPolicy.packageMax / 1024 / 1024) MB or \(RigPluginFiles.maxFiles) files")
+            if files.count > maxFiles || total > maxBytes
+                || usize > maxFile { // stage() holds a package without sounds to less
+                return bad("is over \(maxBytes / 1024 / 1024) MB or \(maxFiles) files")
             }
         }
         if Set(files).count != files.count { return bad("lists a file twice") }

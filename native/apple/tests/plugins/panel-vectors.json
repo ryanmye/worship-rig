@@ -780,112 +780,61 @@
    }
   },
   {
-   "name": "choice 25 options",
+   "name": "LEAN: choice 49 options",
    "items": [
     {
      "type": "choice",
      "id": "c",
      "options": [
-      {
-       "value": "v0",
-       "label": "L"
-      },
-      {
-       "value": "v1",
-       "label": "L"
-      },
-      {
-       "value": "v2",
-       "label": "L"
-      },
-      {
-       "value": "v3",
-       "label": "L"
-      },
-      {
-       "value": "v4",
-       "label": "L"
-      },
-      {
-       "value": "v5",
-       "label": "L"
-      },
-      {
-       "value": "v6",
-       "label": "L"
-      },
-      {
-       "value": "v7",
-       "label": "L"
-      },
-      {
-       "value": "v8",
-       "label": "L"
-      },
-      {
-       "value": "v9",
-       "label": "L"
-      },
-      {
-       "value": "v10",
-       "label": "L"
-      },
-      {
-       "value": "v11",
-       "label": "L"
-      },
-      {
-       "value": "v12",
-       "label": "L"
-      },
-      {
-       "value": "v13",
-       "label": "L"
-      },
-      {
-       "value": "v14",
-       "label": "L"
-      },
-      {
-       "value": "v15",
-       "label": "L"
-      },
-      {
-       "value": "v16",
-       "label": "L"
-      },
-      {
-       "value": "v17",
-       "label": "L"
-      },
-      {
-       "value": "v18",
-       "label": "L"
-      },
-      {
-       "value": "v19",
-       "label": "L"
-      },
-      {
-       "value": "v20",
-       "label": "L"
-      },
-      {
-       "value": "v21",
-       "label": "L"
-      },
-      {
-       "value": "v22",
-       "label": "L"
-      },
-      {
-       "value": "v23",
-       "label": "L"
-      },
-      {
-       "value": "v24",
-       "label": "L"
-      }
+      { "value": "v0", "label": "L" },
+      { "value": "v1", "label": "L" },
+      { "value": "v2", "label": "L" },
+      { "value": "v3", "label": "L" },
+      { "value": "v4", "label": "L" },
+      { "value": "v5", "label": "L" },
+      { "value": "v6", "label": "L" },
+      { "value": "v7", "label": "L" },
+      { "value": "v8", "label": "L" },
+      { "value": "v9", "label": "L" },
+      { "value": "v10", "label": "L" },
+      { "value": "v11", "label": "L" },
+      { "value": "v12", "label": "L" },
+      { "value": "v13", "label": "L" },
+      { "value": "v14", "label": "L" },
+      { "value": "v15", "label": "L" },
+      { "value": "v16", "label": "L" },
+      { "value": "v17", "label": "L" },
+      { "value": "v18", "label": "L" },
+      { "value": "v19", "label": "L" },
+      { "value": "v20", "label": "L" },
+      { "value": "v21", "label": "L" },
+      { "value": "v22", "label": "L" },
+      { "value": "v23", "label": "L" },
+      { "value": "v24", "label": "L" },
+      { "value": "v25", "label": "L" },
+      { "value": "v26", "label": "L" },
+      { "value": "v27", "label": "L" },
+      { "value": "v28", "label": "L" },
+      { "value": "v29", "label": "L" },
+      { "value": "v30", "label": "L" },
+      { "value": "v31", "label": "L" },
+      { "value": "v32", "label": "L" },
+      { "value": "v33", "label": "L" },
+      { "value": "v34", "label": "L" },
+      { "value": "v35", "label": "L" },
+      { "value": "v36", "label": "L" },
+      { "value": "v37", "label": "L" },
+      { "value": "v38", "label": "L" },
+      { "value": "v39", "label": "L" },
+      { "value": "v40", "label": "L" },
+      { "value": "v41", "label": "L" },
+      { "value": "v42", "label": "L" },
+      { "value": "v43", "label": "L" },
+      { "value": "v44", "label": "L" },
+      { "value": "v45", "label": "L" },
+      { "value": "v46", "label": "L" },
+      { "value": "v47", "label": "L" },
+      { "value": "v48", "label": "L" }
      ],
      "value": "v0"
     }

@@ -12,17 +12,18 @@ const MOODS = ['Rain', 'Morning', 'Night', 'Quiet room', 'Royal court'];
  */
 export function fakePlugin(send) {
   const st = { able: true, state: 'running', play: 'stopped', why: '', canStart: false, mood: 'rain', pad: 1, status: '',
-    asleep: false, refuse: false, extra: null, list: null };
+    asleep: false, refuse: false, extra: null, list: null,
+    moods: MOODS };
   let open = [];
   let ack = 0;
   const got = [];
-  const words = () => st.status || { playing: `Playing · ${MOODS.find((m) => opt(m).value === st.mood)} in Bm`,
+  const words = () => st.status || { playing: `Playing · ${st.moods.find((m) => opt(m).value === st.mood)} in Bm`,
     paused: 'Paused while you play. Back when you stop.', stopped: 'Stopped' }[st.play];
   const items = () => [
     { type: 'status', id: 'status', text: words() },
     { type: 'button', id: 'toggle', label: st.play === 'stopped' ? 'Start' : 'Stop', style: 'primary',
       pressed: st.play !== 'stopped' },
-    { type: 'choice', id: 'mood', label: 'Mood', value: st.mood, options: MOODS.map(opt) },
+    { type: 'choice', id: 'mood', label: 'Mood', value: st.mood, options: st.moods.map(opt) },
     { type: 'slider', id: 'pad', label: 'Pads', min: 0, max: 1.5, step: 0.05, value: st.pad,
       valueText: `${Math.round(st.pad * 100)} %` },
   ];

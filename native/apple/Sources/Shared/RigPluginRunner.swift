@@ -222,7 +222,8 @@ final class RigPluginRunner: NSObject, RigPluginPage {
         session = RigPluginSession(manifest: plugin.manifest, limits: limits, rigVersion: owner.rigVersion,
                                    extraMethods: Set(owner.extraMethods.keys),
                                    stored: owner.settingsRecord(for: plugin), grants: owner.grants(for: plugin),
-                                   speechGated: speechGated, pastSecrets: heldSecrets)
+                                   speechGated: speechGated, pastSecrets: heldSecrets,
+                                   soundPack: { [weak owner, plugin] in owner?.packs?.greeting(plugin.id, plugin.manifest) })
         heldSecrets = session?.secretValues ?? heldSecrets
         after(limits.helloTimeout, g) { [weak self] in
             // the hello only: once it came, a migration has its own 5 s (migrateTimeout; PL2 review N4)
@@ -357,7 +358,7 @@ final class RigPluginRunner: NSObject, RigPluginPage {
         // importer.scan page under PL1 review S4; until then this keeps the cap); one that can't be encoded is
         // answered `failed` (pl7-security-midway S7: it was dropped, and the call never answered); an event that
         // can't go is dropped and logged. RigPluginSession.wire, unit-tested
-        let (out, note) = RigPluginSession.wire(d, maxBytes: limits.maxMessageBytes)
+        let (out, note) = RigPluginSession.wire(d, maxBytes: RigPluginSession.mostBytes(d, plugin.manifest, limits))
         if let note { NSLog("rig plugin %@: %@", plugin.id, note) }
         guard let data = out else { return }
         let s = String(decoding: data, as: UTF8.self)

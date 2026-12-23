@@ -141,9 +141,9 @@ struct Rt {
     const std::string m = std::string(R"({"v":1,"op":"play","e":")") + what + "\",\"vel\":100,\"n\":" + std::to_string(note) + "}";
     REQUIRE(rig_post(e, m.data(), m.size()) == RIG_OK);
   }
-  void song(const std::string &inst) {
+  void song(const std::string &inst, const std::string &place = "", const std::string &patch = "") {
     const std::string r = ask(R"("op":"prepare","patch":{"slots":[{"instrument":{"type":"sampler","id":"user:)" + inst +
-                              R"("},"gain":1,"highNote":127,"mono":"off"}]})");
+                              R"("},"gain":1,"highNote":127,"mono":"off")" + place + "}]" + patch + "}");
     const auto at = r.find("\"token\":");
     REQUIRE(at != std::string::npos);
     ask(R"("op":"commit","token":)" + std::to_string(std::strtol(r.c_str() + at + 8, nullptr, 10)));
@@ -226,6 +226,27 @@ TEST_SUITE("sample_refill") {
     rt.song("c");
     CHECK(rt.lackingAfter(10000) == 0);
     CHECK(rt.heard(66) > 0.1f);
+  }
+
+  TEST_CASE("LEAN (D94): half the bytes; a key outside a place's reach brings its own sample while the song plays") {
+    Files f;
+    f.add("a", 48, 6, 78);  // 5.5 MB as floats; the loud one is the highest, out of reach
+    Rt rt(f.manifest(), 0);
+    rt.song("a", R"(,"reach":[48,60])", R"(,"halfMemory":true)");
+    CHECK(rt.lackingAfter(5000) == 0);
+    CHECK(rt.stat("decodedMB") == doctest::Approx(1.4).epsilon(0.05));  // three samples, 2 bytes a frame
+    rt.play("on", 78);
+    rt.play("off", 78);
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    CHECK(rt.stat("samplesReached") == 1);
+    CHECK(rt.heard(78) > 0.1f);
+    CHECK(rt.stat("decodedMB") == doctest::Approx(1.85).epsilon(0.05));
+    // the same instrument in a song that doesn't ask: whole, and at 32 bits
+    rt.song("a");
+    CHECK(rt.lackingAfter(5000) == 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CHECK(rt.heard(78) > 0.1f);
+    CHECK(rt.stat("referencedMB") == doctest::Approx(5.5).epsilon(0.05));
   }
 
   TEST_CASE("the iPad's limit and the default stay; a smaller one is not taken") {

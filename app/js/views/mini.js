@@ -241,7 +241,24 @@ export function mountMini(el, o) {
     h('div.sheet-head', {}, h('span', { text: 'Drone key' }), sheetDone),
     h('div.dk-grid', {}, ...keyBtns));
   const cardEl = h('section.mini-card', { 'data-testid': 'mini-card', role: 'group', hidden: true });
-  const modesWrap = h('div.modes-wrap', {}, modesEl, cardEl, droneSheet);
+  // LEAN (D95): the options of a card's long choice, over the card as the drone's keys are over the modes
+  const pickHead = h('span');
+  const pickDone = h('button.mini-btn.sheet-done', { type: 'button' }, 'Done');
+  const pickGrid = h('div.pick-grid');
+  const pickSheet = h('div.drone-sheet.pick-sheet', { hidden: true, role: 'group', 'data-testid': 'mini-pick' },
+    h('div.sheet-head', {}, pickHead, pickDone), pickGrid);
+  let pickFor = null; // the choice whose list is open: its control in the card
+  const closePick = () => {
+    if (!pickFor) return;
+    const from = pickFor;
+    pickFor = null;
+    pickSheet.hidden = true;
+    setAttr(from.open, 'aria-expanded', false);
+    if (pickSheet.contains(document.activeElement)) from.open.focus({ preventScroll: true });
+    pickGrid.replaceChildren();
+  };
+  listen(pickDone, 'click', closePick);
+  const modesWrap = h('div.modes-wrap', {}, modesEl, cardEl, droneSheet, pickSheet);
   const viewBar = h('div.view-bar', { role: 'group', 'aria-label': 'Show', hidden: true, 'data-testid': 'mini-views' });
   for (const b of keyBtns) listen(b, 'click', () => send('droneKey', { pc: Number(b.dataset.pc) }));
 
@@ -328,6 +345,7 @@ export function mountMini(el, o) {
     h('span.panic-t', { text: 'Panic' }), panicSub);
   listen(droneBtn, 'click', () => send('droneToggle'));
   const setSheet = (open) => {
+    if (open) closePick();
     droneSheet.hidden = !open;
     setAttr(droneMore, 'aria-expanded', open);
     el.classList.toggle('sheet-open', open);
@@ -475,6 +493,10 @@ export function mountMini(el, o) {
       let cur = it;
       const name = h('div.cur-name', { 'data-testid': `mini-card-${it.id}`, 'aria-live': 'polite' });
       const cap = h('div.cur-sub');
+      const long = it.options.length >= lib.LIST_FROM;
+      const open = long ? h('button.cur.cur-pick', { type: 'button', 'aria-expanded': 'false',
+        'data-testid': `mini-card-${it.id}-list` }, h('span.cur-pick-t', {}, name, icon(ICON.chev, 14)), cap)
+        : h('div.cur', {}, name, cap);
       const prev = h('button.mini-btn.nav-btn', { type: 'button', 'data-testid': `mini-card-${it.id}-prev` },
         icon(ICON.prev, 22));
       const next = h('button.mini-btn.nav-btn', { type: 'button', 'data-testid': `mini-card-${it.id}-next` },
@@ -489,15 +511,44 @@ export function mountMini(el, o) {
         setAttr(prev, 'aria-label', `Previous: ${what}`);
         setAttr(next, 'aria-label', `Next: ${what}`);
         prev.disabled = next.disabled = !!x.disabled;
+        if (!long) return;
+        setAttr(open, 'aria-label', `${what}: ${o2 ? o2.label : 'none'}. Show the list`);
+        open.disabled = !!x.disabled;
+        if (pickFor !== api) return;
+        if (x.disabled) closePick();
+        else for (const b of pickGrid.children) setAttr(b, 'aria-pressed', b._value === x.value);
       };
-      const step = (by) => {
-        const v = lib.stepOption(cur, by).value;
+      const choose = (v) => {
         update({ ...cur, value: v }); // drawn at once; the plugin confirms or corrects it
         api.n = input(c.id, it.id, v);
       };
+      const step = (by) => choose(lib.stepOption(cur, by).value);
+      const api = { el: h('div.card-choice', {}, prev, open, next), update, n: 0, open,
+        off: () => pickFor === api && closePick() };
       on(prev, 'click', () => step(-1));
       on(next, 'click', () => step(1));
-      const api = { el: h('div.card-choice', {}, prev, h('div.cur', {}, name, cap), next), update, n: 0 };
+      if (long) {
+        on(open, 'click', () => {
+          setSheet(false);
+          pickFor = api;
+          setText(pickHead, cur.label || c.title);
+          setAttr(pickSheet, 'aria-label', cur.label || c.title);
+          pickGrid.replaceChildren(...cur.options.map((o2) => {
+            const b = h('button.mini-btn.pick-b', { type: 'button', 'aria-pressed': String(o2.value === cur.value),
+              title: o2.label, on: { click: () => {
+                closePick();
+                choose(o2.value);
+              } } }, h('span', { text: o2.label }));
+            b._value = o2.value;
+            return b;
+          }));
+          pickSheet.hidden = false;
+          setAttr(open, 'aria-expanded', true);
+          const now = pickGrid.querySelector('[aria-pressed="true"]') || pickGrid.firstChild;
+          pickGrid.scrollTop = Math.max(0, now.offsetTop - (pickGrid.clientHeight - now.offsetHeight) / 2);
+          now.focus({ preventScroll: true });
+        });
+      }
       return api;
     },
     text(it) {
@@ -691,6 +742,7 @@ export function mountMini(el, o) {
       view = lib ? lib.openingView(cards) : null;
       tell({ do: 'shown', id: view || '' });
       setSheet(false);
+      closePick();
     } else if (view && !cards.some((x) => x.id === view)) view = null; // disabled or removed: back to the songs
     renderCards(m.ack);
     if (state) renderModes(state);
@@ -787,8 +839,9 @@ export function mountMini(el, o) {
   // ---- keyboard: 1–6 select a mode; Esc closes the key sheet
   listen(document, 'keydown', (e) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === 'Escape' && !droneSheet.hidden) {
+    if (e.key === 'Escape' && (pickFor || !droneSheet.hidden)) {
       e.preventDefault();
+      closePick();
       setSheet(false);
       return;
     }

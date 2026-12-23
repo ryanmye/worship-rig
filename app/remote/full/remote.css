@@ -227,6 +227,13 @@ body {
 .rfp-mid { text-align: center; min-width: 0; }
 .rfp-name { font-size: 24px; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; }
+/* D95: the name of a long choice opens the phone's own list */
+.rfp-mid.has-list { position: relative; }
+.rfp-mid.has-list .rfp-name::after { content: ' ▾'; color: var(--rf-dim); font-weight: 400; }
+.rfp-list { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer;
+  /* without its own look: WebKit draws a select 21 px high whatever its height says; 16 px: no zoom on an iPhone */
+  -webkit-appearance: none; appearance: none; border: 0; padding: 0; font-size: 16px; }
+.rfp-mid.has-list:focus-within { outline: 2px solid var(--rf-brass); outline-offset: 2px; border-radius: 8px; }
 .rfp-label { color: var(--rf-dim); font-size: 14px; min-height: 1.3em; }
 .rfp-words { margin: 0; min-height: 2.8em; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
 .rfp-words[data-tone="muted"] { color: var(--rf-dim); min-height: 0; }

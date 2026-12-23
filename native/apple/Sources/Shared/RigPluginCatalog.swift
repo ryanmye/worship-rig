@@ -5,7 +5,9 @@
 //   {"seq": <int>, "generated": "<ISO 8601>", "keyId": "rig-2026-a",
 //    "plugins": [{"id", "name", "version", "minRig", "description", "kind",
 //                 "zip": {"url", "sha256", "size"}, "permissionsSummary"?: ["…"],
-//                 "newer"?: [{"version", "minRig", "description"?, "zip": {…}, "permissionsSummary"?}]}],
+//                 "soundPack"?: {"name", "version", "size"},   (Rig 2.8, D96; in "newer" and "large" too)
+//                 "newer"?: [{"version", "minRig", "description"?, "zip": {…}, "permissionsSummary"?}],
+//                 "large"?: [the same]}],
 //    "revoked": [{"id", "versions": ["1.0.0"]}],
 //    "sig": "<base64 Ed25519>"}
 // `sig` is keyId's signature over RigCanonicalJSON of the whole object with "sig" removed (no detached file).
@@ -16,8 +18,10 @@
 //   newer       (Rig 2.2, D69) an entry's own fields are the release an older Rig reads (2.1 knows no other); `newer`
 //               holds up to 8 later releases that need a later Rig, each checked like the entry, each version higher
 //               than the entry's and listed once.
+//   large       (Rig 2.8, D95) the same list again, for releases with a zip over 72 MiB: Rig 2.2 reads `newer` and
+//               refuses the whole catalogue for one such zip in it. Rigs before 2.8 don't look at `large`.
 //   pick        the release this Rig works with: the highest version, not withdrawn, whose minRig it meets, among
-//               the entry and its `newer`; when none fits, the one with the lowest minRig (needs-rig names it).
+//               the entry, its `newer` and its `large`; when none fits, the one with the lowest minRig (needs-rig names it).
 //               Offers, updates, installs and the package checks all go through it.
 //   accept      `seq` never goes back; the same seq must be the same catalogue (a changed one without a new seq is
 //               refused); a first catalogue needs nothing.
@@ -50,13 +54,20 @@ struct RigPluginCatalogEntry: Equatable {
     let sha256: String
     let size: Int
     let permissionsSummary: [String]
+    /// PLUGSOUNDS (D96): the sounds that come with it. Only said here: what is fetched is what its signed manifest names.
+    var pack: Pack? = nil
+    struct Pack: Equatable {
+        let name: String
+        let version: String
+        let size: Int
+    }
 }
 
 struct RigPluginCatalog {
     static let defaultURL = "https://ryanmye.github.io/worship-rig/plugins/index.json"
     static let maxBytes = 1 << 20
     static let maxEntries = 500
-    /// Releases in one entry's `newer`.
+    /// Releases in one entry's `newer`, and in its `large`.
     static let maxNewer = 8
     static let maxZip = Int(RigPluginSoundPolicy.packageMax) + (8 << 20)
 
@@ -65,7 +76,7 @@ struct RigPluginCatalog {
     let keyId: String
     /// Each entry's own release (what Rig 2.1 reads). Use `pick`, not these, for anything this Rig offers or installs.
     let plugins: [RigPluginCatalogEntry]
-    /// id → its `newer` releases (absent when it has none).
+    /// id → its `newer` and `large` releases (absent when it has none).
     let newer: [String: [RigPluginCatalogEntry]]
     let revoked: [String: Set<String>]
     /// SHA-256 of the signed content's canonical bytes: two catalogues with one seq must have the same.
@@ -131,10 +142,15 @@ struct RigPluginCatalog {
             case .success(let e):
                 guard seen.insert(e.id).inserted else { return bad("invalid", "plugins[\(i)]: \(e.id) listed twice") }
                 entries.append(e)
-                switch newerReleases((x as? [String: Any])?["newer"], of: e, testOrigin: testOrigin) {
-                case .failure(let m): return bad("invalid", "plugins[\(i)].\(m.message)")
-                case .success(let list): if !list.isEmpty { newer[e.id] = list }
+                var more: [RigPluginCatalogEntry] = []
+                for field in ["newer", "large"] { // LEAN (D95): `large` holds what Rig 2.2 can't read
+                    switch laterReleases((x as? [String: Any])?[field], field, of: e, after: more,
+                                         testOrigin: testOrigin) {
+                    case .failure(let m): return bad("invalid", "plugins[\(i)].\(m.message)")
+                    case .success(let list): more += list
+                    }
                 }
+                if !more.isEmpty { newer[e.id] = more }
             }
         }
         var revoked: [String: Set<String>] = [:]
@@ -167,26 +183,30 @@ struct RigPluginCatalog {
         return release(e, id: id, name: name, kind: kind, description: "", testOrigin: testOrigin)
     }
 
-    /// CATALOG (D69): an entry's `newer` (absent: none). The entry `top` was checked first.
-    private static func newerReleases(_ x: Any?, of top: RigPluginCatalogEntry, testOrigin: String?)
+    /// CATALOG (D69): an entry's `newer` or `large` (absent: none). The entry `top` was checked first, and `after` is what
+    /// the other list gave.
+    private static func laterReleases(_ x: Any?, _ field: String, of top: RigPluginCatalogEntry,
+                                      after: [RigPluginCatalogEntry], testOrigin: String?)
         -> Result<[RigPluginCatalogEntry], RigPluginCatalogError> {
         func bad(_ f: String) -> Result<[RigPluginCatalogEntry], RigPluginCatalogError> {
             .failure(RigPluginCatalogError(code: "invalid", message: f))
         }
         guard let x else { return .success([]) }
-        guard let list = x as? [Any], list.count <= maxNewer else { return bad("newer") }
+        guard let list = x as? [Any], list.count <= maxNewer else { return bad(field) }
         var out: [RigPluginCatalogEntry] = []
         for (i, r) in list.enumerated() {
-            guard let o = r as? [String: Any] else { return bad("newer[\(i)]: not an object") }
+            guard let o = r as? [String: Any] else { return bad("\(field)[\(i)]: not an object") }
             switch release(o, id: top.id, name: top.name, kind: top.kind, description: top.description,
                            testOrigin: testOrigin) {
-            case .failure(let m): return bad("newer[\(i)]: \(m.message)")
+            case .failure(let m): return bad("\(field)[\(i)]: \(m.message)")
             case .success(let e):
                 guard RigPluginManifest.compareVersions(e.version, top.version) == 1 else {
-                    return bad("newer[\(i)]: \(e.version) is not above \(top.version)")
+                    return bad("\(field)[\(i)]: \(e.version) is not above \(top.version)")
                 }
-                guard !out.contains(where: { RigPluginManifest.compareVersions($0.version, e.version) == 0 }) else {
-                    return bad("newer[\(i)]: \(e.version) listed twice")
+                guard !(after + out).contains(where: {
+                    RigPluginManifest.compareVersions($0.version, e.version) == 0
+                }) else {
+                    return bad("\(field)[\(i)]: \(e.version) listed twice")
                 }
                 out.append(e)
             }
@@ -214,6 +234,15 @@ struct RigPluginCatalog {
         guard let sha = zip["sha256"] as? String, RigPluginSignature.isHex64(sha) else { return bad("zip.sha256") }
         guard let sizeN = zip["size"] as? NSNumber, CFGetTypeID(sizeN) != CFBooleanGetTypeID(),
               let size = Int(exactly: sizeN.doubleValue), size > 0, size <= maxZip else { return bad("zip.size") }
+        var pack: RigPluginCatalogEntry.Pack?
+        if let x = e["soundPack"] { // PLUGSOUNDS (D96): what comes with it, to say so before the install
+            guard let p = x as? [String: Any], let n = p["name"] as? String,
+                  RigPluginManifest.matches(n, RigPluginPack.namePattern), let v = p["version"] as? String,
+                  RigPluginManifest.semver(v) != nil, let sN = p["size"] as? NSNumber,
+                  CFGetTypeID(sN) != CFBooleanGetTypeID(), let s = Int(exactly: sN.doubleValue), s > 0,
+                  s <= RigPluginPack.zipMax else { return bad("soundPack") }
+            pack = .init(name: n, version: v, size: s)
+        }
         var summary: [String] = []
         if let s = e["permissionsSummary"] {
             guard let a = s as? [Any], a.count <= 32 else { return bad("permissionsSummary") }
@@ -226,7 +255,7 @@ struct RigPluginCatalog {
         }
         return .success(RigPluginCatalogEntry(id: id, name: name, version: version, minRig: minRig,
                                               description: description, kind: kind, zipURL: url, sha256: sha,
-                                              size: size, permissionsSummary: summary))
+                                              size: size, permissionsSummary: summary, pack: pack))
     }
 
     /// nil when `new` may replace the catalogue last accepted (`lastSeq`, `lastDigest`; nil for none); else why not.
@@ -257,6 +286,7 @@ struct RigPluginCatalog {
             o["state"] = installed[e.id] != nil && fromFolder.contains(e.id) ? "folder"
                 : Self.state(e, installed: installed[e.id], rigVersion: rigVersion)
             if let v = installed[e.id] { o["installed"] = v }
+            if let p = e.pack { o["soundPack"] = ["name": p.name, "version": p.version, "size": p.size] }
             return o
         }
     }
@@ -403,13 +433,13 @@ enum RigPluginPackage {
     /// The whole download: `entry`'s zip to `work` (made here; the caller deletes it), checked and unpacked, then
     /// staged into `store` as a signed plugin that must be `entry.id` `entry.version`. `done` on the main queue.
     static func fetch(_ entry: RigPluginCatalogEntry, store: RigPluginStore, rigVersion: String, downloadBase: String,
-                      work: URL, userAgent: String,
+                      work: URL, userAgent: String, progress: ((Int64, Int64) -> Void)? = nil,
                       done: @escaping (Result<RigPluginStore.Staged, RigPluginFilesError>) -> Void) -> RigUpdateDownloader {
         let dl = RigUpdateDownloader(base: downloadBase, maxBytes: Int64(entry.size), userAgent: userAgent)
         let zip = work.appendingPathComponent("package.zip")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
-        dl.fetch(entry.zipURL, to: zip, progress: nil) { err in
+        dl.fetch(entry.zipURL, to: zip, progress: progress) { err in
             if let err { return done(.failure(RigPluginFilesError(code: "download", message: err))) }
             RigPluginStore.installQueue.async {
                 let r: Result<RigPluginStore.Staged, RigPluginFilesError>

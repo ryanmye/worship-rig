@@ -28,7 +28,12 @@ enum RigPluginSoundPolicy {
     static let bundledMax = 32
     /// from API 1.3 (Rig 2.4); Rig 2.3 refuses more than 32, so an older `api` keeps that
     static let bundledMax13 = 64
+    /// from API 1.6 (Rig 2.8, D95)
+    static let bundledMax16 = 320
     static let labelMax = 64
+    /// The answer to sounds.list from API 1.6 (each other message stays at 64 KiB): 320 of the package's and 100 of the
+    /// user's, every label 64 characters of 4 bytes, come to about 170 KiB.
+    static let listBytes = 256 * 1024
     static let creditMax = 200
     /// What the core plays at once: per plugin (sound_voice.h kPerOwner).
     static let playingMax = 6
