@@ -1692,6 +1692,7 @@ testSettingsChanged()
 testInstallAndFence(args.count > 2 ? args[2] : NSTemporaryDirectory())
 testImport(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PL3 (import.swift)
 testNet() // lane PL7 (net.swift)
+testOutputKeeper() // output.swift: which output, and when to try again (2.10, D101)
 testPagePower() // lane PL8 (power.swift): the D39 gate's host fix
 testSelftestCI() // lane PL8 (selftest-ci.swift): skeptic S1
 testSelftestClock() // lane REDPL8 (selftest-clock.swift): page-hidden-flood's input stamp

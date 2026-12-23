@@ -5,6 +5,9 @@
 /** Is this the Windows app? */
 export const isWindows = (rig = globalThis.rig) => !!(rig && rig.platform === 'windows');
 
+/** The Windows and the Mac app open an output by themselves as soon as there is one (audio_out.cpp, RigOutputKeeper). */
+export const opensOutputItself = (rig = globalThis.rig) => isWindows(rig) || !!(rig && rig.platform === 'macos');
+
 /** [from, to], in this order. Whole phrases, so a song's own words are never at risk: only fixed texts go through os(). */
 const WINDOWS = Object.freeze([
   [/⌘(\S+) \(Ctrl\+\1\)/g, 'Ctrl+$1'], // texts that name both

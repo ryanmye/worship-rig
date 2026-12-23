@@ -18,7 +18,7 @@ import { updateToastFor } from './shared/update-toast.js';
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
 import { createQuickTimers } from './shared/quick-timers.js';
-import { isWindows, os, shownPath } from './shared/platform.js';
+import { isWindows, opensOutputItself, os, shownPath } from './shared/platform.js';
 
 const $ = (id) => document.getElementById(id);
 const rig = globalThis.rig || null;
@@ -685,10 +685,11 @@ function setBanner(id, b) {
 function layoutBanners() {
   requestAnimationFrame(() => document.documentElement.style.setProperty('--banner-h', `${bannersEl.offsetHeight}px`));
 }
-/** The Windows app starts the sound by itself as soon as there is an output (src/io), so there it says what to plug in. */
-const noOutput = () => isWindows(rig) && engine.ctx?.state === 'closed';
-const stoppedText = () => (noOutput() ? 'No sound output. Plug in headphones or an interface, or turn one on in Windows’ '
-  + 'sound settings. The sound starts by itself then.' : say('audioStopped'));
+/** The apps start the sound by themselves as soon as there is an output, so there the banner says what to plug in. */
+const noOutput = () => opensOutputItself(rig) && engine.ctx?.state === 'closed';
+const stoppedText = () => (noOutput() ? 'No sound output. Plug in headphones or an interface, or turn one on in '
+  + `${isWindows(rig) ? 'Windows’ sound settings' : 'System Settings › Sound'}. The sound starts by itself then.`
+  : say('audioStopped'));
 function setAudioBanner(state) {
   const on = state === 'stalled' || state === 'restarting';
   if (on === !audioBanner.hidden && !on) return;
@@ -1148,7 +1149,8 @@ controller.addEventListener('midi-activity', () => {
 controller.addEventListener('warn', (e) => {
   const m = e.detail?.message;
   // shown as a persistent banner instead of a toast
-  if (m && (m === controller.status.instanceMessage || /another worship rig window/i.test(m) || /newer library from/i.test(m))) return;
+  if (m && (m === controller.status.instanceMessage || /another worship rig window/i.test(m) || /newer library from/i.test(m)
+    || /^No sound output/.test(m))) return;
   plainToast(m, 'warn');
 });
 controller.addEventListener('statechange', (e) => {
@@ -1543,7 +1545,7 @@ function audioRunning() {
   return !!(engine.ctx && engine.ctx.state === 'running');
 }
 function showOverlay() {
-  if (audioRunning() || overlayArmed || isWindows(rig)) return; // no click starts a missing output: the banner says it
+  if (audioRunning() || overlayArmed || opensOutputItself(rig)) return; // no click starts a missing output: the banner says it
   overlayArmed = true;
   renderOverlayText();
   els.overlay.hidden = false;
