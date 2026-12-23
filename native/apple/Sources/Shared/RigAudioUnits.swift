@@ -40,6 +40,8 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
         var tooBig = 0
         var window: NSWindow?
         var sizing: NSKeyValueObservation?
+        var windowAsks: [(String?) -> Void] = [] // who waits for its window (nil = it is open); main thread
+        var windowTurn = 0
         // `queue` only
         var au: AUAudioUnit?
         var settled: NSDictionary? // its settings as the song has them, to see a change
@@ -58,6 +60,9 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
     private var watch: Timer?
     private var ticks = 0
     private static let loadLimit: TimeInterval = 30
+    /// macOS promises no answer to "give me its window": none comes from a process that stopped or ended meanwhile, and once
+    /// none came from one that played on (GitHub's Intel Mac). After this long the page is told; a late window still opens.
+    private static let windowLimit: TimeInterval = 10
 
     // MARK: core -> shell
 
@@ -198,6 +203,7 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
 
     private func fail(_ inst: Instance, _ reason: String) {
         inst.loadedAt = nil
+        windowAnswer(inst, "not ready")
         closeWindow(inst)
         rig_ext_failed(inst.source, reason)
     }
@@ -232,6 +238,7 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
     private func close(_ id: UInt32) {
         guard let inst = instances.removeValue(forKey: id) else { return }
         inst.closed = true
+        windowAnswer(inst, "not ready")
         closeWindow(inst)
         if instances.isEmpty { stopWatch() }
         inst.queue.async {
@@ -316,11 +323,19 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
         }
         guard inst.loadedAt != nil, !inst.hung else { return reply("not ready") }
         let turn = inst.turn
+        inst.windowAsks.append(reply)
+        inst.windowTurn += 1
+        let ask = inst.windowTurn
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.windowLimit) { [weak self] in
+            guard let self, inst.windowTurn == ask, !inst.windowAsks.isEmpty else { return }
+            NSLog("rig au: %@ gave no window in %.0f s", inst.name, Self.windowLimit)
+            self.windowAnswer(inst, "no answer")
+        }
         inst.queue.async { [weak self] in
-            guard let au = inst.au else { return DispatchQueue.main.async { reply("not ready") } }
+            guard let au = inst.au else { return DispatchQueue.main.async { self?.windowAnswer(inst, "not ready") } }
             au.requestViewController { vc in
                 DispatchQueue.main.async {
-                    guard let self, !inst.closed, inst.turn == turn, inst.window == nil else { return reply("not ready") }
+                    guard let self, !inst.closed, inst.turn == turn, inst.window == nil else { return }
                     var c = vc
                     if c == nil { // it has no window of its own: Apple's plain one, a slider for each setting
                         let g = AUGenericViewController()
@@ -329,10 +344,16 @@ final class RigAudioUnits: NSObject, RigShellFeature, NSWindowDelegate {
                         c = g
                     }
                     self.show(inst, c!, title: title)
-                    reply(nil)
+                    self.windowAnswer(inst, nil)
                 }
             }
         }
+    }
+
+    private func windowAnswer(_ inst: Instance, _ err: String?) {
+        let asks = inst.windowAsks
+        inst.windowAsks = []
+        asks.forEach { $0(err) }
     }
 
     private func show(_ inst: Instance, _ vc: NSViewController, title: String) {

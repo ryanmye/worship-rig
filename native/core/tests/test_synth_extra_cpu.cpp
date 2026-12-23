@@ -74,7 +74,7 @@ TEST_SUITE("synth-extra-cpu") {
                        {"synth", "analog-brass"}, {"synth", "square-lead"}, {"synth", "808-sub"},
                        {"synth", "synth-bass"},   {"organ", "gospel"},      {"organ", "soft-pad"},
                        {"organ", "full"},         {"organ", "church"}};
-    double worst = 0;
+    double worst = 0, idle = 0;
     std::string worstId;
     for (const K &k : kinds) {
       double t0, t8;
@@ -94,11 +94,13 @@ TEST_SUITE("synth-extra-cpu") {
                    << " us per voice");
       if (per > worst) {
         worst = per;
+        idle = t0;
         worstId = k.id;
       }
       if (!kSanitized) CHECK(per < 100);
     }
-    MESSAGE("costliest T15 voice: " << worstId << " " << worst << " us per 128-frame quantum");
+    MESSAGE("costliest T15 voice: " << worstId << " " << worst << " us per 128-frame quantum; with it, D4's fit is (0.60 x 2666.67 - " << idle
+                                      << ") / " << worst << " = " << (1600 - idle) / worst << " voices");
     CHECK(worst > 0);
   }
 }

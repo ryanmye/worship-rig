@@ -1185,6 +1185,9 @@ final class RigSelfTestPlugins {
         time("plugins-flood", 8, { flood(next) }, next)
     }
 
+    /// This thread's processor time so far, in seconds.
+    private static func threadCPU() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
+
     private func flood(_ next: @escaping () -> Void) {
         let t = Date()
         guard let p = plugins else { return next() }
@@ -1192,10 +1195,21 @@ final class RigSelfTestPlugins {
         var last = Date()
         var maxGap: TimeInterval = 0
         var measuring = false
+        // how much of the longest gap this thread really worked: little of it = the machine didn't run it
+        var lastCPU = Self.threadCPU(), gapCPU = 0.0
+        var gapAt = Date()
+        // a thread that only sleeps 5 ms at a time, at the main thread's priority: when it comes late too, the machine
+        // was busy, not this app's main thread. Reported; it excuses nothing
+        let idle = RigSelfTestPluginsIdle()
         let ticker = Timer(timeInterval: 0.005, repeats: true) { _ in
-            let now = Date()
-            if measuring { maxGap = max(maxGap, now.timeIntervalSince(last)) }
+            let now = Date(), cpu = Self.threadCPU()
+            if measuring, now.timeIntervalSince(last) > maxGap {
+                maxGap = now.timeIntervalSince(last)
+                gapCPU = cpu - lastCPU
+                gapAt = last
+            }
             last = now
+            lastCPU = cpu
         }
         RunLoop.main.add(ticker, forMode: .common)
         var baseGap: TimeInterval = 0
@@ -1226,6 +1240,7 @@ final class RigSelfTestPlugins {
                 after(0.3) { [self] in
                     measuring = false
                     ticker.invalidate()
+                    let idleGap = idle.end()
                     let r = p.runner(Self.floodId)
                     let sink1 = host.nullSinkStats().frames
                     let lim = Self.limits
@@ -1238,7 +1253,10 @@ final class RigSelfTestPlugins {
                     if r?.reason?.contains("rate-limited") != true { bad.append("reason \(r?.reason ?? "none")") }
                     let again = p.start(Self.floodId, user: true)
                     if again?.contains("suspended") != true { bad.append("a user start was \(again ?? "allowed")") }
-                    if maxGap >= 0.25 { bad.append("main thread stalled \(Int(maxGap * 1000)) ms") }
+                    if maxGap >= 0.25 { bad.append("main thread stalled \(Int(maxGap * 1000)) ms, \(Int(gapCPU * 1000)) of them at work; an idle thread \(Int(idleGap * 1000)) ms") }
+                    // D93: the answers to a burst go together, not in a script call each
+                    let calls = r?.outCalls ?? 0, sent = r?.outMessages ?? 0
+                    if calls == 0 || sent < 2 * calls { bad.append("\(sent) answers took \(calls) script calls") }
                     if rtt < 0 || rtt >= 500 { bad.append("main page round trip \(Int(rtt)) ms") }
                     if sink1 <= sink0 { bad.append("the null output stopped") }
                     if frames > cap { bad.append("\(frames) frames crossed (cap \(cap) for \(span) s)") }
@@ -1246,13 +1264,15 @@ final class RigSelfTestPlugins {
                     poll(3, { !Self.alive(pid) }) { [self] gone in
                         if !gone { bad.append("the flooding process \(pid) is still alive") }
                         section["flood"] = ["maxGapMs": Int(maxGap * 1000), "baseGapMs": Int(baseGap * 1000),
+                                            "gapCPUms": Int(gapCPU * 1000), "idleThreadGapMs": Int(idleGap * 1000),
+                                            "gapAtMs": Int(gapAt.timeIntervalSince(floodAt ?? s0) * 1000), "answers": sent, "calls": calls,
                                             "rttMs": Int(rtt), "frames": frames, "cap": cap, "spanS": span,
                                             "stats": r?.lastStats ?? [:], "sinkFrames": [sink0, sink1],
                                             "ms": ms(since: t)]
                         check("plugins-flood", bad.isEmpty, ms: ms(since: t), bad.isEmpty
                             ? "\(dropped) dropped in the plugin's process, \(frames) frames crossed (cap \(cap)), "
                                 + "suspended after \(String(format: "%.2f", span)) s; main thread max gap "
-                                + "\(Int(maxGap * 1000)) ms (before: \(Int(baseGap * 1000))), page \(Int(rtt)) ms, "
+                                + "\(Int(maxGap * 1000)) ms (before: \(Int(baseGap * 1000))), \(sent) answers in \(calls) calls, page \(Int(rtt)) ms, "
                                 + "null output \(sink1 - sink0) frames on; process gone"
                             : bad.joined(separator: "; "))
                         next()
@@ -1264,6 +1284,36 @@ final class RigSelfTestPlugins {
 }
 
 // MARK: - the PL2 review's rows (native/docs/reviews/pl2-skeptic.md)
+
+/// `flood`'s comparison: the longest time a thread that does nothing had to wait beyond its 5 ms.
+private final class RigSelfTestPluginsIdle {
+    private let lock = NSLock()
+    private var worst: TimeInterval = 0, over = false
+
+    init() {
+        let t = Thread { [self] in
+            var last = ProcessInfo.processInfo.systemUptime
+            while true {
+                usleep(5000)
+                let now = ProcessInfo.processInfo.systemUptime
+                lock.lock()
+                worst = max(worst, now - last)
+                let stop = over
+                lock.unlock()
+                if stop { return }
+                last = now
+            }
+        }
+        t.qualityOfService = .userInteractive
+        t.start()
+    }
+    func end() -> TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        over = true
+        return worst
+    }
+}
 
 extension RigSelfTestPlugins {
     // MARK: plugins-reload (S6, S1, S5)

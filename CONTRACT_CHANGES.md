@@ -18629,6 +18629,17 @@ untouched; no new third-party code; no bridge change.
   `window.rig.audioUnits` (Mac app only). **Chooser**: `o.audioUnits`.
 - **Remote**: the feed leaves `instrument.state` out; `set songs.*.instrument.state` is refused; a slot written by a remote keeps the Mac's.
 
+### Its window: always an answer (after 2.8)
+
+- `auOpenWindow` answers within 10 s whatever macOS does: `{error: 'no answer'}` then, `{error: 'not ready'}` at once when the plugin
+  hangs, ends, fails or goes. The page says "Its window could not be opened. Try again in a moment." A window that comes later still opens.
+  Before, nothing answered when the plugin's process stood still, and the button did nothing, for as long as Rig ran.
+- Found when GitHub's Intel Mac's self-test stood still for 330 s in that one call (run 51261751067), Rig itself running on. Why macOS
+  gave no window that time is not known.
+- Self-test: `audio-units` asks for the window while the plugin's process is stopped and must get a no; every wait of the row has an end, and
+  a window that isn't given is asked for once more, as a person would. `RIG_SELFTEST_OUT` (check.sh sets it): the stacks of Rig and of the
+  plugins' process (`hang-*.txt`) when that happens, or when no row has reported for 60 s (`RIG_SELFTEST_QUIET`).
+
 ## INTEL (2.6): the Mac app for x86_64 (D93)
 
 - `package-release.sh --arch arm64|x64` (default arm64, output unchanged) and `build-core.sh --arch arm64|x86_64` (own build folder).
@@ -18641,6 +18652,17 @@ untouched; no new third-party code; no bridge change.
   `RigUpdateBundle.validate(…, arch:)`, `hasSlice(_, _)` (was `hasARM64`). `updateInfo.arch` is "arm64" or "x64".
 - Denormals (MXCSR FTZ and DAZ) and the no-FMA maths were already there for Linux x86; nothing in native/core changed.
 - Tests: swift-unit `testIntel` and bundle checks, unit update / release-workflows, the self-test's `update` row by arch, test/site.
+
+### What the Intel Mac's self-test found (after 2.8)
+
+- **A plugin's answers go together.** `RigPluginRunner.deliver` puts everything of one turn of the main thread into one script call
+  (`for (const x of s) __rigPluginIn(x)`), in order. It was one call a message; a plugin may send 200 at once. 200 answers on an M4: 4 ms of the
+  main thread's work, now 0.3. In the run that failed `plugins-flood` (710 ms, 51270638690) 276 such calls filled about 0.45 s, some
+  2 ms each: a hundred times an M4's, so most of that pause was the machine's. The row's 250 ms stay. It checks the number of calls
+  now, and reports how much of the pause was work, when it began, and how late a thread that does nothing came in the same time.
+- **core3 judges the control loop by its own work** (`checkLive`, as runtime_preload since core3f): no iteration of 100 ms. The gap between
+  two ticks also has the time in which the machine didn't run the thread; an idle engine on an M4's efficiency cores shows 177 to 208 ms.
+  Answers that must not wait for a build are asked for while the test holds the build thread, not timed.
 
 ## PHONECARD (2.7): a playing plugin's card on the phones (D92)
 
@@ -18748,7 +18770,9 @@ untouched; no new third-party code; no bridge change.
 - The reach here is what the mood played in half an hour, 6 semitones wider both ways (for the other keys). An hour with another seed
   went outside it once (Alley), never (Night), and the memory stayed.
 - 16 bits against 32: the difference is 89 to 92 dB under the music, -113 dBFS.
-- All 118 golden renders and the moods are the same bytes before and after the filters' change. (Apple's AAC decoder can give a file two
+- All 118 golden renders and the moods are the same bytes before and after the filters' change, on this M4. On x86 (SSE2) the renders
+  were not compared; there ctest `biquad` and `pluginlevel` compare the paired loops with the one-channel ones bit for bit (Linux in
+  every CI run, an Intel Mac in release-intel.yml). (Apple's AAC decoder can give a file two
   slightly different answers on one Mac, so a mood with .m4a samples has to be compared more than once.)
 
 ### Plugins: API 1.6 (minRig 2.8.0)

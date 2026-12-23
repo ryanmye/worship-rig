@@ -29,3 +29,12 @@ unchanged. See the [plugin SDK](https://github.com/ryanmye/worship-rig-plugin-sd
 
 From 2.0.2 or later: Settings › About › **Update and restart**. From an older version: download 2.8, open the .dmg and
 drag Worship Rig over the old app; your songs stay. Needs macOS 14.5 or later.
+
+### Intel Macs
+
+For the first time since 1.1.2 there is a version for Macs with an Intel processor: `Worship-Rig-x64.dmg`, from macOS 14.5. It
+has only been tested on GitHub's Intel Macs, so try it at home before you play it in a service, and please say how it goes. It was
+built a few hours after the other files and already has two small fixes for plugins.
+
+**On 1.1.2?** Import your songs when 2.8 offers it. If your Mac can't run macOS 14.5, stay on 1.1.2 and ignore its message
+about a newer version.

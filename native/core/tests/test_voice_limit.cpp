@@ -305,18 +305,23 @@ TEST_SUITE("voice-limit") {
     CHECK(r.rtAllocs == 0);
   }
 
-  TEST_CASE("bridge: Auto per profile (desktop 128, iPad 64), manual 128/256/512, Off; echoed and validated") {
+  TEST_CASE("bridge: Auto per profile (desktop 128, an Intel Mac and the iPad 64), manual 128/256/512, Off; echoed and validated") {
     CHECK(rig::inst::autoVoiceLimit(false) == rig::inst::kAutoVoiceLimitDesktop);
     CHECK(rig::inst::autoVoiceLimit(true) == rig::inst::kAutoVoiceLimitIpad);
+#if defined(__APPLE__) && defined(__x86_64__)
+    CHECK(rig::inst::kAutoVoiceLimitDesktop == 64u);  // INTEL (D93)
+#else
     CHECK(rig::inst::kAutoVoiceLimitDesktop == 128u);
+#endif
     CHECK(rig::inst::kAutoVoiceLimitIpad == 64u);
     for (const rig_profile prof : {RIG_PROFILE_DESKTOP, RIG_PROFILE_IPAD}) {
       const bool ipad = prof == RIG_PROFILE_IPAD;
-      const std::string autoN = ipad ? "64" : "128";
+      const unsigned want = ipad ? 64u : rig::inst::kAutoVoiceLimitDesktop;
+      const std::string autoN = std::to_string(want);
       ProfileEngine e(prof);
       CHECK(contains(e.call(R"({"v":1,"op":"hello","protocol":1,"id":1})"), "\"voiceLimit\""));  // capability
       // the default is Auto from creation: the graph already enforces the profile's number
-      CHECK(e.engine().graph().voiceLimitRequested() == (ipad ? 64u : 128u));
+      CHECK(e.engine().graph().voiceLimitRequested() == want);
       std::string st = e.call(R"({"v":1,"op":"get","what":"state","id":2})");
       CHECK(contains(st, "\"voiceLimit\":\"auto\""));
       CHECK(contains(st, ("\"voiceLimitEffective\":" + autoN).c_str()));
@@ -339,7 +344,7 @@ TEST_SUITE("voice-limit") {
         CHECK(contains(r, "bad-request"));
       }
       CHECK(e.engine().model().voiceLimit() == rig::Model::kVoiceLimitAuto);  // a refused value changes nothing
-      CHECK(e.engine().graph().voiceLimitRequested() == (ipad ? 64u : 128u));
+      CHECK(e.engine().graph().voiceLimitRequested() == want);
     }
   }
 
