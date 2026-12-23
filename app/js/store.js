@@ -63,6 +63,7 @@ import {
 } from './shared/velocity-cal.js';
 import { normalizeClick, validTimeSig } from './shared/click-math.js';
 import { normalizeScenes } from './shared/scenes.js';
+import { comeInsFrom } from './shared/come-in.js';
 import { validPackEntry, packModeOf, songFingerprint, PACK_ID_RE, PACK_ID_MAX } from './shared/patch-packs.js';
 import { learnFields, isLearnablePath, isPluginControl } from './shared/learn.js';
 import { isAu, auRef } from './shared/audio-units.js'; // AUHOST (D90)
@@ -1340,6 +1341,12 @@ export function normalizeSong(raw, id, { legacy = false } = {}) {
   const scenes = normalizeScenes(raw.scenes, out.patch.slots.length); // UIA: one entry per slot (at least 4)
   if (scenes) out.scenes = scenes;
   else delete out.scenes;
+  // SNAPTIME (D98): optional, how each snapshot comes in (shared/come-in.js); absent = at once
+  if (hasOwn(out, 'snapIn')) {
+    const snapIn = comeInsFrom(out.snapIn, scenes ? scenes.length : 0);
+    if (snapIn) out.snapIn = snapIn;
+    else delete out.snapIn;
+  }
   // Chart view (D7): optional, absent until a chart is added; an unusable or oversized one is dropped (idempotent)
   if (hasOwn(out, 'chart')) {
     const chart = normalizeChart(out.chart);
@@ -2771,6 +2778,12 @@ export function createStore(opts = {}) {
         if (rest.length) return null;
         if (value !== null && value !== undefined && !Array.isArray(value)) return null;
         return { segs, value: normalizeScenes(value, song.patch.slots.length) }; // UIA: one entry per slot
+      }
+      // SNAPTIME (D98): written whole, like the scenes it belongs to; null / [] / all at once removes the field
+      if (field === 'snapIn') {
+        if (rest.length) return null;
+        if (value !== null && value !== undefined && !Array.isArray(value)) return null;
+        return { segs, value: comeInsFrom(value, Array.isArray(song.scenes) ? song.scenes.length : 0) };
       }
       // Chart view (D7): written whole (store.setChart says why a write is refused); null / undefined removes it
       if (field === 'chart') {

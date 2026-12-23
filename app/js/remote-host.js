@@ -679,7 +679,10 @@ export function createRemoteHost(o) {
     return {
       status: remoteStatus(status),
       songs,
-      scenes: isObj(sc) ? { id: str(sc.id), n: int(sc.n), count: int(sc.count) ?? 0 } : null,
+      // SNAPTIME (D98): change = its whole length in seconds while a snapshot comes in over time
+      scenes: isObj(sc) ? { id: str(sc.id), n: int(sc.n), count: int(sc.count) ?? 0,
+        ...(isObj(sc.change) && sc.change.sec > 0 ? { change: { sec: Math.round(sc.change.sec * 100) / 100,
+          left: Math.round(sc.change.sec * 100) / 100 } } : {}) } : null,
       goTarget: isObj(gt) && str(gt.id) ? { id: gt.id, index: int(gt.index), cued: !!gt.cued } : null,
       trial: trialView(safe(() => controller.trial())),
       engineSlots: int(safe(() => controller.engineSlots())),

@@ -5,12 +5,13 @@
 import { h, setText, disposer } from '../components/util.js';
 import { openOverlay } from '../components/overlay.js';
 import { say } from '../components/voice.js';
+import { COME_IN_BARS, COME_IN_SECS, comeInFrom, comeInOf } from '../../shared/come-in.js';
 import { scenesOf, sceneNameOf, applyScene, SCENE_NAME_MAX } from '../../shared/scenes.js';
 import { gainToDb, describe } from '../../shared/params.js';
 import { SPACE_PRESETS, ECHO_PRESETS, matchPreset } from '../../shared/fx-presets.js';
 import { keyName, mod12 } from '../../shared/music.js';
 import { slotMuteState, noteFxWord } from './perform-lib.js';
-import { button } from './lib.js';
+import { button, COME_IN_KEY } from './lib.js';
 
 /** Level change (dB, the mean over the instruments that play in both) that makes a suggestion "louder" / "softer". */
 export const SUGGEST_DB = 1.5;
@@ -190,6 +191,67 @@ function nameField(pd, { value, label, caption, maxlength, testid, onEnter }) {
   return { input, cap, el: h('div.v6-dlg-namebox', {}, input, cap) };
 }
 
+/** SNAPTIME (D98): "Over 2 bars", "Over 4 seconds", "At once". @param {{bars:number}|{sec:number}|null} v */
+export function comeInLabel(v) {
+  if (!v) return 'At once';
+  const [n, unit] = v.bars ? [v.bars, 'bar'] : [v.sec, 'second'];
+  return `Over ${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+/** What a new snapshot is offered: the last choice on this device, else two bars (in this song's unit). */
+function offeredComeIn(song) {
+  let last = { bars: 2 };
+  try {
+    const raw = localStorage.getItem(COME_IN_KEY);
+    if (raw === 'once') return null;
+    if (raw) last = comeInFrom(JSON.parse(raw)) || last;
+  } catch {
+    /* storage blocked, or not ours: two bars */
+  }
+  if (song.tempo > 0) return last.bars ? last : { bars: 2 };
+  return last.sec ? last : { sec: 4 };
+}
+/**
+ * The select "How it comes in": bars for a song with a tempo, seconds without; what is set now is always there. The
+ * dialog saves a new snapshot or updates the playing one, and a snapshot that exists keeps its own until somebody
+ * chooses: where the two differ, the first line says both and stands until then.
+ * @param {object} pd  the dialog's disposer
+ * @param {object} song
+ * @param {{own?:object|null, canNew:boolean}} o  own: the playing snapshot's (absent: none plays)
+ */
+function comeInSelect(pd, song, { own, canNew }) {
+  const fresh = offeredComeIn(song);
+  const id = (v) => (!v ? '' : v.bars ? `bars:${v.bars}` : `sec:${v.sec}`);
+  const list = [null,
+    ...(song.tempo > 0 ? COME_IN_BARS.map((bars) => ({ bars })) : COME_IN_SECS.map((sec) => ({ sec })))];
+  for (const v of [own, fresh]) if (v && !list.some((x) => id(x) === id(v))) list.push(v);
+  const both = canNew && own !== undefined && id(own) !== id(fresh);
+  const low = (v) => comeInLabel(v).toLowerCase();
+  const el = h('select.v6-savesnap-key.v6-comein', { 'data-testid': 'v6-savesnap-comein' },
+    both ? h('option', { value: 'each', text: `New: ${low(fresh)} · Update: ${low(own)}` }) : null,
+    ...list.map((v) => h('option', { value: id(v), text: comeInLabel(v) })));
+  el.value = both ? 'each' : id(own !== undefined && !canNew ? own : fresh);
+  let chosen = false;
+  pd.listen(el, 'change', () => {
+    chosen = el.value !== 'each';
+  });
+  return {
+    el,
+    /** For the snapshot being saved; a choice is remembered for the next new one. */
+    take(isNew) {
+      if (el.value === 'each') return isNew ? fresh : own;
+      const v = list.find((x) => id(x) === el.value) || null;
+      if (chosen) {
+        try {
+          localStorage.setItem(COME_IN_KEY, v ? JSON.stringify(v) : 'once');
+        } catch {
+          /* storage blocked: two bars again next time */
+        }
+      }
+      return v;
+    },
+  };
+}
+
 /**
  * Save snapshot (mockup "Save snapshot"; D25, D26.1): a name (suggested from what changed), what a snapshot keeps
  * (exactly what shared/scenes.js captureScene holds, with what plays now; UI-14: folded under "What it keeps"), then
@@ -284,6 +346,8 @@ export function saveSnapshotDialog(v, o = {}) {
       // away, closed each time it opens. Nothing in it changes what Save does by default.
       const fold = h('details.v6-keeps-fold', { 'data-testid': 'v6-savesnap-fold' },
         h('summary.v6-keeps-sum', { 'data-testid': 'v6-savesnap-more' }, 'What it keeps'), keeps);
+      const comeIn = comeInSelect(pd, song, { // SNAPTIME (D98)
+        ...(playing ? { own: comeInOf(song, sc.n) } : {}), canNew: list.length < max });
       const cancel = button(pd, '.ghost.v6-savesnap-cancel', 'Cancel', { 'data-testid': 'v6-savesnap-cancel' });
       pd.listen(cancel, 'click', () => close());
       const update = playing ? button(pd, '.v6-savesnap-update', `Update “${playingName}”`, {
@@ -303,7 +367,7 @@ export function saveSnapshotDialog(v, o = {}) {
         if (!playing) return;
         const nm = touched ? sceneNameOf(nameNow()) : playing.name || null;
         close();
-        if (controller.scenes.save(sc.n, { name: nm, keyShift: keyShiftNow() })) {
+        if (controller.scenes.save(sc.n, { name: nm, keyShift: keyShiftNow(), comeIn: comeIn.take(false) })) {
           v.toast(`“${nm || say('sceneLabel', { n: sc.n + 1 })}” updated.`, 'ok', { ms: 2500 });
         }
       }
@@ -311,7 +375,7 @@ export function saveSnapshotDialog(v, o = {}) {
         if (list.length >= max) return;
         const nm = sceneNameOf(nameNow());
         close();
-        if (controller.scenes.save(list.length, { name: nm, keyShift: keyShiftNow() })) {
+        if (controller.scenes.save(list.length, { name: nm, keyShift: keyShiftNow(), comeIn: comeIn.take(true) })) {
           v.toast(`Saved “${nm || say('sceneLabel', { n: list.length + 1 })}”. A footswitch or a tap brings it back.`,
             'ok', { ms: 3000 });
         }
@@ -320,7 +384,7 @@ export function saveSnapshotDialog(v, o = {}) {
       pd.listen(saveNew, 'click', doNew);
       body.append(
         h('div.v6-pop-h', {}, 'Save snapshot ', h('span', { text: 'a sound you can bring back with one tap' })),
-        field.el, fold,
+        field.el, h('label.v6-comein-row', {}, h('span', { text: 'How it comes in' }), comeIn.el), fold,
         h('div.v6-dlg-btns', {}, cancel, update, saveNew));
       return field.input;
     },

@@ -464,7 +464,7 @@ export default {
         grid.set({ pc: hs.hearIn, minor: hs.minor });
         markSongKey(s, hs);
         quality.set(!!hs.minor);
-        level.set(dr.gain);
+        level.set((m.shownOf ? m.shownOf(s) : hs).drone.gain); // SNAPTIME: it moves while a snapshot comes in
         bright.set(Number.isFinite(dr.brightness) ? dr.brightness : 0.5);
         move.set(Number.isFinite(dr.movement) ? dr.movement : 0.3);
         follow.set(dr.chordFollow);
@@ -495,6 +495,10 @@ export default {
 
     d.add(store.subscribe(() => render()));
     d.listen(controller, 'scene', () => render());
+    d.listen(controller, 'scene-move', () => {
+      const s = song();
+      if (s && m.shownOf) level.set(m.shownOf(s).drone.gain);
+    });
     // PANIC2 N5: a double PANIC stopped the drone: the ON tile brings back that sound (as when the tile turned it off)
     d.listen(controller, 'action', (e) => {
       const det = (e && e.detail) || {};

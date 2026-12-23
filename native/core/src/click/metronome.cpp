@@ -236,6 +236,11 @@ std::string Metronome::stateJson() const {
     num(s, grid_->downbeatTime());
   else
     s += "null";
+  if (grid_) {  // SNAPTIME (D98): the time of a bar line at the present tempo; the others are whole bars from it
+    const ClickGrid::Segment &g = grid_->segments().back();
+    s += ",\"bar\":";
+    num(s, g.t0 + (g.bar0 - g.beat0) * g.spb);
+  }
   s += '}';
   return s;
 }

@@ -176,6 +176,7 @@ TEST_SUITE("click") {
       r = post(R"({"v":1,"op":"click","action":"start","id":5,"when":0.01})");
       CHECK(contains(r, R"("result":{"t0":0.06,"downbeat":0.06})"));
       CHECK(contains(r, R"("ev":"click","running":true)"));
+      CHECK(contains(r, R"("bar":0.06)"));  // SNAPTIME (D98): a bar line, for a snapshot that ends on one
       std::vector<std::vector<float>> buf(4, std::vector<float>(9600));
       float *p[4] = {buf[0].data(), buf[1].data(), buf[2].data(), buf[3].data()};
       REQUIRE(rig_offline_render(e, p, ch, 9600) == RIG_OK);

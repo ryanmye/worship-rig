@@ -31,6 +31,7 @@ namespace rig::fx {
 
 inline constexpr unsigned kReverbSlots = 4;
 inline constexpr double kReverbFade = 0.8;     // Reverb.fade (unit crossfade, s)
+inline constexpr double kReverbJoin = 0.01;    // SNAPTIME: a snapshot's size and damp are one change
 inline constexpr double kPredelayFade = 0.5;   // Reverb.pdFade (s)
 inline constexpr double kPredelayMax = 0.5;    // DelayNode maxDelayTime of the predelay lines (s)
 // NEXTSONG (D91): at a song change the old room's input closes with this time constant (it follows the new room's 0.8 s) and
@@ -159,6 +160,7 @@ class ReverbUnit final : public Unit {
     wa::Param out{wa::Param(0.0)};
     wa::Param in{wa::Param(1.0)};  // NEXTSONG: read only while `ringing`
     bool ringing = false, closed = false;
+    double ringScale = 1;  // SNAPTIME: how far in a long crossfade had brought the room when it began to ring out
     unsigned cur = 0;  // the predelay line carrying the signal
     bool connected = false, skipping = true;
     std::int64_t disconnectFrame = -1;  // frame from which the input is cut (fading unit gone idle)

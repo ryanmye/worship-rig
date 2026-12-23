@@ -41,6 +41,9 @@ enum class ReverbOp : std::uint16_t {
   // NEXTSONG (D91): a song change that lets the old room ring out: aux = slot, a = when, c = the slot's level
   // against the return (old return / new one), d = 1 its input closes / 0 it opens again (back to that room)
   Ring,
+  // SNAPTIME (D98): aux = slot, a = when, b = seconds, c = 1 in / 0 out: the slot's level goes there equal-power from
+  // where it is (a room change over bars, taken back or cut short); out: its input closes at the end, as a swap's
+  Fade,
 };
 
 struct UnitEnv;

@@ -43,7 +43,7 @@ export function miniFaders(v, names, o) {
   }
 
   function render() {
-    const song = v.liveOf(v.store.currentSong());
+    const song = (v.shownOf || v.liveOf)(v.store.currentSong()); // SNAPTIME: they move while a snapshot comes in
     n = song ? Math.min(MAX_SLOTS, song.patch.slots.length) : 0;
     while (minis.length < n) {
       const m = make(minis.length);

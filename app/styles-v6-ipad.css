@@ -208,6 +208,8 @@ body:has(.v6-perform) #ready-status > .ready-text { flex-shrink: 1; min-width: 0
   /* today's Quick sheet on v6: the theme link and Save as scene n */
   .v6 .qs :is(.qs-theme, .qs-scene) { min-height: 44px; min-width: 44px; }
   .v6 .qs .qs-st:has(.qs-theme, .qs-scenes:not([hidden])) { min-height: 44px; align-items: center; }
+  /* SNAPTIME (D98): five of them take the line under "This song"; the words there would lie under the circles */
+  .v6 .qs .qs-st:has(.qs-scenes:not([hidden])) .qs-scope { display: none; }
   /* the Song bank's key and tempo filters */
   .v6 :is(.v6-bank-k, .v6-bank-sp) { min-width: 44px; }
   /* the v6 Edit's song header, library column and rig row (today's ev2 parts) and the v6 Settings (today's rows) */

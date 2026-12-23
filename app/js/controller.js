@@ -60,6 +60,8 @@ import {
   withScene, withoutScene, tweakScene, sceneNameOf, mergeScene, mixOf, fxSettingsOf, noteFxOf, paramDiff, sceneHolds,
   absorbEdits, unitWithOffs, sceneFieldOf, keyShiftOf, keyShiftBetween,
 } from './shared/scenes.js';
+import { comeInOf, comeInSeconds, songAt, withComeIn, withoutComeIn } from './shared/come-in.js';
+import { createSceneChange } from './scene-change.js';
 
 /** STEMS (D78): the longest an audio restart waits for a take's files to be closed (ms). */
 const RESTART_SAVE_MS = 3000;
@@ -374,11 +376,13 @@ export function createController(o) {
   // call() reads it
   const mixGlides = new Map(); // path → {from, to, v, k, t0}
   let mixStepping = false;
+  let sceneChange = null; // SNAPTIME (D98): a snapshot coming in over time (scene-change.js; made in the scenes section)
   function call(name, ...args) {
     if (secondary) return undefined; // muted second window
     if (name === 'setParam' && pastEngine(args[0])) return false; // UIA: never route slots >= 4 to the web engine
     if (name === 'setParam' && nativeRowOnWeb(args[0])) return false; // ATTACK (D72)
     if (name === 'setParam' && !mixStepping && mixGlides.size) mixGlides.delete(args[0]); // D26.1: a later write wins
+    if (name === 'setParam' && sceneChange) sceneChange.wrote(args[0]);
     const fn = engine && engine[name];
     if (typeof fn !== 'function') {
       warn(`engine.${name}() not available`, true);
@@ -405,6 +409,7 @@ export function createController(o) {
       return undefined;
     }
     try {
+      if (name === 'configure' && sceneChange) sceneChange.droneTaken(); // SNAPTIME
       const r = d[name](...args);
       // UI6-er O1: what the engine's drone was last told to play, whoever asked (applyDrone, restorePads, droneOff)
       const m = name === 'configure' && args[0] ? args[0].mode : undefined;
@@ -505,6 +510,9 @@ export function createController(o) {
     if (drone) applyDrone(song, prev, force, change);
     applyOutputs(song, force); // OUT (D42): live edits of the layers' / drone's output pair (native only)
     if (force || !prev || song.tempo !== prev.tempo) call('setTempo', song.tempo ?? null);
+    // SNAPTIME (D98): a change under way keeps its bars at the new tempo
+    if (sceneChange?.inBars && prev && prev.id === song.id && song.tempo > 0 && prev.tempo > 0
+      && song.tempo !== prev.tempo) sceneChange.retime((sceneChange.left * prev.tempo) / song.tempo);
     // v11-metronome: the time signature; a new song starts a new bar on the click's next free beat (never delays the
     // switch: the click is its own transport)
     const newSong = !!prev && prev.id !== song.id;
@@ -1085,6 +1093,7 @@ export function createController(o) {
     // move inside the scene made while it loaded went to the old channels (scenes stay allowed meanwhile), and the
     // playing scene is controller state that catchUp can't see: glide the slots to what that scene plays now.
     const playing = withPreview(live(song));
+    sceneChange.committed(); // SNAPTIME: the commit brought everything but the drone to where it was going
     mixGlides.clear(); // D26.1: the new channels start at `sent`; a glide still on its way would step back from there
     for (const [path, v] of levelDiff(levelsOf(sent), levelsOf(playing))) {
       if (path.startsWith('slots.')) call('setParam', path, v, { glide: SCENE_GLIDE_SEC }); // (the drone isn't reset)
@@ -1182,6 +1191,7 @@ export function createController(o) {
       return false;
     }
     const prev = applied;
+    const live0 = prev ? live(prev) : null; // SNAPTIME: as it played, while its snapshot is still known
     const was = prev && selected ? { id: appliedId, index: appliedIndex, scene: sceneState, at: now(),
       baseline: selected } : null;
     applied = song;
@@ -1196,7 +1206,10 @@ export function createController(o) {
     panicDroneId = null; // PANIC2: the song switch applies the new song's drone with force (applySongLevel below)
     mixGlides.clear(); // D26.1: the committed song set every send / return
     slotOrder = null;
-    applySongLevel(song, prev, true, { change: !!prev });
+    // SNAPTIME (D98): the next song's drone goes on from the level a change had brought this one's to
+    const from = sceneChange.running && prev ? { ...prev, drone: sceneChange.soundsLike(live0).drone } : prev;
+    sceneChange.drop();
+    applySongLevel(song, from, true, { change: !!prev });
     catchUp(song);
     setStatus({ loading: false, songId: id });
     // round2-shell #4: snapshot the song as committed (catchUp just sent edits made while it loaded), not as requested
@@ -1268,8 +1281,41 @@ export function createController(o) {
     const song = appliedId ? store.getSong(appliedId) : null;
     const count = scenesOf(song).length;
     const n = song && sceneState.id === song.id && sceneState.n !== null && sceneState.n < count ? sceneState.n : null;
-    return { id: song ? song.id : null, n, count };
+    const change = n !== null ? sceneChange.info() : null; // SNAPTIME: it is still coming in ({sec, left})
+    return { id: song ? song.id : null, n, count, ...(change ? { change } : {}) };
   };
+  // SNAPTIME (D98): the running change of a snapshot that comes in over time (scene-change.js)
+  sceneChange = createSceneChange({
+    set: (path, v, opts) => (opts ? call('setParam', path, v, opts) : call('setParam', path, v)),
+    level: (song, prev) => applySongLevel(song, prev, false),
+    wheel: glideWheel,
+    target: () => (applied ? live(applied) : null),
+    now,
+    timers: quick,
+    onMove: () => emit('scene-move', { id: appliedId }),
+    onEnd: () => emit('scene', sceneInfo()),
+  });
+  function glideWheel(v, glide) {
+    virtualWheel = v;
+    noteWheel('virtual', v);
+    call('setWheel', 'virtual', v, { glide });
+  }
+  /** The song as it sounds now: live(), with a running change (and a 0.5 s one of the sends) where it is. */
+  function heardNow(song) {
+    const heard = sceneChange.soundsLike(live(song));
+    return mixGlides.size ? songAt(heard, (path) => mixGlides.get(path)?.v) : heard;
+  }
+  /** The running click for comeInSeconds: the engine's time now and a bar line; null while no click runs. */
+  function clickGrid() {
+    const st = typeof engine?.clickState === 'function' ? optional('clickState') : null;
+    const t = engine?.ctx?.currentTime;
+    if (!st || !(st.running || st.counting) || !(st.bpm > 0) || !Number.isFinite(t)) return null;
+    let bar = st.bar; // the native core's
+    const g = engine.metronome?.grid?.segs?.at(-1); // the web engine's grid (click-math.js ClickGrid)
+    if (!Number.isFinite(bar) && g) bar = g.t0 + (g.bar0 - g.beat0) * g.spb;
+    if (!Number.isFinite(bar)) bar = st.downbeat; // just started: no tempo change yet
+    return Number.isFinite(bar) ? { now: t, bar, bpm: st.bpm, sig: st.sig } : null;
+  }
   /**
    * D23: the store re-ordered song `id`'s slots (insertSlot / moveSlot / removeSlot, or a Revert bringing an earlier
    * order back). The song's scenes moved with the instruments in the same write; the transient live moves on top of
@@ -1372,20 +1418,40 @@ export function createController(o) {
     const list = scenesOf(applied);
     if (n !== null && !(Number.isInteger(n) && n >= 0 && n < list.length)) return false;
     const was = sceneFor(applied);
-    const from = live(applied);
+    // SNAPTIME (D98): the snapshot that is coming in, pressed again: there at once (what a hand moved stays). The same
+    // press delivered twice is one press.
+    if (n !== null && n === sceneState.n && was && sceneChange.timed) {
+      if (sceneChange.age * 1000 >= PANIC2_SAME_MS) finishChange();
+      return true;
+    }
+    const comeIn = n === null || n === sceneState.n ? null : comeInOf(applied, n); // the one that plays: put it back
+    const sec = comeIn ? comeInSeconds(comeIn, { tempo: applied.tempo, timeSig: applied.timeSig, grid: clickGrid() }) : 0;
+    const timed = sec > SCENE_GLIDE_SEC;
+    const over = timed || sceneChange.running; // else exactly the 0.5 s change of 2.8
+    const from = over ? heardNow(applied) : live(applied);
     leaveBase();
     sceneState = { ...sceneState, n, tweak: null };
-    sceneMove(from, live(applied)); // D26.1: levels, sends, Space / Echo and the drone
     const sc = n === null ? null : list[n];
     const wheel = sc ? sc.wheel : was && Number.isFinite(was.wheel) ? sceneState.baseWheel : undefined;
-    if (Number.isFinite(wheel) && Math.abs(wheel - (wheelNow() ?? -1)) > 1e-4) {
-      virtualWheel = wheel;
-      noteWheel('virtual', wheel);
-      call('setWheel', 'virtual', wheel, { glide: SCENE_GLIDE_SEC });
+    const wheelMoves = Number.isFinite(wheel) && Math.abs(wheel - (wheelNow() ?? -1)) > 1e-4;
+    if (over) {
+      mixGlides.clear();
+      sceneChange.start(from, live(applied), timed ? sec : SCENE_GLIDE_SEC, { timed, bars: !!comeIn?.bars,
+        ...(wheelMoves ? { wheel } : {}) });
+    } else {
+      sceneMove(from, live(applied)); // D26.1: levels, sends, Space / Echo and the drone
+      if (wheelMoves) glideWheel(wheel, SCENE_GLIDE_SEC);
     }
     emit('scene', sceneInfo());
     if (bus) publishState();
     return true;
+  }
+  /** SNAPTIME (D98): a change under way is done in the 0.5 s every snapshot takes (pressed again, PANIC). */
+  function finishChange() {
+    if (!sceneChange.running) return;
+    sceneChange.retime(Math.min(SCENE_GLIDE_SEC, sceneChange.left), { timed: false });
+    emit('scene', sceneInfo());
+    if (bus) publishState();
   }
   /** Next / previous scene (one footswitch cycles own → 1 → 2 → 3 → 1; previous walks back to the own levels). */
   const stepSceneBy = (dir) => {
@@ -1402,7 +1468,9 @@ export function createController(o) {
    * drone follows the song's key). Without it the scene keeps a chosen key only while the snapshot that plays has
    * one (its key as heard, live moves included); else none.
    * @param {number} n 0-based, ≤ the count, < SCENE_MAX
-   * @param {{name?:string|null, keyShift?:{semis:number, minor?:boolean}|null}} [o]
+   * SNAPTIME (D98): `o.comeIn` ({bars} | {sec} | null = at once, shared/come-in.js) is how it comes in; without it the
+   * scene keeps its own, and a new one comes in at once. While a change runs, what is saved is where it goes, not the middle of it.
+   * @param {{name?:string|null, keyShift?:{semis:number, minor?:boolean}|null, comeIn?:object|null}} [o]
    * @returns {boolean}
    */
   function saveScene(n, o = {}) {
@@ -1413,12 +1481,16 @@ export function createController(o) {
     const playing = sceneFor(cur) ? mergeScene(sceneFor(cur), sceneState.tweak) : null;
     const keyShift = o && 'keyShift' in o ? keyShiftOf(o.keyShift)
       : playing?.drone?.keyShift ? keyShiftBetween(heard, cur) : null;
-    const scene = captureScene(heard, { wheel: wheelNow(), keyShift });
+    const scene = captureScene(heard, { wheel: sceneChange.wheelTo ?? wheelNow(), keyShift });
     const name = o && 'name' in o ? sceneNameOf(o.name) : sceneNameOf(scenesOf(cur)[n]?.name);
     if (scene && name) scene.name = name;
     const next = withScene(scenesOf(cur), n, scene);
     if (!next) return false;
     store.set(`songs.${appliedId}.scenes`, next); // false when unchanged (the same scene saved again)
+    // a new one nobody said it for (Quick, a plugin) comes in at once, whatever an earlier snapshot left at its place
+    if ((o && 'comeIn' in o) || (cur.snapIn && n >= scenesOf(cur).length)) {
+      store.set(`songs.${appliedId}.snapIn`, withComeIn(cur.snapIn, n, o?.comeIn ?? null));
+    }
     const saved = store.getSong(appliedId);
     if (!scenesOf(saved)[n]) return false; // a read-only store
     leaveBase();
@@ -1463,6 +1535,9 @@ export function createController(o) {
     const to = live(applied);
     applyParamDiff(from, to);
     applySongLevel(to, from, false);
+    // SNAPTIME (D98): a fader put exactly where the change was taking it is no difference above, but it is there now
+    const row = path.replace(/^(slots\.\d+)\.muted$/, '$1.gain');
+    if (sceneChange.has(row)) call('setParam', row, { ...levelsOf(to), ...mixOf(to), ...fxSettingsOf(to) }[row]);
     emit('scene', sceneInfo());
     if (bus) publishState();
     return true;
@@ -1498,6 +1573,7 @@ export function createController(o) {
     else if (song !== applied) applyDiff(applied, song);
     const before = applied;
     store.set(`songs.${song.id}.scenes`, withoutScene(scenesOf(song), n));
+    if (song.snapIn) store.set(`songs.${song.id}.snapIn`, withoutComeIn(song.snapIn, n));
     if (i.n !== null && i.n > n) sceneState = { ...sceneState, n: i.n - 1 };
     if (before === song) applied = store.getSong(song.id); // only `scenes` changed; the same scene still plays
     emit('scene', sceneInfo());
@@ -1509,6 +1585,8 @@ export function createController(o) {
     state: sceneInfo,
     /** The song as it sounds (its playing scene on top): Perform's faders show this. */
     view: (song) => live(song),
+    /** SNAPTIME (D98): … and while a snapshot comes in, with its levels on their way: the faders move with it. */
+    shown: (song) => sceneChange.looksLike(live(song)),
     go: goScene,
     adjust: adjustScene,
     take: takeScene,
@@ -2390,7 +2468,7 @@ export function createController(o) {
    */
   function learnedFader(id, value01, m) {
     if (!isLearnablePath(id)) return; // UIA: a learned level of slot 5..16 (a song without it: no-op below)
-    const song = live(store.currentSong()); // v11-scenes: pick up the level as it sounds
+    const song = scenes.shown(store.currentSong()); // v11-scenes: pick up the level as it sounds
     if (!song) return;
     const p = parsePath(id, MAX_SLOTS);
     if (p.slot !== null && !song.patch.slots[p.slot]) return;
@@ -2782,6 +2860,7 @@ export function createController(o) {
         wheelState.mod = d.value;
         wheelState.modOwner = 'virtual';
       } else {
+        sceneChange.wheelTaken(); // SNAPTIME: the keyboard's own wheel took over
         wheelState.mod = d.value;
         wheelState.modOwner = 'hw';
       }
@@ -2789,6 +2868,7 @@ export function createController(o) {
   }
 
   function setVirtualWheel(v) {
+    sceneChange.wheelTaken(); // SNAPTIME
     virtualWheel = v;
     noteWheel('virtual', v);
     call('setWheel', 'virtual', v);
@@ -3228,6 +3308,7 @@ export function createController(o) {
    */
   function panic(opts) {
     call('allNotesOff');
+    finishChange(); // SNAPTIME (D98): nothing goes on moving by itself after a PANIC
     heldBySrc.clear();
     heldCount.clear();
     kbHeld.clear();
@@ -3341,6 +3422,7 @@ export function createController(o) {
   function swell(start) {
     const s = start === undefined ? !swellActive : !!start;
     swellActive = s;
+    sceneChange.wheelTaken(); // SNAPTIME
     call('swell', s);
     emit('action', { type: 'swell', active: s });
     return s;
@@ -3527,6 +3609,7 @@ export function createController(o) {
       // last song's drone back
       if (!droneReapplied) lastDroneKey = null;
       const drone = !droneReapplied && !!store.currentSong();
+      sceneChange.drop(); // SNAPTIME: the engine came back with the levels a change was going to
       applySongLevel(live(applied), null, true, { drone }); // v11-scenes: with the scene
     }
     setAudio(engine && engine.ctx && engine.ctx.state === 'running' ? 'running' : 'suspended');

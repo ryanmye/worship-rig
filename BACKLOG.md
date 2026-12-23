@@ -459,8 +459,8 @@ The full remote stays off by default; none of these is reachable with it off.
         one key) on 12 key pads, pitch-shifted at most ±6 semitones. Add Brightness and Shimmer knobs, 12–24 s
         attack/release, velocity choosing the timbre, and a **Patch Lock** that saves the drone settings into each song.
         Compare with our drone (D26). **M, cloud**
-      - **Up to 5 snapshots per song with timed transitions** (beats, bars or seconds). This extends the A-list "Song
-        scenes" row and the SetFlow section → snapshot idea. **M, cloud**
+      - [x] **Up to 5 snapshots per song with timed transitions** (bars or seconds): SNAPTIME, D98 (2.9). Left out: a
+        way back to "As saved" over time, tone / EQ in a snapshot.
       - **Layer ranges drawn on the keyboard.** Show each slot's key range as a coloured bar over an on-screen keyboard,
         and set a range by playing its lowest and highest notes. **S–M, cloud**
       - **Per-slot chain:** a MIDI-effect slot (arpeggiator / Easy Chord / octave, see the row above), 3 audio-effect

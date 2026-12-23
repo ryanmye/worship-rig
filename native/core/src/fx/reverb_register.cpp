@@ -39,6 +39,10 @@ bool onSet(rig::Model &m, const rig::SetRequest &req) {
   if (!pool) return false;
   const rig::ReverbPatch &rp = m.patch().reverb;
   if (path == "fx.reverb.size" || path == "fx.reverb.damp") {
+    if (req.glide > 0) {  // SNAPTIME (D98): a snapshot that comes in over bars
+      pool->requestOver(rp.size, rp.damp, m.timeFor(req.when), req.glide);
+      return true;
+    }
     pool->request(rp.size, rp.damp, m.timeFor(req.when));  // T14: lerp(size, .9, wash) when a wheel drives wash
     return true;
   }

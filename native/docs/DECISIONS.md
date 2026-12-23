@@ -1759,3 +1759,34 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   need a page of its own.
 - Not chosen: the sounds inside the plugin's zip. Each release of the plugin would download them again, the catalogue holds 160 MiB, and
   My Samples would not have them for anything else.
+
+## D98: A snapshot can take its time (Rig 2.9, SNAPTIME; from the owner's backlog, 2026-12-22)
+
+- The ask: "Up to 5 snapshots per song with timed transitions (beats, bars or seconds)." From verse to chorus the pads open, the piano
+  comes up and the room grows over exactly two bars instead of at once. There was a 0.5 s glide already (v11-scenes, D26.1): this extends it.
+- **One choice per snapshot, "How it comes in"**, in the Save snapshot dialog: at once (as before, the default), over 1, 2, 4 or 8 bars; a
+  song without a tempo offers 2, 4, 8 or 15 seconds. Beats were left out: a bar is what a band counts. Every way to a snapshot takes the
+  snapshot's own time: tap, foot switch, menu bar, phones, plugins.
+- **A new snapshot is offered two bars** (the owner, after the demos), then whatever was chosen last on that device. One that exists keeps its
+  own: with one playing, the same dialog can save a new one or update it, so where the two differ the control's first line says both ("New:
+  over 2 bars · Update: at once") until somebody chooses. Quick's numbers have no such control: a new one from there comes in at once, as does a
+  plugin's or an import's that doesn't say.
+- **"As saved" comes back at once.** It is no snapshot and has no place for a setting. A verse to come back to over bars is saved as one.
+- **With the click it ends on a bar line**: the one nearest to its length, so a press a little early or late still arrives with the bar.
+  Without the click it takes its bars from the press. A new tempo meanwhile keeps the bars. Rig sends MIDI clock and never follows one, and
+  the clock runs with the click: there is no other bar line to know.
+- **What glides:** instrument and drone levels, the wheel, Room and Echo sends and levels, the Room's cuts and shimmer, the Echo's feedback and
+  tone. **The room itself** can't be stretched: the old and the new one play side by side and one fades into the other for as long as the
+  change takes (two rooms' work meanwhile). In Chrome's engine it swaps in 0.8 s.
+- **What can't be between:** an instrument or drone that comes on starts from silence, one that goes fades out and only then is off, so held
+  notes are never cut. An arpeggio or chord changes on arrival, or with the first note of a sound that comes from silence. The echo's time
+  and the drone's key change at the start, in the engine's own crossfades.
+- **Who wins:** another snapshot goes on from where things are; the same one again is there in 0.5 s, and so is everything after a PANIC. A fader the
+  player moves stays under the hand, and stays there when the rest arrives. Revert and another song end the change.
+- **The faders move with it**, so a hand takes one over where it is. Otherwise one thin line along the snapshot's name; no counter, no
+  cancel button.
+- **Stored beside the snapshots** (`snapIn` on the song), not in them: Rig 2.8 and older keep a song field they don't know and drop one inside a
+  snapshot. The price: a snapshot deleted in an old Rig shifts the times by one. **Snapshots 4 and 5 are lost** in an old Rig, which cuts the
+  list at 3.
+- **What a snapshot holds is unchanged** (D25, D26.1): no instrument, tone or EQ. The wheel moves a filter if the song routes it there. Tone in
+  a snapshot would send every tone edit to the snapshot instead of the song; that is a decision of its own.

@@ -263,7 +263,7 @@ export function mountChartV6(ctx, mounts) {
   if (typeof store.onSlotMap === 'function') d.add(store.onSlotMap(() => stage?.minis.cancelDrags()));
   const reMinis = () => stage?.minis.render();
   d.listen(ctx.controller, 'scene', reMinis); // a snapshot's levels are live levels (liveOf)
-  for (const ev of ['ready', 'instruments', 'user-samples']) d.listen(ctx.controller, ev, reMinis);
+  for (const ev of ['scene-move', 'ready', 'instruments', 'user-samples']) d.listen(ctx.controller, ev, reMinis);
   // ⌘+ / ⌘− / ⌘0 on the shown chart (D16): only on Perform, with Settings and every dialog closed, not while typing
   d.listen(window, 'keydown', (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.altKey || e.repeat || e.defaultPrevented) return;

@@ -81,6 +81,10 @@ class ReverbPool final : public ReverbService {
   void commitTo(const Stage *stage, double predelay, double when);
   /** Live size / damp edit (knob, macro.wash): 300 ms debounce, then build + 0.8 s crossfade. */
   void request(double size, double damp, double when, bool quiet = false, bool ring = false);
+  /** SNAPTIME (D98): a snapshot's room over `over` seconds from `when`: no debounce (size and damp come together), the
+   *  crossfade as long as what is left once the space is built, never under the usual 0.8 s. Asked for the room that is
+   *  already on its way, it only makes a longer crossfade end sooner. */
+  void requestOver(double size, double damp, double when, double over);
   /** Live predelay edit: 0.5 s crossfade between the active unit's two lines (never a delayTime ramp). */
   void setPredelay(double seconds, double when);
   /** ATTACK (D72): the return's low / high cut (`param` kReverbLowCut | kReverbHighCut, Hz; 20 / 20000 = off). */
@@ -139,6 +143,7 @@ class ReverbPool final : public ReverbService {
     double pdPending = 0;
     bool ringing = false;  // NEXTSONG: a Fading slot whose room rings out (its input closed) at `level`
     double level = 1;
+    bool slow = false;  // SNAPTIME: part of a crossfade longer than kReverbFade (its level is somewhere between)
     std::uint64_t gen = 0;  // bumped whenever the slot gets another unit (stale timer callbacks check it)
     std::uint64_t lastUse = 0;
     // T00c (T04 finding 1): ConvUnit::bytes() of the unit in this render slot (convolver FDL + buffers + predelay
@@ -225,6 +230,12 @@ class ReverbPool final : public ReverbService {
   void sendRing(int slot, double when, double level, bool close);
   void ringOut(int slot, double when, double level);
   bool isRinging(int slot, double when) const;
+  // SNAPTIME (D98): the running crossfade that is longer than kReverbFade ends then (0 = none)
+  double slowEnd_ = 0;
+  bool slowRuns(double when) const { return slowEnd_ > when; }
+  void sendFade(int slot, double when, double secs, bool in);
+  void fadeOutSlow(int slot, double when, double secs);
+  void hurry(double when, double secs);
   std::uint32_t reqSeq_ = 0;
 
   std::map<std::string, Inflight> inflight_;

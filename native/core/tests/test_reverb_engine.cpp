@@ -180,6 +180,68 @@ TEST_SUITE("reverb") {
     CHECK(pool.units() == 2);
   }
 
+  // SNAPTIME (D98): `glide` on size / damp: a crossfade that long, taken back from where it is, cut short, never a step
+  TEST_CASE("a room over seconds: as long as asked, back from the middle, hurried, without a jump") {
+    const double sr = 44100;
+    struct Set {
+      double at, size, glide;
+    };
+    // noise tells the rooms apart, a sine shows a jump
+    const auto noise = noiseBurst(sr, 7, 3);
+    std::vector<float> sine(noise.size());
+    for (std::size_t i = 0; i < sine.size(); ++i)
+      sine[i] = 0.2f * static_cast<float>(std::sin(2 * 3.14159265358979 * 330 * static_cast<double>(i) / sr));
+    auto render = [&](const std::vector<float> &x, std::vector<Set> sets, std::vector<std::string> *keys = nullptr) {
+      OfflineEngine e(sr);
+      startReverb(e, 0.18, 0.5, 0.01, 1);
+      inject(e, x, 0.0);
+      std::vector<std::vector<float>> out(2);
+      std::size_t next = 0;
+      for (int k = 0; k < 70; ++k) {
+        for (; next < sets.size() && sets[next].at <= k * 0.1 + 1e-9; ++next)
+          e.call(R"({"v":1,"op":"set","id":8,"path":"fx.reverb.size","value":)" + std::to_string(sets[next].size) +
+                 R"(,"glide":)" + std::to_string(sets[next].glide) + "}");
+        const auto part = e.render(4410);
+        for (int c = 0; c < 2; ++c) out[c].insert(out[c].end(), part[c].begin(), part[c].end());
+        if (keys) keys->push_back(poolOf(e).activeKey());
+      }
+      return out;
+    };
+    const std::string small = "1.5|0.5|44100", big = "8|0.5|44100";
+    auto dist = [&](const std::vector<std::vector<float>> &a, const std::vector<std::vector<float>> &b, double t) {
+      double s = 0;
+      for (std::size_t i = static_cast<std::size_t>(t * sr); i < static_cast<std::size_t>((t + 0.1) * sr); ++i)
+        s += std::fabs(static_cast<double>(a[0][i]) - b[0][i]);
+      return s / (0.1 * sr);
+    };
+    auto step = [](const std::vector<float> &x, std::size_t from) {
+      float m = 0;
+      for (std::size_t i = from; i < x.size(); ++i) m = std::max(m, std::fabs(x[i] - x[i - 1]));
+      return m;
+    };
+    std::vector<std::string> keys;
+    const std::vector<Set> goes = {{2.0, 0.9, 4.0}}, returns = {{2.0, 0.9, 4.0}, {3.0, 0.18, 2.0}},
+                           hurries = {{2.0, 0.9, 4.0}, {3.0, 0.9, 0.5}};
+    const auto still = render(noise, {});
+    const auto over = render(noise, goes, &keys);
+    CHECK(keys[19] == small);
+    CHECK(keys[21] == big);  // no 0.3 s wait
+    // after 1.2 s of 4 the old room is still most of it; the usual 0.8 s crossfade is over by then
+    const auto quick = render(noise, {{2.0, 0.9, 0.0}});
+    CHECK(dist(quick, still, 3.2) > 1e-4);
+    CHECK(dist(over, still, 3.2) < 0.7 * dist(quick, still, 3.2));
+    // taken back at 3 s over 2 s: the old room is back at 5 s, exactly
+    keys.clear();
+    const auto back = render(noise, returns, &keys);
+    CHECK(keys[31] == small);
+    CHECK(dist(back, still, 5.3) < 1e-6);
+    // asked for again with 0.5 s: it ends within the usual 0.8 s
+    CHECK(dist(render(noise, hurries), render(noise, {{2.0, 0.9, 1.0}}), 4.2) < 1e-6);
+    const std::size_t from = static_cast<std::size_t>(1.9 * sr);
+    const float calm = std::max(step(render(sine, {})[0], from), step(render(sine, {{2.0, 0.9, 0.0}})[0], from));
+    for (const auto &sets : {goes, returns, hurries}) CHECK(step(render(sine, sets)[0], from) < 1.5f * calm);
+  }
+
   TEST_CASE("predelayNoWarp: commit and live predelay changes crossfade lines, never warp the pitch") {
     const double sr = 44100;
     OfflineEngine e(sr);

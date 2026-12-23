@@ -550,7 +550,8 @@ export function mountEditV6(el, ctx) {
     let inst = null;
     try {
       inst = mountInstrument(host, pctx, opts, {
-        prefs: instPrefs, changes: v6Changes, stripV, live: liveOf,
+        prefs: instPrefs, changes: v6Changes, stripV,
+        live: (song) => (song && controller.scenes?.shown ? controller.scenes.shown(song) : liveOf(song)), // SNAPTIME
         // skeptic UI6-U5b F1: over the body, not the root, so the bottom row's PANIC / Lock / keys stay live
         dialogHost: body,
       });

@@ -287,4 +287,57 @@ export async function snapTests(x) {
       store.set(`songs.${store.currentSong().id}.scenes`, null);
     });
   });
+
+  await T('D98 a snapshot that comes in over two bars: the dialog’s one control, the line on its chip, the faders on '
+    + 'their way; at once has none', async () => {
+    await ev(() => window.__rig.ctx.setView('perform'));
+    await until(() => document.body.dataset.view === 'perform');
+    await ev(() => {
+      const { store, controller } = window.__rig;
+      const id = store.currentSong().id;
+      controller.scenes.go(null);
+      store.set(`songs.${id}.scenes`, null);
+      store.set(`songs.${id}.tempo`, 120);
+      store.set(`songs.${id}.patch.slots.0.gain`, 0.2);
+      store.set(`songs.${id}.patch.slots.0.muted`, false);
+      controller.scenes.save(0, { name: 'Verse' });
+      controller.scenes.adjust('slots.0.gain', 1);
+    });
+    await settled();
+    await page.click(tid('v6-snap-save'));
+    assert.equal(await page.inputValue(tid('v6-savesnap-comein')), 'each', 'a new one: two bars; Verse keeps its own');
+    assert.deepEqual(await page.locator(`${tid('v6-savesnap-comein')} option`).allTextContents(),
+      ['New: over 2 bars · Update: at once', 'At once', 'Over 1 bar', 'Over 2 bars', 'Over 4 bars', 'Over 8 bars']);
+    await page.click(tid('v6-savesnap-new'));
+    await until(() => window.__rig.store.currentSong().snapIn?.[1]?.bars === 2);
+    await page.click(tid('v6-snap-1'));
+    await page.waitForTimeout(700);
+    assert.equal(await page.locator('.v6-coming').count(), 0);
+    await page.click(tid('v6-snap-2'));
+    await until(() => document.querySelector('[data-testid="v6-snap-2"]').classList.contains('v6-coming'));
+    await page.waitForTimeout(1500);
+    const g = await ev(() => window.__rig.controller.scenes.shown(window.__rig.store.currentSong()).patch.slots[0].gain);
+    assert.ok(g > 0.25 && g < 0.95, `on its way: ${g}`);
+    await until(() => !document.querySelector('.v6-coming'));
+    // Update without a choice leaves Verse at once; a choice is offered again for the next new one
+    await page.click(tid('v6-snap-1'));
+    await page.click(tid('v6-snap-save'));
+    await page.click(tid('v6-savesnap-update'));
+    assert.deepEqual(await ev(() => window.__rig.store.currentSong().snapIn), [null, { bars: 2 }]);
+    await page.click(tid('v6-snap-save'));
+    await page.selectOption(tid('v6-savesnap-comein'), 'bars:4');
+    await page.click(tid('v6-savesnap-new'));
+    await until(() => window.__rig.store.currentSong().snapIn?.[2]?.bars === 4);
+    await page.click(tid('v6-snap-1'));
+    await page.click(tid('v6-snap-save'));
+    assert.match(await page.locator(`${tid('v6-savesnap-comein')} option`).first().textContent(), /^New: over 4 bars/);
+    await page.keyboard.press('Escape');
+    await ev(() => {
+      localStorage.removeItem('worship-rig.v6.comein');
+      const { store, controller } = window.__rig;
+      controller.scenes.go(null);
+      store.set(`songs.${store.currentSong().id}.snapIn`, null);
+      store.set(`songs.${store.currentSong().id}.scenes`, null);
+    });
+  });
 }
