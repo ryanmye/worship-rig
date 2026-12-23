@@ -71,7 +71,14 @@ if ($LASTEXITCODE) {
 }
 Say 'Build ok.'
 $bad = $false
-ctest --test-dir $build --output-on-failure 2>&1 | Tee-Object (Join-Path $logs 'ctest.log')
+# Windows Server, which GitHub's machines are, has no Media Foundation by itself; a PC has, and .m4a files need it
+if (-not (Test-Path "$env:SystemRoot\System32\mfreadwrite.dll") -and (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue)) {
+  $f = Install-WindowsFeature Server-Media-Foundation
+  Say "Media Foundation installed here: $($f.Success), restart needed: $($f.RestartNeeded)"
+}
+if ($env:GITHUB_ACTIONS) { $env:RIG_NEED_MF = '1' }
+# -V: the io tests print what they measured
+ctest --test-dir $build -V 2>&1 | Tee-Object (Join-Path $logs 'ctest.log')
 if ($LASTEXITCODE) { $bad = $true; Say 'Unit tests FAILED (ctest.log)' } else { Say 'Unit tests ok.' }
 
 # ---- the folder people get
@@ -80,6 +87,10 @@ $dir = Join-Path $stage $name
 New-Item -ItemType Directory -Force $dir | Out-Null
 Copy-Item (Join-Path $build 'Worship Rig.exe') $dir
 Copy-Item (Join-Path $build 'Worship Rig.pdb') $logs -ErrorAction SilentlyContinue
+# the sound and MIDI check a tester can run and send
+Copy-Item (Join-Path $build 'src/io/rig-win-probe.exe') $dir
+& (Join-Path $dir 'rig-win-probe.exe') 1 2>&1 | Tee-Object (Join-Path $logs 'probe.txt')
+if ($LASTEXITCODE) { $bad = $true; Say "rig-win-probe FAILED ($LASTEXITCODE)" }
 # app/ and docs/*.md as they are in git, nothing that lies around beside them
 git -C $repo -c core.quotepath=off ls-files -- app 'docs/*.md' | ForEach-Object {
   $to = Join-Path $dir $_
