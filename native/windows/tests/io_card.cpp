@@ -1,4 +1,4 @@
-// Windows' real sound system with a (virtual) sound card: ci/sound-card.ps1 puts one into the build machine and sets
+// Windows' real sound system with a (virtual) sound card: ci/sound.ps1 puts one into the build machine and sets
 // RIG_CARD to its device instances. Without it these say NOT TESTED. What is played is recorded back from Windows'
 // mixer (loopback), so the tests hear what a player would.
 #ifdef _WIN32
@@ -204,7 +204,7 @@ bool card() {
 }
 
 /** Plays on and is heard: 440 Hz, whatever just happened. */
-void checkHeard(Playing &r, const char *when) {
+void checkHeard(Playing &r, const std::string &when) {
   Loopback l(r.field("id"));
   REQUIRE_MESSAGE(l.ok(), when << ": the mixer can't be recorded");
   std::this_thread::sleep_for(std::chrono::milliseconds(1000));

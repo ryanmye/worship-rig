@@ -820,6 +820,7 @@ recorder.addEventListener('state', (e) => {
   } else if (st === 'idle' || st === 'unavailable') {
     clearInterval(recTimer);
     recTimer = null;
+    setText(recTime, '00:00'); // not "Saving…" for the rest of the service
     const res = det.result;
     if (res && !res.error) {
       const where = res.path ? `Saved ${shownPath(res.path)}` : res.sink === 'fsa' ? `Saved “${res.filename}”` : `Saved “${res.filename}” (downloaded)`;

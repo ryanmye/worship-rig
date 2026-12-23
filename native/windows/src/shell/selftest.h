@@ -14,7 +14,7 @@ namespace rigwin {
 class App;
 
 /** The conductor: runs the phases, writes <out>/self-test.json and <out>/self-test.txt; 0 = every row passed. */
-int runSelfTest(const fs::path &out, const std::string &only = "");
+int runSelfTest(const fs::path &out, const std::string &only = "", const fs::path &macLibrary = {});
 
 /** Inside a phase: drives the app from a thread of its own. */
 class SelfTest {
@@ -28,6 +28,7 @@ class SelfTest {
   void again();
   void lost();
   void sound();
+  void mac();
   void feel();
   void row(const std::string &name, bool ok, const std::string &detail);
   /** On the UI thread; false = it didn't answer in time. */

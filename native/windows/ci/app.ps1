@@ -126,9 +126,6 @@ if (-not (Test-Path "$env:SystemRoot\System32\mfreadwrite.dll") -and (Get-Comman
   Say "Media Foundation installed here: $($f.Success), restart needed: $($f.RestartNeeded)"
 }
 if ($env:GITHUB_ACTIONS) { $env:RIG_NEED_MF = '1' }
-# a virtual sound card, so that real WASAPI is tested too (GitHub's machines only)
-& (Join-Path $PSScriptRoot 'sound-card.ps1') -Dir (Join-Path $out 'card') *>&1 | Tee-Object (Join-Path $logs 'sound-card.txt')
-Say "Sound card for the tests: $(if ($env:RIG_CARD) { $env:RIG_CARD } else { 'none (sound-card.txt)' })"
 # -V: the io tests print what they measured
 ctest --test-dir $build -V 2>&1 | Tee-Object (Join-Path $logs 'ctest.log')
 if ($LASTEXITCODE) { $bad = $true; Say 'Unit tests FAILED (ctest.log)' } else { Say 'Unit tests ok.' }
@@ -136,7 +133,8 @@ if ($LASTEXITCODE) { $bad = $true; Say 'Unit tests FAILED (ctest.log)' } else { 
 # the sound and MIDI check a tester can run and send
 & (Join-Path $dir 'rig-win-probe.exe') 1 2>&1 | Tee-Object (Join-Path $logs 'probe.txt')
 if ($LASTEXITCODE) { $bad = $true; Say "rig-win-probe FAILED ($LASTEXITCODE)" }
-SelfTest $exe 'self-test' 'Self-test'
+$mac = '--mac-library', "`"$(Join-Path $repo 'test/fixtures/library-2x/mac.export.json')`""
+SelfTest $exe 'self-test' 'Self-test' $mac
 
 # ---- zip, installer, checksums
 $base = 'Worship-Rig-Windows-x64-alpha'
@@ -158,7 +156,7 @@ else {
     $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$(Join-Path $logs 'install.log')`""
     $p = Start-Process -Wait -PassThru (Join-Path $release "$base-setup.exe") -ArgumentList $quiet
     $in = ($p.ExitCode -eq 0) -and (Test-Path "$to\Worship Rig.exe") -and (Test-Path "$to\app\index.html") -and (Test-Path $link) -and (Test-Path $entry)
-    if ($in) { SelfTest "$to\Worship Rig.exe" 'installed' 'Self-test of the installed app' }
+    if ($in) { SelfTest "$to\Worship Rig.exe" 'installed' 'Self-test of the installed app' $mac }
     if ($in) { Start-Process -Wait "$to\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' }
     for ($i = 0; $i -lt 60 -and (Test-Path $to); $i++) { Start-Sleep 1 }  # it finishes from a copy of itself
     $gone = -not (Test-Path $to) -and -not (Test-Path $link) -and -not (Test-Path $entry)
