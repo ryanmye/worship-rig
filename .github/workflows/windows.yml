@@ -117,6 +117,43 @@ jobs:
           name: windows-app
           path: native/windows/out/release
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4  # for job `sound`
+        if: always()
+        with:
+          name: windows-io-tests
+          path: |
+            native/windows/out/build/src/io/win_io_tests.exe
+            native/windows/out/build/src/io/rig-win-probe.exe
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # Real WASAPI, on a machine of its own: it installs a third-party sound driver and trusts its publisher, so nothing
+  # here is published. It shows when it fails; `publish` doesn't wait for it.
+  sound:
+    if: ${{ !cancelled() && inputs.parts != 'core' }}
+    needs: app
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-io-tests
+          path: native/windows/out/tests
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: windows-app
+          path: native/windows/out/app
+      - name: A virtual sound card, and what we play through it
+        shell: pwsh
+        run: ./native/windows/ci/sound.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-sound-logs
+          path: native/windows/out/sound
+          if-no-files-found: ignore
 
   publish:
     if: inputs.publish != '' && inputs.parts == 'all'
