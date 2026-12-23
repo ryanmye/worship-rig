@@ -93,8 +93,8 @@ struct TempApp {
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
   }
-  std::string app() const { return dir.string(); }
-  std::string userManifest() const { return (dir / "user-manifest.json").string(); }
+  std::string app() const { return dir.generic_string(); }
+  std::string userManifest() const { return (dir / "user-manifest.json").generic_string(); }
 };
 
 /** Offline engine with an app dir; renders the slot-0 tap (instrument -> strip, before sends and master). */

@@ -1196,9 +1196,93 @@ test('PANELS (2.2): a plugin panel through __rigShell in the Mac app; none witho
 });
 
 // UIFIX UI-21: the Quick sheet's device section named the Mac in the iPad app too (a hard-coded "This Mac")
-test('UIFIX UI-21: Quick names the device: "This iPad" in the iPad app, "This Mac" in the Mac app',
+// The Windows app: the same page with platform 'windows' (native/windows). Its words, what it leaves out, and a library
+// made in the Mac app: exported there, imported here through Settings › Import…, every song and set as it was.
+// RIG_WRITE_FIXTURE=1 writes that export to test/fixtures/library-2x, which the Windows app's self-test imports too.
+test('the Windows app: Ctrl and "this PC", no Mac features; a Mac library comes over whole', { timeout: 240000 },
+  async (t) => {
+    const mac = await openApp({ platform: 'macos', flags: { menuOwnsShortcuts: true, keepsAwake: true } });
+    let text = null;
+    try {
+      await mac.ev(() => {
+        const { store, controller } = window.__rig;
+        const id = store.get().songOrder[0];
+        const next = store.get().songOrder[1];
+        store.set(`songs.${id}.name`, 'Großer Gott ♪ 音');
+        store.set(`songs.${id}.tempo`, 96);
+        store.set(`songs.${id}.notes`, 'Strophe leise');
+        controller.selectSong(id);
+        const extra = structuredClone(store.getSong(id).patch.slots[0]);
+        store.set(`songs.${id}.patch.slots`, [...store.getSong(id).patch.slots, extra, extra]);
+        store.setChart(id, { text: '{title: Großer Gott}\n[C]Großer [G]Gott', format: 'chordpro' });
+        store.set(`songs.${next}.scenes`, [{ name: 'Leise', slots: [] }]);
+      });
+      await mac.until(() => window.__rig.controller._debug().appliedId === window.__rig.store.get().songOrder[0]);
+      await mac.ev(() => {
+        const { store, controller } = window.__rig;
+        const id = store.get().songOrder[0];
+        controller.scenes.save(0, { name: 'Strophe' });
+        store.set(`songs.${id}.patch.slots.0.gain`, 0.9);
+        controller.scenes.save(1, { name: 'Refrain', comeIn: { bars: 2 } });
+      });
+      await openSettings(mac);
+      await cat(mac, 'library');
+      await mac.page.click('#view-settings .st-export');
+      await mac.until(() => window.__shell.saves.length === 1);
+      text = await mac.ev(() => window.__shell.saves[0].text);
+      const o = JSON.parse(text);
+      const s = o.songs[o.songOrder[0]];
+      assert.equal(s.name, 'Großer Gott ♪ 音');
+      assert.equal(s.scenes.length, 2);
+      assert.deepEqual(s.snapIn, [null, { bars: 2 }]);
+      assert.ok(s.patch.slots.length > 4, 'more than four sounds');
+      assert.match(s.chart.text, /Großer \[G\]Gott/);
+      assert.deepEqual(mac.errors, []);
+      if (process.env.RIG_WRITE_FIXTURE) {
+        fs.mkdirSync(path.join(ROOT, 'test/fixtures/library-2x'), { recursive: true });
+        fs.writeFileSync(path.join(ROOT, 'test/fixtures/library-2x/mac.export.json'), text);
+      }
+    } finally {
+      await mac.context.close();
+    }
+
+    const a = await openApp({ platform: 'windows', flags: { menuOwnsShortcuts: false, keepsAwake: true } });
+    try {
+      await t.test('titles and Settings', async () => {
+        const titles = await a.ev(() => [...document.querySelectorAll('[title]')].map((x) => x.title));
+        assert.ok(titles.includes('Record to WAV (Ctrl+R)'), titles.join(' | '));
+        assert.ok(titles.some((x) => x.includes('(Ctrl+Shift+F)')));
+        assert.deepEqual(titles.filter((x) => /[⌘⌥⌃]/.test(x)), []);
+        await openSettings(a);
+        const ids = await tabIds(a);
+        assert.ok(!ids.includes('mac') && !ids.includes('plugins'), ids.join());
+        await cat(a, 'samples');
+        const samples = await panelText(a, 'samples');
+        assert.match(samples, /Bringing sounds from a Mac/);
+        assert.doesNotMatch(samples, /this Mac|Terminal/);
+        await cat(a, 'about');
+        assert.match(await panelText(a, 'about'), /\(Windows app\)/);
+      });
+      await t.test('Import… of the Mac’s export', async () => {
+        await cat(a, 'library');
+        const [chooser] = await Promise.all([a.page.waitForEvent('filechooser', { timeout: 15000 }),
+          a.page.click('#view-settings .st-import')]);
+        await chooser.setFiles({ name: 'Worship Rig library.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+        await a.until(() => [...document.querySelectorAll('.toast')].some((x) => /Library imported/.test(x.textContent)));
+        const [here, there] = [JSON.parse(await a.ev(() => window.__rig.store.exportJSON())), JSON.parse(text)];
+        assert.deepEqual(here.songs, there.songs);
+        assert.deepEqual(here.songOrder, there.songOrder);
+        assert.deepEqual(here.setlists, there.setlists);
+      });
+      assert.deepEqual(a.errors, []);
+    } finally {
+      await a.context.close();
+    }
+  });
+
+test('UIFIX UI-21: Quick names the device: "This iPad", "This Mac", on Windows "This PC"',
   { timeout: 120000 }, async () => {
-  for (const [platform, want] of [['ipados', 'This iPad'], ['macos', 'This Mac']]) {
+  for (const [platform, want] of [['ipados', 'This iPad'], ['macos', 'This Mac'], ['windows', 'This PC']]) {
     const a = await openApp({ platform });
     try {
       await a.page.click('[data-testid="v6-quick"]');
@@ -1501,6 +1585,7 @@ test('B2 (lane N3): exports during a recording go through rig.saveText: no downl
       await a.ev(() => window.__rig.controller.record());
       await a.until(() => window.__rigShell.recording() === false);
       assert.deepEqual(await recOps(), ['start', 'stop'], 'the check sees a stop when there is one');
+      await a.until(() => document.getElementById('rec-time').textContent === '00:00'); // not "Saving…" for good
     });
 
     await t.test('Settings › Import… reads the picked file (the song exported above comes back as a copy)',

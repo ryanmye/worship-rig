@@ -3,8 +3,6 @@
 // visits what server.js visits, in the same order.
 #include "pads.h"
 
-#include <sys/stat.h>
-
 #include <set>
 
 #include "fs_node.h"
@@ -38,7 +36,7 @@ struct Walk {
     if (!within(rootReal, real) || seen.count(real)) return;
     seen.insert(real);
     std::vector<Dirent> entries;
-    struct stat st;
+    FsStat st;
     if (!fsStat(dir, &st, nullptr)) return;
     ++dirs;  // dirs.set(dir, mtimeMs) comes before the readdir, so a folder that cannot be read still counts
     if (!fsReaddir(dir, &entries)) return;
@@ -52,10 +50,10 @@ struct Walk {
         std::string target;
         if (!fsRealpath(abs, &target, nullptr)) continue;
         if (!within(rootReal, target)) continue;  // escapes the pad folder (L6)
-        struct stat ts;
+        FsStat ts;
         if (!fsStat(target, &ts, nullptr)) continue;
-        isDir = S_ISDIR(ts.st_mode);
-        isFile = S_ISREG(ts.st_mode);
+        isDir = isDirectory(ts);
+        isFile = isRegular(ts);
       }
       if (isDir) {
         walk(abs, rel, depth + 1);
@@ -90,8 +88,8 @@ std::vector<std::string> walkPads(const std::string &root) {
 std::string listPadsJson(const std::string &rootIn) {
   if (rootIn.empty()) return "[]";  // server.js: `if (!padsRoot) return []`
   const std::string root = jsPathResolve(rootIn);
-  struct stat st;
-  if (!fsStat(root, &st, nullptr) || !S_ISDIR(st.st_mode)) return R"({"error":"missing"})";
+  FsStat st;
+  if (!fsStat(root, &st, nullptr) || !isDirectory(st)) return R"({"error":"missing"})";
   std::string out = "[";
   bool first = true;
   for (const std::string &rel : walkPads(root)) {

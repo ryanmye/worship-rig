@@ -512,7 +512,9 @@
 .st-pair-names { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .st-pair-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .st-pair-lbl { flex: 0 0 5.5em; color: var(--muted); }
-.st-pair-name { flex: 1 1 auto; min-width: 0; }
+.st-pair-name { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 4px 10px; font: inherit; font-size: 14px;
+  color: var(--text, #f1f4f8); background: var(--panel, #15181d); border: 1px solid var(--line-2, #3a414d);
+  border-radius: 8px; box-sizing: border-box; } /* as .st-bank-search */
 
 /* ------------------------------------------------------------------ Plugins (lane PL4, settings-plugins.js) */
 /* Mac app (PLUGINS21: for everyone since 2.1; before, with the developer switch only); the overlay (sheet, form, log, remove) has the import panel's

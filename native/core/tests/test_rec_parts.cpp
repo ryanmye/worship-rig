@@ -15,6 +15,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "thread_clock.h"
 #include "api/engine.h"
 #include "doctest.h"
 #include "helpers.h"
@@ -70,7 +71,7 @@ Files wavs(const fs::path &dir) {
   for (const auto &f : fs::directory_iterator(dir)) {
     if (f.path().extension() != ".wav") continue;
     std::string err;
-    REQUIRE_MESSAGE(rig::io::readWav(f.path().string(), out[f.path().stem().string()], &err), err);
+    REQUIRE_MESSAGE(rig::io::readWav(f.path().generic_string(), out[f.path().stem().generic_string()], &err), err);
   }
   return out;
 }
@@ -105,7 +106,7 @@ double peak(const std::vector<float> &x, std::size_t a = 0, std::size_t b = SIZE
   return m;
 }
 std::string recStart(const fs::path &dir, const char *names, bool parts = true) {
-  return std::string(R"({"v":1,"op":"rec","action":"start","id":50,"dir":")") + dir.string() + "\"" +
+  return std::string(R"({"v":1,"op":"rec","action":"start","id":50,"dir":")") + dir.generic_string() + "\"" +
          (parts ? R"(,"parts":true)" : "") + (*names ? std::string(R"(,"names":)") + names : "") + "}";
 }
 std::string recNames(const char *names) {
@@ -135,7 +136,7 @@ void service(t13::Eng &e, const fs::path &tmp, const std::function<void(double)>
   std::vector<float> rain(static_cast<std::size_t>(3 * t13::kSR));
   unsigned s = 1;
   for (float &v : rain) v = 0.1f * (static_cast<float>((s = s * 1664525u + 1013904223u) >> 8) / 8388608.0f - 1.0f);
-  const std::string wav = (tmp / "rain.wav").string();
+  const std::string wav = (tmp / "rain.wav").generic_string();
   REQUIRE(rig::io::writeWavF32(wav, {rain}, t13::kSR));
   const std::string fx = R"("fx":{"reverb":{"size":0.6},"delay":{"feedback":0.4}})";
   REQUIRE(e.use(t13::patch({voice("sine", 0.7, -0.4), voice("saw", 0.3, 0.5), "null", "null"}, fx)));
@@ -197,8 +198,8 @@ TEST_SUITE("rec_parts") {
     CHECK(contains(end, "\"files\":7"));
     CHECK(g_rtAllocs == allocs);
     const fs::path take = fs::directory_iterator(d.p / "rec")->path();
-    CHECK(contains(end, (take.string() + "\"").c_str()));
-    CHECK(take.filename().string().ends_with(" Amazing Grace + 1 more"));
+    CHECK(contains(end, (take.generic_string() + "\"").c_str()));
+    CHECK(take.filename().generic_string().ends_with(" Amazing Grace + 1 more"));
     const Files f = wavs(take);
     CHECK(list(f) == "Drone|Effects|Extra - Bells|Keys - Grand Piano + 1 more|Mix|Pad - Warm Wide Pad|Plugin sounds");
     CHECK(sameLength(f));
@@ -298,7 +299,7 @@ TEST_SUITE("rec_parts") {
     {
       Dir d("_around");
       padtest::PadApp app;
-      t13::Eng e(true, t13::kSR, app.dir.string());
+      t13::Eng e(true, t13::kSR, app.dir.generic_string());
       REQUIRE(rig_test_tap(e.e, "fx.lofi.output") == RIG_OK);
       REQUIRE(e.use(t13::patch({padtest::pad(R"("sends":{"reverb":0.5,"delay":0.3,"chorus":0})"), "null", "null",
                                 "null"})));
@@ -392,7 +393,7 @@ TEST_SUITE("rec_parts") {
   TEST_CASE("headers: a long take of a part becomes RF64; names keep to letters a file can have") {
     PartFile f;
     Dir d("_head");
-    REQUIRE(f.open((d.p / "a.wav").string(), 48000, PartFile::Format::Float32));
+    REQUIRE(f.open((d.p / "a.wav").generic_string(), 48000, PartFile::Format::Float32));
     const std::string small = f.header(48000), big = f.header(std::uint64_t{48000} * 3600 * 4);
     CHECK(small.size() == 94);
     CHECK(big.size() == 94);
@@ -422,7 +423,7 @@ TEST_SUITE("rec_parts") {
     rig_config cfg;
     rig_config_init(&cfg);
     cfg.sample_rate = 48000;
-    const std::string dir = d.p.string();
+    const std::string dir = d.p.generic_string();
     cfg.recordings_dir = dir.c_str();
     cfg.on_event = [](void *u, const char *j, size_t n) {
       auto *s = static_cast<Sink *>(u);
@@ -490,7 +491,7 @@ TEST_SUITE("rec_parts") {
     const Files done = wavs(d.take());
     CHECK(sameLength(done));
     CHECK(done.at("Mix").frames() > 48000);
-    CHECK(d.take().filename().string().ends_with(" Amazing Grace"));
+    CHECK(d.take().filename().generic_string().ends_with(" Amazing Grace"));
     fs::remove_all(d.take());
 
     startTake();

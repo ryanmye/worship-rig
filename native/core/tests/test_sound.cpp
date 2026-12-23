@@ -38,7 +38,7 @@ struct Tmp {
     fs::remove_all(dir, ec);
   }
   std::string wav(const char *name, const std::vector<std::vector<float>> &ch, double sr) const {
-    const std::string p = (dir / name).string();
+    const std::string p = (dir / name).generic_string();
     REQUIRE(rig::io::writeWavF32(p, ch, sr));
     return p;
   }
@@ -250,9 +250,9 @@ TEST_SUITE("sound") {
     Tmp t;
     SoundStream s;
     std::string err;
-    CHECK_FALSE(s.open({(t.dir / "gone.wav").string(), false, 0, 0, 48000}, nullptr, &err));
+    CHECK_FALSE(s.open({(t.dir / "gone.wav").generic_string(), false, 0, 0, 48000}, nullptr, &err));
     CHECK(contains(err, "gone"));
-    const std::string txt = (t.dir / "notes.wav").string();
+    const std::string txt = (t.dir / "notes.wav").generic_string();
     std::ofstream(txt) << "this is not a recording";
     CHECK_FALSE(s.open({txt, true, 0, 0, 48000}, nullptr, &err));
     CHECK_FALSE(s.open({t.wav("empty.wav", {std::vector<float>{}}, 48000), false, 0, 0, 48000}, nullptr, &err));
@@ -410,7 +410,7 @@ TEST_SUITE("sound") {
     e.render(48000);
     CHECK(contains(joined(e), R"("ev":"sound","state":"ended","ref":"p1/hit")"));
     // a file that is gone: an event, not a crash
-    e.call(file("p1", "p1/gone", (t.dir / "gone.wav").string()));
+    e.call(file("p1", "p1/gone", (t.dir / "gone.wav").generic_string()));
     e.msgs.clear();
     play(e, "p1/gone");
     e.render(4800);

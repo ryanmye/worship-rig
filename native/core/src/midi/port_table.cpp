@@ -53,6 +53,7 @@ bool PortTable::update(const char *json, std::size_t len, std::vector<std::strin
     e->manufacturer = strField(p, "manufacturer");
     e->connected = strField(p, "state") != "disconnected";
     e->input = strField(p, "kind") != "output";
+    e->busy = yyjson_is_true(yyjson_obj_get(p, "busy"));
     e->present = true;
   }
   yyjson_doc_free(doc);
@@ -104,7 +105,9 @@ std::string PortTable::json() const {
   for (const Port &q : ports_) {
     if (!q.present) continue;
     j.begin().kv("id", q.id).kv("name", q.name).kv("manufacturer", q.manufacturer);
-    j.kv("state", q.connected ? "connected" : "disconnected").kv("kind", q.input ? "input" : "output").end();
+    j.kv("state", q.connected ? "connected" : "disconnected").kv("kind", q.input ? "input" : "output");
+    if (q.busy) j.kvBool("busy", true);
+    j.end();
   }
   j.endArray();
   return j.take();

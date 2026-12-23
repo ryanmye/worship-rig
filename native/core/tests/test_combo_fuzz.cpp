@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "thread_clock.h"
 #include "api/engine.h"
 #include "io/wav.h"
 #include "test_click_detector.h"
@@ -283,7 +284,7 @@ Outcome run(const std::vector<Act> &list, unsigned seed, const Rules &rules, con
           if (taking) break;
           const fs::path d = dir / std::to_string(takes.size());
           fs::create_directories(d);
-          const std::string r = e.call(R"({"v":1,"id":9,)" + a.s + R"(,"dir":")" + d.string() + "\"}");
+          const std::string r = e.call(R"({"v":1,"id":9,)" + a.s + R"(,"dir":")" + d.generic_string() + "\"}");
           if (contains(r, "\"ok\":true")) taking = true, takes.push_back({L.size(), 0, d});
           else fail("rec start: " + r);
           break;
@@ -370,8 +371,8 @@ Outcome run(const std::vector<Act> &list, unsigned seed, const Rules &rules, con
         if (f.path().extension() != ".wav" || f.path().stem() == "Mix" || f.path().stem() == "Click") continue;
         rig::io::WavData w;
         std::string err;
-        if (!rig::io::readWav(f.path().string(), w, &err) || w.frames() != l.size()) {
-          fail("a part's file: " + f.path().stem().string() + " " + err + " " + std::to_string(w.frames()) + " frames for " + std::to_string(l.size()));
+        if (!rig::io::readWav(f.path().generic_string(), w, &err) || w.frames() != l.size()) {
+          fail("a part's file: " + f.path().stem().generic_string() + " " + err + " " + std::to_string(w.frames()) + " frames for " + std::to_string(l.size()));
           break;
         }
         for (std::size_t i = 0; i < l.size(); ++i) l[i] += double(w.ch[0][i]), r[i] += double(w.ch[1][i]);
@@ -428,7 +429,7 @@ TEST_SUITE("combo") {
     for (unsigned seed = first; seed <= last; ++seed) {
       const Rules rules{seed % 3 == 0, seed % 3 == 1};  // a third each: smooth (clicks), parts (tapped), the output
       const auto list = acts(seed, secs, rules.smooth);
-      const auto go = [&](const std::vector<Act> &l) { return run(l, seed, rules, app.dir.string()); };
+      const auto go = [&](const std::vector<Act> &l) { return run(l, seed, rules, app.dir.generic_string()); };
       const Outcome o = go(list);
       MESSAGE("seed " << seed << std::string(rules.smooth ? " smooth" : rules.tapped ? " parts" : " output") << ": " << list.size()
                       << " acts, peak " << o.peak << ", voices " << o.voices << ", tail " << o.tail << " s, parts " << o.sum
@@ -454,7 +455,7 @@ TEST_SUITE("combo") {
       rig_config cfg;
       rig_config_init(&cfg);
       cfg.sample_rate = 48000;
-      const std::string appDir = app.dir.string();
+      const std::string appDir = app.dir.generic_string();
       cfg.app_dir = appDir.c_str();
       struct Seen {
         std::atomic<int> &bad;
@@ -498,7 +499,7 @@ TEST_SUITE("combo") {
               const bool start = contains(a.s, "start");
               if (start == taking) break;
               taking = start;
-              post(R"({"v":1,"id":9,)" + a.s + (start ? R"(,"dir":")" + dir.string() + "\"}" : "}"));
+              post(R"({"v":1,"id":9,)" + a.s + (start ? R"(,"dir":")" + dir.generic_string() + "\"}" : "}"));
             } else post(R"({"v":1,"id":9,)" + a.s + "}");
             break;
           case Act::Song: {

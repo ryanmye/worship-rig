@@ -87,7 +87,7 @@ TEST_SUITE("lofi") {
     const double g = rig::js::pow(10, 9.0 / 20);
     CHECK(t->v[0] == static_cast<float>(rig::js::tanh(g * -4) / g * 0.25));
     CHECK(t->v[4095] == static_cast<float>(rig::js::tanh(g * 4) / g * 0.25));
-    CHECK(rig::fx::lofiTanhCurve(9) == t);  // cached
+    CHECK(rig::fx::lofiTanhCurve(9).get() == t.get());  // cached
     const auto q = rig::fx::lofiQuantCurve(11);
     REQUIRE(q->v.size() == 32768);
     std::set<float> levels(q->v.begin(), q->v.end());

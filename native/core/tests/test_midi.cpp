@@ -195,6 +195,11 @@ TEST_SUITE("midi") {
     CHECK(contains(j, R"({"id":"14","name":"New","manufacturer":"","state":"connected","kind":"input"})"));
     CHECK(contains(j, R"("id":"11")"));
     CHECK_FALSE(contains(j, R"("id":"13")"));  // absent from the last report
+    // Windows: held by another program (the Mac never says so, and its JSON has no such key)
+    CHECK_FALSE(contains(j, "busy"));
+    const std::string r3 = R"([{"id":"14","name":"New","state":"connected","kind":"input","busy":true}])";
+    REQUIRE(t.update(r3.data(), r3.size(), gone));
+    CHECK(contains(t.json(), R"("kind":"input","busy":true})"));
   }
 
   TEST_CASE("direct path: per-source refcount, duplicates, pedal OR + invert, CC120/123, wheels, learned") {

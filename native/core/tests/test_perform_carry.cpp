@@ -82,7 +82,7 @@ TEST_SUITE("perform_carry") {
       cfg.mode = RIG_MODE_OFFLINE;
       cfg.flags = RIG_FLAG_TEST_API;
       cfg.sample_rate = kSR;
-      const std::string app = dir.string(), user = (dir / "user.json").string();
+      const std::string app = dir.generic_string(), user = (dir / "user.json").generic_string();
       cfg.app_dir = app.c_str();
       cfg.user_manifest = user.c_str();
       rig_engine *e = rig_create(&cfg, nullptr);

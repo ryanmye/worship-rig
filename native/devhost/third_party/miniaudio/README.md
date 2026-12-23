@@ -1,4 +1,4 @@
-# miniaudio (vendored for the Linux/Mac dev host only)
+# miniaudio (vendored for the dev host and the Windows app)
 
 | field | value |
 |---|---|
@@ -10,7 +10,8 @@
 | licence | public domain (Unlicense) or MIT-0, at the user's choice (ARCHITECTURE §6: permissive, fine under D38) |
 | modifications | none |
 
-Used only by `native/devhost` (`src/miniaudio_impl.c`, compiled with `-w`). Never linked into the Apple app (which
+Used by `native/devhost` (`src/miniaudio_impl.c`) and the Windows app (`native/windows/src/io/miniaudio_impl.c`, WASAPI
+and the null device only), compiled with `-w`. Never linked into the Apple app (which
 drives AUHAL/RemoteIO directly, ARCHITECTURE §5) nor into `rig_core`. Decoding, resource management, the engine and
 node-graph layers are compiled out (`MA_NO_DECODING`, `MA_NO_ENCODING`, `MA_NO_GENERATION`, `MA_NO_RESOURCE_MANAGER`,
 `MA_NO_NODE_GRAPH`, `MA_NO_ENGINE`): the dev host only uses the low-level device API.

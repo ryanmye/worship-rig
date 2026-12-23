@@ -10,12 +10,14 @@
 #include "graph/test_points.h"
 #include "bridge/json_out.h"
 #include "meter/meter.h"
+#include "io/files.h"
 #include "model/param_read.h"  // CORE2B: rig_test_query getParam:<path>
 #include "model/perform.h"  // CORE2B: tick pedal / held / runtime
 #include "inst/ext_service.h"
 #include "model/song.h"     // CORE3: pumpBuilds, the build worker wake, dropPrebuilt
 #include "num/hash_seed.h"
 #include "rec/rec.h"
+#include "runtime/os_win.h"
 #include "samples/cache_service.h"
 #include "sound/sound_service.h"
 #include "yyjson.h"
@@ -107,10 +109,13 @@ Engine::Engine(const rig_config &cfg)
     if (s) store = s;
     ptr = s ? store.c_str() : nullptr;
   };
-  keep(cfg.app_dir, appDir_, cfg_.app_dir);
-  keep(cfg.user_manifest, userManifest_, cfg_.user_manifest);
-  keep(cfg.pads_dir, padsDir_, cfg_.pads_dir);
-  keep(cfg.recordings_dir, recDir_, cfg_.recordings_dir);
+  auto keepPath = [&](const char *s, std::string &store, const char *&ptr) {
+    keep(s ? io::cleanPath(s).c_str() : nullptr, store, ptr);
+  };
+  keepPath(cfg.app_dir, appDir_, cfg_.app_dir);
+  keepPath(cfg.user_manifest, userManifest_, cfg_.user_manifest);
+  keepPath(cfg.pads_dir, padsDir_, cfg_.pads_dir);
+  keepPath(cfg.recordings_dir, recDir_, cfg_.recordings_dir);
   keep(cfg.seed_string, seedString_, cfg_.seed_string);
   EnginePaths paths;
   paths.appDir = appDir_;
@@ -210,8 +215,8 @@ void Engine::memoryPressure(int level) {
 
 void Engine::setPaths(const char *userManifest, const char *padsDir) {
   EnginePaths p;
-  if (userManifest) p.userManifest = userManifest;
-  if (padsDir) p.padsDir = padsDir;
+  if (userManifest) p.userManifest = io::cleanPath(userManifest);
+  if (padsDir) p.padsDir = io::cleanPath(padsDir);
   onControl([this, p] { model_.setPaths(p); });
 }
 
@@ -331,6 +336,9 @@ void Engine::drainAudioEvents() {
 }
 
 void Engine::controlLoop() {
+#if defined(_WIN32)
+  const win::FineTimers fine;  // the 4 ms tick
+#endif
   while (!stop_.load()) {
     // reset only after a release was consumed: every release follows a false -> true flip, so the binary
     // semaphore never exceeds 1 (release() past max() is UB; libc++ asserts it in hardened builds)

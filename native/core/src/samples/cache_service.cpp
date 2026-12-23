@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "bridge/json_out.h"
+#include "io/files.h"
 #include "io/wav.h"
 #include "samples/resampler.h"
 #include "model/model.h"
@@ -113,7 +114,7 @@ CacheServiceImpl::CacheServiceImpl(rig::Model &m)
           [h = hostDecoder(cfgOf(m))](const LoadRequest &rq) { return loadSampleFile(rq, h); }, runner_.get()) {
   const rig_config *c = cfgOf(m);
   if (c && (c->flags & RIG_FLAG_TEST_API))
-    if (const char *dir = std::getenv("RIG_SAMPLES_PCM_OVERRIDE")) setPcmOverride(dir);
+    if (const char *dir = std::getenv("RIG_SAMPLES_PCM_OVERRIDE")) setPcmOverride(io::cleanPath(dir));
 }
 
 void CacheServiceImpl::setPcmOverride(const std::string &dir) {
@@ -131,13 +132,13 @@ void CacheServiceImpl::setPcmOverride(const std::string &dir) {
     if (dot != std::string::npos) rel.resize(dot);
     for (std::size_t i = 0; (i = rel.find('/', i)) != std::string::npos;) rel.replace(i, 1, "__");
     std::string file = dir + "/raw" + std::to_string(static_cast<long>(rq.engineRate)) + "/" + rel + ".wav";
-    if (!std::filesystem::exists(file)) {  // native/golden/pcm layout: <set>/<note>.wav at the file's own rate
+    if (!std::filesystem::exists(io::toPath(file))) {  // native/golden/pcm layout: <set>/<note>.wav at the file's own rate
       std::string nested = rel;
       for (std::size_t i = 0; (i = nested.find("__", i)) != std::string::npos;) nested.replace(i, 2, "/");
       file = dir + "/" + nested + ".wav";
     }
     io::WavData w;
-    if (!std::filesystem::exists(file) || !io::readWav(file, w, nullptr) || w.ch.empty() || w.frames() == 0)
+    if (!std::filesystem::exists(io::toPath(file)) || !io::readWav(file, w, nullptr) || w.ch.empty() || w.frames() == 0)
       return loadSampleFile(rq, host);
     Pcm pcm;
     pcm.sampleRate = w.sampleRate;

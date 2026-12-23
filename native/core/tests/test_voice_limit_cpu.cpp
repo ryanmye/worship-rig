@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "thread_clock.h"
 #include "api/engine.h"
 #include "helpers.h"
 #include "inst/voice_alloc.h"

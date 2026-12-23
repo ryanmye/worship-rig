@@ -15,6 +15,7 @@ import { byId, resolveThemeId } from '../../shared/themes.js';
 import { latencyHint } from './latencyHint.js';
 import { say, onVoiceChange } from './voice.js';
 import { isIpadShell } from './startCard.js';
+import { os } from '../../shared/platform.js';
 
 /** Touch options = settings.velocitySens (same words as Settings). */
 export const TOUCH_OPTIONS = Object.freeze(
@@ -93,7 +94,7 @@ export function quickSheet(o = {}) {
 
   // UI-21: the iPad app's sheet said "This Mac" (Settings already names the app by platform: settings.js appName)
   const ipad = isIpadShell(typeof window !== 'undefined' ? window.rig : null);
-  const device = o.device || (ipad ? 'This iPad' : 'This Mac');
+  const device = o.device || (ipad ? 'This iPad' : os('This Mac'));
 
   // ---- header
   const lockNote = h(

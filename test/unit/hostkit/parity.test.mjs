@@ -34,6 +34,9 @@ function findCli() {
 const CLI = findCli();
 const skip = CLI ? false : 'rig-hostkit not built (cmake --build <dir> --target rig-hostkit), or set RIG_HOSTKIT_CLI';
 
+// server.js answers with '\\' paths there and the generated trees hold names Windows refuses (':', '?'); ctest
+// unit.hostkit-scan has the rules on small trees
+const skipTree = skip || (process.platform === 'win32' && 'scan trees: not on Windows (names with ":" and "?", "\\" paths)');
 const run = (args, input) => execFileSync(CLI, args, { input, maxBuffer: 1 << 28 });
 const hexLines = (bufs) => `${bufs.map((b) => b.toString('hex')).join('\n')}\n`;
 
@@ -136,7 +139,7 @@ function sameBytes(got, want, what) {
 }
 
 for (const variant of ['main', 'caps', 'edge']) {
-  test(`scanUserPatches on a generated tree (${variant}): byte for byte`, { skip }, async () => {
+  test(`scanUserPatches on a generated tree (${variant}): byte for byte`, { skip: skipTree }, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `rig hostkit Ä ${variant}-`));
     try {
       const roots = buildTree(dir, variant).map((r) => path.resolve(r));
@@ -158,7 +161,7 @@ for (const variant of ['main', 'caps', 'edge']) {
   });
 }
 
-test('GET /api/user-patches and /api/health of server.js vs hostkit', { skip }, async () => {
+test('GET /api/user-patches and /api/health of server.js vs hostkit', { skip: skipTree }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-hostkit-route-'));
   const roots = buildTree(dir, 'main').map((r) => path.resolve(r));
   const srv = server.createServer({ appDir: path.join(root, 'app'), port: 0, userSamples: roots, portTries: 0 });

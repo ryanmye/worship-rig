@@ -12,6 +12,7 @@
 #include <mutex>
 
 #include "bridge/json_out.h"
+#include "io/files.h"
 #include "model/model.h"
 #include "yyjson.h"
 
@@ -77,6 +78,9 @@ std::string cleanName(std::string n) {
   std::string out;
   for (char c : n)
     if (c != '/' && c != '\\' && c != ':' && static_cast<unsigned char>(c) >= 0x20) out += c;
+#if defined(_WIN32)
+  std::erase_if(out, [](char c) { return c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|'; });
+#endif
   while (!out.empty() && (out.front() == '.' || out.front() == ' ')) out.erase(out.begin());
   if (out.empty()) return defaultName();
   std::string low = out;
@@ -88,15 +92,15 @@ std::string cleanName(std::string n) {
 
 std::string uniquePath(const std::filesystem::path &dir, const std::string &name) {
   namespace fs = std::filesystem;
-  fs::path p = dir / name;
+  fs::path p = dir / io::toPath(name);
   std::error_code ec;
-  if (!fs::exists(p, ec)) return p.string();
-  const std::string stem = p.stem().string(), ext = p.extension().string();
+  if (!fs::exists(p, ec)) return io::fromPath(p);
+  const std::string stem = io::fromPath(p.stem()), ext = io::fromPath(p.extension());
   for (int k = 2; k < 1000; ++k) {
-    fs::path q = dir / (stem + " (" + std::to_string(k) + ")" + ext);
-    if (!fs::exists(q, ec)) return q.string();
+    fs::path q = dir / io::toPath(stem + " (" + std::to_string(k) + ")" + ext);
+    if (!fs::exists(q, ec)) return io::fromPath(q);
   }
-  return p.string();
+  return io::fromPath(p);
 }
 
 }  // namespace
@@ -179,7 +183,7 @@ std::int32_t WavStreamWriter::to24(float x) {
 
 bool WavStreamWriter::open(const std::string &path, double sampleRate, int bits, std::string *err) {
   close();
-  f_ = std::fopen(path.c_str(), "wb");
+  f_ = io::openFile(path, "wb");
   if (!f_) {
     if (err) *err = "cannot create " + path;
     return false;
@@ -305,10 +309,10 @@ std::string RecServiceImpl::start(const yyjson_val *argsC) {
     bits = static_cast<int>(yyjson_get_num(b));
   }
   std::string dir = m_.paths().recordingsDir;
-  if (yyjson_val *d = yyjson_obj_get(args, "dir"); d && yyjson_is_str(d)) dir = yyjson_get_str(d);
+  if (yyjson_val *d = yyjson_obj_get(args, "dir"); d && yyjson_is_str(d)) dir = io::cleanPath(yyjson_get_str(d));
   if (dir.empty()) return errorJson("bad-request", "rec: no recordings folder (dir or rig_config.recordings_dir)");
   std::error_code ec;
-  if (!std::filesystem::is_directory(dir, ec)) return errorJson("bad-request", "rec: not a folder: " + dir);
+  if (!std::filesystem::is_directory(io::toPath(dir), ec)) return errorJson("bad-request", "rec: not a folder: " + dir);
   yyjson_val *fn = yyjson_obj_get(args, "filename");
   if (yyjson_val *p = yyjson_obj_get(args, "parts"); p && yyjson_is_true(p)) {
     std::string stem = fn && yyjson_is_str(fn) ? rec::fileWords(yyjson_get_str(fn)) : std::string();
@@ -318,7 +322,7 @@ std::string RecServiceImpl::start(const yyjson_val *argsC) {
                       bits == 24 ? rec::PartFile::Format::Pcm24 : rec::PartFile::Format::Pcm16);
   }
   const std::string name = fn && yyjson_is_str(fn) ? cleanName(yyjson_get_str(fn)) : defaultName();
-  const std::string path = uniquePath(dir, name);
+  const std::string path = uniquePath(io::toPath(dir), name);
   sr_ = m_.env().sampleRate;
   std::string err;
   if (!writer_.open(path, sr_, bits, &err)) return errorJson("internal", "rec: " + err);
@@ -406,16 +410,16 @@ std::string RecServiceImpl::startParts(const yyjson_val *argsC, const std::strin
   std::error_code ec;
   if (rec::PartsTake::freeBytes(dir) < 2 * rec::PartsTake::kKeepFree)
     return errorJson("internal", "rec: the disk is nearly full");
-  const std::string folder = uniquePath(dir, name);
-  if (!std::filesystem::create_directory(folder, ec) || ec)
+  const std::string folder = uniquePath(io::toPath(dir), name);
+  if (!std::filesystem::create_directory(io::toPath(folder), ec) || ec)
     return errorJson("internal", "rec: cannot create " + folder);
   auto ring = std::make_unique<rec::PartsRing>();
   auto take = std::make_unique<rec::PartsTake>();
   std::string err;
   sr_ = m_.env().sampleRate;
-  if (!take->open(folder, named ? std::string() : std::filesystem::path(folder).filename().string(), sr_, mix,
+  if (!take->open(folder, named ? std::string() : io::fromPath(io::toPath(folder).filename()), sr_, mix,
                   takeNames(yyjson_obj_get(args, "names")), ring.get(), &err)) {
-    std::filesystem::remove(folder, ec);  // only when empty
+    std::filesystem::remove(io::toPath(folder), ec);  // only when empty
     return errorJson("internal", "rec: " + err);
   }
   ring_ = std::move(ring);

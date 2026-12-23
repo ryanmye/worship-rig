@@ -223,7 +223,7 @@ ships `LICENSE` and this file in `app.asar`.
 | acorn (tests only, not shipped: the remote page's ES5 check, an npm dev dependency) | `node_modules/acorn/` | MIT | `node_modules/acorn/LICENSE` |
 | Worship Rig plugin SDK `rig-plugin.js`, an exact copy of the plugin SDK's 9ba2f49 `sdk/js/rig-plugin.js` (API 1.1, as SetFlow 1.1 bundles it; Ryan's own code; not shipped in the app: it travels inside the SetFlow plugin's package, api.md §3 "Bundle the SDK") | `plugins/setflow/rig-plugin.js` | MIT | the file's SPDX header; the full text is worship-rig-plugins' `LICENSE` |
 | The SDK's fake host (tests only, not shipped: worship-rig-plugins 5f49d30 `test/lib/fake-host.mjs`, three import paths changed and one test option added, `checkCall`) | `test/unit/plugins/lib/setflow/fake-host.mjs` | MIT | the file's SPDX header, as above |
-| miniaudio (Linux/Mac dev host only, not shipped) | `native/devhost/third_party/miniaudio/` | public domain (Unlicense) or MIT-0 | `native/devhost/third_party/miniaudio/LICENSE` |
+| miniaudio (Linux/Mac dev host only, not shipped; in the Windows app: next section) | `native/devhost/third_party/miniaudio/` | public domain (Unlicense) or MIT-0 | `native/devhost/third_party/miniaudio/LICENSE` |
 
 **Note on `js_tanh.cpp`:** glibc 2.39's `s_expm1.c` is fdlibm code under the Sun notice with a one-line note
 "Modified by Naohiko Shimizu/Tokai University, Japan 1997/08/25" (the split `R1`/`R2`/`R3` evaluation of expm1's
@@ -239,6 +239,16 @@ Not legal advice: whether an evaluation order dictated by the bits it must repro
 expression is the maintainer's call (D38, lic-skeptic Q3); the file no longer copies glibc's text either way.
 
 ---
+
+
+## Third-party code only in the Windows app (alpha)
+
+The Windows app carries everything above and these, all in its `Licenses` folder (`native/windows/ci/app.ps1`):
+
+| Code | Where | Licence | Licence text |
+|---|---|---|---|
+| WebView2 SDK, static loader (Microsoft; NuGet `Microsoft.Web.WebView2` 1.0.4402.50, fetched by checksum when it is built, not in this repository) | linked into `Worship Rig.exe` | BSD-3-Clause | `native/windows/third_party/webview2/LICENSE.txt` |
+| miniaudio 0.11.22 | `native/devhost/third_party/miniaudio/` | public domain (Unlicense) or MIT-0 | `native/devhost/third_party/miniaudio/LICENSE` |
 
 ## Bundled sample size
 

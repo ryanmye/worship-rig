@@ -6,6 +6,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 #include <vector>
 
@@ -14,7 +15,7 @@ namespace rig::click {
 // JS Math helpers (exact, no fast-math): Math.floor, Math.round (rig::js::round), Infinity.
 double jsFloor(double x);
 double jsRound(double x);
-inline constexpr double kInf = __builtin_inf();
+inline constexpr double kInf = std::numeric_limits<double>::infinity();
 
 inline constexpr double kMidiPpq = 24;  // MIDI_PPQ
 inline constexpr std::uint8_t kMidiClock = 0xf8, kMidiStart = 0xfa, kMidiStop = 0xfc;
