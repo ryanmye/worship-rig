@@ -223,7 +223,7 @@ final class RigPluginRunner: NSObject, RigPluginPage {
                                    extraMethods: Set(owner.extraMethods.keys),
                                    stored: owner.settingsRecord(for: plugin), grants: owner.grants(for: plugin),
                                    speechGated: speechGated, pastSecrets: heldSecrets,
-                                   soundPack: owner.packs?.greeting(plugin.id, plugin.manifest))
+                                   soundPack: { [weak owner, plugin] in owner?.packs?.greeting(plugin.id, plugin.manifest) })
         heldSecrets = session?.secretValues ?? heldSecrets
         after(limits.helloTimeout, g) { [weak self] in
             // the hello only: once it came, a migration has its own 5 s (migrateTimeout; PL2 review N4)

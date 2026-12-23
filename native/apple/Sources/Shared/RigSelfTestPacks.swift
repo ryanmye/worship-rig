@@ -115,7 +115,8 @@ final class RigSelfTestPacks {
                 if state() != "missing" { bad.append("before the yes: \(state())") }
                 approve(sounds: true)
                 wait("the first sounds", { self.state() == "ready" && self.digest() == self.digests[1] }) { [self] in
-                    wait("the plugin hears", { self.heard(#"soundPack.changed {"state":"ready""#) && self.heard("instruments.changed") }) { [self] in
+                    // it may have said hello only then: its welcome has it too
+                    wait("the plugin hears", { self.heard("ready") }) { [self] in
                         listed { [self] n in
                             if n != ["user:st-pack-a"] { bad.append("the engine lists \(n)") }
                             next()
@@ -141,7 +142,7 @@ final class RigSelfTestPacks {
                     release("1.2.0", sounds: 2)
                     let before = http.hits("/s2.zip")
                     catalog?.refresh(reason: "self-test")
-                    wait("1.2.0", { self.version() == "1.2.0" && self.state() == "ready" }) { [self] in
+                    wait("1.2.0", { self.version() == "1.2.0" && self.state() == "ready" && self.heard("ready") }) { [self] in
                         if http.hits("/s2.zip") != before || before != 1 { bad.append("the same sounds came \(http.hits("/s2.zip")) times") }
                         next()
                     }
@@ -157,7 +158,8 @@ final class RigSelfTestPacks {
         wait("1.3.0, the folder left alone", { self.version() == "1.3.0" && self.state() == "changed" }) { [self] in
             if (try? String(contentsOf: folder.appendingPathComponent("a/note.txt"), encoding: .utf8)) != "mine" { bad.append("the user's file is gone") }
             call("pluginPackReplace") { _ in }
-            wait("replaced", { self.state() == "ready" && self.digest() == self.digests[1] }) { [self] in
+            wait("replaced", { self.state() == "ready" && self.digest() == self.digests[1] && self.heard("ready")
+                    && self.plugins.runner(Self.id)?.logs.contains("event instruments.changed {}") == true }) { [self] in
                 let bin = samples.deletingLastPathComponent().appendingPathComponent("Trash")
                 let old = (try? FileManager.default.contentsOfDirectory(atPath: bin.path))?.filter { $0.hasSuffix(Self.name) } ?? []
                 if old.count != 1 { bad.append("the Trash has \(old)") }
@@ -213,7 +215,7 @@ final class RigSelfTestPacks {
     private func why() -> String? { pack()?["why"] as? String }
     private func version() -> String { item()?["version"] as? String ?? "none" }
     private func digest() -> String? { RigPluginPack.contents(folder)?.digest }
-    private func heard(_ s: String) -> Bool { plugins.runner(Self.id)?.logs.contains { $0.hasPrefix("event \(s)") } == true }
+    private func heard(_ s: String) -> Bool { plugins.runner(Self.id)?.logs.contains { ($0.hasPrefix("up ") || $0.hasPrefix("event soundPack.changed ")) && $0.contains(#""state":"\#(s)""#) } == true }
 
     private func call(_ m: String, _ done: @escaping ([String: Any]) -> Void) {
         plugins.host?.pluginPacks.map { p in

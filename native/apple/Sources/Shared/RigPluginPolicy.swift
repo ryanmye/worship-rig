@@ -879,12 +879,12 @@ final class RigPluginSession {
     private(set) var stats: [String: Int] = [:]
     private(set) var lastStatus: (state: String, text: String)?
 
-    /// PLUGSOUNDS: its own sounds as this run starts (RigPluginPacks.brief).
-    private let soundPack: [String: Any]?
+    /// PLUGSOUNDS: its own sounds, asked as it is welcomed (RigPluginPacks.greeting).
+    private let soundPack: () -> [String: Any]?
 
     init(manifest: RigPluginManifest, limits: RigPluginLimits, rigVersion: String, extraMethods: Set<String> = [],
          stored: RigPluginSettingsRecord? = nil, grants: [String: Any] = [:], speechGated: Bool = false,
-         pastSecrets: [String] = [], soundPack: [String: Any]? = nil) {
+         pastSecrets: [String] = [], soundPack: @escaping () -> [String: Any]? = { nil }) {
         self.manifest = manifest
         self.soundPack = soundPack
         self.speechGated = speechGated
@@ -1088,7 +1088,7 @@ final class RigPluginSession {
         }
         var welcome: [String: Any] = ["v": 1, "t": "welcome", "api": RigPluginAPI.version, "rig": rigVersion,
                                       "grants": grants, "settings": settings, "limits": lim]
-        if let soundPack { welcome["soundPack"] = soundPack } // PLUGSOUNDS (API 1.6)
+        if let soundPack = soundPack() { welcome["soundPack"] = soundPack } // PLUGSOUNDS (API 1.6)
         return [.send(welcome), .ready]
     }
 

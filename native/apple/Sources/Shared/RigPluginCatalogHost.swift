@@ -358,21 +358,30 @@ final class RigPluginCatalogHost {
     }
 
     /// A staged update: installed at a quiet moment, or it waits for the user's Update, or it goes.
-    private func offer(_ staged: RigPluginStore.Staged, _ route: RigPluginAutoUpdate.Route) {
+    /// PLUGSOUNDS: with the sounds it brings, if they changed: made ready first, so both go in at once. `then`: that is done.
+    private func offer(_ staged: RigPluginStore.Staged, _ route: RigPluginAutoUpdate.Route, _ then: @escaping () -> Void = {}) {
         let id = staged.manifest.id, version = staged.manifest.version
         if let old = pending.removeValue(forKey: id) { store?.discard(old.staged) }
         needsOK.removeValue(forKey: id)
         switch verdict(staged, route) {
         case .install:
             pending[id] = Pending(staged: staged, route: route)
+            if let packs = plugins?.packs {
+                packs.prepare(staged) { [weak self] in // before the quiet moment is asked about: that may be now
+                    self?.tryQuiet()
+                    then()
+                }
+            } else { then() }
             scheduleQuiet()
         case .ask:
             store?.discard(staged)
             needsOK[id] = version
             NSLog("rig plugins: %@ %@ asks for more: it waits for the user", id, version)
+            then()
         case .no(let why):
             store?.discard(staged)
             NSLog("rig plugins: %@ %@ not taken: %@", id, version, why)
+            then()
         }
         plugins?.changed()
     }
@@ -630,12 +639,7 @@ final class RigPluginCatalogHost {
         fetch(e) { [weak self] r in
             guard let self else { return }
             guard case .success(let staged) = r else { return self.next(todo.dropFirst()) }
-            self.offer(staged, .catalogue)
-            guard self.pending[p.id] != nil, let packs = self.plugins?.packs else { return self.next(todo.dropFirst()) }
-            packs.prepare(staged) { [weak self] in // PLUGSOUNDS: its sounds first, so both go in at once
-                self?.tryQuiet()
-                self?.next(todo.dropFirst())
-            }
+            self.offer(staged, .catalogue) { [weak self] in self?.next(todo.dropFirst()) }
         }
     }
 

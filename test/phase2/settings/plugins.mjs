@@ -674,12 +674,15 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           // Remove: asked once, with the songs that use them
           await o.ev(() => {
             const st = window.__rig.ctx.store;
-            st.set('patch', { slots: [{ instrument: { type: 'sampler', id: 'user:gong' }, gain: 1 }, null, null, null] });
-          }).catch(() => {});
+            const s = st.get();
+            const from = structuredClone(s.songs[s.songOrder[0]]);
+            from.patch.slots[0].instrument = { type: 'sampler', id: 'user:gong' };
+            st.addSong(from, { name: 'Evening' });
+          });
           await o.page.click(`[data-testid="pl-remove-${id}"]`);
           await o.until(() => !document.querySelector('[data-testid="pl-remove-sounds"]').hidden);
           assert.match(await text('pl-remove-sounds'), /Also move its sounds, “Test sounds” \(161 MB\), to the Trash/);
-          assert.match(await text('pl-remove-songs'), /^(Used in “.+”\. Without the sounds those places are silent\.|Not used in any song\.)$/);
+          assert.match(await text('pl-remove-songs'), /^Used in “Evening”\. Without the sounds those places are silent\.$/);
           assert.equal(await o.page.isChecked('[data-testid="pl-remove-sounds-box"]'), false);
           await shot('6-remove');
           await o.page.check('[data-testid="pl-remove-sounds-box"]');

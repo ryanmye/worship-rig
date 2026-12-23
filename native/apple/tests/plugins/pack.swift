@@ -63,6 +63,23 @@ private func testPackWords() {
     }
     expect(manifest("1.6") == "Test sounds" && manifest("1.5") == "soundPack" && manifest("1.6", "importer") == "soundPack",
            "soundPack: API 1.6, integrations")
+    // what a plugin hears: its welcome says how things are by then, not when its run began; no event before that
+    var now = "getting"
+    let o: [String: Any] = ["api": "1.6", "id": "org.example.p", "name": "P", "version": "1.0.0", "kind": "integration", "minRig": "2.0.0",
+                            "entry": "main.js", "author": "a", "license": "MIT", "permissions": ["songs": true],
+                            "integration": [String: Any](), "soundPack": words()]
+    guard case .success(let m) = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.8.0") else {
+        return failures.append("soundPack: a plugin with songs")
+    }
+    let s = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.8.0", soundPack: { ["state": now, "version": "1.0.0"] })
+    _ = s.receive(up, now: 0)
+    expect(s.packEvent(["state": "ready"]) == nil && s.instrumentsEvent() == nil, "soundPack: no event before the welcome")
+    now = "ready"
+    let w = sends(s.receive(msg(#"{"v":1,"t":"hello","api":"1.6","id":"org.example.p","version":"1.0.0"}"#), now: 0)).first
+    let told = (w?["soundPack"] as? [String: Any])?["state"] as? String
+    expect(told == "ready", "soundPack: in the welcome")
+    let heard = [s.packEvent(["state": "old"]), s.instrumentsEvent()].map { $0?["name"] as? String }
+    expect(heard == ["soundPack.changed", "instruments.changed"], "soundPack: the events")
     for (f, ok) in [("a/C4.m4a", true), ("manifest.json", true), ("CREDITS.md", true), ("a/run.sh", false), ("a/x", false),
                     ("songs/a.json", false), ("Songs/a.json", false), ("pack.json", false), ("a/pack.json", true), ("x.html", false)] {
         expect(RigPluginPack.allowed(f) == ok, "may a pack hold \(f)?")

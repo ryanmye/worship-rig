@@ -906,8 +906,10 @@ export function mountPlugins(d) {
       h('p.st-del-summary', { text: `Its files, its stored data and its settings (secrets too) are deleted${
         p && isObj(p.permissions) && p.permissions.sounds === true ? ', and the copies of your sounds it keeps' : ''}.` }),
       soundsRow,
-      h('p.st-hint', { 'data-testid': 'pl-remove-keeps', text: 'Anything it added to My Samples, My Pads or your patch '
-        + 'packs stays, and so do the songs it made: that is yours. Delete sounds separately in Sounds & Samples if you want them gone.' }));
+      h('p.st-hint', { 'data-testid': 'pl-remove-keeps', text: pack
+        ? 'The songs it made and anything else it added stay: that is yours.'
+        : 'Anything it added to My Samples, My Pads or your patch packs stays, and so do the songs it made: that is yours. '
+          + 'Delete sounds separately in Sounds & Samples if you want them gone.' }));
     oFoot.replaceChildren(
       btn('Remove', async () => {
         closeOverlay();
