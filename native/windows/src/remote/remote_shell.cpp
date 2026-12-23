@@ -186,7 +186,10 @@ std::string RemoteShell::call(const std::string &m, const J &b) {
     if (news && h_.state) h_.state(json);
     return "{\"ok\":true}";
   }
-  if (m == "remoteInfo") return info().dump();
+  if (m == "remoteInfo") {  // Settings is looking: has the person answered Windows' question meanwhile?
+    if (running_ && firewall_ != "allowed" && Clock::now() - lookedAt_ > std::chrono::seconds(4)) lookAround();
+    return info().dump();
+  }
   if (m == "remoteSetEnabled") {
     const std::string why = setOn(b["on"].yes());
     return why.empty() ? info().dump() : error(why);
@@ -267,6 +270,8 @@ void RemoteShell::stop() {
   if (remote_) rig_remote_stop(remote_);
   running_ = fullStarted_ = false;
   port_ = 0;
+  firewall_.clear();
+  network_.clear();
 }
 
 std::string RemoteShell::setOn(bool on) {
@@ -339,8 +344,7 @@ std::string RemoteShell::setFull(bool on) {
 
 /** Does Windows let phones in? Asked off the UI thread; Settings shows it when it doesn't. */
 void RemoteShell::lookAround() {
-  firewall_.clear();
-  network_.clear();
+  lookedAt_ = Clock::now();
   if (!h_.look) return;
   h_.look(port_, [life = life_](std::string firewall, std::string network) {
     life->post([life, firewall, network] {

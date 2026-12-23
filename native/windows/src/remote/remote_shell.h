@@ -9,6 +9,7 @@
 //
 // UI thread only, but for what the server calls, which goes through `post`.
 #pragma once
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -112,6 +113,8 @@ class RemoteShell {
   bool running_ = false, fullStarted_ = false, locked_ = false;
   int port_ = 0;
   std::string state_;
+  using Clock = std::chrono::steady_clock;
+  Clock::time_point lookedAt_{};
   std::string firewall_, network_;  // of the last look
 };
 
