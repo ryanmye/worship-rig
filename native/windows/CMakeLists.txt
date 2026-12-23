@@ -42,6 +42,7 @@ endif()
 add_test(NAME unit.win-shell COMMAND win_shell_tests)
 add_subdirectory(src/plugins/base)
 add_subdirectory(src/plugins/store)
+add_subdirectory(src/remote)
 if(NOT WIN32)
   return()
 endif()
@@ -68,7 +69,7 @@ target_include_directories(worship_rig PRIVATE ${gen} res)
 target_include_directories(worship_rig SYSTEM PRIVATE ${WEBVIEW2_SDK}/build/native/include)
 target_compile_definitions(worship_rig PRIVATE RIG_WIN_VERSION="${RIG_WIN_VERSION}" UNICODE _UNICODE NOMINMAX
   WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000008)
-target_link_libraries(worship_rig PRIVATE win_shell_files rig_core rig_hostkit win_io
+target_link_libraries(worship_rig PRIVATE win_shell_files rig_core rig_hostkit win_io win_remote
   user32 gdi32 shell32 ole32 oleaut32 advapi32 shlwapi comctl32 dwmapi uuid version psapi)
 rig_target_defaults(worship_rig)
 if(MSVC)
