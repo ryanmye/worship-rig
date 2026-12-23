@@ -8,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 
+#include "io/files.h"
 #include "rec/rec.h"
 #if defined(_WIN32)
 #include <io.h>
@@ -178,7 +179,7 @@ std::string PartFile::header(std::uint64_t frames) const {
 
 bool PartFile::open(const std::string &path, double sampleRate, Format f) {
   close();
-  f_ = std::fopen(path.c_str(), "wb");
+  f_ = io::openFile(path, "wb");
   if (!f_) return false;
   std::setvbuf(f_, nullptr, _IONBF, 0);  // whole batches go in, and a full disk is noticed by the write that met it
   fmt_ = f;
@@ -234,7 +235,7 @@ bool PartsTake::open(const std::string &folder, const std::string &label, double
   ring_ = ring;
   names_.push_back({0, std::move(names)});
   mixBatch_.resize(kBatch * PartsRing::kBus);
-  const std::string path = (fs::path(folder) / "Mix.wav").string();
+  const std::string path = io::fromPath(io::toPath(folder) / "Mix.wav");
   if (mix_.open(path, sampleRate, mix)) return true;
   if (err) *err = "cannot create " + path;
   return false;
@@ -352,10 +353,10 @@ std::size_t PartsTake::writeBatch() {
       if (!(peak > kSounds)) continue;
       std::error_code ec;
       const std::string name = trackName(k, true);
-      fs::path path = fs::path(folder_) / (name + ".wav");
+      fs::path path = io::toPath(folder_) / io::toPath(name + ".wav");
       for (int i = 2; i < 100 && fs::exists(path, ec); ++i)
-        path = fs::path(folder_) / (name + " (" + std::to_string(i) + ").wav");
-      ok = t.file.open(path.string(), sr_, PartFile::Format::Float32);
+        path = io::toPath(folder_) / io::toPath(name + " (" + std::to_string(i) + ").wav");
+      ok = t.file.open(io::fromPath(path), sr_, PartFile::Format::Float32);
     }
     ok = ok && t.file.write(frames_, t.batch.data(), n * kQ);
   }
@@ -367,7 +368,7 @@ std::size_t PartsTake::writeBatch() {
 std::uint64_t PartsTake::freeBytes(const std::string &folder) {
   if (const std::int64_t t = freeForTest.load(std::memory_order_relaxed); t >= 0) return static_cast<std::uint64_t>(t);
   std::error_code ec;
-  const fs::space_info s = fs::space(folder, ec);
+  const fs::space_info s = fs::space(io::toPath(folder), ec);
   return ec ? ~std::uint64_t{0} : s.available;  // a disk that can't say: the writes will
 }
 
@@ -451,10 +452,10 @@ void PartsTake::rename() {
     if (f.path().empty()) continue;
     const std::string want = trackName(k, false);
     if (want.empty()) continue;
-    const fs::path to = fs::path(folder_) / (want + ".wav");
-    if (to.string() == f.path() || fs::exists(to, ec)) continue;
-    fs::rename(f.path(), to, ec);
-    if (!ec) f.renamed(to.string());
+    const fs::path to = io::toPath(folder_) / io::toPath(want + ".wav");
+    if (io::fromPath(to) == f.path() || fs::exists(to, ec)) continue;
+    fs::rename(io::toPath(f.path()), to, ec);
+    if (!ec) f.renamed(io::fromPath(to));
   }
   if (label_.empty()) return;  // a name the caller chose stays
   std::vector<std::string> songs;
@@ -468,12 +469,12 @@ void PartsTake::rename() {
   if (songs.empty()) return;
   std::string name = label_ + " " + songs[0];
   if (songs.size() > 1) name += " + " + std::to_string(songs.size() - 1) + " more";
-  const fs::path dir = fs::path(folder_).parent_path();
+  const fs::path dir = io::toPath(folder_).parent_path();
   for (int n = 1; n < 100; ++n) {
-    const fs::path to = dir / (n == 1 ? name : name + " (" + std::to_string(n) + ")");
+    const fs::path to = dir / io::toPath(n == 1 ? name : name + " (" + std::to_string(n) + ")");
     if (fs::exists(to, ec)) continue;
-    fs::rename(folder_, to, ec);
-    if (!ec) folder_ = to.string();
+    fs::rename(io::toPath(folder_), to, ec);
+    if (!ec) folder_ = io::fromPath(to);
     return;
   }
 }
@@ -491,7 +492,7 @@ void PartsTake::writeSongs(std::uint64_t frames) {
         s += "      " + (n.slots[k].part.empty() ? defaultPart(k) : n.slots[k].part) + ": " + n.slots[k].name + "\n";
   }
   if (s.empty()) return;
-  std::FILE *f = std::fopen((fs::path(folder_) / "What played.txt").string().c_str(), "wb");
+  std::FILE *f = io::openFile(folder_ + "/What played.txt", "wb");
   if (!f) return;
   std::fwrite(s.data(), 1, s.size(), f);
   std::fclose(f);

@@ -11,12 +11,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <vector>
 
 #include "doctest.h"
+#include "fs_node.h"
 #include "js_json.h"
 #include "rig/rig_engine.h"
 #include "rig/rig_hostkit.h"
@@ -36,8 +38,9 @@ struct TempDir {
     std::free(real);
   }
   ~TempDir() {
-    const std::string cmd = "rm -rf '" + path + "'";
-    if (std::system(cmd.c_str()) != 0) MESSAGE("could not remove " << path);
+    std::error_code ec;
+    std::filesystem::remove_all(std::filesystem::path(std::u8string(path.begin(), path.end())), ec);
+    if (ec) MESSAGE("could not remove " << path);
   }
   static void mkdirs(const std::string &dir) {
     for (std::size_t i = 1; i <= dir.size(); ++i) {

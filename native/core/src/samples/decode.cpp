@@ -1,5 +1,7 @@
 #include "samples/decode.h"
 
+#include "io/files.h"
+
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -103,7 +105,7 @@ DecodeResult decodeFile(const std::string &path, const HostDecodeFn &host) {
     if (!host) return fail(DecodeResult::Status::Permanent, "unsupported format (no host decoder)");
     return decodeMemory(reinterpret_cast<const std::uint8_t *>(""), 1, ext, host, path);
   }
-  std::FILE *f = std::fopen(path.c_str(), "rb");
+  std::FILE *f = io::openFile(path, "rb");
   if (!f) {
     const bool gone = errno == ENOENT || errno == ENOTDIR || errno == EACCES;
     return fail(gone ? DecodeResult::Status::Permanent : DecodeResult::Status::Transient,

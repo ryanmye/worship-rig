@@ -2,12 +2,15 @@
 // the My Samples scanner (samples.cpp) uses the very same calls; unchanged apart from fsReaddir's optional error.
 #include "fs_node.h"
 
+#if !defined(_WIN32)
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <climits>
 #include <cstdlib>
@@ -81,6 +84,30 @@ const UvErr kUvErrors[] = {
 
 }  // namespace
 
+#if defined(_WIN32)
+/** node:path's win32 rules with '/' as the separator: "C:/", "//server/share/" and "/" are roots. */
+std::string jsPathNormalize(const std::string &in) {
+  std::string p = in, root;
+  for (char &c : p) c = c == '\\' ? '/' : c;
+  if (p.rfind("//?/", 0) == 0) p = p.rfind("//?/UNC/", 0) == 0 ? "//" + p.substr(8) : p.substr(4);
+  if (p.empty()) return ".";
+  const bool trailing = p.back() == '/';
+  std::size_t rest = 0;
+  if (p.size() > 1 && p[1] == ':' && ((p[0] | 32) >= 'a' && (p[0] | 32) <= 'z')) {
+    root = p.substr(0, 2) + "/";
+    rest = 2;
+  } else if (p.size() > 2 && p[0] == '/' && p[1] == '/' && p[2] != '/') {
+    const std::size_t server = p.find('/', 2);
+    rest = server == std::string::npos ? p.size() : std::min(p.find('/', server + 1), p.size());
+    root = p.substr(0, rest) + "/";
+  } else if (p[0] == '/') {
+    root = "/";
+  }
+  const std::string s = normalizeString(p.substr(rest), root.empty());
+  if (s.empty()) return !root.empty() ? root : trailing ? "./" : ".";
+  return root + s + (trailing ? "/" : "");
+}
+#else
 std::string jsPathNormalize(const std::string &p) {
   if (p.empty()) return ".";
   const bool abs = p[0] == '/';
@@ -90,7 +117,14 @@ std::string jsPathNormalize(const std::string &p) {
   if (trailing) s.push_back('/');
   return abs ? "/" + s : s;
 }
+#endif
 
+std::string jsPathJoin(const std::string &a, const std::string &b) {
+  std::string j;
+  if (!a.empty()) j = a;
+  if (!b.empty()) j = j.empty() ? b : j + "/" + b;
+  return j.empty() ? "." : jsPathNormalize(j);
+}
 
 /** server.js within(): `real` is `rootReal` or inside it. */
 bool within(const std::string &rootReal, const std::string &real) {
@@ -116,6 +150,8 @@ FsError fsError(int e, const char *syscall, const std::string *path) {
   return f;
 }
 
+#if !defined(_WIN32)  // else fs_node_win.cpp
+
 bool fsRealpath(const std::string &p, std::string *out, FsError *err) {
   char *r = ::realpath(p.c_str(), nullptr);
   if (!r) {
@@ -130,7 +166,7 @@ bool fsRealpath(const std::string &p, std::string *out, FsError *err) {
   return true;
 }
 
-bool fsStat(const std::string &p, struct stat *st, FsError *err) {
+bool fsStat(const std::string &p, FsStat *st, FsError *err) {
   if (::stat(p.c_str(), st) != 0) {
     if (err) *err = fsError(errno, "stat", &p);
     return false;
@@ -200,21 +236,13 @@ bool fsReaddir(const std::string &dir, std::vector<Dirent> *out, FsError *err) {
   return true;
 }
 
-double mtimeMs(const struct stat &st) {
+double mtimeMs(const FsStat &st) {
 #if defined(__APPLE__)
   const double sec = static_cast<double>(st.st_mtimespec.tv_sec), nsec = static_cast<double>(st.st_mtimespec.tv_nsec);
 #else
   const double sec = static_cast<double>(st.st_mtim.tv_sec), nsec = static_cast<double>(st.st_mtim.tv_nsec);
 #endif
   return sec * 1e3 + nsec / 1e6;  // Node's msFromTimeSpec
-}
-
-
-std::string jsPathJoin(const std::string &a, const std::string &b) {
-  std::string j;
-  if (!a.empty()) j = a;
-  if (!b.empty()) j = j.empty() ? b : j + "/" + b;
-  return j.empty() ? "." : jsPathNormalize(j);
 }
 
 std::string jsPathResolve(const std::string &p) {
@@ -226,5 +254,54 @@ std::string jsPathResolve(const std::string &p) {
   }
   return "/" + normalizeString(path, false);
 }
+
+bool writeFileAtomic(const std::string &path, const std::string &data, std::string *err) {
+  auto fail = [&](const std::string &what) {
+    if (err) *err = what + ": " + std::strerror(errno);
+    return false;
+  };
+  const std::size_t slash = path.find_last_of('/');
+  if (slash != std::string::npos && slash > 0) {  // mkdir -p of the parent
+    const std::string parent = path.substr(0, slash);
+    for (std::size_t i = 1; i <= parent.size(); ++i) {
+      if (i == parent.size() || parent[i] == '/') {
+        const std::string p = parent.substr(0, i);
+        if (::mkdir(p.c_str(), 0755) != 0 && errno != EEXIST) return fail("mkdir " + p);
+      }
+    }
+  }
+  static std::atomic<unsigned> seq{0};  // two writers in one process (the shell's queue, devhost's threads) never share
+  const std::string tmp = path + ".tmp-" + std::to_string(::getpid()) + "-" + std::to_string(seq++);
+  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  if (fd < 0) return fail("open " + tmp);
+  std::size_t done = 0;
+  while (done < data.size()) {
+    const ssize_t n = ::write(fd, data.data() + done, data.size() - done);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      const int e = errno;
+      ::close(fd);
+      ::unlink(tmp.c_str());
+      errno = e;
+      return fail("write " + tmp);
+    }
+    done += static_cast<std::size_t>(n);
+  }
+  if (::close(fd) != 0) {
+    const int e = errno;
+    ::unlink(tmp.c_str());
+    errno = e;
+    return fail("close " + tmp);
+  }
+  if (::rename(tmp.c_str(), path.c_str()) != 0) {
+    const int e = errno;
+    ::unlink(tmp.c_str());
+    errno = e;
+    return fail("rename " + path);
+  }
+  return true;
+}
+
+#endif
 
 }  // namespace rig::hostkit
