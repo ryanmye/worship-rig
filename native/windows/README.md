@@ -56,18 +56,18 @@ app asks whether to bring the songs back.
 | `choosePadFolder`, `listPads` | yes | |
 | `usePadFolder` | no | the member isn't there; a Mac's folder path is skipped, as on the iPad |
 | `windowState` | yes | hidden = minimised |
-| `busPublish` | checked, then dropped | nobody listens yet (no tray, no phone) |
+| `busPublish` | yes | checked (`rig_bus.h`), then to the phones; `src/remote/remote_shell.*`, tested as `win.remote` |
 | `copyDetails`, `openReleases`, `titleBar` | Windows only | Settings › About; the title bar's light or dark |
 | `deletableSamples`, `trashUserSamples` | no | no "Delete sounds" button |
 | `hotkeysApply` and the rest of 60 | no | Settings has no Global shortcuts |
 | `setMenuBarMode`, `setLoginItem`, … (90) | no | no menu-bar rows; closing the window ends the app |
 | `update…` (70) | no | no request to GitHub at all; About has "Newer versions…", a link |
-| `remote…` (40) | no | no Remote settings |
+| `remoteInfo`, `remoteSetEnabled`, `remoteNewCode`, `remoteForgetAll`, `remoteSetFull`, `remoteAllow`, `remoteAllowScope`, `remoteDeny`, `remoteSetControl`, `remoteSetCharts`, `remoteSetPhonesCanApprove`, `remoteRemove`, `remoteRemovePairing`, `remotePublish`, `remoteReply` | yes | Settings › PC › Phone remote, off by default; `settings.json` "remote". What Windows' firewall and the kind of network say is shown (`net_look_win.cpp` only reads) |
 | `garageBand…` (80) | no | Sounds & Samples says how to bring packs from a Mac |
 | `au…` (95) | no | a song's Audio Unit says "it plays in Worship Rig on the Mac" |
 | plugins | no | no Plugins category; a plugin's own songs play as songs |
 
-The files 40 (remote part), 60, 70, 80, 90 and 95 return at once when the platform isn't `macos`, so their members don't
+The files 60, 70, 80, 90 and 95 return at once when the platform isn't `macos`, so their members don't
 exist and the page leaves the controls out, as on the iPad. Settings › About names what is missing. An unknown call
 answers `{error}`.
 

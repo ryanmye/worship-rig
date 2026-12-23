@@ -18,6 +18,32 @@
 // and asks which one the phone shows (a wrong pick is "Not now"). Only Allow raises a tier (R2), so "Make trusted"
 // only takes the person to that device's request card.
 
+import { os } from '../shared/platform.js';
+
+/** Windows: how often it is asked again whether phones may come in, while the answer is on the screen. */
+export const NETWORK_REFRESH_MS = 5000;
+
+/**
+ * What keeps phones out on Windows, in the order it matters: '' when nothing does, when a phone has paired, and on the
+ * Mac (its info has neither field).
+ * @param {{on?:boolean, paired?:number, firewall?:string, network?:string}} info rig.remote.info()
+ */
+export function networkHint(info) {
+  if (!isObj(info) || !info.on || info.paired > 0) return '';
+  if (info.firewall === 'blocked') {
+    return 'Windows’ firewall is keeping phones out. In Windows Security › Firewall & network protection › Allow an app '
+      + 'through firewall, press Change settings and tick Worship Rig under Private.';
+  }
+  if (info.network === 'public' && info.firewall !== 'off') {
+    return 'Windows treats this network as public, so phones may not get through. If it is your own network: Windows '
+      + 'Settings › Network & internet, open the network you are on, and choose Private network.';
+  }
+  if (info.firewall === 'none') {
+    return 'If Windows asks whether Worship Rig may use your networks, choose Private networks and press Allow access.';
+  }
+  return '';
+}
+
 /** Plain words for what the remote can do (D34), shown under the switch. */
 export const REMOTE_HINT = 'Phones on this Wi-Fi can open a page that shows the song and snapshot, steps them, '
   + 'switches the drone, has PANIC and the controls of a plugin that plays by itself, such as Ambient. With Full remote below, you can give a phone more. Lock blocks everything '
@@ -28,10 +54,10 @@ export const PHONES_APPROVE_HINT = 'A phone with full access that you allowed he
   + 'number check) and show the pairing code. Phones it allows can’t allow others, and lose access when it does.';
 
 /** What Full remote adds (D49, D52), under its switch. switch-on review B S7: every level, in its own words. */
-export const FULL_REMOTE_HINT = 'Phones and laptops get the whole app, at one of three levels. Control (every '
+export const FULL_REMOTE_HINT = os('Phones and laptops get the whole app, at one of three levels. Control (every '
   + 'paired phone): what the basic remote does. Charts & notes (you allow it): also changes charts and notes, not '
   + 'while Lock is on. Full access (you allow it): edits everything, also while Lock is on or the Mac is locked. '
-  + 'Access ends when the remote goes off. Switching this restarts the remote: phones pair again.';
+  + 'Access ends when the remote goes off. Switching this restarts the remote: phones pair again.');
 
 /**
  * How Allow asks (round 2 N2-4). 'pick' (Ryan, 2026-11-29): three numbers, "Which number does the phone show?"; a
@@ -289,6 +315,7 @@ export function mountRemote(d) {
   const code = h('p.st-remote-code', { 'data-testid': 'remote-code' });
   const paired = h('p.st-hint.st-remote-paired', { 'data-testid': 'remote-paired' });
   const status = h('p.st-status.st-remote-status', { 'data-testid': 'remote-status', role: 'status' });
+  const networkEl = h('p.st-hint.st-remote-network', { 'data-testid': 'remote-network', hidden: true });
   const newCode = btn('New code', () => run(() => rig.remote.newCode()), { 'data-testid': 'remote-new-code',
     title: 'A new pairing code, open for 5 minutes; phones already paired stay paired' });
   const window_ = h('p.st-hint.st-remote-window', { 'data-testid': 'remote-window' });
@@ -305,7 +332,7 @@ export function mountRemote(d) {
     approveToggle ? row('Phones can approve requests', approveToggle.el, PHONES_APPROVE_HINT) : null,
     approveToggle ? approveAsk : null, requestsEl,
     devicesH, devicesEl, basicH, basicEl);
-  const details = h('div.st-remote-details', { 'data-testid': 'remote-details' }, url, addrs, qr, code, window_,
+  const details = h('div.st-remote-details', { 'data-testid': 'remote-details' }, url, addrs, networkEl, qr, code, window_,
     h('div.st-inline', {}, newCode, forget), paired, fullEl);
   // the pairing window counts down here; the shell pushes an update when it (or a pause) ends
   let tick = null;
@@ -348,13 +375,31 @@ export function mountRemote(d) {
     })) : []));
     addrs.hidden = list.length < 2;
     if (!info.url) {
-      url.textContent = 'This Mac has no Wi-Fi or network address. Connect it to the same network as the phones.';
+      url.textContent = os('This Mac has no Wi-Fi or network address. Connect it to the same network as the phones.');
     } else if (list.length > 1) {
       url.textContent = `On a phone on the same Wi-Fi, open ${info.url}, or another address below if the phone `
-        + 'can’t reach it (the Mac is on more than one network):';
+        + os('can’t reach it (the Mac is on more than one network):');
     } else {
       url.textContent = `On a phone on the same Wi-Fi, open ${info.url}`;
     }
+  }
+
+  /** Windows: the line about its firewall, asked again while it shows (the person is answering Windows' question). */
+  let networkTimer = null;
+  function renderNetwork() {
+    const text = networkHint(info);
+    networkEl.textContent = text;
+    networkEl.hidden = !text;
+    if (!text || networkTimer || destroyed) return;
+    networkTimer = T.setTimeout(() => {
+      networkTimer = null;
+      if (destroyed || busy) return;
+      Promise.resolve(rig.remote.info()).then((i) => {
+        if (destroyed || busy || !isObj(i) || i.error) return;
+        info = i;
+        render();
+      }, () => {});
+    }, NETWORK_REFRESH_MS);
   }
 
   // ---- full remote (step 8)
@@ -494,7 +539,7 @@ export function mountRemote(d) {
       const label = h('span.st-remote-dev-name', { text: dv.name });
       const where = dv.address ? ` · ${dv.address}` : '';
       const asks = dv.pending ? ` · asks for ${scopeWords(dv.scope || 'full')}` : '';
-      const capped = dv.macLimited ? ' · Mac: charts only' : ''; // N7-2: a phone can't raise it; the Mac's Allow can
+      const capped = dv.macLimited ? os(' · Mac: charts only') : ''; // N7-2: a phone can't raise it; the Mac's Allow can
       const meta = h('span.st-hint.st-remote-dev-meta', { 'data-testid': 'remote-device-meta',
         text: ` · ${tierLabel(dv.tier)}${where}${asks}${capped}` });
       const admitted = dv.admittedNames.length ? h('span.st-hint.st-remote-dev-admitted', {
@@ -607,6 +652,7 @@ export function mountRemote(d) {
     details.hidden = !info.on;
     if (info.on) {
       renderAddresses();
+      renderNetwork();
       drawQr(qr, info.url ? info.qr : null);
       code.textContent = `Code ${info.code || '—'}`;
       paired.textContent = info.paired === 1 ? '1 phone paired' : `${info.paired || 0} phones paired`;
@@ -670,6 +716,8 @@ export function mountRemote(d) {
       tick = null;
       if (lockTimer) T.clearTimeout(lockTimer);
       lockTimer = null;
+      if (networkTimer) T.clearTimeout(networkTimer);
+      networkTimer = null;
       watchTimes(false);
       off();
       onToggle.destroy();

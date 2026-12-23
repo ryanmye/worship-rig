@@ -17,6 +17,7 @@
 //   Mac's screen updates in place; the toast says "Chart updated by <device>". D52's "Chart updated" chip (Peek, Show
 //   new chart, Keep until the song ends) is gone with the hold it chose for.
 // Timers only, no rAF (a hidden window's rAF stops).
+import { os } from './shared/platform.js';
 
 /** The Revert buttons: today's Perform (`revert-song`) and v6's bottom bar (`v6-revert`; remote-mac-skeptic N6: by
  *  name, so a future `*-revert` hold button doesn't get the line). */
@@ -168,8 +169,8 @@ export function requestBanner(info, locked) {
   const scopes = new Set(reqs.map((r) => (r.scope === 'charts' ? 'charts' : 'full')));
   const what = scopes.size > 1 ? 'access' : scopes.has('charts') ? 'charts & notes' : 'full access';
   const short = `${who} ${asks} for ${what}`;
-  if (locked) return { text: `${short}: unlock, then Settings › Mac › Remote.`, short, kind: 'info', withOpen: false };
-  return { text: `${short}: Settings › Mac › Remote.`, short, kind: 'info', withOpen: true };
+  if (locked) return { text: `${short}: ${os('unlock, then Settings › Mac › Remote.')}`, short, kind: 'info', withOpen: false };
+  return { text: `${short}: ${os('Settings › Mac › Remote.')}`, short, kind: 'info', withOpen: true };
 }
 
 /**

@@ -8,13 +8,15 @@ import { isWindows, os, shownPath } from '../../../app/js/shared/platform.js';
 
 const JS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../app/js');
 const TEXTS = ['Fade everything out over 6 s (⌘⇧F).', 'Selected: press ⌘C (Ctrl+C) to copy it.', 'Record to WAV (⌘R)',
-  'more sound than this Mac’s memory', 'This Mac', 'Mac app', '⌘. (Ctrl+.) always panics.'];
+  'more sound than this Mac’s memory', 'This Mac', 'Mac app', '⌘. (Ctrl+.) always panics.', 'Mac',
+  'unlock, then Settings › Mac › Remote.', 'also while the Mac is locked. The Mac app', ' · Mac: charts only'];
 
 test('on Windows: Ctrl, this PC, the Windows app', () => {
   const win = { platform: 'windows' };
   assert.deepEqual(TEXTS.map((t) => os(t, win)), ['Fade everything out over 6 s (Ctrl+Shift+F).',
     'Selected: press Ctrl+C to copy it.', 'Record to WAV (Ctrl+R)', 'more sound than this PC’s memory', 'This PC',
-    'Windows app', 'Ctrl+. always panics.']);
+    'Windows app', 'Ctrl+. always panics.', 'PC', 'unlock, then Settings › PC › Remote.',
+    'also while the PC is locked. The Windows app', ' · PC: charts only']);
   assert.equal(os(null, win), null);
 });
 

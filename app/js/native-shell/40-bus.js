@@ -4,10 +4,11 @@
 //                                main.js's 64 KB cap) and hands it to the remote (later also N7's popover)
 //   rig.onBusCommand(cb)       → cb(commandJson) for each command the shell relays; returns unsubscribe. Swift calls
 //                                __rigShell.bus(json). shared/bus.js parses and checks it again, as with Electron.
-//   rig.remote (macOS only)    = {info(), setEnabled(on), newCode(), forgetAll(), onInfo(cb)}: Settings › Remote.
+//   rig.remote (macOS, Windows) = {info(), setEnabled(on), newCode(), forgetAll(), onInfo(cb)}: Settings › Remote.
 //                                info() etc. resolve with the rig_remote_info_json object (or {error}); onInfo(cb) gets
 //                                the same object whenever it changes (Swift calls __rigShell.remoteInfo(jsonText)).
-//                                RigBus adds `fullRemote` (the setting) and `screenLocked` to every info object.
+//                                RigBus adds `fullRemote` (the setting) and `screenLocked` to every info object;
+//                                Windows also `firewall` and `network`: may phones come in (remote_shell.cpp)
 // Full remote (D49, REMOTE-FULL §4.6 / §4.15, step 8; off by default: nothing below runs until "Full remote (beta)"):
 //   rig.remote.setFullRemote(on)      the setting; Swift restarts a running server with v2 on / off (phones pair again)
 //   rig.remote.allow(device, check)   Settings' Allow, with the check number the person confirmed or picked (S2)
@@ -49,7 +50,8 @@
     });
   };
 
-  if (rig.platform !== 'macos') return; // the browser remote is served by the Mac app (D34)
+  // the browser remote is served by the Mac app (D34) and the Windows app (native/windows/src/remote), not the iPad's
+  if (rig.platform !== 'macos' && rig.platform !== 'windows') return;
   var infoCbs = [];
   var v2Cbs = [];
   var lockCbs = [];

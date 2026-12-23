@@ -6,6 +6,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <wtsapi32.h>
 
 #include <yyjson.h>
 
@@ -14,6 +15,7 @@
 #include <rig/rig_bus.h>
 #include <rig/rig_hostkit.h>
 
+#include "net_look.h"
 #include "page_scripts.h"
 #include "resource.h"
 #include "selftest.h"
@@ -202,6 +204,9 @@ LRESULT App::message(UINT m, WPARAM w, LPARAM l) {
       DeleteObject(b);
       return 1;
     }
+    case WM_WTSSESSION_CHANGE:
+      if (remote_ && (w == WTS_SESSION_LOCK || w == WTS_SESSION_UNLOCK)) remote_->screenLocked(w == WTS_SESSION_LOCK);
+      return 0;
     case WM_CLOSE:
       post([this] { closing(); });
       return 0;
@@ -316,7 +321,8 @@ void App::saveSettings() {
   const auto n = [](LONG v) { return std::to_string(v); };
   const std::string s = obj({{"window", arr({n(rect_.left), n(rect_.top), n(rect_.right), n(rect_.bottom)})},
                              {"maximized", maximized_ ? "true" : "false"},
-                             {"padFolder", pads_.empty() ? "null" : q(U(pads_))}});
+                             {"padFolder", pads_.empty() ? "null" : q(U(pads_))},
+                             {"remote", remoteSettings_.json().dump()}});
   const std::string why = writeFile(paths_.data / "settings.json", s);
   if (!why.empty()) log("settings.json: " + why);
 }
@@ -383,6 +389,7 @@ int App::run(HINSTANCE instance, int show) {
     }
     maximized_ = jbool(j.root(), "maximized");
     pads_ = P(jstr(j.root(), "padFolder"));
+    if (const auto all = rigplug::J::parse(*s)) remoteSettings_ = RemoteSettings::from((*all)["remote"]);
   }
 
   // Windows slows the clocks of a program it can't see; an instrument keeps its time
@@ -420,6 +427,8 @@ int App::run(HINSTANCE instance, int show) {
   }
   SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
   SetTimer(hwnd_, kAwakeTimer, 30000, nullptr);
+  WTSRegisterSessionNotification(hwnd_, NOTIFY_FOR_THIS_SESSION);
+  remote_->screenLocked(sessionLocked());
   scanThenStart();
   if (launch_.selfTest) test_ = new SelfTest(*this);
 
@@ -511,7 +520,10 @@ void App::startPage() {
     ++loads_;
     pageLoaded_ = ok;
     log(std::string("page ") + (ok ? "loaded" : "failed to load, status " + std::to_string(status)) + ": " + url);
-    if (ok) post([this] { lastCrash(); });
+    if (ok) post([this] {
+      if (remote_ && !launch_.selfTest && !std::exchange(restored_, true)) remote_->restore();
+      lastCrash();
+    });
   };
   web_.on_.failed = [this](bool gone, const std::string &what) { post([this, gone, what] { pageFailed(gone, what); }); };
 
@@ -576,7 +588,10 @@ void App::flush() {
   if (!e.empty() && web_.ready()) web_.post("{\"e\":[" + e + "]}");
 }
 
-void App::pageCommitted() { enginePost(kReleasePage); }
+void App::pageCommitted() {
+  if (remote_) remote_->pageGone();  // the old page's state isn't the new one's
+  enginePost(kReleasePage);
+}
 
 void App::pageFailed(bool gone, const std::string &what) {
   if (finished_) return;
@@ -586,6 +601,7 @@ void App::pageFailed(bool gone, const std::string &what) {
     const std::lock_guard<std::mutex> l(em_);
     events_.clear();  // they were for the page that is gone
   }
+  if (remote_) remote_->pageGone();
   enginePost(kReleasePage);
   const ULONGLONG now = GetTickCount64();
   std::erase_if(failures_, [now](ULONGLONG t) { return now - t > 60000; });
@@ -717,6 +733,8 @@ void App::quitNow() {
 void App::finish() {
   enginePost(kReleasePage);
   const DWORD pid = web_.browserPid();
+  if (hwnd_) WTSUnRegisterSessionNotification(hwnd_);
+  remote_.reset();  // the phones hear that it is off
   web_.close();
   if (io_) win_io_detach(io_);
   rig_destroy(engine_);  // an open recording becomes a whole file here

@@ -30,6 +30,7 @@ class SelfTest {
   void sound();
   void mac();
   void feel();
+  void remote();  // src/remote/selftest_remote.cpp
   void row(const std::string &name, bool ok, const std::string &detail);
   /** On the UI thread; false = it didn't answer in time. */
   bool ui(std::function<void()> f, int ms = 10000);

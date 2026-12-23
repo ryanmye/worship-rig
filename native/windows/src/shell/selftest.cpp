@@ -256,7 +256,7 @@ void SelfTest::main() {
     const i = await window.rig.getInfo();
     return { shell: window.rig.shell, platform: window.rig.platform, version: i.version, licences: (i.licenses || []).length,
       menu: window.__rigShell.menuReady(), webMidi: navigator.requestMIDIAccess && !!navigator.requestMIDIAccess.nativeMidi,
-      mac: ['garageBandScan', 'setMenuBarMode', 'remote', 'audioUnits', 'plugins', 'setUpdateCheck'].filter((k) => k in window.rig) };
+      mac: ['garageBandScan', 'setMenuBarMode', 'audioUnits', 'plugins', 'setUpdateCheck'].filter((k) => k in window.rig) };
   )JS", 10000, &e);
   {
     const Json j(r);
@@ -487,6 +487,8 @@ void SelfTest::main() {
     row("words", yyjson_is_arr(found) && yyjson_arr_size(found) == 0 && yyjson_arr_size(jget(j.root(), "tabs")) >= 5, e.empty() ? r : e);
   }
   js("window.__rig.ctx.closeSettings(); window.__rig.ctx.setView('perform');", 5000);
+
+  remote();
 
   std::vector<std::string> errors;
   std::vector<std::string> bad;

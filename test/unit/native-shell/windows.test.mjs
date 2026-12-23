@@ -88,7 +88,10 @@ test('window.rig on Windows: what the alpha has, and nothing of the Mac’s', ()
     'openDoc', 'choosePadFolder', 'listPads', 'busPublish', 'revealFile', 'copyDetails', 'openLogs', 'openReleases']) {
     assert.equal(typeof win.rig[k], 'function', k);
   }
-  for (const k of ['remote', 'plugins', 'setMenuBarMode', 'setLoginItem', 'setHotkeys', 'setUpdateCheck', 'garageBandScan',
+  for (const k of ['info', 'setEnabled', 'newCode', 'allow', 'onRemote', 'remotePublish']) {
+    assert.equal(typeof win.rig.remote[k], 'function', `remote.${k}`);
+  }
+  for (const k of ['plugins', 'setMenuBarMode', 'setLoginItem', 'setHotkeys', 'setUpdateCheck', 'garageBandScan',
     'audioUnits', 'deletableSamples', 'usePadFolder']) assert.equal(win.rig[k], undefined, k);
 });
 
@@ -106,7 +109,10 @@ test('every call the page can make has an answer in ops.cpp', async () => {
   assert.ok(asked.has('libraryEmpty') && asked.has('windowState') && asked.has('titleBar'), [...asked].join());
   assert.equal(calls().filter((c) => c.b.m === 'titleBar').at(-1).b.dark, false);
   const cpp = fs.readFileSync(path.join(ROOT, 'native/windows/src/shell/ops.cpp'), 'utf8');
-  const have = new Set([...cpp.matchAll(/ops_\["(\w+)"\]/g)].map((m) => m[1]));
+  const remote = fs.readFileSync(path.join(ROOT, 'native/windows/src/remote/remote_shell.cpp'), 'utf8');
+  const list = remote.slice(remote.indexOf('RemoteShell::methods()'), remote.indexOf('return m;'));
+  const have = new Set([...[...cpp.matchAll(/ops_\["(\w+)"\]/g)].map((m) => m[1]),
+    ...[...list.matchAll(/"(\w+)"/g)].map((m) => m[1])]);
   assert.deepEqual([...asked].filter((m) => !have.has(m)), []);
   const table = fs.readFileSync(path.join(ROOT, 'native/windows/README.md'), 'utf8');
   assert.deepEqual([...have].filter((m) => !m.startsWith('selfTest') && !table.includes('`' + m + '`')), [], 'README table');

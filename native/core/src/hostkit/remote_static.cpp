@@ -1,15 +1,11 @@
 // The full remote's static route (D49; REMOTE-FULL §4.10, §4.12). See remote_static.h.
 #include "remote_static.h"
 
-#include <dirent.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
+#include <algorithm>
 #include <array>
-#include <climits>
-#include <cstdlib>
+#include <vector>
 
+#include "net_sys.h"
 #include "remote_net.h"
 
 namespace rig::hostkit::remote {
@@ -50,28 +46,12 @@ bool exactOnDisk(const std::string &root, std::string_view rel) {
   for (;;) {
     const std::size_t end = rel.find('/', start);
     const std::string seg(rel.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start));
-    DIR *d = ::opendir(dir.c_str());
-    if (!d) return false;
-    bool found = false;
-    while (const dirent *e = ::readdir(d)) {
-      if (seg == e->d_name) {
-        found = true;
-        break;
-      }
-    }
-    ::closedir(d);
-    if (!found) return false;
+    std::vector<std::string> list;
+    if (!sys::names(dir, &list) || std::find(list.begin(), list.end(), seg) == list.end()) return false;
     if (end == std::string_view::npos) return true;
     dir += "/" + seg;
     start = end + 1;
   }
-}
-
-/** realpath(3) as a string, or "" when it does not resolve. */
-std::string realOf(const std::string &p) {
-  char buf[PATH_MAX];
-  if (!::realpath(p.c_str(), buf)) return {};
-  return buf;
 }
 
 // REMOTE-FULL §4.10: never the engine, its worklets, the native bridge or the Mac shell's glue (and samples/ is not
@@ -171,9 +151,8 @@ std::string fullPageCsp(std::string_view host) {
 bool StaticFiles::setRoot(const std::string &dir) {
   root_.clear();
   if (dir.empty()) return true;
-  std::string r = realOf(dir);
-  struct stat st {};
-  if (r.empty() || ::stat(r.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+  std::string r = sys::realPath(dir);
+  if (r.empty() || !sys::isFolder(r)) return false;
   while (r.size() > 1 && r.back() == '/') r.pop_back();
   root_ = r;
   return true;
@@ -183,7 +162,7 @@ std::optional<StaticFiles::Opened> StaticFiles::openReal(std::string_view rel, b
   if (root_.empty()) return std::nullopt;
   const bool ok = page ? (rel == kDetectorRel || rel == kFullIndexRel) : staticAllowed(rel);
   if (!ok) return std::nullopt;
-  const std::string real = realOf(root_ + "/" + std::string(rel));
+  const std::string real = sys::realPath(root_ + "/" + std::string(rel));
   // containment: inside the root's realpath, and the resolved path is itself one the route may serve (a symlink
   // from js/views/ into js/engine/, or out of the bundle, is refused)
   if (real.size() <= root_.size() + 1 || real.compare(0, root_.size(), root_) != 0 || real[root_.size()] != '/') {
@@ -194,15 +173,14 @@ std::optional<StaticFiles::Opened> StaticFiles::openReal(std::string_view rel, b
   // volume (APFS: js/Engine/x.js opens js/engine/x.js) and no symlink at all, so the allowlist is checked on the
   // name that was actually opened
   if (realRel != rel || !(page || staticAllowed(realRel)) || !exactOnDisk(root_, rel)) return std::nullopt;
-  const int fd = ::open(real.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  std::uint64_t size = 0;
+  const int fd = sys::openFile(real, &size);
   if (fd < 0) return std::nullopt;
-  struct stat st {};
-  if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0
-      || static_cast<std::uint64_t>(st.st_size) > kStaticMaxFile) {
-    ::close(fd);
+  if (size > kStaticMaxFile) {
+    sys::closeFile(fd);
     return std::nullopt;
   }
-  return Opened{fd, static_cast<std::uint64_t>(st.st_size)};
+  return Opened{fd, size};
 }
 
 std::optional<StaticFiles::Opened> StaticFiles::open(std::string_view rel) const { return openReal(rel, false); }
@@ -215,13 +193,13 @@ std::optional<std::string> StaticFiles::readPage(std::string_view rel) const {
     std::string s(static_cast<std::size_t>(o->size), '\0');
     std::size_t got = 0;
     while (got < s.size()) {
-      const ssize_t n = ::read(o->fd, s.data() + got, s.size() - got);
+      const std::ptrdiff_t n = sys::readFile(o->fd, s.data() + got, s.size() - got);
       if (n <= 0) break;
       got += static_cast<std::size_t>(n);
     }
     if (got == s.size()) out = std::move(s);
   }
-  ::close(o->fd);
+  sys::closeFile(o->fd);
   return out;
 }
 
