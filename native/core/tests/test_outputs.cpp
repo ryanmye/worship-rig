@@ -163,6 +163,51 @@ TEST_SUITE("outputs") {
     CHECK(contains(st, R"("bankMissed":0)"));
   }
 
+  TEST_CASE("OUTCOMP (D101): the song's compressor per output pair: on as before, off on that pair alone") {
+    const std::string loud = [] {
+      std::string p = patch("", "2");
+      for (std::size_t at; (at = p.find("\"gain\":0.12")) != std::string::npos;) p.replace(at, 11, "\"gain\":0.9");
+      p.insert(p.find("\"fx\":{") + 6, R"("comp":{"amount":1},)");
+      return p;
+    }();
+    const auto off = [](Eng &e, const char *list) {
+      e.call(R"({"v":1,"op":"hello","protocol":1,"id":1})");
+      e.call(std::string(R"({"v":1,"op":"config","id":9,"compOff":)") + list + "}");
+    };
+    Eng plain(4), on(4), without(4), late(4), dry(4);
+    const auto a = play(plain, loud, 1.0);
+    off(on, "[1, 9, 0]");  // no such pairs, and Main always has it
+    CHECK(play(on, loud, 1.0) == a);
+    off(without, "[2]");
+    const auto b = play(without, loud, 1.0);
+    CHECK(b[0] == a[0]);
+    CHECK(b[1] == a[1]);
+    CHECK(contains(without.call(R"({"v":1,"op":"get","what":"state","id":7})"), "\"compOff\":[2]"));
+    // the pair without it = the pair of a song that has no compressor
+    std::string noComp = loud;
+    noComp.replace(noComp.find("\"amount\":1"), 10, "\"amount\":0");
+    const auto c = play(dry, noComp, 1.0);
+    CHECK(b[2] == c[2]);
+    CHECK(b[2] != a[2]);
+    // switched while it plays, then a song's own change of amount, then back on
+    play(late, loud, 1.0);
+    late.call(R"({"v":1,"op":"play","e":"on","n":76,"vel":90,"when":1})");
+    late.call(R"({"v":1,"op":"play","e":"on","n":57,"vel":90,"when":1})");
+    late.render(24000);
+    const auto level = [&] {
+      late.render(24000);
+      return 20 * std::log10(peak(late.render(24000)[2]));
+    };
+    const double with = level();
+    off(late, "[2]");
+    const double less = level();
+    CHECK(less > with + 6);
+    late.call(R"({"v":1,"op":"set","path":"fx.comp.amount","value":0.99})");
+    CHECK(std::fabs(level() - less) < 1);
+    off(late, "[]");
+    CHECK(std::fabs(level() - with) < 3);  // the chorus and the echoes breathe
+  }
+
   TEST_CASE("a pair the device lacks plays on Main, bit-exact, with one warning") {
     Eng two(2), twoB(2), four(4);
     const auto a = play(two, patch("", ""), 1.0);

@@ -60,7 +60,7 @@ class MasterChain final : public Unit {
         clipPre_(static_cast<float>(0.5 / master::compMakeup())),
         clip_(master::clipCurve(), master::kClipCurveSize, clipOversample(env.config), 2),
         glueAvailable_(!(env.config && (env.config->flags & RIG_FLAG_NO_GLUE))),
-        initAmount_(spec.patch ? spec.patch->master.compAmount : 0.0),
+        initAmount_(spec.patch && !spec.noGlue ? spec.patch->master.compAmount : 0.0),
         initMono_(spec.song && spec.song->mono) {
     for (std::size_t k = 0; k <= master::kGlueGrid; ++k) glueRef_[k] = master::glueRefTable()[k];
     catcher_.setParams(master::catcherSettings());

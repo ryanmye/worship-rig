@@ -23,7 +23,9 @@
 // ALIVE (D99): 1.8.0 = the pedal's own place (additive: hello minor 14, capability 'pedalDepth': `play {e:'pedal', value}`)
 // AFTERGLOW (D97): 1.9.0 = more of a plugin's own notes to the song's Room (additive: hello minor 15, capability 'noteRoom': `room`
 // in `play {e:'level'}`)
-export const CONTRACT_VERSION = '1.9.0';
+// OUTCOMP (D101): 1.10.0 = the song's compressor per output pair (additive: hello minor 16, capability 'outputComp':
+// `config {compOff}`)
+export const CONTRACT_VERSION = '1.10.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -282,6 +284,13 @@ export const METHODS = [
       az: 'deg -180..180 (0 in front, 90 right)', el: 'deg -30..75', dist: 'm 2..60', width: 'deg 0..120' } }),
       a('secs', 's', { optional: true })],
     callers: ['controller.js (pluginSpot)'], bridge: { op: 'play', e: 'spot' } },
+  // OUTCOMP (D101, minor 16, capability 'outputComp'): the output pairs that the song's compressor leaves alone
+  { name: 'outputComp', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (outputRouting)'],
+    effect: "true once hello has answered with the capability 'outputComp'", bridge: { local: 'hello caps' } },
+  { name: 'setCompOff', kind: 'method', sync: true, returns: 'boolean', nativeOnly: true,
+    ref: 'engine-bridge/bridge-engine.js', args: [a('pairs', 'int[] 2..8 (the whole list)')],
+    callers: ['controller.js (applyOutputComp)'], bridge: { op: 'config', field: 'compOff' } },
   // STEMS (D78, minor 12, capability 'recParts')
   { name: 'recordsParts', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (canRecordParts)'],
@@ -588,12 +597,13 @@ export const BRIDGE = {
       meters: '{rate?, slots?, rta?}?',
       midiClock: '{port: id|null}?', when: 'engine s?', polyphony: '32|64|128?',
       voiceLimit: "'auto'|128|256|512|0?", droneFreeze: 'bool?', dynamicRange: 'number?',
-      surround: "'off'|'headphones'|'speakers'?" },
+      surround: "'off'|'headphones'|'speakers'?", compOff: 'int[]?' },
+      // compOff: OUTCOMP (D101, minor 16): output pairs 2..8 without the song's compressor; the whole list
       // surround: SURROUND (D75, minor 11); the reply says what plays (Mono output: off)
       reply: '{lowResource?, eqAudition?, polyphony?, voiceLimit?, voiceLimitEffective?, droneFreeze?, dynamicRange?, ' +
         'surround?}',
       maps: ['setMono', 'setLowResource', 'eqAudition', 'slotLevel/analyser subscriptions', 'setClockSink',
-        'setDynamicRange', 'setPolyphony', 'setVoiceLimit', 'setDroneFreeze', 'setSurround'] },
+        'setDynamicRange', 'setPolyphony', 'setVoiceLimit', 'setDroneFreeze', 'setSurround', 'setCompOff'] },
     // param: CORE2B (minor 5, capability 'getParam'): the value the Model holds for `path` (PARAMS value space);
     // `value` absent = undefined (empty slot, unset optional row); a path outside the grammar = error unknown-param
     { op: 'get', args: { what: "'instruments'|'stats'|'devices'|'sampleStatus'|'state'|'param'", reload: 'bool?',

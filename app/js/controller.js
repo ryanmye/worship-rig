@@ -637,7 +637,8 @@ export function createController(o) {
   /**
    * OUT (D42): what the output pickers need (Edit › layer / drone, Settings › click and pair names). `available` is
    * false on the web engine (Chrome, the 1.x path): the pickers are hidden there.
-   * @returns {{available:boolean, channels:number, pairs:number, deviceId:string, names:Object<string,string>}}
+   * @returns {{available:boolean, channels:number, pairs:number, deviceId:string, names:Object<string,string>,
+   *   compOff?:number[]}} compOff (OUTCOMP, D101): the pairs without the songs' Glue; absent = this engine can't
    */
   let outputRoutingSeen = '';
   /** OUT (D42): tell the pickers when what they show changed (capability, channels, device, names). */
@@ -652,7 +653,18 @@ export function createController(o) {
     const o = (engine && engine.outputsAvailable === true && optional('outputPairs')) || null;
     if (!o) return { available: false, channels: 2, pairs: 1, deviceId: 'default', names: {} };
     const all = settings().outputNames || {};
-    return { ...o, available: true, names: { ...(all[o.deviceId] || {}) } };
+    return { ...o, available: true, names: { ...(all[o.deviceId] || {}) },
+      ...(engine.outputComp === true ? { compOff: [...((settings().outputComp || {})[o.deviceId] || [])] } : {}) };
+  }
+  let compOffSent = null; // OUTCOMP (D101): sent once in any case: the core may have an older page's
+  /** The choice for the interface in use reaches the core. */
+  function applyOutputComp() {
+    const { compOff } = outputRouting();
+    if (!compOff || secondary) return;
+    const key = JSON.stringify(compOff);
+    if (key === compOffSent) return;
+    compOffSent = key;
+    optional('setCompOff', compOff);
   }
 
   // ---- SURROUND (2.5, D75): a plugin's music around the listener (headphones) or wide and deep (speakers). The Mac's core
@@ -4441,6 +4453,10 @@ export function createController(o) {
       case 'outputNames': // OUT (D42): the pickers show the interface's pair names
         emitOutputRouting(true);
         break;
+      case 'outputComp': // OUTCOMP (D101)
+        applyOutputComp();
+        emitOutputRouting(true);
+        break;
       case 'outputDeviceId':
         if (engine && typeof engine.setSinkId === 'function') {
           const r = call('setSinkId', s.outputDeviceId === 'default' ? '' : s.outputDeviceId);
@@ -5226,6 +5242,7 @@ export function createController(o) {
         if (d.restarted || d.reason === 'restart') onEngineRestarted();
         emitOutputRouting(); // OUT (D42): another interface (channel count) or hello's capability came in
         applySurround(); // SURROUND (D75): another output has its own choice
+        applyOutputComp(); // OUTCOMP (D101): so has another interface
       });
       listen(engine, 'wheel', (e) => onEngineWheel(e.detail));
       listen(engine, 'sleep', (e) => onEngineSleep(e.detail || {})); // lowres2
@@ -5262,6 +5279,7 @@ export function createController(o) {
     applySound2('voiceLimit', s);
     if (s.monoOutput) call('setMono', true);
     applySurround(); // SURROUND (D75)
+    applyOutputComp(); // OUTCOMP (D101)
     if (s.dynamicRange) call('setDynamicRange', s.dynamicRange); // absent = 1, the engine's default
     if (s.droneFreeze === false) optional('setDroneFreeze', false); // UIB (D5): absent = on, the 2.0 engine's default
     if (s.click) applyClickSettings(s); // v11-metronome: absent = the defaults the engine already has
