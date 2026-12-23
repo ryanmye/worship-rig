@@ -427,7 +427,14 @@ TEST_SUITE("drone_speed") {
       CHECK(out[0].capacity() == got);  // exactly its frames (no slack, no shrink_to_fit copy)
       CHECK(st.heldSamples >= 2 * got);
       // everything it allocated is counted, and nothing else: the count is what it held at its peak
+#if defined(_WIN32)
+      // Microsoft's std::allocator asks for 39 bytes more per block of 4 KB up, to align it to 32
+      CHECK(rigtest::trackedBytes() >= st.heldSamples * sizeof(float));
+      CHECK((rigtest::trackedBytes() - st.heldSamples * sizeof(float)) % 39 == 0);
+      CHECK(rigtest::trackedBytes() - st.heldSamples * sizeof(float) <= 39 * 8);
+#else
       CHECK(rigtest::trackedBytes() == st.heldSamples * sizeof(float));
+#endif
       CHECK(work < 4 * 1440);  // a few hops' worth at any length: no copy of the input (the old mono, dm, pre: 1.75 n)
     }
     {  // skeptic N4: the tally sees the over-aligned operator new as well (explicit calls: a new-expression may be

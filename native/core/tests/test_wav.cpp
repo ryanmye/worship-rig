@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 
 #include <cstring>
@@ -14,8 +15,7 @@
 using namespace rig::io;
 
 static std::string tmpdir() {
-  const char *t = std::getenv("TMPDIR");
-  return t ? t : "/tmp";
+  return std::filesystem::temp_directory_path().generic_string();
 }
 
 TEST_SUITE("wav") {

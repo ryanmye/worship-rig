@@ -6,6 +6,7 @@
 #include <cmath>
 #include <complex>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -280,7 +281,8 @@ TEST_SUITE("strip") {
 
   TEST_CASE("SlotEq state machine: in-place moves, peak/shelf fade, chain switch with warm-up and crossfade") {
     SlotEqSpec want = specOf(R"({"b3":{"on":true,"type":"peak","hz":600,"db":9,"q":2}})");
-    SlotEqChains eq(want);
+    const auto eqHeap = std::make_unique<SlotEqChains>(want);  // half a megabyte: too much for a stack
+    SlotEqChains &eq = *eqHeap;
     REQUIRE(eq.filters() == 3);  // b1, b3, b8
     std::vector<float> x = t02::input(0, 128 * 400, kSr, 0.2);
     std::int64_t f = 0;
@@ -330,7 +332,8 @@ TEST_SUITE("strip") {
                         R"("b5":{"on":true,"hz":1600,"db":6},"b6":{"on":true,"hz":3200,"db":6},)"
                         R"("b7":{"on":true,"hz":6400,"db":6},"b8":{"type":"peak","hz":12000,"db":6}})";
     SlotEqSpec want = specOf(bells);
-    SlotEqChains eq(want);
+    const auto eqHeap = std::make_unique<SlotEqChains>(want);  // half a megabyte: too much for a stack
+    SlotEqChains &eq = *eqHeap;
     const std::size_t n = 128 * 600;
     std::vector<float> x = sine(700, 0.2, n);
     std::int64_t f = 0;
@@ -352,7 +355,8 @@ TEST_SUITE("strip") {
     step(150);  // > 85 ms switch + the re-check switch + 2 x 30 ms fades
     CHECK((eq.chains() == 1 && eq.pendingTimers() == 0));
     // settled: the same output as a chain built directly at the target (no node left at 0 dB mid-fade)
-    SlotEqChains ref(want);
+    const auto refHeap = std::make_unique<SlotEqChains>(want);  // half a megabyte: too much for a stack
+    SlotEqChains &ref = *refHeap;
     std::vector<float> y = sine(700, 0.2, n);
     for (std::int64_t g = 0; g < f; g += 128) {
       float *ch[1] = {y.data() + g};
