@@ -125,6 +125,27 @@ try {
     mac.plug.set({ refuse: false, pad: 1 });
   });
 
+  await T('LEAN (D95): 48 moods: the phone’s own list lies over the name; what it picks is pressed once', async () => {
+    const few = mac.plug.st.moods;
+    const many = ['Rain', ...Array.from({ length: 47 }, (_, i) => `Mood ${i + 2}`)];
+    assert.equal(await page.locator(tid('rfp-mood-list')).count(), 0, 'five need none');
+    mac.plug.set({ moods: many });
+    await until(() => page.locator(tid('rfp-mood-list')).count(), 3000, 'the list');
+    inputs();
+    const box = await page.locator(tid('rfp-mood-list')).boundingBox();
+    assert.ok(box.height >= 44 && box.width >= 100, JSON.stringify(box));
+    assert.equal(await page.$eval(tid('rfp-mood-list'), (e) => `${e.options.length} ${e.selectedOptions[0].text}`), '48 Rain');
+    await page.selectOption(tid('rfp-mood-list'), { label: 'Mood 40' });
+    assert.match(await card(page), /^Mood 40/, 'drawn at once');
+    await waitCard(page, /^Mood 40 · Playing · Mood 40/);
+    await page.click(tid('rfp-mood-next'));
+    await waitCard(page, /^Mood 41 · Playing · Mood 41/);
+    assert.deepEqual(inputs(), ['input mood mood-40', 'input mood mood-41']);
+    assert.equal(await page.$eval(tid('rfp-mood-list'), (e) => e.selectedOptions[0].text), 'Mood 41');
+    mac.plug.set({ moods: few, mood: 'rain' });
+    await waitCard(page, /^Rain · Playing/);
+  });
+
   await T('paused, not running with Start, PANIC and the header stay; the tab keeps the mark', async () => {
     mac.plug.set({ play: 'paused' });
     await waitCard(page, /Paused while you play/);

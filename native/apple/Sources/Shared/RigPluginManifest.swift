@@ -35,7 +35,7 @@ import Foundation
 /// (§9.6: the menu-bar popover's card). Older manifests run as before.
 enum RigPluginAPI {
     static let major = 1
-    static let minor = 5
+    static let minor = 6
     static var version: String { "\(major).\(minor)" }
 }
 
@@ -768,7 +768,7 @@ private struct RigPluginManifestChecker {
         return spec
     }
 
-    /// SOUNDS (API 1.2, D71): `permissions.sounds: true`, and optionally `sounds`: 1 to 32 recordings of the package (64 from API 1.3). A
+    /// SOUNDS (API 1.2, D71): `permissions.sounds: true`, and optionally `sounds`: 1 to 32 recordings of the package (64 from API 1.3, 160 from 1.6). A
     /// plugin without the list plays only what the user adds.
     private func checkSounds(_ perms: [String: Any], kind: RigPluginManifest.Kind,
                              minor: Int) throws -> [RigPluginSoundSpec] {
@@ -782,7 +782,8 @@ private struct RigPluginManifestChecker {
         if kind != .integration { throw bad("sounds", "sounds is not allowed when kind is \(kind.rawValue)") }
         var ids = Set<String>()
         var out: [RigPluginSoundSpec] = []
-        let most = minor >= 3 ? RigPluginSoundPolicy.bundledMax13 : RigPluginSoundPolicy.bundledMax
+        let most = minor >= 6 ? RigPluginSoundPolicy.bundledMax16
+            : minor >= 3 ? RigPluginSoundPolicy.bundledMax13 : RigPluginSoundPolicy.bundledMax
         for (i, x) in try list("sounds", block, unique: false, max: most).enumerated() {
             let f = "sounds[\(i)]"
             guard let d = x as? [String: Any] else { throw bad("sounds", "\(f) must be {id, file, label, …}") }

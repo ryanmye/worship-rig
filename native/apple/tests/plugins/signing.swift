@@ -505,6 +505,30 @@ func testCatalogNewer() {
     expect(needs?.code == "needs-rig" && needs?.message.contains("needs Worship Rig 2.1.0 ") == true,
            "the lowest Rig that would do: \(needs?.message ?? "nil")")
 
+    // LEAN (D95): `large`, the list for zips that Rig 2.2 refuses a catalogue for, counts like `newer`
+    func withLarge(_ large: Any, newer: Any = two, revoked: [String] = []) -> [String: Any] {
+        var d = doc(newer, revoked: revoked)
+        var list = d["plugins"] as! [[String: Any]]
+        let i = list.firstIndex { $0["id"] as? String == id }!
+        list[i]["large"] = large
+        d["plugins"] = list
+        return d
+    }
+    let big = rel("2.0.0", "2.8.0", sha: "e", size: 160 << 20)
+    if let c = parsed(withLarge([big])) {
+        expect(brief(c, "2.8.0", "1.10.0") == "2.0.0 2.8.0 update", "Rig 2.8 gets the large one: \(brief(c, "2.8.0"))")
+        expect(brief(c, "2.7.0") == "1.10.0 2.3.0 install", "Rig 2.7's release stays what it was")
+        expect(c.pick(id, rigVersion: "2.8.0")?.size == 160 << 20, "its size")
+    }
+    if let c = parsed(withLarge([big], revoked: ["2.0.0"])) {
+        expect(brief(c, "2.8.0") == "1.10.0 2.3.0 install", "a large one can be withdrawn")
+    }
+    for (why, d) in [("twice, in both lists", withLarge([rel("1.10.0", "2.8.0")])),
+                     ("not above the entry's", withLarge([rel("1.0.0", "2.8.0")])),
+                     ("no list", withLarge("x")), ("too big", withLarge([rel("2.0.0", "2.8.0", size: 265 << 20)]))] {
+        if case .success = RigPluginCatalog.parse(signCatalog(d)) { failures.append("large: \(why) was taken") }
+    }
+
     // revocations go by release
     if let c = parsed(doc(two, revoked: ["1.1.0"])) {
         expect(brief(c, "2.2.0") == "1.0.1 2.1.0 install", "1.1.0 withdrawn: 2.2 gets the one below")

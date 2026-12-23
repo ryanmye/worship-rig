@@ -87,6 +87,11 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
 .pick .name { font-size: 24px; font-weight: 700; line-height: 32px; overflow: hidden; white-space: nowrap;
   text-overflow: ellipsis; }
 .pick .label { margin: 0; line-height: 18px; }
+.pick .has-list { position: relative; }
+.pick .has-list .name:after { content: ' \25be'; color: #9a978f; }
+.pick .list { position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; opacity: 0; font-size: 16px;
+  cursor: pointer; }
+.pick .list:focus { outline: 0; }
 .words { font-size: 16px; line-height: 22px; min-height: 44px; max-height: 88px; overflow: hidden; margin: 0 0 12px;
   text-align: center; word-wrap: break-word; }
 .words.muted { color: #9a978f; min-height: 0; }
@@ -510,8 +515,29 @@ p.help { font-size: 15px; color: #9a978f; line-height: 1.45; }
     next.setAttribute('aria-label', 'Next: ' + (str(it.label) || 'choice'));
     onTap(prev, function () { step(-1); });
     onTap(next, function () { step(1); });
+    var list = null; // D95: a long choice: the phone's own list, over the name
+    if (it.options.length >= 6) {
+      list = make('select', 'list');
+      for (var k = 0; k < it.options.length; k++) {
+        var op = make('option', '', str(it.options[k].label));
+        op.value = String(k);
+        list.appendChild(op);
+      }
+      list.setAttribute('aria-label', str(it.label) || 'choice');
+      list.addEventListener('change', function () {
+        var o = x.options[Number(list.value)];
+        if (o && o.value !== x.value) act(it, o.value);
+      });
+      mid.className = 'mid has-list';
+      mid.appendChild(list);
+    }
     return { el: el, update: function (y, off) {
       x = y;
+      if (list) {
+        list.selectedIndex = -1;
+        for (var j = 0; j < y.options.length; j++) if (y.options[j].value === y.value) list.selectedIndex = j;
+        list.disabled = !!off;
+      }
       var t = '\u2014';
       for (var i = 0; i < y.options.length; i++) if (y.options[i].value === y.value) t = str(y.options[i].label);
       if (name.textContent !== t) setText(name, t);

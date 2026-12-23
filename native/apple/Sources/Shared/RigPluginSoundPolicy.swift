@@ -28,6 +28,8 @@ enum RigPluginSoundPolicy {
     static let bundledMax = 32
     /// from API 1.3 (Rig 2.4); Rig 2.3 refuses more than 32, so an older `api` keeps that
     static let bundledMax13 = 64
+    /// from API 1.6 (Rig 2.8, D95)
+    static let bundledMax16 = 160
     static let labelMax = 64
     static let creditMax = 200
     /// What the core plays at once: per plugin (sound_voice.h kPerOwner).

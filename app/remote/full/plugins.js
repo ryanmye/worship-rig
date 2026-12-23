@@ -10,7 +10,7 @@
 // The Mac decides (remote_v2.cpp gate, RigPluginPanels.phone): Control and Charts & notes press while the Mac isn't locked,
 // Full access also then, as with the drone.
 import { h, disposer, relativeDrag } from '../../js/views/components/util.js';
-import { cleanCards, stepOption, sliderValue } from '../../js/shared/plugin-card.js';
+import { cleanCards, stepOption, sliderValue, LIST_FROM } from '../../js/shared/plugin-card.js';
 import { cleanPanelTab } from '../../js/shared/plugin-panel.js';
 
 /** A control keeps what the user did at most this long without a word from the Mac. */
@@ -121,8 +121,23 @@ export function mountPlugins(o) {
       };
       const prev = nav(-1, '◀︎');
       const next = nav(1, '▶︎');
-      return { el: h('div.rfp-choice', {}, prev, h('div.rfp-mid', {}, name, label), next), update(x, off) {
+      // LEAN (D95): a long choice: the phone's own list, over the name
+      const list = it.options.length >= LIST_FROM ? h('select.rfp-list', { 'data-testid': `rfp-${it.id}-list`,
+        'aria-label': it.label || title.textContent },
+      ...it.options.map((o, i) => h('option', { value: String(i), text: o.label }))) : null;
+      if (list) {
+        bd.listen(list, 'change', () => {
+          const o = now.options[Number(list.value)];
+          if (o && o.value !== now.value) act(it, o.value);
+        });
+      }
+      const mid = h(`div.rfp-mid${list ? '.has-list' : ''}`, {}, name, label, list);
+      return { el: h('div.rfp-choice', {}, prev, mid, next), update(x, off) {
         now = x;
+        if (list) {
+          list.selectedIndex = x.options.findIndex((o) => o.value === x.value);
+          list.disabled = off;
+        }
         const t = x.options.find((y) => y.value === x.value)?.label || '—';
         if (name.textContent !== t) name.textContent = t;
         label.textContent = x.label || '';
