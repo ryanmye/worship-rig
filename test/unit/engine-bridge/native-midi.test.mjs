@@ -345,6 +345,9 @@ test('Windows: a port another program holds is marked busy, and free again (Sett
   const input = () => r.midi.inputs.find((i) => i.id === 'k1');
   assert.equal('busy' in input(), false, 'a report without `busy` (the Mac) changes nothing');
   const before = r.of('devices').length;
+  r.access.inputs.get('k1')._fireState();
+  r.access.dispatchEvent(Object.assign(new Event('statechange'), { port: r.access.inputs.get('k1') }));
+  assert.equal(r.of('devices').length, before, 'open / close churn on the Mac announces nothing');
   const report = (busy) => r.access._onEvent({ type: 'ports', ports: [{ ...NORD, state: 'connected', ...busy }, { ...IAC, state: 'connected' }, { ...CLOCK_OUT, state: 'connected' }] });
   report({ busy: true });
   assert.equal(input().busy, true);

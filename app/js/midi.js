@@ -155,6 +155,7 @@ export class MidiInput extends EventTarget {
     this._attached = new Map();
     /** @type {Map<string, string>} last known state per port id */
     this._known = new Map();
+    this._busy = new Set(); // Windows: ids of ports another program holds, as last told
     /** running status + sysex state per input */
     this._parse = new Map();
     this._learn = null;
@@ -193,7 +194,10 @@ export class MidiInput extends EventTarget {
     this.unavailableReason = null;
     if (typeof this.access.addEventListener === 'function') this.access.addEventListener('statechange', this._onState);
     else this.access.onstatechange = this._onState;
-    for (const p of this._allInputs()) this._known.set(p.id, p.state);
+    for (const p of this._allInputs()) {
+      this._known.set(p.id, p.state);
+      if (p.busy === true) this._busy.add(p.id);
+    }
     this._reattach('init');
     return true;
   }
@@ -401,8 +405,11 @@ export class MidiInput extends EventTarget {
     }
     const prev = this._known.get(port.id);
     this._known.set(port.id, port.state);
+    const wasBusy = this._busy.has(port.id);
+    if (port.busy === true) this._busy.add(port.id);
+    else this._busy.delete(port.id);
     if (prev === port.state) {
-      if (typeof port.busy === 'boolean') this._emitDevices(); // native-midi.js: held by another program, or free again
+      if (wasBusy !== (port.busy === true)) this._emitDevices(); // Windows: held by another program, or free again
       return; // else connection open/close churn only
     }
     if (port.state === 'connected') this._emit('input', { inputId: port.id, kind: 'hotplug' }); // lowres2

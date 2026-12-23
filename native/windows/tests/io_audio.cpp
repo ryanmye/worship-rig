@@ -35,6 +35,10 @@ struct World {
     }
     if (tell && f) f();
   }
+  winio::OpenRequest asked() {
+    std::lock_guard<std::mutex> lk(mu);
+    return last;
+  }
   std::string playing() {
     std::lock_guard<std::mutex> lk(mu);
     return closed ? "" : openId;
@@ -366,10 +370,10 @@ TEST_SUITE("io-audio") {
     r.start(R"(,"bufferFrames":64)");
     CHECK(r.events.waitFor("\"channels\":4"));
     CHECK(r.events.waitFor("\"bufferFrames\":128"));
-    CHECK(w.last.frames == 64);
+    CHECK(w.asked().frames == 64);
     r.host.audio_start(r.host.user, "", 0.01, 2);
-    CHECK(eventually([&] { return w.last.frames == 480 && !w.closed; }));
-    CHECK(w.last.maxChannels == 2);
+    CHECK(eventually([&] { return w.asked().frames == 480 && !w.closed; }));
+    CHECK(w.asked().maxChannels == 2);
   }
 
 #ifdef _WIN32
