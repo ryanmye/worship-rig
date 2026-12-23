@@ -32,6 +32,9 @@ export async function touch3SettingsTests(x) {
   });
   const toasts = () => ev(() => [...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
     .map((e) => e.textContent));
+  /** Remembered once the offer has been up for two seconds. */
+  const spent = (name) => until((n) => JSON.stringify(window.__rig.store.get().settings.keyboards?.[n])
+    === '{"modelOffered":true}', name);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const P45 = [[0, 18, 108, 127], [0, 0, 127, 127]];
   const FP10 = { in: [0, 15, 30, 50, 70, 90, 127], out: [0, 27, 47, 62, 75, 90, 127] };
@@ -49,7 +52,7 @@ export async function touch3SettingsTests(x) {
           ['t3-p45', 'P-45', 'Yamaha Corporation']]);
         await until(() => [...document.querySelectorAll('.toast .toast-msg')]
           .some((e) => e.textContent === 'This looks like a Yamaha P-45: start from its touch curve?'));
-        assert.deepEqual(await kb('P-45'), { modelOffered: true }, 'remembered when shown');
+        await spent('P-45');
         await page.locator('.toast', { hasText: 'Yamaha P-45: start' }).locator('.toast-action').click();
         await until(() => window.__rig.store.get().settings.keyboards?.['P-45']?.velocity?.in?.length === 4);
         assert.deepEqual((await kb('P-45')).velocity, { in: P45[0], out: P45[1] });
@@ -154,7 +157,7 @@ export async function touch3SettingsTests(x) {
         await openSt();
         await until((t) => [...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
           .some((e) => e.textContent === t), OFFER_ES7);
-        assert.deepEqual(await kb('Kawai ES7'), { modelOffered: true }, 'spent when it shows');
+        await spent('Kawai ES7');
         // back to Perform with the toast still up: it goes (its button would change the touch mid-song)
         await toPerform();
         await until(() => ![...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
@@ -163,7 +166,7 @@ export async function touch3SettingsTests(x) {
         await openSt();
         await sleep(400);
         assert.deepEqual(await offers(), []);
-        assert.deepEqual(await kb('Kawai ES7'), { modelOffered: true });
+        await spent('Kawai ES7');
         // and the answer still works from Settings: Use its curve on a fresh waiting offer writes the points
         await toPerform();
         await setPorts([['t3b-es7', 'Kawai ES7', 'Kawai'], ['t3b-pxs3000', 'Casio PX-S3000', 'Casio']]);
@@ -177,6 +180,26 @@ export async function touch3SettingsTests(x) {
         await until(() => window.__rig.store.get().settings.keyboards?.['Casio PX-S3000']?.velocity?.in?.length === 5);
       } finally {
         await restore(['Kawai ES7', 'Casio PX-S3000']);
+      }
+    });
+
+    await T(`TOUCH3B [${mode}]: an offer that only flashed by isn't spent: it comes again (N2)`, async () => {
+      try {
+        await toPerform();
+        await setPorts([['t3b-es110', 'Kawai ES110', 'Kawai']]);
+        await openSt();
+        await until(() => [...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
+          .some((e) => /Kawai ES110: start/.test(e.textContent)));
+        await toPerform();
+        await sleep(2300);
+        assert.deepEqual(await offers(), []);
+        assert.equal(await kb('Kawai ES110'), null, 'nobody can have read it');
+        await openSt();
+        await until(() => [...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
+          .some((e) => /Kawai ES110: start/.test(e.textContent)));
+        await spent('Kawai ES110');
+      } finally {
+        await restore(['Kawai ES110']);
       }
     });
 
@@ -198,12 +221,12 @@ export async function touch3SettingsTests(x) {
           await setPorts([['t3b-mp11', 'MP11SE', 'Kawai']]);
           await until((t) => [...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
             .some((e) => e.textContent === t), OFFER_MP11);
-          assert.deepEqual(await kb('MP11SE'), { modelOffered: true });
+          await spent('MP11SE');
           // a new keyboard on Edit: offered at once, as before
           await setPorts([['t3b-mp11', 'MP11SE', 'Kawai'], ['t3b-es100', 'ES100', 'Kawai']]);
           await until((t) => [...document.querySelectorAll('.toast:not(.leaving) .toast-msg')]
             .some((e) => e.textContent === t), OFFER_ES100);
-          assert.deepEqual(await kb('ES100'), { modelOffered: true });
+          await spent('ES100');
         } finally {
           await restore(['MP11SE', 'ES100']);
         }

@@ -40,7 +40,7 @@ const TOAST_RANK = { info: 0, ok: 0, warn: 1, error: 2 };
  * @param {string} msg
  * @param {'info'|'ok'|'warn'|'error'} [kind='info']
  * @param {{ms?:number, action?:{label:string, run:()=>void}}} [opts]
- * @returns {{dismiss():void, update(msg:string):boolean}|null} a handle: `update` gives this toast, while it is still up, other
+ * @returns {{dismiss():void, up():boolean, update(msg:string):boolean}|null} a handle: `update` gives this toast, while it is still up, other
  *   words and its full time again (LAST28: one message for a plugin's songs); `dismiss` takes it down early (U7c-flake: a caller whose later result
  *   makes it untrue, as a song menu Delete retry after "Could not make a backup first"); null when nothing is shown
  */
@@ -50,6 +50,7 @@ function toast(msg, kind = 'info', opts = {}) {
   // only this toast: once it has gone, a later one with the same words is not taken down by an old handle
   const handle = (entry) => ({
     dismiss: () => (liveToasts.get(entry.text) === entry ? dismiss(entry.text) : undefined),
+    up: () => liveToasts.get(entry.text) === entry,
     update: (words) => {
       const t = String(words ?? '').trim();
       if (!t || liveToasts.get(entry.text) !== entry || (t !== entry.text && liveToasts.has(t))) return false;
@@ -328,6 +329,7 @@ const locked = () => !!store.get().settings.performLock;
 // offerKeyboardModels.
 const modelOffersShown = new Set();
 const modelOfferToasts = new Set();
+const MODEL_OFFER_SEEN_MS = 2000;
 const performShowing = () => !settingsOpen && store.get().settings.view !== 'edit';
 // onboarding O13: Edit and ⚙ are disabled under Perform lock, and a disabled button gets no click; Chromium still
 // sends pointerdown, so a tap on one says why instead of doing nothing
@@ -1158,7 +1160,9 @@ controller.addEventListener('statechange', (e) => {
 });
 // TOUCH3 (D51): the first time a keyboard whose MIDI name names a model of shared/keyboard-models.js connects (and it
 // plays no curve of its own), one toast offers that model's starter curve. Shown once per device: `modelOffered` is
-// saved with the keyboard when the toast appears, so ignoring it is an answer too (Settings › Your keyboards › Touch…
+// saved with the keyboard once the toast has been up for two seconds (touch3b-skeptic N1, N2: one that flashed by, as
+// Settings opened and closed, or that other toasts pushed out, was spent unseen), so ignoring it is an answer too
+// (Settings › Your keyboards › Touch…
 // keeps the model menu). Nothing under Perform lock or in a second window: the offer waits for the next connection.
 // TOUCH3B (D60, touch3-skeptic Q1): nor while the Perform view shows, where "Use its curve" would
 // change the touch mid-song. Such a keyboard is left as it was (no `modelOffered`, not in modelOffersShown), so the
@@ -1172,11 +1176,19 @@ function offerKeyboardModels() {
     if (!i || !i.name || i.state === 'disconnected' || i.virtual || modelOffersShown.has(i.name)) continue;
     const model = starterOffer(i.name, kbs[i.name], i.manufacturer);
     if (!model) continue;
-    modelOffersShown.add(i.name);
-    store.setKeyboard(i.name, { modelOffered: true });
+    const spend = () => store.setKeyboard(i.name, { modelOffered: true });
     const t = toast(`This looks like ${aModel(model)}: start from its touch curve?`, 'info', { ms: 20000,
-      action: { label: 'Use its curve', run: () => useStarterCurve(i.name, model) } });
-    if (t) modelOfferToasts.add(t);
+      action: { label: 'Use its curve', run: () => {
+        spend();
+        useStarterCurve(i.name, model);
+      } } });
+    if (!t) continue;
+    modelOffersShown.add(i.name);
+    modelOfferToasts.add(t);
+    setTimeout(() => {
+      if (t.up()) spend();
+      else modelOffersShown.delete(i.name); // it waits again, unless it was answered
+    }, MODEL_OFFER_SEEN_MS);
   }
 }
 /** TOUCH3B: Perform is showing again: take down the offers still up (a gone toast's dismiss does nothing). */
