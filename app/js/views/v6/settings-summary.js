@@ -109,12 +109,11 @@ export function librarySummary(o = {}) {
 
 /**
  * Mac (Mac app only): menu-bar mode and the update check.
- * @param {{menuBarMode?:boolean, updateCheck?:boolean, windows?:boolean}} o  windows: its icon's place, no update check
+ * @param {{menuBarMode?:boolean, updateCheck?:boolean, windows?:boolean}} o  windows: the Windows app's words
  * @returns {string}
  */
 export function macSummary(o = {}) {
-  if (o.windows) return `closing the window: ${o.menuBarMode ? 'keeps playing' : 'ends the app'}`;
-  return `menu bar ${o.menuBarMode ? 'on' : 'off'} · updates ${o.updateCheck === false ? 'off' : 'on'}`;
+  return `${o.windows ? 'background' : 'menu bar'} ${o.menuBarMode ? 'on' : 'off'} · updates ${o.updateCheck === false ? 'off' : 'on'}`;
 }
 
 /**

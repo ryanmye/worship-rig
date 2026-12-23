@@ -42,7 +42,7 @@ test('shortcuts in Windows’ words, and only there', () => {
     delete globalThis.rig;
   }
   assert.equal(macSummary({ menuBarMode: true }), 'menu bar on · updates on');
-  assert.equal(macSummary({ menuBarMode: true, windows: true }), 'closing the window: keeps playing');
+  assert.equal(macSummary({ menuBarMode: true, windows: true }), 'background on · updates on');
 });
 
 test('everywhere else a text is exactly itself', () => {

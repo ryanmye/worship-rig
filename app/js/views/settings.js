@@ -1797,11 +1797,10 @@ export function mountSettings(el, ctx) {
             : 'The details could not be copied. Try again.');
         }, { 'data-testid': 'copy-details' }),
         btn('Open log folder', () => rig.openLogs()),
-        btn('Newer versions…', () => rig.openReleases(), { title: 'Opens the download page in your browser. Worship Rig '
-          + 'doesn’t look for updates by itself here.' }),
+        btn('Newer versions…', () => rig.openReleases(), { title: 'Opens the download page in your browser' }),
       ),
       said,
-      h('p.st-hint', { text: 'Not on Windows yet: updating by itself, importing from GarageBand, and Audio Units '
+      h('p.st-hint', { text: 'Not on Windows: importing from GarageBand, and Audio Units '
         + '(they only exist on the Mac).' }));
   }
   async function renderAbout() {

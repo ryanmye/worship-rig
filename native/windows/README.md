@@ -65,7 +65,7 @@ app asks whether to bring the songs back.
 | `hotkeysApply` | yes | `RegisterHotKey`; keys are places on the keyboard, as recorded. Another program's combination answers `taken` |
 | `setMenuBarMode`, `getMenuBarState` | yes | an icon by the clock with the Mac's status menu, no popover; closing the window hides it and writes a backup. Without a taskbar the window is minimised instead |
 | `setLoginItem`, `getLoginItem` | yes | `HKCU\…\Run`, `--hidden`: no window if the icon is on. Switched off in Task Manager = `requiresApproval` |
-| `update…` (70) | no | no request to GitHub at all; About has "Newer versions…", a link |
+| `updateInfo`, `updateSetEnabled`, `updateFetch`, `updateSaveCache`, `updateOpen`, `updateInstall`, `updateInstallStatus` | yes | `src/update/update.h`: only releases tagged `windows-…`; Settings › PC › Updates off = no request. The setup installs it, the zip version only gets the download |
 | `remoteInfo`, `remoteSetEnabled`, `remoteNewCode`, `remoteForgetAll`, `remoteSetFull`, `remoteAllow`, `remoteAllowScope`, `remoteDeny`, `remoteSetControl`, `remoteSetCharts`, `remoteSetPhonesCanApprove`, `remoteRemove`, `remoteRemovePairing`, `remotePublish`, `remoteReply` | yes | Settings › PC › Phone remote, off by default; `settings.json` "remote". What Windows' firewall and the kind of network say is shown (`net_look_win.cpp` only reads) |
 | `garageBand…` (80) | no | Sounds & Samples says how to bring packs from a Mac |
 | `au…` (95) | no | a song's Audio Unit says "it plays in Worship Rig on the Mac" |
@@ -73,7 +73,7 @@ app asks whether to bring the songs back.
 | `pluginGrantList`, `pluginGrantPick`, `pluginGrantRevoke`, `pluginImportCancel`, `pluginImportRun`, `pluginImportScan`, `pluginImportState` | no | plugins that import sounds don’t start here; the answer says so |
 | the other `plugin…` | yes | what is installed, allowed, in the catalogue: `src/plugins/store/`, `Plugins::methods()` |
 
-The files 70, 80 and 95 return at once when the platform isn't `macos`, so their members don't
+The files 80 and 95 return at once when the platform isn't `macos`, so their members don't
 exist and the page leaves the controls out, as on the iPad. Settings › About names what is missing. An unknown call
 answers `{error}`.
 

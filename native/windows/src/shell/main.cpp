@@ -45,10 +45,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
   const INITCOMMONCONTROLSEX ic{sizeof ic, ICC_STANDARD_CLASSES};
   InitCommonControlsEx(&ic);
   int code;
+  std::string setup;
+  fs::path local;
   {
     App app(l);
     code = app.run(instance, show);
+    setup = app.setup();
+    local = app.local();
   }
+  if (!setup.empty()) startSetup(setup, local);
   CoUninitialize();
   return code;
 }

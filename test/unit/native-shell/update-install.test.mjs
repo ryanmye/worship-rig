@@ -256,5 +256,5 @@ test('settings-mac: Update and restart, progress, plain failures, Download as th
   for (const k of ['offline', 'download', 'checksum', 'bundle', 'quit-cancelled']) {
     assert.ok(mac.includes(`${/-/.test(k) ? `'${k}'` : k}: '`), k);
   }
-  for (const k of ['translocated', "'read-only'", "'not-writable'"]) assert.ok(mac.includes(`${k}: '`), k);
+  for (const k of ['translocated', "'read-only'", "'not-writable'"]) assert.match(mac, new RegExp(`${k}: (os\\()?'`), k);
 });
