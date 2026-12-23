@@ -188,6 +188,7 @@ void App::ops() {
   opPads();
   opApp();
   opRemote();
+  opDesk();
 }
 
 void App::opBackups() {
@@ -396,7 +397,7 @@ std::string App::details() {
 
 void App::opApp() {
   ops_["getInfo"] = [this](yyjson_val *, Reply reply) { reply(info()); };
-  ops_["windowState"] = [this](yyjson_val *, Reply reply) { reply(obj({{"visible", minimized_ ? "false" : "true"}})); };
+  ops_["windowState"] = [this](yyjson_val *, Reply reply) { reply(obj({{"visible", visible() ? "true" : "false"}})); };
   // The page's state for a menu, a tray or a phone: checked as on the Mac; the alpha has nobody listening
   ops_["copyDetails"] = [this](yyjson_val *, Reply reply) {
     const std::string d = details();
@@ -427,6 +428,10 @@ void App::opRemote() {
     if (web_.ready()) web_.run(js);
   };
   h.log = [this](const std::string &s) { log(s); };
+  h.state = [this](const std::string &json) {
+    if (desk_) desk_->state(json);
+  };
+  h.openMain = [this] { showMain(); };
   h.appDir = U(paths_.app);
   h.build = remoteBuildId(appVersion(), rig_version_string());
   if (!launch_.selfTest) {

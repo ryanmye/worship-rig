@@ -1801,8 +1801,8 @@ export function mountSettings(el, ctx) {
           + 'doesn’t look for updates by itself here.' }),
       ),
       said,
-      h('p.st-hint', { text: 'Not on Windows yet: plugins, global shortcuts, staying open in the '
-        + 'background, updating by itself, importing from GarageBand, and Audio Units (they only exist on the Mac).' }));
+      h('p.st-hint', { text: 'Not on Windows yet: plugins, updating by itself, importing from GarageBand, '
+        + 'and Audio Units (they only exist on the Mac).' }));
   }
   async function renderAbout() {
     const rows = [];
@@ -2006,7 +2006,29 @@ export function mountSettings(el, ctx) {
   // Menu bar (docs/menubar-mode.md; C7 menubar-B): menu-bar mode, which set the popover's modes come from,
   // low-resource mode, open at login (Mac app only) and a live resource line (engine._debugStats, 1 s while open)
   // =============================================================================================================
-  const mbSetSelect = h('select.ed-select.st-mb-set', { 'aria-label': 'Menu-bar set',
+  // the Windows app: an icon by the clock with a menu, and "Start with Windows"
+  const mb = isWindows(rig) ? {
+    title: 'Running in the background', set: 'Songs in the icon’s menu', keep: 'Keep in the notification area',
+    mode: 'Keep playing', modeHint: 'Closing the window keeps the sound running. Worship Rig stays as an icon by the '
+      + 'clock (Windows may put it behind the ^ arrow): click it to open the window; right-click it for the songs, Panic '
+      + 'and Quit. Until you quit, the PC does not go to sleep by itself.',
+    songs: 'Songs in its menu', songsHint: 'The songs (“modes”) to choose from in the icon’s menu, up to 6.',
+    low: ' On by itself while the window is closed.', login: 'Start with Windows',
+    loginHint: 'Open Worship Rig when you sign in: without its window if “Keep playing” is on.',
+    loginFailed: 'Start with Windows could not be changed.',
+    loginAsk: 'Windows has this switched off. Switch Worship Rig on in Windows Settings › Apps › Startup.',
+  } : {
+    title: 'Menu bar', set: 'Menu-bar set', keep: 'Keep in the menu bar',
+    mode: 'Menu-bar mode', modeHint: 'Closing the window keeps the sound running; switch modes from the menu-bar icon. '
+      + 'Quit from its menu.',
+    songs: 'Menu-bar songs', songsHint: 'The songs (“modes”) the menu-bar icon switches between, up to 6.',
+    low: ' On by itself while the window is hidden in menu-bar mode.', login: 'Open at login',
+    loginHint: 'Start in the menu bar when you log in.', loginFailed: 'Open at login could not be changed.',
+    // n7-skeptic N10 (native Mac app): registered, but macOS waits for the user's OK (System Settings opened there);
+    // it opens at login only once allowed
+    loginAsk: 'Allow Worship Rig in System Settings › General › Login Items to open it at login.',
+  };
+  const mbSetSelect = h('select.ed-select.st-mb-set', { 'aria-label': mb.set,
     'data-testid': 'setting-mb-set' });
   const mbModes = h('p.st-hint.st-mb-modes', { 'data-testid': 'setting-mb-modes' });
   // L-30: the tray icon has no slot in a full macOS menu bar; main.js toasts once and sets <html data-tray-hidden>
@@ -2020,7 +2042,7 @@ export function mountSettings(el, ctx) {
     else if (e.detail?.id === 'trayShown') syncTrayHidden(false);
   });
   const mbResource = h('p.st-status.st-mb-resource', { 'data-testid': 'setting-mb-resource' });
-  const mbMode = tog('menuBarMode', 'Keep in the menu bar');
+  const mbMode = tog('menuBarMode', mb.keep);
   mbMode.el.dataset.testid = 'setting-mb-mode';
   // low-resource: controller.setLowResource when it exists (it also tells the engine), else the setting alone
   const mbLow = C.toggle({
@@ -2038,17 +2060,15 @@ export function mountSettings(el, ctx) {
   let mbLogin = null;
   if (rig && typeof rig.setLoginItem === 'function') {
     mbLogin = C.toggle({
-      label: 'Open at login',
+      label: mb.login,
       onChange: async (v) => {
         const r = await rig.setLoginItem(!!v);
         if (r && r.error) {
           console.warn('[settings] setLoginItem', r.error);
-          toast('Open at login could not be changed.', 'error');
+          toast(mb.loginFailed, 'error');
           mbLogin.set(!v);
         } else if (r && r.loginItemStatus === 'requiresApproval') {
-          // n7-skeptic N10 (native Mac app): registered, but macOS waits for the user's OK (System Settings opened
-          // there); it opens at login only once allowed
-          toast('Allow Worship Rig in System Settings › General › Login Items to open it at login.', 'info');
+          toast(mb.loginAsk, 'info');
           mbLogin.set(false);
         }
       },
@@ -2142,21 +2162,21 @@ export function mountSettings(el, ctx) {
   // menu-bar songs, low-resource) closes the Look category instead
   const macCat = panels.has('mac') ? 'mac' : 'look';
   place(macCat,
-    h('section.st-section.st-menubar', { 'aria-label': menuBarRows ? 'Menu bar' : 'Low-resource mode',
+    h('section.st-section.st-menubar', { 'aria-label': menuBarRows ? mb.title : 'Low-resource mode',
       'data-section': 'menubar', 'data-testid': 'settings-menubar' },
-    h('h2.st-h2', { text: menuBarRows ? 'Menu bar' : 'Low-resource mode' }),
-    menuBarRows ? row('Menu-bar mode', mbMode.el, isApp
-      ? 'Closing the window keeps the sound running; switch modes from the menu-bar icon. Quit from its menu.'
+    h('h2.st-h2', { text: menuBarRows ? mb.title : 'Low-resource mode' }),
+    menuBarRows ? row(mb.mode, mbMode.el, isApp
+      ? mb.modeHint
       : 'Used by the Mac app. In Chrome, keep this tab open and use the mini panel.') : null,
     // onboarding O9: "Modes" defined where it first appears
-    menuBarRows ? row('Menu-bar songs', h('div.st-inline', {}, mbSetSelect),
-      'The songs (“modes”) the menu-bar icon switches between, up to 6.') : null,
+    menuBarRows ? row(mb.songs, h('div.st-inline', {}, mbSetSelect),
+      mb.songsHint) : null,
     menuBarRows ? mbTrayHidden : null,
     menuBarRows ? mbModes : null,
     row('Low-resource', mbLow.el, 'Only the current song stays loaded and the meters stop; the sound is the same.'
-      + (menuBarRows ? ' On by itself while the window is hidden in menu-bar mode.' : '')),
+      + (menuBarRows ? mb.low : '')),
     mbLogin
-      ? row('Open at login', mbLogin.el, 'Start in the menu bar when you log in.')
+      ? row(mb.login, mbLogin.el, mb.loginHint)
       : nativeShell ? null : h('p.st-hint.st-mb-login-hint', { text: 'Open at login is available in the Mac app.' }),
     mbOpenMini ? row('Mini panel', mbOpenMini, 'Mode buttons, master, drone and panic in a small window.') : null,
     hotkeys ? hotkeys.el : null,

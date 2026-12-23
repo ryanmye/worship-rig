@@ -1,7 +1,8 @@
 // Native shell, document-start script 60 (lane N8; docs/menubar-mode.md "Global hotkeys", "Native side: global
 // shortcuts"): the Mac's global shortcuts. Swift side: RigHotkeys (a RigShellFeature over Carbon RegisterEventHotKey,
 // native/apple/Sources/Shared/RigHotkeys.swift). The iPad has no system-wide shortcuts: nothing here runs there, so
-// Settings shows no Global shortcuts block.
+// Settings shows no Global shortcuts block. Windows: RegisterHotKey (native/windows/src/desk), the same call and
+// answers.
 //
 // The state machine is 1.x's (global-hotkeys.js createHotkeys: states, pause, press-to-test with its 10 s safety,
 // the master step from the value sent last), ported here so it runs in the page, with the OS work injected: one
@@ -33,7 +34,7 @@
   var rig = w.rig;
   var shell = w.__rigShell;
   if (!rig || rig.shell !== 'native' || !shell || typeof shell.call !== 'function') return;
-  if (rig.platform !== 'macos') return;
+  if (rig.platform !== 'macos' && rig.platform !== 'windows') return;
   if (typeof rig.setHotkeys === 'function') return; // injected once per document
 
   // ---- 1.x global-hotkeys.js, constant for constant (test/unit/shell/global-hotkeys.test.mjs keeps them in step)

@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isWindows, os, shownPath } from '../../../app/js/shared/platform.js';
+import { acceleratorError, formatAccelerator } from '../../../app/js/shared/hotkeys.js';
+import { macSummary } from '../../../app/js/views/v6/settings-summary.js';
 
 const JS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../app/js');
 const TEXTS = ['Fade everything out over 6 s (⌘⇧F).', 'Selected: press ⌘C (Ctrl+C) to copy it.', 'Record to WAV (⌘R)',
@@ -24,6 +26,23 @@ test('paths: Windows’ slashes on Windows, untouched elsewhere', () => {
   assert.equal(shownPath('C:/Users/José/Music/a.wav', { platform: 'windows' }), 'C:\\Users\\José\\Music\\a.wav');
   assert.equal(shownPath('/Users/a/b.wav', { platform: 'macos' }), '/Users/a/b.wav');
   assert.equal(shownPath(null, { platform: 'windows' }), null);
+});
+
+test('shortcuts in Windows’ words, and only there', () => {
+  const keys = (acc) => formatAccelerator(acc, { mac: false });
+  assert.equal(keys('Control+Alt+Command+]'), 'Ctrl+Alt+Super+]');
+  assert.equal(acceleratorError('Control+Alt+Delete'), null);
+  globalThis.rig = { platform: 'windows' };
+  try {
+    assert.equal(keys('Control+Alt+Command+]'), 'Ctrl+Alt+Win+]');
+    assert.match(acceleratorError('Control+C'), /two of Ctrl, Alt and Win/);
+    assert.match(acceleratorError('Control+Alt+Delete'), /^Windows uses Ctrl\+Alt\+Delete/);
+    assert.equal(acceleratorError('Control+Command+Q'), null, 'the Mac’s own shortcuts are free here');
+  } finally {
+    delete globalThis.rig;
+  }
+  assert.equal(macSummary({ menuBarMode: true }), 'menu bar on · updates on');
+  assert.equal(macSummary({ menuBarMode: true, windows: true }), 'closing the window: keeps playing');
 });
 
 test('everywhere else a text is exactly itself', () => {

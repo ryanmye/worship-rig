@@ -88,11 +88,28 @@ test('window.rig on Windows: what the alpha has, and nothing of the Mac’s', ()
     'openDoc', 'choosePadFolder', 'listPads', 'busPublish', 'revealFile', 'copyDetails', 'openLogs', 'openReleases']) {
     assert.equal(typeof win.rig[k], 'function', k);
   }
+  for (const k of ['setHotkeys', 'testHotkey', 'setMenuBarMode', 'getMenuBarState', 'onMenuBarState', 'setLoginItem', 'getLoginItem']) {
+    assert.equal(typeof win.rig[k], 'function', k);
+  }
   for (const k of ['info', 'setEnabled', 'newCode', 'allow', 'onRemote', 'remotePublish']) {
     assert.equal(typeof win.rig.remote[k], 'function', `remote.${k}`);
   }
-  for (const k of ['plugins', 'setMenuBarMode', 'setLoginItem', 'setHotkeys', 'setUpdateCheck', 'garageBandScan',
+  for (const k of ['plugins', 'setUpdateCheck', 'garageBandScan',
     'audioUnits', 'deletableSamples', 'usePadFolder']) assert.equal(win.rig[k], undefined, k);
+});
+
+test('Settings’ shortcuts reach the app as one list, and a press comes back as a command', async () => {
+  const { win, calls, deliver } = page();
+  const done = win.rig.setHotkeys({ on: true, keys: { panic: 'Control+Alt+Command+P', nextSong: 'F9' } });
+  await flush();
+  const c = calls().at(-1);
+  assert.equal(c.b.m, 'hotkeysApply');
+  assert.deepEqual(c.b.accs, ['F9', 'Control+Alt+Command+P']);
+  deliver({ r: c.id, v: { states: ['taken', 'ok'], codes: [1409, 0], held: 1 } });
+  const s = await done;
+  assert.deepEqual([s.keys.nextSong.state, s.keys.panic.state], ['taken', 'ok']);
+  assert.equal(win.__rigShell.hotkey('Control+Alt+Command+P'), 'panic');
+  assert.equal(win.__rigShell.hotkey('F9'), null, 'one that isn’t ours does nothing');
 });
 
 test('every call the page can make has an answer in ops.cpp', async () => {
@@ -108,7 +125,8 @@ test('every call the page can make has an answer in ops.cpp', async () => {
   const asked = new Set(calls().map((c) => c.b.m));
   assert.ok(asked.has('libraryEmpty') && asked.has('windowState') && asked.has('titleBar'), [...asked].join());
   assert.equal(calls().filter((c) => c.b.m === 'titleBar').at(-1).b.dark, false);
-  const cpp = fs.readFileSync(path.join(ROOT, 'native/windows/src/shell/ops.cpp'), 'utf8');
+  const cpp = fs.readFileSync(path.join(ROOT, 'native/windows/src/shell/ops.cpp'), 'utf8')
+    + fs.readFileSync(path.join(ROOT, 'native/windows/src/desk/app_desk.cpp'), 'utf8');
   const remote = fs.readFileSync(path.join(ROOT, 'native/windows/src/remote/remote_shell.cpp'), 'utf8');
   const list = remote.slice(remote.indexOf('RemoteShell::methods()'), remote.indexOf('return m;'));
   const have = new Set([...[...cpp.matchAll(/ops_\["(\w+)"\]/g)].map((m) => m[1]),
