@@ -18653,6 +18653,17 @@ untouched; no new third-party code; no bridge change.
 - Denormals (MXCSR FTZ and DAZ) and the no-FMA maths were already there for Linux x86; nothing in native/core changed.
 - Tests: swift-unit `testIntel` and bundle checks, unit update / release-workflows, the self-test's `update` row by arch, test/site.
 
+### What the Intel Mac's self-test found (after 2.8)
+
+- **A plugin's answers go together.** `RigPluginRunner.deliver` puts everything of one turn of the main thread into one script call
+  (`for (const x of s) __rigPluginIn(x)`), in order. It was one call a message; a plugin may send 200 at once. 200 answers on an M4: 4 ms of the
+  main thread's work, now 0.3. In the run that failed `plugins-flood` (710 ms, 51270638690) 276 such calls filled about 0.45 s, some
+  2 ms each: a hundred times an M4's, so most of that pause was the machine's. The row's 250 ms stay. It checks the number of calls
+  now, and reports how much of the pause was work, when it began, and how late a thread that does nothing came in the same time.
+- **core3 judges the control loop by its own work** (`checkLive`, as runtime_preload since core3f): no iteration of 100 ms. The gap between
+  two ticks also has the time in which the machine didn't run the thread; an idle engine on an M4's efficiency cores shows 177 to 208 ms.
+  Answers that must not wait for a build are asked for while the test holds the build thread, not timed.
+
 ## PHONECARD (2.7): a playing plugin's card on the phones (D92)
 
 - **What.** While a plugin has a play session or a sound, or could have one, both remotes have the card the menu-bar popover has

@@ -105,6 +105,9 @@ final class RigPluginRunner: NSObject, RigPluginPage {
     /// session's counters, kept when its view goes.
     private(set) var frames = 0
     private(set) var lastStats: [String: Int] = [:]
+    /// What went to the plugin and in how many script calls (the self-test's `plugins-flood`).
+    private(set) var outMessages = 0, outCalls = 0
+    private var outbox: [String] = []
     /// Every end of this plugin's WebContent process (lane PLCI: WebKit's reason, how long after the start, whether
     /// the page had committed, what was served), at most 50. The self-test prints them when a plugin row fails.
     private(set) var exits: [RigPluginExit] = []
@@ -351,7 +354,9 @@ final class RigPluginRunner: NSObject, RigPluginPage {
         if let ev { deliver(ev) }
     }
 
-    /// One message to the plugin, through the channel's port (arguments, never code).
+    /// One message to the plugin, through the channel's port (arguments, never code). Everything of one turn of the main
+    /// thread goes in one script call. A plugin may send 200 at once (messageBurst), each with an answer: on an M4 200 calls
+    /// are 4 ms of the main thread's work, one with 200 messages 0.3; on GitHub's Intel Mac 276 calls once took 0.45 s.
     func deliver(_ d: [String: Any]) {
         guard let wv = view else { return }
         // api.md §8.1: 64 KiB both ways. A result too big to send is answered `too-large` (PL3's fs.list and
@@ -361,15 +366,29 @@ final class RigPluginRunner: NSObject, RigPluginPage {
         let (out, note) = RigPluginSession.wire(d, maxBytes: RigPluginSession.mostBytes(d, plugin.manifest, limits))
         if let note { NSLog("rig plugin %@: %@", plugin.id, note) }
         guard let data = out else { return }
-        let s = String(decoding: data, as: UTF8.self)
-        wv.callAsyncJavaScript("return __rigPluginIn(s);", arguments: ["s": s], in: nil, in: Self.world,
+        if outbox.isEmpty {
+            DispatchQueue.main.async { [weak self, weak wv] in
+                guard let self, let wv, wv === self.view else { return } // a view that went took its messages (teardown)
+                self.sendOutbox()
+            }
+        }
+        outbox.append(String(decoding: data, as: UTF8.self))
+    }
+
+    private func sendOutbox() {
+        guard let wv = view, !outbox.isEmpty else { return }
+        outMessages += outbox.count
+        outCalls += 1
+        wv.callAsyncJavaScript("for (const x of s) __rigPluginIn(x);", arguments: ["s": outbox], in: nil, in: Self.world,
                                completionHandler: nil)
+        outbox = []
     }
 
     /// WINDOW (API 1.2): an event already checked and encoded (RigPluginWindowInbox.event), to a running plugin.
     /// `taken` when its page has it, or never will.
     func deliverWindowEvent(_ text: String, taken: @escaping () -> Void) {
         guard state == .running, let wv = view else { return taken() }
+        sendOutbox() // what was said before it arrives before it
         wv.callAsyncJavaScript("return __rigPluginIn(s);", arguments: ["s": text], in: nil, in: Self.world) { _ in
             taken()
         }
@@ -586,6 +605,8 @@ final class RigPluginRunner: NSObject, RigPluginPage {
 
     /// Release the view and its handlers; then make sure its process is gone (RigPlugins.reap).
     private func teardown(kill: Bool, killNow: Bool = false, settle: Bool = true) {
+        sendOutbox()
+        outbox = []
         timers.values.forEach { $0.cancel() }
         timers.removeAll()
         for (_, t) in acts { t.cancel() }
