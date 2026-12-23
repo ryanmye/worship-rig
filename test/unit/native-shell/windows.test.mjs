@@ -1,0 +1,113 @@
+// The Windows app's document-start script (native/windows/src/shell/page/bridge.js, then app/js/native-shell, then
+// windows.js) in a vm, over a fake chrome.webview: the messages both ways, and that every call the page can make has an
+// answer in the shell (native/windows/src/shell/ops.cpp).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { ROOT, SEPARATOR, documentStartScript } from './fake-shell.mjs';
+
+const PAGE = path.join(ROOT, 'native/windows/src/shell/page');
+const read = (n) => fs.readFileSync(path.join(PAGE, n), 'utf8');
+const SCRIPT = [read('bridge.js'), documentStartScript({ platform: 'windows', menuOwnsShortcuts: false, keepsAwake: true }),
+  read('windows.js')].join(SEPARATOR);
+const flush = () => new Promise((r) => setImmediate(r));
+
+function page({ location = { protocol: 'rig:', host: 'app' }, frame = false } = {}) {
+  const sent = [];
+  const listeners = {};
+  let deliver = null;
+  class Navigator {}
+  Navigator.prototype.requestMIDIAccess = () => 'the browser’s';
+  const html = { dataset: { mode: 'dark' } };
+  const win = {
+    chrome: { webview: { postMessage: (m) => sent.push(m), addEventListener: (t, f) => { deliver = f; } } },
+    location, Navigator, navigator: new Navigator(), console, setTimeout, clearTimeout, btoa,
+    document: { documentElement: html }, MutationObserver: class { constructor(f) { win.toneChanged = f; } observe() {} },
+    CustomEvent: class {}, dispatchEvent() {}, URL,
+    addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
+  };
+  win.window = win;
+  win.top = frame ? {} : win;
+  vm.runInNewContext(SCRIPT, win);
+  return { win, sent, html, listeners, deliver: (d) => deliver({ data: d }),
+    calls: () => sent.filter((s) => s[0] === 'S').map((s) => JSON.parse(s.slice(1))) };
+}
+
+test('engine messages go out as text and come in as batches, early ones parked', () => {
+  const { win, sent, deliver } = page();
+  deliver({ e: [{ ev: 'tick' }, [{ ev: 'state' }]] });
+  assert.equal(win.__rigNative.queue.length, 1);
+  win.webkit.messageHandlers.rig.postMessage({ v: 1, op: 'hello', none: undefined });
+  assert.equal(sent.at(-1), 'E{"v":1,"op":"hello"}');
+  const got = [];
+  win.__rigNative.receive = (b) => got.push(b);
+  deliver({ e: [{ re: 1 }] });
+  assert.equal(got.length, 1);
+  assert.equal(win.navigator.requestMIDIAccess, undefined, 'keyboards come through the app');
+});
+
+test('rigShell: an answer reaches its own call, an unknown one nobody', async () => {
+  const { win, calls, deliver } = page();
+  const a = win.rig.getInfo();
+  const b = win.rig.backupNow('{}');
+  const [x, y] = calls();
+  assert.equal(x.b.m, 'getInfo');
+  assert.deepEqual(y.b, { json: '{}', m: 'backupNow' });
+  deliver({ r: y.id, v: { path: 'C:\\x' } });
+  deliver({ r: 'other-1', v: 1 });
+  deliver({ r: x.id, x: 'no' });
+  assert.equal((await b).path, 'C:\\x');
+  assert.equal((await a).error, 'no', 'a refusal is an {error}, as on the Mac');
+});
+
+test('the app’s questions: values, promises and errors come back', async () => {
+  const { win, sent } = page();
+  win.__rigWin.ask('1', async () => ({ n: 1 }));
+  win.__rigWin.ask('2', () => { throw new Error('broken'); });
+  win.__rigWin.ask('3', () => undefined);
+  await flush();
+  const a = sent.filter((s) => s[0] === 'A').map((s) => JSON.parse(s.slice(1)));
+  assert.deepEqual(a.find((m) => m.id === '1').v, { n: 1 });
+  assert.match(a.find((m) => m.id === '2').x, /broken/);
+  assert.equal(a.find((m) => m.id === '3').v, null);
+});
+
+test('a frame, or a page that isn’t the app’s, gets no handlers', () => {
+  assert.equal(page({ frame: true }).win.webkit, undefined);
+  assert.equal(page({ location: { protocol: 'https:', host: 'app' } }).win.webkit, undefined);
+});
+
+test('window.rig on Windows: what the alpha has, and nothing of the Mac’s', () => {
+  const { win } = page();
+  assert.equal(win.rig.platform, 'windows');
+  assert.equal(win.rig.shell, 'native');
+  assert.equal(win.rig.menuOwnsShortcuts, false, 'the page binds Ctrl+. Ctrl+E Ctrl+R itself');
+  for (const k of ['backupNow', 'latestBackup', 'getInfo', 'saveText', 'rescanUserSamples', 'openUserSamplesFolder', 'openFolder',
+    'openDoc', 'choosePadFolder', 'listPads', 'busPublish', 'revealFile', 'copyDetails', 'openLogs', 'openReleases']) {
+    assert.equal(typeof win.rig[k], 'function', k);
+  }
+  for (const k of ['remote', 'plugins', 'setMenuBarMode', 'setLoginItem', 'setHotkeys', 'setUpdateCheck', 'garageBandScan',
+    'audioUnits', 'deletableSamples', 'usePadFolder']) assert.equal(win.rig[k], undefined, k);
+});
+
+test('every call the page can make has an answer in ops.cpp', async () => {
+  const { win, calls, listeners, html } = page();
+  for (const [k, f] of Object.entries(win.rig)) if (typeof f === 'function' && !k.startsWith('on')) f('x', 'y');
+  for (const f of listeners.load || []) f();
+  for (const f of listeners.DOMContentLoaded || []) f();
+  html.dataset.mode = 'light';
+  win.toneChanged();
+  win.__rig = { store: { pristine: true } };
+  win.rig.onMenu(() => {});
+  await new Promise((r) => setTimeout(r, 400));
+  const asked = new Set(calls().map((c) => c.b.m));
+  assert.ok(asked.has('libraryEmpty') && asked.has('windowState') && asked.has('titleBar'), [...asked].join());
+  assert.equal(calls().filter((c) => c.b.m === 'titleBar').at(-1).b.dark, false);
+  const cpp = fs.readFileSync(path.join(ROOT, 'native/windows/src/shell/ops.cpp'), 'utf8');
+  const have = new Set([...cpp.matchAll(/ops_\["(\w+)"\]/g)].map((m) => m[1]));
+  assert.deepEqual([...asked].filter((m) => !have.has(m)), []);
+  const table = fs.readFileSync(path.join(ROOT, 'native/windows/README.md'), 'utf8');
+  assert.deepEqual([...have].filter((m) => !m.startsWith('selfTest') && !table.includes('`' + m + '`')), [], 'README table');
+});

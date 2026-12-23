@@ -18,6 +18,7 @@ import { updateToastFor } from './shared/update-toast.js';
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
 import { createQuickTimers } from './shared/quick-timers.js';
+import { isWindows, os } from './shared/platform.js';
 
 const $ = (id) => document.getElementById(id);
 const rig = globalThis.rig || null;
@@ -765,6 +766,7 @@ function renderStatusBanners(s) {
 }
 
 // REC
+if (isWindows(rig)) for (const el of document.querySelectorAll('[title*="⌘"]')) el.title = os(el.title);
 const recBtn = $('btn-rec');
 const recTime = $('rec-time');
 let recTimer = null;

@@ -13,6 +13,7 @@ import { openOverlay } from '../components/overlay.js';
 import { markDialog } from '../_fallback-components.js';
 import { keepClearOfPanic } from './import.js';
 import { historyTarget } from '../../store.js';
+import { os } from '../../shared/platform.js';
 
 /** S4: a name only the Mac's own versions show as. */
 const MAC_NAME_RE = /^(?:this|the|my)?\s*mac$/i;
@@ -24,7 +25,7 @@ const MAC_NAME_RE = /^(?:this|the|my)?\s*mac$/i;
  */
 export function whoOf(e) {
   const by = e && typeof e.by === 'string' && e.by.trim() ? e.by.trim() : null;
-  if (!by) return e && e.dev ? 'a remote' : 'this Mac';
+  if (!by) return e && e.dev ? 'a remote' : os('this Mac');
   return MAC_NAME_RE.test(by) ? `${by} (remote)` : by;
 }
 /**

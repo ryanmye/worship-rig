@@ -62,6 +62,7 @@ import {
 } from './shared/scenes.js';
 import { comeInOf, comeInSeconds, songAt, withComeIn, withoutComeIn } from './shared/come-in.js';
 import { createSceneChange } from './scene-change.js';
+import { os } from './shared/platform.js';
 
 /** STEMS (D78): the longest an audio restart waits for a take's files to be closed (ms). */
 const RESTART_SAVE_MS = 3000;
@@ -168,8 +169,8 @@ export const songAloneNote = (mb) => `This song alone is ${Math.round(mb)} MB`;
  * FULLER (D83): status.memory.note, and one line on the song in Edit, when the playing song still lacks samples after
  * LACKING_MS: there is no room for all of them, whatever else is let go. Never toasted.
  */
-export const LACKING_NOTE = 'This song has more sound than this Mac’s memory can hold, so some notes play a neighbouring sample. '
-  + 'Fewer sounds in it will fix that.';
+export const LACKING_NOTE = os('This song has more sound than this Mac’s memory can hold, so some notes play a neighbouring sample. '
+  + 'Fewer sounds in it will fix that.');
 const LACKING_MS = 15000;
 /** A learned CC button held at ≥ 64 fires again after this long (press-only footswitches; round4-controller C9). */
 const CC_RETRIGGER_MS = 150;
