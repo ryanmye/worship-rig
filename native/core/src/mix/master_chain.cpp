@@ -60,13 +60,13 @@ class MasterChain final : public Unit {
         clipPre_(static_cast<float>(0.5 / master::compMakeup())),
         clip_(master::clipCurve(), master::kClipCurveSize, clipOversample(env.config), 2),
         glueAvailable_(!(env.config && (env.config->flags & RIG_FLAG_NO_GLUE))),
-        initAmount_(spec.patch ? spec.patch->master.compAmount : 0.0),
+        initAmount_(spec.patch && !spec.noGlue ? spec.patch->master.compAmount : 0.0),
         initMono_(spec.song && spec.song->mono) {
     for (std::size_t k = 0; k <= master::kGlueGrid; ++k) glueRef_[k] = master::glueRefTable()[k];
     catcher_.setParams(master::catcherSettings());
     // out-skeptic F3 (lane OUT, D42): an output pair's copy is built mid-session, next to a primary that has run
     // since the engine started; both compressors start as that one is now (released), not as a fresh kernel. Done
-    // at the attach (Graph::apply calls setSampleRate, which resets them); a later rate change resets as the primary
+    // at the attach (Graph::apply calls setSampleRate, which resets them)
     settleOnAttach_ = spec.settled;
     if (settleOnAttach_) {
       glue_.settle();
@@ -193,8 +193,13 @@ class MasterChain final : public Unit {
   void setSampleRate(double sr) override {
     sr_ = sr;
     eq_.setSampleRate(sr);
-    glue_.setSampleRate(sr);
-    catcher_.setSampleRate(sr);
+    if (inited_) {
+      glue_.carryToRate(sr);
+      catcher_.carryToRate(sr);
+    } else {
+      glue_.setSampleRate(sr);
+      catcher_.setSampleRate(sr);
+    }
     clip_.reset();  // T03 O7 (T00c): no old-rate oversampler history after a rate change
     if (settleOnAttach_) {  // out-skeptic F3: the attach's setSampleRate
       glue_.settle();

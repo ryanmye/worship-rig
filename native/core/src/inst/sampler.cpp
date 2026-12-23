@@ -143,6 +143,12 @@ void SamplerInstrument::setSampleRate(double sr) {
   toneLp_.frequency().setValue(toneHz());
   toneLpPlaced_.frequency().setValue(toneHz());
   toneLpFar_.frequency().setValue(toneHz());
+  // 2.10: and the velocity's corner of a note that is held through the change
+  pool_.forEach([&](int, Voice &v) {
+    if (!v.useLp) return;
+    const wa::BiquadCoeffs c = wa::biquadCoeffs(wa::BiquadType::Lowpass, v.lpHz, butter2Q(), 0, sr);
+    for (wa::Biquad &f : v.lp) f.set(c);
+  });
 }
 
 // ---- voice life (instruments.js BasicVoice; BasicAllocator = inst::VoicePool, StealPolicy::AnyReleased) ------------
@@ -439,8 +445,8 @@ void SamplerInstrument::noteOn(int note, int vel, float velGain, std::int64_t fr
   } else {
     gDb = velocityDb(v01, 24, dynRange_);  // single layer: −24 dB span + LPF 2 k → 12 k with velocity
     v.useLp = true;
-    const wa::BiquadCoeffs c =
-        wa::biquadCoeffs(wa::BiquadType::Lowpass, 2000 * js::pow(6, v01), butter2Q(), 0, sr_);
+    v.lpHz = 2000 * js::pow(6, v01);
+    const wa::BiquadCoeffs c = wa::biquadCoeffs(wa::BiquadType::Lowpass, v.lpHz, butter2Q(), 0, sr_);
     v.lp[0].set(c);
     v.lp[1].set(c);
   }

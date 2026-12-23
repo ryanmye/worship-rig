@@ -223,7 +223,7 @@ TEST_SUITE("synth") {
     d.u->setSampleRate(96000);
     d.frame = d.frame * 2;
     auto out = d.run(19200);
-    CHECK(t11::zeroCrossHz(out[0], 1000, 19000, 96000) == doctest::Approx(880).epsilon(1e-3));  // 48 kHz tables
+    CHECK(t11::zeroCrossHz(out[0], 1000, 19000, 96000) == doctest::Approx(440).epsilon(1e-3));  // 48 kHz tables, in tune (2.10)
     auto *w = new rig::inst::WavesPayload();
     w->bank = rig::inst::WaveBank::get(96000, rig::inst::synthWaveFamilies("bell"));
     rig::Command c{};

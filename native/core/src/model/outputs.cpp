@@ -18,6 +18,7 @@
 #include "fx/lofi_unit.h"
 #include "fx/reverb.h"
 #include "fx/reverb_service.h"
+#include "mix/master_chain.h"
 #include "model/model.h"
 #include "model/perform.h"
 #include "model/song.h"
@@ -115,6 +116,7 @@ bool Model::send(Command c) {
       }
       k.p.ptr = dup;
     }
+    if (k.op == opOf(MasterOp::SetGlue) && (compOff_ >> p & 1u)) k.f.a = 0;  // 2.10
     copies[n++] = k;
   }
   const bool ok = sendOne(c);
@@ -143,6 +145,7 @@ bool Model::attachBankCopy(unsigned pair, UnitSlot fx, double when, bool withPri
     spec.song = &song_;
     // out-skeptic F3: a primary that has run past its compressors' start-up release (~0.25 s; 1 s to be safe) is
     // copied settled; a copy made with its primary (or right after) starts fresh like it
+    spec.noGlue = (compOff_ >> pair & 1u) != 0;
     spec.settled = !withPrimary && timeFor(when) - attached_[idx(fx)].at >= 1.0;
     env_.sampleRate = sink_.timeBase().sampleRate;
     u = e->factory(env_, spec);
@@ -299,6 +302,22 @@ void Model::setOutputs(const int *slots, int n, int drone, double when) {
   applyOutputs(when);
 }
 
+void Model::setCompOff(unsigned mask) {
+  mask &= (1u << kOutputPairs) - 2u;
+  const unsigned changed = mask ^ compOff_;
+  compOff_ = mask;
+  for (unsigned p = 1; p < kOutputPairs; ++p) {
+    if (!(changed >> p & 1u) || !bankOn_[p]) continue;  // a bank built later reads compOff_
+    Command c{};
+    c.op = opOf(MasterOp::SetGlue);
+    c.target = static_cast<std::uint32_t>(bankSlot(p, UnitSlot::MasterChain));
+    c.frame = kFrameNow;
+    c.f.a = mask >> p & 1u ? 0.0 : active_.master.compAmount;
+    c.f.b = c.f.c = now();
+    sendOne(c);
+  }
+}
+
 void Model::setOutputChannels(unsigned channels) {
   const unsigned ch = channels < 2 ? 2u : channels;
   if (ch == outChannels_) return;
@@ -323,7 +342,14 @@ std::string Model::outputsJson() const {
   j.endArray().kv("drone", dronePair_ + 1).key("banks").beginArray();
   for (unsigned p = 1; p < kOutputPairs; ++p)
     if (bankOn_[p]) j.elem(p + 1);
-  j.endArray().kv("bankMissed", bankMissed_).end();
+  j.endArray().kv("bankMissed", bankMissed_);
+  if (compOff_) {
+    j.key("compOff").beginArray();
+    for (unsigned p = 1; p < kOutputPairs; ++p)
+      if (compOff_ >> p & 1u) j.elem(p + 1);
+    j.endArray();
+  }
+  j.end();
   return j.take();
 }
 

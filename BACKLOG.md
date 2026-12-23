@@ -241,8 +241,8 @@ code, `app/js/ui-layout.js` and `test/classic-ui.mjs`. Details: CONTRACT_CHANGES
       the classic narrow Settings tab strip (the v6 Settings drills in, settings v6.mjs).
 - [ ] **Follow-ups found while removing:**
   - The v6 Edit has no per-sound or drone Output picker (OUT D42): only the classic panels called `outputPick`
-    (`edit/output-pick.js`, kept, no caller now). Nothing reachable in 2.0 lost it; add a v6 Output row or retire
-    the module.
+    (`edit/output-pick.js`, kept, no caller now). Done for 2.10 (D101): Advanced › Output, Drone › Behaviour ›
+    Output; the Glue switch per pair needed it.
   - **Theme pass (the themes suite is red until it is done):** `app/styles.css` keeps about 211 rules (~285 lines) for
     classes only the classic Perform produced (a dead-selector scan), and every theme file keeps its classic-screen
     rules. The themes suite's coverage check now walks the v6 screens and finds 37–47 % of each theme file's selectors
@@ -290,9 +290,10 @@ The full remote stays off by default; none of these is reachable with it off.
       throw-after-subscribe double subscription (harmless today); N-R7 let `meterwatch` poll up to 1 s for
       `document.hidden`; N-R8 cosmetic. Also, pending Ryan: an optional `remote-v2-meters-isolated` check
       (hidden + throttled, not required). **S, cloud**
-- [ ] **OUT per-pair compressor setting** (D59, Ryan: "yes compressor option would be nice"): each extra output pair
+- [x] **OUT per-pair compressor setting** (D59, Ryan: "yes compressor option would be nice"): each extra output pair
       already has its own master chain with the glue compressor; add a per-pair setting (on/off or amount) in
       Settings › Audio › Output names. Engine is frozen on the web side; native core + UI. **M, Mac**
+      Done for 2.10 (D101): Glue on or off per pair, in Settings › Sound › Output names.
 - [x] **Pack validator `maxSec`** (sk-mainstage trial, 2026-12-02): the My Samples pack validator's schema list lacks
       `maxSec`, which the engine and server honour; a pack with `maxSec` is flagged. Add it, with a failing-first test.
       **S** — done in lane CONVFIX (also `undampedFrom`; and the 500-pack scan cap, now 2000 with an error line).
@@ -320,17 +321,17 @@ The full remote stays off by default; none of these is reachable with it off.
       the page's "packs" requests right after q2's rate-limited reply, with no `t.pump(100)` (line 925 has one), so q1's
       forward can still be in flight on a slow runner. Fix: pump, or wait for the count with a timeout. **XS**
       Done (LINUXCI): bounded wait for the forwards; it failed twice in a row on ubuntu.
-- [ ] **TOUCH3B follow-ups (touch3b-skeptic N1..N6):** N1 an offer pushed out of the 2-toast stack (two warnings up,
+- [ ] **TOUCH3B follow-ups (touch3b-skeptic N1..N6; N1 and N2 done for 2.10, D101):** N1 an offer pushed out of the 2-toast stack (two warnings up,
       or three keyboards released at once when Settings opens) is spent unseen: leave the keyboard waiting if its toast
       is not still up. N2 count "shown" only after ~2 s on screen. N3 add an assertion for the Edit → Perform take-down
       (`applyView`). N4/N5 the TOUCH3B tests' cleanup should restore the view it found and not cascade after a failure.
       N6 CONTRACT_CHANGES failing-first base id. **S**
-- [ ] **MENU900 follow-ups (menu900-skeptic N3, N7, N8, R2-N3, R3-N1..N3):** R3-N1 a hand-made pack with a
+- [ ] **MENU900 follow-ups (menu900-skeptic N3, N7, N8, R2-N3, R3-N1..N3; R3-N1 done for 2.10, D101):** R3-N1 a hand-made pack with a
       free-form id ("My Piano", non-ASCII) plays but can't be starred (`FAVORITE_INSTRUMENT_RE`): allow any id the
       scanners accept, or map to a safe key. R2-N3/N7 keyboard-reachable stars need the combobox/listbox rework.
       R3-N2 an open phone chooser doesn't refresh favorites; R3-N3 v6 chooser rebuild moves focus from the footer
       buttons to search; N3 v6 doesn't unfold small libraries; N8 letters on an open picker don't play. **S–M**
-- [ ] **DELSOUNDS follow-ups (delsounds-skeptic N4, N6, S2 / R2-S1 remainder):** N4 an undo after several deletes from one
+- [ ] **DELSOUNDS follow-ups (delsounds-skeptic N4, N6, S2 / R2-S1 remainder; N6 done for 2.10, D101):** N4 an undo after several deletes from one
       pack is a puzzle: every rewrite trashes a file named `manifest.json` (Finder renames clashes) with nothing saying
       which pack it came from. Renaming it "<pack> manifest.json" before the Trash was weighed and left: Put Back would
       then restore it under that name, beside the new list, so undo needs a rename by hand instead of one Replace.

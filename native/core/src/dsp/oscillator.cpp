@@ -78,14 +78,13 @@ inline double wrapLaneD(double x, double size, double inv) {
   return x - static_cast<double>(f) * size;
 }
 
-double processKRate(const PeriodicWave &w, std::size_t n, float *dest, double vri, float frequency) {
+double processKRate(const PeriodicWave &w, float rateScale, std::size_t n, float *dest, double vri, float frequency) {
   const unsigned N = static_cast<unsigned>(w.tableSize());
   const double invN = 1.0 / N;
   const unsigned mask = N - 1;
   const float *lo = nullptr, *hi = nullptr;
   float tf = 0;
   w.tablesFor(frequency, lo, hi, tf);
-  const float rateScale = w.rateScale();
   const float incr = frequency * rateScale;
   if (incr >= kInterpolate2Point) {
     double v = vri;
@@ -134,8 +133,7 @@ double processKRate(const PeriodicWave &w, std::size_t n, float *dest, double vr
   return vri;
 }
 
-double processARate(const PeriodicWave &w, std::size_t n, float *dest, double vri, const float *pinc) {
-  const float rateScale = w.rateScale();
+double processARate(const PeriodicWave &w, float rateScale, std::size_t n, float *dest, double vri, const float *pinc) {
   const float invRate = 1 / rateScale;
   const unsigned N = static_cast<unsigned>(w.tableSize());
   const double invN = 1.0 / N;
@@ -222,7 +220,9 @@ void Oscillator::process(std::int64_t frame0, double sampleRate, float *out, std
   if (info.silentAll) return;
 
   const PeriodicWave &w = *wave_;
-  const float rateScale = w.rateScale();
+  // 2.10: the device's rate changed and the new rate's tables are still on their way: at pitch from the old ones
+  const float rateScale = w.sampleRate() == sampleRate
+                              ? w.rateScale() : static_cast<float>(static_cast<double>(w.tableSize()) / sampleRate);
   const float sr = static_cast<float>(sampleRate);
   float pinc[kMaxQ], dvals[kMaxQ];
   bool hasSA = false, hasFreqChanges = false;
@@ -304,9 +304,9 @@ void Oscillator::process(std::int64_t frame0, double sampleRate, float *out, std
     vri = -sfo * startFrequency * rateScale;
   }
   if (hasSA) {
-    vri = processARate(w, cnt, out + dst, vri, pinc);
+    vri = processARate(w, rateScale, cnt, out + dst, vri, pinc);
   } else {
-    vri = processKRate(w, cnt, out + dst, vri, frequency);
+    vri = processKRate(w, rateScale, cnt, out + dst, vri, frequency);
   }
   phase_ = vri;
 }

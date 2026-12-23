@@ -1571,6 +1571,26 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * OUTCOMP (D101): true once the core said an output pair can go without the songs' compressor: hello capability
+   * 'outputComp' (minor 16).
+   * @returns {boolean}
+   */
+  get outputComp() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('outputComp'));
+  }
+
+  /**
+   * OUTCOMP (D101): the output pairs (2..8) that the song's compressor leaves alone from now on; every other has it.
+   * @param {number[]} pairs  the whole list
+   * @returns {boolean} false when the core can't
+   */
+  setCompOff(pairs) {
+    if (!this.outputComp) return false;
+    this._send('config', { compOff: pairs.slice() });
+    return true;
+  }
+
+  /**
    * OUT (D42): the requested output pair of each layer and of the drone for the current song (song pair numbers:
    * 1 / null = Main, 2 = Out 3–4, … 8). A song switch carries the layers' pairs in its patch (slots[i].output); this
    * is for live edits and the drone. The core plays a pair the device lacks on Main and warns once.
