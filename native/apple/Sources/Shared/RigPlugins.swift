@@ -251,7 +251,7 @@ final class RigPlugins: NSObject, RigShellFeature {
             return e.message
         case .success(let p):
             guard p.enabled else { return "not enabled" }
-            guard p.manifest.kind != .content else { return "a content pack runs no code" }
+            guard p.manifest.kind != .content else { return "a sound pack runs no code" }
             if let why = blocked(p) { return why }
             if paused, p.manifest.kind == .integration { return pausedWhy }
             if let why = notApproved(p) { return why }

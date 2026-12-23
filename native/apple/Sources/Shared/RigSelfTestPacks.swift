@@ -13,6 +13,8 @@
 //                   from a folder that holds both; Remove with the sounds
 //                   "Without the sounds", then the plugin's own button (soundPack.get): refused without the user's press;
 //                     with it they come, and a folder the user changed stays
+//                   PACKS (D100): two sound packs from the catalogue's `packs`: Get is all it takes, no sheet; the engine lists them;
+//                     Remove. RIG_SELFTEST_PACK_ZIPS=<zip>:<zip> takes real ones instead of tones (a run by hand)
 //                   a plugin that brought none, its sounds in place by hand: a version that brings them updates by itself and
 //                     brings the folder up to date; with a file of the user's in it the plugin updates and the folder stays
 #if os(macOS)
@@ -37,7 +39,7 @@ final class RigSelfTestPacks {
     private let busyBefore: ((String) -> Bool)?
     static let id = "org.selftest.pack", keyId = "test-packs", name = "Selftest sounds"
     static let row = "plugins-packs"
-    static let need: TimeInterval = 14
+    static let need: TimeInterval = 16
 
     init(host: RigHost, report: RigSelfTestReport, plugins: RigPlugins, tempRoot: URL, deadline: Date) {
         self.host = host
@@ -80,7 +82,8 @@ final class RigSelfTestPacks {
                 ? "installed from the catalogue with its sounds (the engine lists them, the plugin hears of it); updated at a "
                     + "quiet moment, none fetched when they are the same; a changed folder left alone, then replaced; a broken "
                     + "download leaves the old ones; added from one folder with them; removed with them, to the Trash; fetched on the plugin's own button after a press; a folder put there by hand "
-                    + "brought up to date with the plugin, by itself, and left alone with a file of the user's in it"
+                    + "brought up to date with the plugin, by itself, and left alone with a file of the user's in it; two sound packs "
+                    + "without a plugin: Get brings them (the engine lists them), Remove takes them to the Trash"
                 : bad.joined(separator: "; "))
             done()
         }
@@ -101,7 +104,7 @@ final class RigSelfTestPacks {
             catalog = c
             plugins.catalog = c
             stepInstall { [self] in stepUpdate { [self] in stepHands { [self] in stepBroken { [self] in stepFolder { [self] in stepAsk { [self] in stepByHand(extra: false) { [self] in
-                stepByHand(extra: true) { finish() } } } } } } } }
+                stepByHand(extra: true) { [self] in stepShelf { finish() } } } } } } } } }
         }
     }
 
@@ -288,6 +291,122 @@ final class RigSelfTestPacks {
         }
     }
 
+    private struct Shelf {
+        let id: String, name: String, digest: String, zip: Data, instruments: [String]
+    }
+
+    /// A pack's folder `dir` as it is offered, with its zip (made here when there is none).
+    private func shelf(_ id: String, _ dir: URL, zip z: Data? = nil) -> Shelf? {
+        guard let c = RigPluginPack.contents(dir), let z = z ?? zip(dir, parent: true),
+              let m = FileManager.default.contents(atPath: dir.appendingPathComponent("manifest.json").path),
+              let o = (try? JSONSerialization.jsonObject(with: m)) as? [String: Any] else { return nil }
+        return Shelf(id: id, name: dir.lastPathComponent, digest: c.digest, zip: z,
+                     instruments: (o["instruments"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
+    }
+
+    private func shelves() -> [Shelf] {
+        let given = (ProcessInfo.processInfo.environment["RIG_SELFTEST_PACK_ZIPS"] ?? "").split(separator: ":").map { URL(fileURLWithPath: String($0)) }
+        if !given.isEmpty {
+            return given.enumerated().compactMap { i, z in
+                let d = tmp.appendingPathComponent("given\(i)"), p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                p.arguments = ["-x", "-k", z.path, d.path]
+                try? p.run()
+                p.waitUntilExit()
+                let top = (try? FileManager.default.contentsOfDirectory(atPath: d.path))?.first { !$0.hasPrefix(".") && $0 != "__MACOSX" }
+                return top.flatMap { shelf("org.selftest.shelf\(i)", d.appendingPathComponent($0), zip: try? Data(contentsOf: z)) }
+            }
+        }
+        return ["", " small"].enumerated().compactMap { i, more in
+            let d = tmp.appendingPathComponent("shelf\(i)/Selftest shelf\(more)", isDirectory: true), id = "st-shelf-\(i)"
+            try? FileManager.default.createDirectory(at: d.appendingPathComponent("a"), withIntermediateDirectories: true)
+            try? Self.tone(330 * Double(i + 1)).write(to: d.appendingPathComponent("a/C4.wav"))
+            let list: [String: Any] = ["instruments": [["id": id, "name": id, "ext": "wav", "layers": [["vel": [0, 127], "dir": "a", "notes": ["C4"]]]]]]
+            try? JSONSerialization.data(withJSONObject: list).write(to: d.appendingPathComponent("manifest.json"))
+            return shelf("org.selftest.shelf\(i)", d)
+        }
+    }
+
+    private func stepShelf(_ next: @escaping () -> Void) {
+        plugins.handle("pluginRemove", ["id": Self.id, "sounds": false]) { [self] _, _ in
+            let all = shelves()
+            var entries: [[String: Any]] = []
+            for (i, s) in all.enumerated() {
+                let d = tmp.appendingPathComponent("shelf-plugin\(i)", isDirectory: true)
+                http.set("/shelf\(i).sounds.zip", s.zip)
+                let pack: [String: Any] = ["name": s.name, "version": "1.0.0", "files": s.digest, "bytes": 1000, "size": s.zip.count,
+                                           "url": "http://127.0.0.1:\(port)/shelf\(i).sounds.zip", "sha256": RigPluginFiles.sha256Hex(s.zip)]
+                let m: [String: Any] = ["api": "1.7", "id": s.id, "name": "Selftest shelf", "version": "1.0.0", "kind": "content", "author": "Worship Rig self-test",
+                                        "minRig": plugins.rigVersion, "license": "MIT", "permissions": [String: Any](), "soundPack": pack]
+                guard signed(m, id: s.id, version: "1.0.0", in: d), let z = zip(d, parent: false) else { return bad.append("no sound pack \(i)") }
+                http.set("/shelf\(i).zip", z)
+                entries.append(["id": s.id, "name": "Selftest shelf", "version": "1.0.0", "minRig": plugins.rigVersion, "description": "Tones.", "kind": "content",
+                                "group": "selftest", "label": i == 0 ? "Full" : "Small",
+                                "zip": ["url": "http://127.0.0.1:\(port)/shelf\(i).zip", "sha256": RigPluginFiles.sha256Hex(z), "size": z.count],
+                                "soundPack": ["name": s.name, "version": "1.0.0", "size": s.zip.count] as [String: Any]])
+            }
+            publish(plugins: [], packs: entries)
+            catalog?.refresh(reason: "self-test") { [self] in
+                let v = catalog?.view() ?? [:]
+                if (v["packs"] as? [Any])?.count != 2 || (v["available"] as? [Any])?.isEmpty != true { bad.append("the sound packs: \(v)") }
+                get(all[...], next)
+            }
+        }
+    }
+
+    /// Get, as Settings' button does it; then Remove.
+    private func get(_ rest: ArraySlice<Shelf>, _ next: @escaping () -> Void) {
+        guard let s = rest.first else { return next() }
+        let dir = samples.appendingPathComponent(s.name, isDirectory: true), t = Date()
+        func state() -> String? {
+            ((plugins.list()["plugins"] as? [[String: Any]])?.first { $0["id"] as? String == s.id }?["soundPack"] as? [String: Any])?["state"] as? String
+        }
+        plugins.handle("pluginInstallAvailable", ["id": s.id]) { [self] r, _ in
+            if (r as? [String: Any])?["ok"] as? Bool != true { bad.append("Get \(s.name): \(r ?? "nil")") }
+            wait("\(s.name) by Get alone", { state() == "ready" && RigPluginPack.contents(dir)?.digest == s.digest }) { [self] in
+                NSLog("rig self-test: %@, %d bytes: there in %.2f s", s.name, s.zip.count, Date().timeIntervalSince(t))
+                listed(s.instruments.map { "user:\($0)" }) { [self] all in
+                    if !all { bad.append("the engine doesn't list \(s.instruments)") }
+                    plugins.handle("pluginRemove", ["id": s.id, "sounds": true]) { [self] r, _ in
+                        if (r as? [String: Any])?["ok"] as? Bool != true || FileManager.default.fileExists(atPath: dir.path) {
+                            bad.append("Remove \(s.name): \(r ?? "nil")")
+                        }
+                        get(rest.dropFirst(), next)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Does the page's engine list all of `ids`?
+    private func listed(_ ids: [String], _ done: @escaping (Bool) -> Void) {
+        host.webView.callAsyncJavaScript("""
+            for (let i = 0; i < 60; i += 1) {
+              const l = new Set(window.__rig.engine.listInstruments().map((x) => x.ref.id));
+              if (ids.every((x) => l.has(x))) return true;
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            return false;
+            """, arguments: ["ids": ids], in: nil, in: .page) { r in
+            if case .success(let v) = r { done(v as? Bool == true) } else { done(false) }
+        }
+    }
+
+    /// A folder with this manifest alone, signed with this run's key.
+    private func signed(_ m: [String: Any], id: String, version v: String, in d: URL) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+            let md = try JSONSerialization.data(withJSONObject: m, options: [.sortedKeys])
+            try md.write(to: d.appendingPathComponent("manifest.json"))
+            let files = ["manifest.json": RigPluginFiles.sha256Hex(md)]
+            guard let msg = RigPluginSignature.message(id: id, version: v, files: files) else { return false }
+            try JSONSerialization.data(withJSONObject: ["alg": "ed25519", "keyId": Self.keyId, "files": files,
+                                                        "sig": try key.signature(for: msg).base64EncodedString()] as [String: Any])
+                .write(to: d.appendingPathComponent(RigPluginSignature.fileName))
+            return true
+        } catch { return false }
+    }
+
     // MARK: helpers
 
     private func item() -> [String: Any]? {
@@ -436,12 +555,17 @@ final class RigSelfTestPacks {
         write(v, sounds: n, to: d, sign: true, earlier: earlier, exports: exports)
         guard let z = zip(d, parent: false), n == 0 || zips[n] != nil else { return bad.append("no package \(v)") }
         http.set("/\(v).zip", z)
-        seq += 1
         var e: [String: Any] =
             ["id": Self.id, "name": "Selftest Pack", "version": v, "minRig": plugins.rigVersion, "description": "", "kind": "integration",
              "zip": ["url": "http://127.0.0.1:\(port)/\(v).zip", "sha256": RigPluginFiles.sha256Hex(z), "size": z.count]]
         if let s = zips[n] { e["soundPack"] = ["name": Self.name, "version": "\(n).0.0", "size": s.count] as [String: Any] }
-        var o: [String: Any] = ["seq": seq, "generated": "2026-12-23T00:00:00Z", "keyId": Self.keyId, "plugins": [e]]
+        publish(plugins: [e])
+    }
+
+    /// The catalogue as it is now.
+    private func publish(plugins: [[String: Any]], packs: [[String: Any]] = []) {
+        seq += 1
+        var o: [String: Any] = ["seq": seq, "generated": "2026-12-23T00:00:00Z", "keyId": Self.keyId, "plugins": plugins, "packs": packs]
         guard let canon = RigCanonicalJSON.encode(o), let sig = try? key.signature(for: canon) else { return }
         o["sig"] = sig.base64EncodedString()
         try? JSONSerialization.data(withJSONObject: o).write(to: tmp.appendingPathComponent("index.json"), options: [.atomic])

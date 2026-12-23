@@ -7,7 +7,7 @@
  * @returns {string}
  */
 export function pluginsSummary(data) {
-  const list = data && Array.isArray(data.plugins) ? data.plugins : [];
+  const list = data && Array.isArray(data.plugins) ? data.plugins.filter((p) => p.kind !== 'content') : []; // PACKS (D100)
   if (!list.length) return 'none installed';
   const run = list.filter((p) => p.state === 'running').length;
   const needs = list.filter((p) => p.enabled && Array.isArray(p.missing) && p.missing.length).length;

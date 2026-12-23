@@ -15,6 +15,7 @@ func testPacks(_ scratch: String) {
     testPackZip(root.appendingPathComponent("zip"))
     testPackPlace(root.appendingPathComponent("place"))
     testManySounds()
+    testSoundPacks(root.appendingPathComponent("soundpacks"))
     testPackBeside(root.appendingPathComponent("beside"))
     testPackStore(root.appendingPathComponent("store"))
 }
@@ -232,6 +233,64 @@ private func testPackStore(_ root: URL) {
     expect(again.packRecord(id) == r && store.packWanted(id) == true, "an update keeps the record, to the nanosecond, and the user's yes")
     try! store.remove(id)
     expect(store.packRecord(id) == nil && store.packWanted(id) == nil, "Remove forgets both")
+}
+
+/// PACKS (D100): a sound pack by itself: installed from the catalogue only, signed; the catalogue's own list for it.
+func testSoundPacks(_ root: URL) {
+    addUnitKey()
+    let id = "org.example.grand"
+    let zip: [String: Any] = ["url": "https://github.com/a/b/releases/download/v1/G.zip", "sha256": String(repeating: "a", count: 64), "size": 112_000_000]
+    func write(_ d: URL, _ more: [String: Any] = [:], sign: Bool = true) {
+        try? FileManager.default.removeItem(at: d)
+        try! FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        let pack = words(v2, zip)
+        let o: [String: Any] = ["api": "1.7", "id": id, "name": "Grand", "version": "1.0.0", "kind": "content", "minRig": "2.0.0", "author": "a",
+                                "license": "CC-BY-4.0", "permissions": [String: Any](), "soundPack": pack]
+        writeJSON(o.merging(more) { $1 }, d.appendingPathComponent("manifest.json"))
+        if sign { signFolder(d, id: id) }
+    }
+    let store = RigPluginStore(root: root.appendingPathComponent("Plugins"), persist: false), src = root.appendingPathComponent("src")
+    func stage(_ signed: Bool) -> String {
+        do {
+            let s = try store.stage(from: src, rigVersion: "2.9.0", requireSigned: signed)
+            let p = try store.commit(s, origin: "catalogue")
+            return p.manifest.entry == nil && p.manifest.pack?.downloads == true ? "installed" : "?"
+        } catch { return (error as? RigPluginFilesError)?.message ?? "\(error)" }
+    }
+    write(src)
+    expect(stage(true) == "installed", "a sound pack from the catalogue")
+    expect(stage(false).contains("More sounds"), "not from a folder")
+    write(src, ["content": ["samples": ["a"]]])
+    expect(stage(true).contains("content"), "nothing beside its sounds: \(stage(true))")
+    write(src, ["entry": "main.js"])
+    expect(stage(true).contains("runs no code"), "no code")
+
+    // the catalogue's own list
+    func entry(_ i: String, _ more: [String: Any]) -> [String: Any] {
+        var e = catalogEntry(i, "1.0.0", minRig: "2.9.0")
+        e["kind"] = "content"
+        e["soundPack"] = ["name": "Grand", "version": "1.0.0", "size": 112_000_000]
+        return e.merging(more) { $1 }
+    }
+    func parse(_ packs: Any, _ plugins: [[String: Any]]? = nil) -> Result<RigPluginCatalog, RigPluginCatalogError> {
+        var d = catalogDoc(plugins: plugins)
+        d["packs"] = packs
+        return RigPluginCatalog.parse(signCatalog(d))
+    }
+    let two = [entry("org.example.z", ["group": "grand", "label": "Full"]), entry("org.example.a", ["group": "grand", "label": "Small"])]
+    guard case .success(let c) = parse(two) else { return failures.append("packs: \(parse(two))") }
+    let rows = c.packOffers(installed: ["org.example.a": "1.0.0"], rigVersion: "2.9.0")
+    expect(rows.map { "\($0["id"]!) \($0["group"]!) \($0["label"]!) \($0["state"]!) \($0["size"]!)" }
+        == ["org.example.z grand Full install 112000000", "org.example.a grand Small installed 112000000"], "in the catalogue's order: \(rows)")
+    expect(c.offers(installed: [:], rigVersion: "2.9.0").count == 1, "none of them among the plugins")
+    expect(c.packOffers(installed: [:], rigVersion: "2.8.0").isEmpty, "one that needs a later Rig isn't offered")
+    expect(c.installCheck("org.example.z", installed: nil, rigVersion: "2.9.0") == nil
+        && c.update("org.example.z", installed: "0.9.0", rigVersion: "2.9.0")?.version == "1.0.0", "installed and updated as a plugin is")
+    for (why, bad) in [("a plugin", [catalogEntry("org.example.p", "1.0.0")]), ("no soundPack", [entry("org.example.z", ["soundPack": NSNull()])]),
+                       ("half a group", [entry("org.example.z", ["group": "grand"])]), ("twice", [two[0], two[0]]),
+                       ("in both lists", [entry("com.ryanmye.setflow", [:])])] as [(String, [[String: Any]])] {
+        if case .success = parse(bad) { failures.append("packs: \(why) was taken") }
+    }
 }
 
 /// D95: 320 recordings: the manifest may be 192 KiB and the list's answer 256 KiB, both from API 1.6 only.

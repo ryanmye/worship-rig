@@ -48,8 +48,13 @@
 //                                        left empty, dropped (an optional host or number: review N7)
 //   rig.plugins.logs(id)               → {lines:[{at, level, text}]}   cleaned and redacted by the host
 //   rig.plugins.onChange(cb)           → unsubscribe; cb() when a plugin's state, status or logs changed (coalesced)
-//   rig.plugins.watch(on)              → Settings › Plugins is on show or not: Swift pushes changes only while
+//   rig.plugins.watch(on, who)         → Settings › Plugins is on show or not: Swift pushes changes only while
 //                                        it is (review N9)
+// PACKS (2.9, D100: sound packs, Settings › Sounds & Samples › More sounds; shared/sound-packs.js):
+//   catalog(): packs [{id, name, version, description, size, group, label, state: install|installed|update|older}]: signed
+//                                        `content` plugins that have only a soundPack; entries of one group are its sizes
+//   installAvailable(id) of one        → also the yes to its sounds: they are on their way when it answers
+//   list() has the installed ones too (kind 'content'); getSounds, cancelDownload, soundIds and remove(id, true) as above
 // Lane PL3 (an importer's picks and runs; RigPluginImports, the same rigShell, registered only with the switch on):
 //   rig.plugins.grants(id)             → {grants:[{index, pick, label, types, picked}]}   picked: the name, or null
 //   rig.plugins.pickGrant(id, index)   → {ok, picked} | {ok:false, cancelled} | {ok:false, error}   the open panel
@@ -83,6 +88,7 @@
     });
   };
   var bars = [];
+  var watching = Object.create(null);
   shell.pluginProgress = function (p) {
     bars.slice().forEach(function (cb) {
       try { cb(p); } catch (e) { console.warn('[rig] plugin progress handler failed', e); }
@@ -138,7 +144,11 @@
       return shell.call('pluginSetSettings', { id: str(id), values: obj(values), secrets: obj(secrets),
         unset: Array.isArray(unset) ? unset.filter(function (k) { return typeof k === 'string'; }) : [] });
     },
-    watch: function (on) { return shell.call('pluginWatch', { on: on === true }); },
+    // PACKS (2.9, D100): Settings › Sounds & Samples watches too (`who`): Swift pushes while either is on show
+    watch: function (on, who) {
+      watching[str(who) || 'plugins'] = on === true;
+      return shell.call('pluginWatch', { on: Object.keys(watching).some(function (k) { return watching[k]; }) });
+    },
     logs: byId('pluginLogs'),
     grants: byId('pluginGrantList'),
     pickGrant: function (id, index) {

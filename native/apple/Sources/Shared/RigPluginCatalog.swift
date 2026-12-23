@@ -8,6 +8,7 @@
 //                 "soundPack"?: {"name", "version", "size"},   (Rig 2.8, D96; in "newer" and "large" too)
 //                 "newer"?: [{"version", "minRig", "description"?, "zip": {…}, "permissionsSummary"?}],
 //                 "large"?: [the same]}],
+//    "packs"?: [the same entry, kind "content", with its "soundPack", and "group"? "label"?],   (Rig 2.9, D100)
 //    "revoked": [{"id", "versions": ["1.0.0"]}],
 //    "sig": "<base64 Ed25519>"}
 // `sig` is keyId's signature over RigCanonicalJSON of the whole object with "sig" removed (no detached file).
@@ -20,6 +21,9 @@
 //               than the entry's and listed once.
 //   large       (Rig 2.8, D95) the same list again, for releases with a zip over 72 MiB: Rig 2.2 reads `newer` and
 //               refuses the whole catalogue for one such zip in it. Rigs before 2.8 don't look at `large`.
+//   packs       (Rig 2.9, D100) sound packs, in a list of their own: Rig 2.1 to 2.8 would show one in `plugins` as a plugin that
+//               needs a later Rig, and don't look at `packs`. Settings › Sounds & Samples offers them (`packOffers`), Plugins
+//               doesn't. Entries with one `group` are sizes of one pack, each with its `label`.
 //   pick        the release this Rig works with: the highest version, not withdrawn, whose minRig it meets, among
 //               the entry, its `newer` and its `large`; when none fits, the one with the lowest minRig (needs-rig names it).
 //               Offers, updates, installs and the package checks all go through it.
@@ -54,6 +58,13 @@ struct RigPluginCatalogEntry: Equatable {
     let sha256: String
     let size: Int
     let permissionsSummary: [String]
+    /// PACKS (D100): it is in the catalogue's `packs`.
+    var shelf: Shelf? = nil
+    struct Shelf: Equatable {
+        /// Entries of one group are sizes of one pack.
+        let group: String
+        let label: String
+    }
     /// PLUGSOUNDS (D96): the sounds that come with it. Only said here: what is fetched is what its signed manifest names.
     var pack: Pack? = nil
     struct Pack: Equatable {
@@ -75,6 +86,7 @@ struct RigPluginCatalog {
     let generated: String
     let keyId: String
     /// Each entry's own release (what Rig 2.1 reads). Use `pick`, not these, for anything this Rig offers or installs.
+    /// The `packs` are in here too (`shelf`), after the plugins.
     let plugins: [RigPluginCatalogEntry]
     /// id → its `newer` and `large` releases (absent when it has none).
     let newer: [String: [RigPluginCatalogEntry]]
@@ -132,21 +144,29 @@ struct RigPluginCatalog {
         guard let generated = o["generated"] as? String, generated.count <= 64 else {
             return bad("invalid", "generated")
         }
-        guard let list = o["plugins"] as? [Any], list.count <= maxEntries else { return bad("invalid", "plugins") }
+        guard let listed = o["plugins"] as? [Any], listed.count <= maxEntries else { return bad("invalid", "plugins") }
+        guard let packs = (o["packs"] ?? [Any]()) as? [Any], packs.count <= maxEntries else { return bad("invalid", "packs") }
         var entries: [RigPluginCatalogEntry] = []
         var newer: [String: [RigPluginCatalogEntry]] = [:]
         var seen = Set<String>()
-        for (i, x) in list.enumerated() {
+        for (k, x) in (listed + packs).enumerated() {
+            let onShelf = k >= listed.count, at = onShelf ? "packs[\(k - listed.count)]" : "plugins[\(k)]"
             switch entry(x, testOrigin: testOrigin) {
-            case .failure(let m): return bad("invalid", "plugins[\(i)]: \(m.message)")
-            case .success(let e):
-                guard seen.insert(e.id).inserted else { return bad("invalid", "plugins[\(i)]: \(e.id) listed twice") }
+            case .failure(let m): return bad("invalid", "\(at): \(m.message)")
+            case .success(var e):
+                guard seen.insert(e.id).inserted else { return bad("invalid", "\(at): \(e.id) listed twice") }
+                if onShelf {
+                    guard let s = shelf(x as? [String: Any] ?? [:], e) else {
+                        return bad("invalid", "\(at): a sound pack is kind content, with soundPack, and group and label together")
+                    }
+                    e.shelf = s
+                }
                 entries.append(e)
                 var more: [RigPluginCatalogEntry] = []
                 for field in ["newer", "large"] { // LEAN (D95): `large` holds what Rig 2.2 can't read
                     switch laterReleases((x as? [String: Any])?[field], field, of: e, after: more,
                                          testOrigin: testOrigin) {
-                    case .failure(let m): return bad("invalid", "plugins[\(i)].\(m.message)")
+                    case .failure(let m): return bad("invalid", "\(at).\(m.message)")
                     case .success(let list): more += list
                     }
                 }
@@ -181,6 +201,15 @@ struct RigPluginCatalog {
         guard let name = e["name"] as? String, RigPluginText.isPlain(name, min: 1, max: 64) else { return bad("name") }
         guard let kind = e["kind"] as? String, RigPluginManifest.kinds.contains(kind) else { return bad("kind") }
         return release(e, id: id, name: name, kind: kind, description: "", testOrigin: testOrigin)
+    }
+
+    /// PACKS (D100): an entry of `packs`; nil: it isn't one.
+    private static func shelf(_ o: [String: Any], _ e: RigPluginCatalogEntry) -> RigPluginCatalogEntry.Shelf? {
+        guard e.kind == RigPluginManifest.Kind.content.rawValue, e.pack != nil else { return nil }
+        if o["group"] == nil && o["label"] == nil { return .init(group: e.id, label: "") }
+        guard let g = o["group"] as? String, RigPluginManifest.matches(g, "[a-z0-9][a-z0-9-]{0,31}"),
+              let l = o["label"] as? String, RigPluginText.isPlain(l, min: 1, max: 24) else { return nil }
+        return .init(group: g, label: l)
     }
 
     /// CATALOG (D69): an entry's `newer` or `large` (absent: none). The entry `top` was checked first, and `after` is what
@@ -275,7 +304,7 @@ struct RigPluginCatalog {
     /// PLUGFOLDER (D66): an id in `fromFolder` (installed from a folder) is state `folder`: the catalogue never
     /// replaces it (RigPluginStore.originClash).
     func offers(installed: [String: String], fromFolder: Set<String> = [], rigVersion: String) -> [[String: Any]] {
-        plugins.compactMap { pick($0, rigVersion: rigVersion) }.map { e in
+        plugins.filter { $0.shelf == nil }.compactMap { pick($0, rigVersion: rigVersion) }.map { e in
             var o: [String: Any] = ["id": e.id, "name": RigPluginText.display(e.name, max: RigPluginText.nameMax),
                                     "version": e.version, "minRig": e.minRig, "kind": e.kind, "size": e.size,
                                     "description": RigPluginText.display(e.description,
@@ -288,6 +317,19 @@ struct RigPluginCatalog {
             if let v = installed[e.id] { o["installed"] = v }
             if let p = e.pack { o["soundPack"] = ["name": p.name, "version": p.version, "size": p.size] }
             return o
+        }
+    }
+
+    /// PACKS (D100): Settings › Sounds & Samples › More sounds: the sound packs this Rig can have, in the catalogue's order. One
+    /// that needs a later Rig isn't shown: there is nothing to do about it here.
+    func packOffers(installed: [String: String], rigVersion: String) -> [[String: Any]] {
+        plugins.compactMap { top in
+            guard let s = top.shelf, let e = pick(top, rigVersion: rigVersion), let p = e.pack,
+                  Self.fits(e, rigVersion) else { return nil }
+            return ["id": e.id, "name": RigPluginText.display(e.name, max: RigPluginText.nameMax), "version": e.version,
+                    "description": RigPluginText.display(e.description, max: RigPluginText.descriptionMax),
+                    "size": p.size, "group": s.group, "label": RigPluginText.display(s.label, max: 24),
+                    "state": Self.state(e, installed: installed[e.id], rigVersion: rigVersion)]
         }
     }
 

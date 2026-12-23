@@ -32,6 +32,7 @@ import { pluginsSummary } from '../shared/plugin-summary.js';
 import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, parseField, HEARING_WORDS, UNSIGNED_LINE,
   SIGNED_LINE, FOLDER_LINE, FOLDER_SIGNED_LINE, countText, packAsk, packLine, sizeText } from '../shared/plugin-sheet.js';
 import { songsUsing, usageText } from '../shared/sample-usage.js';
+import { isSoundPack } from '../shared/sound-packs.js';
 
 /** So many of a plugin's own recordings are listed on its page as they are; more are folded away (SOUNDS, D95). */
 const SOUNDS_SHOWN = 12;
@@ -320,7 +321,8 @@ export function mountPlugins(d) {
       return;
     }
     const before = data.plugins;
-    data = { plugins: r.plugins, problems: isObj(r.problems) ? r.problems : {}, safeStart: r.safeStart === true,
+    // PACKS (D100): a sound pack is no plugin to its user: Settings › Sounds & Samples has it
+    data = { plugins: r.plugins.filter((p) => !isSoundPack(p)), problems: isObj(r.problems) ? r.problems : {}, safeStart: r.safeStart === true,
       paused: r.paused === true, developer: r.developer === true };
     if (!loaded) catVersions = versions(); // the first list: Available was asked for with it
     loaded = true;
@@ -384,6 +386,7 @@ export function mountPlugins(d) {
   }
   const unbar = typeof api.onProgress === 'function' ? api.onProgress((p) => {
     if (!isObj(p) || typeof p.id !== 'string' || destroyed) return;
+    if (!bars.has(p.id) && !byId(p.id)) return; // a sound pack's (settings-packs.js)
     if (p.over === true) bars.delete(p.id);
     else bars.set(p.id, { ...bars.get(p.id), got: Number(p.got) || 0, total: Number(p.total) || 0 });
     drawBars();

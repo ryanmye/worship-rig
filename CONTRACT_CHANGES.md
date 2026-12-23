@@ -18922,3 +18922,22 @@ one that says 1.7 with "needs plugin API 1.7", as they do every newer minor.
 test/unit/plugins/keys.test.mjs (the ear, the host over the real controller, the privacy rules, `away`, `room`), manifest-schema (5 vectors), swift-unit
 `testPlayerKeys`, core `pluginlevel` "AFTERGLOW", settings "Plugins (AFTERGLOW)", and the self-test's plugins-play row: its plugin listens, hears the
 player's note and none of its own, Rig's list says so, and PANIC tells it to forget. The SDK's side is `rigbuild/29/afterglow-sdk.patch`.
+
+## PACKS (2.9): sound packs to download, in Settings (D100)
+
+Mac only.
+
+- **Manifest** (plugin API 1.7): kind `content` with `soundPack` (its `url`, `sha256` and `size` required) and without `content`. With both, or with
+  code or permissions, it is refused. `RigPluginStore.stage` takes one only from the catalogue.
+- **Catalogue**: top-level `packs`, the entries of `plugins` with kind `content` and `soundPack`, optionally `newer`, and optionally `group` and `label`
+  (together: entries of one group are the sizes of one row). An id is in one list only. Rig 2.8 and earlier ignore it.
+  `RigPluginCatalogEntry.shelf`, `packOffers`.
+- **`rig.plugins`**: `catalog().packs` `[{id, name, version, description, size, group, label, state}]`; `installAvailable(id)` of one approves it and starts its
+  sounds; `list()` has the installed ones with kind `content`; `watch(on, who)`: Settings › Sounds & Samples watches beside Plugins.
+- **Page**: `shared/sound-packs.js` (rows, words), `views/settings-packs.js` (loaded when Sounds & Samples is first shown and `rig.plugins.catalog` exists).
+  `pluginsSummary` and Settings › Plugins leave kind `content` out.
+- **SDK**: `rigbuild/29/packs-sdk.patch`, on afterglow-sdk.patch: spec §9.14 and §19.3, the schema, `rigp` (API 1.7; `catalogue add` puts a sound pack
+  into `packs`, `--group`, `--label`).
+
+Tests: swift-unit `testSoundPacks` and 4 manifest vectors, test/unit/plugins/sound-packs, settings "More sounds (D100)", self-test `plugins-packs` (two
+packs through Get and Remove; `RIG_SELFTEST_PACK_ZIPS=<zip>:<zip>` takes real ones). The plugin rows' budget is 157 s, check.sh's outer limit 357 s.
