@@ -30,6 +30,8 @@
 //     last check  RigPluginAutoUpdate.check when an update is staged and again right before it is installed. Not while a
 //                plugin plays or this one has a window or an import open (RigPlugins.updateBusy)
 //     notice      "X updated to version 1.2.0.", not while Perform is locked (main.js __rigShell.pluginUpdated)
+//   PLUGSOUNDS (Rig 2.8, D96): an update's own sampled sounds are made ready before it is asked for a quiet moment, and go in
+//                right after it (RigPluginPacks); an install's bar counts them too
 // Tests only, gated like RIG_UPDATE_FEED (RigUpdate.feedAllowed: a Debug build, the self-test, or the
 // RigUpdateFeedAllowed default): RIG_PLUGIN_CATALOG (a file path / file URL, or an http://127.0.0.1 or https URL),
 // RIG_PLUGIN_DOWNLOAD_BASE (packages from that origin instead of GitHub) and RIG_PLUGIN_TEST_KEY ("test-…:base64",

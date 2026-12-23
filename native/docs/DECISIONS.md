@@ -1712,3 +1712,28 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **48 is as many as a list can hold and still be read.** The sidebar already drew more than five as the system's own list. The menu
   bar's card and the phones had only arrows: 24 taps to the other end. There the name now opens a list, from six options on; the
   arrows stay. The phones use their own (a finger knows it); the popover draws one over the card, as it does for the drone's keys.
+
+## D96: A plugin brings its own sounds (Rig 2.8, plugin API 1.6; owner's ask, 2026-12-22)
+
+- The ask: "can you also make it so that you can download sounds automatically while downloading plugin, and it's one process?" Until
+  now a plugin with sampled instruments of its own meant a second download, an unzip, a drag into My Samples and Rescan, and nobody was
+  told when that folder had grown old.
+- **One button, one bar, one line in the sheet** ("Bring its own sounds, 155 MB, into My Samples"), and a quiet "Without the sounds". The
+  sheet still comes before the first byte of them: they are the user's folder and the user's disk. The plugin runs meanwhile.
+- **The manifest names them** (`soundPack`), so the plugin's signature covers them: address, size, SHA-256 and the digest of the files.
+  The catalogue only repeats name and size, to say so in Available. Rig fetches from GitHub's release assets, as plugins do, and
+  nowhere else. Not chosen: a pack signed and listed by itself. It would be a second thing to publish, revoke and trust, and no pack
+  is shared by two plugins.
+- **A folder is known by what is in it.** Its digest covers every file's path and hash. So a folder put there by hand is recognised and
+  looked after, the same sounds are never fetched twice, and the manifest's `earlier` tells an old release from a folder the user has
+  changed. **A changed one is never written over**: Rig says so and offers Replace, which puts it in the Trash.
+- **Never half a folder**: made ready in a hidden folder beside it, checked, then the two change places in one step.
+- **Updates** go in with the plugin at the same quiet moment. If the sounds can't be had, the plugin updates alone and says what is
+  missing; Rig tries again with its next check. Nobody who was never asked gets a download: only a folder that is there already is
+  kept up to date. A folder the user deleted stays deleted.
+- **Only sound and text**, one folder, no songs: a plugin asks for its songs (`songs.make`), and the user sees whose they are.
+- **512 MiB** for the zip, 640 MiB unpacked, 4000 files, 64 MiB a file, and 1 GiB has to stay free. The largest one known is 155 MB and
+  may become 250. Twice that leaves room for years, and is about half an hour on a slow line. A longer download than that would
+  need a page of its own.
+- Not chosen: the sounds inside the plugin's zip. Each release of the plugin would download them again, the catalogue holds 160 MiB, and
+  My Samples would not have them for anything else.

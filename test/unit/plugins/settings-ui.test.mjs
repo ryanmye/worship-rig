@@ -262,7 +262,7 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
     { m: 'pluginList' }, { m: 'pluginInstallFromFolder' }, { id: 'a.b', m: 'pluginReload' },
     { id: 'a.b', version: '1.0.0', permissions: { notify: true }, m: 'pluginApprove' },
     { id: 'a.b', on: false, m: 'pluginSetEnabled' },
-    { id: 'a.b', m: 'pluginStart' }, { id: 'a.b', m: 'pluginStop' }, { id: 'a.b', m: 'pluginRemove' },
+    { id: 'a.b', m: 'pluginStart' }, { id: 'a.b', m: 'pluginStop' }, { id: 'a.b', m: 'pluginRemove', sounds: false },
     { id: 'a.b', m: 'pluginSettings' },
     { id: 'a.b', values: { n: 1 }, secrets: { token: 's' }, unset: ['host'], m: 'pluginSetSettings' },
     { id: 'a.b', values: {}, secrets: {}, unset: [], m: 'pluginSetSettings' }, { id: '', m: 'pluginLogs' },

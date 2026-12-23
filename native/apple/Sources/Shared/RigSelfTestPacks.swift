@@ -155,7 +155,7 @@ final class RigSelfTestPacks {
         try? Data("mine".utf8).write(to: folder.appendingPathComponent("a/note.txt"))
         release("1.3.0", sounds: 1)
         catalog?.refresh(reason: "self-test")
-        wait("1.3.0, the folder left alone", { self.version() == "1.3.0" && self.state() == "changed" }) { [self] in
+        wait("1.3.0, the folder left alone", { self.version() == "1.3.0" && self.state() == "changed" && self.heard("changed") }) { [self] in
             if (try? String(contentsOf: folder.appendingPathComponent("a/note.txt"), encoding: .utf8)) != "mine" { bad.append("the user's file is gone") }
             call("pluginPackReplace") { _ in }
             wait("replaced", { self.state() == "ready" && self.digest() == self.digests[1] && self.heard("ready")

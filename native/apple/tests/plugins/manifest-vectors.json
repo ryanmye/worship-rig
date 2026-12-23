@@ -4597,6 +4597,250 @@
     "code": "invalid",
     "field": "permissions.songs"
    }
+  },
+  {
+   "name": "PLUGSOUNDS: a folder of sounds",
+   "base": "integration",
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "Moods sounds",
+     "version": "1.1.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 161447702,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "url": "https://github.com/example/moods/releases/download/v1/Moods-sounds-1.1.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 154784416
+    }
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PLUGSOUNDS: without a download",
+   "base": "integration",
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "Moods sounds",
+     "version": "1.1.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 161447702,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ]
+    }
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PLUGSOUNDS: needs API 1.6",
+   "base": "integration",
+   "set": {
+    "api": "1.5",
+    "soundPack": {
+     "name": "Moods sounds",
+     "version": "1.1.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 161447702,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "url": "https://github.com/example/moods/releases/download/v1/Moods-sounds-1.1.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 154784416
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   },
+   "host": true
+  },
+  {
+   "name": "PLUGSOUNDS: an importer can't bring any",
+   "base": "importer",
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "Moods sounds",
+     "version": "1.1.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 161447702,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "url": "https://github.com/example/moods/releases/download/v1/Moods-sounds-1.1.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 154784416
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   }
+  },
+  {
+   "name": "PLUGSOUNDS: a path for a name",
+   "base": "integration",
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "../Samples",
+     "version": "1.1.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 161447702,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "url": "https://github.com/example/moods/releases/download/v1/Moods-sounds-1.1.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 154784416
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   }
+  },
+  {
+   "name": "PLUGSOUNDS: half a download",
+   "base": "integration",
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "Moods sounds",
+     "version": "1.1.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 161447702,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "url": "https://github.com/example/moods/releases/download/v1/Moods-sounds-1.1.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   }
+  },
+  {
+   "name": "PLUGSOUNDS: over 512 MiB",
+   "base": "integration",
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "Moods sounds",
+     "version": "1.1.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 161447702,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "url": "https://github.com/example/moods/releases/download/v1/Moods-sounds-1.1.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 536870913
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   }
+  },
+  {
+   "name": "PLUGSOUNDS: over 640 MiB of files",
+   "base": "integration",
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "Moods sounds",
+     "version": "1.1.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 671088641,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "url": "https://github.com/example/moods/releases/download/v1/Moods-sounds-1.1.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 154784416
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   }
+  },
+  {
+   "name": "PLUGSOUNDS: no digest",
+   "base": "integration",
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "Moods sounds",
+     "version": "1.1.0",
+     "bytes": 161447702,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "url": "https://github.com/example/moods/releases/download/v1/Moods-sounds-1.1.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 154784416
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   }
+  },
+  {
+   "name": "PLUGSOUNDS: no zip",
+   "base": "integration",
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "Moods sounds",
+     "version": "1.1.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 161447702,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "url": "https://github.com/example/moods",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 154784416
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   }
+  },
+  {
+   "name": "PLUGSOUNDS: an unknown field",
+   "base": "integration",
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "Moods sounds",
+     "version": "1.1.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 161447702,
+     "earlier": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "url": "https://github.com/example/moods/releases/download/v1/Moods-sounds-1.1.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 154784416,
+     "folder": "x"
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   }
   }
  ],
  "raw": [

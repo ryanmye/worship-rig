@@ -138,8 +138,8 @@ export function mountPlugins(d) {
     title: 'Pick a plugin’s folder, or the one that holds it and its sounds, to copy it into Worship Rig' });
   const folderEl = h('div.st-pl-folder', { 'data-testid': 'pl-folder-section' },
     h('h3.st-h3', { text: 'Add a plugin from a folder' }),
-    h('p.st-hint', { text: 'Got a plugin as a folder? Choose that folder, or the one that holds it and its sounds, and '
-      + 'Worship Rig copies it in. It stays off until you allow it.' }),
+    h('p.st-hint', { text: 'Got a plugin as a folder, with a manifest.json inside? Choose it, or the folder that holds it '
+      + 'and its sounds, and Worship Rig copies it in. It stays off until you allow it.' }),
     h('p.st-pl-unsigned', { 'data-testid': 'pl-folder-warning', text: 'Plugins from a folder aren’t checked by '
       + 'Worship Rig. Only add plugins you trust.' }),
     h('div.st-inline.st-pl-actions', {}, installBtn));

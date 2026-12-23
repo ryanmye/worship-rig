@@ -1600,6 +1600,7 @@ func testInstallAndFence(_ scratch: String) {
 let args = CommandLine.arguments
 if args.count > 2 && args[1] == "--classify" { classify(args[2]) }
 if args.count > 2 && args[1] == "--sign-vectors" { signVectors(args[2]) } // lane PLUGINS21 (signing.swift)
+if args.count > 4 && args[1] == "--sound-pack" { packFile(args[2], args[3], args[4]) } // PLUGSOUNDS (pack.swift)
 if args.count > 7 && args[1] == "--catalog-e2e" { catalogE2E(Array(args[2...7])) }
 runVectors(args.count > 1 ? args[1] : "manifest-vectors.json")
 testSemver()

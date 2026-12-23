@@ -80,6 +80,9 @@ private func testPackWords() {
     expect(told == "ready", "soundPack: in the welcome")
     let heard = [s.packEvent(["state": "old"]), s.instrumentsEvent()].map { $0?["name"] as? String }
     expect(heard == ["soundPack.changed", "instruments.changed"], "soundPack: the events")
+    // rigp computes the same (test/soundpack.test.mjs in the SDK)
+    let known = ["a.txt": "a", "b/c.md": "c", "manifest.json": #"{"instruments":[1]}"#].mapValues { RigPluginFiles.sha256Hex(Data($0.utf8)) }
+    expect(RigPluginPack.digest(known) == "5449edfa9c3501e431187780f883a2f7e09dabbadefd606254baf3cced8f2e5c", "the digest is rigp's")
     for (f, ok) in [("a/C4.m4a", true), ("manifest.json", true), ("CREDITS.md", true), ("a/run.sh", false), ("a/x", false),
                     ("songs/a.json", false), ("Songs/a.json", false), ("pack.json", false), ("a/pack.json", true), ("x.html", false)] {
         expect(RigPluginPack.allowed(f) == ok, "may a pack hold \(f)?")
@@ -217,4 +220,15 @@ private func testPackStore(_ root: URL) {
     expect(again.packRecord(id) == r && store.packWanted(id) == true, "an update keeps the record, to the nanosecond, and the user's yes")
     try! store.remove(id)
     expect(store.packRecord(id) == nil && store.packWanted(id) == nil, "Remove forgets both")
+}
+
+/// `plugin-unit --sound-pack <zip> <soundPack.json> <work folder>`: a zip that rigp made, as Rig unpacks it.
+func packFile(_ zip: String, _ words: String, _ work: String) -> Never {
+    let w = URL(fileURLWithPath: work), t = Date()
+    guard let o = try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: words))),
+          case .success(let s) = RigPluginPack.parse(o) else { print("the block was refused"); exit(1) }
+    switch RigPluginPack.unpack(URL(fileURLWithPath: zip), spec: s, work: w) {
+    case .failure(let e): print("refused: \(e.message)"); exit(1)
+    case .success(let (_, c)): print("ok \(c.files.count) files, \(c.bytes) bytes, \(Int(Date().timeIntervalSince(t) * 1000)) ms"); exit(0)
+    }
 }
