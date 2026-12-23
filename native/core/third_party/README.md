@@ -23,8 +23,6 @@ Notes:
 - pffft is the marton78 fork's split layout. Only the float transforms are compiled; `pffft_double.c`, the
   convolution helpers and SIMD back-ends for other targets are not vendored. SIMD selection is automatic (SSE on
   x86-64, NEON on arm64, scalar fallback); `pf_*` headers other than those listed are not needed.
-- pffft.c has one local change, for Windows only: the twiddles come from `cos`/`sin` rounded to float, since
-  Microsoft's `cosf`/`sinf` differ from glibc's in the last bit (Windows and Linux renders then compare closer).
 - miniaudio is NOT vendored here: it belongs to the Linux dev host (T09, `native/devhost/`).
 - Licence texts: `chromium/LICENSE` + `chromium/NOTICE.webaudio` (the WebKit-era Web Audio files' own copyright lines
   and BSD texts, Google 2010-2013 / Intel 2012, which the ports keep; small2-skeptic), `yyjson/LICENSE`,
