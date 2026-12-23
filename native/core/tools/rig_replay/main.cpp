@@ -1,6 +1,6 @@
 // rig_replay: play a list of timed bridge messages through the offline engine and say what it cost (LEAN, D94).
 //   rig_replay --messages FILE --app APPDIR [--samples MANIFEST] [--seconds N] [--skip N] [--sr N] [--wav OUT.wav]
-//              [--cache-mb N] [--hard-mb N] [--repeat N]
+//              [--cache-mb N] [--hard-mb N] [--repeat N] [--f32 1]
 // FILE: one JSON object a line, {"t": seconds, "m": {bridge message}}, by time; a message is posted up to a tenth of a
 // second ahead of its t. tools/lean/ambient-messages.mjs writes one for a mood of the Ambient plugin.
 // Prints one JSON line: render CPU (this thread's own time, so a busy Mac doesn't count) as a share of one core, the
@@ -167,6 +167,7 @@ int main(int argc, char **argv) {
   double seconds = 60, skip = 0, sr = 48000;
   uint32_t cacheMb = 0, hardMb = 0;
   int repeat = 1;
+  bool f32 = false;
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string a = argv[i], v = argv[i + 1];
     if (a == "--messages") messages = v;
@@ -178,6 +179,7 @@ int main(int argc, char **argv) {
     else if (a == "--wav") wav = v;
     else if (a == "--cache-mb") cacheMb = static_cast<uint32_t>(std::atoi(v.c_str()));
     else if (a == "--hard-mb") hardMb = static_cast<uint32_t>(std::atoi(v.c_str()));
+    else if (a == "--f32") f32 = v == "1";  // every sample at 32 bits, whatever its manifest or the song says
     else if (a == "--repeat") repeat = std::atoi(v.c_str());
     else {
       std::fprintf(stderr, "unknown option %s (see the head of tools/rig_replay/main.cpp)\n", a.c_str());
@@ -209,6 +211,7 @@ int main(int argc, char **argv) {
     cfg.app_dir = app.c_str();
     cfg.user_manifest = samples.empty() ? nullptr : samples.c_str();
     cfg.cache_mb = cacheMb;
+    if (f32) cfg.sample_storage = RIG_SAMPLES_F32;
     cfg.cache_hard_mb = hardMb;
     cfg.on_event = onEvent;
     cfg.event_user = &sink;
