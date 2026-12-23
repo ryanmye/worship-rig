@@ -19,8 +19,8 @@ struct WinIoOptions {
 
 /** Never NULL. No sound card or no MIDI is not a failure: the app runs, and the page and the log say so. */
 WinIo *win_io_create(const WinIoOptions &);
-/** Sets audio_*, midi_listen, midi_send, decode_file, free_decoded, stream_* and host_time_ns (and `user`, which they
- *  need); leaves struct_size and anything else alone. */
+/** Sets audio_*, midi_listen, midi_send, decode_file, free_decoded and host_time_ns (and `user`, which they
+ *  need); leaves struct_size and anything else alone. stream_* stays NULL: only plugins stream. */
 void win_io_fill_host(WinIo *, rig_host *);
 /** After rig_create: reports the ports, then device notices begin. */
 void win_io_attach(WinIo *, rig_engine *);

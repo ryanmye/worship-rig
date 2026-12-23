@@ -1,0 +1,23 @@
+// The io tests' main, and an operator new that counts what the audio thread asks for (it must be nothing).
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include "doctest.h"
+
+#include <atomic>
+#include <cstdlib>
+#include <new>
+
+#include "io_util.h"
+#include "runtime/rt_guard.h"
+
+std::atomic<long> g_rtAllocs{0};
+
+void *operator new(std::size_t n) {
+  if (rig::rt::inRender()) ++g_rtAllocs;
+  if (void *p = std::malloc(n ? n : 1)) return p;
+  throw std::bad_alloc();
+}
+void *operator new[](std::size_t n) { return operator new(n); }
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete[](void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void *p, std::size_t) noexcept { std::free(p); }

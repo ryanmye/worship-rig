@@ -10,7 +10,8 @@ This is an early version. Nobody has played it on a real Windows PC yet: please 
 It needs Windows 10 (22H2) or Windows 11 on a 64-bit Intel or AMD PC, and Microsoft's WebView2, which Windows 11 has.
 
 Something wrong? Settings > About > Copy details, then paste it into a new issue at
-https://github.com/ryanmye/worship-rig/issues and say what you did and what you heard.
+https://github.com/ryanmye/worship-rig/issues and say what you did and what you heard. If it is about sound or a
+keyboard, also run rig-win-probe.exe from this folder and paste what it prints (it plays nothing you can hear).
 
 Your songs, backups and settings: %APPDATA%\Worship Rig and %LOCALAPPDATA%\Worship Rig
 Your recordings and samples:      Music\Worship Rig

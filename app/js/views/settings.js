@@ -865,7 +865,7 @@ export function mountSettings(el, ctx) {
     const sel = S().midiInputId || 'first';
     const inputs = midi ? midi.inputs : [];
     const opts = [h('option', { value: 'first', text: 'First keyboard (automatic)' }), h('option', { value: 'all', text: 'All inputs' })];
-    for (const i of inputs) opts.push(h('option', { value: i.id, text: `${i.name}${i.virtual ? ' (virtual)' : ''}${i.state === 'disconnected' ? ' — unplugged' : ''}` }));
+    for (const i of inputs) opts.push(h('option', { value: i.id, text: `${i.name}${i.virtual ? ' (virtual)' : ''}${i.state === 'disconnected' ? ' — unplugged' : i.busy ? ' — in use by another program' : ''}` }));
     if (sel !== 'first' && sel !== 'all' && !inputs.some((i) => i.id === sel)) opts.push(h('option', { value: sel, text: 'Saved keyboard (not connected)' }));
     midiSelect.replaceChildren(...opts);
     midiSelect.value = sel;

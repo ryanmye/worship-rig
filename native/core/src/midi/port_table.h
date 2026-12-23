@@ -20,6 +20,7 @@ struct Port {
   bool connected = false;
   bool input = true;  // kind 'input' (else 'output')
   bool present = false;  // listed in the last report
+  bool busy = false;     // Windows: another program holds it (`busy: true` in the report and in json(), else absent)
   std::uint16_t legacyHash = 0;
 };
 
