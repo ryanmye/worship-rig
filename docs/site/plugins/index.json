@@ -1,6 +1,6 @@
 {
-  "seq": 5,
-  "generated": "2026-12-23T01:59:56.371Z",
+  "seq": 7,
+  "generated": "2026-12-23T04:55:43.358Z",
   "keyId": "rig-2026-a",
   "plugins": [
     {
@@ -24,6 +24,33 @@
         "Plays its own sounds, and sounds you add to it",
         "Plays notes on your instruments (stops when you play or press Panic)",
         "Adds its own songs to your library, and sees which instruments you have"
+      ],
+      "large": [
+        {
+          "version": "1.3.1",
+          "minRig": "2.8.0",
+          "description": "Generative music for Worship Rig: slow pads, light bells, a flute or a piano now and then, and real rain, wind or city underneath, in 26 moods. It adds each mood's song to your library when you first play it, follows your song's key, and pauses when you play. Its own sounds come along if you want them; without them it plays on Rig's own instruments. With Surround on, the music is all around you. Vary a piece, blend two, keep what you like.",
+          "zip": {
+            "url": "https://github.com/ryanmye/ambient/releases/download/v1.3.1/com.ryanmye.ambient-1.3.1.zip",
+            "sha256": "156f286c27ec966a04463dda1603e120b1c5d6e7a0c1755d5c17671f3b898505",
+            "size": 109977601
+          },
+          "permissionsSummary": [
+            "Sees the current song and your library's song list",
+            "Controls Rig (1 action)",
+            "Adds 29 controls to MIDI Learn and pedals",
+            "Adds a tab to Perform's sidebar",
+            "Opens its own window",
+            "Plays its own sounds, and sounds you add to it",
+            "Plays notes on your instruments (stops when you play or press Panic)",
+            "Adds its own songs to your library, and sees which instruments you have"
+          ],
+          "soundPack": {
+            "name": "Ambient sounds",
+            "version": "1.3.0",
+            "size": 241534063
+          }
+        }
       ]
     },
     {
@@ -68,5 +95,5 @@
     }
   ],
   "revoked": [],
-  "sig": "0LhRt1/VlAbf9aWvgBm2UCdEL4dmBsW3XmAZo8bEv3cL2s4p8GJcfs+OmaTovJBxmuwD3mdzkDCg+x/Nsc1NAQ=="
+  "sig": "ARF5QCGZXmkgW7TPToYsnYTLNo4Ws+mqU/RXord6TDDcHiuxU5cQepuh5n86ZnxSu262JpCuwgTF0CQWnORqAw=="
 }

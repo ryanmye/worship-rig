@@ -18748,7 +18748,9 @@ untouched; no new third-party code; no bridge change.
 - The reach here is what the mood played in half an hour, 6 semitones wider both ways (for the other keys). An hour with another seed
   went outside it once (Alley), never (Night), and the memory stayed.
 - 16 bits against 32: the difference is 89 to 92 dB under the music, -113 dBFS.
-- All 118 golden renders and the moods are the same bytes before and after the filters' change. (Apple's AAC decoder can give a file two
+- All 118 golden renders and the moods are the same bytes before and after the filters' change, on this M4. On x86 (SSE2) the renders
+  were not compared; there ctest `biquad` and `pluginlevel` compare the paired loops with the one-channel ones bit for bit (Linux in
+  every CI run, an Intel Mac in release-intel.yml). (Apple's AAC decoder can give a file two
   slightly different answers on one Mac, so a mood with .m4a samples has to be compared more than once.)
 
 ### Plugins: API 1.6 (minRig 2.8.0)

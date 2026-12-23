@@ -62,7 +62,13 @@ inline constexpr unsigned kPrefaultVoices = 16;
 // 11.1 us per voice -> fit 154 / 147 / 125 -> desktop 128 (53 % at the median cost, 61 % at the worst run).
 // iPad: the same fit with an assumed 2x slower core, (1600 - 2 x 218) / (2 x 9.4) = 62 -> 64.
 // PROVISIONAL until the Mac and the oldest supported iPad are measured (Mac list; ARCHITECTURE 7.1 "D4").
+// INTEL (D93): on a 2018 Mac mini's i7-8700B (GitHub's Intel machine, two runs) the costliest voice, dx-epiano, takes 20 to
+// 29 us, and 16 slots x 8 held notes of it 2840 to 4020 us: more than there is. The fit says 44 to 66 -> 64.
+#if defined(__APPLE__) && defined(__x86_64__)
+inline constexpr unsigned kAutoVoiceLimitDesktop = 64;
+#else
 inline constexpr unsigned kAutoVoiceLimitDesktop = 128;
+#endif
 inline constexpr unsigned kAutoVoiceLimitIpad = 64;
 // D4 R8 (E2): the manual choices (128 / 256 / 512, 0 = Off) are the contract's `config {voiceLimit}` enum
 // (native/contract), validated by the bridge schema; the unused copy that lived here is gone.
