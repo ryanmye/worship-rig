@@ -1765,3 +1765,16 @@ the app built from each revision into one cache, revisions alternating. "Loaded"
   machine, not a VM; a CI baseline needs check.sh to keep `webkit.log` on a pass (BACKLOG).
 - `page-hidden-flood`'s input delay can't go below 0 since REDPL8 (the stamp is whole ms, as the page's `Date.now()`).
 - `window-visible` and `window-timers` warn on this mini at all three revisions (not required).
+
+## MAC210: outputs, by hand (2.10, D101)
+
+Needs a Mac with something to plug in. Keep the volume low.
+
+1. Hold a pad, plug in headphones (a USB pair at another rate if there is one), pull them out: the pad goes on each time.
+2. Bluetooth headset as the Mac's output: switch it off while a pad plays, then on. The sound moves to the speakers and back by itself.
+3. The same with an interface **chosen in Settings › Sound**: off, the sound is on the Mac's default; on, it is back on the interface.
+4. Plug in a USB microphone or a webcam while a pad plays: no gap.
+5. Sleep for a minute with a pad on, wake: sound within about three seconds.
+6. A Mac without any output (a Mac Pro or a virtual machine): a red line, no page over the app; plug something in and it plays.
+7. An interface with four or more outputs: Edit › a sound › Advanced › Output › Out 3–4 plays there. A song with Glue up, Settings › Sound ›
+   Output names: Glue off for Out 3–4 changes that output only, without a click.
