@@ -10,7 +10,7 @@
 // Songs are never edited: a slot on a deleted sound shows "(not available)" until another is picked. Favorites
 // (settings.favoriteInstruments) keep the old id harmlessly.
 // A sound that can only go with the rest of its pack (its files share the pack's folder) ticks and unticks with its
-// pack mates; one the app can't delete at all (`blocked`) can't be ticked and says why.
+// pack mates (unticking any of them unticks it too); one the app can't delete at all (`blocked`) can't be ticked and says why.
 // While the panel is open it sets data-gb-import on <html>: the flag main.js, settings.js and the v6 Settings read as
 // "a panel over Settings owns Esc" (the GarageBand import's), so Esc closes this panel only.
 // Focus (skeptic S3): opening moves it into the panel (Close while loading, then the search box); every redraw puts
@@ -163,6 +163,8 @@ export function mountDeleteSamples(d) {
       if (on) selected.add(x.id);
       else selected.delete(x.id);
     }
+    // N6: a sound that goes only with its whole pack can't stay ticked without this one: Move to Trash would refuse it
+    if (!on) for (const x of sounds()) if (x.pack === s.pack && !x.alone) selected.delete(x.id);
     render();
   }
 
