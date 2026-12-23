@@ -70,7 +70,7 @@ switch ($Step) {
   'minute' { Card 'minute' 'a minute without*'; Finish }
   'app' { App; Finish }
   'rate' { Card 'rate' 'the rate is changed*'; Finish }
-  'off-on' { Card 'off-on' 'the device is switched off*'; Finish }
+  'off-on' { Card 'off-on' 'the output is switched off*'; Finish }
 }
 
 # ---- the card

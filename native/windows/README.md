@@ -2,7 +2,8 @@
 
 One program, `Worship Rig.exe`: the same engine (`native/core`, linked in) and the same page (`app/`) as the Mac app,
 in a Win32 window with Microsoft's WebView2. It was made without a Windows PC: GitHub's `windows-2025` runners build it
-and it tests itself there. **Nobody has heard it through a real sound card or played it with a real keyboard.**
+and it tests itself there. **Nobody has heard it through a real sound card or played it with a real keyboard**; through
+a virtual one it has played (below).
 
 ```
 page (app/, unchanged) -- webkit.messageHandlers.rig / .rigShell --> page/bridge.js -- chrome.webview --> webview.cpp
@@ -94,3 +95,34 @@ into an empty app; `test/fixtures/library-2x`). Results: `self-test.json`, `self
 where the installer put the app; then it uninstalls and checks that the program is gone and the songs' folders are not. A
 job of its own runs `--only sound` on the packaged app with a virtual sound card: the machine that makes the files never
 gets that driver.
+
+## Sound and MIDI (`src/io`)
+
+| file | what |
+|---|---|
+| `audio_out.*` | opens, follows the default, goes back to the chosen output, reopens a stream that ended. Any system |
+| `audio_driver_ma.cpp` | WASAPI through miniaudio (shared, IAudioClient3 where it gives small buffers), and the silent device |
+| `midi_io.*`, `midi_api_win.cpp` | ports, ids, hot-plug, clock out; WinMM |
+| `decode_mf.cpp`, `mp4_trim.*` | m4a through Media Foundation; where the music starts and ends |
+| `probe_main.cpp` | `rig-win-probe.exe` |
+
+`cmake -S native/windows/src/io` builds the logic and its tests on a Mac or Linux too. ctest: `win.io-audio`, `win.io-midi`,
+`win.io-decode` need no hardware (fakes, miniaudio's silent device, Windows' own encoder); `win.io-card` says NOT TESTED
+unless `RIG_CARD` is set.
+
+**Real WASAPI**: job `sound` of `windows.yml`, `ci/sound.ps1`, on windows-2025 and windows-2022, also alone on an earlier
+run's files (`-f parts=sound -f from_run=<id>`). The card is Scream 4.0 (MS-PL). What it took to learn:
+- its author's certificate has run out, so Windows asks whether to install it and devcon waits for ever; meanwhile the
+  device shows as "OK" without a driver. The job signs the driver's file list with a key made on that machine (GitHub's
+  machines run in test mode). Look at the driver, not at the status.
+- one card only: two share a static work item. A run with two ended with the machine gone (no logs, so that is a guess).
+- `UseIVSHMEM` without such a device makes it drop the sound instead of sending it over the network.
+- Windows won't remove its driver while it plays: the output is switched off in Windows' settings instead.
+
+Measured in run 51455402618, both systems: 64, 128 and 256 asked, 480 frames granted; 512 asked, 528 granted; 22 ms by
+Windows' figures; 440 Hz heard back from the mixer; 60 s without a hole; 48 to 44.1 kHz and back. The switched-off output
+and the callbacks of the device's own size (`noFixedSizedCallback`) came after it.
+
+**Never tried**: a real card and its delay, fewer than 480 frames granted, more than two outputs on hardware, moving
+between two real outputs, unplugging, Bluetooth, sleep, exclusive use by another program, any real MIDI port. Server 2025
+has no MIDI service, so nothing can send into WinMM there; `midiInProc` is one line around the tested function.

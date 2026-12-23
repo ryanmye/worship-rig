@@ -215,7 +215,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ always() && steps.rate.outcome != 'skipped' }}
         with: { name: "sound-${{ matrix.os }}-rate", path: native/windows/out/sound/rate, if-no-files-found: ignore, retention-days: 14 }
-      - name: The device goes and comes back  # last, as it may take the machine down
+      - name: The output goes and comes back  # last, in case it takes the machine down
         id: off-on
         if: ${{ !cancelled() && steps.outputs.outcome == 'success' }}
         shell: pwsh

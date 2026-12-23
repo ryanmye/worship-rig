@@ -65,6 +65,9 @@ class MaStream {
     dc.periods = 2;
     dc.performanceProfile = ma_performance_profile_low_latency;
     dc.noPreSilencedOutputBuffer = MA_TRUE;  // every frame is written
+    // Render when the device has room, as much as it takes. Otherwise miniaudio cuts the calls to the size asked for
+    // with a buffer of its own in between: callbacks come early or late by one, and AudioOut's "late" counts them.
+    dc.noFixedSizedCallback = MA_TRUE;
     dc.dataCallback = [](ma_device *d, void *o, const void *, ma_uint32 n) {
       auto *s = static_cast<MaStream *>(d->pUserData);
       auto *to = static_cast<float *>(o);
