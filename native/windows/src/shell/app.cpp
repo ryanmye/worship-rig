@@ -241,7 +241,7 @@ bool App::claim() {
   const std::wstring name = mutexName(paths_.data);
   mutex_ = CreateMutexW(nullptr, TRUE, name.c_str());
   if (mutex_ && GetLastError() != ERROR_ALREADY_EXISTS) {
-    CreateMutexW(nullptr, FALSE, L"WorshipRigRunning");  // setup.iss waits for it; held until the end
+    running_ = CreateMutexW(nullptr, FALSE, L"WorshipRigRunning");  // setup.iss waits for it; held until the end
     return true;
   }
   // the window may still be on its way up
@@ -444,7 +444,12 @@ int App::run(HINSTANCE instance, int show) {
   }
   const int code = static_cast<int>(m.wParam);
   delete test_;
-  log("ended");
+  if (update_) setup_ = update_->setupCommand(GetCurrentProcessId());
+  if (!setup_.empty()) {  // the setup asks these whether the app is still there
+    CloseHandle(std::exchange(mutex_, nullptr));
+    CloseHandle(std::exchange(running_, nullptr));
+  }
+  log(setup_.empty() ? "ended" : "ended; the update's setup takes over");
   return code;
 }
 
@@ -718,6 +723,7 @@ void App::closing() {
       if (ask(L"A recording is running", L"Stop it and close Worship Rig? The recording so far is kept.",
               {L"Stop recording and close", L"Cancel"}) != 0) {
         closing_ = false;
+        if (update_) update_->closeRefused();
         return;
       }
       web_.ask("return window.__rigShell.quitStop(3000);", 4000, [this, end](std::string v2, std::string e2) {

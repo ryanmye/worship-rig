@@ -8,6 +8,7 @@
 #include <limits>
 #include <sstream>
 
+#include "cards.h"
 #include "disk.h"
 #include "policy.h"
 #include "session.h"
@@ -934,4 +935,87 @@ TEST_CASE("the person's own sounds") {
   CHECK(disk::writeOver(mine / "index.json", R"([{"id":"u-1","label":"x","file":"../installed.json","frames":1,"rate":1,"channels":1,"bytes":1}])") == "");
   CHECK(st.list().empty());
   disk::remove(dir);
+}
+
+TEST_CASE("the card on the phones") {
+  const auto ids = [](const J &items) {
+    std::string s;
+    for (const J &x : cards::pick(items)) s += (s.empty() ? "" : " ") + x["id"].str();
+    return s;
+  };
+  // Ambient 1.0's panel: status, the main button, texts, the mood, more choices, sliders, rows
+  J panel = json(R"([{"type":"status","id":"status"},{"type":"button","id":"toggle","label":"Stop","style":"primary"},{"type":"text","id":"chord"},
+    {"type":"choice","id":"mood"},{"type":"choice","id":"key"},{"type":"slider","id":"pad"},{"type":"slider","id":"bells"},
+    {"type":"row","items":[{"type":"button","id":"mutate","label":"Mutate"}]}])");
+  CHECK(ids(panel) == "status toggle mood pad");
+  CHECK(ids(json(R"([{"type":"row","items":[{"type":"toggle","id":"t"}]},{"type":"button","id":"p","style":"primary"}])")) == "p");
+  CHECK(ids(json(R"([{"type":"row","items":[{"type":"toggle","id":"t"}]}])")) == "t");
+  panel.items()[2].set("mini", true);
+  panel.items()[6].set("mini", true);
+  CHECK(ids(panel) == "chord bells");
+  CHECK(ids(J::arr()).empty());
+
+  cards::Phones c;
+  const auto now = [&] {
+    std::string s;
+    for (const auto &e : c.list()) s += (s.empty() ? "" : " ") + e.id + ":" + cards::name(e.play) + (e.open ? "+" : "");
+    return s;
+  };
+  using Ids = std::vector<std::string>;
+  c.able = {"amb", "bed"};
+  CHECK(now() == "");
+  CHECK(c.can() == Ids{"amb", "bed"});
+  c.open = {"amb"};
+  CHECK(now() == "amb:stopped+");
+  c.plays.heard("bed", true, "");
+  c.plays.heard("amb", true, "");
+  CHECK(now() == "amb:playing+ bed:playing");
+  c.plays.heard("amb", true, "player");  // its notes stopped, its rain goes on
+  CHECK(now() == "amb:playing+ bed:playing");
+  c.plays.heard("amb", false, "");
+  CHECK(now() == "amb:paused+ bed:playing");
+  c.plays.heard("amb", false, "panic");
+  c.open = {};
+  CHECK(now() == "bed:playing");
+  CHECK(c.can() == Ids{"bed", "amb"});
+  c.plays.heard("bed", false, "");
+  CHECK(now() == "");
+  c.open = {"amb", "old"};
+  c.able = {"bed"};
+  CHECK(now() == "");
+  CHECK(c.gone() == Ids{"amb", "old"});
+  c.saw(7);
+  c.saw(5);
+  CHECK(c.ack == 7);
+  for (const char *x : {"a", "b", "d", "e"}) c.plays.heard(x, true, "");
+  CHECK(c.can() == Ids{"e", "d", "b"});
+
+  // a press on a phone, and that it never counts as the person's at the PC
+  const std::pair<const char *, const char *> gated[] = {{"window.open", "{}"}, {"sounds.import", "{}"}, {"surround.set", R"({"mode":"headphones"})"},
+      {"soundPack.get", "{}"}, {"songs.make", R"({"name":"C","force":true,"song":{"places":[{"instrument":[{"kind":"pad"}]}]}})"}};
+  std::set<std::string> extra = {"panel.set"};
+  for (const auto &[m, a] : gated) extra.insert(m);
+  const std::string pack = R"({"soundPack":{"name":"T sounds","version":"1.0.0","files":")" + std::string(64, 'a') + R"(","bytes":1}})";
+  const auto open = [&] {
+    Session s = session({R"({"panel":true,"window":true,"sounds":true,"songs":true,"play":true})", "1.6", "integration", pack}, extra);
+    s.message(call(1, "panel.set", R"({"items":[{"type":"status","id":"s","text":"x"},{"type":"button","id":"go","label":"Stop","style":"primary","pressed":true},
+      {"type":"slider","id":"pad","label":"Pad","min":0,"max":1,"value":0.5},{"type":"slider","id":"other","label":"O","min":0,"max":1,"value":0.5}]})"), 0.1);
+    return s;
+  };
+  Session s = open();
+  CHECK(!s.phoneInput("go", J(), true, 1).none());
+  CHECK(s.phoneInput("go", J(), false, 1).none());
+  CHECK(!s.phoneInput("go", J(), J(), 1).none());
+  CHECK(s.phoneInput("pad", 2, J(), 1)["data"]["value"].num() == 1);
+  CHECK(s.phoneInput("other", 0.1, J(), 1).none());
+  CHECK(s.phoneInput("s", J(), J(), 1).none());
+  CHECK(!cards::same(json(R"({"type":"button","label":"Stop"})"), "Start"));
+  CHECK(cards::same(json(R"({"type":"button","label":"Stop"})"), "Stop"));
+  for (const auto &[m, a] : gated) {
+    Session t = open();
+    CHECK(!t.phoneInput("go", J(), true, 5).none());
+    CHECK_MESSAGE(code(t.message(call(10, m, a), 5.1)) == "refused", m);
+    t.userInput(6);
+    CHECK_MESSAGE(went(t.message(call(11, m, a), 6.1)) == m, m);
+  }
 }

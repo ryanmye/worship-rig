@@ -14,6 +14,7 @@
 #include <string>
 #include <thread>
 
+#include "cards.h"
 #include "page.h"
 #include "runner.h"
 #include "store.h"
@@ -47,6 +48,11 @@ class PluginHost final : public rigplug::Runs {
   void launch(bool safeStart) { store_->launch(safeStart); }
   /** Another document is in the app's page: what it held for plugins went with it. */
   void pageReloaded();
+  /** The phones' cards of the plugins that play (src/remote): `publish` sends what they may see, false = no remote. */
+  std::function<bool(const std::string &json)> publish;
+  void phone(const std::string &json);
+  /** The remote's server started or stopped: it knows nothing yet, and no phone has a card open. */
+  void remoteChanged();
   /** Everything stops now; the app closes. */
   void quit();
 
@@ -131,7 +137,16 @@ class PluginHost final : public rigplug::Runs {
   J invoke(const std::string &id, const std::string &name);
   J tabs();
   void pushTabs();
+  J tab(const rigplug::Installed &p);
   bool input(const std::string &id, const std::string &item, const J &value);
+  bool isShown(const std::string &id) const;
+  void showing(const std::string &id, const std::function<void()> &change);
+  void sounding(const std::string &id, const std::string &why);
+  void phonesAble(const std::vector<rigplug::Installed> &all);
+  void phonesOpen(const std::vector<std::string> &ids);
+  void phonesChanged();
+  void publishPhones();
+  bool phoneSaid(const J &m);
   std::string openWindow(const std::string &id);
   void setPlayUnder(const std::string &id, bool on);
 
@@ -169,6 +184,9 @@ class PluginHost final : public rigplug::Runs {
   std::map<std::string, bool> panelShown_;
   std::string tabsSent_;
   bool tabsPending_ = false;
+  rigplug::cards::Phones phones_;
+  std::string phonesSent_;
+  bool phonesPending_ = false;
   bool picking_ = false;
 
   std::unique_ptr<Work> files_, decoding_;

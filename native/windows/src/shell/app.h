@@ -13,6 +13,7 @@
 
 #include "files.h"
 #include "remote_shell.h"
+#include "update.h"
 #include "webview.h"
 #include "win_io.h"
 
@@ -58,6 +59,9 @@ class App {
   /** Runs `f` on the UI thread, in order, outside any browser callback. Any thread. */
   void post(std::function<void()> f);
   void log(const std::string &s) { log_.line(s); }
+  /** Not empty once `run` has ended with an update due: the setup's command line, for `startSetup`. */
+  const std::string &setup() const { return setup_; }
+  const fs::path &local() const { return paths_.local; }
 
  private:
   friend class SelfTest;
@@ -96,6 +100,8 @@ class App {
   void opPads();
   void opApp();
   void opRemote();
+  void opUpdates();
+  void updateCheckGoesOut();      // the plugins' catalogue is read with it
   void opPlugins();
   std::string pluginScript();
   void launchPlugins();
@@ -129,7 +135,8 @@ class App {
   Log log_;
   HINSTANCE instance_ = nullptr;
   HWND hwnd_ = nullptr;
-  HANDLE mutex_ = nullptr;
+  HANDLE mutex_ = nullptr, running_ = nullptr;
+  std::string setup_;
   WebView web_;
   WinIo *io_ = nullptr;
   rig_engine *engine_ = nullptr;
@@ -178,10 +185,12 @@ class App {
 
   std::map<UINT_PTR, std::function<void()>> later_;
   uint32_t laterSeq_ = 0;
-  bool updates_ = true;            // the plugins' catalogue and updates may be looked up
+  bool updates_ = true;            // the self-test's Settings › PC › Updates
   bool pluginsLaunched_ = false;
   std::unique_ptr<PluginHost> plugins_;  // from ops() to finish()
   std::unique_ptr<RemoteShell> remote_;  // the phone remote and the page's bus; from ops() to finish()
+  std::unique_ptr<rigup::Updates> update_;
+
   Worker worker_;  // the last member: it ends first, while what its work touches is still there
 };
 
@@ -189,5 +198,6 @@ class App {
 void catchCrashes(const fs::path &dir, bool quiet);
 std::string windowsVersion();
 std::string appVersion();
+void startSetup(const std::string &command, const fs::path &local);
 
 }  // namespace rigwin

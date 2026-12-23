@@ -11,6 +11,7 @@
 #include <rig/rig_hostkit.h>
 
 #include "app.h"
+#include "host.h"
 #include "net_look.h"
 #include "selftest.h"
 
@@ -188,6 +189,7 @@ void App::ops() {
   opPads();
   opApp();
   opRemote();
+  opUpdates();
   opPlugins();
 }
 
@@ -428,6 +430,8 @@ void App::opRemote() {
     if (web_.ready()) web_.run(js);
   };
   h.log = [this](const std::string &s) { log(s); };
+  h.plugin = [this](const std::string &j) { if (plugins_) plugins_->phone(j); };
+  h.pluginsChanged = [this] { if (plugins_) plugins_->remoteChanged(); };
   h.appDir = U(paths_.app);
   h.build = remoteBuildId(appVersion(), rig_version_string());
   if (!launch_.selfTest) {
