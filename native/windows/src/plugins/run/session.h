@@ -81,6 +81,9 @@ class Session {
   J instrumentsEvent() const;
   J keysEvent(const std::string &name, const J &data) const;
   J panelInput(const std::string &item, const J &value, double now);
+  /** A phone's input: an item of its card, while the button is still what the phone showed. Never the person's own act
+   *  here, so window.open and its like stay shut. */
+  J phoneInput(const std::string &item, const J &value, const J &seen, double now);
   J panelShown(bool shown) const { return event("panel", "panel.shown", J::obj({{"shown", shown}})); }
   /** The user used its panel (window.open works for a moment), or clicked or typed in its window. */
   void userInput(double now) { if (up_()) lastUser_ = now; }

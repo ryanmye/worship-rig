@@ -165,6 +165,7 @@ void PluginHost::call(Runner &r, const std::string &method, const J &args, Answe
 std::string PluginHost::start(const Installed &p, bool byUser) {
   if (quitting_) return "Worship Rig is closing";
   if (p.manifest->kind == Kind::content) return "a sound pack runs no code";
+  if (p.manifest->permissions.has("net")) return "it needs a network connection to another program, which plugins can’t have in Worship Rig for Windows yet";
   if (p.manifest->kind == Kind::importer) return "Worship Rig for Windows can’t run plugins that import sounds yet";
   auto &r = runners_[p.id()];
   if (r && r->state() == Runner::State::stopping) {
@@ -227,8 +228,9 @@ void PluginHost::instrumentsChanged() {
 /** A run began, ended, or is on its way to one of both. */
 void PluginHost::runEvent(Runner &r, const std::string &what) {
   if (what == "ready") {
-    if (const J ev = r.session()->panelShown(panelShown_[r.id()]); !ev.none()) r.deliver(ev);
+    if (const J ev = r.session()->panelShown(isShown(r.id())); !ev.none()) r.deliver(ev);
   } else if (what != "starting") {  // it is going, however: everything it plays stops now
+    phones_.plays.heard(r.id(), false, "ended");
     const J f = J::obj({{"plugin", r.id()}, {"session", r.run()}});
     const J over = J::obj({{"op", "end"}});
     if (plays_.ended(r.id())) page("pluginPlay", f, over, {});
@@ -239,17 +241,20 @@ void PluginHost::runEvent(Runner &r, const std::string &what) {
   }
   store_->changed();
   listChanged();
+  phonesChanged();
 }
 
 void PluginHost::pageReloaded() {
   const J why = J::obj({{"reason", "page"}});
   for (const auto &[id, run] : plays_.reloaded()) {
     if (const auto r = runner(id); r && r->run() == run) event(*r, "play.stopped", why);
+    sounding(id, "page");
   }
   for (auto &[id, p] : playing_) {
     if (p.ids.empty()) continue;
     p.ids.clear();
     if (const auto r = runner(id); r && r->run() == p.run) event(*r, "sounds.stopped", why);
+    sounding(id, "page");
   }
   for (const auto &[id, run] : std::exchange(hearing_, {})) {
     const auto r = runner(id);
@@ -287,9 +292,13 @@ void PluginHost::play(Runner &r, const std::string &m, const J &a, const Answer 
     if (!v["ok"].yes()) return answer(v);
     if (m == "play.start") {
       plays_.started(id, run);
+      sounding(id, "");
       return done(rigplug::play::startAnswer(v["value"]));
     }
-    if (m == "play.stop") plays_.closed(id);
+    if (m == "play.stop") {
+      plays_.closed(id);
+      sounding(id, "");
+    }
     answer(v);
   });
 }
@@ -301,6 +310,7 @@ void PluginHost::playEvent(const J &b, const Reply &reply) {
     if (name != "play.stopped") return ok(false);
     for (const auto &[id, run] : plays_.everyone(why, b["except"].str())) {
       if (const auto r = runner(id); r && r->run() == run) event(*r, name, J::obj({{"reason", why}}));
+      sounding(id, why);
     }
     return ok(true);
   }
@@ -310,7 +320,10 @@ void PluginHost::playEvent(const J &b, const Reply &reply) {
   const auto it = playing.find(b["id"].str());
   const auto r = runner(b["id"].str());
   if (!events.count(name) || it == playing.end() || it->second != b["session"].whole(-1) || !r || r->run() != it->second || !r->running()) return ok(false);
-  if (name == "play.stopped") plays_.closed(r->id());
+  if (name == "play.stopped") {
+    plays_.closed(r->id());
+    sounding(r->id(), why);
+  }
   J data = J::obj();
   if (reasons.count(why)) data.set("reason", why);
   if (b["data"]["playing"].isBool()) data.set("playing", b["data"]["playing"]);
@@ -488,25 +501,29 @@ void PluginHost::panel(Runner &r, const std::string &m, const J &a, const Answer
     if (item.none()) return done(no("invalid", "panel.update: no such item"));
     tell("pluginPanel", J::arr({r.id(), J::obj({{"op", "update"}, {"item", item}})}));
   }
+  if (phones_.isOpen(r.id())) phonesChanged();
   done(J(nullptr));
 }
 
-/** Every enabled plugin with a panel, as its tab is drawn. */
+/** A plugin's tab, or its card's head: one without a panel goes by its name. */
+J PluginHost::tab(const Installed &p) {
+  const auto r = runner(p.id());
+  const auto is = store_->standing(p);
+  const auto t = rigplug::panelTab(r ? Runner::name(r->state()) : "stopped", p.manifest->kind, is.blocked, paused_, is.missing, is.approved);
+  return J::obj({{"id", p.id()},
+                 {"title", rigplug::text::display(p.manifest->panelTitle.value_or(p.manifest->name), 24)},
+                 {"name", rigplug::text::display(p.manifest->name, rigplug::text::kName)},
+                 {"state", t.state}, {"canStart", t.canStart}, {"why", t.why},
+                 {"window", p.manifest->window ? rigplug::text::display(p.manifest->window->title, 24) : ""}});
+}
+
+/** Every enabled plugin with a panel. */
 J PluginHost::tabs() {
   J out = J::arr();
   auto all = store_->list();
   std::sort(all.begin(), all.end(), [](const Installed &a, const Installed &b) { return a.id() < b.id(); });
-  for (const auto &p : all) {
-    if (!p.enabled || !p.manifest->panelTitle) continue;
-    const auto r = runner(p.id());
-    const auto is = store_->standing(p);
-    const auto t = rigplug::panelTab(r ? Runner::name(r->state()) : "stopped", p.manifest->kind, is.blocked, paused_, is.missing, is.approved);
-    out.push(J::obj({{"id", p.id()},
-                     {"title", rigplug::text::display(*p.manifest->panelTitle, 24)},
-                     {"name", rigplug::text::display(p.manifest->name, rigplug::text::kName)},
-                     {"state", t.state}, {"canStart", t.canStart}, {"why", t.why},
-                     {"window", p.manifest->window ? rigplug::text::display(p.manifest->window->title, 24) : ""}}));
-  }
+  for (const auto &p : all) if (p.enabled && p.manifest->panelTitle) out.push(tab(p));
+  phonesAble(all);
   return out;
 }
 
@@ -531,6 +548,122 @@ bool PluginHost::input(const std::string &id, const std::string &item, const J &
   if (ev.none()) return false;
   r->session()->userInput(now());
   r->deliver(ev);
+  if (phones_.isOpen(id)) phonesChanged();
+  return true;
+}
+
+// ---- the phones' cards ----------------------------------------------------------------------------------------------
+
+bool PluginHost::isShown(const std::string &id) const {
+  const auto it = panelShown_.find(id);
+  return (it != panelShown_.end() && it->second) || phones_.isOpen(id);
+}
+/** panel.shown to the plugin when `change` made its panel, tab or card, appear or go. */
+void PluginHost::showing(const std::string &id, const std::function<void()> &change) {
+  const bool was = isShown(id);
+  change();
+  const auto r = runner(id);
+  if (isShown(id) == was || !r || !r->running()) return;
+  if (const J ev = r->session()->panelShown(!was); !ev.none()) r->deliver(ev);
+}
+
+/** Its session or sounds began or ended (`why`: Rig's reason for an end). */
+void PluginHost::sounding(const std::string &id, const std::string &why) {
+  const auto it = playing_.find(id);
+  phones_.plays.heard(id, plays_.playing().count(id) || (it != playing_.end() && !it->second.ids.empty()), why);
+  phonesChanged();
+}
+
+void PluginHost::phonesAble(const std::vector<Installed> &all) {
+  std::vector<std::pair<std::string, std::string>> l;
+  for (const auto &p : all) {
+    if (p.enabled && (rigplug::allows(*p.manifest, "play") || rigplug::allows(*p.manifest, "sounds"))) l.push_back({p.manifest->name, p.id()});
+  }
+  std::sort(l.begin(), l.end());
+  std::vector<std::string> ids;
+  for (const auto &x : l) ids.push_back(x.second);
+  if (ids == phones_.able) return;
+  phones_.able = ids;
+  phonesChanged();
+}
+void PluginHost::phonesOpen(const std::vector<std::string> &ids) {
+  const auto was = phones_.open;
+  const auto in = [](const std::vector<std::string> &l, const std::string &id) { return std::find(l.begin(), l.end(), id) != l.end(); };
+  for (const auto &id : was) if (!in(ids, id)) showing(id, [&] { std::erase(phones_.open, id); });
+  for (const auto &id : ids) if (!in(was, id)) showing(id, [&] { phones_.open.push_back(id); });
+}
+
+/** At most every 0.1 s, and nothing while the remote is off. */
+void PluginHost::phonesChanged() {
+  if (quitting_ || !publish || std::exchange(phonesPending_, true)) return;
+  s_.later(100, [this] {
+    phonesPending_ = false;
+    if (!quitting_) publishPhones();
+  });
+}
+void PluginHost::publishPhones() {
+  J list = J::arr(), can = J::arr();
+  for (const auto &c : phones_.list()) {
+    const auto p = store_->load(c.id);
+    if (!p || !p->enabled) continue;
+    J t = tab(*p);
+    t.remove("window").set("play", rigplug::cards::name(c.play));  // Open window is the PC's
+    if (c.open) {
+      const auto r = runner(c.id);
+      t.set("items", J::arr(r && r->running() ? rigplug::cards::pick(r->session()->panel().items()) : std::vector<J>()));
+    }
+    list.push(t);
+  }
+  for (const auto &id : phones_.gone()) list.push(J::obj({{"id", id}, {"state", "gone"}}));
+  for (const auto &id : phones_.can()) {
+    const auto p = store_->load(id);
+    if (!p || !p->enabled) continue;
+    const J t = tab(*p);
+    can.push(J::obj({{"id", id}, {"title", t["title"]}, {"name", t["name"]}}));
+  }
+  J m = J::obj({{"ack", phones_.ack}, {"list", list}, {"can", can}});
+  if (phones_.asleep) m.set("asleep", true);
+  const std::string json = m.dump();
+  if (json == phonesSent_ || !publish(json)) return;
+  phonesSent_ = json;
+  ++stats["published"];
+}
+
+void PluginHost::remoteChanged() {
+  phonesOpen({});
+  phones_.reset();
+  phonesSent_.clear();
+  phonesChanged();
+}
+
+void PluginHost::phone(const std::string &json) {
+  const auto m = J::parse(json);
+  if (!m) return;
+  if ((*m)["do"].str() == "open") {
+    std::vector<std::string> ids;
+    for (const J &x : (*m)["ids"].items()) ids.push_back(x.str());
+    phonesOpen(ids);
+    return publishPhones();  // the phone that just opened it waits for this
+  }
+  phones_.saw((*m)["n"].whole(0));
+  ++stats[phoneSaid(*m) ? "phone" : "phoneRefused"];
+  phonesChanged();  // refused or not: the phones hear what stands
+}
+bool PluginHost::phoneSaid(const J &m) {
+  const std::string id = m["id"].str(), what = m["do"].str();
+  if (!phones_.knows(id)) return false;
+  const auto r = runner(id);
+  if (what == "start") return store_->start(id, false).empty();  // it forgives no crashes
+  if (!r || !r->running()) return false;
+  if (what == "stop") {
+    r->stop("user");
+    return true;
+  }
+  if (what != "input") return false;
+  const J ev = r->session()->phoneInput(m["item"].str(), m["value"], m["seen"], now());
+  if (ev.none()) return false;
+  r->deliver(ev);
+  tell("pluginPanel", J::arr({id, J::obj({{"op", "update"}, {"item", r->session()->panel().find(m["item"].str())}})}));
   return true;
 }
 
@@ -653,10 +786,7 @@ void PluginHost::handle(const std::string &m, const J &b, Reply reply) {
   }
   if (m == "pluginPanelInput") return said(input(id, b["item"].str(), b["value"]) ? "" : "refused");
   if (m == "pluginPanelShown") {
-    const bool on = b["shown"].yes(), was = std::exchange(panelShown_[id], on);
-    if (on != was && r && r->running()) {
-      if (const J ev = r->session()->panelShown(on); !ev.none()) r->deliver(ev);
-    }
+    showing(id, [&] { panelShown_[id] = b["shown"].yes(); });
     return ok(true);
   }
   if (m == "pluginWindowOpen") return said(openWindow(id));
