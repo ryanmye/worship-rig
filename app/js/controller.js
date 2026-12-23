@@ -1916,6 +1916,17 @@ export function createController(o) {
   const heldCount = new Map(); // note → number of sources holding it
   const PLUGIN_SRC = '@plugin:'; // PLAYNOTES (2.2): a plugin's held-note source is '@plugin:<id>' (pluginNote)
   const playerNoteCbs = new Set(); // PLAYNOTES: onPlayerNote listeners
+  const playerKeysCbs = new Set(); // AFTERGLOW (D97): onPlayerKeys listeners
+  /** AFTERGLOW: tell them; with nobody listening this is all there is. */
+  const tellKeys = (e) => {
+    for (const cb of [...playerKeysCbs]) {
+      try {
+        cb(e);
+      } catch {
+        console.warn('[controller] a player-keys listener failed'); // never with what was played
+      }
+    }
+  };
   const pedalBySrc = new Map(); // src (inputId / 'kb' / 'ui') → bool
   const pedalRaw = new Map(); // MIDI inputId → raw CC64 ≥ 64 (so pedalInvert can be re-applied mid-press, L9)
   const midiSrc = (d) => `${d.inputId}:${d.channel ?? 0}`;
@@ -2108,6 +2119,7 @@ export function createController(o) {
     if (!set) heldBySrc.set(src, (set = new Set()));
     if (set.has(note)) return; // duplicate note-on from the same source
     set.add(note);
+    if (playerKeysCbs.size && !src.startsWith(PLUGIN_SRC)) tellKeys({ type: 'on', note, vel, src }); // AFTERGLOW
     const c = heldCount.get(note) || 0;
     heldCount.set(note, c + 1);
     if (sm) call('noteOn', note, vel, { ...(opts || {}), from: fromOf(src) }); // KBD: every source, the engine nets
@@ -2121,6 +2133,7 @@ export function createController(o) {
     const set = heldBySrc.get(src);
     if (!set || !set.has(note)) return;
     set.delete(note);
+    if (playerKeysCbs.size && !src.startsWith(PLUGIN_SRC)) tellKeys({ type: 'off', note, src }); // AFTERGLOW
     const c = (heldCount.get(note) || 0) - 1;
     if (c <= 0) heldCount.delete(note);
     else heldCount.set(note, c);
@@ -2188,12 +2201,20 @@ export function createController(o) {
   /**
    * ATTACK (D73): the level of the playing plugin's own notes (never the player's, never the place's own level), from
    * where it is now. Not kept anywhere: no song, snapshot or setting holds it.
-   * @param {{level:number, secs:number, place?:number, cut?:number}|null} l  null = back to 1
+   * @param {{level:number, secs:number, place?:number, cut?:number, room?:number}|null} l  null = back to 1
    * @returns {boolean}
    */
   function pluginLevel(l) {
     if (secondary || !canLevelPlugins()) return false;
-    return call('pluginLevel', l ? { level: l.level, secs: l.secs, slot: l.place, cut: l.cut } : null) === true;
+    return call('pluginLevel', l ? { level: l.level, secs: l.secs, slot: l.place, cut: l.cut,
+      ...(l.room === undefined ? {} : { room: l.room }) } : null) === true;
+  }
+  /**
+   * AFTERGLOW (2.9, D97): whether they can be sent further into the song's Room (the core's capability 'noteRoom').
+   * @returns {boolean}
+   */
+  function canRoomPlugins() {
+    return canLevelPlugins() && engine.noteRooms === true;
   }
   /**
    * PLAYNOTES: `cb(note)` on every note-on the player plays (not a plugin's).
@@ -2204,6 +2225,20 @@ export function createController(o) {
     if (typeof cb !== 'function') return () => {};
     playerNoteCbs.add(cb);
     return () => playerNoteCbs.delete(cb);
+  }
+
+  /**
+   * AFTERGLOW (2.9, D97): what the player plays, for shared/plugin-keys.js: {type: 'on', note, vel, src}, {type: 'off',
+   * note, src}, {type: 'pedal', down} (any keyboard's), {type: 'reset'} (a PANIC let go of everything). Never a plugin's
+   * notes. `vel` is what the instruments play (after the keyboard's touch).
+   * @param {(e:object) => void} cb
+   * @returns {() => void} unsubscribe
+   */
+  function onPlayerKeys(cb) {
+    if (typeof cb !== 'function') return () => {};
+    playerKeysCbs.add(cb);
+    if (pedalDown) cb({ type: 'pedal', down: true });
+    return () => playerKeysCbs.delete(cb);
   }
 
   // ---- SOUNDS (2.3, plugin API 1.2 `sounds`, D71): a plugin's recordings, played by the Mac's core beside the song
@@ -2241,6 +2276,7 @@ export function createController(o) {
     }
     if (down !== pedalDown) {
       pedalDown = down;
+      if (playerKeysCbs.size) tellKeys({ type: 'pedal', down }); // AFTERGLOW
       if (!sm) call('sustain', down);
       setStatus({ pedal: down });
     }
@@ -3235,6 +3271,7 @@ export function createController(o) {
     pedalSent.clear(); // KBD: the engine's panic lifts every input's pedal too
     kbSustain = false;
     pedalDown = false;
+    if (playerKeysCbs.size) tellKeys({ type: 'reset' }); // AFTERGLOW
     setStatus({ pedal: false });
     buttonState.clear();
     swellActive = false; // round4-controller C8: engine.allNotesOff() drops the swell, so the next toggle starts one
@@ -3505,6 +3542,7 @@ export function createController(o) {
       heldBySrc.clear();
       heldCount.clear();
       kbHeld.clear();
+      if (playerKeysCbs.size) tellKeys({ type: 'reset' }); // AFTERGLOW
     }
     swellActive = false;
     if (srcMode) for (const k of pedalSent.keys()) call('sustain', true, { from: fromPort(k) }); // KBD: per input
@@ -5769,8 +5807,10 @@ export function createController(o) {
     panic,
     pluginNote, // PLAYNOTES (2.2)
     onPlayerNote, // PLAYNOTES (2.2)
+    onPlayerKeys, // AFTERGLOW (2.9)
     canAimPlaces, // PLAYNOTES (2.2, play.notes `place`)
     canLevelPlugins, // ATTACK (2.4, play.level)
+    canRoomPlugins, // AFTERGLOW (2.9, play.level `room`)
     pluginLevel,
     canRecordParts, // STEMS (2.6)
     canSurround, // SURROUND (2.5)

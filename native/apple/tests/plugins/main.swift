@@ -1635,7 +1635,7 @@ func setlistManifest(_ perms: String, api: String = "1.1") -> Result<RigPluginMa
 }
 
 func testSetlist() {
-    expect(RigPluginAPI.version == "1.6", "Rig 2.8 speaks plugin API 1.6")
+    expect(RigPluginAPI.version == "1.7", "Rig 2.9 speaks plugin API 1.7")
     guard case .success(let m) = setlistManifest(#"{"setlist":true,"read":["library.index"]}"#) else {
         return expect(false, "an API 1.1 integration may ask for setlist")
     }
@@ -1711,6 +1711,7 @@ testPanelCard()
 testPhoneCards()
 testWindow(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane WINDOW (window.swift): API 1.2 `window`
 testSounds(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane SOUNDS (sounds.swift): API 1.2 `sounds`
+testKeys() // lane AFTERGLOW (keys.swift): API 1.7 `keys`
 testPacks(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane PLUGSOUNDS (pack.swift): API 1.6 `soundPack`
 testSongs(URL(fileURLWithPath: args.count > 1 ? args[1] : "manifest-vectors.json").deletingLastPathComponent()
     .appendingPathComponent("songs-vectors.json")) // lane SONGMAKE (songs.swift): API 1.4 `songs`

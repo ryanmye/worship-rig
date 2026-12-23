@@ -198,10 +198,10 @@
    }
   },
   {
-   "name": "api 1.7 is refused (newer minor)",
+   "name": "api 1.8 is refused (newer minor)",
    "base": "importer",
    "set": {
-    "api": "1.7"
+    "api": "1.8"
    },
    "expect": {
     "code": "api-version",
@@ -4840,6 +4840,74 @@
    "expect": {
     "code": "invalid",
     "field": "soundPack"
+   }
+  },
+  {
+   "name": "AFTERGLOW: api 1.7 with keys",
+   "base": "integration",
+   "set": {
+    "api": "1.7",
+    "permissions.keys": true
+   },
+   "del": [
+    "permissions.net"
+   ],
+   "expect": "ok"
+  },
+  {
+   "name": "AFTERGLOW: keys needs API 1.7",
+   "base": "integration",
+   "set": {
+    "api": "1.6",
+    "permissions.keys": true
+   },
+   "del": [
+    "permissions.net"
+   ],
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.keys"
+   },
+   "host": true
+  },
+  {
+   "name": "AFTERGLOW: keys is only true",
+   "base": "integration",
+   "set": {
+    "api": "1.7",
+    "permissions.keys": false
+   },
+   "del": [
+    "permissions.net"
+   ],
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.keys"
+   }
+  },
+  {
+   "name": "AFTERGLOW: keys never with net",
+   "base": "integration",
+   "set": {
+    "api": "1.7",
+    "permissions.keys": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.keys"
+   },
+   "host": true
+  },
+  {
+   "name": "AFTERGLOW: an importer hears nothing",
+   "base": "importer",
+   "set": {
+    "api": "1.7",
+    "permissions.keys": true
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "permissions.keys"
    }
   }
  ],

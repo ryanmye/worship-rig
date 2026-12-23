@@ -128,7 +128,8 @@ void opHello(Engine &e, const Req &r) {
   // INTERFACE-CHANGE(NEXTSONG) D91: minor 13 = `prepare {first, carry, padFade, pads}`, `cache {parts, now}`, `first` in
   // the sampleStatus reply and the `samples` event; capability "firstNotes"
   // INTERFACE-CHANGE(ARP) D76: minor 12 = the rows slots.<i>.arp* and slots.<i>.chord*, capability "noteFx"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 13).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(AFTERGLOW) D97: minor 14 = `room` in `play {e:'level'}`, capability "noteRoom"
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 14).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -141,6 +142,7 @@ void opHello(Engine &e, const Req &r) {
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
   j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
   if (const auto *s = e.model().service<SurroundService>(); s && s->available()) j.elemStr("surround");  // D75 (minor 11)
+  j.elemStr("noteRoom");  // INTERFACE-CHANGE(AFTERGLOW) D97 (additive, minor 14)
   j.elemStr("noteFx");  // INTERFACE-CHANGE(ARP) D76 (additive, minor 12)
   // INTERFACE-CHANGE(AUHOST) D90: minor 13 = instruments of type 'au' in a patch and the event `ext`, capability "ext"
   if (e.model().service("ext")) j.elemStr("ext");
@@ -353,7 +355,7 @@ void opPlay(Engine &e, const Req &r) {
     done = sl < kMaxSlots;  // a place no song has: nothing, not every place
     if (done)
       m.pluginLevel(sl >= 0 ? static_cast<int>(sl) : -1, getNum(r.m, "level", NAN), getNum(r.m, "seconds", 1.0),
-                    getNum(r.m, "cut", NAN), when);
+                    getNum(r.m, "cut", NAN), when, getNum(r.m, "room", NAN));  // room: AFTERGLOW (D97)
   } else if (k == "spot") {  // INTERFACE-CHANGE(SURROUND) D75: a plugin's place round the listener
     auto *s = m.service<SurroundService>();
     yyjson_val *p = yyjson_obj_get(r.m, "pos");

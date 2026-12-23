@@ -80,6 +80,9 @@ export const ACTION_WORDS = Object.freeze({
 
 /** PLAYNOTES: the `play` permission's sheet line (spec/permissions.md). */
 export const PLAY_WORDS = 'Play notes on your instruments (stops when you play or press Panic)';
+/** AFTERGLOW (API 1.7, Rig 2.9): the `keys` permission's sheet line, and what a row says while the plugin hears them. */
+export const KEYS_WORDS = 'Hear the notes you play, while it listens (not the sound; it can’t go online)';
+export const HEARING_WORDS = 'Hears your notes';
 /** SETLIST (API 1.1, Rig 2.2): the `setlist` permission's sheet line (spec/permissions.md, SETLIST.md). */
 export const SETLIST_WORDS = 'Build setlists from your library and set those songs\' keys (never deletes songs or '
   + 'changes their sounds)';
@@ -162,6 +165,7 @@ export function permissionLines(perms, kind, full, fields) {
   else if (controls.length) out.push({ key: 'exports', text: `Add ${controls.length} controls to MIDI Learn and pedals`, names: controls });
   // PLAYNOTES (API 1.1, Rig 2.2): spec/permissions.md's sheet wording, word for word
   if (p.play === true) add('play', PLAY_WORDS);
+  if (p.keys === true) add('keys', KEYS_WORDS);
   // SETLIST (API 1.1): spec/permissions.md's sheet wording, word for word
   if (p.setlist === true) add('setlist', SETLIST_WORDS);
   if (p.songs === true) {

@@ -52,6 +52,7 @@ final class RigHost: NSObject, ObservableObject {
     private(set) var pluginIntegrations: RigPluginIntegrations?
     /// PLAYNOTES (2.2): a plugin's notes (`play`, plugin API 1.1), made with `plugins`.
     private(set) var pluginPlay: RigPluginPlay?
+    private(set) var pluginKeys: RigPluginHearing?
     let pageClock = RigPageClock() // FULLER (D82)
     private(set) var pluginPanels: RigPluginPanels?
     private(set) var pluginSetlist: RigPluginSetlist?
@@ -283,6 +284,9 @@ final class RigHost: NSObject, ObservableObject {
         let play = RigPluginPlay(plugins: p) // PLAYNOTES (after PL7: it chains runEvent too)
         shellRouter.register(play)
         pluginPlay = play
+        let keys = RigPluginHearing(plugins: p) // AFTERGLOW (API 1.7): the player's notes, for a plugin that may (chains runEvent)
+        shellRouter.register(keys)
+        pluginKeys = keys
         let panels = RigPluginPanels(plugins: p) // PANELS (2.2): plugin tabs in Perform's sidebar (chains runEvent)
         shellRouter.register(panels)
         pluginPanels = panels
@@ -370,6 +374,7 @@ final class RigHost: NSObject, ObservableObject {
         hotkeys.pageCommitted() // lane N8: another document's hot keys go (the new page mirrors its own)
         pluginIntegrations?.pageReloaded() // SETFLOWTEST: the new document watches nothing for integrations yet
         pluginPlay?.pageReloaded() // PLAYNOTES: the new document has no play session; the core released the notes
+        pluginKeys?.pageReloaded() // AFTERGLOW: nobody listens there yet
         pluginSounds?.pageReloaded() // SOUNDS: and stopped the recordings
         #endif
     }

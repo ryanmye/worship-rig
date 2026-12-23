@@ -1264,8 +1264,18 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * AFTERGLOW (D97): true once the core said it can send more of a plugin's own notes to the song's Room (`room` in
+   * `play {e:'level'}`): hello capability 'noteRoom' (minor 14).
+   * @returns {boolean}
+   */
+  get noteRooms() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('noteRoom'));
+  }
+
+  /**
    * ATTACK (D73): move that level from where it is now; null = the session is over (back to 1).
-   * @param {{level:number, secs:number, slot?:number, cut?:number}|null} l  slot: one place (absent = every one)
+   * @param {{level:number, secs:number, slot?:number, cut?:number, room?:number}|null} l  slot: one place (absent =
+   *   every one); room (AFTERGLOW, D97): how much more goes to the Room, 0..1
    * @param {{when?:number}} [o]
    * @returns {boolean} false when the core does not take it
    */
@@ -1276,6 +1286,7 @@ export class BridgeEngine extends EventTarget {
       Object.assign(m, { level: l.level, seconds: l.secs });
       if (Number.isInteger(l.slot)) m.slot = l.slot;
       if (Number.isFinite(l.cut)) m.cut = l.cut;
+      if (Number.isFinite(l.room) && this.noteRooms) m.room = l.room;
     }
     this._send('play', m);
     return true;

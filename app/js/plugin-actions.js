@@ -24,7 +24,8 @@ import { lateBaseline } from './remote-mac.js';
 import { pluginDevice, pluginGate, pluginMessage } from './shared/plugin-ops.js';
 import { cleanPluginText, cleanPluginName } from './shared/plugin-text.js';
 import { TOPICS, applyFeed, createMirror, topicValue, topicsFor } from './shared/plugin-topics.js';
-import { PLAY_CAPS, checkEvents, checkLevel, checkPos, checkSpots, createPlayScheduler } from './shared/plugin-play.js';
+import { bundleFor, createKeysEar } from './shared/plugin-keys.js';
+import { PLAY_CAPS, checkAway, checkEvents, checkLevel, checkPos, checkSpots, createPlayScheduler } from './shared/plugin-play.js';
 
 // lane PL4: the cleaning moved to shared/plugin-text.js (Settings › Plugins draws the same text); main.js's toast
 // still imports it from here
@@ -230,6 +231,25 @@ export function createPluginActions(o) {
     return playHost.handle(from, req);
   }
 
+  // AFTERGLOW (2.9, D97): the plugins that hear the player's notes (`keys.listen`), made on the first call
+  let keysHost = null;
+  /**
+   * AFTERGLOW: Swift's keys.listen {on} for a plugin (it checked the `keys` permission), and its {op:'end'} when the run
+   * ends. Never throws.
+   * @param {{plugin:string, session:number}} from stamped by Swift
+   * @param {{op:'listen'|'end', on?:boolean}} req
+   * @returns {Promise<object>}
+   */
+  async function keys(from, req) {
+    if (!isObj(from) || !isObj(req) || !pluginDevice(from.plugin)) return { ok: false, error: 'invalid' };
+    if (!keysHost) {
+      if (req.op !== 'listen' || req.on !== true) return { ok: true, value: { listening: false } };
+      keysHost = createKeysHost({ controller: o.controller, emit: o.emitKeys,
+        timers: typeof o.timers?.setInterval === 'function' ? o.timers : o.quick });
+    }
+    return keysHost.handle(from, req);
+  }
+
   // SOUNDS (2.3): the plugins' recordings (`sounds.*`), made on the first call
   let soundHost = null;
   /**
@@ -254,6 +274,7 @@ export function createPluginActions(o) {
     state,
     play,
     sound,
+    keys,
     /** Lane PL8 (M4): the instance's lag governor now (remote-host `lag()`), or null when there is none. */
     lag: () => (host ? host.lag() : null),
     dispose: () => {
@@ -263,6 +284,8 @@ export function createPluginActions(o) {
       playHost = null;
       soundHost?.dispose();
       soundHost = null;
+      keysHost?.dispose();
+      keysHost = null;
     },
     get live() {
       return host !== null;
@@ -302,6 +325,8 @@ export function createPluginActions(o) {
  * again after them.
  * FULLER (2.6, D82): o.timers are quick timers in the app: with the page's own, once a second in a hidden window, all notes due
  * within a second were played together.
+ * AFTERGLOW (Rig 2.9, API 1.7, D97): a session opened with `away` leaves faster than its places' own release: when the
+ * player plays, or the plugin stops, the level of its notes goes to 0 within that many seconds (the player's never move).
  * @param {(id:string, session:number, name:string, data:object) => void} [o.emit] an event for the plugin (to Swift)
  * @param {(reason:'panic'|'fade', except:string|null) => void} [o.emitAll] play.stopped {reason} for every plugin that
  *   has played in its run, but for `except` (to Swift, which knows the runs)
@@ -349,6 +374,22 @@ export function createPlayHost(o) {
     if (s?.leveled) c.pluginLevel?.(null);
     if (s) s.leveled = false;
   };
+  // AFTERGLOW (D97): the notes of a session that was opened with `away`, on their way out: {at (ms), timer}
+  let leaving = null;
+  const left = () => {
+    if (!leaving) return;
+    timers.clearInterval(leaving.timer);
+    leaving = null;
+    c.pluginLevel?.(null); // what still rings keeps the level it has: none
+  };
+  const leave = (secs) => {
+    left();
+    if (c.canLevelPlugins?.() !== true || c.pluginLevel({ level: 0, secs }) === false) return;
+    const at = nowMs() + secs * 1000 + TICK_MS;
+    leaving = { timer: timers.setInterval(() => { if (nowMs() >= at) left(); }, TICK_MS) };
+    leaving.timer?.unref?.();
+    s.leveled = false; // `left` puts it back
+  };
   /** Hand ops (session times) to the controller with engine times. */
   const send = (ops, force = false) => {
     if (!s || !ops.length) return;
@@ -383,6 +424,7 @@ export function createPlayHost(o) {
   const end = (reason, { release = true, quiet = false } = {}) => {
     if (!s) return;
     const t = sec();
+    if (s.away && release && (reason === 'player' || reason === 'plugin')) leave(s.away);
     send(release ? s.sched.releaseAll(t) : s.sched.forget(t), !release);
     levelBack();
     if (!quiet) tell('play.stopped', { reason });
@@ -448,7 +490,10 @@ export function createPlayHost(o) {
         if (from.under !== true && nowMs() - lastPlayer < caps.quietSec * 1000) {
           return fail('busy', 'the player is playing');
         }
-        s = { id, session: from.session, t0: nowMs(), under: from.under === true, sched: createPlayScheduler(caps),
+        const why = checkAway(req.away, caps);
+        if (why) return fail('invalid', why);
+        left();
+        s = { id, session: from.session, t0: nowMs(), away: req.away || 0, under: from.under === true, sched: createPlayScheduler(caps),
           timer: null, ducking: false, fading: false, leveled: false, spots: new Map() };
         s.timer = timers.setInterval(tick, TICK_MS);
         s.timer?.unref?.();
@@ -457,6 +502,7 @@ export function createPlayHost(o) {
         // SURROUND (D75): surround: the mode that plays; no field: this Rig can't
         return { ok: true, value: { now: 0, places: c.canAimPlaces?.() === true,
           level: c.canLevelPlugins?.() === true,
+          ...(c.canRoomPlugins?.() === true ? { room: true } : {}), // AFTERGLOW (D97)
           ...(c.canSurround?.() === true ? { surround: { mode: c.surroundState().mode } } : {}) } };
       }
       case 'notes': {
@@ -511,6 +557,7 @@ export function createPlayHost(o) {
     handle,
     dispose() {
       end('stopped', { quiet: true });
+      left();
       offPlayer();
       c?.removeEventListener?.('action', onAction);
       c?.removeEventListener?.('song', onSong);
@@ -519,6 +566,130 @@ export function createPlayHost(o) {
     get session() {
       return s ? { id: s.id, session: s.session, under: s.under, pending: s.sched.pending,
         sounding: s.sched.sounding } : null;
+    },
+  };
+}
+
+/**
+ * AFTERGLOW (Rig 2.9, plugin API 1.7 `keys`, D97): which plugins hear the player's notes, on the main page.
+ *
+ * With nobody listening there is no ear at all: nothing is noted, and the controller tells nobody. While somebody
+ * listens, shared/plugin-keys.js holds what sounds and what waits for the next bundle (a second), nothing older.
+ * Forgotten, with the plugins told (event keys.forget {reason}): a PANIC ('panic'), another song ('song'), a restart of
+ * the audio ('audio'). When the last listener's run ends or it stops listening, the ear goes too.
+ *
+ * What was played is never written down: no console line, no status, no stats, no store; only `emit`.
+ * @param {object} o
+ * @param {object} o.controller controller.js (onPlayerKeys, events 'action', 'song', 'statechange')
+ * @param {{setInterval:Function, clearInterval:Function}} [o.timers]
+ * @param {() => number} [o.now] ms
+ * @param {(id:string, session:number, name:string, data:object) => void} [o.emit] an event for the plugin (to Swift)
+ * @returns {{handle:(from:object, req:object) => object, dispose:() => void, readonly listening:string[],
+ *   readonly size:number}}
+ */
+export function createKeysHost(o) {
+  const c = o.controller;
+  const timers = o.timers || {
+    setInterval: (...a) => globalThis.setInterval(...a),
+    clearInterval: (t) => globalThis.clearInterval(t),
+  };
+  const nowMs = o.now || (() => (globalThis.performance?.now ? globalThis.performance.now() : Date.now()));
+  const sec = () => nowMs() / 1000;
+  const TICK_MS = 100;
+  /** plugin id → {session, t0} */
+  const who = new Map();
+  let ear = null; // {keys, off, timer}
+
+  const tell = (name, data) => {
+    for (const [id, w] of [...who]) {
+      try {
+        o.emit?.(id, w.session, name, data(w));
+      } catch {
+        console.warn('[plugins] a keys event could not be sent');
+      }
+    }
+  };
+  const tick = () => {
+    const t = sec();
+    const b = ear.keys.take(t);
+    if (b) tell('keys.notes', (w) => bundleFor(b, t, w.t0));
+  };
+  const forget = (reason) => {
+    if (!ear) return;
+    ear.keys.forget();
+    tell('keys.forget', () => ({ reason }));
+  };
+  const listen = () => {
+    const keys = createKeysEar();
+    const off = c.onPlayerKeys((e) => {
+      if (e.type === 'on') keys.on(e.note, e.vel, e.src, sec());
+      else if (e.type === 'off') keys.off(e.note, e.src, sec());
+      else if (e.type === 'pedal') keys.pedal(e.down, sec());
+      else { // everything was let go at once
+        keys.pedal(false, sec());
+        keys.forget();
+      }
+    });
+    ear = { keys, off, timer: timers.setInterval(tick, TICK_MS) };
+    ear.timer?.unref?.();
+  };
+  const deaf = () => {
+    if (!ear) return;
+    timers.clearInterval(ear.timer);
+    ear.off();
+    ear.keys.forget();
+    ear = null;
+  };
+  const drop = (id) => {
+    who.delete(id);
+    if (!who.size) deaf();
+  };
+
+  const onAction = (e) => {
+    if (e?.detail?.type === 'panic') forget('panic');
+  };
+  const onSong = () => forget('song');
+  const onState = (e) => {
+    if (e?.detail?.state === 'restarted') forget('audio');
+  };
+  c?.addEventListener?.('action', onAction);
+  c?.addEventListener?.('song', onSong);
+  c?.addEventListener?.('statechange', onState);
+
+  function handle(from, req) {
+    const id = from.plugin;
+    if (req.op === 'end') {
+      if (who.has(id)) drop(id);
+      return { ok: true, value: null };
+    }
+    if (req.op !== 'listen' || typeof req.on !== 'boolean') return { ok: false, error: 'invalid', message: 'keys.listen {on}' };
+    if (!req.on) {
+      drop(id);
+      return { ok: true, value: { listening: false } };
+    }
+    if (typeof c?.onPlayerKeys !== 'function') {
+      return { ok: false, error: 'failed', message: 'this Worship Rig cannot tell what is played' };
+    }
+    if (who.get(id)?.session !== from.session) who.set(id, { session: from.session, t0: sec() });
+    if (!ear) listen();
+    return { ok: true, value: { listening: true, now: Math.round((sec() - who.get(id).t0) * 1000) / 1000 } };
+  }
+
+  return {
+    handle,
+    dispose() {
+      who.clear();
+      deaf();
+      c?.removeEventListener?.('action', onAction);
+      c?.removeEventListener?.('song', onSong);
+      c?.removeEventListener?.('statechange', onState);
+    },
+    get listening() {
+      return [...who.keys()];
+    },
+    /** How many notes it holds (the tests). */
+    get size() {
+      return ear ? ear.keys.size : 0;
     },
   };
 }

@@ -741,6 +741,8 @@ final class RigPluginSession {
         "play.level": Method(kind: .integration, permission: "play"), // ATTACK (API 1.3)
         "play.spots": Method(kind: .integration, permission: "play"), // SURROUND (API 1.4)
         "surround.set": Method(kind: .integration, permission: nil), // for `play` or `sounds` (surroundGate)
+        // AFTERGLOW (API 1.7): answered by RigPluginHearing (extraMethods) after integrationGate
+        "keys.listen": Method(kind: .integration, permission: "keys"),
         // SETLIST (API 1.1): answered by RigPluginSetlist (extraMethods) after integrationGate
         "setlist.set": Method(kind: .integration, permission: "setlist"),
         "setlist.undo": Method(kind: .integration, permission: "setlist"),
@@ -1312,7 +1314,7 @@ final class RigPluginSession {
         let ok: Bool
         switch method {
         case "rig.get": ok = getBucket.take(now)
-        case "rig.subscribe": ok = subscribeBucket.take(now)
+        case "rig.subscribe", "keys.listen": ok = subscribeBucket.take(now)
         case "net.ws.open", "net.ws.send", "net.ws.close": ok = wsBucket.take(now)
         case "net.http": ok = httpBucket.take(now)
         case "play.notes": ok = playNotesBucket.take(now)
@@ -1328,6 +1330,9 @@ final class RigPluginSession {
         let minor = Int(manifest.api.split(separator: ".").last ?? "0") ?? 0
         if let why = RigPluginPlayPolicy.check(method, a, minor: minor) {
             bump("playRefused")
+            return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
+        }
+        if method == "keys.listen", let why = RigPluginKeysPolicy.check(a) { // AFTERGLOW
             return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
         }
         // SETLIST: the call's shape (RigPluginSetlistPolicy) before the main page sees it; the page checks the
@@ -1547,6 +1552,13 @@ final class RigPluginSession {
     func instrumentsEvent() -> [String: Any]? {
         guard welcomed, !stopping, !ended, has("songs"), RigPluginSurroundPolicy.minor(manifest) >= 6 else { return nil }
         return ["v": 1, "t": "event", "name": "instruments.changed", "data": [String: Any]()]
+    }
+
+    /// AFTERGLOW (API 1.7): keys.notes / keys.forget, or nil when this plugin may not hear them, the run isn't up or is
+    /// stopping, or the page's data isn't what it should be.
+    func keysEvent(_ name: String, _ data: [String: Any]) -> [String: Any]? {
+        guard welcomed, !stopping, !ended, has("keys"), let d = RigPluginKeysPolicy.data(name, data) else { return nil }
+        return ["v": 1, "t": "event", "name": name, "data": d]
     }
 
     /// SOUNDS: a click or a key in the plugin's own window (RigPluginNSWindow). It never lets window.open through.

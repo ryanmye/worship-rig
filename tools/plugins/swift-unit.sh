@@ -19,6 +19,7 @@
 # and surround-vectors.json, which test/unit/plugins/surround.test.mjs runs over the page too).
 # Lane CATALOG (2.2): a catalogue entry's `newer` releases and the one this Rig picks (signing.swift, testCatalogNewer).
 # Lane PLUGSOUNDS (2.8): the sampled sounds a plugin brings (RigPluginPack.swift; tests/plugins/pack.swift).
+# Lane AFTERGLOW (2.9): the `keys` permission and RigPluginKeysPolicy (tests/plugins/keys.swift).
 # Lane PLUGAUTO (2.6): plugins that update by themselves (RigPluginAutoUpdate.swift; tests/plugins/autoupdate.swift).
 # `plugin-unit --sign-vectors <file>` and `--catalog-e2e …` are run by test/unit/plugins/swift-unit.test.mjs.
 #   bash tools/plugins/swift-unit.sh [--out <dir>]     → exit 0 when every test passed (leaves <dir>/plugin-unit,
@@ -51,6 +52,7 @@ command -v xcrun > /dev/null 2>&1 || swiftc=(swiftc)
   "$src/RigPluginSongPolicy.swift" "$root/native/apple/tests/plugins/songs.swift" \
   "$root/native/apple/tests/plugins/surround.swift" \
   "$src/RigPluginAutoUpdate.swift" "$root/native/apple/tests/plugins/autoupdate.swift" \
+  "$src/RigPluginKeysPolicy.swift" "$root/native/apple/tests/plugins/keys.swift" \
   "$src/RigPluginPack.swift" "$root/native/apple/tests/plugins/pack.swift" \
   "$root/native/apple/tests/plugins/import.swift" "$root/native/apple/tests/plugins/net.swift" \
   "$root/native/apple/tests/plugins/power.swift" "$root/native/apple/tests/plugins/page-hold.swift" \

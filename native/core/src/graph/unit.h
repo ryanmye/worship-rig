@@ -235,6 +235,9 @@ struct UnitIO {
   // strip's own narrowing (0..1), which the instrument applies before it places.
   Bus *placed = nullptr;
   float placedWidth = 1;
+  // INTERFACE-CHANGE(AFTERGLOW) D97: what a plugin's notes send to the Room beside the strip's own send: the instrument
+  // fills it (channels stays 0 when there is none), its strip takes it past pan, width and EQ to sends[kSendReverb].
+  Bus *far = nullptr;
   Bus *placedSends[kSendBuses] = {};  // ACCUMULATED by strips and the bed player: the sends of what is placed (or null)
 };
 

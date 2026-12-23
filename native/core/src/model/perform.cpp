@@ -1002,7 +1002,7 @@ void Perform::sendLevel(UnitSlot u, std::uint16_t sub, const inst::LevelRamp &r,
   send(c);
 }
 
-void Perform::pluginLevel(int slot, double level, double secs, double cut, double when) {
+void Perform::pluginLevel(int slot, double level, double secs, double cut, double when, double room) {
   const double t = tOf(when);
   const SongGraph &sg = m_.songGraph();
   const bool settle = !std::isfinite(level);
@@ -1020,11 +1020,20 @@ void Perform::pluginLevel(int slot, double level, double secs, double cut, doubl
       r.dur = s;
     }
     p.ramp = r;
+    const bool roomy = !settle && std::isfinite(room);  // AFTERGLOW (D97)
+    if (settle) p.room = inst::LevelRamp{0, 0};
+    if (roomy) {
+      p.room.from = p.room.level(t);
+      p.room.to = std::clamp(room, 0.0, inst::kPluginRoomMax);
+      p.room.t0 = t;
+      p.room.dur = s;
+    }
     const std::uint16_t sub = settle ? kLevelSettle : std::uint16_t{0};
     p.ch = 0;
     if (const Channel *ch = sg.liveChannel(i); ch && ch->hasInst) {
       p.ch = ch->id;
       sendLevel(sg.instUnitOf(ch->id), sub, r, r.dur, r.cutTo, t);
+      if (roomy) sendLevel(sg.instUnitOf(ch->id), kLevelRoom, p.room, s, 0, t);
     }
     // notes still ringing on the instrument this place had before
     for (int j = 0; j < static_cast<int>(kRetiring); ++j)
@@ -1037,6 +1046,11 @@ void Perform::syncLevel(int slot, std::uint32_t ch, double t) {
   PlaceLevel &p = levels_[slot];
   if (p.ch == ch) return;
   p.ch = ch;
+  if (p.room.to != 0 || !p.room.done(t)) {  // AFTERGLOW (D97)
+    inst::LevelRamp f = p.room;
+    f.from = p.room.level(t);
+    sendLevel(m_.songGraph().instUnitOf(ch), kLevelRoom | kLevelFrom, f, std::max(0.0, f.t0 + f.dur - t), 0, t);
+  }
   if (p.ramp.atRest(t)) return;  // a new unit is at rest
   inst::LevelRamp r = p.ramp;
   r.from = p.ramp.level(t);
@@ -1257,8 +1271,8 @@ void Perform::channelDisposed(std::uint32_t channelId) {
 bool Model::noteOn(int note, int vel, double when, const yyjson_val *touch, double fade) {
   return perf_->noteOnFrom(Perform::kSrcApp, note, vel, when, touch, fade);  // W3A T07 O7
 }
-void Model::pluginLevel(int slot, double level, double secs, double cut, double when) {
-  perf_->pluginLevel(slot, level, secs, cut, when);  // INTERFACE-CHANGE(ATTACK) D73
+void Model::pluginLevel(int slot, double level, double secs, double cut, double when, double room) {
+  perf_->pluginLevel(slot, level, secs, cut, when, room);  // INTERFACE-CHANGE(ATTACK) D73
 }
 bool Model::noteOff(int note, double when) {
   return perf_->noteOffFrom(Perform::kSrcApp, note, when);

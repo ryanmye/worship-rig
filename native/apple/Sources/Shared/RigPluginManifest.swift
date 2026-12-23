@@ -32,10 +32,12 @@ import Foundation
 /// `play`, `panel` and `setlist` permissions and their methods (api.md §9.5 to §9.7). Rig 2.3: 1.2 adds `window`
 /// (§9.8) and `sounds` (§9.9). Rig 2.4: 1.3 adds a note's own fade-in, play.notes `fade` (§9.5). Rig 2.5: 1.4 adds
 /// `songs` (§9.10), play.spots, positions of sounds and surround.set (§9.11). Rig 2.6: 1.5 adds `mini` on a panel's items
-/// (§9.6: the menu-bar popover's card). Older manifests run as before.
+/// (§9.6: the menu-bar popover's card). Rig 2.8: 1.6, more room and `soundPack` (§9.12). Rig 2.9: 1.7 adds the `keys`
+/// permission (§9.13: the notes the player plays), play.start's `away` and play.level's `room` (§9.5). Older manifests run
+/// as before.
 enum RigPluginAPI {
     static let major = 1
-    static let minor = 6
+    static let minor = 7
     static var version: String { "\(major).\(minor)" }
 }
 
@@ -163,7 +165,7 @@ struct RigPluginManifest {
     static let permissionsByKind: [Kind: Set<String>] = [
         .importer: ["read", "write", "convert", "quotaGB", "notify"],
         .integration: ["read", "actions", "net", "exports", "notify", "play", "setlist", "window",
-                       "sounds", "songs"],
+                       "sounds", "songs", "keys"],
         .content: [],
     ]
     static let maxQuotaGB = 60.0
@@ -467,6 +469,13 @@ private struct RigPluginManifestChecker {
         if perms["songs"] != nil, minor < 4 {
             throw bad("permissions.songs", "songs needs plugin API 1.4 (set api to \"1.4\")")
         }
+        // AFTERGLOW (host rule): `keys` is API 1.7's
+        if perms["keys"] != nil, minor < RigPluginKeysPolicy.minMinor {
+            throw bad("permissions.keys", "keys needs plugin API 1.7 (set api to \"1.7\")")
+        }
+        if perms["keys"] != nil, perms["net"] != nil { // what it hears can't leave the Mac
+            throw bad("permissions.keys", "a plugin that hears the player's notes can't have net")
+        }
         let (actions, notify) = try checkPermissions(perms, kind: kind, settings: settings)
         try checkBlock(kind, perms)
         let panelTitle = try checkPanel(perms, minor: minor)
@@ -618,6 +627,12 @@ private struct RigPluginManifestChecker {
             // SONGMAKE (API 1.4): make songs of its own and see the instruments there are (RigPluginSongPolicy)
             guard Self.isBool(sg), (sg as? NSNumber)?.boolValue == true else {
                 throw bad("permissions.songs", "songs must be true (leave it out for no songs)")
+            }
+        }
+        if let ks = p["keys"] {
+            // AFTERGLOW (API 1.7): hear the notes the player plays (RigPluginKeysPolicy)
+            guard Self.isBool(ks), (ks as? NSNumber)?.boolValue == true else {
+                throw bad("permissions.keys", "keys must be true (leave it out to hear nothing)")
             }
         }
         if let c = p["convert"] {

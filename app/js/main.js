@@ -1806,6 +1806,11 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
         Promise.resolve(globalThis.__rigShell?.call?.('pluginPlayEvent', { all: true, name: 'play.stopped',
           data: { reason }, ...(except ? { except } : {}) })).catch(() => {});
       },
+      // AFTERGLOW (2.9): keys.notes / keys.forget for a plugin that listens, to Swift (RigPluginHearing)
+      emitKeys: (id, session, name, data) => {
+        Promise.resolve(globalThis.__rigShell?.call?.('pluginKeysEvent', { id, session, name, data }))
+          .catch(() => {});
+      },
       // SOUNDS (2.3): sounds.ended / sounds.stopped for a plugin, to Swift (RigPluginSounds)
       emitSound: (id, session, name, data) => {
         Promise.resolve(globalThis.__rigShell?.call?.('pluginSoundEvent', { id, session, name, data }))
@@ -1829,6 +1834,13 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
   // PLAYNOTES (2.2): a plugin's play.start / .notes / .stop, and Swift's end / config (RigPluginPlay checked the
   // `play` permission, the rates and the events first; plugin-actions.js createPlayHost applies Rig's caps again)
   globalThis.__rigShell.pluginPlay = (from, req) => loadPluginActions().then((pa) => pa.play(from, req),
+    (err) => {
+      console.warn('[plugins] plugin-actions.js could not load', err);
+      pluginActions = null;
+      return { ok: false, error: 'failed' };
+    });
+  // AFTERGLOW (2.9): a plugin's keys.listen, and Swift's end (RigPluginHearing checked the `keys` permission first)
+  globalThis.__rigShell.pluginKeys = (from, req) => loadPluginActions().then((pa) => pa.keys(from, req),
     (err) => {
       console.warn('[plugins] plugin-actions.js could not load', err);
       pluginActions = null;

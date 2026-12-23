@@ -88,6 +88,8 @@ final class RigPlugins: NSObject, RigShellFeature {
     var onEvent: ((String, String, [String: Any]) -> Void)?
     /// Lane PL7: a running integration's connection line for `list()` (RigPluginIntegrations.netStatus).
     var runInfo: ((String) -> [String: Any]?)?
+    /// AFTERGLOW (2.9, RigPluginHearing): does this plugin hear the player's notes now?
+    var hearing: ((String) -> Bool)?
     /// WINDOW (API 1.2, RigPluginWindows): the WebContent processes of the plugins' windows now, and "every plugin
     /// stops at once" (quit).
     var windowPids: (() -> [pid_t])?
@@ -418,6 +420,8 @@ final class RigPlugins: NSObject, RigShellFeature {
                     "missing": missingSettings(p), "status": statusOf(r), "logs": r?.recentLogs.count ?? 0,
                     // PLAYNOTES (2.2): "Keep playing quietly while I play" (a plugin with `play`; off by default)
                     "playUnder": store.playUnder(p.id),
+                    // AFTERGLOW (2.9): it hears the notes the player plays, now
+                    "hearing": hearing?(p.id) ?? false,
                     // lane PL7 step 5: a running integration's sockets, last address and last refusal
                     "net": r?.state == .running ? (runInfo?(p.id) ?? NSNull()) : NSNull()]
         }
