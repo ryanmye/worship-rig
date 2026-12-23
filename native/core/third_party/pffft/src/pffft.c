@@ -128,8 +128,13 @@
 #define FUNC_REAL_FINALIZE         pffft_real_finalize
 #define FUNC_TRANSFORM_INTERNAL    pffft_transform_internal
 
+#if defined(_WIN32) /* Worship Rig: Microsoft's cosf/sinf round some twiddles otherwise than glibc's; these don't */
+#define FUNC_COS(x)  ((float)cos((double)(x)))
+#define FUNC_SIN(x)  ((float)sin((double)(x)))
+#else
 #define FUNC_COS  cosf
 #define FUNC_SIN  sinf
+#endif
 
 
 #include "pffft_priv_impl.h"

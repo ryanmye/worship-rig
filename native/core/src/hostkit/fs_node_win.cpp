@@ -215,7 +215,8 @@ bool writeFileAtomic(const std::string &path, const std::string &data, std::stri
     const std::string dir = to.substr(0, i);
     FsStat st;
     if (dir.size() < 3 || (fsStat(dir, &st, nullptr) && isDirectory(st))) continue;
-    if (!CreateDirectoryW(native(dir).c_str(), nullptr)) return fail("mkdir " + dir, GetLastError());
+    const DWORD made = CreateDirectoryW(native(dir).c_str(), nullptr) ? 0 : GetLastError();
+    if (made && made != ERROR_ALREADY_EXISTS) return fail("mkdir " + dir, made);
   }
   static std::atomic<unsigned> seq{0};
   const std::string tmp = to + ".tmp-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(seq++);

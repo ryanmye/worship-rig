@@ -291,7 +291,7 @@ TEST_SUITE("io-decode") {
     const Bytes f = base64(kAppleM4a);
     const auto dur = static_cast<std::uint32_t>(std::uint64_t{16000} * movieScale(f) / 32000);
     struct Way {
-      const char *what;
+      std::string what;
       Bytes file;
       bool says;
     } ways[] = {{"iTunSMPB (as Apple's)", f, true},
