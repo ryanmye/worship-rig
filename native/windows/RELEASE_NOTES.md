@@ -2,6 +2,8 @@
 
 **Nobody has played this version on a real Windows PC yet.** Please try it at home and tell us what happens. **Don't use it in a service.**
 
+**If anything doesn't work, please [open a GitHub issue](https://github.com/ryanmye/worship-rig/issues/new).** What to put in it is at the bottom.
+
 It has the same sounds, songs and screens as the Mac app.
 
 ## You need
