@@ -23,7 +23,7 @@ Windows will probably say **"Windows protected your PC"**, because the app isn't
 - USB keyboards and controllers, and the computer's own keyboard
 - Recording to WAV
 - Your own samples, pads and song packs. Packs made on a Mac play here: copy their folders
-- Songs from a Mac: *Export library* there, *Import…* here (Settings › Library & Backup)
+- Your songs from a Mac: *Export library* there, *Import…* here (both in Settings › Library & Backup). Setlists, snapshots and chord charts come along
 - Automatic backups of your songs
 
 ## What isn't there yet
@@ -38,7 +38,7 @@ If another program is using your keyboard, Windows 10 may not let Worship Rig ha
 
 ## What has been checked, and what hasn't
 
-- **Checked by a machine**, on Windows Server 2025 with a pretend sound card: it installs and uninstalls, starts, plays notes, records, switches songs, keeps your songs after closing or a crash, and brings them back from a backup.
+- **Checked by a machine**, on Windows Server 2025 with a pretend sound card: it installs and uninstalls, starts, plays notes, records, switches songs, keeps your songs after closing or a crash, brings them back from a backup, and takes over a library from the Mac app.
 - **Tried by nobody**: a real sound card or USB interface, the delay between key and sound, a real keyboard, a normal Windows 10 or 11 PC, a full service.
 
 ## Tell us

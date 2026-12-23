@@ -201,6 +201,7 @@ void SelfTest::run() {
   else if (p == "again") again();
   else if (p == "lost") lost();
   else if (p == "sound") sound();
+  else if (p == "mac") mac();
   else if (p == "crash") {
     row("crash-start", loaded(1), "the page is up; now it ends badly on purpose");
     ui([] { *reinterpret_cast<volatile int *>(8) = 1; }, 5000);
@@ -573,6 +574,39 @@ void SelfTest::lost() {
       "the page's storage was deleted; asked: " + asked + (r.find(kMarker) != std::string::npos ? "; the songs came back from the backup" : "; the songs didn't come back"));
 }
 
+/** A new PC, and the library a Mac exported: Settings › Import…, every song and set as it was, and it plays. */
+void SelfTest::mac() {
+  std::string e;
+  if (!loaded(1) || !boot("mac-boot")) return;
+  const auto file = readFile(app_.launch_.macLibrary);
+  if (!file) return row("mac-library", false, "no file at " + U(app_.launch_.macLibrary));
+  const std::string r = js("const text = " + q(*file) + R"JS(;
+    const { store, ctx, controller } = window.__rig;
+    ctx.openSettings('backups');
+    await new Promise((r) => setTimeout(r, 800));
+    const input = document.querySelector('input[type=file][aria-label="Import library file"]');
+    const files = new DataTransfer();
+    files.items.add(new File([text], 'Worship Rig library.json', { type: 'application/json' }));
+    input.files = files.files;
+    input.dispatchEvent(new Event('change'));
+    const there = JSON.parse(text);
+    const same = (k) => JSON.stringify(store.get()[k]) === JSON.stringify(there[k]);
+    const end = Date.now() + 10000;
+    while (!same('songOrder') && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    ctx.closeSettings();
+    const id = there.songOrder[0];
+    controller.selectSong(id);
+    while (controller._debug().appliedId !== id && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    const s = store.getSong(id);
+    return { songs: same('songs'), order: same('songOrder'), sets: same('setlists'), playing: controller._debug().appliedId === id,
+      name: s.name, sounds: s.patch.slots.length, snapshots: (s.scenes || []).map((x) => x.name) };
+  )JS", 30000, &e);
+  const Json j(r);
+  row("mac-library", jbool(j.root(), "songs") && jbool(j.root(), "order") && jbool(j.root(), "sets") && jbool(j.root(), "playing"), e.empty() ? r : e);
+  js("await new Promise((r) => setTimeout(r, 2000));", 5000);
+  play("mac-library-note", true);
+}
+
 /** Windows' own sound, as people get it: with a card it plays, without one the page says so. */
 void SelfTest::sound() {
   std::string e;
@@ -669,11 +703,11 @@ void SelfTest::feel() {
 
 // ---- the conductor -------------------------------------------------------------------------------------------------
 
-static DWORD phase(const std::string &name, const fs::path &out, const fs::path &root, DWORD seconds) {
+static DWORD phase(const std::string &name, const fs::path &out, const fs::path &root, const fs::path &macLibrary, DWORD seconds) {
   wchar_t exe[2048];
   GetModuleFileNameW(nullptr, exe, 2048);
   std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --self-test-phase " + wide(name) + L" --out \"" + out.wstring() +
-                     L"\" --data-root \"" + root.wstring() + L"\"";
+                     L"\" --data-root \"" + root.wstring() + L"\" --mac-library \"" + macLibrary.wstring() + L"\"";
   STARTUPINFOW si{};
   si.cb = sizeof si;
   PROCESS_INFORMATION pi{};
@@ -691,7 +725,7 @@ static DWORD phase(const std::string &name, const fs::path &out, const fs::path 
   return code;
 }
 
-int runSelfTest(const fs::path &out0, const std::string &only) {
+int runSelfTest(const fs::path &out0, const std::string &only, const fs::path &macLibrary) {
   std::error_code ec;
   const fs::path out = fs::absolute(out0, ec);
   fs::create_directories(out, ec);
@@ -711,7 +745,8 @@ int runSelfTest(const fs::path &out0, const std::string &only) {
   };
   const auto run = [&](const std::string &name, DWORD seconds) {
     const ULONGLONG t0 = GetTickCount64();
-    const DWORD code = phase(name, out, root, seconds);
+    // the Mac's library goes into an empty app
+    const DWORD code = phase(name, out, name == "mac" ? root / "mac" : root, fs::absolute(macLibrary, ec), seconds);
     if (const auto t = readFile(out / P("rows-" + name + ".jsonl"))) {
       size_t at = 0;
       while (at < t->size()) {
@@ -740,6 +775,7 @@ int runSelfTest(const fs::path &out0, const std::string &only) {
         note ? note->substr(0, 300) : "no note");
     if (note) writeFile(out / "crash.txt", *note);
   }
+  if (!macLibrary.empty() && (only.empty() || only == "mac")) run("mac", 180);
   if (only.empty() || only == "sound") run("sound", 180);
   for (const char *f : {"Worship Rig.log", "Worship Rig.1.log"}) fs::copy_file(p.logs / f, out / f, fs::copy_options::overwrite_existing, ec);
   fs::remove_all(root, ec);
