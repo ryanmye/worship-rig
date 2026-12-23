@@ -1,0 +1,97 @@
+# Windows (alpha): the core on clang-cl with its tests and goldens, then the app (native/windows), its self-test and
+# its files. By hand only (`gh workflow run windows.yml --ref v2-native`), so a push here never waits for a Mac.
+# What each job does is in native/windows/ci/*.ps1, so the recipe changes with the code.
+name: windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: 'what to run'
+        type: choice
+        options: [all, core, app]
+        default: all
+      publish:
+        description: 'put the app files on a pre-release with this tag (windows-…); empty = no release'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  goldens:
+    if: inputs.parts != 'app'
+    uses: ./.github/workflows/goldens.yml
+
+  core:
+    if: inputs.parts != 'app'
+    needs: goldens
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: goldens
+          path: native/golden/out
+      - name: Build and test the core
+        shell: pwsh
+        run: ./native/windows/ci/core.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-core-logs
+          path: native/windows/out/core
+          if-no-files-found: ignore
+
+  app:
+    if: inputs.parts != 'core'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build, self-test and package the app
+        shell: pwsh
+        run: ./native/windows/ci/app.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-app-logs
+          path: native/windows/out/logs
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-app
+          path: native/windows/out/release
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish != '' && inputs.parts == 'all'
+    needs: [core, app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-app
+          path: files
+      # a pre-release, never "latest": the Mac app and the site read releases/latest
+      - name: Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.publish }}
+        run: |
+          case "$TAG" in windows-*) ;; *) echo "the tag must begin with windows-"; exit 1 ;; esac
+          gh release view "$TAG" >/dev/null 2>&1 && { echo "$TAG exists"; exit 1; }
+          ls -la files
+          gh release create "$TAG" files/* --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Worship Rig for Windows (alpha)" --notes-file native/windows/RELEASE_NOTES.md

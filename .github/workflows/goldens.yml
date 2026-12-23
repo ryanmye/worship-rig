@@ -1,0 +1,49 @@
+# The golden WAVs of native-core.yml's `goldens` job, for windows.yml: same steps, same cache key, same artifact name.
+name: goldens
+
+on:
+  workflow_call:
+
+env:
+  # must equal native/golden/manifest.json chromiumPin.version (ci-goldens.mjs refuses any other browser)
+  GOLDEN_CHROMIUM_VERSION: 157.0.8103.78
+
+jobs:
+  goldens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Golden cache key (pinned Chromium + manifest + the ids ctest compares)
+        id: key
+        run: |
+          m='${{ hashFiles('native/golden/manifest.json') }}'
+          i='${{ hashFiles('native/core/tests/golden_ids/*.ids') }}'
+          echo "key=goldens-${GOLDEN_CHROMIUM_VERSION}-${m}-${i}" >> "$GITHUB_OUTPUT"
+      - name: Golden cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: native/golden/out
+          key: ${{ steps.key.outputs.key }}
+      - name: Install Playwright (no browser download) and the pinned Chrome for Testing headless shell
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install-deps chromium
+          exe=$(npx --yes @puppeteer/browsers@3.2.6 install "chrome-headless-shell@${GOLDEN_CHROMIUM_VERSION}" \
+            --path "$RUNNER_TEMP/cft" --format '{{path}}' | tail -n 1)
+          test -x "$exe"
+          echo "GOLDEN_CHROMIUM=$exe" >> "$GITHUB_ENV"
+      - name: Render the goldens ctest needs
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          node tools/golden/ci-goldens.mjs --list
+          node tools/golden/ci-goldens.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: goldens
+          path: native/golden/out
+          retention-days: 3
