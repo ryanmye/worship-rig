@@ -24,6 +24,7 @@ static constexpr wchar_t kClass[] = L"WorshipRigWindow";
 static constexpr UINT kDrain = WM_APP + 1;
 static constexpr UINT kForward = WM_APP + 2;  // a second start: come to the front
 static constexpr UINT_PTR kAwakeTimer = 1;
+static constexpr UINT_PTR kSlowScanTimer = 2;
 static constexpr const char *kWebView2Page = "https://developer.microsoft.com/microsoft-edge/webview2/consumer/";
 /** What a page leaves in the engine when it goes: held notes, the pedal, a recording. The drone plays on. */
 static constexpr std::string_view kReleasePage = R"([{"v":1,"op":"play","e":"panic"},{"v":1,"op":"rec","action":"stop"}])";
@@ -157,6 +158,10 @@ LRESULT App::message(UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER:
       if (w >= WebView::kAskTimer) web_.askTimer(w);
       else if (w == kAwakeTimer) SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+      else if (w == kSlowScanTimer && !started_) {
+        log("My Samples takes long; the page starts without it");
+        startPage();
+      }
       return 0;
     case WM_SIZE: {
       RECT r{};
@@ -203,7 +208,10 @@ LRESULT App::message(UINT m, WPARAM w, LPARAM l) {
     case WM_QUERYENDSESSION:
       return TRUE;
     case WM_ENDSESSION:  // Windows signs out or shuts down: what plays or records is closed properly, now
-      if (w) quitNow();
+      if (w) {
+        closeWait_ = 2000;  // Windows gives a program five seconds
+        quitNow();
+      }
       return 0;
     case WM_DESTROY:
       PostQuitMessage(exit_);
@@ -474,33 +482,22 @@ bool App::makeEngine() {
 
 /** The engine knows My Samples before the page asks for the instruments; a slow drive holds the page 3 s at most. */
 void App::scanThenStart() {
-  auto started = std::make_shared<bool>(false);
-  worker_.run([this, started] {
+  worker_.run([this] {
     const std::string r = scan();
-    post([this, started, r] {
+    post([this, r] {
+      if (!engine_) return;
       applyScan(r);
-      if (*started) {
-        web_.run("(function f(n){var s=window.__rigShell;if(s&&s.menuReady&&s.menuReady()){s.menu('rescanUserSamples');"
-                 "return;}if(n>0)setTimeout(function(){f(n-1);},250);})(120);");
-        return;
-      }
-      *started = true;
-      startPage();
+      if (!started_) return startPage();
+      web_.run("(function f(n){var s=window.__rigShell;if(s&&s.menuReady&&s.menuReady()){s.menu('rescanUserSamples');"
+               "return;}if(n>0)setTimeout(function(){f(n-1);},250);})(120);");
     });
   });
-  worker_.run([] {});
-  std::thread([this, started] {
-    Sleep(3000);
-    post([this, started] {
-      if (*started) return;
-      log("My Samples takes long; the page starts without it");
-      *started = true;
-      startPage();
-    });
-  }).detach();
+  SetTimer(hwnd_, kSlowScanTimer, 3000, nullptr);
 }
 
 void App::startPage() {
+  started_ = true;
+  KillTimer(hwnd_, kSlowScanTimer);
   web_.on_.log = [this](const std::string &s) { log(s); };
   web_.on_.engine = [this](std::string_view j) { enginePost(j); };
   web_.on_.shell = [this](std::string id, yyjson_val *b) { shellCall(id, b); };
@@ -724,7 +721,7 @@ void App::finish() {
   if (io_) win_io_destroy(io_);
   io_ = nullptr;
   // the page's storage (the songs) is written when the browser process ends
-  if (pid && !web_.waitClosed(6000)) log("the browser part is still closing");
+  if (pid && !web_.waitClosed(closeWait_)) log("the browser part is still closing");
   SetThreadExecutionState(ES_CONTINUOUS);
 }
 
