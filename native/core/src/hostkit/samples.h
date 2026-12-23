@@ -67,7 +67,4 @@ std::string coreSafeJson(const std::string &json);
  *  surrogate). Lane DELSOUNDS reads an instrument's folder with it. */
 std::optional<std::string> safeRelPath(const JVal *rel);
 
-/** Write `data` to `path` through `<path>.tmp-<pid>-<n>` and rename (the parent folder is created). false + `err`. */
-bool writeFileAtomic(const std::string &path, const std::string &data, std::string *err);
-
 }  // namespace rig::hostkit

@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "io/files.h"
+
 namespace rig::io {
 namespace {
 
@@ -40,7 +42,7 @@ bool fail(std::string *err, const char *m) {
 }
 
 bool writeFile(const std::string &path, const std::vector<std::uint8_t> &b, std::string *err) {
-  std::FILE *f = std::fopen(path.c_str(), "wb");
+  std::FILE *f = io::openFile(path, "wb");
   if (!f) return fail(err, "cannot open file for writing");
   const bool ok = std::fwrite(b.data(), 1, b.size(), f) == b.size();
   std::fclose(f);
@@ -109,7 +111,7 @@ bool readWavMemory(const std::uint8_t *d, std::size_t size, WavData &out, std::s
 }
 
 bool readWav(const std::string &path, WavData &out, std::string *err) {
-  std::FILE *f = std::fopen(path.c_str(), "rb");
+  std::FILE *f = io::openFile(path, "rb");
   if (!f) return fail(err, "cannot open file");
   std::vector<std::uint8_t> b;
   std::uint8_t buf[65536];

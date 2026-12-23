@@ -9,17 +9,23 @@
     {"name": "asan", "generator": "Ninja", "binaryDir": "${sourceDir}/build/asan",
      "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo", "RIG_SANITIZE": "address;undefined"}},
     {"name": "tsan", "generator": "Ninja", "binaryDir": "${sourceDir}/build/tsan",
-     "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo", "RIG_SANITIZE": "thread"}}
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo", "RIG_SANITIZE": "thread"}},
+    {"name": "windows-clang-cl", "generator": "Ninja", "binaryDir": "${sourceDir}/build/windows",
+     "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"},
+     "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "CMAKE_C_COMPILER": "clang-cl",
+                        "CMAKE_CXX_COMPILER": "clang-cl"}}
   ],
   "buildPresets": [
     {"name": "release", "configurePreset": "release"},
     {"name": "debug", "configurePreset": "debug"},
     {"name": "asan", "configurePreset": "asan"},
-    {"name": "tsan", "configurePreset": "tsan"}
+    {"name": "tsan", "configurePreset": "tsan"},
+    {"name": "windows-clang-cl", "configurePreset": "windows-clang-cl"}
   ],
   "testPresets": [
     {"name": "release", "configurePreset": "release", "output": {"outputOnFailure": true}},
     {"name": "asan", "configurePreset": "asan", "output": {"outputOnFailure": true}},
-    {"name": "tsan", "configurePreset": "tsan", "output": {"outputOnFailure": true}}
+    {"name": "tsan", "configurePreset": "tsan", "output": {"outputOnFailure": true}},
+    {"name": "windows-clang-cl", "configurePreset": "windows-clang-cl", "output": {"outputOnFailure": true}}
   ]
 }

@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "io/files.h"
+
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wconversion"
@@ -36,7 +38,11 @@ class WavReader final : public SoundReader {
     if (open_) drwav_uninit(&wav_);
   }
   bool open(const std::string &path) {
+#if defined(_WIN32)
+    open_ = drwav_init_file_w(&wav_, io::toPath(path).c_str(), nullptr) != 0;
+#else
     open_ = drwav_init_file(&wav_, path.c_str(), nullptr) != 0;
+#endif
     if (!open_ || !wav_.channels || !wav_.sampleRate) return false;
     rate = wav_.sampleRate;
     frames = wav_.totalPCMFrameCount;

@@ -7,6 +7,8 @@
 #if defined(__APPLE__)
 #include <pthread.h>
 #include <sys/qos.h>
+#elif defined(_WIN32)
+#include "runtime/os_win.h"
 #elif defined(__linux__)
 #include <sys/resource.h>
 #include <sys/syscall.h>
@@ -21,6 +23,8 @@ namespace {
 void lowerThreadPriority() {
 #if defined(__APPLE__)
   pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+#elif defined(_WIN32)
+  win::background(true);
 #elif defined(__linux__)
   setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);  // per thread on Linux; failure is harmless
 #endif
