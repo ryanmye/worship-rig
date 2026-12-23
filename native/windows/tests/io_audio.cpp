@@ -1,5 +1,6 @@
 // The sound output without a sound card: the callback under the allocation trap, miniaudio's silent device end to end,
 // and a fake Windows whose devices come, go, die and change their rate.
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <vector>
@@ -21,6 +22,7 @@ struct World {
   std::string openId;
   std::atomic<bool> pump{false}, alive{false}, closed{true};
   std::atomic<int> opens{0};
+  std::atomic<bool> hang{false};  // close() doesn't return
   winio::OpenRequest last;
   std::atomic<float> peak{0};
 
@@ -34,6 +36,10 @@ struct World {
       f = changed;
     }
     if (tell && f) f();
+  }
+  winio::OpenRequest asked() {
+    std::lock_guard<std::mutex> lk(mu);
+    return last;
   }
   std::string playing() {
     std::lock_guard<std::mutex> lk(mu);
@@ -105,6 +111,7 @@ class FakeDriver final : public winio::AudioDriver {
   }
   bool alive() override { return w_.alive; }
   void close() override {
+    while (w_.hang) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     running_ = false;
     if (th_.joinable()) th_.join();
     w_.closed = true;
@@ -133,7 +140,7 @@ TEST_SUITE("io-audio") {
   TEST_CASE("the callback: long calls in pieces, every channel written, no allocation; silence after detach") {
     World w;
     w.outs = {dev("card", true)};
-    FakeRig r(w, {60000, 60000, 5, 20, 60});  // no watching: the test stops the calls itself
+    FakeRig r(w, {60000, 60000, 5, 20, 60, 8000});  // no watching: the test stops the calls itself
     r.start();
     REQUIRE(r.events.waitFor("\"state\":\"running\""));
     r.post(R"({"v":1,"op":"prepare","id":3,"patch":{"slots":[{"instrument":{"type":"test","id":"sine"},)"
@@ -334,6 +341,29 @@ TEST_SUITE("io-audio") {
     r.close();  // and it still closes
   }
 
+  TEST_CASE("a driver that never closes: the app goes on, a waiting stop returns, the engine can go") {
+    static World w;  // the thread left behind may still look at it
+    w.outs = {dev("speakers", true)};
+    FakeRig r(w, {10, 150, 5, 20, 60, 100});
+    r.start();
+    REQUIRE(r.events.waitFor("\"state\":\"running\""));
+    w.hang = true;
+    std::atomic<bool> stopped{false};
+    std::thread t([&] {
+      r.host.audio_stop(r.host.user);
+      stopped = true;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    win_io_detach(r.io);
+    t.join();
+    CHECK(stopped);
+    CHECK(r.log.has("doesn't close"));
+    r.close();  // the callback still runs, and finds no engine
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    w.hang = false;
+    CHECK(eventually([&] { return w.closed.load(); }));
+  }
+
   TEST_CASE("after detach nothing reaches the engine: late callbacks, notices, starts and stops") {
     World w;
     w.outs = {dev("speakers", true)};
@@ -366,10 +396,10 @@ TEST_SUITE("io-audio") {
     r.start(R"(,"bufferFrames":64)");
     CHECK(r.events.waitFor("\"channels\":4"));
     CHECK(r.events.waitFor("\"bufferFrames\":128"));
-    CHECK(w.last.frames == 64);
+    CHECK(w.asked().frames == 64);
     r.host.audio_start(r.host.user, "", 0.01, 2);
-    CHECK(eventually([&] { return w.last.frames == 480 && !w.closed; }));
-    CHECK(w.last.maxChannels == 2);
+    CHECK(eventually([&] { return w.asked().frames == 480 && !w.closed; }));
+    CHECK(w.asked().maxChannels == 2);
   }
 
 #ifdef _WIN32

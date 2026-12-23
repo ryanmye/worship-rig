@@ -54,8 +54,8 @@ struct Lines {
   }
 };
 
-inline winio::AudioTimings quickAudio() { return {10, 150, 5, 20, 60}; }
-inline winio::MidiTimings quickMidi() { return {20, 40}; }
+inline winio::AudioTimings quickAudio() { return {10, 150, 5, 20, 60, 8000}; }
+inline winio::MidiTimings quickMidi() { return {20, 40, 8000}; }
 
 /** WinIo plus an engine wired as the shell wires them. */
 struct Rig {
@@ -70,8 +70,9 @@ struct Rig {
     o.log_ctx = log;
     return o;
   }
-  Rig(std::unique_ptr<winio::AudioDriver> a, std::unique_ptr<winio::MidiApi> m, winio::AudioTimings t = quickAudio())
-      : Rig(win_io_create_over(options(&log), std::move(a), std::move(m), t, quickMidi())) {}
+  Rig(std::unique_ptr<winio::AudioDriver> a, std::unique_ptr<winio::MidiApi> m, winio::AudioTimings t = quickAudio(),
+      winio::MidiTimings mt = quickMidi())
+      : Rig(win_io_create_over(options(&log), std::move(a), std::move(m), t, mt)) {}
   explicit Rig(WinIo *w) : io(w) {
     host.struct_size = sizeof host;
     win_io_fill_host(io, &host);
