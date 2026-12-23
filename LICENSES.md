@@ -67,7 +67,8 @@ and not in the app; the pack carries this attribution in its manifest and in "Ab
 
 **Modifications from the original:** 10 (small: 8) of the 16 velocity layers; silence before the hammer trimmed; every file brought to its
 layer's level; keys more than 3 cents off their neighbours repitched; ends cut and faded (up to 15 s; small: 8 s); every third of the
-key-release sounds; 24-bit WAV to 16-bit FLAC with dither. Neither the authors nor Princeton University endorse Worship Rig.
+key-release sounds; made a little brighter
+with an equaliser; 24-bit WAV to 16-bit FLAC with dither. Neither the authors nor Princeton University endorse Worship Rig.
 
 ---
 
