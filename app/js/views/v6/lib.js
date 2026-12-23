@@ -83,7 +83,9 @@ export function instrumentNames(engine) {
       sig = next;
       return changed;
     },
-    name: (ref) => (ref ? stageName(names.get(key(ref)) || humanize(ref.id), ref) : '—'),
+    // AUHOST (D90): an Audio Unit's name is in the song (this computer may not have it)
+    name: (ref) => (!ref ? '—' : ref.type === 'au' ? ref.name || 'Audio Unit'
+      : stageName(names.get(key(ref)) || humanize(ref.id), ref)),
     full: (ref) => (ref ? names.get(key(ref)) || api.name(ref) : ''),
   };
   api.refresh();

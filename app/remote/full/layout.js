@@ -28,6 +28,8 @@ export const MODULES = Object.freeze([
   { id: 'record', label: 'Record', icon: '●', panel: 'record' },
   { id: 'settings', label: 'Settings', icon: '⚙︎', panel: 'settings' },
   { id: 'device', label: 'Device', icon: 'ⓘ', panel: 'device' },
+  // PHONECARD (D92): a plugin that plays; there only while the Mac has one that could (`setPlugin`), under its own title
+  { id: 'plugins', label: 'Plugin', icon: '≋', panel: 'plugins', tab: true, plugin: true },
 ]);
 const byId = new Map(MODULES.map((m) => [m.id, m]));
 
@@ -95,6 +97,7 @@ export const CONTROL_ONLY_HIDDEN = Object.freeze(['[data-testid="v6-chart-add"]'
  * O1), and the Drone module but its ON tile (D34's drone on / off stays, remote-store controlWrite).
  */
 export const CONTROL_INERT = Object.freeze(['.v6-strip *', '.v6-snaps .v6-snap',
+  '[data-testid="v6-sl-title"]', // NEXTSONG (D91): the set's name stays, its order is a store write
   '[data-testid="v6-drone"] :is(button, input, select, [role="slider"]):not([data-testid="v6-drone-on"])']);
 const BELOW_FULL = '.rf:is([data-tier="control"], [data-tier="charts"])';
 /** The stylesheet for the lists (inline <style>: the CSP has style-src 'unsafe-inline'). */
@@ -205,6 +208,9 @@ export function mountLayout(o) {
   let layout = measure();
   let orient = orientOf();
   let depth = 'friendly';
+  const onModules = new Set(); // PHONECARD: told after every change of module or layout
+  let plug = null; // PHONECARD: {title, play}, or null: no tab
+  let plugWanted = module === 'plugins'; // this device was last on it: back to it once the Mac has said there is one
 
   // ---- the phone tab bar + More sheet; the rail
   const tabBtn = (m) => h('button.rf-tab', { type: 'button', 'data-module': m.id, 'data-testid': `rf-tab-${m.id}`,
@@ -267,7 +273,8 @@ export function mountLayout(o) {
    */
   function select(id) {
     const m = byId.get(id);
-    if (!m) return false;
+    if (!m || (m.plugin && !plug)) return false;
+    if (id !== 'play' || views) plugWanted = false;
     more(false);
     if (m.trusted && !trusted()) {
       shell.needAccess(m.id === 'edit' ? 'edit' : 'use the Song bank'); // switch-on review B1: with an Ask button
@@ -308,9 +315,20 @@ export function mountLayout(o) {
       b.classList.toggle('on', cur);
       if (b.dataset.module !== 'more') b.setAttribute('aria-current', cur ? 'page' : 'false');
       const mm = byId.get(b.dataset.module);
+      if (mm && mm.plugin) {
+        b.hidden = !plug;
+        const label = plug ? plug.title : mm.label;
+        const l = b.querySelector('.rf-tab-l, .rf-rail-l');
+        if (l.textContent !== label) l.textContent = label;
+        b.dataset.play = plug ? plug.play : 'stopped';
+        const says = { playing: ': playing', paused: ': paused' }[plug && plug.play] || '';
+        b.setAttribute('aria-label', label + says);
+        b.title = label;
+      }
       b.classList.toggle('needs-trust', !!(mm && mm.trusted && !trusted()));
     }
     depthBtn.hidden = !(layout === 'phone' && module === 'edit' && views);
+    for (const fn of onModules) fn();
   }
 
   // ---- resize: the layout follows the width (an iPad rotation, a laptop window)
@@ -415,10 +433,29 @@ export function mountLayout(o) {
     get depth() {
       return depth;
     },
+    /**
+     * PHONECARD: the plugin module is there (its title, `playing` | `paused` | `stopped`) or not (null).
+     * @param {{title:string, play:string}|null} p
+     */
+    setPlugin(p) {
+      if (JSON.stringify(p) === JSON.stringify(plug)) return;
+      const wanted = p && !plug && plugWanted && views;
+      plug = p;
+      if (wanted) select('plugins');
+      else if (!p && module === 'plugins') select('play');
+      else render();
+    },
+    /** Run `fn` when another module shows. @param {Function} fn @returns {Function} off */
+    onModule(fn) {
+      onModules.add(fn);
+      return () => onModules.delete(fn);
+    },
     /** The views mounted (views.js): go to the remembered module. */
     attach(v) {
+      const back = plugWanted; // (select ends it: the Mac's answer about plugins may still be on its way)
       views = v;
       if (!select(module)) select('play');
+      plugWanted = back && module !== 'plugins';
       // the Song bank closed itself (its ✕, Esc, Try it): Play again rather than an empty stage
       const board = v.perform?.el?.querySelector('.v6-board');
       if (board && typeof MutationObserver === 'function') {

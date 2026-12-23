@@ -590,7 +590,8 @@ void Graph::renderQuantum(float *const *out, unsigned channels) {
     e.aux = lostEvents_;
     if (out_.push(e)) lostEvents_ = 0;
   }
-  RenderContext base{q0, sr_, epoch_.current(), UnitSlot::Count, this, nullptr};
+  RenderContext base{q0, sr_, epoch_.current(), UnitSlot::Count, this, nullptr,
+                     hostFrames_.load(std::memory_order_relaxed)};
   const TestPoint &tp = kTapPoints[tap_];
   const auto tapIs = [&](const char *name) { return std::strcmp(tp.name, name) == 0; };
   bool tapped = false;

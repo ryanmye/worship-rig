@@ -471,6 +471,62 @@ struct RigPluginCards {
     var shown: [Card] { isOpen ? Array(list.prefix(Self.shownMax)) : [] }
 }
 
+/// PHONECARD (Rig 2.7, D92): what the phones get of the plugins. While nothing plays and no phone has a card open, that is
+/// nothing; the list of what could play waits at the server (rig_remote.h `can`) for a phone to ask.
+struct RigPhoneCards {
+    struct Entry: Equatable {
+        let id: String
+        let play: RigPluginCards.Play
+        /// A phone has it open: its items go too. Otherwise the phones get only that it plays.
+        let open: Bool
+    }
+    static let max = 3
+    /// What plays, or was paused by the player's note (a stopped one goes: nothing here is a popover kept open).
+    private(set) var plays = RigPluginCards()
+    /// The plugins whose cards are open on phones, and the ones among them the Mac doesn't have (any more).
+    private(set) var open: [String] = []
+    /// The enabled plugins that make sound, by name.
+    private(set) var able: [String] = []
+    /// The last phone message the cards have seen, whether anything came of it or not: the page then shows what stands.
+    private(set) var ack = 0
+    var asleep = false
+
+    mutating func heard(_ id: String, on: Bool, why: String?) { plays.heard(id, on: on, why: why) }
+    mutating func setOpen(_ ids: [String]) { open = ids }
+    mutating func setAble(_ ids: [String]) { able = ids }
+    mutating func saw(_ n: Int) { ack = Swift.max(ack, n) }
+    /// The remote went off, or its numbers began again.
+    mutating func reset() {
+        open = []
+        ack = 0
+        asleep = false
+    }
+
+    func knows(_ id: String) -> Bool { able.contains(id) || plays.list.contains { $0.id == id } }
+    var list: [Entry] {
+        var out = plays.list.prefix(Self.max).map { Entry(id: $0.id, play: $0.play, open: open.contains($0.id)) }
+        for id in open where knows(id) && !out.contains(where: { $0.id == id }) {
+            out.append(Entry(id: id, play: plays.list.first { $0.id == id }?.play ?? .stopped, open: true))
+        }
+        return out
+    }
+    /// Open on a phone, and not here: disabled or removed meanwhile.
+    var gone: [String] { open.filter { !knows($0) } }
+    /// What a phone may open while nothing plays: what plays first.
+    var can: [String] {
+        let on = plays.list.map(\.id)
+        return Array((on + able.filter { !on.contains($0) }).prefix(Self.max))
+    }
+
+    /// Is the button still what the phone showed when it was pressed (`seen`: its `pressed`, else its label)? A phone on
+    /// slow Wi-Fi may press a "Stop" that is a "Start" by now. Anything but a button is set, not flipped.
+    static func same(_ item: [String: Any], _ seen: Any?) -> Bool {
+        guard item["type"] as? String == "button", let seen else { return true }
+        if let p = item["pressed"] as? Bool { return (seen as? Bool) == p }
+        return (seen as? String) == item["label"] as? String
+    }
+}
+
 /// PANELS (PANEL.md "Where it shows"): what the page's tab for one plugin shows. A plugin with a panel that is
 /// enabled (and so approved) has a tab whatever it is doing; while it isn't running the tab says so, with Start when
 /// Settings › Plugins could start it now, or why not.

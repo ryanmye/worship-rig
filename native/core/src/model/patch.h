@@ -21,6 +21,7 @@ struct TouchPatch {
 struct SlotPatch {
   bool present = false;
   std::string instType, instId;
+  std::string instState, instSong;  // AUHOST (D90): instrument.state (opaque) and .song (whose place it is)
   double gain = 0.8, pan = 0.0;
   int octave = 0, transpose = 0;
   bool sustain = true, bendEnabled = true;
@@ -89,6 +90,14 @@ struct PatchSpec {
   MasterPatch master;
   DronePatch drone;
   std::string routingJson = "{}";  // {modWheel, expression, volume, bend, swell} as normalised JSON (T13/T14)
+};
+
+/** NEXTSONG (D91): how a song change treats what still sounds. All off = as before. */
+struct SwitchOptions {
+  bool carry = false;    // held notes keep their sound (no channel is reused under them with other settings); the old
+                         // room rings out at its own level
+  double padFade = 0;    // seconds a pad of the old song takes to go once it is let go (0 = its own release)
+  std::uint32_t pads = 0;  // the old song's places that are pads, one bit each
 };
 
 /** Song-level state outside the patch (contract 1.3 `song` op). */

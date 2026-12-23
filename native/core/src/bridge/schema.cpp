@@ -20,11 +20,17 @@ constexpr ArgSpec kAudio[] = {{"action", T::Enum, true, "start|restart|output|sl
                               {"deviceId", T::String, false},
                               {"ramp", T::Number, false},
                               {"bufferFrames", T::Int, false, "64|128|256|512"}};  // T00c D2
-constexpr ArgSpec kPrepare[] = {{"patch", T::Object, true}};
+constexpr ArgSpec kPrepare[] = {{"patch", T::Object, true},
+                                {"first", T::Bool, false},    // INTERFACE-CHANGE(NEXTSONG) D91 (minor 13)
+                                {"carry", T::Bool, false},
+                                {"padFade", T::Number, false},
+                                {"pads", T::Array, false}};
 constexpr ArgSpec kCommit[] = {{"token", T::Int, true}, {"when", T::Number, false}};
 constexpr ArgSpec kCache[] = {{"action", T::Enum, true, "preload|estimate|retainReverb"},
                               {"patches", T::Array, true},
-                              {"pin", T::Enum, false, "add|replace|none|auto"}};
+                              {"pin", T::Enum, false, "add|replace|none|auto"},
+                              {"parts", T::Array, false},  // INTERFACE-CHANGE(NEXTSONG) D91: "all" | "first" per patch
+                              {"now", T::Bool, false}};
 constexpr ArgSpec kSet[] = {{"path", T::String, false}, {"value", T::Any, false}, {"glide", T::Number, false},
                             {"when", T::Number, false},  {"batch", T::Array, false}};
 constexpr ArgSpec kSong[] = {{"transpose", T::Int, false},       {"routing", T::Object, false},

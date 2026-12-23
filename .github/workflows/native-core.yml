@@ -125,7 +125,7 @@ jobs:
         run: cmake --preset release
         working-directory: native/core
       - name: Build
-        run: cmake --build build/release
+        run: cmake --build build/release -- -k 0 # every file that fails, in one run
         working-directory: native/core
       - name: Test (unit, rt, golden)
         run: ctest --output-on-failure

@@ -202,6 +202,8 @@ class Perform {
   /** audio.js _applyWheels(t, tc): SongGraph's strips + morph, then the drone, reverb return, master wheels and
    *  macro.wash (delay feedback, reverb size). */
   void applyWheels(double t, double tc);
+  /** AUHOST (D90): slot rows that decide whether an external instrument gets the pedal changed. */
+  void externalChanged(double when) { syncExternal(tOf(when)); }
   /** Model::setRouting after SongGraph merged it: neutral bend on a mode change, wheels (tau 30 ms, done by
    *  SongGraph for the strips), pedal swell. */
   void afterRouting(const yyjson_val *r, const std::string &oldBendMode, double when);
@@ -349,6 +351,8 @@ class Perform {
   double tapeAt(double t) const;
   void tapeSeg(double t0, double dur, double from, double to);
   void syncPedalSwell(double t);
+  /** AUHOST (D90): what the external instruments get besides notes. Sends only what changed. */
+  void syncExternal(double t);
   void emitWheel(std::string_view source, double value);
 
   Model &m_;
@@ -398,6 +402,12 @@ class Perform {
   double washFb_ = NAN;  // fx.delay washFb (NaN = null)
   // bend (audio.js bend / _tapeX / _tapeSegs / _tapeSeq) and the pedal swell
   double bend_ = 0, tapeX_ = 0;
+  struct External {  // AUHOST (D90): as last sent, by channel id
+    bool pedal = false;
+    double range = -1, wheel[2] = {NAN, NAN};
+  };
+  std::map<std::uint32_t, External> external_;
+  double modMoved_ = NAN, exprMoved_ = NAN;  // the wheels since launch; NaN = never touched
   std::vector<TapeSeg> tapeSegs_;
   std::uint32_t tapeSeq_ = 0;
   bool tapeHeld_ = false, pedalSwell_ = false;

@@ -24,7 +24,13 @@
 // sends the user's input back (`card`): only for a plugin listed there, only on an item of its card, and then exactly as
 // input on the panel. The plugin's panel counts as shown while its card shows (a plugin may send no updates to a hidden
 // one). Closed, only the list of what plays is kept.
+//
+// PHONECARD (Rig 2.7, D92): the same card on the phones of both remotes. The server (rig_remote, native) checks who may and
+// how often; its messages come through RigBus to `phone`, and what phones may see goes back by `publishPhones`: nothing
+// while no plugin plays and no phone has a card open. A phone's input goes to the plugin as the panel's does but never as
+// the user's own (RigPluginSession.phoneInput), and its Start doesn't forgive a plugin that keeps crashing.
 #if os(macOS)
+import AppKit
 import Foundation
 import WebKit
 
@@ -43,6 +49,12 @@ final class RigPluginPanels: NSObject, RigShellFeature {
     private var cardAck = 0
     private var cardsSent = ""
     private var cardsPending = false
+    /// PHONECARD
+    private(set) var phones = RigPhoneCards()
+    private var phonesSent = ""
+    private var phonesPending = false
+    /// [id, title, name] of `phones.able`.
+    private var phoneNames: [[String]] = []
     /// The list last pushed (so an unchanged list costs the page nothing).
     private var pushed: [[String: Any]]?
     private var pushPending = false
@@ -56,7 +68,12 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         self.plugins = plugins
         super.init()
         attach(plugins)
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
+        ws.addObserver(self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
     }
+
+    deinit { NSWorkspace.shared.notificationCenter.removeObserver(self) }
 
     private func attach(_ p: RigPlugins) {
         for m in Self.panelMethods {
@@ -132,6 +149,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         if name == "ready", let s = r.session, let ev = s.panelShown(isShown(r.id)) { r.deliver(ev) }
         if ["stopping", "stopped", "failed", "suspended", "restarting"].contains(name) {
             cards.heard(r.id, on: false, why: "ended")
+            phones.heard(r.id, on: false, why: "ended")
         }
         cardChanged(r.id)
         listChanged()
@@ -172,6 +190,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self else { return }
             self.pushPending = false
+            self.phonesAble()
             let l = self.list()
             if let p = self.pushed, NSArray(array: p).isEqual(to: l) { return }
             self.pushed = l
@@ -188,7 +207,9 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         let on = plugins?.host?.pluginPlay?.playing[id] != nil
             || plugins?.host?.pluginSounds?.playing[id]?.ids.isEmpty == false
         cards.heard(id, on: on, why: why)
+        phones.heard(id, on: on, why: why)
         cardChanged()
+        phonesChanged()
     }
 
     /// The popover opened or closed.
@@ -202,7 +223,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         }
     }
 
-    private func isShown(_ id: String) -> Bool { shown[id] == true || cardShown == id }
+    private func isShown(_ id: String) -> Bool { shown[id] == true || cardShown == id || phones.open.contains(id) }
 
     /// panel.shown to the plugin when `change` made its panel (tab or card) appear or go.
     private func showing(_ id: String, _ change: () -> Void) {
@@ -244,6 +265,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
 
     /// Something on `id`'s card may have changed (nil: on the list): to an open popover, at most every 50 ms.
     private func cardChanged(_ id: String? = nil) {
+        if id == nil || phones.open.contains(id!) { phonesChanged() }
         guard cards.isOpen, !cardsPending, id == nil || cards.list.contains(where: { $0.id == id }) else { return }
         cardsPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
@@ -282,6 +304,127 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         default:
             return false
         }
+    }
+
+    // MARK: the phones' cards (PHONECARD)
+
+    /// The enabled plugins that make sound: what a phone may open while nothing plays.
+    private func phonesAble() {
+        guard let pl = plugins else { return }
+        let l = pl.store.list(rigVersion: pl.rigVersion).filter {
+            $0.enabled && ($0.manifest.permissions["play"] != nil || $0.manifest.permissions["sounds"] != nil)
+        }.sorted { ($0.manifest.name, $0.id) < ($1.manifest.name, $1.id) }
+        let names = l.compactMap { p in tab(p, pl.runner(p.id)).map { [p.id, $0["title"] as! String, $0["name"] as! String] } }
+        guard names != phoneNames else { return }
+        phoneNames = names
+        phones.setAble(names.map { $0[0] })
+        phonesChanged()
+    }
+
+    /// What phones may see, as rig_remote_publish_plugins takes it.
+    func phonesJSON() -> String? {
+        guard let pl = plugins else { return nil }
+        func tabOf(_ id: String) -> [String: Any]? {
+            if let r = pl.runner(id) { return tab(r.plugin, r) }
+            guard case .success(let p) = pl.store.load(id, rigVersion: pl.rigVersion) else { return nil }
+            return tab(p, nil)
+        }
+        var list: [[String: Any]] = phones.list.compactMap { c in
+            guard var t = tabOf(c.id) else { return nil }
+            t.removeValue(forKey: "window") // Open window is the Mac's
+            t["play"] = c.play.rawValue
+            if c.open {
+                let r = pl.runner(c.id)
+                t["items"] = r?.state == .running ? RigPluginCard.pick(r?.session?.panel.items ?? []) : [[String: Any]]()
+            }
+            return t
+        }
+        list += phones.gone.map { ["id": $0, "state": "gone"] }
+        let can = phones.can.compactMap { id in
+            phoneNames.first { $0[0] == id }.map { ["id": id, "title": $0[1], "name": $0[2]] }
+        }
+        var m: [String: Any] = ["ack": phones.ack, "list": list, "can": can]
+        if phones.asleep { m["asleep"] = true }
+        guard let d = try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys]) else { return nil }
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    private func publishPhones() {
+        guard let bus = plugins?.host?.bus, bus.running, let json = phonesJSON(), json != phonesSent else { return }
+        phonesSent = json
+        bump("phones")
+        bus.publishPlugins(json)
+    }
+
+    /// Something the phones see may have changed: to the server, at most every 0.1 s (nothing while the remote is off).
+    private func phonesChanged() {
+        guard plugins?.host?.bus.running == true, !phonesPending else { return }
+        phonesPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.phonesPending = false
+            self?.publishPhones()
+        }
+    }
+
+    /// RigBus: the remote's server started (it knows nothing yet) or stopped (no phone has a card open any more).
+    func remoteChanged() {
+        setPhonesOpen([])
+        phones.reset()
+        phonesSent = ""
+        phonesAble()
+        publishPhones()
+    }
+
+    private func setPhonesOpen(_ ids: [String]) {
+        let was = phones.open
+        for id in was where !ids.contains(id) { showing(id) { phones.setOpen(phones.open.filter { $0 != id }) } }
+        for id in ids where !was.contains(id) { showing(id) { phones.setOpen(phones.open + [id]) } }
+    }
+
+    /// A phone's message (RigBus, from the server: rig_remote_plugin_fn). False: nothing came of it.
+    @discardableResult
+    func phone(_ json: String) -> Bool {
+        guard let m = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
+              let what = m["do"] as? String else { return false }
+        if what == "open" {
+            setPhonesOpen(m["ids"] as? [String] ?? [])
+            publishPhones() // the phone that just opened it waits for this
+            return true
+        }
+        if let n = (m["n"] as? NSNumber)?.intValue { phones.saw(n) }
+        defer { phonesChanged() } // refused or not: the phones hear what stands
+        guard let id = m["id"] as? String, phones.knows(id), let pl = plugins else { return false }
+        bump("phone")
+        switch what {
+        case "input":
+            guard let item = m["item"] as? String, let r = pl.runner(id), r.state == .running, let s = r.session,
+                  let ev = s.phoneInput(item, m["value"], seen: m["seen"], now: now) else { return false }
+            r.deliver(ev)
+            if let it = Self.find(item, in: s.panel.items ?? []) { page(id, ["op": "update", "item": it]) }
+            cardChanged(id)
+            return true
+        case "start":
+            let ok = pl.start(id, user: false) == nil
+            listChanged()
+            return ok
+        case "stop":
+            guard pl.runner(id)?.state == .running else { return false }
+            pl.stop(id, reason: RigPluginStopReason.user)
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// The Mac is going to sleep: phones that show a plugin say so, instead of a lost connection.
+    @objc private func willSleep() {
+        phones.asleep = true
+        publishPhones()
+    }
+
+    @objc private func didWake() {
+        phones.asleep = false
+        publishPhones()
     }
 
     // MARK: rigShell (the main page)

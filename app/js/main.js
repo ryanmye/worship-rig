@@ -502,10 +502,11 @@ const master = fader({
 master.el.dataset.testid = 'master-fader';
 $('master-mount').append(master.el);
 
-// UI-20: on a touch screen the top bar leaves the master a 37–67 px track (iPad, both ways), which a finger can't set
-// (relative drag: the whole range in ~40 px). A tap on it (no drag) opens a large master slider under it; the small
+// UI-20: on a touch screen the top bar leaves the master a short track (110–210 px, it was 37–67), too short to set
+// with a finger (relative drag). A tap on it (no drag) opens a large master slider under it; the small
 // one stays live and both write master.volume. Mouse and wide tracks keep the small fader only.
 const coarseMq = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
+const POP_BELOW_PX = 240; // TOPBAR: the track is up to 210 px long now; still short for a whole-house volume under a finger
 let masterPop = null; // {el, fader, close}
 function closeMasterPop() {
   masterPop?.close();
@@ -552,7 +553,7 @@ function openMasterPop() {
   master.el.addEventListener('pointerup', (e) => {
     const d = down;
     down = null;
-    if (!d || !coarseMq?.matches || master.input.getBoundingClientRect().width >= 120) return;
+    if (!d || !coarseMq?.matches || master.input.getBoundingClientRect().width >= POP_BELOW_PX) return;
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 || performance.now() - d.t > 600) return;
     if (masterPop) closeMasterPop();
     else openMasterPop();

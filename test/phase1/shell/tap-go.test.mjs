@@ -239,6 +239,7 @@ test('TAPGO switch mode: Next / Prev, a learned nextSong footswitch and Program 
     key(doc, 'keydown', { code: 'ArrowRight' });
     await settle();
     assert.equal(cur(env), 5, '→: next');
+    store.set('settings.pressGuard', false); // NEXTSONG (D91): the clock stands still here
     store.setMidiLearn('nextSong', { cc: 81, channel: null });
     midi._inject([0xb0, 81, 127]);
     midi._inject([0xb0, 81, 0]);

@@ -22,9 +22,9 @@
 // through RigNavigation / RigExternal unfiltered (n9-skeptic N2).
 // AUTOUPDATE (2.0.2): one click installs. Two more methods (the pure parts are RigUpdateInstall.swift):
 //     updateInstall               → the install status (below): starts it. Swift reads the release list itself (the
-//                                   fixed URL, or RIG_UPDATE_FEED), downloads that release's Worship-Rig-arm64.zip and
+//                                   fixed URL, or RIG_UPDATE_FEED), downloads that release's Worship-Rig-<arch>.zip and
 //                                   SHA256SUMS, checks the SHA-256, unzips (ditto), checks the bundle (id, version,
-//                                   arm64, codesign), strips quarantine, then quits through the normal quit path with
+//                                   architecture, codesign), strips quarantine, then quits through the normal quit path with
 //                                   a helper (RigUpdateHelper) waiting to swap the bundles and relaunch. The page
 //                                   passes nothing
 //     updateInstallStatus         → {state: idle | checking | downloading | verifying | restarting | failed,
@@ -72,8 +72,8 @@ final class RigUpdate: RigShellFeature {
     /// n9-skeptic N8: the first launch on a Mac (no cache yet) holds its check this long, so the 1.x library import
     /// offered at first launch (RigLibrary, whose D11 device block can carry updateCheck: false) lands first.
     static let firstLaunchDelayMs = 5 * 60 * 1000
-    /// The app is built arm64 only (package-release.sh, release-native.yml): the asset is Worship-Rig-arm64.*
-    static let arch = "arm64"
+    /// The build this Mac wants (INTEL, D93): "arm64" or "x64", as in Worship-Rig-<arch>.dmg / .zip
+    static let arch: String = RigUpdateArch.current.rawValue
 
     /// false in the self-test: the cache lives in memory (Ryan's Mac shares the bundle id's defaults).
     var persist = true
@@ -418,7 +418,8 @@ final class RigUpdate: RigShellFeature {
         releaseList { [weak self] data, err in
             guard let self else { return }
             guard let data else { return self.failInstall("offline", err ?? "") }
-            switch RigUpdateRelease.pick(data, current: Self.currentVersion, downloadBase: Self.downloadBase) {
+            switch RigUpdateRelease.pick(data, current: Self.currentVersion, arch: .current,
+                                          downloadBase: Self.downloadBase) {
             case .failure(let f): self.failInstall(f.rawValue)
             case .success(let rel): self.download(rel)
             }
@@ -465,11 +466,11 @@ final class RigUpdate: RigShellFeature {
         let dl = RigUpdateDownloader(base: Self.downloadBase, maxBytes: Self.maxZip,
                                      userAgent: "Worship-Rig/\(Self.currentVersion)")
         downloader = dl
-        dl.fetch(rel.sumsURL, to: work.appendingPathComponent(RigUpdateRelease.sumsName), progress: nil) {
+        dl.fetch(rel.sumsURL, to: work.appendingPathComponent(rel.arch.sumsName), progress: nil) {
             [weak self] err in
             guard let self, self.downloader === dl else { return }
-            if let err { return self.failInstall("download", "SHA256SUMS: \(err)") }
-            let zip = work.appendingPathComponent(RigUpdateRelease.zipName)
+            if let err { return self.failInstall("download", "\(rel.arch.sumsName): \(err)") }
+            let zip = work.appendingPathComponent(rel.arch.zipName)
             dl.fetch(rel.zipURL, to: zip, progress: { [weak self] got, total in
                 guard let self, self.downloader === dl else { return }
                 var s: [String: Any] = ["received": got]
@@ -504,12 +505,12 @@ final class RigUpdate: RigShellFeature {
     /// Off the main thread: checksum, unzip, bundle checks, quarantine. ("", "", app) or (error, detail, nil).
     static func check(_ rel: RigUpdateRelease, work: URL, zip: URL, bundleID: String,
                       current: String) -> (String, String, URL?) {
-        let sumsFile = work.appendingPathComponent(RigUpdateRelease.sumsName)
+        let sumsFile = work.appendingPathComponent(rel.arch.sumsName)
         guard let sumsData = try? Data(contentsOf: sumsFile), sumsData.count <= RigUpdateSums.maxBytes else {
-            return ("checksum", "SHA256SUMS unreadable", nil)
+            return ("checksum", "\(rel.arch.sumsName) unreadable", nil)
         }
         let sums = RigUpdateSums.parse(String(decoding: sumsData, as: UTF8.self))
-        if let bad = RigUpdateSums.verify(file: zip, name: RigUpdateRelease.zipName, sums: sums,
+        if let bad = RigUpdateSums.verify(file: zip, name: rel.arch.zipName, sums: sums,
                                           apiDigest: rel.zipDigest) {
             return ("checksum", bad, nil)
         }
@@ -526,7 +527,8 @@ final class RigUpdate: RigShellFeature {
         guard let app = RigUpdateBundle.find(in: out) else { return ("bundle", "not-an-app", nil) }
         RigUpdateQuarantine.strip(app) // URLSession downloads carry none; ditto --noqtn adds none; belt and braces
         if RigUpdateQuarantine.anyLeft(app) { return ("bundle", "quarantine", nil) }
-        if let bad = RigUpdateBundle.validate(app, bundleID: bundleID, current: current, expected: rel.version) {
+        if let bad = RigUpdateBundle.validate(app, bundleID: bundleID, current: current, expected: rel.version,
+                                              arch: rel.arch) {
             return ("bundle", bad, nil)
         }
         return ("", "", app)

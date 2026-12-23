@@ -318,6 +318,7 @@ function enhance(api, d) {
   if (nodes.chartRow) move(nodes.chartRow, perfLayout, null);
   // TAPGO: "Tapping a song" (Look › Perform view today) joins them, the same way
   if (nodes.songTapRow) move(nodes.songTapRow, perfLayout, null);
+  if (nodes.guardRow) move(nodes.guardRow, perfLayout, null); // NEXTSONG (D91)
   // UI-23: so does "Chips per sound" (Look held it beside a Perform layout tab). Look's Perform view section is then
   // empty, a heading alone: hidden (out of the search too) while the v6 Settings is applied
   if (nodes.chipsRow) move(nodes.chipsRow, perfLayout, perfLayout.querySelector('.st-row')?.nextSibling ?? null);

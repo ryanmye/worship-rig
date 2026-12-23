@@ -133,7 +133,7 @@ test('PANIC2 R2-N4: with a drone stopped by a double PANIC, ctl.droneStopped is 
 test('the allowlists themselves: status, events and the packs answer keep only remote-safe fields', () => {
   const s = remoteStatus({
     audio: 'running', loading: false, ready: true, recording: true, songId: 'song_a', cue: { id: 'b', index: 2 },
-    go: { id: 'c', index: 3, waiting: true, extra: HOME }, wakeLock: true,
+    go: { id: 'c', index: 3, waiting: true, extra: HOME }, back: { id: 'a', index: 1, baseline: HOME }, wakeLock: true,
     midi: { name: KAWAI, inputs: [{ id: 'in-2', name: NANO }], hint: 'x' },
     click: { on: true, counting: false, available: true, output: 'aux', midiClock: CLOCK, midiClockConnected: true },
     library: { readOnly: true, readOnlyReason: 'backup-failed', persistError: `${HOME}/x` },
@@ -141,7 +141,7 @@ test('the allowlists themselves: status, events and the packs answer keep only r
     audioConfig: { native: true },
   });
   assert.deepEqual(s, { audio: 'running', loading: false, ready: true, recording: true, songId: 'song_a',
-    cue: { id: 'b', index: 2 }, go: { id: 'c', index: 3, waiting: true },
+    cue: { id: 'b', index: 2 }, go: { id: 'c', index: 3, waiting: true }, back: { id: 'a', index: 1 },
     click: { on: true, counting: false, available: true }, lowResource: true, library: { readOnly: true } });
   assert.equal(remoteStatus({ audio: `${HOME}/x` }).audio, null, 'audio is a state word only');
   assert.equal(remoteEvent('warn', { message: 'x' }), null);

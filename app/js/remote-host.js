@@ -18,6 +18,7 @@ import {
 } from './shared/remote-ops.js';
 import { encodeMeters, cleanSub } from './shared/meter-feed.js';
 import { DEVICE_LOCAL_SETTINGS } from './store.js';
+import { withoutAuState, slotWithoutAuState, keepAuState } from './shared/audio-units.js'; // AUHOST (D90)
 
 export const PATCH_MIN_MS = 50;
 export const CTL_MIN_MS = 100;
@@ -187,6 +188,7 @@ export function remoteStatus(s) {
     songId: str(s.songId),
     cue: entry(s.cue),
     go,
+    back: entry(s.back), // NEXTSONG (D91): Prev is Back
     click: { on: !!c.on, counting: !!c.counting, available: !!c.available },
     lowResource: !!s.lowResource,
     library: { readOnly: !!(isObj(s.library) && s.library.readOnly) },
@@ -195,7 +197,7 @@ export function remoteStatus(s) {
 
 /** busv2-review B1: controller.songState → {state, load, cued, going}. */
 const songStateView = (v) => (isObj(v) ? { state: word(v.state), load: word(v.load), cued: !!v.cued,
-  going: !!v.going } : null);
+  going: !!v.going, ...(v.partial ? { partial: true } : {}) } : null); // NEXTSONG (D91): partial
 /** busv2-review B1: controller.trial() → the banner's fields. */
 function trialView(t) {
   if (!isObj(t) || !str(t.id)) return null;
@@ -337,14 +339,26 @@ export function mirrorState(state) {
  * the feed.
  */
 export const FEED_HIDDEN_SONG_FIELDS = Object.freeze(['notesHistory']);
+/** AUHOST (D90): an Audio Unit's settings: never sent to a remote, never taken from one. */
+const AU_STATE_PATH = /^songs\.[^.]+\.patch\.slots\.\d+\.instrument\.state$/;
+const feedPatchValue = (p, v) => {
+  const rel = p.split('.').slice(3); // below songs.<id>.patch
+  if (!rel.length) return withoutAuState({ patch: v }).patch;
+  if (rel[0] !== 'slots') return v;
+  if (rel.length === 1) return Array.isArray(v) ? v.map(slotWithoutAuState) : v;
+  if (rel.length === 2) return slotWithoutAuState(v);
+  return rel.length === 3 && rel[2] === 'instrument' ? slotWithoutAuState({ instrument: v }).instrument : v;
+};
 const feedSong = (song) => {
-  if (!isObj(song) || !FEED_HIDDEN_SONG_FIELDS.some((k) => hasOwn(song, k))) return song;
-  const out = { ...song };
+  if (!isObj(song)) return song;
+  const slim = withoutAuState(song); // AUHOST (D90)
+  if (!FEED_HIDDEN_SONG_FIELDS.some((k) => hasOwn(slim, k))) return slim;
+  const out = { ...slim };
   for (const k of FEED_HIDDEN_SONG_FIELDS) delete out[k];
   return out;
 };
 const feedSongs = (songs) => {
-  if (!Object.values(songs).some((s) => isObj(s) && FEED_HIDDEN_SONG_FIELDS.some((k) => hasOwn(s, k)))) return songs;
+  if (!Object.values(songs).some((s) => feedSong(s) !== s)) return songs;
   return Object.fromEntries(Object.entries(songs).map(([id, s]) => [id, feedSong(s)]));
 };
 const FEED_HIDDEN_RE = new RegExp(`^songs\\.[^.]+\\.(?:${FEED_HIDDEN_SONG_FIELDS.join('|')})(?:\\.|$)`);
@@ -523,6 +537,8 @@ export function createRemoteHost(o) {
       else if (p === 'settings') set.push([p, mirrorState({ settings: v }).settings]); // a whole settings write
       else if (p === 'songs') set.push([p, feedSongs(v)]); // re-review N4: no notes history
       else if (/^songs\.[^.]+$/.test(p)) set.push([p, feedSong(v)]);
+      else if (AU_STATE_PATH.test(p)) continue; // AUHOST (D90): a plugin's settings stay on the Mac
+      else if (/^songs\.[^.]+\.patch/.test(p)) set.push([p, feedPatchValue(p, v)]);
       else set.push([p, v]);
     }
     lastPatchAt = now();
@@ -986,6 +1002,28 @@ export function createRemoteHost(o) {
   const macLocked = () => !!store.get().settings.performLock || !!safe(screenLocked, false);
   const ack = (id, ok, extra = {}) => ({ t: 'ack', id, ok, ...extra });
 
+  /** AUHOST (D90): what a remote writes about an Audio Unit keeps the Mac's settings for it (the remote has none). */
+  function ownAuState(segs, value) {
+    if (segs[0] !== 'songs' || !segs[2]) {
+      const cur = segs[0] === 'songs' && isObj(value) ? store.getSong(segs[1]) : null;
+      const now = cur?.patch?.slots || [];
+      return Array.isArray(value?.patch?.slots) ? { ...value, patch: { ...value.patch,
+        slots: value.patch.slots.map((s, i) => keepAuState(s, now[i], now)) } } : value;
+    }
+    if (segs[2] !== 'patch') return value;
+    const slots = store.getSong(segs[1])?.patch?.slots || [];
+    if (segs.length === 3) {
+      return Array.isArray(value?.slots) ? { ...value, slots: value.slots.map((s, i) => keepAuState(s, slots[i], slots)) }
+        : value;
+    }
+    if (segs[3] !== 'slots') return value;
+    if (segs.length === 4) return Array.isArray(value) ? value.map((s, i) => keepAuState(s, slots[i], slots)) : value;
+    const cur = slots[Number(segs[4])];
+    if (segs.length === 5) return keepAuState(value, cur, slots);
+    return segs.length === 6 && segs[5] === 'instrument' && isObj(value)
+      ? keepAuState({ instrument: value }, cur).instrument : value;
+  }
+
   /** A `set` op. ok when it wrote or the value is already there; else invalid with the Mac's value (the remote
    *  restores it: a refused write sends no patch). */
   function runSet(msg) {
@@ -998,10 +1036,12 @@ export function createRemoteHost(o) {
     const v = setValueOf(msg.path, msg.value);
     if (!v.ok) return { ok: false, error: 'invalid' };
     const segs = msg.path.split('.');
+    if (AU_STATE_PATH.test(msg.path)) return { ok: false, error: 'invalid' }; // AUHOST (D90)
+    v.value = ownAuState(segs, v.value);
     const before = getIn(store.get(), segs);
     if (same(before, v.value)) return { ok: true };
     if (store.set(msg.path, v.value)) return { ok: true };
-    return { ok: false, error: 'invalid', ret: { value: jsonRet(getIn(store.get(), segs)) } };
+    return { ok: false, error: 'invalid', ret: { value: jsonRet(feedPatchValue(msg.path, getIn(store.get(), segs))) } };
   }
   function runHelper(msg) {
     const name = msg.op;
@@ -1013,6 +1053,11 @@ export function createRemoteHost(o) {
     const ids = msg.ids === undefined ? [] : msg.ids;
     if (!Array.isArray(ids) || ids.length > (row.ids || 0)) return { ok: false, error: 'invalid' };
     if (row.ids && ids.length !== row.ids) return { ok: false, error: 'invalid' };
+    // AUHOST (D90): a copied place keeps the Mac's settings for its plugin; a song from outside brings none
+    if (name === 'addSlot' || name === 'insertSlot') {
+      const k = name === 'addSlot' ? 1 : 2;
+      a.args[k] = keepAuState(a.args[k], null, store.getSong(a.args[0])?.patch?.slots || []);
+    } else if (name === 'addSong') a.args[0] = withoutAuState(a.args[0]);
     let ret;
     try {
       ret = row.ids ? store.withIds(ids, () => store[name](...a.args)) : store[name](...a.args);
@@ -1091,7 +1136,7 @@ export function createRemoteHost(o) {
     if (msg.what === 'baseline') { // round 2 S2-3: trusted only (tierError); the song the ctl's {id, rev} names
       const b = o.baseline ? safe(() => o.baseline.get()) : null;
       const v = baselineView(b);
-      return { ok: true, ret: v ? { ...v, song: jsonRet(b.song, BASELINE_MAX_CHARS) } : null };
+      return { ok: true, ret: v ? { ...v, song: jsonRet(withoutAuState(b.song), BASELINE_MAX_CHARS) } : null };
     }
     return null; // snapshot: published, not acked
   }

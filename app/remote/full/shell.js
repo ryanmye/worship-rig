@@ -470,7 +470,16 @@ export function mountShell(root, ctx) {
     playNext.disabled = !navOk;
     // views review N10: a Next pressed while the last one loads says "loading…" here too, not only in the toast
     const busy = ss && ss.loading ? 'loading…' : Date.now() < busyUntil ? 'loading…' : '';
-    playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', busy].filter(Boolean).join(' · ') : '';
+    // NEXTSONG (D91): the next song's name and whether it is ready; Prev says when it is Back
+    const gt = navOk && c && c.goTarget ? c.goTarget : null;
+    const gs = gt ? store.getSong(gt.id) : null;
+    const load = gt ? c.songs?.[`${gt.id}@${gt.index}`] : null;
+    playNext.dataset.load = !gs || !load ? '' : load.partial ? 'partial' : String(load.load || '');
+    const back = ss && ss.back && !ss.cue;
+    playPrev.textContent = back ? '↩︎' : '◀︎';
+    playPrev.setAttribute('aria-label', back ? 'Back to the song before' : 'Previous song');
+    playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', busy || (gs ? `next: ${gs.name}` : '')]
+      .filter(Boolean).join(' · ') : '';
     panic.disabled = false;
     trustBtn.hidden = !live;
     trustBtn2.hidden = !live;
@@ -485,9 +494,10 @@ export function mountShell(root, ctx) {
       ? 'Full access: this device can edit songs, sounds, setlists, charts and notes, also while the Mac is locked.'
       : tier === 'charts'
         ? 'Charts & notes: this device can view, write and import charts and notes, change songs and snapshots, turn '
-          + 'the drone on or off and PANIC. Everything else is read-only here. While the Mac is locked: charts, notes '
+          + 'the drone on or off, play and stop a plugin such as Ambient, and PANIC. Everything else is read-only here. While the Mac is locked: charts, notes '
           + 'and PANIC.'
-        : 'Control: this device can change songs and snapshots, turn the drone on or off and PANIC. Everything else '
+        : 'Control: this device can change songs and snapshots, turn the drone on or off, play and stop a plugin such '
+          + 'as Ambient, and PANIC. Everything else '
           + 'is read-only here: ask for Charts & notes to fix a chart, or Full access for everything.';
     check.hidden = !(live && tier !== 'trusted' && trust.pending && trust.check);
     const asked = SCOPE_LABEL[trust.scope] || SCOPE_LABEL.full;

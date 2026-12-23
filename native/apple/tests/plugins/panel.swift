@@ -296,6 +296,81 @@ func testPanelCard() {
     }
 }
 
+/// PHONECARD (D92): the card on the phones: what they get and when, what a phone's press may do and what it never counts as.
+func testPhoneCards() {
+    var c = RigPhoneCards()
+    func now() -> String { c.list.map { "\($0.id):\($0.play.rawValue)\($0.open ? "+" : "")" }.joined(separator: " ") }
+    c.setAble(["amb", "bed"])
+    expect(now() == "" && c.can == ["amb", "bed"], "phone: nothing while nothing plays; asked, what could")
+    c.setOpen(["amb"])
+    expect(now() == "amb:stopped+", "phone: opened to start it: \(now())")
+    c.heard("bed", on: true, why: nil)
+    c.heard("amb", on: true, why: nil)
+    expect(now() == "amb:playing+ bed:playing" && c.can == ["amb", "bed"], "phone: both play: \(now())")
+    c.heard("amb", on: false, why: "player")
+    expect(now() == "amb:paused+ bed:playing", "phone: paused by the player: \(now())")
+    c.heard("amb", on: false, why: "panic")
+    c.setOpen([])
+    expect(now() == "bed:playing" && c.can == ["bed", "amb"], "phone: stopped and closed, it goes: \(now())")
+    c.heard("bed", on: false, why: nil)
+    expect(now() == "", "phone: and nothing again")
+    c.setOpen(["amb", "old"])
+    c.setAble(["bed"])
+    expect(now() == "" && c.gone == ["amb", "old"], "phone: open there and disabled here: \(c.gone)")
+    c.saw(7)
+    c.saw(5)
+    expect(c.ack == 7, "phone: the last message seen")
+
+    // a phone's press: an item of the card, while the button is still what the phone showed
+    let perms: [String: Any] = ["panel": true, "window": true, "sounds": true, "songs": true, "play": true]
+    let o: [String: Any] = ["api": "1.5", "id": "org.example.t", "name": "T", "version": "1.0.0", "kind": "integration",
+                            "minRig": "2.0.0", "entry": "main.js", "author": "a", "license": "MIT", "permissions": perms,
+                            "panel": ["title": "T"], "window": ["entry": "w.html", "title": "T", "width": 400, "height": 300],
+                            "integration": [String: Any]()]
+    let r = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.6.0")
+    guard case .success(let m) = r else { return failures.append("phone: the manifest: \(r)") }
+    let gated: [(String, Any)] = [
+        ("window.open", [String: Any]()), ("sounds.import", [String: Any]()), ("surround.set", ["mode": "headphones"]),
+        ("songs.make", ["name": "C", "force": true, "song": ["places": [["instrument": [["kind": "pad"]]]]]]),
+    ]
+    func run() -> RigPluginSession {
+        let s = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.6.0",
+                                 extraMethods: Set(gated.map(\.0) + ["panel.set"]))
+        _ = s.receive(up, now: 0)
+        _ = s.receive(msg(#"{"v":1,"t":"hello","api":"1.5","id":"org.example.t","version":"1.0.0"}"#), now: 0)
+        let items: [[String: Any]] = [
+            ["type": "status", "id": "s", "text": "x"],
+            ["type": "button", "id": "go", "label": "Stop", "style": "primary", "pressed": true],
+            ["type": "slider", "id": "pad", "label": "Pad", "min": 0, "max": 1, "value": 0.5],
+            ["type": "slider", "id": "other", "label": "O", "min": 0, "max": 1, "value": 0.5]]
+        _ = s.receive(callMsg(1, "panel.set", ["items": items]), now: 0.1)
+        s.answered(1)
+        return s
+    }
+    let s = run()
+    expect(s.phoneInput("go", nil, seen: true, now: 1) != nil, "phone: Stop, while it is a Stop")
+    expect(s.phoneInput("go", nil, seen: false, now: 1) == nil, "phone: a Start pressed late is no Stop")
+    expect(s.phoneInput("go", nil, seen: nil, now: 1) != nil, "phone: one that says nothing")
+    expect((s.phoneInput("pad", 2, seen: nil, now: 1)?["data"] as? [String: Any])?["value"] as? Double == 1,
+           "phone: a slider, clamped")
+    expect(s.phoneInput("other", 0.1, seen: nil, now: 1) == nil, "phone: an item that isn't on the card")
+    expect(s.phoneInput("s", nil, seen: nil, now: 1) == nil, "phone: words take no press")
+    expect(!RigPhoneCards.same(["type": "button", "label": "Stop"], "Start")
+        && RigPhoneCards.same(["type": "button", "label": "Stop"], "Stop"), "phone: without `pressed`, by its label")
+
+    // …and it is never the user's input at the Mac
+    for (i, (method, args)) in gated.enumerated() {
+        let t = run()
+        expect(t.phoneInput("go", nil, seen: true, now: 5) != nil, "phone: pressed before \(method)")
+        expect(errCode(t.receive(callMsg(10 + i, method, args), now: 5.1)) == "refused",
+               "phone: a phone's press doesn't let \(method) through")
+        t.answered(10 + i)
+        t.userInput(now: 6)
+        expect(hostCalled(t.receive(callMsg(20 + i, method, args), now: 6.1)) == method,
+               "phone: a press at the Mac does: \(method)")
+    }
+}
+
 func testPanelTab() {
     let i = RigPluginPanelTab.info
     expect(i(.running, .integration, nil, false, [], true) == .init(state: "running", canStart: false, why: ""),

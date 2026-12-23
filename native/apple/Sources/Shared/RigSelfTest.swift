@@ -967,7 +967,8 @@ enum RigSelfTest {
     /// about 64 s there. 90 s is that worst case plus 40 % for a slower runner; Ryan's M4 runs it in about 37 s.
     /// Lane PLCI: this is now the budget of every check before the plugin rows (a `budget` failure when they use it
     /// up); the plugin rows have their own, `pluginBudget`, and the watchdog fires at `hardLimit`.
-    static let budget: TimeInterval = 90
+    /// AUHOST (D90): + 20 s for the audio-units row.
+    static let budget: TimeInterval = 110
     /// Lane PLCI: the plugin rows' own budget. They were given what was left of the 90 s, which was enough on the
     /// mini (about 25 s of rows after about 37 s) but not on GitHub's 3-core VM: on macos-26 (run 47082754809) the
     /// rows began at 67.2 s and five of them were "not run" for lack of budget; on macos-15 (run 47080291330) they
@@ -1251,6 +1252,9 @@ final class RigSelfTestRunner {
     private var patchRequests = 0 // rig://app/api/user-patches responses (lane N1: none while there is no pack)
     private var panicsOut = 0 // `play panic` messages the page posted (lane N5: the menu's Panic reached the core)
     private var importerStep: RigSelfTestImporter? // lane N6b, while it runs
+    #if os(macOS)
+    private var audioUnitsStep: RigSelfTestAudioUnits? // AUHOST (D90), while it runs
+    #endif
     private var pluginsStep: RigSelfTestPlugins? // lane PL2, while it runs
     private var pluginRequests: [String] = [] // rig:// requests naming a plugin script (lane PL2: none while off)
     private var startedAt = Date() // set again in start(): the importer steps' deadline (n6b-skeptic T1)
@@ -1533,10 +1537,26 @@ final class RigSelfTestRunner {
         }
     }
 
+    /// AUHOST (D90): RigSelfTestAudioUnits.swift. RIG_SELFTEST_AU=<n>: n song switches, then the end of the run.
+    /// After the migration step: its two songs are edits, and the first-launch offer needs an untouched library.
+    private func stepAudioUnits() {
+        #if os(macOS)
+        let soak = env["RIG_SELFTEST_AU"].flatMap(Int.init)
+        let step = RigSelfTestAudioUnits(host: host, report: report, switches: min(200, soak ?? 4))
+        audioUnitsStep = step
+        step.run { [self] in
+            audioUnitsStep = nil
+            soak == nil ? stepPacks() : finish()
+        }
+        #else
+        stepPacks()
+        #endif
+    }
+
     private func stepMigration() {
         guard let dir = env["RIG_ELECTRON_BACKUPS"], !dir.isEmpty else {
             report.set("migration", NSNull())
-            return stepPacks()
+            return stepAudioUnits()
         }
         let t = Date()
         let marker = env["RIG_SELFTEST_IMPORT_MARKER"].flatMap { $0.isEmpty ? nil : $0 } ?? RigSelfTest.defaultMarker
@@ -1546,7 +1566,7 @@ final class RigSelfTestRunner {
                 let m: [String: Any] = ["dir": dir, "outcome": outcome]
                 report.set("migration", m)
                 report.check("migration", false, ms: ms(since: t), "first-launch offer from \(dir): \(outcome)")
-                return stepPacks()
+                return stepAudioUnits()
             }
             js(RigSelfTestScripts.importProbe, ["marker": marker, "timeoutMs": 10000]) { [self] d, err in
                 let hit = (d?["hit"] as? Bool) == true
@@ -1559,7 +1579,7 @@ final class RigSelfTestRunner {
                 report.check("migration", hit && schema == 2, ms: ms(since: t),
                              hit ? "imported '\(marker)' from \(dir): \(songs) songs, schema \(schema)"
                                  : "'\(marker)' not in the library after the import (\(why))")
-                stepPacks()
+                stepAudioUnits()
             }
         }
     }
@@ -2419,7 +2439,8 @@ final class RigSelfTestRunner {
     /// One release of the fake feed (the API's fields the page reads), with N10's two asset names.
     private static func feedRelease(_ tag: String, prerelease: Bool) -> [String: Any] {
         let base: String = RigUpdate.releasesPage
-        let names: [String] = ["Worship-Rig-arm64.dmg", "Worship-Rig-arm64.zip"]
+        let names: [String] = ["Worship-Rig-arm64.dmg", "Worship-Rig-arm64.zip",
+                               "Worship-Rig-x64.dmg", "Worship-Rig-x64.zip"]
         let assets: [[String: Any]] = names.map { (name: String) -> [String: Any] in
             ["name": name, "browser_download_url": "\(base)/download/\(tag)/\(name)"]
         }
@@ -2460,7 +2481,7 @@ final class RigSelfTestRunner {
             }
             report.set("update", d)
             let latest: String = Self.updateFeedLatest
-            let dmg: String = RigUpdate.releasesPage + "/download/v" + latest + "/Worship-Rig-arm64.dmg"
+            let dmg: String = RigUpdate.releasesPage + "/download/v" + latest + "/Worship-Rig-\(RigUpdate.arch).dmg"
             let st: [String: Any] = (d["status"] as? [String: Any]) ?? [:]
             let state: String = (st["state"] as? String) ?? "?"
             let stateOK: Bool = state == "update"

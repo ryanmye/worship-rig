@@ -446,9 +446,10 @@ The full remote stays off by default; none of these is reachable with it off.
         repeated note is the same sound again: more layers, more than one take a note, half pedal, string resonance. Try the same MIDI on a richer piano
         first: that tells how much of the stiffness is the sound.
       **M to L; starts with a recording from Ryan.**
-- [ ] **Plugin hosting (Sunday Keys gap).** Host Audio Unit v2/v3 instruments on the Mac and AUv3 on the iPad as a slot
-      type (VST3 on Windows later). Biggest of the three: the native core mixes them with its own voices. **L, cloud +
-      Ryan hands-on**
+- [ ] **Plugin hosting (Sunday Keys gap).** Audio Unit instruments on the Mac: built for 2.7 as a beta, off (D90). To leave the beta: a
+      few evenings with real plugins (a sampler with a big library, a synth, a piano), Intel-only ones, windows that resize. Left out so
+      far: settings over 64 K characters (big samplers), more than one output, the plugin's own latency made up for, a process per
+      plugin (macOS gives AUv2 one between them), AUv3 on the iPad, VST3 on Windows (behind the same `rig_ext.h`).
 - [ ] **Ideas from Sunday Keys (Ryan, 2026-12-02: "put them in 2.x as backlog ideas").** These come from a read-only
       look at Sunday Keys 2.6.0 on the Mac mini. They are ideas and design only: no Sunday Sounds audio, presets or
       assets are copied or committed (their terms forbid making libraries or instruments from their products). Before

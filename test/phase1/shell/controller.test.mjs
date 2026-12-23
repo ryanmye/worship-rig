@@ -205,6 +205,7 @@ test('hot-plug: disconnect releases that input’s notes and pedal only', async 
 test('learned controls: button on CC ≥ 64 (edge), note-mapped button, fader pickup, program change gating', async () => {
   const { engine, store, midi, ctl } = await setup();
   const ids = store.navIds();
+  store.set('settings.pressGuard', false); // NEXTSONG (D91): the clock stands still here
   store.setMidiLearn('nextSong', { cc: 80, channel: 0 });
   store.setMidiLearn('panic', { note: 36, channel: 9 });
   store.setMidiLearn('slots.1.gain', { cc: 20, channel: null });

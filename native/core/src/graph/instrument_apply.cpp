@@ -18,6 +18,7 @@ void Instrument::apply(const Command &c) {
       }
       inst::VoiceTags *const gained = (c.sub & kNoteGain) ? voiceTags() : nullptr;  // INTERFACE-CHANGE(ARP) D76
       if (gained) gained->gainNext(static_cast<float>(c.f.a));
+      else if (c.sub & kNoteGain) nextNoteGain(static_cast<float>(c.f.a));  // INTERFACE-CHANGE(AUHOST) D90
       noteOn(note, vel, static_cast<float>(g), c.frame);
       if (gained) gained->gainNext(1);
       if (tags) tags->tagNext(false, -1);
@@ -36,7 +37,7 @@ void Instrument::apply(const Command &c) {
       sustain(c.aux != 0, c.frame);
       break;
     case Op::Bend:
-      setBend(c.f.a, c.frame);
+      setBendRange(c.f.a, c.f.b, c.frame);
       break;
     case Op::LegatoTo:
       legatoTo(static_cast<int>(c.aux & 0xff), static_cast<int>((c.aux >> 8) & 0xff), c.frame, c.f.c);

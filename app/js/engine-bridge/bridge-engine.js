@@ -187,6 +187,7 @@ export class BridgeEngine extends EventTarget {
     this._samplers = new Map();
     this._loaded = new Map(); // pseudo sample url -> true
     this._failed = new Set();
+    this._first = new Set(); // NEXTSONG (D91): sampler ids whose first notes are decoded
     /**
      * O-AW-4 / review S-cue-go S3: the shim asks `get sampleStatus` for the sampler ids a preload / prepare
      * touched (before lane F1 the core never emitted `load {phase:'samples'}`; now it does, and this stays as the
@@ -406,10 +407,15 @@ export class BridgeEngine extends EventTarget {
         this._click = state;
         return this._emit('click', state);
       }
-      case 'warn': return this._warn(String(m.message ?? ''));
+      case 'warn':
+        // NEXTSONG (D91): no room for a sample just now: D83 asks for it again, and Edit says so if it lasts. A toast with a
+        // file's name in the middle of a song helps nobody
+        if (m.code === 'memory') return void console.info(`[engine] ${m.message}`);
+        return this._warn(String(m.message ?? ''));
       case 'midi': return this._emit('midi', m);
       case 'rec': return this._emit('rec', m);
       case 'sound': return this._emit('sound', m); // SOUNDS (D71)
+      case 'ext': return this._emit('ext', m); // AUHOST (D90)
       default: return undefined; // unknown events are ignored (contract 6.2)
     }
   }
@@ -549,6 +555,7 @@ export class BridgeEngine extends EventTarget {
         const again = [];
         for (const [id, ok] of Object.entries(m.loaded || {})) {
           this._markSamples(id, !!ok, false);
+          this._markFirst(id, !!ok || !!(m.first && m.first[id]));
           if (this._ssAsking.has(id)) again.push(id);
         }
         if (again.length) this._refreshSampleStatus(again);
@@ -574,6 +581,11 @@ export class BridgeEngine extends EventTarget {
     }
     if (failed) this._failed.add(url);
     else if (ok) this._failed.delete(url);
+  }
+
+  _markFirst(id, ok) {
+    if (ok) this._first.add(id);
+    else this._first.delete(id);
   }
 
   /** The distinct sampler instrument ids of `patches`. */
@@ -636,7 +648,11 @@ export class BridgeEngine extends EventTarget {
           this._warn('engine sampleStatus: the reply does not match the request');
           return;
         }
-        list.forEach((id, i) => this._markSamples(id, loaded[i] === true, failed[i] === true));
+        const first = Array.isArray(r.first) ? r.first : [];
+        list.forEach((id, i) => {
+          this._markSamples(id, loaded[i] === true, failed[i] === true);
+          this._markFirst(id, loaded[i] === true || first[i] === true);
+        });
       },
       (err) => {
         answered();
@@ -801,10 +817,16 @@ export class BridgeEngine extends EventTarget {
   }
 
   // ----------------------------------------------------------------------------------------------- songs, memory
-  async prepare(patch) {
+  /**
+   * @param {object} patch
+   * @param {{first?:boolean, carry?:boolean, padFade?:number, pads?:number[]}} [o] NEXTSONG (D91), only to a core with
+   *   'firstNotes': answered once the first notes are decoded; held notes and the room keep the old song's sound; the
+   *   pads (places of the song that plays) take padFade seconds once let go
+   */
+  async prepare(patch, o = {}) {
     await this.start();
     const epoch = this._epoch;
-    const r = await this._req('prepare', { patch });
+    const r = await this._req('prepare', { patch, ...(this.firstNotes ? o : {}) });
     const token = r && r.token;
     if (!Number.isInteger(token)) throw new BridgeError('internal', 'prepare reply without a token', { op: 'prepare' });
     for (const [t, e] of this._tokens) if (t < token) e.superseded = true;
@@ -835,17 +857,20 @@ export class BridgeEngine extends EventTarget {
     return true;
   }
 
-  async preload(patches, { pin = 'auto' } = {}) {
+  /** NEXTSONG (D91): `parts` = 'all' | 'first' per patch; `now` = a switch waits for it. */
+  async preload(patches, { pin = 'auto', parts, now } = {}) {
     await this.start();
-    await this._req('cache', { action: 'preload', patches: patches || [], pin });
+    await this._req('cache', { action: 'preload', patches: patches || [], pin,
+      ...(parts && this.firstNotes ? { parts } : {}), ...(now && this.firstNotes ? { now: true } : {}) });
     // O-AW-4: resolve once the facade knows what this preload decoded (a deferred or evicted sampler reads false)
     await this._refreshSampleStatus(this._samplerIdsOf(patches));
     return true;
   }
 
-  async estimatePreloadMB(patches) {
+  async estimatePreloadMB(patches, { parts } = {}) {
     await this.start();
-    const r = await this._req('cache', { action: 'estimate', patches: patches || [] });
+    const r = await this._req('cache', { action: 'estimate', patches: patches || [],
+      ...(parts && this.firstNotes ? { parts } : {}) });
     return r;
   }
 
@@ -1203,6 +1228,24 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * NEXTSONG (D91): true once the core said it plays a song from its first notes on and can load only those ahead: hello
+   * capability 'firstNotes' (minor 13; `prepare {first, carry, padFade, pads}`, `cache {parts, now}`).
+   * @returns {boolean}
+   */
+  get firstNotes() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('firstNotes'));
+  }
+
+  /**
+   * NEXTSONG (D91): could a switch to this patch play at once?
+   * @param {object} patch
+   * @returns {boolean} true when the first notes of every sampler in it are decoded (or it has none)
+   */
+  firstNotesReady(patch) {
+    return this._samplerIdsOf([patch]).every((id) => !this._samplers.has(id) || this._first.has(id));
+  }
+
+  /**
    * ATTACK (D72): true once the core said it takes a note's own fade-in (`play {fade}`) and plays slots.<i>.attack:
    * hello capability 'noteFade' (minor 10).
    * @returns {boolean}
@@ -1287,6 +1330,15 @@ export class BridgeEngine extends EventTarget {
    */
   get sounds() {
     return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('sounds'));
+  }
+
+  /**
+   * AUHOST (D90): true once the core said it takes instruments the shell renders (type 'au'): hello capability 'ext'
+   * (minor 13).
+   * @returns {boolean}
+   */
+  get externals() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('ext'));
   }
 
   /**

@@ -40,6 +40,7 @@ export function startDevhost({ bin, extra = [], backend = 'null' } = {}) {
       const port = Number(m[2]);
       resolve({
         port,
+        pid: child.pid,
         base: `http://${m[1]}:${port}`,
         wsUrl: `ws://${m[1]}:${port}/__rig/ws`,
         stderr: () => err,

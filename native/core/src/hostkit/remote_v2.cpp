@@ -210,6 +210,9 @@ Message parseMessage(std::string_view payload) {
       const JVal *a = o.get("args");
       m.panicAct = !a || a->type == JVal::Null || (a->type == JVal::Arr && a->arr.empty());
     }
+  } else if (m.t == "plugin") {
+    m.plugin = parsePlugin(o);
+    if (m.plugin.act != PluginMessage::Do::Bad) m.kind = Kind::Plugin;
   } else if (m.t == "ping") {
     m.kind = Kind::Ping;
   }
@@ -268,6 +271,11 @@ std::optional<std::string> gate(Tier tier, const Message &m, bool locked) {
     case Kind::Cmd:
       if (tier != Tier::Trusted && locked && m.cmd != "panic") return std::string("locked");
       return std::nullopt;
+    case Kind::Plugin: {  // PHONECARD (D92): pressing needs what a cmd needs (a plugin starts sound, as the drone does)
+      const std::string why = pluginRefusal(m.plugin, tier == Tier::Trusted, locked, true);
+      if (!why.empty()) return why;
+      return std::nullopt;
+    }
     case Kind::Allow:  // D52: answering requests and New code are full access only (the server checks the rest)
     case Kind::Deny:
     case Kind::NewCode:

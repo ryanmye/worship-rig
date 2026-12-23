@@ -29,6 +29,7 @@
 #include "inst/voice_alloc.h"
 #include "model/buffer_cache_api.h"
 #include "runtime/command.h"
+#include "samples/first_notes.h"
 
 namespace rig {
 
@@ -96,6 +97,7 @@ struct SamplerSetup {
   std::uint32_t instSeq = 0;
   /** FULLER (D83): where the last note was, for the service: what is missing loads from there outward. May be null. */
   std::shared_ptr<std::atomic<int>> lastNote;
+  std::shared_ptr<samples::PlayedNotes> played;  // NEXTSONG (D91): which samples the song needs first the next time
 };
 
 class SamplerInstrument final : public Instrument {

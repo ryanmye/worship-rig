@@ -18602,3 +18602,114 @@ untouched; no new third-party code; no bridge change.
 - `status.memory.short`: the id of the song that lacks samples for 15 s or more (absent otherwise), with `LACKING_NOTE` as `note`; one line
   under the song's name in the v6 Edit (`v6e-short`).
 - Tests: ctest `sample_refill` (refusal, retry, order, the limits), phase1/shell/memory.
+
+## SOAK (2.6): what 2.6 added, played together at random
+
+- ctest `unit.combo` (native/core/tests/test_combo_fuzz.cpp): a list of acts from a seed (songs, held keys, pedal, arpeggiator, Easy
+  Chord, shimmer, Surround, a plugin's notes, takes with parts, tempo, key, Easy Transpose, the click, rate changes, PANIC, Fade out) and
+  the rules it must keep: finite, under full scale, no allocation in the render, silent 80 ms after PANIC and after a Fade out, no
+  voice 9 s after the last key, silence within 60 s, nothing dropped, parts and Effects equal to the mix before the master (3e-6),
+  no step in soft sounds. A failing list is cut down and printed. A second case plays with real threads (for TSan).
+- `RIG_COMBO=<first>-<last> RIG_COMBO_SEC=<s>` (and `RIG_COMBO_RT_SEC`) for longer runs. Tests only: no change to the core.
+
+## Audio Unit instruments (AUHOST, D90, 2.7)
+
+- **Song**: `slot.instrument` may be `{type:'au', id, name, maker?, state?}`. `id` = sub type and maker as hex ("646c7320-6170706c"); `state` =
+  "z1:" + base64(zlib(binary property list)), at most 65536 characters (`shared/audio-units.js` `auRef`). `slots.<i>.instrument.state` can
+  be set alone. `bendEnabled` is on by default. An older Rig drops the place (its `isInstrumentRef` knows no 'au').
+- **Setting**: `settings.audioUnits` (true or absent; device-local).
+- **Bridge**: minor 13, capability `ext`, contract 1.7.0. `prepare` / `cache preload`: `instrument.state` and `instrument.song` (the song's id, sent
+  back with changed settings). Event `ext`: `{slot, instrument, source, state:'loading'|'ready'|'failed', reason?, ownLatency?}`,
+  `{slot, instrument, source, song, saved}`, `{live:[source]}` after a commit. `reason`: missing, failed, crashed, hung, off.
+- **Engine shim**: `engine.externals`. The web engine is sent an empty place instead.
+- **C API** (`rig_ext.h`, new): `rig_ext_install`, `rig_ext_ready / _failed / _state`, `rig_ext_next / _push` (the render thread), `rig_ext_get_stats`.
+- **Core**: `RenderContext::hostFrames`; `Instrument::setBendRange` (Op::Bend carries the range in `f.b`) and `nextNoteGain`; `UnitEnv::ext`;
+  `SlotPatch::instState / instSong`; `SongGraph::setInstState`; a plan also waits for its external instruments.
+- **Controller**: `controller.audioUnits` {here, on, list, load, ref, status, openWindow, retry}, event `audio-units`. **Page**:
+  `window.rig.audioUnits` (Mac app only). **Chooser**: `o.audioUnits`.
+- **Remote**: the feed leaves `instrument.state` out; `set songs.*.instrument.state` is refused; a slot written by a remote keeps the Mac's.
+
+## INTEL (2.6): the Mac app for x86_64 (D93)
+
+- `package-release.sh --arch arm64|x64` (default arm64, output unchanged) and `build-core.sh --arch arm64|x86_64` (own build folder).
+  x64 writes `Worship-Rig-x64.dmg`, `.zip` and `SHA256SUMS-x64`. `tools/mac/check.sh` is unchanged: `--app` takes either.
+- `.github/workflows/release-intel.yml`: build on macos-15, self-test and core tests on macos-15-intel, then (publish only) three
+  files added to an existing v2 release. Called by release-native.yml's job `intel` after `release`; also by hand for a given tag,
+  whose version the source must have.
+- `RigUpdateArch` {arm64, x64} (RigUpdateInstall.swift): file names, CPU type, `current` (x64 under Rosetta = arm64).
+  `RigUpdateRelease.pick(…, arch:)` and 70-update.js `pickRelease` skip releases without Intel files on x64;
+  `RigUpdateBundle.validate(…, arch:)`, `hasSlice(_, _)` (was `hasARM64`). `updateInfo.arch` is "arm64" or "x64".
+- Denormals (MXCSR FTZ and DAZ) and the no-FMA maths were already there for Linux x86; nothing in native/core changed.
+- Tests: swift-unit `testIntel` and bundle checks, unit update / release-workflows, the self-test's `update` row by arch, test/site.
+
+## PHONECARD (2.7): a playing plugin's card on the phones (D92)
+
+- **What.** While a plugin has a play session or a sound, or could have one, both remotes have the card the menu-bar popover has
+  (PLUGCARD, D81): at most four items (`RigPluginCard.pick`), else Rig's words with Start or Stop. The basic page: a switch
+  **Songs / <title>** over the songs, a dot while it plays, two bars while the player has paused it. The full remote: a module
+  `plugins` (the fifth tab on a phone, the last rail button on a tablet or laptop), hidden while there is none.
+- **C API** (rig_remote.h): `rig_remote_publish_plugins(r, json, len)` and `rig_remote_set_plugins(r, fn, ctx)` (before the
+  start). `ServerHooks.plugin`. Pure pieces in `remote_plugins.{h,cpp}` (`PluginCards`, `pluginRefusal`). rig-remote-dev:
+  `plugins <json>` in, `plugin <json>` out. The bus contract (rig_bus.h, bus.js) and remote-host.js are untouched.
+- **App → server**: `{ack, asleep?, list, can}`. `list`: `{id, title, name, state, canStart, why, play, items?}` for what plays
+  and for a card open on a phone (only that one has `items`); `{id, state: 'gone'}` for one that is open there and disabled here.
+  `can`: `{id, title, name}` of the enabled plugins with `play` or `sounds`, at most three. At most one every 100 ms.
+- **Server → phones.** Basic page: the view has `"plugins": {ack, asleep?, list}` only while `list` isn't empty (else it is 2.6's
+  to the byte). Bus v2: `{t: 'plugins', ack, asleep?, list}` when it changes, an empty list once at the end.
+- **Phones → server.** `{cmd: 'plugin', id, do, …}` (basic; the ack may carry `ret`) or `{t: 'plugin', id, do, …}` (bus v2):
+  `list` → `ret.plugins` (`can`); `open {plugin}` ('' closes); `input {plugin, item, value?, seen?}`, `start | stop {plugin}` →
+  `ret.n`. The page keeps the user's own value until `ack` ≥ `n`, 4 s at most. `seen` is what a button showed: its `pressed`,
+  else its label. An open card is closed
+  with the phone's last socket, or (a polling page) 30 s after its last word.
+- **Gate.** `list` and `open`: any paired device. The rest: refused `locked` under Perform Lock or the screen lock but for Full
+  access; `not-ready` / `locked` while Rig's page loads. Rates: input 10/s, burst 20 per phone, 20/s, burst 30 for all (the
+  plugin's own limit is 30/s); the others 2/s, burst 6. A press, `start` and `stop` with a repeated id run once.
+- **Swift.** `RigPhoneCards` (pure), `RigPluginSession.phoneInput`: the item must be on the card and a button still what the phone
+  showed; it never calls `userInput`. `RigPluginPanels.phone`, `remoteChanged`; `panel.shown` is `true` also while a phone has the
+  card open. On `willSleep` the cards say `asleep`.
+- **Old and new.** A 2.6 page gets one unknown member (basic) or message (full) and ignores it. A 2.6 Mac answers
+  `bad-command` / `invalid`: no switch, no word.
+- **The basic page is 53 KB** (34 before; its limit in the suite is 56 now, from 40). The full page loads `plugins.js` only once the
+  Mac has a plugin that could play.
+- **Measured** in the real app (self-test mode, null output) with Ambient 1.1.0, both pages in Chromium on the same Mac: the
+  card 70 ms after the tap, a mood back from the Mac in 73 to 156 ms, Start shows Stop in 0.6 s, Stop in 8 s (Ambient fades
+  out). Nothing plays and no card is open: no message about plugins in 3 s.
+- **Seen on the way, not changed:** Ambient 1.1.0 pressed Start within half a second of its own launch stays at "Getting …
+  ready" (a call over Rig's rate isn't caught there); a press after that is fine, from the Mac or a phone.
+- **Tests.** hostkit `hostkit-remote-plugins`; swift-unit `testPhoneCards`; test/phase2/remote/cards.mjs and
+  test/phase2/remote-full/cards.mjs (their run.mjs run them) over `test/phase2/remote/fake-plugin.mjs`; the self-test's
+  plugins-play row has a phone step; `RIG_PHONECARD_DIR` (a plugin's folder) makes it hold the remote open for a real page.
+
+## NEXTSONG (2.7): the next song ready, held notes, Back, skip (D91)
+
+### Core and bridge (engine-api 1.7.0, hello minor 13, capability `firstNotes`; all additive)
+
+- `prepare {patch, first?, carry?, padFade?, pads?}`. `first`: answered when the first notes of the song's samplers are decoded
+  (`samples/first_notes.h`); after the commit its units get a partial zone table every 0.1 s until all are there. `carry`: a channel
+  under sounding notes is reused only when the new song sets it the same (gain, pan, width, sends, EQ, release, bend); a changed room
+  rings out at its own level (`ReverbOp::Ring`) and a room that stays moves its return in 1 s. `pads` (places of the playing song)
+  release in `padFade` seconds once let go. All absent: bit-identical to 2.6 (offline too).
+- `cache {preload | estimate, parts?: ('all'|'first')[], now?}`: with `parts`, a patch's first notes are decoded before its others;
+  `now` puts them in front of every other decode. `get sampleStatus` and the event `load {phase:'samples'}` also carry `first`.
+- `stats.samplesComing` (samples of the playing song still being decoded), `stats.samplerPartialTables`.
+- A sampler with a long cap (`maxSec`) plays a neighbour's shorter decode of the same sample until its own is there.
+- In realtime a sampler's samples are asked for from the middle outward (they came in the manifest's order, last first).
+- The decode pool runs jobs of priority < 0 (first notes somebody waits for) at the switch lane's priority on every worker (Mac).
+- Pinned samples left out for want of room are tried again every 0.2 s; they waited for the next change (the song before gives its
+  samples back a moment after its channels are gone).
+- rig-devhost `--song-memory MB` = `rig_config.cache_hard_mb`.
+
+### App
+
+- Shim: `firstNotes`, `firstNotesReady(patch)`, `prepare(patch, o)`, `preload(…, {parts, now})`, `estimatePreloadMB(…, {parts})`.
+- Store: `setlists.<id>.skip` (places, sorted; absent = none; `setSkip`, `skipOf`; follows every list edit) and
+  `setlists.<id>.padFade` (s, ≤ 30; absent = off; `padFadeOf`); `step(pos, dir)`; `neighbors()` passes over skipped places;
+  `settings.pressGuard` (false or absent = on).
+- Controller: `press('next' | 'prev' | 'go')` is what feet, keys, clicks, the menu, the bus and the phone call (`PRESS_GUARD_MS` 700);
+  `nextSong` / `prevSong` / `go` stay unguarded for plugins. `status.back` {id, index} for `BACK_MS` (15 s) after a change.
+  `songState` adds `partial: true` when only the first notes are loaded (its `load` is then 'ready').
+- The loading window is filled by `fillWindow` on a core with `firstNotes`; the web engine keeps `planWindow`.
+- The shim no longer passes on engine warnings with the code `memory` ("sample cache full … C5.mp3"): they were toasts.
+- Remote: `status.back`, `partial`, helper `setSkip` (Full access). The phone's play bar names the next song and shows the dot; its
+  Setlist uses the whole screen (it had the upright iPad's low band: one song in view).
+- Tests: phase1/shell/nextsong, ctest `next_song`; the measuring tool is test/unit/engine-bridge/next-song-bench.mjs.

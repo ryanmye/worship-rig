@@ -38,6 +38,9 @@ enum class ReverbOp : std::uint16_t {
                // d = slot to fade out or -1); T04 (fx/reverb_unit.h)
   Release,     // aux = slot: hand the slot's unit back (pool eviction, memory trim); T04
   Feed,        // aux = slot, a = 1 connect / 0 disconnect the slot's input (sleep / wake); T04
+  // NEXTSONG (D91): a song change that lets the old room ring out: aux = slot, a = when, c = the slot's level
+  // against the return (old return / new one), d = 1 its input closes / 0 it opens again (back to that room)
+  Ring,
 };
 
 struct UnitEnv;

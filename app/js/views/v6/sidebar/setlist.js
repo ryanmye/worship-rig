@@ -10,8 +10,14 @@ import { h, setText, disposer } from '../../components/util.js';
 import { say } from '../../components/voice.js';
 import { keyName } from '../../../shared/music.js';
 import { button, popover } from '../lib.js';
-import { songTapOf } from '../../../store.js';
+import { songTapOf, skipOf } from '../../../store.js';
+import { keyAndTempo, setOrder } from './setlist-order.js';
 
+/** NEXTSONG (D91): what the dot on Next says, honestly: Next plays at once, or it needs a moment. */
+const NEXT_TEXT = {
+  ready: 'Ready', partial: 'Ready: the first notes are loaded, the rest follows', loading: 'Loading',
+  cold: 'Not loaded yet: a moment’s wait',
+};
 const LOAD_TEXT = { ready: 'ready', loading: 'loading…', cold: 'not loaded', playing: 'playing' };
 
 export default {
@@ -28,15 +34,21 @@ export default {
     const { store, controller } = m;
     const d = disposer();
 
-    const title = h('b.v6-sl-title', { text: '' });
+    // NEXTSONG: the set's name opens its order (setlist-order.js)
+    const titleText = h('span', { text: '' });
+    const title = button(d, '.v6-sl-title', titleText, {
+      'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-testid': 'v6-sl-title',
+      title: 'Change the order, skip a song, fade the pads across',
+    });
     const addBtn = button(d, '.v6-sl-add', '+ Add song', {
       'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-testid': 'v6-sl-add',
     });
     const list = h('div.v6-slist', { role: 'list', 'data-testid': 'v6-slist' });
     const prev = button(d, '.v6-prev', '◀ Prev', { 'data-testid': 'v6-prev', 'data-overlay-pass': '' });
     const goCap = h('small', { text: '' });
+    const goDot = h('i.v6-go-dot', { 'data-testid': 'v6-go-dot', 'aria-hidden': 'true' });
     const goName = h('b', { text: '' });
-    const go = button(d, '.v6-go', [goCap, goName], { 'data-testid': 'v6-go', 'data-overlay-pass': '' });
+    const go = button(d, '.v6-go', [goCap, goName, goDot], { 'data-testid': 'v6-go', 'data-overlay-pass': '' });
     const root = h('div.v6-setlist', { 'data-testid': 'v6-setlist-mod' },
       h('div.v6-sl-head', {}, title, addBtn), list, h('div.v6-prow', {}, prev, go));
     el.append(root);
@@ -52,53 +64,88 @@ export default {
       const b = e.target.closest('button[data-id]');
       if (b) tapEntry(b.dataset.id, Number(b.dataset.index));
     });
-    d.listen(prev, 'click', () => controller.prevSong());
-    d.listen(go, 'click', () => (controller.go ? controller.go() : controller.nextSong()));
+    // NEXTSONG: a double tap is one press (controller.press; the phone's presses are guarded on the Mac)
+    d.listen(prev, 'click', () => (controller.press ? controller.press('prev') : controller.prevSong()));
+    d.listen(go, 'click', () => (controller.press ? controller.press('go')
+      : controller.go ? controller.go() : controller.nextSong()));
 
     let sig = '';
+    let topOf = null; // the entry the list last put on top
     function render() {
       const st = store.get();
       const ids = store.navIds();
       const sl = store.currentSetlist();
-      setText(title, sl && sl.songIds.length ? sl.name : 'Library');
+      setText(titleText, sl && sl.songIds.length ? sl.name : 'Library');
+      const skip = skipOf(sl);
       const cur = store.currentIndex();
       const states = ids.map((id, i) => (typeof controller.songState === 'function'
         ? controller.songState(id, i) : null));
       // rebuilt only when something it shows changed: a status tick between a pointer-down and its click must not
       // replace the row being tapped (U1)
       const next = JSON.stringify([cur, ids, ids.map((id) => [st.songs[id]?.name, st.songs[id]?.hearIn,
-        st.songs[id]?.minor]), states]);
+        st.songs[id]?.minor, st.songs[id]?.tempo]), states, skip]);
       if (next !== sig) {
+        const top = list.scrollTop;
         sig = next;
         list.replaceChildren(...ids.map((id, i) => {
           const s = st.songs[id];
           const ss = states[i];
           const now = i === cur;
+          const off = skip.includes(i);
           return h('button.btn.v6-sl', {
             type: 'button', role: 'listitem', 'data-id': id, 'data-index': String(i), 'data-testid': `v6-sl-${i}`,
-            class: now ? 'now' : ss?.cued ? 'cued' : '',
+            class: `${now ? 'now' : ss?.cued ? 'cued' : ''}${off ? ' skipped' : ''}`.trim(),
           }, h('span.n', { text: String(i + 1) }), h('b', { text: s ? s.name : '?' }),
-          h('span.k', { text: s ? keyName(s.hearIn, s.minor) : '' }),
-          h('small', { text: now ? 'playing' : ss?.cued ? `cued · ${LOAD_TEXT[ss.load] || ''}` : '' }));
+          h('span.k', { text: keyAndTempo(s) }),
+          h('small', { text: now ? 'playing' : ss?.cued ? `cued · ${LOAD_TEXT[ss.load] || ''}` : off ? 'skipped' : '' }));
         }));
-        list.querySelector('.now')?.scrollIntoView?.({ block: 'nearest' });
+        // NEXTSONG: the playing song on top, so the next ones are under it; the player's own scrolling stays until the
+        // next change
+        const at = `${ids[cur]}@${cur}`;
+        const row = list.children[cur];
+        list.scrollTop = at === topOf || !row ? top : row.offsetTop - list.firstChild.offsetTop;
+        if (row) topOf = at;
       }
-      prev.disabled = !store.neighbors().prev;
+      const back = controller.status?.back && !controller.status.cue ? controller.status.back : null; // NEXTSONG
+      prev.disabled = !back && !store.neighbors().prev;
+      setText(prev, back ? '◀ Back' : '◀ Prev');
+      prev.title = back && st.songs[back.id] ? `Back to “${st.songs[back.id].name}”, as it was` : '';
       const t = typeof controller.goTarget === 'function' ? controller.goTarget() : null;
       const ts = t ? st.songs[t.id] : null;
       go.disabled = !ts;
       go.classList.toggle('cued', !!t?.cued);
-      const ld = t?.cued && typeof controller.songState === 'function'
-        ? controller.songState(t.id, t.index)?.load : null;
+      const ts1 = t && typeof controller.songState === 'function' ? controller.songState(t.id, t.index) : null;
+      const ld = t?.cued ? ts1?.load : null;
+      const dot = !ts ? '' : ts1?.partial ? 'partial' : ts1?.load || ''; // NEXTSONG: the sign on Next
+      goDot.dataset.load = dot;
+      goDot.hidden = !NEXT_TEXT[dot];
+      go.title = NEXT_TEXT[dot] || '';
       const load = ld ? ` · ${LOAD_TEXT[ld] || ld}` : ''; // mockup "GO · ready"
       setText(goCap, t?.cued ? `GO${load}` : say('nextCap'));
-      setText(goName, ts ? `${ts.name} · ${keyName(ts.hearIn, ts.minor)}` : 'End of set');
+      setText(goName, ts ? `${ts.name} · ${keyAndTempo(ts)}` : 'End of set');
       const locked = !!st.settings.performLock;
       addBtn.disabled = locked;
       addBtn.title = locked ? 'Perform lock is on: unlock to add songs' : 'Add a song to this setlist';
-      if (locked) addPop?.close();
+      title.disabled = locked || !sl || !sl.songIds.length;
+      if (locked) {
+        addPop?.close();
+        orderPop?.close();
+      }
       addPop?.render();
+      orderPop?.render();
     }
+
+    // ---- NEXTSONG: the set's order
+    let orderPop = null;
+    const openOrder = (anchor) => {
+      if (orderPop) return void orderPop.close();
+      if (m.isLocked() || !store.currentSetlist()) return;
+      orderPop = setOrder(m, anchor, () => {
+        orderPop = null;
+      });
+      orderPop.render();
+    };
+    d.listen(title, 'click', () => openOrder(title));
 
     // ---- + Add song
     let addPop = null;
@@ -126,7 +173,14 @@ export default {
       });
       const blank = button(pd, '.v6-add-it', [h('b', { text: 'New song' }),
         h('small', { text: 'blank piano + pad, at the end' })], { 'data-testid': 'v6-add-new' });
-      menu.append(fromLib, fromBank, blank);
+      // NEXTSONG: here too, where the set's name has no room (the short upright iPads)
+      const order = button(pd, '.v6-add-it', [h('b', { text: 'Change the order' }),
+        h('small', { text: 'move or skip a song, fade the pads across' })], { 'data-testid': 'v6-add-order' });
+      pd.listen(order, 'click', () => {
+        close();
+        openOrder(addBtn);
+      });
+      menu.append(fromLib, fromBank, blank, order);
       pb.append(h('div.v6-pop-h', { text: 'Add song' }), menu, libBox);
       let libOpen = false;
       let libSig = '';
@@ -165,6 +219,7 @@ export default {
         const p = typeof controller.patchPacks === 'function' ? controller.patchPacks() : null;
         const bankN = p && p.enabled ? Number(p.bankSongs) || 0 : 0;
         fromLib.disabled = !sl;
+        order.disabled = !sl || !sl.songIds.length;
         setText(fromLib.lastChild, sl ? `add one to “${sl.name}”` : 'you are playing the whole library');
         fromBank.disabled = !bankN;
         setText(fromBank.lastChild, bankN ? `${bankN} ready-made song${bankN === 1 ? '' : 's'} from your packs`
@@ -214,6 +269,7 @@ export default {
     return {
       destroy() {
         addPop?.close();
+        orderPop?.close();
         d.dispose();
         root.remove();
       },

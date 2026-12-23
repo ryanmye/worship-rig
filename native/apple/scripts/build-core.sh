@@ -3,6 +3,7 @@
 #   ./scripts/build-core.sh                       macOS arm64 + iPadOS (iphoneos arm64)
 #   ./scripts/build-core.sh --sim                 also the iOS simulator slice (arm64)
 #   ./scripts/build-core.sh --mac-only            for a quick Mac-only first build
+#   ./scripts/build-core.sh --mac-only --arch x86_64  the Intel Mac (D93), in build folders of its own
 #   ./scripts/build-core.sh --sim --no-device     macOS + simulator, no iphoneos slice (tools/mac/check.sh apple-sim)
 # Environment (optional): RIG_CMAKE_GENERATOR (e.g. Ninja; only for a fresh build dir), RIG_JOBS (default: all CPUs).
 # Runs under /bin/bash 3.2 (macOS): no mapfile, guarded array expansions.
@@ -11,14 +12,17 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 core="$here/../core"
 out="$here/build"
-sim=0; mac_only=0; device=1
-for a in ${1+"$@"}; do
-  case "$a" in
+sim=0; mac_only=0; device=1; arch=arm64
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --arch) arch="${2:-}"; shift
+      case "$arch" in arm64|x86_64) ;; *) echo "--arch is arm64 or x86_64" >&2; exit 2 ;; esac ;;
     --sim) sim=1 ;;
     --mac-only) mac_only=1 ;;
     --no-device) device=0 ;;
-    *) echo "unknown flag $a" >&2; exit 2 ;;
+    *) echo "unknown flag $1" >&2; exit 2 ;;
   esac
+  shift
 done
 [ "$mac_only" -eq 0 ] || device=0
 
@@ -48,8 +52,9 @@ build_slice() {
   libtool -static -o "$out/lib-$name/librig_core_all.a" "${libs[@]}"
 }
 
-build_slice macos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.5
-slices=(-library "$out/lib-macos/librig_core_all.a" -headers "$core/include")
+mac=macos; [ "$arch" = arm64 ] || mac="macos-$arch"
+build_slice "$mac" -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.5
+slices=(-library "$out/lib-$mac/librig_core_all.a" -headers "$core/include")
 
 # iOS slices: try_compile as a static library, so CMake's compiler checks need no code signing (README "Expected
 # errors")

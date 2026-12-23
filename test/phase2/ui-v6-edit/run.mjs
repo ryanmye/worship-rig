@@ -38,6 +38,7 @@ import { noteFxEditTests } from './notefx.tests.mjs';
 import { uifixEditTests } from './uifix.tests.mjs';
 import { designEEditTests } from './design-e.tests.mjs';
 import { designpEditTests } from './designp.tests.mjs';
+import { audioUnitEditTests } from './audio-units.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1055,6 +1056,7 @@ try {
   await noteFxEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
+  await audioUnitEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors }); // D90
 
   await T('zero console.error, no HTTP ≥ 400', async () => {
     assert.deepEqual(errors, []);

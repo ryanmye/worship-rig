@@ -9,6 +9,7 @@
 #include "bridge/json_out.h"
 #include "graph/builtin_units.h"
 #include "inst/organ.h"  // T15 review item 1: instEnumIndex
+#include "inst/ext_service.h"  // AUHOST (D90)
 #include "inst/instrument_service.h"  // W3A T13 O2: storeInstrumentParam
 #include "inst/voice_alloc.h"
 #include "mix/master_chain.h"
@@ -50,6 +51,7 @@ Model::Model(CommandSink &sink, const UnitEnv &env) : sink_(sink), env_(env) {
     if (Service *s = best->factory(*this)) services_.emplace_back(e.name, std::unique_ptr<Service>(s));
   }
   if (auto *cache = service<CacheService>()) env_.cache = cache->bufferCache();
+  if (auto *x = dynamic_cast<ext::ExtService *>(service(ext::ExtService::kName))) env_.ext = &x->hub();  // AUHOST (D90)
   perf_ = std::make_unique<Perform>(*this);  // INTERFACE-CHANGE(T14): after the services (installs the quiet probe)
 }
 
@@ -316,7 +318,7 @@ bool Model::setLowResource(bool on) {
 
 // ---- song switching -----------------------------------------------------------------------------------------------
 
-std::uint32_t Model::prepare(PatchSpec &&patch) {
+std::uint32_t Model::prepare(PatchSpec &&patch, const SwitchOptions &o) {
   ++stats_.prepares;
   // INTERFACE-CHANGE(OUT) D42: the FX bank of every pair the new song uses exists before its commit, so the commit's
   // FX moves (return gains, delay, lofi, master) reach the bank exactly as they reach the primaries
@@ -325,7 +327,7 @@ std::uint32_t Model::prepare(PatchSpec &&patch) {
       preparedWant_[p] = true;  // out-skeptic N1: until a commit, the bank's removal check keeps it
       provisionBank(p, -1.0);
     }
-  return sg_->prepare(std::move(patch), nextToken_++);  // T13: model/song.cpp
+  return sg_->prepare(std::move(patch), nextToken_++, o);  // T13: model/song.cpp
 }
 
 bool Model::commit(std::uint32_t token, double when) {

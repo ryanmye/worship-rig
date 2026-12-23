@@ -6,3 +6,5 @@
 #include "rig_apple_audio.h"
 #include "rig_apple_midi.h"
 #include "rig_apple_null_sink.h" /* self-test output (E4) */
+#include <rig/rig_ext.h>
+#include "rig_apple_au.h" /* Audio Unit instruments, macOS (AUHOST, D90) */

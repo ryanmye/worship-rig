@@ -16,7 +16,11 @@
 // fx.reverb.shimmerFifth)
 // ARP (D76): 1.6.0 = Easy Chord and the arpeggiator (additive: hello minor 12, capability 'noteFx': the rows
 // slots.<i>.arp, arpRate, arpOctaves, arpLength, chord, chordBass)
-export const CONTRACT_VERSION = '1.6.0';
+// AUHOST (D90): 1.7.0 = instruments the shell renders (additive: hello minor 13, capability 'ext': slots of type 'au',
+// event `ext`)
+// NEXTSONG (D91): 1.7.0 = a song's first notes (additive: hello minor 13, capability 'firstNotes': `prepare {first, carry,
+// padFade, pads}`, `cache {parts, now}`, `first` in sampleStatus and in the event load {phase: 'samples'})
+export const CONTRACT_VERSION = '1.7.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -73,17 +77,22 @@ export const METHODS = [
     bridge: { op: 'config', field: 'lowResource' } },
   // 1.2 song switching, memory
   { name: 'prepare', kind: 'method', sync: false, returns: 'Promise<token:int>', ref: 'audio.js:586',
-    args: [a('patch', 'Patch')], callers: ['controller.js'], bridge: { op: 'prepare' },
+    // NEXTSONG (D91, minor 13, capability 'firstNotes'): the options; an engine without it ignores them
+    args: [a('patch', 'Patch'), a('o', 'object', { optional: true, fields: { first: 'boolean', carry: 'boolean',
+      padFade: 's 0..30', pads: 'int[] (places 0..15 of the playing song)' } })],
+    callers: ['controller.js'], bridge: { op: 'prepare' },
     effect: 'build/reuse instruments, decode, stage reverb (deferred while playing); loading events' },
   { name: 'commit', kind: 'method', sync: true, returns: 'boolean', ref: 'audio.js:846',
     args: [a('token', 'int'), WHEN], callers: ['controller.js'],
     effect: 'gapless swap: retire old channels, new routing, slot cfgs, FX, wheels, drone.songChanged',
     bridge: { op: 'commit', local: 'boolean from token bookkeeping' } },
   { name: 'preload', kind: 'method', sync: false, returns: 'Promise<true>', ref: 'audio.js:906',
-    args: [a('patches', 'Patch[]'), a('o', 'object', { fields: { pin: "'add'|'replace'|'none'|'auto' = 'auto'" } })],
+    args: [a('patches', 'Patch[]'), a('o', 'object', { fields: { pin: "'add'|'replace'|'none'|'auto' = 'auto'",
+      parts: "('all'|'first')[]?", now: 'boolean?' } })],
     callers: ['controller.js'], bridge: { op: 'cache', action: 'preload' } },
   { name: 'estimatePreloadMB', kind: 'method', sync: false, returns: 'Promise<{mb, exact, samples, capMB}>',
-    ref: 'audio.js:987', args: [a('patches', 'Patch[]')], callers: ['controller.js'],
+    ref: 'audio.js:987', args: [a('patches', 'Patch[]'), a('o', 'object', { optional: true,
+      fields: { parts: "('all'|'first')[]?" } })], callers: ['controller.js'],
     bridge: { op: 'cache', action: 'estimate' } },
   { name: 'retainReverb', kind: 'method', sync: true, returns: 'boolean', ref: 'audio.js:732',
     args: [a('patches', 'Patch[]')], callers: ['controller.js'], bridge: { op: 'cache', action: 'retainReverb' } },
@@ -222,6 +231,13 @@ export const METHODS = [
   { name: 'noteSlots', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (pluginNote)'],
     effect: "true once hello has answered with the capability 'noteSlot'", bridge: { local: 'hello caps' } },
+  // NEXTSONG (D91, minor 13, capability 'firstNotes')
+  { name: 'firstNotes', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js'],
+    effect: "true once hello has answered with the capability 'firstNotes'", bridge: { local: 'hello caps' } },
+  { name: 'firstNotesReady', kind: 'method', sync: true, returns: 'boolean', nativeOnly: true,
+    ref: 'engine-bridge/bridge-engine.js', args: [a('patch', 'Patch')], callers: ['controller.js (songState)'],
+    bridge: { local: 'load{phase:samples} / get sampleStatus: first' } },
   // ATTACK (D72, minor 10, capability 'noteFade'): the core takes a note's own fade-in (`play {fade}`) and plays
   // slots.<i>.attack. 'roomCut' (the same minor): it plays fx.reverb.lowCut / highCut.
   { name: 'noteFades', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
@@ -260,6 +276,10 @@ export const METHODS = [
   { name: 'sounds', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (pluginSound)'],
     effect: "true once hello has answered with the capability 'sounds'", bridge: { local: 'hello caps' } },
+  // AUHOST (D90, minor 13, capability 'ext'): a slot's instrument may be {type:'au', id, state, song}. Events: `ext`.
+  { name: 'externals', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (enginePatch)', 'audio-units.js'],
+    effect: "true once hello has answered with the capability 'ext'", bridge: { local: 'hello caps' } },
   { name: 'pluginSound', kind: 'method', nativeOnly: true, returns: 'Promise', ref: 'engine-bridge/bridge-engine.js',
     args: [a('action', "'play'|'set'|'stop'"), a('o', 'object', { optional: true, fields: { ref: 'string',
       owner: 'string', loop: 'bool', gain: '0..1', room: '0..1', fade: 's', offset: 's',
@@ -494,10 +514,11 @@ export const BRIDGE = {
       deviceId: 'string?', ramp: 's?', bufferFrames: '64|128|256|512?' },
       reply: '{state, sleep, latencyMs, sampleRate, deviceId, channels, bufferFrames} | sleep/wake {done}',
       maps: ['start', 'restart', 'setSinkId', 'latency', 'sleep', 'wake'] },
-    { op: 'prepare', args: { patch: 'Patch' }, reply: '{token}', maps: ['prepare'] },
+    { op: 'prepare', args: { patch: 'Patch', first: 'bool?', carry: 'bool?', padFade: 's?', pads: 'int[]?' },
+      reply: '{token}', maps: ['prepare'] },
     { op: 'commit', args: { token: 'int', when: 'engine s?' }, reply: '{committed}', maps: ['commit'] },
     { op: 'cache', args: { action: "'preload'|'estimate'|'retainReverb'", patches: 'Patch[]',
-      pin: "'add'|'replace'|'none'|'auto'?" },
+      pin: "'add'|'replace'|'none'|'auto'?", parts: 'string[]?', now: 'bool?' },
       reply: 'preload {decodedMB, pinnedMB, deferred} | estimate {mb, exact, samples, capMB} | retain {ok}',
       maps: ['preload', 'estimatePreloadMB', 'retainReverb'] },
     // path/value are required unless `batch` is given (SETUP_REVIEW G2)
@@ -562,7 +583,7 @@ export const BRIDGE = {
     { op: 'get', args: { what: "'instruments'|'stats'|'devices'|'sampleStatus'|'state'|'param'", reload: 'bool?',
       patches: 'Patch[]?', path: 'ParamPath?' },
       reply: 'instruments [entry]; stats DebugStats; devices [{id, name, channels, default, sampleRates}]; ' +
-          'sampleStatus {loaded, failed}; state EngineState (+ polyphony, voiceLimit, voiceLimitEffective: D1/D4; ' +
+          'sampleStatus {loaded, failed, first}; state EngineState (+ polyphony, voiceLimit, voiceLimitEffective: D1/D4; ' +
           'dynamicRange); param {path, value?}',
       maps: ['listInstruments', 'reloadManifests', '_debugStats', 'enumerateDevices', 'cache/registry reach-in',
         'getState', 'getParam'] },
@@ -605,6 +626,8 @@ export const BRIDGE = {
         'message?}', maps: ['recorder events'] },
     { ev: 'sound', data: "{state:'ended'|'error', ref, message?} | {state:'stopped', reason:'panic'|'fade'}",
       maps: ['sound'] },
+    { ev: 'ext', data: "{slot, instrument, source, state:'loading'|'ready'|'failed', reason?, ownLatency?} | " +
+        '{slot, instrument, source, song, saved} | {live: int[]}', maps: ['ext'] },
   ],
   rta: 'base64 of Uint8[1024 x 2] (L then R), value = clamp(round(-dB*2), 0, 255) (0.5 dB steps), Blackman window ' +
       'fftSize 2048, smoothing 0.8 at the stream rate',

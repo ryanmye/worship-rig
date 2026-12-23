@@ -125,8 +125,10 @@ void opHello(Engine &e, const Req &r) {
   // INTERFACE-CHANGE(STEMS) D78: minor 12 = `rec {start, parts, names}`, `rec {names}`, `saving` in the stop reply,
   // `files` in the stopped event; capability "recParts"
   // INTERFACE-CHANGE(SHIMMER) D77: minor 12 = the rows fx.reverb.shimmer / shimmerFifth, capability "roomShimmer"
+  // INTERFACE-CHANGE(NEXTSONG) D91: minor 13 = `prepare {first, carry, padFade, pads}`, `cache {parts, now}`, `first` in
+  // the sampleStatus reply and the `samples` event; capability "firstNotes"
   // INTERFACE-CHANGE(ARP) D76: minor 12 = the rows slots.<i>.arp* and slots.<i>.chord*, capability "noteFx"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 12).kv("engine", rig_version_string());
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 13).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -140,6 +142,9 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
   if (const auto *s = e.model().service<SurroundService>(); s && s->available()) j.elemStr("surround");  // D75 (minor 11)
   j.elemStr("noteFx");  // INTERFACE-CHANGE(ARP) D76 (additive, minor 12)
+  // INTERFACE-CHANGE(AUHOST) D90: minor 13 = instruments of type 'au' in a patch and the event `ext`, capability "ext"
+  if (e.model().service("ext")) j.elemStr("ext");
+  j.elemStr("firstNotes");  // INTERFACE-CHANGE(NEXTSONG) D91 (additive, minor 13)
   j.elemStr("roomShimmer");  // INTERFACE-CHANGE(SHIMMER) D77 (additive, minor 12)
   if (e.model().service(RecService::kName)) j.elemStr("rec").elemStr("recParts");
   j.endArray();
@@ -184,10 +189,23 @@ void opPrepare(Engine &e, const Req &r) {
   // O-AW-4: the prepare's samplers get a `load {phase:'samples'}` once their decodes settle (with or without an id)
   std::vector<std::string> ids = cs ? cs->samplerIds({p}) : std::vector<std::string>();
   std::vector<std::string> keys = cs && (r.hasId || !ids.empty()) ? cs->samplerLoadKeys(p) : std::vector<std::string>();
-  const std::uint32_t token = e.model().prepare(std::move(p));
+  // NEXTSONG (D91): `first` = answered when the first notes are decoded; the others join the playing song
+  const bool firstOnly = cs && e.realtime() && yyjson_is_true(yyjson_obj_get(r.m, "first"));
+  const std::vector<std::string> firsts = firstOnly ? cs->firstLoadKeys(p) : std::vector<std::string>();
+  SwitchOptions o;
+  o.carry = yyjson_is_true(yyjson_obj_get(r.m, "carry"));
+  o.padFade = std::clamp(getNum(r.m, "padFade", 0.0), 0.0, 30.0);
+  if (yyjson_val *pads = yyjson_obj_get(r.m, "pads"); pads && yyjson_is_arr(pads)) {
+    std::size_t i, n;
+    yyjson_val *v;
+    yyjson_arr_foreach(pads, i, n, v)
+      if (yyjson_is_int(v) && yyjson_get_int(v) >= 0 && yyjson_get_int(v) < kMaxSlots) o.pads |= 1u << yyjson_get_int(v);
+  }
+  const std::uint32_t token = e.model().prepare(std::move(p), o);
   if (b) b->maxToken_ = std::max(b->maxToken_, token);
   // registered before the reply's waiter on the same keys, so the event goes out first (the shim then knows these
   // samplers and asks no `get sampleStatus` after the reply); warm samples: at once, here
+  if (!ids.empty() && !firsts.empty()) cs->whenSettled(firsts, [cs, ids] { cs->emitSamples(ids); });
   if (!ids.empty()) cs->whenSettled(keys, [cs, ids = std::move(ids)] { cs->emitSamples(ids); });
   JsonOut j;
   j.begin().kv("token", token).end();
@@ -212,7 +230,7 @@ void opPrepare(Engine &e, const Req &r) {
     w->sent = true;
     e.emit(std::move(w->text));
   };
-  if (cs) cs->whenSettled(keys, done);
+  if (cs) cs->whenSettled(firstOnly ? firsts : keys, done);
   sg.whenBuilt(token, done);
 }
 
@@ -503,12 +521,14 @@ void opCache(Engine &e, const Req &r) {
     prebuildNeighbours(e, patches, pin ? pin : "auto");  // CORE3
     if (auto *cs = dynamic_cast<samples::CacheServiceImpl *>(m.service<CacheService>())) {
       const Req q{nullptr, r.hasId, r.id, r.op};  // r.m dies with this message
-      cs->preloadAsync(patches, pin ? pin : "auto", [&e, q](std::string out) { reply(e, q, out, "cache preload"); });
+      cs->preloadAsync(patches, pin ? pin : "auto", [&e, q](std::string out) { reply(e, q, out, "cache preload"); },
+                       yyjson_obj_get(r.m, "parts"), yyjson_is_true(yyjson_obj_get(r.m, "now")));
       return;
     }
     res = m.preload(patches, pin ? pin : "auto");
   } else if (a == "estimate") {
-    res = m.estimatePreloadMB(patches);
+    auto *cs = dynamic_cast<samples::CacheServiceImpl *>(m.service<CacheService>());
+    res = cs ? cs->estimate(patches, yyjson_obj_get(r.m, "parts")) : m.estimatePreloadMB(patches);
   } else if (a == "retainReverb") {
     if (!needService(e, r, ReverbService::kName)) return;
     res = std::string("{\"ok\":") + (m.retainReverb(patches) ? "true" : "false") + "}";

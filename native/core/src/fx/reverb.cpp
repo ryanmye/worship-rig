@@ -278,6 +278,7 @@ void ReverbUnit::pdTo(Slot &sl, double p, double when) {
 
 void ReverbUnit::start(unsigned s, double when, double fade, double predelay, int fadeOutSlot) {
   Slot &sl = slots_[s];
+  sl.ringing = false;
   setUnitPd(sl, predelay);  // the unit is silent (out gain 0) until its fade starts
   sl.connected = true;
   sl.disconnectFrame = -1;
@@ -345,6 +346,22 @@ void ReverbUnit::apply(const Command &c) {
     sl.skipping = true;
     sl.disconnectFrame = -1;
     if (active_ == s) active_ = 0;
+  } else if (op == static_cast<std::uint16_t>(ReverbOp::Ring)) {
+    if (!sl.unit) return;
+    const double when = std::max(c.f.a, nextTime_);
+    const bool close = c.f.d != 0;
+    if (!sl.ringing) wa::setNow(sl.in, 1, nextTime_);  // open until `when`
+    if (close != sl.closed || !sl.ringing) {
+      wa::rampTo(sl.in, close ? 0 : 1, when, kRingTau);
+      sl.closed = close;
+      sl.disconnectFrame = !close ? -1
+                                  : static_cast<std::int64_t>(std::ceil((when + kRingClosed) * sr_ /
+                                                                        static_cast<double>(Q))) *
+                                        static_cast<std::int64_t>(Q);
+      if (!close) sl.connected = true, active_ = s;
+    }
+    sl.ringing = true;
+    wa::rampTo(sl.out, c.f.c, when);
   } else if (op == static_cast<std::uint16_t>(ReverbOp::Feed)) {
     sl.connected = c.f.a != 0;
     sl.disconnectFrame = -1;
@@ -361,7 +378,17 @@ void ReverbUnit::renderSlot(const RenderContext &ctx, Slot &sl, const float *con
     sl.connected = false;
     sl.disconnectFrame = -1;
   }
-  const float *const fin[2] = {sl.connected ? feed[0] : zeros_, sl.connected ? feed[1] : zeros_};
+  const float *fin[2] = {sl.connected ? feed[0] : zeros_, sl.connected ? feed[1] : zeros_};
+  alignas(16) float ig[Q], ringIn[2][Q];
+  if (sl.ringing) {  // NEXTSONG: the old room takes nothing new, what is in it goes on
+    sl.in.processARate(ctx.frame0, ctx.sampleRate, ig, Q);
+    if (sl.connected) {
+      for (int c = 0; c < 2; ++c) {
+        for (std::size_t i = 0; i < Q; ++i) ringIn[c][i] = feed[c][i] * ig[i];
+        fin[c] = ringIn[c];
+      }
+    }
+  }
   // the params advance every quantum, also while the DSP is skipped (their timelines stay in step)
   alignas(16) float dt[2][Q], g[2][Q], og[Q];
   for (int l = 0; l < 2; ++l) {

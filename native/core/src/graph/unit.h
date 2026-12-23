@@ -218,6 +218,8 @@ struct RenderContext {
   // INTERFACE-CHANGE(SURROUND) D75: where a plugin's sound is placed; null = nowhere (Surround is off, or this quantum's
   // channel plays on another output pair)
   surround::Field *field = nullptr;
+  // INTERFACE-CHANGE(AUHOST) D90: frames per device callback (offline 128): how far behind an external instrument plays
+  std::uint32_t hostFrames = RIG_QUANTUM_FRAMES;
 };
 
 struct UnitIO {

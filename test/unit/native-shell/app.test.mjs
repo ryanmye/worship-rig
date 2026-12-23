@@ -210,6 +210,6 @@ test('RigHost.shellConfig: menuOwnsShortcuts on the Mac only, keepsAwake on both
   assert.match(m[1], /"keepsAwake": true/);
   assert.match(host, /#if os\(macOS\)\n\s*let menuOwnsShortcuts = true\n\s*#else\n\s*let menuOwnsShortcuts = false/);
   const cfg = { platform: 'macos', menuOwnsShortcuts: true, keepsAwake: true };
-  assert.deepEqual(plain({ ...loadShell({ config: cfg }).win.rig, onMenu: undefined, remote: undefined }),
+  assert.deepEqual(plain({ ...loadShell({ config: cfg }).win.rig, onMenu: undefined, remote: undefined, audioUnits: undefined }),
     { isElectron: false, shell: 'native', platform: 'macos', menuOwnsShortcuts: true, keepsAwake: true });
 });

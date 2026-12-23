@@ -255,6 +255,7 @@ void SamplerInstrument::noteOn(int note, int vel, float velGain, std::int64_t fr
   for (const auto &x : L->samples)
     if (!s || std::abs(x.midi - n) < std::abs(s->midi - n)) s = &x;
   if (!s->buf) return;
+  if (setup_.played) setup_.played->add(n, static_cast<int>(v127));
 
   pool_.makeRoom(t, [&](int victim) { fadeOut(victim, t, kStealFade); });
   // every slot busy (spare slots full of fading voices): the oldest fading one is cut (it is within 20 ms of

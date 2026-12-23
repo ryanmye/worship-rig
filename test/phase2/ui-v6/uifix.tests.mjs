@@ -349,5 +349,28 @@ export async function uifixTests(x) {
       await page.keyboard.press('Escape');
     }
   });
+
+  await T('UIFIX TOPBAR: the master slider has a length to move in at every width, and the lamps keep their words', async () => {
+    await toPerform();
+    const size = page.viewportSize();
+    try {
+      for (const w of [820, 1024, 1180, 1250, 1251, 1280, 1366, 1440, 1600]) {
+        await page.setViewportSize({ width: w, height: 800 });
+        await page.waitForTimeout(100);
+        const m = await ev(() => {
+          const r = (e) => e.getBoundingClientRect();
+          const box = r(document.querySelector('.tb-status'));
+          const seen = [...document.querySelectorAll('.tb-status .tb-item > *')].map(r).filter((x) => x.width > 0);
+          return { track: r(document.querySelector('#master-mount .fader-track')).width,
+            value: r(document.querySelector('#master-mount .fader-value')).right <= innerWidth,
+            lamps: Math.min(...seen.map((x) => x.left)) >= box.left - 1 && Math.max(...seen.map((x) => x.right)) <= box.right + 1 };
+        });
+        assert.ok(m.track >= 90, `${w}: ${Math.round(m.track)} px of slider`); // it was 37 to 83, its knob is 28
+        assert.ok(m.value && m.lamps, `${w}: ${JSON.stringify(m)}`);
+      }
+    } finally {
+      await page.setViewportSize(size);
+    }
+  });
 }
 

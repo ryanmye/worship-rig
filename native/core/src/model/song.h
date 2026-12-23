@@ -9,6 +9,7 @@
 //
 // Owned by T13 (BUILD_PLAN). T14 (perform) reads channel targets through instUnitOf() and writes the wheel values.
 #pragma once
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -85,7 +86,10 @@ class SongGraph {
 
   // ---- 1.2 song switching --------------------------------------------------------------------------------------
   /** Builds the plan (instruments + strips of fresh slots, reuse of matching ones); only the latest token commits. */
-  std::uint32_t prepare(PatchSpec &&patch, std::uint32_t token);
+  std::uint32_t prepare(PatchSpec &&patch, std::uint32_t token, const SwitchOptions &o = {});
+  /** NEXTSONG (D91): inside a commit that lets the old song ring out as it was (prepare {carry}). */
+  bool carrying() const { return carrying_; }
+  double carriedReturn() const { return carriedReturn_; }  // the old song's fx.reverb.returnGain
   bool commit(std::uint32_t token, double when);
 
   // ---- 1.3 rows the Model owns ---------------------------------------------------------------------------------
@@ -131,6 +135,8 @@ class SongGraph {
   /** Called when a retiring channel is disposed (perform state drops its pedaled notes, audio.js _unpedal). */
   void setDisposeHook(std::function<void(std::uint32_t channelId)> fn) { onDispose_ = std::move(fn); }
   bool planPending() const { return plan_ != nullptr; }
+  /** AUHOST (D90): slot i's external instrument has other settings now (its own window): the committed song's copy. */
+  void setInstState(int slot, const std::string &state);
 
   // ---- CORE3 (CORE2A O2): synth / organ builds off the control thread, neighbour prebuilds ----------------------
   // Realtime only (offline every unit is built inline at prepare, as before: renders are unchanged). prepare posts
@@ -189,13 +195,16 @@ class SongGraph {
     BuiltChannel built;
     std::shared_ptr<BuildJob> job;  // CORE3: the instrument, built off the control thread (built.inst null until
                                     // commit)
+    bool ext = false;               // AUHOST (D90): the plan waits until it plays (or failed, or waitUntil)
   };
   struct Plan {
     std::uint32_t token = 0;
     PatchSpec patch;
     PlanSlot slots[kMaxSlots];
     Routing routing;
+    SwitchOptions opts;  // NEXTSONG (D91)
     std::vector<std::function<void()>> onBuilt;  // CORE3: whenBuilt callbacks
+    std::chrono::steady_clock::time_point extUntil{};  // AUHOST (D90)
   };
   struct Prebuilt {  // CORE3: a neighbour's instrument, built (or being built) ahead of its song switch
     std::string key;
@@ -224,6 +233,7 @@ class SongGraph {
   void evictPrebuilt(std::size_t capBytes);
   // retire.cpp
   void retire(int slot, double when);
+  void retireAs(int slot, double when, const SwitchOptions &o);
   int pickRetireIndex();
   void armRetirePoll(double t);
   void pollRetiring(double t);
@@ -251,6 +261,8 @@ class SongGraph {
   WheelValues wheel_;
   Coalescer co_;
   std::int64_t slotFrame_[kUnitSlots];  // frame from which the Model's current occupant of each unit slot plays
+  bool carrying_ = false;     // NEXTSONG
+  double carriedReturn_ = 1;
   std::uint32_t bypass_ = 0;  // eqAudition 'bypass' per slot (audio.js _eqBypass)
   double dynRange_ = 1;
   std::function<void(std::uint32_t)> onDispose_;

@@ -1580,3 +1580,94 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **A song that is too big even so** says so on itself, in Edit, after 15 seconds, and in Settings' memory line. No toast.
 - Not chosen: half of the velocity layers (it changes how a sound plays), and int16 for everything on the Mac (half the memory,
   but every bundled sound would stop being bit-identical to 2.5). Identical sounds in two places already share their samples.
+
+## D90: Audio Unit instruments, each in a process of its own (Rig 2.7, beta, off; the user's backlog, 2026-12-22)
+
+- The backlog: "Plugin hosting (Sunday Keys gap). Host Audio Unit v2/v3 instruments on the Mac as a slot type." A player's own piano or
+  synth plugin can now be a sound in a song, beside Rig's.
+- **Never inside Rig.** Every plugin is loaded out of process (`kAudioComponentInstantiation_LoadOutOfProcess`), and one that can't
+  be is not used. macOS puts all AUv2 of an app into one such process, so one that dies silences the others too. Rig itself, its own
+  sounds and the recording play on. Rig loads them again by itself, at most once a minute.
+- **The audio thread never calls a plugin.** A render thread per plugin does, one device buffer ahead: 2.7 ms at 128 frames. Asking the
+  plugin inside the audio callback would save those, and would let a plugin in an endless loop stop the service. Rig's own sounds
+  aren't delayed.
+- **An ordinary instrument to everything else** ("inst.au"): strip, sends, pairs, meters, recorder, parts, note effects, layers,
+  song switches with held notes. The core knows only `rig_ext.h`, so a Windows shell could put VST3 behind the same interface.
+- **A song switch waits for its plugins** while the old song plays on, 6 s at most. The first song after launch doesn't wait.
+- **The pedal goes both ways**: Rig holds the notes as it does for its own sounds, and the plugin gets CC64 for a piano's resonance, except
+  where Rig lets notes go under a held pedal (mono, arpeggiator, pedal hold time, two keyboards).
+- **Wheels**: the bend wheel always. The mod wheel and the expression pedal only where the song has them on Nothing.
+- **Its settings live in the song**, 64 K characters at most (a chart's limit; the library is meant to stay under 2 M). Bigger ones are not
+  kept and the page says so. A file beside the library was left out: a song carried to another Mac would lose it without a word.
+- **Phones and Rig plugins** see such a place by name. They get no settings, and what a phone writes keeps the Mac's. Only Rig's own page can
+  open a plugin's window.
+- **Scanned when it is asked for**: reading the names opens nothing. Nothing is scanned or loaded while the setting is off.
+- **Behind Settings › Sound › Advanced › Audio Units (beta), off**: it is tested with Apple's own three instruments only.
+
+## D93: The Mac app for Intel is the same app, built twice (Rig 2.6; owner's idea, 2026-12-22)
+
+- The first plan was 1.2: the Electron shell with 2.x's page and the old web engine, for "Macs older than M1". The owner: "isn't
+  the core cpp? can we create another wrapper for intel for 1.x?". It is, and no wrapper was needed: the core, the Swift shell and
+  the page build for x86_64 as they are. Intel Macs get all of 2.x, and nothing has to be kept up twice. No 1.2.
+- **Two downloads, not one universal app.** The arm64 file names are in every installed updater, in 1.1's and on the site; they
+  stay as they are, and nobody downloads a second processor's code. The Intel files are `Worship-Rig-x64.dmg` / `.zip`, 1.x's
+  names, so 1.1.2 on an Intel Mac offers the right file by itself.
+- **The Intel files never touch the arm64 release**: built after it is out (release-intel.yml), with a checksum file of their own
+  (`SHA256SUMS-x64`). An Intel Mac is not told about a release that has no Intel files. The Intel app on an Apple Silicon Mac
+  (Rosetta) is offered the arm64 one.
+- **macOS 14.5, as on Apple Silicon.** The Swift side would run on 13 with a dozen small `#available`s. The page would not: the six
+  themes are written in CSS nesting (macOS 14.2) and `light-dark()` (14.5); on 13 none of their rules apply and the app has no
+  colours or layout worth the name. Both could be compiled away at build time, but there is no macOS 13 machine to check it on,
+  here or at GitHub. On 12 container queries, `color-mix()`, the login item and `std::to_chars` are missing too. Those Macs keep 1.1.2.
+- **Same limits as Apple Silicon for now.** Auto's 128 voices were sized on a Linux x86 machine, not on an M chip. The workflow
+  prints what voices, the drone and Surround cost on GitHub's Intel machine; if 128 voices don't fit its budget, Intel gets 64.
+- Nobody here has an Intel Mac. The self-test runs on GitHub's; how it feels under the hands is not known, and the site says so.
+
+## D92: A playing plugin's controls are on the phones too (Rig 2.7; owner's ask, coordinator's brief, 2026-12-22)
+
+- **The ask.** With Ambient on the Mac, start it before the service, change the mood, make it quieter or stop it from a pocket.
+  This takes back the "not on the remote" of D68 and D81 for the card: the full panel stays the Mac's.
+- **The same card as the menu bar's (D81)**, on both remotes, drawn by Rig from the plugin's panel with plain text: at most four
+  items, the ones marked `mini` or Rig's own pick. The basic remote has the popover's switch (Songs / the plugin) and opens on
+  the plugin while one plays. The full remote has a module under the plugin's title, with a dot while it plays, and never goes
+  there by itself.
+- **Who may.** Every paired phone, at every level: a phone that may switch the drone on and change the song may start a plugin.
+  There is no view-only level today. Perform Lock and the Mac's screen lock hold the card as they hold a phone's other commands:
+  only a Full access phone works through them. The popover's card isn't held by Lock (D81), a phone's is: the popover is at the
+  Mac, in the player's hand.
+- **A phone is never the user at the Mac.** Its press goes to the plugin as panel input but doesn't count for `window.open`,
+  `songs.make` with `force`, `surround.set` or `sounds.import`. Its Start doesn't forgive a plugin that keeps crashing. It can't
+  install, enable, approve or set up a plugin.
+- **A button says what it showed.** Start / Stop is one button that flips. A press carries what the phone showed, and the Mac
+  drops it when the button is something else by then, so two phones that both press Stop don't start it again.
+- **Nothing is sent while no plugin plays.** A phone asks once per connection what could play; that answer is how it can start
+  one. The items go only while a phone has the card open, and the plugin hears that its panel shows only then.
+- **From the server to the app, not through Rig's page** (as D81): it works with the window hidden and the page busy.
+- **Not done: the whole panel in the full remote's sidebar.** It isn't free: 48 items and their updates would need their own
+  limits and their own rule for who may press what. The four on the card are the ones a pocket needs.
+
+## D91: The next song is there when you press Next (Rig 2.7; owner's ask, 2026-12-22)
+
+- Measured first (M4, songs of 362 and 619 MB): a song that isn't loaded made Next wait 0.3 to 0.9 s on a quiet Mac and 1.5 to 14 s
+  on a busy one, because Rig loaded all of its samples, at low priority, before it played any. A set of big songs never had the
+  next one ready: two of them don't fit the 600 MB that songs may keep. Now: 2 to 6 ms when ready, else 0.07 to 0.3 s.
+- **A song plays from its first notes on.** First: what was played on that sound the last time since Rig started, else C3 to G5,
+  in the soft and medium layers, and enough of the medium layer that no key is more than half an octave from a sample. About a
+  third of a piano. The others follow at once and join the sound every 0.1 s, as D83's tables do. The playing song still gets
+  all its samples; for that moment a very low or very loud note may come from a neighbouring sample.
+- **What stays loaded**, in this order inside the old 600 MB: the playing song, the first notes of the next (or cued) one and of
+  the one before, then each of the two whole, then the farther ones. D83's extra room stays with what sounds.
+- **The sign on Next is a dot**: full, half (it plays at once, the rest follows) or a ring (a moment's wait). No words, no toast.
+- **What is held keeps the old song's sound.** A sound both songs have was one channel, so held notes took the new song's level,
+  pan and tone at once. Such a channel is reused only when nothing sounds in it or nothing differs. The old room rings to its end
+  at its own level (two at most; it was faded in 0.8 s). The drone's level moves with its fade.
+- **"Fade the pads across"** is a choice per set, off by default: 2 to 12 s for the drone's change and for the old pads once let go.
+  It never takes a held note away.
+- **Back.** For 15 s after a change, Prev goes back to exactly where one was: the entry, the snapshot with its moves, the Revert
+  snapshot. Cueing another song ends that. O-AW-2 stands: with a cue set, Prev steps back in the set.
+- **A double press is one press**: the same way within 0.7 s, from a foot switch, key, click, hotkey or phone; a setting, on by
+  default. Back is never held off, a new cue clears it, and a plugin's (an MD's) commands are not presses.
+- **Skip is a mark on a place of the set**, not a removal: Next, Prev, the cue and the loading pass over it, a tap still plays it.
+- The order is changed in a small list behind the set's name; the Setlist module itself keeps its shape. Under Lock it is shut.
+- Not chosen: more memory for songs that don't sound (against D83), remembering played notes in the song file (a file that changes
+  by playing it), an automatic Next, tempo glides.

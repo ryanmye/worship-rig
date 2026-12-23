@@ -1,6 +1,7 @@
 // "cache" service (M10): preload / estimate / sampleStatus / reloadManifests over BufferCache + SampleRegistry
 // (contract 1.2, 6.4 `cache`, `get sampleStatus`), plus the hooks T08/T13 need (see the T06 report).
 #pragma once
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
@@ -11,6 +12,7 @@
 
 #include "model/services.h"
 #include "samples/buffer_cache.h"
+#include "samples/first_notes.h"
 #include "samples/manifest.h"
 
 namespace rig {
@@ -44,7 +46,16 @@ class CacheServiceImpl final : public rig::CacheService {
   // ---- beyond the frozen interface ------------------------------------------------------------------------
   /** `done(json)` runs on the control thread when every decode finished: {decodedMB, pinnedMB, deferred}. Inline
    *  (offline) it runs before this returns. */
-  void preloadAsync(const yyjson_val *patches, std::string_view pin, std::function<void(std::string)> done);
+  void preloadAsync(const yyjson_val *patches, std::string_view pin, std::function<void(std::string)> done,
+                    const yyjson_val *parts = nullptr, bool now = false);
+  /** NEXTSONG (D91): `parts` = one of "all" | "first" per patch (absent = all): "first" is firstNotes()' share of each
+   *  sampler. With parts, a patch's first notes are decoded before its others. `now`: a switch waits for it. */
+  std::string estimate(const yyjson_val *patches, const yyjson_val *parts);
+  /** NEXTSONG: what a prepare {first} waits for: the first notes of `patch`, less those a shorter decode stands in for. */
+  std::vector<std::string> firstLoadKeys(const rig::PatchSpec &patch) const;
+  /** NEXTSONG: a new unit of this sampler starts its record; the one before is what "the last time" means. */
+  std::shared_ptr<PlayedNotes> startPlayed(const std::string &id);
+  const PlayedNotes *lastPlayed(const std::string &id) const;
   /** CORE2A: the cache keys the sampler units of `patch` request when they are built (SamplerService::build: every
    *  sample of a known sampler slot at its instrument's own decode cap). Call before the patch is prepared. */
   std::vector<std::string> samplerLoadKeys(const rig::PatchSpec &patch) const;
@@ -103,7 +114,7 @@ class CacheServiceImpl final : public rig::CacheService {
     std::vector<std::string> jobKeys;
   };
   /** JS `_sampleJobs`: keys and decode jobs of the sampler slots of these patches. */
-  JobList sampleJobs(const std::vector<rig::PatchSpec> &patches) const;
+  JobList sampleJobs(const std::vector<rig::PatchSpec> &patches, const std::vector<char> &parts = {}) const;
 
  private:
   struct PreloadOp;
@@ -113,7 +124,7 @@ class CacheServiceImpl final : public rig::CacheService {
   std::vector<std::string> currentKeys() const;
   void doPin(const std::vector<std::string> &keys, const std::string &pin);
   /** {loaded, failed} of one patch, as `get sampleStatus` answers it (loaded = every sample held or failed). */
-  std::pair<bool, bool> statusOf(const rig::PatchSpec &patch) const;
+  std::pair<bool, bool> statusOf(const rig::PatchSpec &patch, bool firstOnly = false) const;
   void warnMsg(const std::string &m, const char *code);
   void build(const rig::EnginePaths &p);
 
@@ -131,15 +142,21 @@ class CacheServiceImpl final : public rig::CacheService {
   std::vector<std::string> lowResSavedPins_;
   bool lowRes_ = false, rewarming_ = false, rewarmInSync_ = false;
   std::size_t rewarmDone_ = 0;
+  // NEXTSONG (D91): a pass that stopped for want of room is tried again: the song before gives its samples back a moment
+  // after its channels are gone
+  bool rewarmShort_ = false;
+  std::chrono::steady_clock::time_point rewarmAt_{};
   std::size_t rewarmRequested_ = 0;  // O-AW-4: decodes the current rewarm pass requested (0 = no samples event)
   // Lane F2 (O-AW-F2): the last `loaded` the shim was told per sampler id (events and one-sampler sampleStatus
   // answers): the "known" samplers and the baseline emitSampleChanges diffs against
-  std::map<std::string, bool> reported_;
+  std::map<std::string, std::pair<bool, bool>> reported_;
   bool rateWatch_ = false;  // Lane F2: a rate change happened and decodes may still land at the new rate
   bool rateDirty_ = false;  // Lane F2: re-read every known sampler at the next tick (set by a rate change)
   std::uint64_t seenLanded_ = 0;  // Lane F2: cache_.landed() at the last tick (a decode landed since: re-read)
   bool usesAny(const std::string &id, const std::set<std::string> &urls) const;
-  bool loadedOf(const std::string &id) const;
+  /** {every sample, the first notes} (NEXTSONG). */
+  std::pair<bool, bool> loadedOf(const std::string &id) const;
+  std::map<std::string, std::vector<std::shared_ptr<PlayedNotes>>> played_;
   int pinsDropped_ = 0;  // T00c pin budget
 };
 

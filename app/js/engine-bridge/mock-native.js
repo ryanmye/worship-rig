@@ -20,13 +20,13 @@ import { validDynRange } from '../shared/touch-curve.js';
  * {slot}}`, a plugin note aimed at one place; PLAYNOTES D67), 9 = sounds (SOUNDS D71),
  * 10 = noteFade and roomCut (`play {fade}`, slots.<i>.attack, fx.reverb.lowCut / highCut; ATTACK D72) and noteLevel
  * (`play {e:'level'}`, D73), 11 = surround (`config {surround}`, `play {e:'spot'}`; SURROUND D75), 12 = roomShimmer (fx.reverb.shimmer / shimmerFifth;
- * SHIMMER D77), recParts (STEMS D78) and noteFx (slots.<i>.arp* / chord*; ARP D76). T11 O7 / UI wave item 7:
+ * SHIMMER D77), recParts (STEMS D78) and noteFx (slots.<i>.arp* / chord*; ARP D76), 13 = firstNotes (NEXTSONG D91). T11 O7 / UI wave item 7:
  * the mock used to answer 0; the shim reads it only to skip `get param` on a core older than minor 5.
  */
-export const MOCK_MINOR = 12;
+export const MOCK_MINOR = 13;
 export const MOCK_CAPS = Object.freeze(['when', 'testVoice', 'meters', 'rta', 'polyphony', 'bufferFrames', 'slots16',
   'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'noteSource', 'outputs', 'noteSlot', 'sounds',
-  'noteFade', 'roomCut', 'noteLevel', 'surround', 'recParts', 'roomShimmer', 'noteFx', 'mock']);
+  'noteFade', 'roomCut', 'noteLevel', 'surround', 'recParts', 'roomShimmer', 'noteFx', 'ext', 'firstNotes', 'mock']);
 /** DECISIONS D4 'auto' per resource profile: mirrors native/core/src/inst/voice_alloc.h kAutoVoiceLimitDesktop/Ipad
  *  (provisional numbers from the Linux bench, ARCHITECTURE 7.1). */
 export const AUTO_VOICE_LIMIT = Object.freeze({ desktop: 128, ipad: 64 });

@@ -202,6 +202,25 @@ func makeApp(_ at: URL, id: String = "com.ryanmye.worshiprig.native", version: S
     }
 }
 
+func testIntel() {
+    let x64 = ["Worship-Rig-x64.zip", "SHA256SUMS-x64"]
+    let arm = ["Worship-Rig-arm64.zip", "SHA256SUMS"]
+    let list = data([rel("v2.7.0", assets: arm), rel("v2.6.1", assets: arm + x64), rel("v2.6.2", assets: arm + [x64[0]])])
+    guard case .success(let r) = RigUpdateRelease.pick(list, current: "2.6.0", arch: .x64) else {
+        return expect(false, "x64: a release with Intel files is found")
+    }
+    expect(r.tag == "v2.6.1", "x64: newer releases without both Intel files are passed over")
+    expect(r.zipURL.lastPathComponent == "Worship-Rig-x64.zip" && r.sumsURL.lastPathComponent == "SHA256SUMS-x64", "x64 files")
+    expect(RigUpdateRelease.pick(data([rel("v2.7.0", assets: arm)]), current: "2.6.0", arch: .x64) == .failure(.noRelease),
+           "x64: no Intel files at all is no release")
+    if case .success(let a) = RigUpdateRelease.pick(list, current: "2.6.0") {
+        expect(a.tag == "v2.7.0" && a.zipURL.lastPathComponent == "Worship-Rig-arm64.zip", "arm64 as before")
+    } else { expect(false, "arm64 as before") }
+    expect(RigUpdateArch.pick(builtForARM: false, translated: false) == .x64, "an Intel Mac")
+    expect(RigUpdateArch.pick(builtForARM: false, translated: true) == .arm64, "the Intel build under Rosetta: arm64")
+    expect(RigUpdateArch.pick(builtForARM: true, translated: false) == .arm64, "Apple Silicon")
+}
+
 func header(_ words: [UInt32], bigEndian: Bool) -> Data {
     var d = Data()
     for w in words {
@@ -212,15 +231,16 @@ func header(_ words: [UInt32], bigEndian: Bool) -> Data {
 }
 
 func testBundle() {
-    let arm = RigUpdateBundle.cpuTypeARM64
-    expect(RigUpdateBundle.hasARM64(header([0xFEED_FACF, arm, 0], bigEndian: false)), "thin arm64")
-    expect(!RigUpdateBundle.hasARM64(header([0xFEED_FACF, 0x0100_0007, 3], bigEndian: false)), "thin x86_64")
-    expect(RigUpdateBundle.hasARM64(header([0xCAFE_BABE, 2, 0x0100_0007, 3, 0, 0, 0, arm, 0, 0, 0, 0],
+    let arm = RigUpdateArch.arm64.cpuType
+    let hasARM64 = { (d: Data) in RigUpdateBundle.hasSlice(d, .arm64) }
+    expect(hasARM64(header([0xFEED_FACF, arm, 0], bigEndian: false)), "thin arm64")
+    expect(!hasARM64(header([0xFEED_FACF, 0x0100_0007, 3], bigEndian: false)), "thin x86_64")
+    expect(hasARM64(header([0xCAFE_BABE, 2, 0x0100_0007, 3, 0, 0, 0, arm, 0, 0, 0, 0],
                                            bigEndian: true)), "universal with arm64")
-    expect(!RigUpdateBundle.hasARM64(header([0xCAFE_BABE, 1, 0x0100_0007, 3, 0, 0, 0], bigEndian: true)),
+    expect(!hasARM64(header([0xCAFE_BABE, 1, 0x0100_0007, 3, 0, 0, 0], bigEndian: true)),
            "universal x86 only")
-    expect(!RigUpdateBundle.hasARM64(Data("#!/bin/sh\necho hi\n".utf8)), "a script is not arm64")
-    expect(!RigUpdateBundle.hasARM64(Data([0xcf, 0xfa])), "too short")
+    expect(!hasARM64(Data("#!/bin/sh\necho hi\n".utf8)), "a script is not arm64")
+    expect(!hasARM64(Data([0xcf, 0xfa])), "too short")
 
     let dir = scratch.appendingPathComponent("bundles", isDirectory: true)
     try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -243,6 +263,13 @@ func testBundle() {
     expect(V(app, "2.0.2", "2.0.3", yes) == "not-newer", "unreadable version")
     makeApp(app, exe: header([0xFEED_FACF, 0x0100_0007, 3], bigEndian: false))
     expect(V(app, "2.0.2", "2.0.3", yes) == "arch", "x86_64 only")
+    // INTEL (D93): the same bundle is right for an Intel Mac, and the arm64 one is not
+    let I = { (u: URL) in
+        RigUpdateBundle.validate(u, bundleID: id, current: "2.0.2", expected: "2.0.3", arch: .x64, verifySignature: yes)
+    }
+    expect(I(app) == nil, "x64: an Intel bundle passes")
+    makeApp(app, exe: thinArm)
+    expect(I(app) == "arch", "x64: an arm64 bundle is refused")
     makeApp(app, exe: thinArm)
     try? fm.removeItem(at: app.appendingPathComponent("Contents/MacOS/Worship Rig"))
     expect(V(app, "2.0.2", "2.0.3", yes) == "not-an-app", "no executable")
@@ -313,6 +340,7 @@ testVersions()
 testRelease()
 testSums()
 testLocation()
+testIntel()
 testBundle()
 testQuarantine()
 testHelperText()

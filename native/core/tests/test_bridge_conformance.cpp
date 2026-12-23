@@ -361,7 +361,7 @@ TEST_SUITE("bridge-conformance") {
         {"state", "engine"}, {"tick", "engine (realtime; unit.runtime)"}, {"warn", "engine"}, {"rec", "engine"},
         {"load", "cache service (T06)"}, {"notes", "Model perform (T14)"}, {"wheel", "Model perform (T14)"},
         {"click", "click service (T07)"}, {"midi", "midi service (T07)"},
-        {"sound", "sound service (D71; unit.sound)"}};
+        {"sound", "sound service (D71; unit.sound)"}, {"ext", "ext service (D90; unit.ext)"}};
     yyjson_val *evs = c.get("events");
     std::size_t i, n;
     yyjson_val *it;

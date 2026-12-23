@@ -16,6 +16,7 @@ import {
   libraryPlaces, userLibraries, searchIndex, searchInstruments, recentInstruments, noteRecentInstrument, BIG_LIST,
   CHUNK, favoritesFirst,
 } from '../../components/instrument-catalog.js'; // MENU900
+import { AU_GROUP, isAu, auEntry } from '../../../shared/audio-units.js'; // AUHOST (D90)
 
 /** The engine's group → the chooser's words (mockup cats). Unknown groups keep their own name. */
 export const KIND_LABELS = Object.freeze({
@@ -24,7 +25,7 @@ export const KIND_LABELS = Object.freeze({
   'Brass & Leads': 'Brass & leads', 'Mallets & Bells': 'Mallets & bells', 'Guitar & Plucks': 'Guitars & plucks',
   Guitar: 'Guitars & plucks', Bass: 'Bass', 'My Samples': 'My Samples', Other: 'Other',
 });
-const TYPE_WORDS = { sampler: 'sampled', synth: 'synth', organ: 'organ' };
+const TYPE_WORDS = { sampler: 'sampled', synth: 'synth', organ: 'organ', au: 'Audio Unit' };
 const HIDDEN = new Set(['synth:drone-osc']);
 const refKey = (ref) => (ref ? `${ref.type}:${ref.id}` : '');
 const kindOf = (it) => KIND_LABELS[groupOf(it)] || groupOf(it);
@@ -93,6 +94,8 @@ export function chooserKinds(list) {
  *   DRONECHOOSE (2.1.2): choices that are not instruments (the drone's Synth and My Pads), as the first kind: tiles
  *   with their own small words, no star, not in Recent, found by the search; `note` sits under their tiles. A value
  *   is 'type:id' as an instrument's is ('drone:synth'), and o.current may name one
+ * @param {{on:boolean, list():object[]|null, load():Promise<object[]>}|null} [o.audioUnits]  AUHOST (D90): the Mac's
+ *   Audio Units (controller.audioUnits), a kind of their own by maker, scanned when it is first unfolded
  * @param {HTMLElement} [o.footStart]  DRONECHOOSE: the footer's first cell, where "Remove this sound…" goes
  * @returns {{el:HTMLElement, close(reason?:string):boolean, clearSearch():boolean, refresh():void, _debug:object}}
  */
@@ -161,7 +164,15 @@ export function openChooser(o) {
     return { ref: { type: x.value.slice(0, k), id: x.value.slice(k + 1) }, name: x.name, sub: x.sub || '',
       group: o.sources.label, fixed: true };
   });
-  const list = () => [...fixedList(), ...o.instruments().filter((it) => {
+  // AUHOST (D90): the scanned ones, and the place's own although it isn't scanned (or isn't on this computer)
+  const au = o.audioUnits && o.audioUnits.on ? o.audioUnits : null;
+  const auList = () => {
+    const l = (au && au.list()) || [];
+    const own = o.current && isAu(o.current.instrument) && !l.some((it) => refKey(it.ref) === cur)
+      ? auEntry(o.current.instrument) : null;
+    return own ? [own, ...l] : l;
+  };
+  const list = () => [...fixedList(), ...auList(), ...o.instruments().filter((it) => {
     const v = refKey(it.ref);
     return (!HIDDEN.has(v) && !it.hidden && (!o.filter || o.filter(it))) || v === cur;
   })];
@@ -217,7 +228,7 @@ export function openChooser(o) {
     const all = list();
     const places = libraryPlaces(all, packMap);
     const favs = new Set(favList());
-    const builtIn = all.filter((it) => !it.fixed && !places.has(refKey(it.ref)));
+    const builtIn = all.filter((it) => !it.fixed && !isAu(it.ref) && !places.has(refKey(it.ref)));
     const kinds = new Map();
     const rows = [];
     const libOf = new Map();
@@ -253,7 +264,20 @@ export function openChooser(o) {
       });
       rows.push(lib.categories.length === 1 ? { key: keys[0] } : { lib: lib.name, count: lib.count, cats: keys });
     }
-    const index = searchIndex(all, places, kindOf);
+    // AUHOST (D90): last, by maker; before its scan only the row
+    const units = all.filter((it) => isAu(it.ref));
+    if (au && !au.list()) rows.push({ lib: AU_GROUP, count: null, cats: [], scan: true });
+    else if (units.length) {
+      const makers = [...new Set(units.map((it) => it.maker))];
+      const keys = makers.map((m) => `au\u0001${m}`);
+      makers.forEach((m, j) => {
+        kinds.set(keys[j], { label: m, items: favoritesFirst(units.filter((it) => it.maker === m), favs), lib: AU_GROUP,
+          cat: m });
+        libOf.set(keys[j], AU_GROUP);
+      });
+      rows.push({ lib: AU_GROUP, count: units.length, cats: keys });
+    }
+    const index = searchIndex(all, places, (it) => (isAu(it.ref) ? `${AU_GROUP} · ${it.maker}` : kindOf(it)));
     model = { all, places, favs, index, where: new Map(index.map((e) => [e.key, e.where])), kinds, rows, libOf };
   }
   const shortOf = (it) => model.places.get(refKey(it.ref))?.short || it.name;
@@ -494,12 +518,37 @@ export function openChooser(o) {
     });
     return b;
   }
+  /** AUHOST (D90): the first look at the Mac's Audio Units; then their first maker shows. */
+  let scanning = false;
+  function scan(quiet = false) {
+    if (scanning) return;
+    scanning = true;
+    render();
+    au.load().then(() => {
+      scanning = false;
+      if (!open) return undefined;
+      model = null;
+      buildModel();
+      openLibs.add(AU_GROUP);
+      const row = model.rows.find((r) => r.lib === AU_GROUP);
+      if (quiet) return rebuild(); // the place has one: its maker's list, opened with the chooser
+      if (row && row.cats.length && !query) kind = row.cats[0];
+      render({ need: drawn });
+      cats.querySelector(`[data-lib="${CSS.escape(AU_GROUP)}"]`)?.focus();
+      return undefined;
+    });
+  }
   function libButton(r, n, unfolded, q) {
     const b = h('button.v6e-ch-cat.v6e-ch-lib', {
-      type: 'button', 'aria-expanded': String(unfolded), tabindex: '-1', dataset: { lib: r.lib }, disabled: !!q && !n,
+      type: 'button', 'aria-expanded': String(unfolded), tabindex: '-1', dataset: { lib: r.lib }, disabled: !!q && !n && !r.scan,
     }, h('span', {}, h('i.v6e-ch-caret', { 'aria-hidden': 'true', text: unfolded ? '▾' : '▸' }), ` ${r.lib}`),
-    h('small', { text: String(n) }));
+    h('small', { text: scanning ? '…' : n === null ? '' : String(n) }));
+    if (r.scan) b.dataset.scan = '1';
     b.addEventListener('click', (e) => {
+      if (r.scan) {
+        scan();
+        return;
+      }
       if (unfolded) openLibs.delete(r.lib);
       else {
         openLibs.add(r.lib);
@@ -756,6 +805,7 @@ export function openChooser(o) {
   document.addEventListener('keydown', holdSong, true);
 
   render({ focusTile: true });
+  if (au && !au.list() && o.current && isAu(o.current.instrument)) scan(true); // AUHOST (D90)
 
   return {
     el: back,

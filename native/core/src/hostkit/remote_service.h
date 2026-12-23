@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "remote_plugins.h"
+
 namespace rig::hostkit::remote {
 
 /** Limits (REMOTE.md §2.3). Defaults are the shipped values; tests shrink some. */
@@ -54,8 +56,10 @@ struct CommandResult {
   bool repeated = false;    // answered from the first time this id was sent
   /** The bus command to hand to the main page (ok, and not a repeated id). */
   std::optional<std::string> bus;
-  /** JSON reply for the page: {"ok":true} / {"ok":false,"error":"…"}, with "id". */
+  /** JSON reply for the page: {"ok":true} / {"ok":false,"error":"…"}, with "id" (and "ret": a plugin command's). */
   std::string replyJson;
+  std::string ret;                   // PHONECARD: the answer's "ret", as JSON ("" = none)
+  std::optional<std::string> plugin; // PHONECARD: the message to hand to the app (rig_remote_plugin_fn)
 };
 
 class Service {
@@ -165,6 +169,13 @@ class Service {
    */
   std::string viewJson() const;
 
+  // ---- PHONECARD (D92): the controls of a plugin that plays (remote_plugins.h)
+  /** What the app published. The view carries it as "plugins" while there is something to show, and only then. */
+  bool setPlugins(std::string_view json);
+  PluginCards &plugins() { return plugins_; }
+  /** The open cards, when they changed: {"do":"open","ids":[…]} for the app (ended pairings' go). */
+  std::optional<std::string> pluginsOpened();
+
   // ---- commands
   /**
    * The host took the queued bus commands (RemoteServer hands them to the main page). A PANIC that arrives while an
@@ -200,6 +211,7 @@ class Service {
   Token *findToken(std::string_view token);
   std::string randomToken();
   CommandResult finish(Token *t, const std::string &id, CommandResult r);
+  CommandResult pluginCommand(Token *t, const std::string &id, const JVal &body);
 
   Limits lim_;
   NowMs now_;
@@ -223,6 +235,7 @@ class Service {
   bool locked_ = false;
   bool screenLocked_ = false;  // B1: the screen lock, for the v1 paths (only fed while v2 is on)
   std::string stateJson_;      // B1: the last good state, to redraw the view when the screen lock changes
+  PluginCards plugins_;        // PHONECARD
   bool panicQueued_ = false;  // a relayed PANIC the host hasn't taken yet (panicHandedOut)
 };
 

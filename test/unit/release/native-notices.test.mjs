@@ -147,7 +147,7 @@ test('project.yml: both apps copy build/Licenses as a folder resource; build-cor
     const bc = read('native/apple/scripts/build-core.sh');
     const iStage = bc.indexOf('stage-licenses.sh" "$out/Licenses"');
     assert.ok(iStage > 0, 'build-core.sh stages build/Licenses');
-    assert.ok(iStage < bc.indexOf('build_slice macos'), 'before the (long) core build');
+    assert.ok(iStage < bc.indexOf('build_slice "$mac"'), 'before the (long) core build');
   });
 
 test('package-release.sh and release-native.yml check the notices in the built apps', () => {

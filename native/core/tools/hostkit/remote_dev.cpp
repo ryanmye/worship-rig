@@ -7,6 +7,7 @@
 //        forget                   end every pairing             info <info json>        after `info`, and on changes
 //        info                     print the info JSON
 //        stop                     stop and exit
+//        plugins <json>           PHONECARD: rig_remote_publish_plugins       plugin <json>  a phone's message
 //   bus v2 (D49; only with --v2, the hidden switch):
 //   in:  v2pub <json>             snap / patch / ctl / ev / m   out: v2 {"from":{…},"msg":{…}}  a device message
 //        v2reply <device> <json>  to one device                      or a server notice (from.device null)
@@ -70,7 +71,8 @@ int main(int argc, char **argv) {
   Server server(ServerHooks{[](const std::string &c) { out("cmd " + c); },
                             [&srv] {
                               if (srv) out("info " + srv->infoJson());
-                            }},
+                            },
+                            [](const std::string &m) { out("plugin " + m); }},
                 Limits{}, to);
   server.setV2Enabled(v2);
   if (!staticDir.empty() && !server.setStaticRoot(staticDir, build)) {
@@ -100,6 +102,8 @@ int main(int argc, char **argv) {
   for (std::string line; std::getline(std::cin, line);) {
     if (line.rfind("state ", 0) == 0) {
       if (!server.publishState(line.substr(6))) out("error invalid state");
+    } else if (line.rfind("plugins ", 0) == 0) {
+      if (!server.publishPlugins(line.substr(8))) out("error plugins refused");
     } else if (line == "clear") {
       server.clearState();
     } else if (line == "code") {
