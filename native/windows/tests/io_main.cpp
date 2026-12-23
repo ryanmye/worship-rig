@@ -1,8 +1,9 @@
 // The io tests' main, and an operator new that counts what the audio thread asks for (it must be nothing).
-#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#define DOCTEST_CONFIG_IMPLEMENT
 #include "doctest.h"
 
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <new>
 
@@ -21,3 +22,8 @@ void operator delete(void *p) noexcept { std::free(p); }
 void operator delete[](void *p) noexcept { std::free(p); }
 void operator delete(void *p, std::size_t) noexcept { std::free(p); }
 void operator delete[](void *p, std::size_t) noexcept { std::free(p); }
+
+int main(int argc, char **argv) {
+  std::setvbuf(stdout, nullptr, _IONBF, 0);  // a run that is cut off still says how far it got
+  return doctest::Context(argc, argv).run();
+}

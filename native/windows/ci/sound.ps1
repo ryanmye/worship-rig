@@ -78,10 +78,19 @@ $env:RIG_CARD = $cards.InstanceId -join ';'
 # ---- what we play through it
 $bad = $false
 $tests = Join-Path $out 'tests'
-& (Join-Path $tests 'rig-win-probe.exe') 3 2>&1 | Tee-Object (Join-Path $logs 'probe.txt')
-if ($LASTEXITCODE) { $bad = $true; Say "rig-win-probe FAILED ($LASTEXITCODE)" }
-& (Join-Path $tests 'win_io_tests.exe') -ts=io-card 2>&1 | Tee-Object (Join-Path $logs 'io-card.txt')
-if ($LASTEXITCODE) { $bad = $true; Say "win.io-card FAILED ($LASTEXITCODE)" } else { Say 'win.io-card ok' }
+function Run([string]$what, [string]$exe, [string[]]$with, [int]$seconds, [string]$log) {  # never longer than it may take
+  $p = Start-Process (Join-Path $tests $exe) -ArgumentList $with -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $logs $log) `
+    -RedirectStandardError (Join-Path $logs "$log.err")
+  $null = $p.Handle
+  if (-not $p.WaitForExit($seconds * 1000)) { $p.Kill($true); $script:bad = $true; Say "$what didn't end in $seconds s ($log says how far it got)" }
+  elseif ($p.ExitCode) { $script:bad = $true; Say "$what FAILED ($($p.ExitCode))" }
+  else { Say "$what ok" }
+  Get-Content -Encoding utf8 (Join-Path $logs $log) | Where-Object { $_ -notmatch '"ev":' } | ForEach-Object { Write-Host $_ }
+}
+Run 'rig-win-probe' 'rig-win-probe.exe' '3' 120 'probe.txt'
+foreach ($t in 'each buffer size*', 'the rate is changed*', 'the default output moves*', 'the device is switched off*', 'a minute without*') {
+  Run "io-card: $t" 'win_io_tests.exe' '-ts=io-card', "`"-tc=$t`"" 150 "io-card $($t.TrimEnd('*')).txt"
+}
 $app = Join-Path $out 'app/Worship-Rig-Windows-x64-alpha.zip'
 if (Test-Path $app) {
   Expand-Archive $app (Join-Path $work 'app') -Force
