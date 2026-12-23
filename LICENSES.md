@@ -249,6 +249,8 @@ The Windows app carries everything above and these, all in its `Licenses` folder
 |---|---|---|---|
 | WebView2 SDK, static loader (Microsoft; NuGet `Microsoft.Web.WebView2` 1.0.4402.50, fetched by checksum when it is built, not in this repository) | linked into `Worship Rig.exe` | BSD-3-Clause | `native/windows/third_party/webview2/LICENSE.txt` |
 | miniaudio 0.11.22 | `native/devhost/third_party/miniaudio/` | public domain (Unlicense) or MIT-0 | `native/devhost/third_party/miniaudio/LICENSE` |
+| Monocypher 4.0.3, with its optional Ed25519 (plugins' and the catalogue's signatures), unchanged | `native/windows/third_party/monocypher/` | BSD-2-Clause or CC0-1.0 | `native/windows/third_party/monocypher/LICENCE.md` |
+| miniz 3.1.2 (unpacking plugins' zips only), unchanged | `native/windows/third_party/miniz/` | MIT | `native/windows/third_party/miniz/LICENSE` |
 
 ## Bundled sample size
 

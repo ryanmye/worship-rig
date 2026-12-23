@@ -2,6 +2,7 @@
 // the Mac says (rig.plugins.catalog().packs and list(): RigPluginCatalog.packOffers, RigPluginPacks.info). No page in it.
 import { cleanPluginText, cleanPluginName } from './plugin-text.js';
 import { sizeText } from './plugin-sheet.js';
+import { os } from './platform.js';
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const list = (v) => (Array.isArray(v) ? v.filter(isObj) : []);
@@ -62,7 +63,7 @@ export function packState(s, coming = false) {
         : { kind: 'installed', text: 'Installed. A new version is out.', get: 'Update', how, remove: true };
     case 'changed':
       return { kind: 'changed', text: `The folder “${cleanPluginText(pack.name, 64)}” in My Samples isn’t as it came, so Worship Rig leaves it `
-        + 'alone. “Replace it” puts that folder in the Trash.', replace: true, remove: true };
+        + `alone. “Replace it” puts that folder in ${os('the Trash')}.`, replace: true, remove: true };
     default:
       return why ? { kind: 'failed', text: `It didn’t come: ${why}.`, bad: true, get: 'Try again', how }
         : { kind: 'get', text: '', get: 'Get', how };

@@ -173,8 +173,8 @@ export function mountPlugins(d) {
     title: 'Read Worship Rig’s plugin catalogue again' });
   const availEl = hasCatalog ? h('div.st-pl-avail', { 'data-testid': 'pl-avail-section' },
     h('div.st-pl-headrow', {}, h('h3.st-h3', { text: 'Available' }), checkBtn),
-    h('p.st-hint', { text: 'Plugins from Worship Rig’s catalogue. Each is signed, and checked again on your Mac '
-      + 'before it installs.' }),
+    h('p.st-hint', { text: os('Plugins from Worship Rig’s catalogue. Each is signed, and checked again on your Mac '
+      + 'before it installs.') }),
     availStatus, availList) : null;
   const el = h('section.st-section.st-plugins', { 'aria-label': 'Plugins', 'data-section': 'plugins',
     'data-testid': 'settings-plugins' },
@@ -901,7 +901,7 @@ export function mountPlugins(d) {
       put(v);
       drawn = JSON.stringify(read());
     };
-    const hint = f.type === 'secret' ? 'Kept in the Keychain; never shown again.' : null;
+    const hint = f.type === 'secret' ? os('Kept in the Keychain; never shown again.') : null;
     const el = h('div.st-row.st-pl-field', { 'data-key': key },
       h('div.st-label', {}, h('label', { for: id, text: label }), hint ? h('span.st-hint', { text: hint }) : null),
       h('div.st-control', {}, control, errEl));
@@ -946,7 +946,7 @@ export function mountPlugins(d) {
         const refs = (Array.isArray(r.ids) ? r.ids : []).map((x) => `user:${x}`);
         const songs = d.library ? [...new Map([...songsUsing(d.library(), refs).values()].flat().map((s) => [s.id, s])).values()] : [];
         soundsRow.replaceChildren(h('div.st-inline', {}, box, h('label', { for: box.id,
-          text: `Also move its sounds, ${folder} (${sizeText(pack.bytes)}), to the Trash` })),
+          text: `Also move its sounds, ${folder} (${sizeText(pack.bytes)}), to ${os('the Trash')}` })),
         h('p.st-hint', { 'data-testid': 'pl-remove-songs', text: songs.length
           ? `${usageText(songs)} Without the sounds those places are silent.` : usageText(songs) }));
       }, () => {});
@@ -967,7 +967,7 @@ export function mountPlugins(d) {
         const also = box.checked;
         await act(() => api.remove(id, also), (r) => say(!r.ok ? `Not removed: ${errText(r)}.` : !also ? `Removed ${name}.`
           : r.soundsStayed ? `Removed ${name}. Its sounds stayed: ${cleanPluginText(r.soundsStayed, 200)}.`
-            : `Removed ${name}. Its sounds are in the Trash.`));
+            : `Removed ${name}. Its sounds are in ${os('the Trash')}.`));
         listEl.querySelector('button')?.focus?.();
       }, { class: 'danger st-pl-primary', 'data-testid': 'pl-remove-confirm' }),
       btn('Cancel', () => closeOverlay(), { 'data-testid': 'pl-remove-cancel' }));
@@ -978,7 +978,7 @@ export function mountPlugins(d) {
   function confirmReplace(p) {
     const name = `“${cleanPluginText(packOf(p)?.name, 64)}”`;
     openOverlay('replace', `Replace ${name}?`);
-    oBody.replaceChildren(h('p.st-del-summary', { text: `Your folder ${name} goes to the Trash, and ${nameOf(p)}’s own takes its `
+    oBody.replaceChildren(h('p.st-del-summary', { text: `Your folder ${name} goes to ${os('the Trash')}, and ${nameOf(p)}’s own takes its `
       + 'place. Anything you put into it goes too.' }));
     oFoot.replaceChildren(btn('Replace', () => {
       closeOverlay();
