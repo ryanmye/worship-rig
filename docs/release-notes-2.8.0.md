@@ -10,6 +10,10 @@ Worship Rig 2.8 installs a plugin and its sounds in one step, and needs less of 
 - Short of space or on a slow line? Choose **Without the sounds**, and get them later on the plugin's page.
 - When you remove a plugin, Rig asks whether its sounds should go too, and names the songs that use them.
 
+- A plugin's update no longer waits for you only because it brings new controls for pedals and MIDI Learn. Anything else it asks
+  for still needs your OK.
+- When a plugin renews many songs at once, you get one message with one Undo.
+
 ### Lighter
 
 - **Less processor for every song.** Rig's filters now take about half the work, and everything sounds exactly the same.
