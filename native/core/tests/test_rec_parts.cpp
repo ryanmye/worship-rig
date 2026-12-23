@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -29,6 +30,18 @@ using rig::rec::PartFile;
 using rig::rec::PartsTake;
 
 namespace {
+
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+constexpr bool kSanitized = true;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(undefined_behavior_sanitizer)
+constexpr bool kSanitized = true;
+#else
+constexpr bool kSanitized = false;
+#endif
+#else
+constexpr bool kSanitized = false;
+#endif
 
 struct Dir {
   fs::path p;
@@ -520,15 +533,20 @@ TEST_SUITE("rec_parts") {
     io.in = &b;
     const rig::RenderContext ctx{0, 48000, 0, rig::UnitSlot::Recorder, nullptr};
     constexpr int kN = 1000;
-    const auto t0 = std::chrono::steady_clock::now();
+    // this thread's own time: a shared machine's pauses are not the recorder's
+    const auto now = [] {
+      timespec ts{};
+      clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+      return static_cast<double>(ts.tv_sec) * 1e6 + static_cast<double>(ts.tv_nsec) / 1e3;
+    };
+    const double t0 = now();
     for (int q = 0; q < kN; ++q) {
       tap->beginParts();
       for (unsigned t = 0; t < rig::kPartTracks; ++t) tap->addPart(t, b, true);
       u.process(ctx, io);
     }
-    const double us =
-        std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / kN;
+    const double us = (now() - t0) / kN;
     MESSAGE("a quantum with all 21 files: " << us << " us of " << 128 / 0.048 << " us");
-    CHECK(us < 100);
+    if (!kSanitized) CHECK(us < 100);  // 116 us under TSan on a CI machine
   }
 }

@@ -1621,6 +1621,10 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   here or at GitHub. On 12 container queries, `color-mix()`, the login item and `std::to_chars` are missing too. Those Macs keep 1.1.2.
 - **Same limits as Apple Silicon for now.** Auto's 128 voices were sized on a Linux x86 machine, not on an M chip. The workflow
   prints what voices, the drone and Surround cost on GitHub's Intel machine; if 128 voices don't fit its budget, Intel gets 64.
+  **They don't (2.8).** That machine is a 2018 Mac mini (i7-8700B, virtual). Two runs: 128 held voices of the costliest sound,
+  dx-epiano, take 107 to 151 % of the time there is, of warm-pad 62 to 67 %. So Auto is 64 on Intel; 128 and more can still be
+  chosen in Settings. The price: with many layers and the pedal down, the oldest notes give way sooner, sampled ones too, which cost
+  little. 2.8's lighter filters don't change this: they are in the EQ, the Room and the samplers, not in the synth voices.
 - Nobody here has an Intel Mac. The self-test runs on GitHub's; how it feels under the hands is not known, and the site says so.
 
 ## D92: A playing plugin's controls are on the phones too (Rig 2.7; owner's ask, coordinator's brief, 2026-12-22)
@@ -1680,7 +1684,7 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   Surround; resampling 5 %, the Room 14 %. A filter waits for its own last output, so one channel at a time leaves most of the
   processor idle. Now both channels run side by side and two filters at once, silence costs a filter at rest nothing, and one that
   changes nothing (a low-pass at the very top) is passed by. Every bit is the same, for every song: all 118 golden renders are
-  identical files. So it needs no switch. CONTRACT_CHANGES "LEAN" has the numbers: 38 to 47 % less.
+  identical files on an M4, and the tests hold the new loops to the old ones' bits on every processor they run on. So it needs no switch. CONTRACT_CHANGES "LEAN" has the numbers: 38 to 47 % less.
 - **Left alone:** quiet voices under loud ones (all voices' resampling together is a fifth of a percent of a core, and leaving one out
   changes the sound), the Room, Surround's own filters (already four at a time), the mixer.
 - **Memory: two things a song can ask for, off for every other song.** `patch.halfMemory`: its samples are kept at 16 bits.
