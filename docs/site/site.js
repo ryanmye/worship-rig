@@ -374,11 +374,11 @@
       const ua = navigator.userAgent;
       if (/Windows NT/.test(ua)) {
         pick('windows', false);
-        say('This looks like a Windows PC. The Windows version is a first alpha.');
+        say('This appears to be a Windows PC.');
         return;
       }
       if (!/Macintosh|Mac OS X/.test(ua) || 'ontouchend' in document) {
-        say('Worship Rig is for the Mac (and the iPad, from Xcode), with a first Windows alpha. Open this page on that computer to download.');
+        say('Worship Rig is for the Mac (and the iPad, from Xcode). An alpha for Windows is also available. Open this page on that computer to download.');
         return;
       }
       let arch = null;
