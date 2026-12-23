@@ -2337,6 +2337,8 @@ export function mountSettings(el, ctx) {
           : store.setMidiLearn(id, null)),
         mapping: (id) => (store.get().settings.midiLearn || {})[id] || null,
         text: mappingText,
+        // LAST28: every taught control of a plugin, the ones it no longer has too
+        taught: (plugin) => Object.keys(store.get().settings.midiLearn || {}).filter((k) => k.startsWith(`plugin:${plugin}:`)),
         // only when a plugin mapping changed (the store notifies for every change, live levels included)
         subscribe: (cb) => {
           const key = () => JSON.stringify(Object.entries(store.get().settings.midiLearn || {})

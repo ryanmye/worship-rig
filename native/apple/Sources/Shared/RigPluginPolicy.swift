@@ -761,6 +761,8 @@ final class RigPluginSession {
         "songs.read": Method(kind: .integration, permission: "songs"),
         "songs.remove": Method(kind: .integration, permission: "songs"),
         "instruments.find": Method(kind: .integration, permission: "songs"),
+        // PLUGSOUNDS (API 1.6): answered by RigPluginPacks (extraMethods) after packGate
+        "soundPack.get": Method(kind: .integration, permission: nil),
     ]
     /// Answered here, in this file or by the runner (storage): PL2's own methods.
     static let builtIn: Set<String> = ["rig.info", "settings.get", "storage.get", "storage.set", "status.set",
@@ -1191,6 +1193,7 @@ final class RigPluginSession {
             if let out = soundsGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = songsGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if let out = surroundGate(id, method, args as? [String: Any] ?? [:], now) { return out }
+            if let out = packGate(id, method, now) { return out }
             if let out = integrationGate(id, method, args as? [String: Any] ?? [:], now) { return out }
             if extraMethods.contains(method) {
                 if pluginCalls.count >= Self.maxPendingCalls {
@@ -1498,6 +1501,24 @@ final class RigPluginSession {
                     .refused(what: method, code: "refused")]
         }
         bump("surroundSets")
+        return nil
+    }
+
+    /// PLUGSOUNDS (API 1.6): soundPack.get downloads into the user's folder, so only for a plugin that names sounds of its own,
+    /// and only on the user's own input just before. nil: go on to RigPluginPacks.
+    private func packGate(_ id: Any, _ method: String, _ now: TimeInterval) -> [Output]? {
+        guard method == "soundPack.get" else { return nil }
+        if !soundListBucket.take(now) {
+            return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))]
+        }
+        guard manifest.pack != nil else { // a manifest that has one is of API 1.6
+            return [.send(error(id, "invalid", "soundPack.get needs a soundPack in the manifest"))]
+        }
+        guard takeUserInput(now) else {
+            return [.send(error(id, "refused", "soundPack.get works only within 2 s of the user's input on your panel or window")),
+                    .refused(what: method, code: "refused")]
+        }
+        bump("packGets")
         return nil
     }
 

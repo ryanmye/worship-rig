@@ -610,6 +610,13 @@
 .st-pl-who { margin: 0; font-size: 13px; color: var(--muted, #a3acb8); overflow-wrap: anywhere; }
 .st-pl-perms { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .st-pl-perms li { overflow-wrap: anywhere; }
+/* LAST28: many controls are one line; their names open under it */
+.st-pl-names > summary { list-style: none; cursor: pointer; }
+.st-pl-names > summary::-webkit-details-marker { display: none; }
+.st-pl-show { margin-left: 8px; font-size: 13px; font-weight: 700; color: var(--focus, #7cc4ff); }
+.st-pl-show::after { content: 'Show'; }
+.st-pl-names[open] .st-pl-show::after { content: 'Hide'; }
+.st-pl-names ul { margin: 4px 0; padding-left: 18px; font-size: 13px; color: var(--muted, #a3acb8); columns: 2; }
 .st-pl-unsigned { margin: 0; font-weight: 700; color: var(--warn, #ffb020); }
 .st-pl-form { display: flex; flex-direction: column; gap: 4px; }
 .st-pl-form input[type=text], .st-pl-form input[type=password], .st-pl-form select, .st-pl-form textarea {

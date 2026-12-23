@@ -602,6 +602,38 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       }
     });
 
+    await T('Plugins (LAST28): many controls are one line in the sheet, their names behind Show',
+      async () => {
+        const id = 'org.example.moods';
+        const names = Array.from({ length: 29 }, (_, i) => ({ name: `m${i}`, label: `Mood ${i + 1}` }));
+        const o = await open({ plugins: [], developer: false, catalog: { permissions: { [id]: { notify: true, exports: names } },
+          available: [offer(id, { name: 'Moods', version: '1.3.0', size: 1e6 })] } });
+        try {
+          await o.show();
+          await o.page.click(`[data-testid="pl-avail-btn-${id}"]`);
+          const line = o.page.locator('[data-testid="pl-perms"] [data-perm="exports"]');
+          await line.waitFor();
+          assert.equal(await line.count(), 1);
+          assert.equal((await line.locator('summary').textContent()).trim(), 'Add 29 controls to MIDI Learn and pedals');
+          assert.equal(await line.locator('li').first().isVisible(), false);
+          await o.page.screenshot({ path: path.join(SHOTS, 'last28-sheet.png') });
+          await line.locator('summary').click();
+          assert.deepEqual([await line.locator('li').count(), await line.locator('li').nth(28).textContent()], [29, 'Mood 29']);
+          assert.equal(await line.locator('li').nth(28).isVisible(), true);
+          await o.page.screenshot({ path: path.join(SHOTS, 'last28-sheet-open.png') });
+          await o.page.click('[data-testid="pl-sheet-enable"]');
+          // the same line on its page, open through a redraw
+          await o.plPage(id);
+          const there = o.page.locator('[data-testid="pl-page-perms"] [data-perm="exports"] details');
+          await there.locator('summary').click();
+          await o.ev(() => window.__pl.change());
+          await o.page.waitForTimeout(500);
+          assert.equal(await there.locator('li').first().isVisible(), true, 'still open');
+        } finally {
+          await o.context.close();
+        }
+      });
+
     await T('Plugins, the sounds that come with one (D96): one Install, the sheet’s line, one bar, without them, later, Remove',
       async () => {
         const id = 'org.example.moods';
@@ -1424,6 +1456,21 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         await until(() => window.__pl.calls.filter((c) => c[0] === 'invoke').length >= 2);
         await page.waitForTimeout(100);
         assert.deepEqual(await calls('invoke'), [[id, 'next'], [id, 'next']]);
+        // LAST28: an update gives it another label: the key stays; one without it: its page says so, with Clear
+        const exportsNow = (ex) => ev(([i, list]) => {
+          const p = window.__pl.list.find((x) => x.id === i);
+          p.permissions = { ...p.permissions, exports: list };
+          p.approved = { ...p.approved, exports: list };
+          window.__pl.change();
+        }, [id, ex]);
+        const row = (re) => until(([i, s]) => new RegExp(s).test(document.querySelector(`[data-control="plugin:${i}:next"].st-pl-export`)
+          ?.textContent || ''), [id, re]);
+        await exportsNow([{ name: 'next', label: 'Next mood' }]);
+        await row('^Next moodNote ');
+        await exportsNow([]);
+        await row('^next: this version doesn’t have itNote .*Clear$');
+        await exportsNow([{ name: 'next', label: 'Next mood' }]);
+        await row('^Next moodNote ');
         // Clear removes the mapping
         await page.click(`[data-testid="pl-unlearn-${id}-next"]`);
         await until((i) => !(window.__rig.store.get().settings.midiLearn || {})[`plugin:${i}:next`], id);

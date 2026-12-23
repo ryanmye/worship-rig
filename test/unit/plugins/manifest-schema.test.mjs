@@ -29,7 +29,7 @@ const vectors = json('native/apple/tests/plugins/manifest-vectors.json');
 // then rigbuild/28/plugsounds-sdk.patch's (soundPack, 320 sounds)
 const PINNED = {
   'native/docs/plugin-api/manifest.schema.json': 'a21c7c071ee1d02d1a7320b183f728ed8680719b2d2e1652337279ff86029933',
-  'native/docs/plugin-api/messages.schema.json': 'db2e584db94d48f2f88dc851ee32fe93ccb92facd2e637f9d72c034309b2c955',
+  'native/docs/plugin-api/messages.schema.json': '5275705e011bf6eaa22a77a5b9ef02189ad3fe121de123f69955cff6b919cddd',
   'tools/plugins/schema-lite.mjs': '8bdb657def1edd96e031b18455bbe1ec36b589dced76838ea57bef745462642d',
   'test/unit/plugins/lib/fixtures.mjs': 'e4a23fb55b167b6e93d41f65a5926e1d701d50463b0ba6ca426fd6311a850f8d',
 };

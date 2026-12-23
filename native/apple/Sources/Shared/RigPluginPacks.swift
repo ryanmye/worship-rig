@@ -3,6 +3,7 @@
 //
 //   Allow and enable (the sheet's line said what comes along) ─▶ pluginApprove {sounds} ─▶ get
 //   Get its sounds / Try again / Update its sounds             ─▶ pluginPackGet        ─▶ get
+//   the plugin's own button (`soundPack.get`, 2 s after a press) ─▶ ask                  ─▶ get
 //     get     what is in My Samples now? this version: nothing to do (whoever put it there). The user's own or changed: left
 //             alone. Else the folder beside the plugin's own, if it is what the manifest names; else, for a signed plugin,
 //             its zip from GitHub, by the size and SHA-256 its signed manifest names. Checked in a hidden folder of
@@ -34,7 +35,9 @@ final class RigPluginPacks: NSObject, RigShellFeature {
     enum State: String { case checking, ready, getting, waiting, missing, old, changed }
 
     final class Job {
-        let id: String, spec: RigPluginPackSpec, auto: Bool
+        let id: String, spec: RigPluginPackSpec
+        /// Quietly, into place at a quiet moment; false once the user asks for it too.
+        var auto: Bool
         /// Bytes of the plugin's own download, when this goes on from its install: one bar for both.
         let base: Int64
         var got: Int64 = 0
@@ -71,6 +74,12 @@ final class RigPluginPacks: NSObject, RigShellFeature {
         self.plugins = plugins
         super.init()
         plugins.packs = self
+        plugins.extraMethods["soundPack.get"] = { [weak self] r, method, _, done in
+            guard let self, r.state == .running else {
+                return done(.failure(RigPluginCallError(code: "stopped", message: "the plugin is not running")))
+            }
+            self.ask(r.id) { done(.success(["state": $0])) }
+        }
     }
 
     private var store: RigPluginStore? { plugins?.store }
@@ -132,7 +141,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
     func state(_ id: String, _ spec: RigPluginPackSpec) -> State {
         if let j = jobs[id], !j.auto { return .getting }
         guard let f = found[id], f.files == spec.files else { return .checking }
-        if held[id] != nil { return .waiting }
+        if held[id]?.spec == spec { return .waiting } // not a newer version's, which waits with its plugin
         switch f.found {
         case .none: return .missing
         case .current: return .ready
@@ -169,9 +178,35 @@ final class RigPluginPacks: NSObject, RigShellFeature {
         guard let p = installed(id), let s = p.manifest.pack else { return done("it brings no sounds") }
         if let j = jobs[id] {
             j.done.append(done)
+            if j.auto, !auto, j.spec == s { // on its way already, now for the user: with a bar, and into place at once
+                j.auto = false
+                store?.setPackBusy(id, true)
+                store?.setPackWanted(id, true)
+                push(j, force: true)
+                plugins?.changed()
+            }
             return
         }
+        if !auto, held[id]?.spec == s { // here already, waiting for a quiet moment: the user is asking for it now
+            store?.setPackWanted(id, true)
+            return putHeld(id) { done(nil) }
+        }
         prepare(id, s, signed: p.signed, beside: beside(p, s), auto: auto, replace: replace, base: base, done)
+    }
+
+    /// The plugin's own button (soundPack.get), as "Get its sounds" on its page: the same download, one at a time. `answer`:
+    /// the state after it; a folder the user changed stays as it is, and so does one that is up to date.
+    func ask(_ id: String, _ answer: @escaping (String) -> Void) {
+        examine(only: id) { [weak self] in
+            guard let self, let m = self.installed(id)?.manifest, let s = m.pack else { return answer("missing") }
+            let was = self.state(id, s)
+            if [.missing, .old, .waiting].contains(was) {
+                NSLog("rig plugins: %@ asks for its sounds, on the user's press", id)
+                self.get(id) { _ in }
+                self.tell(id)
+            }
+            answer(was == .waiting ? State.getting.rawValue : self.brief(id, m)?["state"] as? String ?? "missing")
+        }
     }
 
     /// The user updated the plugin: its sounds follow, if they were wanted before (or an earlier version of them is here).
@@ -200,7 +235,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
         j.done = [done]
         jobs[id] = j
         failed.removeValue(forKey: id)
-        let to = place(s.name), record = store.packRecord(id), wanted = store.packWanted(id), home = home()
+        let to = place(s.name), record = store.packRecord(id), home = home()
         push(j, force: true)
         plugins?.changed()
         queue.async { [weak self] in
@@ -209,6 +244,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
                 guard let self, self.jobs[id] === j else { return }
                 if j.cancelled { return self.end(j, "cancelled") }
                 if self.installed(id)?.manifest.pack == s { self.found[id] = (s.files, l.found, to) }
+                let auto = j.auto, wanted = store.packWanted(id) // the user may have asked since
                 switch l.found {
                 case .current:
                     if let r = l.record { store.setPackRecord(id, r) }

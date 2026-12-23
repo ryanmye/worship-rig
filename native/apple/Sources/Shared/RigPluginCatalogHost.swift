@@ -687,6 +687,7 @@ final class RigPluginCatalogHost {
             updating.insert(id)
             let wasRunning = plugins.runner(id).map { RigPlugins.live($0.state) } ?? false
             var wasEnabled = store.isEnabled(id)
+            let had = store.approved(id) == nil ? nil : (try? store.load(id, rigVersion: rigVersion).get())?.manifest.permissions
             plugins.commitStaged(u.staged, origin: u.route.rawValue, refuse: { [weak self] in
                 wasEnabled = store.isEnabled(id) // the user may have turned it off while it stopped
                 guard let v = self?.verdict(u.staged, u.route) else { return .init(code: "failed", message: "closing") }
@@ -707,7 +708,7 @@ final class RigPluginCatalogHost {
                         plugins.setEnabled(id, true)
                         if wasRunning { _ = plugins.start(id, user: false) }
                     }
-                    self?.tellUpdated(p)
+                    self?.tellUpdated(p, had: had)
                 case .failure(let e):
                     NSLog("rig plugins: %@ not updated: %@", id, e.message)
                     if wasEnabled, wasRunning { _ = plugins.start(id, user: false) } // as it was
@@ -730,11 +731,14 @@ final class RigPluginCatalogHost {
     /// PLUGSOUNDS: a plugin's sounds are ready and wait for a quiet moment.
     func packReady() { scheduleQuiet() }
 
-    private func tellUpdated(_ p: RigInstalledPlugin) {
+    /// `had`: what the version before asked for, when the user had allowed it: new controls and lost ones are said too.
+    private func tellUpdated(_ p: RigInstalledPlugin, had: [String: Any]?) {
+        let x = had.map { RigPluginGrants.exportChange(from: $0, to: p.manifest.permissions) }
         host?.webView.callAsyncJavaScript(
-            "const s = window.__rigShell; if (s && typeof s.pluginUpdated === 'function') s.pluginUpdated(name, version);",
+            "const s = window.__rigShell; if (s && typeof s.pluginUpdated === 'function') s.pluginUpdated(name, version, controls);",
             arguments: ["name": RigPluginText.display(p.manifest.name, max: RigPluginText.nameMax),
-                        "version": p.manifest.version], in: nil, in: .page, completionHandler: nil)
+                        "version": p.manifest.version,
+                        "controls": ["plugin": p.id, "added": x?.added ?? 0, "gone": x?.gone ?? []] as [String: Any]], in: nil, in: .page, completionHandler: nil)
     }
 
     private func discardPending() {

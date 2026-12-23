@@ -54,7 +54,8 @@ enum RigPluginAutoUpdate {
             return route == .catalogue ? .install : .ask
         }
         if let k = approvedKind, k != m.kind.rawValue { return .ask }
-        return RigPluginGrants.covers(approved: approved, requested: m.permissions) ? .install : .ask
+        return RigPluginGrants.coversUpdate(approved: approved, requested: m.permissions,
+                                            trusted: route == .catalogue && now.signed && new.keyId != nil) ? .install : .ask
     }
 }
 
