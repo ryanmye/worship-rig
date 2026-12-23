@@ -8,7 +8,7 @@
 //
 // The Mac's RigPlugins / RigPluginStore / RigPluginCatalogHost / RigPluginPacks are the reference: same rules, limits,
 // words and answers. Everything is on the UI thread unless it says "any thread". Strings are UTF-8, paths fs::path.
-// JSON values are rig::hostkit's JVal (JSON.parse's semantics).
+// JSON values are J (base/json.h).
 #pragma once
 #include <cstdint>
 #include <filesystem>
@@ -21,49 +21,14 @@
 #include <string_view>
 #include <vector>
 
-#include "js_json.h"
+#include "../base/json.h"
+#include "../base/text.h"
+#include "manifest.h"
+#include "result.h"
 
 namespace rigplug {
 
 namespace fs = std::filesystem;
-using rig::hostkit::JVal;
-
-/** The plugin API this Rig speaks. */
-inline constexpr int kApiMajor = 1, kApiMinor = 7;
-
-/** Why not: a code (invalid, too-large, bad-signature, api-version, checksum, download, …) and a sentence. */
-struct Error {
-  std::string code, message;
-  explicit operator bool() const { return !code.empty(); }
-};
-
-/** A value, or why there is none. */
-template <class T>
-struct Result {
-  std::optional<T> value;
-  Error error;
-  Result(T v) : value(std::move(v)) {}
-  Result(Error e) : error(std::move(e)) {}
-  explicit operator bool() const { return value.has_value(); }
-  T *operator->() { return &*value; }
-  const T *operator->() const { return &*value; }
-  T &operator*() { return *value; }
-  const T &operator*() const { return *value; }
-};
-
-// ---- the manifest -------------------------------------------------------------------------------------------------
-
-struct WindowSpec {  // sizes already clamped to 320x240 .. 1600x1200
-  std::string entry, title;
-  double width = 0, height = 0, minWidth = 0, minHeight = 0;
-};
-
-struct SoundSpec {
-  std::string id, file, label, credit;
-  bool loop = false;
-  double gain = 1;
-};
-
 /** What the install's check found in a sound: the core plays exactly `frames`. */
 struct SoundInfo {
   std::int64_t frames = 0, bytes = 0;
@@ -71,46 +36,9 @@ struct SoundInfo {
   int channels = 0;
 };
 
-/** `soundPack`: the plugin's own sampled sounds for My Samples. */
-struct PackSpec {
-  std::string name, version;
-  std::string files;  // the digest of its files
-  std::int64_t bytes = 0;
-  std::vector<std::string> earlier;
-  std::string url, sha256;  // both empty: only from the folder beside the plugin's own
-  std::int64_t size = 0;
-  bool downloads() const { return !url.empty(); }
-  bool operator==(const PackSpec &) const = default;
-};
-
-enum class Kind { Importer, Integration, Content };
-const char *kindName(Kind k);
-
-/** A manifest that passed every check. `permissions`, `settings` and `raw` are the plugin's own JSON. */
-struct Manifest {
-  std::string api, id, name, version, author, description, minRig, license;
-  int apiMinor = 0;
-  Kind kind = Kind::Integration;
-  std::string entry;  // empty: content
-  JVal permissions;
-  std::vector<std::string> actions;  // permissions.actions, all grantable
-  bool notify = false;
-  JVal settings;  // an array of fields
-  int settingsVersion = 1;
-  std::optional<std::string> panelTitle;
-  std::optional<WindowSpec> window;
-  std::vector<SoundSpec> sounds;
-  std::optional<PackSpec> pack;
-  bool reserved = false;
-  JVal raw;
-
-  /** permissions.<name> is there and not false. */
-  bool has(std::string_view permission) const { return permissions.get(permission) != nullptr; }
-};
-
 /** An installed plugin that passed its checks now (files recorded, signature verified again). */
-struct Installed {
-  Manifest manifest;
+struct Installed {  // cheap to copy
+  std::shared_ptr<const Manifest> manifest;
   fs::path dir;                              // its files: serve them only through `readFile`
   std::map<std::string, std::string> files;  // relative path -> SHA-256
   bool isSigned = false;
@@ -119,7 +47,7 @@ struct Installed {
   bool enabled = false;
   std::map<std::string, SoundInfo> sounds;  // by sound id
 
-  const std::string &id() const { return manifest.id; }
+  const std::string &id() const { return manifest->id; }
 };
 
 /** One of the plugin's own files, when it is still the one that was installed (its SHA-256); nullopt otherwise: not
@@ -129,20 +57,23 @@ std::optional<std::string> readFile(const Installed &p, std::string_view rel, st
  *  per file and version, then trusts its size and time. Any thread. */
 std::optional<fs::path> checkedPath(const Installed &p, std::string_view rel);
 
-// ---- text and settings (RigPluginText, RigPluginSettings) ---------------------------------------------------------
+// ---- settings (RigPluginSettings, RigPluginForm) ------------------------------------------------------------------
 
-namespace text {
-inline constexpr int kName = 64, kAuthor = 100, kLabel = 200, kDescription = 1000;
-/** What a plugin wrote, safe to show or log: no controls or bidi marks, at most `max` characters, "…" when cut. */
-std::string display(std::string_view s, int max);
-/** A plugin's text as the API wants it: refused, not cleaned. `max` in code points. */
-bool isPlain(std::string_view s, int min, int max);
-/** `s` with the values of secret settings blotted out (4 characters or longer). */
-std::string redact(std::string s, const std::vector<std::string> &secrets);
-}  // namespace text
-
+/** `value` fits `field` (an entry of the manifest's settings). */
+bool fitsSetting(const J &value, const J &field);
 /** The stored values fitted to the manifest's fields, the defaults for the rest. */
-JVal fitSettings(const JVal &values, const Manifest &m);
+J fitSettings(const J &values, const Manifest &m);
+struct SettingsError {
+  std::string key, message;  // key: "" for all of them together
+};
+/** `set` (key -> value; a secret's null clears it) and `unset` over what is stored, each checked against its field, for
+ *  settings.set and the form: every value to store, or why not. `secrets`: may `set` name secret fields? */
+struct MergedSettings {
+  J values;
+  std::optional<SettingsError> error;
+};
+MergedSettings mergeSettings(const J &stored, const J &set, const std::vector<std::string> &unset, const Manifest &m,
+                             bool secrets = false);
 /** Settings a `settings.migrate` may not change: every lan-host, and what a net entry's `$setting:` names. */
 std::set<std::string> pinnedSettings(const Manifest &m);
 std::set<std::string> secretSettings(const Manifest &m);
@@ -176,7 +107,7 @@ class Runs {
   virtual bool busy(const std::string &id) = 0;
   virtual bool paused() = 0;  // Pause all plugins
   /** The user saved its settings: every value, secrets too (settings.changed). */
-  virtual void settingsChanged(const std::string &id, const JVal &all) = 0;
+  virtual void settingsChanged(const std::string &id, const J &all) = 0;
   /** soundPack.changed: {"state","version"} as JSON. */
   virtual void packChanged(const std::string &id, const std::string &json) = 0;
   virtual void instrumentsChanged() = 0;  // instruments.changed, to every plugin that may see them
@@ -228,7 +159,7 @@ class Plugins {
   // ---- the page
   /** The rigShell methods answered here. RUN answers pluginStart, pluginStop, pluginPauseAll and pluginLogs. */
   static const std::vector<std::string> &methods();
-  void handle(const std::string &method, const JVal &body, std::function<void(std::string json)> reply);
+  void handle(const std::string &method, const J &body, std::function<void(std::string json)> reply);
   /** Something about a run changed (state, status, log count): Settings redraws, at most every 0.3 s. */
   void changed();
   /** The daily update check goes out: the catalogue is read with it. */
@@ -240,15 +171,15 @@ class Plugins {
   /** Checks that it may run (enabled, allowed, not withdrawn, settings filled in, not paused), then Runs::start. */
   std::string start(const std::string &id, bool byUser);
   /** Every value of its settings, secrets too, fitted: what `welcome` and settings.get give the plugin. */
-  JVal settings(const Installed &p);
+  J settings(const Installed &p);
   /** The settingsVersion they were stored under; nullopt: never stored (no migration). */
   std::optional<int> settingsStoredVersion(const std::string &id);
   /** A migration's or settings.set's answer, already checked by the session. */
-  void storeSettings(const Installed &p, const JVal &values);
+  void storeSettings(const Installed &p, const J &values);
   /** storage.get: the plugin's whole store, an object. */
-  const JVal &storage(const std::string &id);
+  const J &storage(const std::string &id);
   /** storage.set: null removes. "" = kept, else the API's error code (too-large past `max` bytes, stopped, invalid). */
-  std::string storageSet(const std::string &id, const std::string &key, const JVal &value, std::size_t max = 256u << 10);
+  std::string storageSet(const std::string &id, const std::string &key, const J &value, std::size_t max = 256u << 10);
   /** "Keep playing quietly while I play" (`play`). */
   bool playUnder(const std::string &id);
   void setPlayUnder(const std::string &id, bool on);
