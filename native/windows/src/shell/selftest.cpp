@@ -625,7 +625,8 @@ void SelfTest::sound() {
   picture(outputs ? "sound-card" : "no-sound-card");
   const bool okay = head.find("Sound OK") != std::string::npos;
   if (!outputs) {
-    row("no-sound-card", !okay, "no output on this machine; the top bar: " + head + "; the page: " + said + "; " + diag.substr(0, 500));
+    const bool free = js("return document.getElementById('overlay-start').hidden;", 5000, &e) == "true";
+    row("no-sound-card", !okay && free && said.find("No sound output. Plug in") != std::string::npos, std::string(free ? "" : "A PAGE LIES OVER THE APP; ") + "no output on this machine; the top bar: " + head + "; the page: " + said + "; " + diag.substr(0, 500));
     return;
   }
   row("sound-card", okay && jbool(audio, "running") && jstr(audio, "driver") != "none", "the top bar: " + head + "; " + diag.substr(0, 700));

@@ -1280,6 +1280,46 @@ test('the Windows app: Ctrl and "this PC", no Mac features; a Mac library comes 
     }
   });
 
+test('the Windows app without a sound output: no "one tap" page over it, the banner says what to do, nothing restarts; '
+  + 'an output that comes plays', { timeout: 120000 }, async () => {
+  const a = await openApp({ platform: 'windows', setup: (c) => c.addInitScript(() => {
+    let mock;
+    window.__noSound = true;
+    Object.defineProperty(window, '__bridgeMock', { get: () => mock, set: (m) => {
+      mock = m;
+      const audio = m.op_audio.bind(m);
+      m.op_audio = (x) => { // as src/io: the device can't be opened, said once
+        if (!window.__noSound || !/^(re)?start$/.test(x.action)) return audio(x);
+        m._emit('state', m._state({ state: 'closed' }));
+        return m._reply(x.id, true, m._state({ state: 'closed' }));
+      };
+    } });
+  }) });
+  try {
+    const banner = () => a.ev(() => {
+      const b = document.querySelector('.banner-msg').closest('[hidden]') ? null : document.querySelector('.banner-msg');
+      return b && b.textContent;
+    });
+    await a.until(() => /No sound output\. Plug in/.test(document.querySelector('.banner-msg')?.textContent || ''));
+    await a.page.waitForTimeout(3500);
+    assert.match(await banner(), /Plug in headphones or an interface/);
+    assert.equal(await a.ev(() => document.getElementById('overlay-start').hidden), true, 'no page over the app');
+    assert.notEqual(await a.ev(() => document.getElementById('audio-text').textContent), 'Sound OK');
+    const asked = await a.ev(() => window.__bridgeMock.received.filter((m) => m.op === 'audio').map((m) => m.action));
+    assert.ok(!asked.includes('restart'), asked.join());
+    await a.ev(() => {
+      window.__noSound = false;
+      window.__bridgeMock.op_audio({ v: 1, op: 'audio', action: 'start' });
+    });
+    await a.until(() => document.getElementById('audio-text').textContent === 'Sound OK');
+    await a.until(() => !!document.querySelector('.banner-msg').closest('[hidden]'));
+    assert.ok(!(await a.ev(() => [...document.querySelectorAll('.toast')].some((x) => /restarted/i.test(x.textContent)))));
+    assert.deepEqual(a.errors, []);
+  } finally {
+    await a.context.close();
+  }
+});
+
 test('UIFIX UI-21: Quick names the device: "This iPad", "This Mac", on Windows "This PC"',
   { timeout: 120000 }, async () => {
   for (const [platform, want] of [['ipados', 'This iPad'], ['macos', 'This Mac'], ['windows', 'This PC']]) {

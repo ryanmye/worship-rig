@@ -62,7 +62,7 @@ import {
 } from './shared/scenes.js';
 import { comeInOf, comeInSeconds, songAt, withComeIn, withoutComeIn } from './shared/come-in.js';
 import { createSceneChange } from './scene-change.js';
-import { os } from './shared/platform.js';
+import { isWindows, os } from './shared/platform.js';
 
 /** STEMS (D78): the longest an audio restart waits for a take's files to be closed (ms). */
 const RESTART_SAVE_MS = 3000;
@@ -3537,6 +3537,9 @@ export function createController(o) {
       setAudio('stalled');
       emit('statechange', { state: 'stalled' });
     }
+    // Windows: no output at all: the app opens one as soon as it is there (native/windows/src/io); asking every 10 s
+    // would only cut that short
+    if (isWindows(rig) && engine.ctx?.state === 'closed') return;
     if (autoRestart && !restarting && now() - lastAutoRestart > 10000) {
       lastAutoRestart = now();
       restartAudio({ auto: true });
