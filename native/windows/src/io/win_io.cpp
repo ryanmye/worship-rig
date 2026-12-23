@@ -73,6 +73,13 @@ void win_io_fill_host(WinIo *io, rig_host *h) {
     return r;
   };
   h->free_decoded = [](void *, rig_decoded_audio *a) { winio::freeDecoded(a); };
+  h->stream_open = [](void *, const char *path, rig_stream_info *out) {
+    std::string err;
+    return winio::streamOpen(path, out, &err);  // quiet: a WAV is refused here on purpose
+  };
+  h->stream_read = [](void *, void *c, float *const *out, std::uint32_t n) { return winio::streamRead(c, out, n); };
+  h->stream_seek = [](void *, void *c, std::uint64_t f) { return winio::streamSeek(c, f); };
+  h->stream_close = [](void *, void *c) { winio::streamClose(c); };
 #endif
 }
 
