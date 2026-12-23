@@ -31,9 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-latest, name: linux}
-          - {os: macos-15, name: mac}
+        # a Mac is often hard to get: only for the whole run
+        include: ${{ fromJSON(inputs.parts == 'all' && '[{"os":"ubuntu-latest","name":"linux"},{"os":"macos-15","name":"mac"}]' || '[{"os":"ubuntu-latest","name":"linux"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
