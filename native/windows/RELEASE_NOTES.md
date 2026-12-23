@@ -41,9 +41,8 @@ If another program is using your keyboard, Windows 10 may not let Worship Rig ha
 
 ## What has been checked, and what hasn't
 
-- **Checked by a machine** (Windows Server 2025, without a sound card): it installs and uninstalls, starts, plays notes, records, switches songs, keeps your songs after closing or a crash, brings them back from a backup, and takes over a library from the Mac app. The sound it makes matches the Mac's.
-- **Never tried at all: sound coming out of a real output.** The machine had none, so the part that hands the sound to Windows is written and read twice, but has never played through a sound card. If you hear nothing or it crackles, that is the first thing we want to know.
-- **Tried by nobody**: a real keyboard, a USB interface, the delay between key and sound, a normal Windows 10 or 11 PC, a full service.
+- **Checked by a machine** (Windows Server 2022 and 2025, with a virtual sound card): it plays through Windows' sound system, a full minute without a dropout; it installs and uninstalls, records, switches songs, keeps your songs after closing or a crash, brings them back from a backup, and takes over a library from the Mac app. The sound it makes matches the Mac's.
+- **Tried by nobody**: a real sound card or USB interface, the delay between key and sound, a real keyboard, unplugging things while you play, a normal Windows 10 or 11 PC, a full service.
 
 ## Tell us
 

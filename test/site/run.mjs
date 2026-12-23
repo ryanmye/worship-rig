@@ -29,6 +29,7 @@ const DMG = 'https://github.com/ryanmye/worship-rig/releases/latest/download/Wor
 const ZIP = 'https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.zip';
 const V112 = 'https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2';
 // INTEL (D93): a fixed release, not releases/latest: the Intel files join a release after it is out
+const WINDOWS = /^https:\/\/github\.com\/ryanmye\/worship-rig\/releases\/download\/windows-[\w.-]+\/Worship-Rig-Windows-x64-alpha-setup\.exe$/;
 const INTEL = /^https:\/\/github\.com\/ryanmye\/worship-rig\/releases\/download\/v2\.\d+\.\d+\/Worship-Rig-x64\.dmg$/;
 const VIEWPORTS = [[390, 844], [820, 1180], [1440, 900]];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
@@ -239,7 +240,7 @@ async function interact(page, tag, w) {
   await page.keyboard.press('Enter');
   check(!(await page.$eval('#faq details', (d) => d.open)), `${tag}: FAQ closes by Enter`);
 
-  // which file: arrows move between the two radios
+  // which file: arrows move between the three radios
   await page.focus('[data-arch="arm"]');
   check(await focusRing(), `${tag}: focus ring on Which file`);
   await page.keyboard.press('ArrowRight');
@@ -248,6 +249,13 @@ async function interact(page, tag, w) {
   check(await page.isVisible('#download-intel') && INTEL.test(await attr('#download-intel', 'href')),
     `${tag}: Intel shows its own download`);
   check(!(await page.isVisible('#download-dmg')), `${tag}: Intel hides the 2.0 button`);
+  await page.keyboard.press('ArrowRight');
+  check(await page.isVisible('#download-windows') && WINDOWS.test(await attr('#download-windows', 'href')),
+    `${tag}: Windows shows its own download`);
+  check(await page.isVisible('[data-for="windows"] a[href="https://github.com/ryanmye/worship-rig/issues/new"]'),
+    `${tag}: Windows says where to report what doesn't work`);
+  await page.keyboard.press('ArrowLeft');
+  check(await page.isVisible('#download-intel'), `${tag}: ArrowLeft goes back one`);
   await page.keyboard.press('ArrowLeft');
   check(await page.isVisible('#download-dmg'), `${tag}: back to Apple Silicon`);
 

@@ -71,7 +71,7 @@
       <a class="btn ghost" href="#drone">Try the pads</a>
     </div>
     <p class="cta-note">For Macs with Apple Silicon (M1 or later), macOS 14.5 or later.
-      <a href="#download">Intel Mac? Download for Intel</a></p>
+      <a href="#download">Intel Mac or Windows?</a></p>
 
     <figure class="hero-shot reveal">
       <div class="frame">
@@ -428,12 +428,13 @@
 
     <div class="dl">
       <div class="dl-main reveal">
-        <h3>Download for Mac</h3>
+        <h3>Download</h3>
         <div class="which" id="which">
-          <span class="which-label" id="which-label">Which Mac do you have?</span>
+          <span class="which-label" id="which-label">Which computer do you have?</span>
           <div class="seg" role="radiogroup" aria-labelledby="which-label">
             <button type="button" role="radio" data-arch="arm" aria-checked="true">M1 or newer</button>
-            <button type="button" role="radio" data-arch="intel" aria-checked="false" tabindex="-1">Intel</button>
+            <button type="button" role="radio" data-arch="intel" aria-checked="false" tabindex="-1">Intel Mac</button>
+            <button type="button" role="radio" data-arch="windows" aria-checked="false" tabindex="-1">Windows (alpha)</button>
           </div>
           <div class="which-out" aria-live="polite">
             <div data-for="arm">
@@ -462,6 +463,21 @@
               <p class="detected small">macOS older than 14.5? Use
                 <a href="https://github.com/ryanmye/worship-rig/releases/tag/v1.1.2">Worship Rig 1.1.2</a>. Your songs come
                 along if you move to 2 later.</p>
+            </div>
+            <div data-for="windows" hidden>
+              <p><b>Worship Rig for Windows, a first alpha</b> · Windows 10 (22H2) or 11, Intel or AMD. It has hardly been
+                tested, and nobody has played it on a real PC yet. Try it at home, not in a service.</p>
+              <div class="cta">
+                <a class="btn" id="download-windows" href="https://github.com/ryanmye/worship-rig/releases/download/windows-2.9.0-alpha.1/Worship-Rig-Windows-x64-alpha-setup.exe"
+                  title="Worship-Rig-Windows-x64-alpha-setup.exe, Windows 10 or 11, 64-bit">Download for Windows</a>
+                <a class="btn ghost" href="https://github.com/ryanmye/worship-rig/releases/download/windows-2.9.0-alpha.1/Worship-Rig-Windows-x64-alpha.zip"
+                  title="Worship-Rig-Windows-x64-alpha.zip, runs without installing">.zip instead</a>
+              </div>
+              <p class="detected small">Windows may say "Windows protected your PC", because the app isn't signed: press More
+                info, then Run anyway. Plugins, phone remotes and updates by itself aren't there yet
+                (<a href="https://github.com/ryanmye/worship-rig/releases/tag/windows-2.9.0-alpha.1">what works</a>).</p>
+              <p class="detected small"><b>Something doesn't work?
+                <a href="https://github.com/ryanmye/worship-rig/issues/new">Open a GitHub issue</a>.</b></p>
             </div>
           </div>
           <p class="detected" id="which-detected" hidden></p>
@@ -623,7 +639,7 @@
       </details>
       <details>
         <summary>Windows? iPhone?</summary>
-        <div class="ans"><p>Windows comes in a later 2.x release. A native iPhone app is on hold; the phone remote works
+        <div class="ans"><p>There is a first <a href="#download">Windows alpha</a> to try at home; it has hardly been tested. A native iPhone app is on hold; the phone remote works
           in Safari on an iPhone.</p></div>
       </details>
     </div>
@@ -633,7 +649,7 @@
 <section class="final" aria-labelledby="final-h">
   <div class="wrap reveal">
     <h2 id="final-h">Plug in. Pick a song. Play.</h2>
-    <p>Free for Macs, Apple Silicon or <a href="#download">Intel</a>.</p>
+    <p>Free for Macs, Apple Silicon or <a href="#download">Intel</a>, with a first <a href="#download">Windows alpha</a>.</p>
     <div class="cta">
       <a class="btn" href="https://github.com/ryanmye/worship-rig/releases/latest/download/Worship-Rig-arm64.dmg"
         title="Worship-Rig-arm64.dmg, Apple Silicon">Download for Mac</a>
