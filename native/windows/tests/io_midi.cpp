@@ -108,7 +108,8 @@ class FakeMidi final : public winio::MidiApi {
 };
 
 struct MidiRig : Rig {
-  explicit MidiRig(Ports &p) : Rig(winio::makeNullAudioDriver(), std::make_unique<FakeMidi>(p)) {}
+  explicit MidiRig(Ports &p, winio::MidiTimings t = quickMidi())
+      : Rig(winio::makeNullAudioDriver(), std::make_unique<FakeMidi>(p), quickAudio(), t) {}
   void listen(const std::vector<std::string> &ids) {
     std::string m = R"({"v":1,"op":"midi","action":"listen","id":9,"ids":[)";
     for (std::size_t i = 0; i < ids.size(); ++i) m += (i ? ",\"" : "\"") + ids[i] + "\"";
@@ -323,6 +324,22 @@ TEST_SUITE("io-midi") {
     r.host.midi_listen(r.host.user, "[\"x\"]");
     p.tell();
     CHECK(r.events.text().empty());
+  }
+
+  TEST_CASE("a driver that takes too long to close is left behind; the keyboard's last notes find nobody") {
+    static Ports p;  // the thread left behind still closes it
+    p.in = {port("Keys", "k")};
+    MidiRig r(p, {20, 40, 50});
+    r.listen({idOf('i', p.in[0])});
+    REQUIRE(eventually([&] { return p.isOpen("k"); }));
+    p.closeMs = 400;
+    const auto t0 = std::chrono::steady_clock::now();
+    r.close();
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(350));
+    r.events.clear();
+    p.press("k", kNoteOn);
+    CHECK(r.events.text().empty());
+    CHECK(eventually([&] { return !p.isOpen("k"); }));
   }
 
 #ifdef _WIN32

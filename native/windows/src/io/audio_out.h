@@ -17,6 +17,7 @@ struct AudioTimings {  // ms
   int stall = 2000;       // no callback for this long = the stream is dead, whatever Windows says
   int settle = 100;       // device notices come in bursts
   int retry = 500, retryMax = 3000;  // while there is nothing to play on
+  int giveUp = 8000;      // detach() leaves a driver that doesn't close behind
 };
 
 class AudioOut {
