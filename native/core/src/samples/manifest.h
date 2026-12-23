@@ -30,8 +30,23 @@ struct SampleRef {
 };
 struct Layer {
   int lo = 0, hi = 127;
+  // ALIVE (D99): how loud the layer is at the middle of its velocities (dB, 0 = the loudest there is), and what its files
+  // need to be that loud; release = key-up sounds, never chosen by velocity
+  double level = 0, gain = 0;
+  bool release = false;
   std::vector<SampleRef> samples;  // sorted by midi
 };
+/** Velocity no note has: where the key-up sounds' layer sits, so that no velocity picks it. */
+inline constexpr int kReleaseVel = 999;
+
+/** ALIVE (D99): what an instrument's manifest asks of the sampler beyond playing the nearest recording. All off. */
+struct Alive {
+  bool smooth = false;     // every layer has a `level`: loudness follows velocity without steps
+  int takes = 1;           // recordings a repeated note may choose from (1 = always the same)
+  bool pedal = false;      // the pedal catches what still rings, and half way it damps by halves
+  double fall = 0;         // key-up sounds: dB a second quieter, the longer the note was held
+};
+
 struct SamplerDef {
   std::string id, name, group;
   std::vector<Layer> layers;  // sorted by lo
@@ -41,6 +56,7 @@ struct SamplerDef {
   double maxSec = 0;  // 0 = the legacy 10 s / 16 s rule
   bool hasDecodeOpts = false;
   DecodeOpts decodeOpts;
+  Alive alive;
   std::string license, attribution;
 };
 

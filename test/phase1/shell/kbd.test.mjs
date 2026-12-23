@@ -148,6 +148,31 @@ test('noteSources: every source goes out with {port, keyboard, channel}; each in
   ctl.dispose();
 });
 
+test('ALIVE (D99): a pedal that says how far down it is; an on/off pedal sends nothing new', async () => {
+  const { store, engine, midi, ctl } = await setup();
+  engine.pedalDepths = true;
+  engine.pedalDepth = (v) => engine.calls.push(['pedalDepth', Math.round(v * 127)]);
+  const got = () => engine.calls.filter((c) => c[0] === 'pedalDepth' || c[0] === 'sustain').map((c) => c.slice(0, 2));
+  const cc = (id, v) => midi._inject([0xb0, 64, v], 0, id);
+  engine.clear();
+  ped(midi, 'a', true);
+  ped(midi, 'a', false);
+  assert.deepEqual(got(), [['sustain', true], ['sustain', false]]);
+  engine.clear();
+  for (const v of [30, 80, 127, 50, 0]) cc('b', v);
+  assert.deepEqual(got(), [['pedalDepth', 30], ['sustain', false], ['pedalDepth', 80], ['sustain', true], ['pedalDepth', 127],
+    ['pedalDepth', 50], ['sustain', false], ['pedalDepth', 0]], 'the place comes before the sustain it leads to');
+  store.set('settings.pedalInvert', true);
+  engine.clear();
+  cc('b', 27);
+  assert.deepEqual(got()[0], ['pedalDepth', 100]);
+  engine.pedalDepths = false;
+  engine.clear();
+  cc('b', 60);
+  assert.equal(got().some((c) => c[0] === 'pedalDepth'), false, 'an older core, or the web engine');
+  ctl.dispose();
+});
+
 test('noteSources: unplugging a keyboard mid-note releases its notes and pedal (the other plays on)', async () => {
   const { engine, midi, ctl, access } = await setup();
   engine.clear();

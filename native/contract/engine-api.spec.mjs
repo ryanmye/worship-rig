@@ -20,7 +20,8 @@
 // event `ext`)
 // NEXTSONG (D91): 1.7.0 = a song's first notes (additive: hello minor 13, capability 'firstNotes': `prepare {first, carry,
 // padFade, pads}`, `cache {parts, now}`, `first` in sampleStatus and in the event load {phase: 'samples'})
-export const CONTRACT_VERSION = '1.7.0';
+// ALIVE (D99): 1.8.0 = the pedal's own place (additive: hello minor 14, capability 'pedalDepth': `play {e:'pedal', value}`)
+export const CONTRACT_VERSION = '1.8.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -212,6 +213,13 @@ export const METHODS = [
       note: 'o.from (KBD, native only): this input\'s pedal; the sustain is their OR; any call (also an "up" that ' +
         'changes nothing) tells the core this keyboard has a pedal (D50)' })],
     callers: ['controller.js'], bridge: { op: 'play', e: 'pedal' } },
+  // ALIVE (D99, minor 14, capability 'pedalDepth'): for a piano with half pedalling; `sustain` alone holds and lets go
+  { name: 'pedalDepth', kind: 'method', sync: true, returns: 'boolean', idempotent: true, nativeOnly: true,
+    ref: 'engine-bridge/bridge-engine.js', args: [a('value', 'number', { note: '0 (up) .. 1 (down)' })],
+    callers: ['controller.js'], bridge: { op: 'play', e: 'pedal' } },
+  { name: 'pedalDepths', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js'],
+    effect: "true once hello has answered with the capability 'pedalDepth'", bridge: { local: 'hello caps' } },
   // KBD (D42): each layer's Keyboard / Channel filter, as the controller resolves it (a named keyboard that is not
   // connected is sent as Any). One entry per slot 0..15, null = Any. With no filter the engine nets the sources as
   // controller.js did (first note-on plays, last note-off releases, sustain = OR of the pedals): today's sound. With

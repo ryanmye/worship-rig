@@ -66,6 +66,9 @@ void MidiServiceImpl::noteOff(int note, double when) {
 void MidiServiceImpl::sustain(bool down, double when) {
   m_.sustain(down, when);
 }
+void MidiServiceImpl::pedalDepth(double x, double when) {
+  m_.perform().pedalDepth(x, when);
+}
 void MidiServiceImpl::wheel(const char *source, double value01, double when) {
   m_.setWheel(source, value01, when, 0);  // controller.js modWheel / expression / volumeCC
 }

@@ -31,6 +31,7 @@ class Perform {
   virtual void noteOn(int note, int vel, double when, const yyjson_val *touch) = 0;
   virtual void noteOff(int note, double when) = 0;
   virtual void sustain(bool down, double when) = 0;
+  virtual void pedalDepth(double, double) {}  // ALIVE (D99): 0 (up) .. 1 (down), before the sustain it leads to
   virtual void wheel(const char *source, double value01, double when) = 0;  // "mod" | "expr" | "vol"
   virtual void bend(double value, double when) = 0;
 };

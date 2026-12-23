@@ -14,6 +14,7 @@
 #include "fx/reverb.h"
 #include "fx/reverb_service.h"
 #include "inst/ext_inst.h"  // AUHOST (D90)
+#include "inst/sampler_service.h"  // ALIVE (D99)
 #include "mix/master_chain.h"
 #include "model/model.h"
 #include "model/perform.h"
@@ -258,7 +259,26 @@ void Perform::syncExternal(double t) {
     c.f.b = b;
     send(c);
   };
+  auto *samplers = m_.service<SamplerService>();
   auto one = [&](const Channel &c, UnitSlot u, const SlotPatch &cfg, bool live) {
+    if (c.live && c.hasInst && c.kind == kKindSampler && samplers && samplers->wantsPedal(cfg.instId)) {
+      // ALIVE (D99): a piano that knows its pedal. What it holds is still this file's business; it hears of the pedal so
+      // that it can catch what rings, and damp by halves when the keyboard says how far down it is
+      const bool down = pedal_ && cfg.sustain && !(cfg.pedalHold > 0) && cfg.mono == 0 && !NoteFx::takes(cfg) && !routed_;
+      const bool part = !pedal_ && !routed_ && cfg.sustain && std::isfinite(depth_);
+      const double x = down ? 1 : part ? std::min(depth_, 63 / 127.0) : 0;
+      double &sent = external_[c.id].depth;
+      if (x == sent) return;
+      sent = x;
+      Command s{};
+      s.op = Op::Sustain;
+      s.sub = kPedalDepth;
+      s.frame = frameOf(t);
+      s.target = static_cast<std::uint32_t>(u);
+      s.f.a = x;
+      send(s);
+      return;
+    }
     if (!c.live || !c.hasInst || c.kind != ext::kKindAu) return;
     External &x = external_[c.id];
     // where Rig itself lets notes go under a held pedal, the plugin must not hold them
@@ -283,6 +303,12 @@ void Perform::syncExternal(double t) {
     const Channel &c = sg.retiring(static_cast<int>(j));
     one(c, retireInstSlot(j), c.cfg, false);
   }
+}
+
+bool Perform::pedalDepth(double x, double when) {  // ALIVE (D99)
+  depth_ = std::isfinite(x) ? std::min(1.0, std::max(0.0, x)) : NAN;
+  syncExternal(tOf(when));
+  return true;
 }
 
 void Perform::syncPedalSwell(double t) {

@@ -2222,6 +2222,17 @@ export function createController(o) {
     return engine.pluginSound(action, o);
   }
 
+  /**
+   * ALIVE (D99): a pedal that says how far down it is, for a piano with half pedalling. An on/off pedal never sends
+   * anything between, so nothing goes out for it. Before the sustain it leads to: a lift knows where it stopped.
+   */
+  const pedalParts = new Set(); // inputs that have sent a value between up and down
+  function pedalPlace(inputId, value) {
+    if (value > 0 && value < 127) pedalParts.add(inputId);
+    if (!pedalParts.has(inputId) || !engine || !engine.pedalDepths) return;
+    call('pedalDepth', settings().pedalInvert ? 1 - value / 127 : value / 127);
+  }
+
   function updatePedal() {
     const sm = sourceMode();
     const down = [...pedalBySrc.values()].some(Boolean);
@@ -2498,6 +2509,7 @@ export function createController(o) {
           const raw = d.value >= 64;
           pedalRaw.set(d.inputId, raw);
           pedalBySrc.set(d.inputId, settings().pedalInvert ? !raw : raw);
+          pedalPlace(d.inputId, d.value);
           updatePedal();
           pedalHeardFrom(d.inputId);
           break;

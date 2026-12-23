@@ -1759,3 +1759,42 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   need a page of its own.
 - Not chosen: the sounds inside the plugin's zip. Each release of the plugin would download them again, the catalogue holds 160 MiB, and
   My Samples would not have them for anything else.
+
+## D99: A piano that answers the hand, as an optional pack (Rig 2.9; owner's ask, 2026-12-22)
+
+- The owner, a keys player, called the piano stiff in every arpeggio test, at every timing setting, while the electric piano and the harp
+  sounded good. **Much of it is the sound**: on the bundled grand everything from velocity 16 to 52 is one recording within 3 dB, 53 is 4
+  to 7 dB louder, and a repeated note is the same file again. In soft repeated chords 78 % of the clearly different touches came out alike. How
+  much of the feeling that explains only his ear can say (demos). Numbers: CONTRACT_CHANGES "ALIVE".
+- **The source: the bitKlavier Grand** (a Steinway D at Princeton, 16 layers, CC BY 4.0 on its own page and on archive.org), microphones
+  "Stage Lid ORTF": the middle of the image, sums to mono with 0.2 to 0.8 dB lost, floor at -83 dBFS, layers 1.9 dB apart, strings that ring
+  30 s and more. Second: Salamander, remastered (Accurate-Salamander, CC BY): the same Yamaha as today's, brighter.
+  Not taken: VCSL's pianos (CC0, 2 to 4 layers), Headroom (CC BY, 5), Iowa (3, no licence named), FreePats' uprights (2), Piano in 162 (no
+  licence named), and what is NonCommercial, NoDerivatives or ShareAlike.
+- **Loudness joined, not layers crossfaded.** Two recordings of one string at once beat against each other and cost two voices; with ten
+  layers and an exact level the change of recording is a change of tone alone, the size of a real one.
+- **Another take = the layer beside it**, at the note's own loudness: a real second stroke of the same key. Tried and left out: the key next
+  door, repitched (7 dB of spectrum away: another piano), and layers more than 5 dB apart.
+- **Left out: string resonance under the pedal.** Built (twelve tuned strings, 0.1 % of a core) and measured: 25 to 33 dB under the music,
+  0.15 dB in the quietest places. More of it would have coloured the notes.
+- **Half pedal and the catch stay, off by manifest.** They do nothing for a pedal that is a switch and lifts after the next chord; with
+  a pedal that stops half way they are 15 to 22 dB under the music and up to 1.2 dB right after the lift.
+- **Two sizes by memory, not by disk**: 112 MB would download quickly for everyone, but 539 MB decoded is too much for an iPad.
+- **Not done, for the owner to decide: the bundled grand itself.** The same three layers with `level` and `gain` lose their steps for no download
+  at all (demo "today-levels-joined"). It would change the sound of every song that uses it, so it needs his yes: in place, or
+  as a second entry with the same files.
+
+### Proposal: a sound pack without a plugin, in Settings
+
+- **What a user sees**: Settings › My Samples, under the list, "More sounds": a row per pack (name, one line, size), one button **Get**, the
+  bar in its place while it loads, then the piano is in the instrument list. Later the row says "Installed", with Remove. For the
+  piano the one row offers both sizes; the iPad has no such downloads today and shows nothing.
+- **How**: D96 does all of it already (download from GitHub's release assets, SHA-256 and digest, never half a folder, a changed folder left
+  alone, updates, Trash). It hangs on a plugin's manifest. So a pack is a signed plugin of the kind `content`, which exists and runs no code: today
+  `soundPack` is allowed for `integration` only, and `content` needs folders in its zip. Needed: `soundPack` allowed for `content`, alone; the
+  catalogue shows such an entry under My Samples and not under Plugins; approval is the press on Get (it asks for nothing);
+  Remove takes both. RigPluginManifest, RigPluginStore, settings-plugins.js, settings.js and the SDK's schema, about a day with tests.
+- Not chosen: a second list with its own keys and downloader (a second thing to sign, revoke and test), and a file to drag into My Samples
+  (works today, is what D96 was made to end).
+- Not built: more than a small change, and in files other lanes hold. **Nothing is uploaded; hosting needs the owner's yes.**
+
