@@ -6,6 +6,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <utility>
 
 #include "bridge/json_out.h"
 #include "precise_wait.h"
