@@ -21,25 +21,6 @@ namespace {
 
 constexpr const char *kMarker = "\xC3\x9C" "berlebt den Neustart \xE2\x99\xAA";  // "Überlebt den Neustart ♪"
 
-/** A 16-bit mono WAV: one second of a 220 Hz tone. */
-std::string tone() {
-  constexpr uint32_t rate = 44100;
-  std::string d;
-  for (uint32_t i = 0; i < rate; ++i) {
-    const auto v = static_cast<int16_t>(12000 * std::sin(2 * 3.14159265358979 * 220 * i / rate));
-    d += static_cast<char>(v & 0xFF);
-    d += static_cast<char>((v >> 8) & 0xFF);
-  }
-  const auto u32 = [](uint32_t v) {
-    std::string s(4, '\0');
-    for (int k = 0; k < 4; ++k) s[static_cast<size_t>(k)] = static_cast<char>((v >> (8 * k)) & 0xFF);
-    return s;
-  };
-  const auto u16 = [&](uint32_t v) { return u32(v).substr(0, 2); };
-  return "RIFF" + u32(36 + static_cast<uint32_t>(d.size())) + "WAVEfmt " + u32(16) + u16(1) + u16(1) + u32(rate) +
-         u32(rate * 2) + u16(2) + u16(16) + "data" + u32(static_cast<uint32_t>(d.size())) + d;
-}
-
 /** Channels, rate, data bytes and the loudest sample (0..1) of a finished WAV; "" or what's wrong with it. */
 std::string readWav(const fs::path &p, double *seconds, double *peak) {
   const auto f = readFile(p);
@@ -98,6 +79,26 @@ std::string list(const std::vector<std::string> &v) {
 }
 
 }  // namespace
+
+std::string testTone(int seconds) {
+  constexpr uint32_t rate = 44100;
+  std::string d;
+  for (uint32_t i = 0; i < rate * static_cast<uint32_t>(seconds); ++i) {
+    const auto v = static_cast<int16_t>(12000 * std::sin(2 * 3.14159265358979 * 220 * i / rate));
+    d += static_cast<char>(v & 0xFF);
+    d += static_cast<char>((v >> 8) & 0xFF);
+  }
+  const auto u32 = [](uint32_t v) {
+    std::string s(4, '\0');
+    for (int k = 0; k < 4; ++k) s[static_cast<size_t>(k)] = static_cast<char>((v >> (8 * k)) & 0xFF);
+    return s;
+  };
+  const auto u16 = [&](uint32_t v) { return u32(v).substr(0, 2); };
+  return "RIFF" + u32(36 + static_cast<uint32_t>(d.size())) + "WAVEfmt " + u32(16) + u16(1) + u16(1) + u32(rate) +
+         u32(rate * 2) + u16(2) + u16(16) + "data" + u32(static_cast<uint32_t>(d.size())) + d;
+}
+
+static std::string tone() { return testTone(1); }
 
 // ---- inside a phase ------------------------------------------------------------------------------------------------
 
@@ -202,6 +203,8 @@ void SelfTest::run() {
   else if (p == "lost") lost();
   else if (p == "sound") sound();
   else if (p == "mac") mac();
+  else if (p == "plugins") plugins();
+  else if (p == "ambient") ambient();
   else if (p == "crash") {
     row("crash-start", loaded(1), "the page is up; now it ends badly on purpose");
     ui([] { *reinterpret_cast<volatile int *>(8) = 1; }, 5000);
@@ -256,12 +259,14 @@ void SelfTest::main() {
     const i = await window.rig.getInfo();
     return { shell: window.rig.shell, platform: window.rig.platform, version: i.version, licences: (i.licenses || []).length,
       menu: window.__rigShell.menuReady(), webMidi: navigator.requestMIDIAccess && !!navigator.requestMIDIAccess.nativeMidi,
-      mac: ['garageBandScan', 'setMenuBarMode', 'audioUnits', 'plugins', 'setUpdateCheck'].filter((k) => k in window.rig) };
+      mac: ['garageBandScan', 'setMenuBarMode', 'audioUnits'].filter((k) => k in window.rig),
+      updates: (await window.rig.getUpdateStatus()).state };
   )JS", 10000, &e);
   {
     const Json j(r);
     row("shell", jstr(j.root(), "platform") == "windows" && jstr(j.root(), "version") == appVersion() && jbool(j.root(), "menu") &&
-                     jbool(j.root(), "webMidi") && yyjson_arr_size(jget(j.root(), "mac")) == 0, e.empty() ? r : e);
+                     jbool(j.root(), "webMidi") && yyjson_arr_size(jget(j.root(), "mac")) == 0 &&
+                     jstr(j.root(), "updates") == "unsupported", e.empty() ? r : e);
   }
 
   uint64_t f0 = 0;
@@ -748,8 +753,9 @@ int runSelfTest(const fs::path &out0, const std::string &only, const fs::path &m
   };
   const auto run = [&](const std::string &name, DWORD seconds) {
     const ULONGLONG t0 = GetTickCount64();
-    // the Mac's library goes into an empty app
-    const DWORD code = phase(name, out, name == "mac" ? root / "mac" : root, fs::absolute(macLibrary, ec), seconds);
+    // the Mac's library goes into an empty app, and so do the plugins
+    const bool fresh = name == "mac" || name == "plugins" || name == "ambient";
+    const DWORD code = phase(name, out, fresh ? root / P(name) : root, fs::absolute(macLibrary, ec), seconds);
     if (const auto t = readFile(out / P("rows-" + name + ".jsonl"))) {
       size_t at = 0;
       while (at < t->size()) {
@@ -778,8 +784,14 @@ int runSelfTest(const fs::path &out0, const std::string &only, const fs::path &m
         note ? note->substr(0, 300) : "no note");
     if (note) writeFile(out / "crash.txt", *note);
   }
+  if (only.empty() || only == "plugins") run("plugins", 420);
+  if (only == "ambient") run("ambient", 900);  // it goes online: only when asked for
   if (!macLibrary.empty() && (only.empty() || only == "mac")) run("mac", 180);
   if (only.empty() || only == "sound") run("sound", 180);
+  for (const char *n : {"plugins", "ambient"}) {
+    const fs::path log = makePaths({}, {}, {}, {}, root / P(n)).logs / "Worship Rig.log";
+    if (fs::exists(log, ec)) fs::copy_file(log, out / P(std::string(n) + ".log"), fs::copy_options::overwrite_existing, ec);
+  }
   for (const char *f : {"Worship Rig.log", "Worship Rig.1.log"}) fs::copy_file(p.logs / f, out / f, fs::copy_options::overwrite_existing, ec);
   fs::remove_all(root, ec);
 

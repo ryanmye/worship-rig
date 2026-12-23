@@ -2,6 +2,7 @@
 //   --self-test --out <folder>   the self-test (selftest.h); ends with 0 or 1. --only <phase>: that part of it;
 //                                --mac-library <file>: a library exported on a Mac, to import
 //   --dev-tools                  F12 and the context menu
+//   --no-plugins, or Shift held  no plugin starts by itself (safe start)
 //   --data-root <folder>         everything the app writes goes there
 #include <windows.h>
 
@@ -32,8 +33,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     else if (s == L"--mac-library") l.macLibrary = value();
     else if (s == L"--only") only = narrow(value());
     else if (s == L"--dev-tools") l.devTools = true;
+    else if (s == L"--no-plugins") l.noPlugins = true;
   }
   LocalFree(a);
+  if (GetAsyncKeyState(VK_SHIFT) & 0x8000) l.noPlugins = true;
   if (conduct) return runSelfTest(l.out.empty() ? fs::path("self-test") : l.out, only, l.macLibrary);
 
   if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;

@@ -14,6 +14,9 @@ namespace rigwin {
 class App;
 
 /** The conductor: runs the phases, writes <out>/self-test.json and <out>/self-test.txt; 0 = every row passed. */
+/** A 16-bit mono WAV of a 220 Hz tone. */
+std::string testTone(int seconds);
+
 int runSelfTest(const fs::path &out, const std::string &only = "", const fs::path &macLibrary = {});
 
 /** Inside a phase: drives the app from a thread of its own. */
@@ -31,6 +34,11 @@ class SelfTest {
   void mac();
   void feel();
   void remote();  // src/remote/selftest_remote.cpp
+  void plugins();  // src/plugins/run/selftest_plugins.cpp
+  void ambient();
+  std::string probe(const std::string &id, const std::string &body, int ms = 15000, bool window = false);
+  std::string state(const std::string &id);
+  bool becomes(const std::string &id, const std::string &state, int ms);
   void row(const std::string &name, bool ok, const std::string &detail);
   /** On the UI thread; false = it didn't answer in time. */
   bool ui(std::function<void()> f, int ms = 10000);

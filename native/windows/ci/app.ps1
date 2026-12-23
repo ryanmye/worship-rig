@@ -138,6 +138,7 @@ if ($LASTEXITCODE) { $bad = $true; Say 'Unit tests FAILED (ctest.log)' } else { 
 if ($LASTEXITCODE) { $bad = $true; Say "rig-win-probe FAILED ($LASTEXITCODE)" }
 $mac = '--mac-library', "`"$(Join-Path $repo 'test/fixtures/library-2x/mac.export.json')`""
 SelfTest $exe 'self-test' 'Self-test' $mac
+SelfTest $exe 'ambient' 'Ambient from the catalogue' @('--only', 'ambient')
 
 # ---- zip, installer, checksums
 $base = 'Worship-Rig-Windows-x64-alpha'

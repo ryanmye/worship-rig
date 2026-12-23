@@ -135,3 +135,17 @@ test('updates: the shell’s list of windows- releases, read by the Mac’s chec
   assert.equal(core.pickRelease([rel('2.9.0-alpha.1')], o).update, false);
   assert.equal(core.pickRelease([], o).error, 'no-release');
 });
+
+test('window.rig.plugins on Windows: every call has an answer in the host or the store', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'app/js/plugin-host/rig-plugins.js'), 'utf8');
+  const { win, calls } = page();
+  vm.runInContext(src, vm.isContext(win) ? win : vm.createContext(win));
+  for (const [k, f] of Object.entries(win.rig.plugins)) if (!/^(on|hasExport)/.test(k)) f('x', 'y');
+  const asked = calls().map((c) => c.b.m).filter((m) => m.startsWith('plugin'));
+  const native = (f) => fs.readFileSync(path.join(ROOT, 'native/windows/src/plugins', f), 'utf8');
+  const host = native('run/host.cpp');
+  const mine = host.slice(host.indexOf('PluginHost::shellMethods()'), host.indexOf('Plugins::methods();'));
+  const have = new Set([...(mine + native('store/plugins.cpp')).matchAll(/"(plugin\w+)"/g)].map((m) => m[1]));
+  assert.ok(asked.length > 25, asked.join());
+  assert.deepEqual([...new Set(asked)].filter((m) => !have.has(m)), []);
+});

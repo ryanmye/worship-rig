@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "cards.h"
 #include "text.h"
 
 namespace rigplug {
@@ -482,6 +483,13 @@ J Session::panelInput(const std::string &item, const J &value, double now) {
   if (!up_() || panel_.items().none() || !buckets_.at("panelInput").take(now)) return {};
   const J data = panel_.input(item, value);
   return data.none() ? J() : rigplug::event("panel.input", data);
+}
+
+J Session::phoneInput(const std::string &id, const J &value, const J &seen, double now) {
+  for (const J &x : cards::pick(panel_.items())) {
+    if (x["id"].str() == id) return cards::same(x, seen) ? panelInput(id, value, now) : J();
+  }
+  return {};
 }
 
 // ---- refusals ------------------------------------------------------------------------------------------------------
