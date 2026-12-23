@@ -4,11 +4,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <vector>
 
 #include "io/files.h"
+#include "io_apple_m4a.h"
 #include "io_util.h"
 #include "mp4_trim.h"
 
@@ -131,8 +133,8 @@ TEST_SUITE("io-decode") {
   };
 
   constexpr std::uint32_t kRate = 44100, kFrames = 44100;
-  float music(std::size_t i, int ch) {  // a sweep: matches itself at one place only
-    const double t = static_cast<double>(i) / kRate;
+  float music(std::size_t i, int ch, double rate = kRate) {  // a sweep: matches itself at one place only
+    const double t = static_cast<double>(i) / rate;
     return static_cast<float>(0.4 * std::sin(6.283185307 * (200 + 1500 * t) * t) * (ch ? 0.5 : 1.0));
   }
 
@@ -186,13 +188,14 @@ TEST_SUITE("io-decode") {
   }
 
   /** How many frames late the sweep is in `x`. */
-  int lagOf(const float *x, std::uint64_t n) {
+  int lagOf(const float *x, std::uint64_t n, double rate = kRate) {
     int best = 0;
     double most = -1e9;
     for (int lag = -3000; lag <= 6000; ++lag) {
       double sum = 0;
-      for (int i = 8000; i < 12000; ++i)
-        if (i + lag >= 0 && static_cast<std::uint64_t>(i + lag) < n) sum += x[i + lag] * music(static_cast<std::size_t>(i), 0);
+      for (int i = 6000; i < 9000; ++i)
+        if (i + lag >= 0 && static_cast<std::uint64_t>(i + lag) < n)
+          sum += x[i + lag] * music(static_cast<std::size_t>(i), 0, rate);
       if (sum > most) {
         most = sum;
         best = lag;
@@ -246,58 +249,86 @@ TEST_SUITE("io-decode") {
   }
   }  // namespace
 
-  TEST_CASE("AAC written by Windows, read back: the music starts and ends where the file says") {
-    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    if (!winio::decoderThere()) {
-      MESSAGE("NOT TESTED: this Windows has no Media Foundation");
-      CHECK_MESSAGE(!std::getenv("RIG_NEED_MF"), "RIG_NEED_MF is set");
-      return;
-    }
-    const std::string path = tempFile("Größe 1.m4a");
-    const std::string e = encode(path, MFAudioFormat_AAC, 2);
-    REQUIRE_MESSAGE(e.empty(), e);
+  struct Heard {
+    std::uint64_t frames = 0;
+    int lag = 0;
+    double rate = 0;
+    winio::DecodeInfo info;
+  };
+  Heard hear(const std::string &path, double rate, bool keepAll) {
+    Heard h;
+    h.info.keepAll = keepAll;
     rig_decoded_audio a{};
     std::string err;
-    REQUIRE_MESSAGE(winio::decodeFile(path.c_str(), &a, &err) == 0, err);
-    const auto raw = winio::readMp4Trim(path);
-    const int lag = lagOf(a.data[0], a.frames);
-    MESSAGE("Windows' own file: " << a.frames << " frames, " << lag << " late; the file says found " << raw.found << ", skip "
-                                  << raw.skip << ", music " << raw.valid << ", packets " << raw.coded);
-    CHECK(a.sample_rate == kRate);
-    CHECK(a.channels == 2);
-    CHECK(std::fabs(a.data[1][20000 + lag] - music(20000, 1)) < 0.05f);
+    REQUIRE_MESSAGE(winio::decodeFile(path.c_str(), &a, &err, &h.info) == 0, err);
+    h.frames = a.frames;
+    h.rate = a.sample_rate;
+    h.lag = lagOf(a.data[0], a.frames, rate);
     winio::freeDecoded(&a);
     CHECK(a.data == nullptr);
+    return h;
+  }
+  Bytes base64(const char *s) {
+    Bytes out;
+    std::uint32_t v = 0;
+    int bits = 0;
+    for (; *s && *s != '='; ++s) {
+      const char *k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+      v = v << 6 | static_cast<std::uint32_t>(std::strchr(k, *s) - k);
+      if ((bits += 6) >= 8) out += static_cast<char>(v >> (bits -= 8));
+    }
+    return out;
+  }
+  bool haveDecoder() {
+    if (winio::decoderThere()) return true;
+    MESSAGE("NOT TESTED: this Windows has no Media Foundation");
+    CHECK_MESSAGE(!std::getenv("RIG_NEED_MF"), "RIG_NEED_MF is set");
+    return false;
+  }
 
-    const Bytes f = read(path);
-    const unsigned skip = static_cast<unsigned>(raw.found && lag == 0 ? raw.skip : static_cast<std::uint64_t>(std::max(lag, 0)));
-    const auto coded = static_cast<unsigned>(raw.coded);
-    REQUIRE(skip > 0);
-    REQUIRE(coded >= skip + 44000);
-    const unsigned len = std::min(kFrames, coded - skip);
-    const auto dur = static_cast<std::uint32_t>(std::uint64_t{len} * movieScale(f) / kRate);
+  TEST_CASE("a file as Apple's encoder writes it, by each way it can say where the music is: not a frame off") {
+    if (!haveDecoder()) return;
+    const Bytes f = base64(kAppleM4a);
+    const auto dur = static_cast<std::uint32_t>(std::uint64_t{16000} * movieScale(f) / 32000);
     struct Way {
       const char *what;
       Bytes file;
-    } ways[] = {{"iTunSMPB", retag(f, "", smpb(skip, coded - skip - len, len))},
-                {"edit list", retag(f, elst(static_cast<std::int32_t>(skip), dur), "")},
-                {"both", retag(f, elst(static_cast<std::int32_t>(skip), dur), smpb(skip, coded - skip - len, len))}};
+      bool says;
+    } ways[] = {{"iTunSMPB (as Apple's)", f, true},
+                {"edit list (as others')", retag(f, elst(2112, dur), ""), true},
+                {"both", retag(f, elst(2112, dur), smpb(2112, 320, 16000)), true},
+                {"neither", retag(f, "", ""), false}};
     for (const Way &w : ways) {
-      const std::string p = tempFile("tagged.m4a");
+      const std::string p = tempFile("Größe 音.m4a");
       write(p, w.file);
-      rig_decoded_audio b{};
-      REQUIRE_MESSAGE(winio::decodeFile(p.c_str(), &b, &err) == 0, w.what << ": " << err);
-      const int off = lagOf(b.data[0], b.frames);
-      MESSAGE(w.what << ": " << b.frames << " frames, " << off << " late");
-      CHECK(std::abs(off) <= 1);
-      CHECK(std::llabs(static_cast<long long>(b.frames) - len) <= static_cast<long long>(kRate / movieScale(f)) + 2);
-      winio::freeDecoded(&b);
+      const Heard all = hear(p, 32000, true), kept = hear(p, 32000, false);
+      MESSAGE(w.what << ": the decoder gives " << all.frames << " frames from " << all.info.firstSec * 1000 << " ms, the music "
+                     << all.lag << " late; kept " << kept.frames << ", " << kept.lag << " late");
+      CHECK(kept.rate == 32000);
+      if (!w.says) continue;
+      CHECK(kept.lag == 0);
+      CHECK(kept.frames == 16000);
     }
+  }
+
+  TEST_CASE("AAC written by Windows itself, read back") {
+    if (!haveDecoder()) return;
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const std::string path = tempFile("windows.m4a");
+    const std::string e = encode(path, MFAudioFormat_AAC, 2);
+    REQUIRE_MESSAGE(e.empty(), e);
+    const auto t = winio::readMp4Trim(path);
+    const Heard h = hear(path, kRate, false);
+    MESSAGE("Windows' own file: " << h.frames << " frames, " << h.lag << " late; it says found " << t.found << ", skip "
+                                  << t.skip << ", music " << t.valid << ", packets " << t.coded);
+    CHECK(h.rate == kRate);
+    CHECK(h.frames >= kFrames);  // it names no end: the last packet's filling stays
+    CHECK(h.frames <= kFrames + 2048);
     if (SUCCEEDED(com)) CoUninitialize();
   }
 
   TEST_CASE("ALAC: every sample as it was") {
-    if (!winio::decoderThere()) return;
+    if (!haveDecoder()) return;
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const std::string path = tempFile("lossless.m4a");
     const std::string e = encode(path, MFAudioFormat_ALAC, 1);
@@ -308,11 +339,18 @@ TEST_SUITE("io-decode") {
       std::string err;
       REQUIRE_MESSAGE(winio::decodeFile(path.c_str(), &a, &err) == 0, err);
       CHECK(a.channels == 1);
-      CHECK(a.frames == kFrames);
+      CHECK(a.frames >= kFrames);  // whole packets: the file names no end
       float worst = 0;
       for (std::size_t i = 0; i < std::min<std::uint64_t>(a.frames, kFrames); ++i)
         worst = std::max(worst, std::fabs(a.data[0][i] - music(i, 0)));
       CHECK(worst < 1e-4f);
+      winio::freeDecoded(&a);
+      // with an end named, as Apple's files have it, it stops there
+      const Bytes f = read(path);
+      write(path, retag(f, elst(0, static_cast<std::uint32_t>(std::uint64_t{44000} * movieScale(f) / kRate)), ""));
+      REQUIRE_MESSAGE(winio::decodeFile(path.c_str(), &a, &err) == 0, err);
+      MESSAGE("ALAC with an end at 44000: " << a.frames << " frames");
+      CHECK(std::llabs(static_cast<long long>(a.frames) - 44000) <= 50);
       winio::freeDecoded(&a);
     }
     if (SUCCEEDED(com)) CoUninitialize();

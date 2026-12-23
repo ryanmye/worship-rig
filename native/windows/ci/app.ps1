@@ -79,6 +79,9 @@ if (-not (Test-Path "$env:SystemRoot\System32\mfreadwrite.dll") -and (Get-Comman
   Say "Media Foundation installed here: $($f.Success), restart needed: $($f.RestartNeeded)"
 }
 if ($env:GITHUB_ACTIONS) { $env:RIG_NEED_MF = '1' }
+# a virtual sound card, so that real WASAPI is tested too (GitHub's machines only)
+& (Join-Path $PSScriptRoot 'sound-card.ps1') -Dir (Join-Path $out 'card') *>&1 | Tee-Object (Join-Path $logs 'sound-card.txt')
+Say "Sound card for the tests: $(if ($env:RIG_CARD) { $env:RIG_CARD } else { 'none (sound-card.txt)' })"
 # -V: the io tests print what they measured
 ctest --test-dir $build -V 2>&1 | Tee-Object (Join-Path $logs 'ctest.log')
 if ($LASTEXITCODE) { $bad = $true; Say 'Unit tests FAILED (ctest.log)' } else { Say 'Unit tests ok.' }
