@@ -91,7 +91,8 @@ test('window.rig on Windows: what the alpha has, and nothing of the Mac’s', ()
   for (const k of ['info', 'setEnabled', 'newCode', 'allow', 'onRemote', 'remotePublish']) {
     assert.equal(typeof win.rig.remote[k], 'function', `remote.${k}`);
   }
-  for (const k of ['plugins', 'setMenuBarMode', 'setLoginItem', 'setHotkeys', 'setUpdateCheck', 'garageBandScan',
+  assert.equal(typeof win.rig.setUpdateCheck, 'function');
+  for (const k of ['plugins', 'setMenuBarMode', 'setLoginItem', 'setHotkeys', 'garageBandScan',
     'audioUnits', 'deletableSamples', 'usePadFolder']) assert.equal(win.rig[k], undefined, k);
 });
 
@@ -110,10 +111,27 @@ test('every call the page can make has an answer in ops.cpp', async () => {
   assert.equal(calls().filter((c) => c.b.m === 'titleBar').at(-1).b.dark, false);
   const cpp = fs.readFileSync(path.join(ROOT, 'native/windows/src/shell/ops.cpp'), 'utf8');
   const remote = fs.readFileSync(path.join(ROOT, 'native/windows/src/remote/remote_shell.cpp'), 'utf8');
+  const update = fs.readFileSync(path.join(ROOT, 'native/windows/src/update/update.cpp'), 'utf8');
+  const updates = update.slice(update.indexOf('Updates::methods()'), update.indexOf('return m;'));
   const list = remote.slice(remote.indexOf('RemoteShell::methods()'), remote.indexOf('return m;'));
   const have = new Set([...[...cpp.matchAll(/ops_\["(\w+)"\]/g)].map((m) => m[1]),
-    ...[...list.matchAll(/"(\w+)"/g)].map((m) => m[1])]);
+    ...[...(list + updates).matchAll(/"(\w+)"/g)].map((m) => m[1])]);
   assert.deepEqual([...asked].filter((m) => !have.has(m)), []);
   const table = fs.readFileSync(path.join(ROOT, 'native/windows/README.md'), 'utf8');
   assert.deepEqual([...have].filter((m) => !m.startsWith('selfTest') && !table.includes('`' + m + '`')), [], 'README table');
+});
+
+test('updates: the shell’s list of windows- releases, read by the Mac’s checker', () => {
+  const { win } = page();
+  const core = win.__rigShell.updateCore;
+  const rel = (v) => ({ tag_name: v, draft: false, prerelease: false, html_url: `${core.RELEASES_PAGE}/tag/windows-${v}`,
+    assets: [{ name: 'Worship-Rig-Windows-x64-setup.exe', browser_download_url: `${core.RELEASES_PAGE}/download/windows-${v}/Worship-Rig-Windows-x64-alpha-setup.exe` }] });
+  const o = { currentVersion: '2.9.0-alpha.1', arch: core.buildArch('windows-x64') };
+  assert.equal(o.arch, 'windows-x64');
+  const r = core.pickRelease([rel('2.9.0-alpha.1'), rel('2.9.0-alpha.2')], o);
+  assert.equal(r.latest, '2.9.0-alpha.2');
+  assert.equal(r.update, true);
+  assert.match(r.downloadUrl, /windows-2\.9\.0-alpha\.2\/Worship-Rig-Windows-x64-alpha-setup\.exe$/);
+  assert.equal(core.pickRelease([rel('2.9.0-alpha.1')], o).update, false);
+  assert.equal(core.pickRelease([], o).error, 'no-release');
 });

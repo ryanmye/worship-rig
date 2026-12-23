@@ -36,13 +36,15 @@
 // updateOpen {url}; updateInstall / updateInstallStatus → the install state. Swift keeps its own copy of the switch,
 // a request floor (60 s, 10 an hour) and the URL allowlist, so none of the off rule, the rate or the open rests on
 // this page alone.
+// The Windows app (native/windows/src/update): the same methods. Its shell gives a list of the windows- releases
+// alone, their tags as plain versions and their setup.exe under one name; arch is 'windows-x64'.
 (function () {
   'use strict';
   var w = window;
   var rig = w.rig;
   var shell = w.__rigShell;
   if (!rig || rig.shell !== 'native' || !shell || typeof shell.call !== 'function') return;
-  if (rig.platform !== 'macos') return;
+  if (rig.platform !== 'macos' && rig.platform !== 'windows') return;
   if (typeof rig.setUpdateCheck === 'function') return; // injected once per document
 
   // ---- 1.x update-check.js, constant for constant (the test checks REPO / RELEASES_PAGE / DAY_MS against it)
@@ -104,6 +106,7 @@
   }
 
   function buildArch(arch, translated) {
+    if (arch === 'windows-x64') return arch;
     return arch === 'arm64' || translated === true ? 'arm64' : 'x64';
   }
 
@@ -137,9 +140,10 @@
 
   function pickAsset(assets, arch) {
     if (!Array.isArray(assets)) return null;
-    var exts = ['dmg', 'zip'];
-    for (var i = 0; i < exts.length; i++) {
-      var name = 'Worship-Rig-' + arch + '.' + exts[i];
+    var names = arch === 'windows-x64' ? ['Worship-Rig-Windows-x64-setup.exe']
+      : ['Worship-Rig-' + arch + '.dmg', 'Worship-Rig-' + arch + '.zip'];
+    for (var i = 0; i < names.length; i++) {
+      var name = names[i];
       for (var j = 0; j < assets.length; j++) {
         var a = assets[j];
         if (a && a.name === name && openable(a.browser_download_url)) {

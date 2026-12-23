@@ -61,13 +61,13 @@ app asks whether to bring the songs back.
 | `deletableSamples`, `trashUserSamples` | no | no "Delete sounds" button |
 | `hotkeysApply` and the rest of 60 | no | Settings has no Global shortcuts |
 | `setMenuBarMode`, `setLoginItem`, … (90) | no | no menu-bar rows; closing the window ends the app |
-| `update…` (70) | no | no request to GitHub at all; About has "Newer versions…", a link |
+| `updateInfo`, `updateSetEnabled`, `updateFetch`, `updateSaveCache`, `updateOpen`, `updateInstall`, `updateInstallStatus` | yes | `src/update/update.h`: only releases tagged `windows-…`; Settings › PC › Updates off = no request. The setup installs it, the zip version only gets the download |
 | `remoteInfo`, `remoteSetEnabled`, `remoteNewCode`, `remoteForgetAll`, `remoteSetFull`, `remoteAllow`, `remoteAllowScope`, `remoteDeny`, `remoteSetControl`, `remoteSetCharts`, `remoteSetPhonesCanApprove`, `remoteRemove`, `remoteRemovePairing`, `remotePublish`, `remoteReply` | yes | Settings › PC › Phone remote, off by default; `settings.json` "remote". What Windows' firewall and the kind of network say is shown (`net_look_win.cpp` only reads) |
 | `garageBand…` (80) | no | Sounds & Samples says how to bring packs from a Mac |
 | `au…` (95) | no | a song's Audio Unit says "it plays in Worship Rig on the Mac" |
 | plugins | no | no Plugins category; a plugin's own songs play as songs |
 
-The files 60, 70, 80, 90 and 95 return at once when the platform isn't `macos`, so their members don't
+The files 60, 80, 90 and 95 return at once when the platform isn't `macos`, so their members don't
 exist and the page leaves the controls out, as on the iPad. Settings › About names what is missing. An unknown call
 answers `{error}`.
 

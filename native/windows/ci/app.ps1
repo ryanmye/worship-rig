@@ -160,6 +160,25 @@ else {
     $p = Start-Process -Wait -PassThru (Join-Path $release "$base-setup.exe") -ArgumentList $quiet
     $in = ($p.ExitCode -eq 0) -and (Test-Path "$to\Worship Rig.exe") -and (Test-Path "$to\app\index.html") -and (Test-Path $link) -and (Test-Path $entry)
     if ($in) { SelfTest "$to\Worship Rig.exe" 'installed' 'Self-test of the installed app' $mac }
+    # the app's own update: the same setup as the app starts it. It waits for that process, installs over what is there,
+    # leaves its line and opens the app again
+    $updated = $false
+    if ($in) {
+      $line = Join-Path $env:LOCALAPPDATA 'Worship Rig\update-result.txt'
+      $old = Start-Process -PassThru powershell -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 6' -WindowStyle Hidden
+      $null = $old.Handle
+      Set-Content "$to\app\old-version.txt" 'x'
+      $p = Start-Process -Wait -PassThru (Join-Path $release "$base-setup.exe") -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/RIGUPDATE=1', "/RIGPID=$($old.Id)", "/LOG=`"$(Join-Path $logs 'update.log')`""
+      $waited = $old.HasExited
+      for ($i = 0; $i -lt 40 -and -not ($again = Get-Process 'Worship Rig' -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+      # the app may have read its line already: then its log says so
+      $said = "$(if (Test-Path $line) { Get-Content $line }) $(Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Worship Rig\logs') -File -ErrorAction SilentlyContinue | Get-Content -Encoding utf8 | Select-String 'update: the last one says')"
+      $updated = $p.ExitCode -eq 0 -and $waited -and $again -and $said -match "ok $([regex]::Escape($version))" -and -not (Test-Path "$to\app\old-version.txt")
+      Say "Update over itself: $(if ($updated) { 'ok' } else { "FAILED (exit $($p.ExitCode), waited $waited, opened again $([bool]$again), said '$said')" })"
+      if (-not $updated) { $bad = $true }
+      Get-Process 'Worship Rig' -ErrorAction SilentlyContinue | Stop-Process -Force
+      Start-Sleep 3
+    }
     if ($in) { Start-Process -Wait "$to\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' }
     for ($i = 0; $i -lt 60 -and (Test-Path $to); $i++) { Start-Sleep 1 }  # it finishes from a copy of itself
     $gone = -not (Test-Path $to) -and -not (Test-Path $link) -and -not (Test-Path $entry)

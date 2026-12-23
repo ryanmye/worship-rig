@@ -188,6 +188,7 @@ void App::ops() {
   opPads();
   opApp();
   opRemote();
+  opUpdates();
 }
 
 void App::opBackups() {

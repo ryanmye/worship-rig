@@ -42,6 +42,7 @@ endif()
 add_test(NAME unit.win-shell COMMAND win_shell_tests)
 add_subdirectory(src/plugins/base)
 add_subdirectory(src/plugins/store)
+add_subdirectory(src/update)
 add_subdirectory(src/plugins/run)
 add_subdirectory(src/remote)
 if(NOT WIN32)
@@ -63,7 +64,7 @@ string(REPLACE "." "," RIG_WIN_NUMBERS "${RIG_WIN_BASE}")
 configure_file(res/app.rc.in ${gen}/app.rc @ONLY)
 
 add_executable(worship_rig WIN32
-  src/shell/main.cpp src/shell/app.cpp src/shell/ops.cpp src/shell/webview.cpp src/shell/crash.cpp src/shell/selftest.cpp
+  src/shell/main.cpp src/shell/app.cpp src/shell/ops.cpp src/shell/ops_update.cpp src/shell/webview.cpp src/shell/crash.cpp src/shell/selftest.cpp
   src/remote/selftest_remote.cpp
   ${gen}/page_scripts.h ${gen}/app.rc)
 set_target_properties(worship_rig PROPERTIES OUTPUT_NAME "Worship Rig")
@@ -71,7 +72,7 @@ target_include_directories(worship_rig PRIVATE ${gen} res)
 target_include_directories(worship_rig SYSTEM PRIVATE ${WEBVIEW2_SDK}/build/native/include)
 target_compile_definitions(worship_rig PRIVATE RIG_WIN_VERSION="${RIG_WIN_VERSION}" UNICODE _UNICODE NOMINMAX
   WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000008)
-target_link_libraries(worship_rig PRIVATE win_shell_files rig_core rig_hostkit win_io win_remote
+target_link_libraries(worship_rig PRIVATE win_update win_shell_files rig_core rig_hostkit win_io win_remote
   user32 gdi32 shell32 ole32 oleaut32 advapi32 shlwapi comctl32 dwmapi uuid version psapi wtsapi32)
 rig_target_defaults(worship_rig)
 if(MSVC)
