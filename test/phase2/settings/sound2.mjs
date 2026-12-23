@@ -35,6 +35,7 @@ export async function runBridge({ browser, createServer, ROOT, SHOTS, results })
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   const notes = [];
   const T = async (name, fn) => {
+    if (process.env.RIG_ONLY && !new RegExp(process.env.RIG_ONLY).test(name)) return;
     const t0 = Date.now();
     try {
       await fn();
