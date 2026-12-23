@@ -2,14 +2,7 @@
 // Node's error texts); JS object semantics through js_json.h (key order of spreads and assignments, String()).
 #include "samples.h"
 
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
-#include <atomic>
-#include <cerrno>
 #include <cmath>
-#include <cstring>
 #include <optional>
 #include <unordered_set>
 
@@ -264,8 +257,8 @@ SampleScan scanUserSamples(const std::vector<std::string> &roots) {
   bool capped = false;
   for (const std::string &root : roots) {
     std::string rootReal;
-    struct stat st;
-    if (!fsRealpath(root, &rootReal, nullptr) || !fsStat(rootReal, &st, nullptr) || !S_ISDIR(st.st_mode)) continue;
+    FsStat st;
+    if (!fsRealpath(root, &rootReal, nullptr) || !fsStat(rootReal, &st, nullptr) || !isDirectory(st)) continue;
     std::vector<Dirent> list;
     FsError err;
     if (!fsReaddir(rootReal, &list, &err)) {
@@ -288,9 +281,9 @@ SampleScan scanUserSamples(const std::vector<std::string> &roots) {
         continue;
       }
       std::string dir;
-      struct stat ds;
+      FsStat ds;
       if (!fsRealpath(jsPathJoin(rootReal, slug), &dir, nullptr) || !fsStat(dir, &ds, nullptr) ||
-          !S_ISDIR(ds.st_mode)) {
+          !isDirectory(ds)) {
         continue;
       }
       if (!within(rootReal, dir)) {
@@ -301,7 +294,7 @@ SampleScan scanUserSamples(const std::vector<std::string> &roots) {
       const std::string label = join3(root, slug, "manifest.json");
       const std::string mf = jsPathJoin(dir, "manifest.json");
       std::string text;
-      struct stat ms;
+      FsStat ms;
       if (!fsStat(mf, &ms, &err)) {
         if (!err.enoent) s.errors.push_back(label + ": " + err.message);
         continue;
@@ -487,53 +480,6 @@ std::string coreSafeJson(const std::string &json) {
 
 std::optional<std::string> safeRelPath(const JVal *rel) {
   return safeRel(rel);
-}
-
-bool writeFileAtomic(const std::string &path, const std::string &data, std::string *err) {
-  auto fail = [&](const std::string &what) {
-    if (err) *err = what + ": " + std::strerror(errno);
-    return false;
-  };
-  const std::size_t slash = path.find_last_of('/');
-  if (slash != std::string::npos && slash > 0) {  // mkdir -p of the parent
-    const std::string parent = path.substr(0, slash);
-    for (std::size_t i = 1; i <= parent.size(); ++i) {
-      if (i == parent.size() || parent[i] == '/') {
-        const std::string p = parent.substr(0, i);
-        if (::mkdir(p.c_str(), 0755) != 0 && errno != EEXIST) return fail("mkdir " + p);
-      }
-    }
-  }
-  static std::atomic<unsigned> seq{0};  // two writers in one process (the shell's queue, devhost's threads) never share
-  const std::string tmp = path + ".tmp-" + std::to_string(::getpid()) + "-" + std::to_string(seq++);
-  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-  if (fd < 0) return fail("open " + tmp);
-  std::size_t done = 0;
-  while (done < data.size()) {
-    const ssize_t n = ::write(fd, data.data() + done, data.size() - done);
-    if (n < 0) {
-      if (errno == EINTR) continue;
-      const int e = errno;
-      ::close(fd);
-      ::unlink(tmp.c_str());
-      errno = e;
-      return fail("write " + tmp);
-    }
-    done += static_cast<std::size_t>(n);
-  }
-  if (::close(fd) != 0) {
-    const int e = errno;
-    ::unlink(tmp.c_str());
-    errno = e;
-    return fail("close " + tmp);
-  }
-  if (::rename(tmp.c_str(), path.c_str()) != 0) {
-    const int e = errno;
-    ::unlink(tmp.c_str());
-    errno = e;
-    return fail("rename " + path);
-  }
-  return true;
 }
 
 }  // namespace rig::hostkit

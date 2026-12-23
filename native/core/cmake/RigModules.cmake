@@ -31,3 +31,9 @@ function(rig_test_suites sources out)
   list(SORT _all)
   set(${out} "${_all}" PARENT_SCOPE)
 endfunction()
+
+# rig_skipped_test(<name> <why>): a ctest that this system can't run, listed as Skipped with its reason.
+function(rig_skipped_test name why)
+  add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} -E echo "RIG-SKIP ${name}: ${why}")
+  set_tests_properties(${name} PROPERTIES SKIP_REGULAR_EXPRESSION "RIG-SKIP")
+endfunction()

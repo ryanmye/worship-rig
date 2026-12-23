@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -40,8 +41,9 @@ struct TempDir {
     std::free(real);
   }
   ~TempDir() {
-    const std::string cmd = "rm -rf '" + path + "'";
-    if (std::system(cmd.c_str()) != 0) MESSAGE("could not remove " << path);
+    std::error_code ec;
+    std::filesystem::remove_all(std::filesystem::path(std::u8string(path.begin(), path.end())), ec);
+    if (ec) MESSAGE("could not remove " << path);
   }
   std::string file(const std::string &rel, const std::string &body) const {
     const std::string p = path + "/" + rel;
