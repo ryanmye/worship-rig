@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "drone/drone_core.h"
@@ -90,7 +91,9 @@ TEST_SUITE("drone_cpu") {
     const long alloc0 = rigtest::g_rtAllocs;
     Host h;
     rig::drone::DroneCore d(h, rig::rngFor(1, "drone"));
-    rig::drone::DroneUnit u(44100, d.unitInit(-8.5));
+    // the units on the heap, as the core has them (0.7 MB each; a Windows stack is 1 MB)
+    const auto unit = std::make_unique<rig::drone::DroneUnit>(44100, d.unitInit(-8.5));
+    rig::drone::DroneUnit &u = *unit;
     rig::drone::DroneCore::Config c;
     c.mode = "synth";
     c.gain = 1;
@@ -124,7 +127,8 @@ TEST_SUITE("drone_cpu") {
     REQUIRE(loop.buffer);
     Host h2;
     rig::drone::DroneCore d2(h2, rig::rngFor(1, "drone"));
-    rig::drone::DroneUnit u2(44100, d2.unitInit(0));
+    const auto unit2 = std::make_unique<rig::drone::DroneUnit>(44100, d2.unitInit(0));
+    rig::drone::DroneUnit &u2 = *unit2;
     d2.playLoopTest(r, 0);
     const double frozen = run(h2, u2, 0, 1000);
     std::printf("[drone_cpu] frozen loop %.1f us per quantum (%.1f%%)\n", frozen, 100 * frozen / q);
