@@ -133,12 +133,16 @@ jobs:
 
   # Real WASAPI, on a machine of its own: it installs a third-party sound driver and trusts its publisher, so nothing
   # here is published. It shows when it fails; `publish` doesn't wait for it. Alone, on the files of an earlier run:
-  # gh workflow run windows.yml --ref v2-native -f parts=sound -f from_run=<id>
+  #   gh workflow run windows.yml --ref v2-native -f parts=sound -f from_run=<id>
   sound:
     if: ${{ !cancelled() && inputs.parts != 'core' }}
     needs: app
-    runs-on: windows-2025
-    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 32
     permissions:
       contents: read
       actions: read
@@ -157,16 +161,69 @@ jobs:
           path: native/windows/out/app
           run-id: ${{ inputs.from_run || github.run_id }}
           github-token: ${{ github.token }}
-      - name: A virtual sound card, and what we play through it
+      - name: A virtual sound card
+        id: card
+        if: success()
         shell: pwsh
-        timeout-minutes: 18  # it ends by itself in 15
-        run: ./native/windows/ci/sound.ps1
+        timeout-minutes: 4
+        run: ./native/windows/ci/sound.ps1 -Step card
       - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows-sound-logs
-          path: native/windows/out/sound
-          if-no-files-found: ignore
+        if: ${{ always() && steps.card.outcome != 'skipped' }}
+        with: { name: "sound-${{ matrix.os }}-card", path: native/windows/out/sound/card, if-no-files-found: ignore, retention-days: 14 }
+      - name: The outputs Windows makes of it
+        id: outputs
+        if: success()
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./native/windows/ci/sound.ps1 -Step outputs
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.outputs.outcome != 'skipped' }}
+        with: { name: "sound-${{ matrix.os }}-outputs", path: native/windows/out/sound/outputs, if-no-files-found: ignore, retention-days: 14 }
+      - name: The probe and each buffer size
+        id: first
+        if: ${{ !cancelled() && steps.outputs.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./native/windows/ci/sound.ps1 -Step first
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.first.outcome != 'skipped' }}
+        with: { name: "sound-${{ matrix.os }}-first", path: native/windows/out/sound/first, if-no-files-found: ignore, retention-days: 14 }
+      - name: A minute without a dropout
+        id: minute
+        if: ${{ !cancelled() && steps.outputs.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./native/windows/ci/sound.ps1 -Step minute
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.minute.outcome != 'skipped' }}
+        with: { name: "sound-${{ matrix.os }}-minute", path: native/windows/out/sound/minute, if-no-files-found: ignore, retention-days: 14 }
+      - name: The app itself
+        id: app
+        if: ${{ !cancelled() && steps.outputs.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./native/windows/ci/sound.ps1 -Step app
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.app.outcome != 'skipped' }}
+        with: { name: "sound-${{ matrix.os }}-app", path: native/windows/out/sound/app, if-no-files-found: ignore, retention-days: 14 }
+      - name: The rate changes while it plays
+        id: rate
+        if: ${{ !cancelled() && steps.outputs.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./native/windows/ci/sound.ps1 -Step rate
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.rate.outcome != 'skipped' }}
+        with: { name: "sound-${{ matrix.os }}-rate", path: native/windows/out/sound/rate, if-no-files-found: ignore, retention-days: 14 }
+      - name: The device goes and comes back  # last, as it may take the machine down
+        id: off-on
+        if: ${{ !cancelled() && steps.outputs.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./native/windows/ci/sound.ps1 -Step off-on
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.off-on.outcome != 'skipped' }}
+        with: { name: "sound-${{ matrix.os }}-off-on", path: native/windows/out/sound/off-on, if-no-files-found: ignore, retention-days: 14 }
 
   publish:
     if: inputs.publish != '' && inputs.parts == 'all'
