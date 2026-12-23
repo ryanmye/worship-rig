@@ -18629,6 +18629,17 @@ untouched; no new third-party code; no bridge change.
   `window.rig.audioUnits` (Mac app only). **Chooser**: `o.audioUnits`.
 - **Remote**: the feed leaves `instrument.state` out; `set songs.*.instrument.state` is refused; a slot written by a remote keeps the Mac's.
 
+### Its window: always an answer (after 2.8)
+
+- `auOpenWindow` answers within 10 s whatever macOS does: `{error: 'no answer'}` then, `{error: 'not ready'}` at once when the plugin
+  hangs, ends, fails or goes. The page says "Its window could not be opened. Try again in a moment." A window that comes later still opens.
+  Before, nothing answered when the plugin's process stood still, and the button did nothing, for as long as Rig ran.
+- Found when GitHub's Intel Mac's self-test stood still for 330 s in that one call (run 51261751067), Rig itself running on. Why macOS
+  gave no window that time is not known.
+- Self-test: `audio-units` asks for the window while the plugin's process is stopped and must get a no; every wait of the row has an end, and
+  a window that isn't given is asked for once more, as a person would. `RIG_SELFTEST_OUT` (check.sh sets it): the stacks of Rig and of the
+  plugins' process (`hang-*.txt`) when that happens, or when no row has reported for 60 s (`RIG_SELFTEST_QUIET`).
+
 ## INTEL (2.6): the Mac app for x86_64 (D93)
 
 - `package-release.sh --arch arm64|x64` (default arm64, output unchanged) and `build-core.sh --arch arm64|x86_64` (own build folder).
