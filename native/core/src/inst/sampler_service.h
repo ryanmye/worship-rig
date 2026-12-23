@@ -89,6 +89,14 @@ class SamplerService final : public Service {
   void armGrow(double t);
   void grow(double t);
   std::uint64_t built_ = 0, lateTables_ = 0;
+  // LEAN (D94): samplers of songs that load only the samples their keys use (slots.<i>.reach). A key outside plays the
+  // nearest sample there is; its own is asked for within a fifth of a second and stays.
+  std::vector<std::shared_ptr<Load>> reach_;
+  bool reachArmed_ = false;
+  std::uint64_t reached_ = 0;
+  void armReach(double t);
+  void lookReach(double t);
+  void request(const std::shared_ptr<Load> &ld, std::size_t entry, int priority);
 };
 
 }  // namespace rig

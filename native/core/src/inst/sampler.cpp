@@ -418,8 +418,10 @@ void SamplerInstrument::process(const RenderContext &ctx, UnitIO &io) {
   pool_.forEach([&](int slot, Voice &v) {
     v.src.process(ctx.frame0, sr_, bp, n);
     const unsigned nch = v.src.channels();
-    if (v.useLp)
-      for (unsigned c = 0; c < nch; ++c) v.lp[c].process(buf[c], buf[c], n);
+    if (v.useLp) {
+      wa::Biquad *const lp[1] = {v.lp};
+      wa::Biquad::chain(lp, 1, bp, nch, n);
+    }
     bool constant = true;
     v.env.values(g, &constant, n, ctx.frame0, sr_);
     if (v.fadeLen > 0) applyFadeIn(v, g, constant, n);  // ATTACK (D72)

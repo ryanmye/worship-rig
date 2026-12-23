@@ -36,7 +36,8 @@ wa::Param *MasterEq::gain(int band) {
 void MasterEq::process(Bus &bus, std::int64_t frame0, double sampleRate) {
   const unsigned nch = std::clamp(bus.channels, 1u, 2u);
   float *ch[2] = {bus.ch[0], bus.ch[1]};
-  for (auto &f : impl_->bq) f.process(ch, nch, kQ, frame0, sampleRate);
+  wa::BiquadFilter *const chain[3] = {&impl_->bq[0], &impl_->bq[1], &impl_->bq[2]};
+  wa::BiquadFilter::chain(chain, 3, ch, nch, kQ, frame0, sampleRate);
 }
 
 }  // namespace rig

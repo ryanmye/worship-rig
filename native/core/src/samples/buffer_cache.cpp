@@ -5,6 +5,7 @@
 #include <cmath>
 #include <thread>
 
+#include "samples/manifest.h"
 #include "samples/resampler.h"
 
 namespace rig::samples {
@@ -82,7 +83,7 @@ double maxOfKey(const std::string &key) {
 }
 std::string groupOf(const std::string &k) {
   const std::string u = urlOfKey(k);
-  return u.substr(0, u.find_last_of('/') + 1) + k.substr(u.size());
+  return u.substr(0, u.find_last_of('/') + 1) + k.substr(fileOf(u).size());  // LEAN (D94): the 16-bit ones by themselves
 }
 std::string numToKey(double m) {  // JS `${m}`: integers without a decimal point
   char b[40];
@@ -450,6 +451,7 @@ Storage BufferCache::storageFor(const DecodeOpts &opts) const {
 
 int BufferCache::bytesPerSampleOf(const std::string &url) const {
   auto s = sources_.find(url);
+  if (s == sources_.end() && fileOf(url).size() != url.size() && !cfg_.forceF32) return 2;  // LEAN (D94)
   return storageFor(s != sources_.end() ? s->second.second : DecodeOpts{}) == Storage::I16 ? 2 : 4;
 }
 
@@ -508,7 +510,7 @@ void BufferCache::requestJob(const SampleJob &job, int priority, bool takeRef, R
   inflight_[key].push_back({takeRef, std::move(ready)});
   ++posted_;
   LoadRequest rq;
-  rq.url = job.url;
+  rq.url = fileOf(job.url);  // LEAN (D94)
   rq.midi = job.midi;
   rq.opts = job.opts;
   rq.engineRate = cfg_.engineRate;
@@ -586,7 +588,7 @@ void BufferCache::finish(Done &d) {
   if (d.out.status != LoadOutcome::Status::Ok || !d.out.buffer) {
     const bool first = failed_.find(d.url) == failed_.end();
     failed_[d.url] = {now(), d.out.status != LoadOutcome::Status::Transient};
-    if (first && cfg_.warn) cfg_.warn("Sample missing or undecodable, skipped: " + d.url + " (" + d.out.error + ")");
+    if (first && cfg_.warn) cfg_.warn("Sample missing or undecodable, skipped: " + fileOf(d.url) + " (" + d.out.error + ")");
   } else if (d.out.buffer->sampleRate != cfg_.engineRate) {
     // the engine rate changed while this decoded: not a failure, the caller asks again at the new rate
   } else {
@@ -605,7 +607,7 @@ void BufferCache::finish(Done &d) {
         if (!capWarned_ && cfg_.warnMemory) {
           capWarned_ = true;
           cfg_.warnMemory("sample cache full (" + std::to_string(cfg_.hardCapBytes / (1024 * 1024)) +
-                          " MB cap): " + d.url + " and later samples are not loaded until memory frees");
+                          " MB cap): " + fileOf(d.url) + " and later samples are not loaded until memory frees");
         }
       } else {
         capWarned_ = false;  // T00c: a load fits again, the next refusal warns again
@@ -678,7 +680,7 @@ void BufferCache::supersede(const std::string &legacyKey, const std::string &lon
 BufferCache::Invalidated BufferCache::invalidate(const std::vector<std::string> &urls) {
   Invalidated r;
   std::set<std::string> set;
-  for (const auto &u : urls) set.insert(urlOfKey(u));
+  for (const auto &u : urls) set.insert(urlOfKey(u)), set.insert(urlOfKey(u) + kHalfSep);  // LEAN (D94): both kinds
   for (const auto &u : set) {
     r.failed += static_cast<int>(failed_.erase(u));
     // review F2 K1/K2: every invalidated url counts as dropped, not only those whose entry goes: a cleared failure

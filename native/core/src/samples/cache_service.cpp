@@ -214,10 +214,11 @@ void CacheServiceImpl::refreshPinJobs() {
         for (const SampleRef &s : L.samples) byUrl[s.url] = d;
   for (auto &pj : pinJobs_) {
     SampleJob &job = pj.second;
-    auto it = byUrl.find(job.url);
+    auto it = byUrl.find(fileOf(job.url));
     if (it == byUrl.end()) continue;
     const bool longCap = job.opts.maxSec > 0;
     job.opts = it->second->decodeOpts;
+    if (fileOf(job.url) != job.url) job.opts.storeInt16 = true;  // LEAN (D94)
     if (!longCap) {
       job.opts.maxSec = 0;
       continue;
@@ -248,6 +249,20 @@ std::vector<rig::PatchSpec> CacheServiceImpl::parsePatches(const yyjson_val *pat
   return out;
 }
 
+// ---- LEAN (D94): what a place needs ------------------------------------------------------------------------------
+
+const SamplerDef *CacheServiceImpl::defOf(const rig::SlotPatch &s) const {
+  const SamplerDef *d = s.present && s.instType == "sampler" ? registry_.find(s.instId) : nullptr;
+  if (!d || (!s.half && !s.hasReach())) return d;
+  DecodeOpts asked = d->decodeOpts;
+  asked.storeInt16 = true;
+  // no second copy where they are 16-bit anyway (the instrument's own storage, the iPad) or never may be
+  const bool half = s.half && cache_.storageFor(d->decodeOpts) != Storage::I16 && cache_.storageFor(asked) == Storage::I16;
+  if (!s.hasReach()) return registry_.light(*d, half, 1, 0);
+  const int by = 12 * s.octave + s.transpose;
+  return registry_.light(*d, half, std::clamp(s.reachLo + by, 0, 127), std::clamp(s.reachHi + by, 0, 127));
+}
+
 // ---- NEXTSONG (D91): the first notes ---------------------------------------------------------------------------
 
 std::shared_ptr<PlayedNotes> CacheServiceImpl::startPlayed(const std::string &id) {
@@ -271,7 +286,7 @@ const PlayedNotes *CacheServiceImpl::lastPlayed(const std::string &id) const {
 std::vector<std::string> CacheServiceImpl::firstLoadKeys(const rig::PatchSpec &patch) const {
   std::vector<std::string> out;
   for (const auto &s : patch.slots) {
-    const SamplerDef *def = s.present && s.instType == "sampler" ? registry_.find(s.instId) : nullptr;
+    const SamplerDef *def = defOf(s);
     if (!def) continue;
     const std::vector<char> first = firstNotes(*def, lastPlayed(def->id));
     std::size_t k = 0;
@@ -308,7 +323,7 @@ CacheServiceImpl::JobList CacheServiceImpl::sampleJobs(const std::vector<rig::Pa
     if (rest && (parts.empty() || parts[pi])) continue;
     for (const auto &s : patches[pi].slots) {
       if (!s.present || s.instType != "sampler") continue;
-      const SamplerDef *def = registry_.find(s.instId);
+      const SamplerDef *def = defOf(s);
       if (!def) continue;
       const std::vector<char> first = parts.empty() ? std::vector<char>{} : firstNotes(*def, lastPlayed(def->id));
       std::size_t fi = 0;
@@ -338,7 +353,7 @@ std::vector<std::string> CacheServiceImpl::samplerLoadKeys(const rig::PatchSpec 
   std::vector<std::string> out;
   for (const auto &s : patch.slots) {
     if (!s.present || s.instType != "sampler") continue;
-    const SamplerDef *def = registry_.find(s.instId);
+    const SamplerDef *def = defOf(s);
     if (!def) continue;
     for (const Layer &L : def->layers)
       for (const SampleRef &smp : L.samples) out.push_back(cache_.keyOf(smp.url, smp.midi, def->decodeOpts.maxSec));
@@ -356,7 +371,7 @@ std::vector<std::string> CacheServiceImpl::protectKeys(const std::vector<const r
     if (!p) continue;
     for (const auto &s : p->slots) {
       if (!s.present || s.instType != "sampler") continue;
-      const SamplerDef *def = registry_.find(s.instId);
+      const SamplerDef *def = defOf(s);
       if (!def) continue;
       const double m = def->decodeOpts.maxSec;
       for (const Layer &L : def->layers)
@@ -636,14 +651,20 @@ std::string CacheServiceImpl::sampleStatus(const yyjson_val *patches) {
   failed.beginArray();
   first.beginArray();
   for (const auto &p : parsePatches(patches)) {
-    const auto st = statusOf(p);
-    loaded.elemBool(st.first);
-    failed.elemBool(st.second);
-    const bool f = st.first || statusOf(p, true).first;
-    first.elemBool(f);
+    auto st = statusOf(p);
+    bool f = st.first || statusOf(p, true).first;
     // Lane F2: a one-sampler patch (the shim's request shape) tells the shim that sampler's state: it is known now
     const std::vector<std::string> ids = samplerIds({p});
-    if (ids.size() == 1) reported_[ids[0]] = {st.first, f};
+    if (ids.size() == 1) {
+      if (!st.first && lightSeen_.count(ids[0])) {  // LEAN (D94)
+        const auto l = loadedOf(ids[0]);
+        st.first = l.first, f = f || l.second;
+      }
+      reported_[ids[0]] = {st.first, f};
+    }
+    loaded.elemBool(st.first);
+    failed.elemBool(st.second);
+    first.elemBool(f);
   }
   loaded.endArray();
   failed.endArray();
@@ -664,8 +685,10 @@ std::vector<std::string> CacheServiceImpl::samplerIds(const std::vector<rig::Pat
   std::vector<std::string> out;
   for (const auto &p : patches)
     for (const auto &s : p.slots)
-      if (s.present && s.instType == "sampler" && std::find(out.begin(), out.end(), s.instId) == out.end())
-        out.push_back(s.instId);
+      if (s.present && s.instType == "sampler") {
+        if (std::find(out.begin(), out.end(), s.instId) == out.end()) out.push_back(s.instId);
+        if (s.half || s.hasReach()) noteLight(s);
+      }
   return out;
 }
 
@@ -675,7 +698,27 @@ std::pair<bool, bool> CacheServiceImpl::loadedOf(const std::string &id) const {
   one.slots[0].instType = "sampler";
   one.slots[0].instId = id;
   const bool all = statusOf(one).first;
-  return {all, all || statusOf(one, true).first};
+  std::pair<bool, bool> r{all, all || statusOf(one, true).first};
+  // LEAN (D94): the shim asks by instrument. One that a song has in its lighter form is there when that form is
+  if (auto it = lightSeen_.find(id); it != lightSeen_.end())
+    for (const rig::SlotPatch &s : it->second) {
+      if (r.first) break;
+      one.slots[0] = s;
+      const bool lit = statusOf(one).first;
+      r = {lit, r.second || lit || statusOf(one, true).first};
+    }
+  return r;
+}
+
+void CacheServiceImpl::noteLight(const rig::SlotPatch &s) const {
+  auto &v = lightSeen_[s.instId];
+  const auto same = [&](const rig::SlotPatch &o) {
+    return o.half == s.half && o.reachLo == s.reachLo && o.reachHi == s.reachHi && o.octave == s.octave &&
+           o.transpose == s.transpose;
+  };
+  if (std::any_of(v.begin(), v.end(), same)) return;
+  if (v.size() >= 8) v.erase(v.begin());
+  v.push_back(s);
 }
 
 void CacheServiceImpl::emitSamples(const std::vector<std::string> &ids) {
@@ -713,7 +756,7 @@ bool CacheServiceImpl::usesAny(const std::string &id, const std::set<std::string
   if (!def) return true;
   for (const Layer &L : def->layers)
     for (const SampleRef &smp : L.samples)
-      if (urls.count(smp.url)) return true;
+      if (urls.count(smp.url) || urls.count(smp.url + kHalfSep)) return true;
   return false;
 }
 

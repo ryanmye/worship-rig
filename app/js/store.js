@@ -1006,6 +1006,12 @@ export function validLayerFixed(v) {
   return validFixed(v) ?? undefined;
 }
 
+/** LEAN (D94): [low, high] as whole keys 0..127, low first; null when it is anything else. */
+export function validReach(v) {
+  if (!Array.isArray(v) || v.length !== 2 || !v.every((k) => Number.isInteger(k) && k >= 0 && k <= 127)) return null;
+  return v[0] <= v[1] ? [v[0], v[1]] : [v[1], v[0]];
+}
+
 export function normalizeSlot(raw, i) {
   if (!isObj(raw) || !isInstrumentRef(raw.instrument)) return null;
   const inst = auRef(raw.instrument) || { ...raw.instrument, type: raw.instrument.type, id: raw.instrument.id };
@@ -1035,6 +1041,12 @@ export function normalizeSlot(raw, i) {
     let o = out;
     for (const s of segs.slice(0, -1)) o = o[s] = { ...(isObj(o[s]) ? o[s] : {}) };
     o[segs[segs.length - 1]] = c;
+  }
+  // LEAN (D94): the keys whose samples are loaded ahead (slots.<i>.reach); absent = the whole instrument
+  if (hasOwn(out, 'reach')) {
+    const r = validReach(raw.reach);
+    if (r) out.reach = r;
+    else delete out.reach;
   }
   out.params = cleanInstrumentParams(raw.params);
   // KBD (D42): Keyboard / Channel are optional; Any (or a bad value from a hand-edited file) is stored as absent.
@@ -1133,8 +1145,10 @@ export function normalizePatch(raw, { legacy = false } = {}) {
   const swell = isObj(p.swell) ? p.swell : {};
   const vol = isObj(p.volume) ? p.volume : {};
   const n = slotCountOf(p.slots, legacy);
+  const { halfMemory, ...rest } = p;
   return {
-    ...p,
+    ...rest,
+    ...(halfMemory === true ? { halfMemory } : {}), // LEAN (D94): its samples at 16 bits; absent = as the app keeps them
     slots: Array.from({ length: n }, (_, i) => normalizeSlot(slots[i], i)),
     fx: normalizeFx(p.fx),
     modWheel: normalizeWheel(p.modWheel, r.modWheel.target, n),

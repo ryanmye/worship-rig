@@ -18,7 +18,7 @@ import { cleanPluginText, cleanPluginName } from './shared/plugin-text.js';
 import { libraryPlaces } from './views/components/instrument-catalog.js';
 import { parseKey } from './plugin-setlist.js';
 import { blankSong } from './presets.js';
-import { normalizeSong } from './store.js';
+import { normalizeSong, validReach } from './store.js';
 
 export const MAX_OWNED = 64;
 export const NAME_MAX = 60;
@@ -60,7 +60,7 @@ for (const e of PARAMS) {
   for (const s of segs.slice(0, -1)) o = o[s] ||= {};
   o[segs[segs.length - 1]] = e;
 }
-const PLACE_KEYS = Object.freeze(['instrument', 'empty', 'muted', 'range', 'fixedVelocity', 'params',
+const PLACE_KEYS = Object.freeze(['instrument', 'empty', 'muted', 'range', 'reach', 'fixedVelocity', 'params',
   ...Object.keys(PLACE_ROWS), ...Object.keys(NESTED)]);
 /** {reverb: {size: row, …, level: row}, …}: `level` is Rig's returnGain. */
 const FX_ROWS = {};
@@ -71,7 +71,7 @@ for (const e of PARAMS) {
   const m = /^fx\.([a-z]+)\.([A-Za-z]+)$/.exec(e.path);
   if (m) (FX_ROWS[m[1]] ||= {})[m[2] === 'returnGain' ? 'level' : m[2]] = e;
 }
-const SONG_KEYS = Object.freeze(['key', 'tempo', 'volume', 'notes', 'places', 'fx']);
+const SONG_KEYS = Object.freeze(['key', 'tempo', 'volume', 'notes', 'halfMemory', 'places', 'fx']);
 /** A row as Swift checks it: "n" a number, "b" true or false, a list of the words it takes ("#": a number too). */
 const shapeOf = (tree) => Object.fromEntries(Object.entries(tree).map(([k, e]) => [k,
   typeof e.path !== 'string' ? shapeOf(e) : e.unit === 'bool' ? 'b' : e.enum ? [...e.enum]
@@ -165,6 +165,10 @@ function placeOf(p, at) {
     const r = p.range.map((v, i) => rowValue(ROWS.get(`slots.<i>.${i ? 'high' : 'low'}Note`), v, `${at}.range[${i}]`));
     [out.slot.lowNote, out.slot.highNote] = r[0] <= r[1] ? r : [r[1], r[0]];
   }
+  if (p.reach !== undefined) { // LEAN (D94, API 1.6)
+    out.slot.reach = validReach(p.reach);
+    if (!out.slot.reach) throw bad(`${at}.reach: [low, high], whole keys 0-127`);
+  }
   if (p.fixedVelocity !== undefined) {
     const v = p.fixedVelocity;
     if (typeof v !== 'number' || !Number.isFinite(v)) throw bad(`${at}.fixedVelocity: a number`);
@@ -212,6 +216,10 @@ export function parseSong(raw) {
     if (typeof raw.notes !== 'string') throw bad('song.notes: text');
     if (raw.notes.length > NOTES_MAX) throw new Refusal('too-large', `song.notes: at most ${NOTES_MAX} characters`);
     out.notes = cleanNotes(raw.notes);
+  }
+  if (raw.halfMemory !== undefined) { // LEAN (D94, API 1.6)
+    if (typeof raw.halfMemory !== 'boolean') throw bad('song.halfMemory: true or false');
+    out.halfMemory = raw.halfMemory;
   }
   if (!Array.isArray(raw.places) || !raw.places.length) throw bad(`song.places: 1-${MAX_SLOTS} places`);
   if (raw.places.length > MAX_SLOTS) throw new Refusal('too-large', `song.places: at most ${MAX_SLOTS}`);
@@ -345,6 +353,7 @@ export function buildSong(name, p, catalog) {
     tempo: p.tempo });
   delete song.id;
   song.patch.slots = slots;
+  if (p.halfMemory) song.patch.halfMemory = true;
   song.patch.fx.master.volume = p.volume;
   for (const [unit, vals] of Object.entries(p.fx)) {
     const u = song.patch.fx[unit] ||= {};
@@ -385,6 +394,7 @@ export function readSong(song, catalog) {
     }
     if (s.muted === true) Object.assign(out, { level: s.gainBeforeMute, muted: true });
     out.range = [s.lowNote, s.highNote];
+    if (s.reach) out.reach = [...s.reach];
     if (s.fixedVelocity !== undefined) out.fixedVelocity = s.fixedVelocity;
     out.sends = readTree(NESTED.sends, s.sends);
     for (const k of ['touch', 'eq']) if (isObj(s[k])) out[k] = readTree(NESTED[k], s[k]);
@@ -402,7 +412,7 @@ export function readSong(song, catalog) {
   return {
     key: keyName(mod12(song.hearIn), !!song.minor), tempo: song.tempo ?? null, volume: song.patch.fx.master.volume,
     // the user's own notes may be longer than the format's
-    notes: song.notes.slice(0, NOTES_MAX), places, fx,
+    notes: song.notes.slice(0, NOTES_MAX), ...(song.patch.halfMemory ? { halfMemory: true } : {}), places, fx,
   };
 }
 

@@ -108,6 +108,30 @@ test('ranges are Rig\'s; places left out of the format get plain defaults, not t
   assert.ok(!('lowCut' in fx.reverb), 'off is an absent field');
 });
 
+test('LEAN (D94): halfMemory and reach are kept with the song, read back, and absent unless asked for', async () => {
+  const w = world();
+  const r = await w.make('Small', { halfMemory: true, places: [pad({ reach: [36, 84] }), pad({ reach: [80, 40] }), pad()] });
+  const s = song(w.store, r.ret.id);
+  assert.equal(s.patch.halfMemory, true);
+  assert.deepEqual(s.patch.slots.slice(0, 2).map((x) => x.reach), [[36, 84], [40, 80]]);
+  assert.ok(!('reach' in s.patch.slots[2]));
+  assert.deepEqual([s.patch.slots[0].lowNote, s.patch.slots[0].highNote], [0, 127], 'every key still plays');
+  const back = (await w.go('read', { id: r.ret.id })).ret.song;
+  assert.deepEqual([back.halfMemory, back.places[0].reach], [true, [36, 84]]);
+  const plain = song(w.store, (await w.make('Plain', { halfMemory: false, places: [pad()] })).ret.id);
+  assert.ok(!('halfMemory' in plain.patch) && !('reach' in plain.patch.slots[0]));
+  for (const bad of [{ halfMemory: 1 }, { places: [pad({ reach: [1] })] }, { places: [pad({ reach: [0, 128] })] }]) {
+    assert.equal((await w.make('Bad', { places: [pad()], ...bad })).error, 'invalid', JSON.stringify(bad));
+  }
+  // a hand-made file's nonsense goes, a good one stays (patch packs, backups)
+  const id = w.store.addSong({ name: 'File', patch: { halfMemory: 'yes', slots: [
+    { instrument: { type: 'sampler', id: 'user:flute' }, reach: ['a', 2] },
+    { instrument: { type: 'sampler', id: 'user:flute' }, reach: [50, 70] }, null, null] } });
+  const p = song(w.store, typeof id === 'string' ? id : id.id).patch;
+  assert.ok(!('halfMemory' in p) && !('reach' in p.slots[0]));
+  assert.deepEqual(p.slots[1].reach, [50, 70]);
+});
+
 test('the store keeps nothing of a call that the format does not have', async () => {
   const w = world();
   const evil = JSON.parse('{"places":[{"instrument":[{"id":"synth:warm-pad"}],'

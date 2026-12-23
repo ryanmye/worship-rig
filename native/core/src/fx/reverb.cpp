@@ -156,9 +156,13 @@ void ReturnCut::process(float *const ch[2], std::int64_t frame0, double sampleRa
   }
   const double step = (want ? 1 : -1) / (kXfade * sampleRate);
   double mix = mix_;
+  alignas(16) float wet[2][Q];
+  std::memcpy(wet[0], ch[0], sizeof wet[0]);
+  std::memcpy(wet[1], ch[1], sizeof wet[1]);
+  float *const wp[2] = {wet[0], wet[1]};
+  wa::Biquad::stereo(f_, wp, Q);
   for (int c = 0; c < 2; ++c) {
-    alignas(16) float w[Q];
-    f_[c].process(ch[c], w, Q);
+    const float *const w = wet[c];
     mix = mix_;
     for (std::size_t i = 0; i < Q; ++i) {
       mix = std::clamp(mix + step, 0.0, 1.0);
@@ -430,10 +434,9 @@ void ReverbUnit::process(const RenderContext &ctx, UnitIO &io) {
   } else {
     std::memset(x, 0, sizeof x);
   }
-  for (int c = 0; c < 2; ++c) {
-    hpf_[c].process(x[c], x[c], Q);
-    lpf_[c].process(x[c], x[c], Q);
-  }
+  float *const both[2] = {x[0], x[1]};
+  wa::Biquad *const cuts[2] = {hpf_, lpf_};
+  wa::Biquad::chain(cuts, 2, both, 2, Q);
   if (fed_)  // SHIMMER (D77): what came round, one quantum late
     for (std::size_t i = 0; i < Q; ++i) {
       x[0][i] += loopBack_[i];

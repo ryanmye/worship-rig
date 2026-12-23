@@ -67,10 +67,12 @@ enum RigPluginSongPolicy {
     }
 
     /// nil = fine; else the api.md §11.1 code and the words.
-    static func check(_ method: String, _ a: [String: Any]) -> (code: String, message: String)? {
+    /// `minor`: the plugin's own API minor; halfMemory and reach (LEAN, D94) need 1.6.
+    static func check(_ method: String, _ a: [String: Any],
+                      minor: Int = RigPluginAPI.minor) -> (code: String, message: String)? {
         do {
             switch method {
-            case "songs.make": try make(a)
+            case "songs.make": try make(a, minor)
             case "songs.list": try only(a, [], "")
             case "songs.read", "songs.remove":
                 try only(a, ["id"], "")
@@ -119,14 +121,18 @@ enum RigPluginSongPolicy {
         }
     }
 
-    private static func make(_ a: [String: Any]) throws {
+    private static func make(_ a: [String: Any], _ minor: Int) throws {
         try only(a, ["name", "song", "force"], "")
         guard let name = a["name"] as? String, !name.isEmpty, name.count <= 4 * nameMax else {
             throw Refusal(message: "name: 1-\(nameMax) characters")
         }
         if let f = a["force"], !isBool(f) { throw Refusal(message: "force: true or false") }
         guard let song = a["song"] as? [String: Any] else { throw Refusal(message: "song: an object") }
-        try only(song, ["key", "tempo", "volume", "notes", "places", "fx"], "song")
+        try only(song, ["key", "tempo", "volume", "notes", "halfMemory", "places", "fx"], "song")
+        if let h = song["halfMemory"] {
+            if minor < 6 { throw Refusal(message: "song.halfMemory needs plugin API 1.6 (set api to \"1.6\")") }
+            if !isBool(h) { throw Refusal(message: "song.halfMemory: true or false") }
+        }
         if let k = song["key"] {
             guard let s = k as? String, RigPluginManifest.matches(s, "[A-G][#b]?m?") else {
                 throw Refusal(message: "song.key: a key name like G, Bb or F#m")
@@ -144,11 +150,11 @@ enum RigPluginSongPolicy {
             throw Refusal(message: "song.places: 1-\(placesMax) places")
         }
         if places.count > placesMax { throw Refusal(code: "too-large", message: "song.places: at most \(placesMax)") }
-        for (i, p) in places.enumerated() { try checkPlace(p, "places[\(i)]") }
+        for (i, p) in places.enumerated() { try checkPlace(p, "places[\(i)]", minor) }
         if let f = song["fx"] { try fits(f, fx, "fx") }
     }
 
-    private static func checkPlace(_ v: Any, _ at: String) throws {
+    private static func checkPlace(_ v: Any, _ at: String, _ minor: Int) throws {
         guard var p = v as? [String: Any] else { throw Refusal(message: "\(at): an object") }
         guard let wishes = p.removeValue(forKey: "instrument") as? [Any], !wishes.isEmpty else {
             throw Refusal(message: "\(at).instrument: a list of wishes")
@@ -163,6 +169,13 @@ enum RigPluginSongPolicy {
         if let r = p.removeValue(forKey: "range") {
             guard let l = r as? [Any], l.count == 2, l.allSatisfy({ number($0) != nil }) else {
                 throw Refusal(message: "\(at).range: [low, high]")
+            }
+        }
+        if let r = p.removeValue(forKey: "reach") {
+            if minor < 6 { throw Refusal(message: "\(at).reach needs plugin API 1.6 (set api to \"1.6\")") }
+            guard let l = r as? [Any], l.count == 2,
+                  l.allSatisfy({ x in number(x).map { $0 >= 0 && $0 <= 127 && $0 == $0.rounded() } ?? false }) else {
+                throw Refusal(message: "\(at).reach: [low, high], whole keys 0-127")
             }
         }
         if let f = p.removeValue(forKey: "fixedVelocity"), number(f) == nil {

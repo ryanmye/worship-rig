@@ -18,6 +18,7 @@
 namespace rig {
 class Model;
 struct PatchSpec;
+struct SlotPatch;
 }  // namespace rig
 
 namespace rig::samples {
@@ -51,6 +52,8 @@ class CacheServiceImpl final : public rig::CacheService {
   /** NEXTSONG (D91): `parts` = one of "all" | "first" per patch (absent = all): "first" is firstNotes()' share of each
    *  sampler. With parts, a patch's first notes are decoded before its others. `now`: a switch waits for it. */
   std::string estimate(const yyjson_val *patches, const yyjson_val *parts);
+  /** LEAN (D94): the sampler of a place as this song has it: whole, or what `half` and `reach` leave. Null: none. */
+  const SamplerDef *defOf(const rig::SlotPatch &s) const;
   /** NEXTSONG: what a prepare {first} waits for: the first notes of `patch`, less those a shorter decode stands in for. */
   std::vector<std::string> firstLoadKeys(const rig::PatchSpec &patch) const;
   /** NEXTSONG: a new unit of this sampler starts its record; the one before is what "the last time" means. */
@@ -158,6 +161,9 @@ class CacheServiceImpl final : public rig::CacheService {
   std::pair<bool, bool> loadedOf(const std::string &id) const;
   std::map<std::string, std::vector<std::shared_ptr<PlayedNotes>>> played_;
   int pinsDropped_ = 0;  // T00c pin budget
+  // LEAN (D94): the lighter forms songs have asked for, by instrument: the shim knows samplers by their id only
+  mutable std::map<std::string, std::vector<rig::SlotPatch>> lightSeen_;
+  void noteLight(const rig::SlotPatch &s) const;
 };
 
 }  // namespace rig::samples

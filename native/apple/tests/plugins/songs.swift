@@ -32,6 +32,13 @@ func testSongs(_ vectors: URL) {
         expect(got?.code == v["code"] as? String, "songs: \(why): \(got.map { "\($0)" } ?? "fine")")
     }
     expect(RigPluginSongPolicy.kinds.count == 16, "songs: the kind words")
+    // LEAN (D94): the two fields are API 1.6's
+    for (field, song) in [("halfMemory", #"{"halfMemory":true,"places":[{"instrument":[{"kind":"pad"}]}]}"#),
+                          ("reach", #"{"places":[{"instrument":[{"kind":"pad"}],"reach":[36,84]}]}"#)] {
+        let a: [String: Any] = ["name": "x", "song": (try? JSONSerialization.jsonObject(with: Data(song.utf8))) ?? [:]]
+        expect(RigPluginSongPolicy.check("songs.make", a, minor: 5)?.code == "invalid", "songs: \(field) below API 1.6")
+        expect(RigPluginSongPolicy.check("songs.make", a, minor: 6) == nil, "songs: \(field) from API 1.6")
+    }
 
     let make = #"{"name":"Cavern","song":{"places":[{"instrument":[{"kind":"pad"}]}]}}"#
     let force = #"{"name":"Cavern","force":true,"song":{"places":[{"instrument":[{"kind":"pad"}]}]}}"#

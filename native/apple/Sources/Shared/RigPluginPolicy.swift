@@ -1338,6 +1338,14 @@ final class RigPluginSession {
         }
     }
 
+    /// LEAN (D95): a choice with more options than Rig 2.7 and earlier take, in `items` or their rows' items.
+    private static func hasLongChoice(_ items: Any?) -> Bool {
+        (items as? [Any] ?? []).contains { x in isLongChoice(x) || hasLongChoice((x as? [String: Any])?["items"]) }
+    }
+    private static func isLongChoice(_ x: Any?) -> Bool {
+        ((x as? [String: Any])?["options"] as? [Any])?.count ?? 0 > RigPluginPanelRules.optionsMaxBefore16
+    }
+
     /// PANELS (PANEL.md): panel.set / panel.update / settings.set take their §12 bucket (else `rate-limited`, counted
     /// toward the suspension), then their items or values are checked here (RigPluginPanel), so a refused call
     /// changes nothing and never reaches the main page. nil: go on to the method's handler (RigPluginPanels).
@@ -1362,6 +1370,11 @@ final class RigPluginSession {
              "panel.update" where RigPluginSurroundPolicy.minor(manifest) < 5
                 && (a["props"] as? [String: Any])?["mini"] != nil:
             why = .invalid("mini needs plugin API 1.5 (set api to \"1.5\")")
+        // LEAN (D95): so are more than 24 options API 1.6's
+        case "panel.set" where RigPluginSurroundPolicy.minor(manifest) < 6 && Self.hasLongChoice(a["items"]),
+             "panel.update" where RigPluginSurroundPolicy.minor(manifest) < 6 && Self.isLongChoice(a["props"]):
+            why = .invalid("more than \(RigPluginPanelRules.optionsMaxBefore16) options need plugin API 1.6 "
+                           + "(set api to \"1.6\")")
         case "panel.set":
             if case .failure(let e) = panel.set(a) { why = e } else { why = nil }
         case "panel.update":
@@ -1445,7 +1458,7 @@ final class RigPluginSession {
         default: return nil
         }
         if !ok { return limitedHit(now, 1) + [.send(error(id, "rate-limited", "\(method): over its rate"))] }
-        if let why = RigPluginSongPolicy.check(method, a) {
+        if let why = RigPluginSongPolicy.check(method, a, minor: RigPluginSurroundPolicy.minor(manifest)) {
             bump("songsRefused")
             return [.send(error(id, why.code, why.message)), .refused(what: method, code: why.code)]
         }

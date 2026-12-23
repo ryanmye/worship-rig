@@ -253,6 +253,54 @@ try {
     assert.equal(await page.locator('.view-btn').count(), 4);
   });
 
+  await T('LEAN (D95): 48 moods: the name opens a list over the card, a tap picks one, Esc and Done close it', async () => {
+    const many = Array.from({ length: 48 }, (_, i) => `Mood number ${i + 1}`);
+    const long = (over) => plug({ items: items({ mood: { options: many.map(opt), value: opt(many[30]).value, ...over } }) });
+    for (const theme of THEMES.map((t) => t.id)) {
+      await state({ theme });
+      await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme);
+      await show([long()]);
+      assert.deepEqual(await problems(), [], `${theme}: closed`);
+      await tid('mini-card-mood-list').click();
+      assert.equal(await tid('mini-pick').isVisible(), true);
+      const seen = await page.evaluate(() => {
+        const g = document.querySelector('.pick-grid').getBoundingClientRect();
+        const b = [...document.querySelectorAll('.pick-b')];
+        const on = b.find((x) => x.getAttribute('aria-pressed') === 'true');
+        const r = on.getBoundingClientRect();
+        const s = document.querySelector('.pick-sheet').getBoundingClientRect();
+        return { n: b.length, on: on.textContent, inside: r.top >= g.top - 1 && r.bottom <= g.bottom + 1,
+          tall: Math.min(...b.map((x) => x.getBoundingClientRect().height)), focus: document.activeElement === on,
+          wide: b.every((x) => x.getBoundingClientRect().right <= s.right), page: document.scrollingElement.scrollTop };
+      });
+      if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `popover-48-${theme}.png`) });
+      assert.deepEqual({ ...seen, tall: seen.tall >= 43.5 },
+        { n: 48, on: 'Mood number 31', inside: true, tall: true, focus: true, wide: true, page: 0 }, theme);
+      await page.keyboard.press('Escape');
+      assert.equal(await tid('mini-pick').isVisible(), false);
+    }
+    await cmds();
+    await tid('mini-card-mood-list').click();
+    await page.locator('.pick-b', { hasText: /^Mood number 48$/ }).click();
+    assert.equal(await tid('mini-pick').isVisible(), false);
+    assert.equal(await tid('mini-card-mood').textContent(), 'Mood number 48');
+    assert.deepEqual((await cmds()).map((c) => [c.do, c.item, c.value]), [['input', 'mood', opt(many[47]).value]]);
+    await tid('mini-card-mood-next').click(); // the arrows are still there, round the end
+    assert.equal(await tid('mini-card-mood').textContent(), 'Mood number 1');
+    // the plugin moves on by itself while the list is open: the mark follows; a stop closes it
+    await tid('mini-card-mood-list').click();
+    await push([long({ value: opt(many[2]).value })], { ack: 99 });
+    assert.equal(await page.locator('.pick-b[aria-pressed="true"]').textContent(), 'Mood number 3');
+    await tid('mini-pick').locator('.sheet-done').click();
+    assert.equal(await tid('mini-pick').isVisible(), false);
+    await tid('mini-card-mood-list').click();
+    await push([{ ...long(), state: 'stopped', play: 'stopped', canStart: true, items: [] }], { ack: 99 });
+    assert.equal(await tid('mini-pick').isVisible(), false);
+    // a short choice has no list
+    await show([plug()]);
+    assert.equal(await tid('mini-card-mood-list').count(), 0);
+  });
+
   await T('without the Mac’s cards (Electron, a browser): no switch, no error', async () => {
     const p = await openMini(await browser.newContext(), origin, {
       onPage: (x) => x.on('pageerror', (e) => errors.push(String(e))) });

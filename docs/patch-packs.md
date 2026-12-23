@@ -37,6 +37,17 @@ A song can use the pack's own sampler instruments by their engine id, `user:<id>
 id in the pack's `manifest.json`. If an instrument isn't found in any My Samples pack, the server reports it and the
 song is still loaded; that slot simply makes no sound until the instrument is there.
 
+### Songs that need less memory (optional, Rig 2.8)
+
+A song with many large sampled sounds can ask Rig for less. Both fields go in the song's `patch`:
+
+- `"halfMemory": true` keeps the song's samples at 16 bits instead of 32: half the memory. The difference is as quiet as the
+  noise of a CD.
+- `"reach": [36, 84]` on a slot loads only the samples that those keys use (0–127, as played, before the slot's octave and
+  transpose). Other keys still play: at first from the nearest sample there is, then from their own.
+
+Songs without them load as before, also when they use the same instruments.
+
 ### Song bank metadata (optional)
 
 A song file can carry a `bank` block next to `song`. A plain exported song file doesn't have one, and the block

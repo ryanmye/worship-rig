@@ -9,7 +9,7 @@ import { cleanPluginText } from './plugin-text.js';
 /** PANEL.md's numbers (RigPluginPanelRules in Swift). */
 export const PANEL_LIMITS = Object.freeze({
   maxItems: 48, titleMax: 12, labelMax: 40, textMax: 200, optionLabelMax: 24, valueTextMax: 40, optionValueMax: 64,
-  optionsMin: 2, optionsMax: 24, rowMax: 4,
+  optionsMin: 2, optionsMax: 48, rowMax: 4,
   /** ≤ this many options draw as segmented buttons, more as a list (UI-26, views/v6/edit/choice.js SEG_MAX). */
   segMax: 5,
   /** PLUGCARD (2.6, API 1.5): items with `mini: true`, on the menu-bar popover's card. */
@@ -126,7 +126,7 @@ function clean(raw, at, inRow = false) {
       if (has(raw, 'label')) out.label = text(raw.label, `${at}.label`, L.labelMax, false);
       const opts = raw.options;
       if (!Array.isArray(opts) || opts.length < L.optionsMin || opts.length > L.optionsMax) {
-        throw bad(`${at}.options must be a list of 2 to 24 options`);
+        throw bad(`${at}.options must be a list of 2 to ${L.optionsMax} options`);
       }
       out.options = [];
       opts.forEach((o, i) => {
