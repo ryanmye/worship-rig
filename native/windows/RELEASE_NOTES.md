@@ -22,7 +22,7 @@ Windows will probably say **"Windows protected your PC"**, because the app isn't
 - Playing: all built-in sounds, layers, effects, the drone, snapshots, setlists, the metronome, chord charts, Easy Transpose
 - USB keyboards and controllers, and the computer's own keyboard
 - Recording to WAV
-- Your own samples, pads and song packs. Packs made on a Mac play here: copy their folders
+- Your own samples, pads and song packs, also .m4a files
 - Your songs from a Mac: *Export library* there, *Import…* here (both in Settings › Library & Backup). Setlists, snapshots and chord charts come along
 - Automatic backups of your songs
 
