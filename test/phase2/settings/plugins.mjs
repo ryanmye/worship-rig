@@ -1562,6 +1562,32 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           await context.close();
         }
       });
+    await T('Plugins (AFTERGLOW): while a plugin hears the player\'s notes, its row and its page say so', async () => {
+      const { context, page, ev, until, show, plPage } = await open({ plugins: FAKE_PLUGINS });
+      try {
+        const id = 'org.example.stopped';
+        const said = (key) => ev((s) => document.querySelector(s)?.textContent ?? null, `[data-testid="pl-${key}-${id}"]`);
+        const set = (p) => ev(({ i, q }) => {
+          Object.assign(window.__pl.list.find((x) => x.id === i), q);
+          window.__pl.change();
+        }, { i: id, q: p });
+        await show();
+        await until((i) => !!document.querySelector(`[data-testid="pl-row-${i}"]`), id);
+        await set({ permissions: { keys: true }, approved: { keys: true }, enabled: true, state: 'running', hearing: false });
+        await until((i) => document.querySelector(`[data-testid="pl-row-${i}"]`)?.dataset.state === 'running', id);
+        assert.equal(await said('hears'), null, 'it may, but it doesn\'t now');
+        await set({ hearing: true });
+        await until((i) => !!document.querySelector(`[data-testid="pl-hears-${i}"]`), id);
+        assert.equal(await said('hears'), 'Hears your notes');
+        assert.match(await page.getAttribute(`[data-testid="pl-open-${id}"]`, 'aria-label'), /Hears your notes/);
+        await plPage(id);
+        assert.equal(await said('page-hears'), 'Hears your notes');
+        await set({ hearing: false });
+        await until((i) => !document.querySelector(`[data-testid="pl-page-hears-${i}"]`), id);
+      } finally {
+        await context.close();
+      }
+    });
     await T('Plugins (WINDOW): Open window on a running `window` plugin\'s page, and only there', async () => {
       const { context, page, ev, until, show, calls, plPage } = await open({ plugins: FAKE_PLUGINS });
       try {

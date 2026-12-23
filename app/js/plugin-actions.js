@@ -574,7 +574,7 @@ export function createPlayHost(o) {
  * AFTERGLOW (Rig 2.9, plugin API 1.7 `keys`, D97): which plugins hear the player's notes, on the main page.
  *
  * With nobody listening there is no ear at all: nothing is noted, and the controller tells nobody. While somebody
- * listens, shared/plugin-keys.js holds what sounds and what waits for the next bundle (a second), nothing older.
+ * listens, shared/plugin-keys.js holds what sounds and what waits for the next bundle (a second or two), nothing older.
  * Forgotten, with the plugins told (event keys.forget {reason}): a PANIC ('panic'), another song ('song'), a restart of
  * the audio ('audio'). When the last listener's run ends or it stops listening, the ear goes too.
  *
@@ -595,7 +595,7 @@ export function createKeysHost(o) {
   };
   const nowMs = o.now || (() => (globalThis.performance?.now ? globalThis.performance.now() : Date.now()));
   const sec = () => nowMs() / 1000;
-  const TICK_MS = 100;
+  const TICK_MS = 50;
   /** plugin id → {session, t0} */
   const who = new Map();
   let ear = null; // {keys, off, timer}

@@ -16,23 +16,28 @@ import { fakeDoc, fakeEngine, fakeTimers, makeStore, tick } from '../../phase1/s
 
 const swift = fs.readFileSync(new URL('../../../native/apple/Sources/Shared/RigPluginKeysPolicy.swift', import.meta.url), 'utf8');
 
-test('the ear: a note is over when key and pedal have let it go; bundles come a second late', () => {
+test('the ear: a note is over when key and pedal have let it go; told a second after it was struck, one bundle a second', () => {
   const e = createKeysEar();
   e.on(60, 71.6, 'a', 10);
-  assert.equal(e.take(10.9), null);
-  assert.deepEqual(e.take(11), { notes: [], playing: true }, 'it says that somebody plays, not what');
+  assert.deepEqual(e.take(10), { notes: [], playing: true }, 'it says that somebody plays, not what');
   e.pedal(true, 11);
   e.off(60, 'a', 12);
   assert.equal(e.take(20), null, 'the pedal holds it');
   e.on(60, 50, 'a', 21); // struck again under the pedal
+  assert.equal(e.take(21.05), null, 'the rest of a chord may come');
   e.pedal(false, 22);
   e.off(60, 'a', 23);
-  assert.equal(e.take(21.9), null);
-  const b = e.take(23);
+  const b = e.take(23.12);
   assert.deepEqual(b, { notes: [{ note: 60, vel: 72, at: 10, dur: 11 }, { note: 60, vel: 50, at: 21, dur: 2 }], playing: false });
   assert.deepEqual(bundleFor(b, 23, 20), { now: 3, playing: false, notes: [{ note: 60, vel: 50, at: 1, dur: 2 }] },
     'a note from before it listened stays out');
   assert.equal(e.take(99), null);
+  // a short last note: nobody is said to have stopped before it is told
+  e.on(72, 60, 'a', 100);
+  e.off(72, 'a', 100.2);
+  assert.deepEqual(e.take(100.4), { notes: [], playing: true });
+  assert.equal(e.take(101.3), null);
+  assert.deepEqual(e.take(101.4), { notes: [{ note: 72, vel: 60, at: 100, dur: 100.2 - 100 }], playing: false });
 });
 
 test('the ear: two keyboards on one pitch are one note; it never grows; forget leaves nothing', () => {
@@ -48,7 +53,8 @@ test('the ear: two keyboards on one pitch are one note; it never grows; forget l
   }
   assert.equal(e.size, KEYS_CAPS.waitingMax);
   assert.equal(e.take(7).notes.length, KEYS_CAPS.notesPerBundle);
-  assert.equal(e.take(7.5), null, 'the rest a second later');
+  assert.equal(e.take(7.9), null);
+  assert.equal(e.take(8).notes.length, KEYS_CAPS.notesPerBundle, 'the rest a second later');
   e.on(40, 60, 'a', 8);
   e.forget();
   assert.equal(e.size, 0);
@@ -115,7 +121,7 @@ test('only while it listens, only the player, only notes', async () => {
   assert.deepEqual(Object.keys(n).sort(), ['at', 'dur', 'note', 'vel']);
   assert.equal(n.note, 60);
   assert.ok(Math.abs(n.dur - 1.5) < 0.11, 'as long as the pedal held it');
-  assert.ok(w.events[1].data.now - (n.at + n.dur) >= 0.9, 'late');
+  assert.ok(w.events[1].data.now - n.at >= 1, 'late');
   w.host.dispose();
 });
 

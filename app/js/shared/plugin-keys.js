@@ -2,9 +2,10 @@
 // Pure: no DOM, no store, no engine, no timers (the caller passes the time), so test/unit/plugins/keys.test.mjs runs
 // every rule here on its own.
 //
-// Only pitch, loudness, start and length, about a second late, once a note is over. A note is over when its key and the
-// sustain pedal have let it go, so its length says all a listener needs and no pedal, wheel or other controller is ever
-// told. Which keyboard played it is not told either. A plugin's own or another plugin's notes never get here
+// Only pitch, loudness, start and length, once a note is over and never sooner than a second after it was struck, at most
+// one bundle a second. (So a chord that was held is told as soon as the hands leave it: whoever goes on from there has to
+// know at once.) A note is over when its key and the sustain pedal have let it go, so its length says all a listener needs
+// and no pedal, wheel or other controller is ever told. Which keyboard played it is not told either. A plugin's own or another plugin's notes never get here
 // (controller.onPlayerKeys), and there is no audio.
 //
 // Everything is in memory, and small: the notes that sound (one a pitch) and those that wait for the next bundle.
@@ -12,8 +13,10 @@
 
 /** Rig's numbers (api.md §9.13); Swift's RigPluginKeysPolicy has the same ones. */
 export const KEYS_CAPS = Object.freeze({
-  /** a bundle goes this long after the first thing it tells */
+  /** no note is told sooner than this after it was struck, and no bundle comes sooner than this after the last */
   lateSec: 1,
+  /** a chord's notes are let go together: a bundle waits this long for the rest of them */
+  settleSec: 0.12,
   /** notes in one bundle; the rest goes a second later */
   notesPerBundle: 64,
   /** notes waiting for a bundle (more: the oldest go unheard) */
@@ -33,17 +36,17 @@ export function createKeysEar(caps = KEYS_CAPS) {
   const sounding = new Map();
   let pedal = false;
   let over = []; // {note, vel, at, dur}
-  let since = null; // when the first thing that isn't told yet happened
-  let told = false; // what the last bundle said of `playing`
+  let stirred = -Infinity; // when a note last ended
+  let sent = -Infinity; // when the last bundle went
+  let told = false; // what it said of `playing`
 
-  const stir = (t) => { since ??= t; };
   const end = (note, t) => {
     const s = sounding.get(note);
     if (!s) return;
     sounding.delete(note);
     over.push({ note, vel: s.vel, at: s.at, dur: Math.min(caps.durMax, Math.max(0, t - s.at)) });
     if (over.length > caps.waitingMax) over.shift();
-    stir(t);
+    stirred = t;
   };
 
   return {
@@ -56,7 +59,6 @@ export function createKeysEar(caps = KEYS_CAPS) {
       }
       if (s) end(note, t);
       sounding.set(note, { at: t, vel: Math.min(127, Math.max(1, Math.round(vel))), by: new Set([by]) });
-      stir(t);
     },
     off(note, by, t) {
       const s = sounding.get(note);
@@ -70,22 +72,22 @@ export function createKeysEar(caps = KEYS_CAPS) {
     },
     /**
      * The bundle that is due at `t`, or null: {notes: [{note, vel, at, dur}] by their start, playing: whether a note is
-     * held now}. Times are the caller's.
+     * held now, or one that is over is still to be told}. Times are the caller's.
      */
     take(t) {
-      if (since === null || t - since < caps.lateSec) return null;
-      const playing = sounding.size > 0;
-      const notes = over.splice(0, caps.notesPerBundle).sort((a, b) => a.at - b.at || a.note - b.note);
-      since = over.length ? t : null;
-      if (!notes.length && playing === told) return null;
+      if (t - sent < caps.lateSec || (t - stirred < caps.settleSec)) return null;
+      const old = over.filter((n) => t - n.at >= caps.lateSec).slice(0, caps.notesPerBundle);
+      const playing = sounding.size > 0 || over.length > old.length;
+      if (!old.length && playing === told) return null;
+      over = over.filter((n) => !old.includes(n));
+      sent = t;
       told = playing;
-      return { notes, playing };
+      return { notes: old.sort((a, b) => a.at - b.at || a.note - b.note), playing };
     },
     /** Nothing is left: no note that sounds, none that waits. (Whether the pedal is down now stays known.) */
     forget() {
       sounding.clear();
       over = [];
-      since = null;
       told = false;
     },
     /** How much it holds now (the tests). */

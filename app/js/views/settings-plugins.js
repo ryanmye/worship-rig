@@ -991,7 +991,8 @@ export function mountPlugins(d) {
       'data-testid': `pl-unsigned-${p.id}` }));
 
   /** AFTERGLOW (2.9): it hears what the player plays, now (RigPlugins.list `hearing`). */
-  const hears = (p, key) => (p.hearing === true && p.state === 'running' ? h('span.st-pl-hears', {
+  const hearing = (p) => p.hearing === true && p.state === 'running';
+  const hears = (p, key) => (hearing(p) ? h('span.st-pl-hears', {
     'data-testid': `pl-${key}-${p.id}`, text: HEARING_WORDS }) : null);
 
   function row(p) {
@@ -1003,7 +1004,7 @@ export function mountPlugins(d) {
         title: p.enabled ? 'Turn it off (it keeps your approval)' : needsSheet(p)
           ? 'Turn it on: see what it asks for first' : 'Turn it on' });
     const open = h('button.st-pl-open', { type: 'button', 'data-testid': `pl-open-${p.id}`,
-      'aria-label': `${nameOf(p)}: ${st.text}.${hears(p, 'x') ? ` ${HEARING_WORDS}.` : ''} Open its page`, on: { click: () => openPage(p.id) } },
+      'aria-label': `${nameOf(p)}: ${st.text}.${hearing(p) ? ` ${HEARING_WORDS}.` : ''} Open its page`, on: { click: () => openPage(p.id) } },
     h('span.st-pl-top', {},
       h('span.st-pl-name', { text: nameOf(p) }),
       h('span.st-pl-ver', { text: String(p.version || '') }),

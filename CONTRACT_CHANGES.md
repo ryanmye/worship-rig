@@ -18811,3 +18811,40 @@ Mac only; the iPad and Chrome have no plugins, and nothing changes there.
 - swift-unit `pack.swift` (`plugin-unit --sound-pack <zip> <soundPack.json> <folder>` reads a zip that rigp made), manifest vectors,
   test/unit/plugins/sound-pack, test/phase2/settings/plugins.mjs, self-test `plugins-packs` (the plugin rows' budget is 155 s, was 141;
   check.sh's outer limit 355 s, was 341).
+
+## AFTERGLOW (2.9): a plugin may hear the notes the player plays (D97, plugin API 1.7)
+
+Mac only (plugins run there). Plugin API 1.7 is additive: a manifest that says 1.6 or less gets nothing new, and Rig 2.8 and earlier refuse
+one that says 1.7 with "needs plugin API 1.7", as they do every newer minor.
+
+### `keys` (api.md §9.13)
+
+- **Permission** `"keys": true` (integrations, needs `"api": "1.7"`, never together with `net`: what it hears can't leave the Mac). Sheet line
+  `KEYS_WORDS`: "Hear the notes you play, while it listens (not the sound; it can’t go online)". An update that adds it asks again.
+- **`keys.listen {on}`** → `{listening, now}`, in rig.subscribe's bucket. Nothing is noted while nobody listens. While a run listens, Settings ›
+  Plugins says "Hears your notes" in its row and on its page (`list().hearing`; the sign goes on before the ear does).
+- **Event `keys.notes {now, playing, notes: [{note, vel, at, dur}]}`**: notes that are over, at most one bundle a second and 64 notes in it. No note is
+  told sooner than a second after it was struck. `vel` is what the instruments played (after the keyboard's touch), `note` the key as pressed, as in
+  `play.notes`; `dur` as long as key or sustain pedal held it. `playing`: something is held now, or a note is still to be told; so
+  `playing: false` means that the hands are away and everything has been said. Seconds since it began to listen.
+- **Never**: a pedal, wheel or other controller, a keyboard's name, a plugin's notes (its own neither), a note from before it listened, audio.
+- **Event `keys.forget {reason: panic | song | audio | page}`**: Rig has forgotten; the plugin does too.
+- **Where**: controller `onPlayerKeys(cb)` (on, off, pedal, reset; costs nothing without a listener) → `shared/plugin-keys.js` `createKeysEar` →
+  plugin-actions.js `createKeysHost` → rigShell `pluginKeysEvent` → RigPluginHearing.swift, where RigPluginKeysPolicy builds the event again field by
+  field → the run that listens. In memory only: the notes that sound and those that wait for the next bundle.
+- With Easy Chord or the arpeggiator on, it hears the keys, not what the core makes of them.
+
+### `play` additions (api.md §9.5)
+
+- **`play.start {away: 0.1..5}`**: when the player plays, or the plugin stops, the level of its notes goes to 0 within so many seconds, whatever their
+  places' own release. The player's notes don't move. createPlayHost gives the level back after that, or when a new session opens.
+- **`play.level {room: 0..1}`**: how much more of the plugin's own notes goes to the song's Room, beside the place's send (after its fader and wheel;
+  not through its EQ and pan). Sampled instruments only, as fade and Surround: a synth's voices share effects inside the instrument. `caps.room`.
+- **Core**: `SourceLevel::moveRoom` / `far`, `UnitIO::far`, `Op::PluginLevel` sub `kLevelRoom`. At 0 nothing is split: the same bytes as before.
+- **Bridge** minor 14, capability `noteRoom` (`room` in `play {e:'level'}`), contract 1.8.0. bridge-engine `noteRooms`, controller `canRoomPlugins`.
+
+### Tests
+
+test/unit/plugins/keys.test.mjs (the ear, the host over the real controller, the privacy rules, `away`, `room`), manifest-schema (5 vectors), swift-unit
+`testKeys`, core `pluginlevel` "AFTERGLOW", settings "Plugins (AFTERGLOW)", and the self-test's plugins-play row: its plugin listens, hears the
+player's note and none of its own, Rig's list says so, and PANIC tells it to forget. The SDK's side is `rigbuild/29/afterglow-sdk.patch`.

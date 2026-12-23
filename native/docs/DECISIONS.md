@@ -1759,3 +1759,24 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   need a page of its own.
 - Not chosen: the sounds inside the plugin's zip. Each release of the plugin would download them again, the catalogue holds 160 MiB, and
   My Samples would not have them for anything else.
+
+## D97: A plugin may hear the notes the player plays (Rig 2.9, plugin API 1.7; the owner's Afterglow, coordinator's brief, 2026-12-22)
+
+- **Why.** Ambient's Afterglow makes a quiet mood out of what was just played. Until now a plugin was told only that somebody plays.
+- **A permission of its own**, `keys`, and a second yes: the plugin has to ask for it when it needs it (`keys.listen`), and while it listens Rig says so
+  in the list of plugins. The sign is Rig's, so a plugin can't leave it out.
+- **Not together with `net`.** Rig can't see what a plugin does with what it knows. It can see to it that a plugin that hears has no way out of the
+  Mac. It could still write to its own storage; Ambient doesn't, and its tests say so. Not chosen: taking storage away from it too (it holds
+  the settings and pieces it had before).
+- **Notes only.** The length says what the pedal did to a note, and no more is needed. No controller, no keyboard's name.
+- **Late, but not at the end.** The concept says a second late. No note is told sooner than a second after it was struck, so nobody can play along; but a
+  chord that was held is told as soon as it is let go. With a whole second there, the last chord had rung out (20 dB down) before a plugin could know
+  of it, and what came then was heard to begin. Now the hole is 13 dB deep for half a second, and what comes is 3 dB over it.
+- **Forgotten on PANIC, on any change of song, with the audio, when nobody listens.** "By hand" isn't told apart from a plugin's or a setlist's
+  change: the simple rule forgets more.
+- **`away` belongs to Rig**, not to the plugin: only Rig knows of the player's note in time. A pad's release of three seconds under his first chord is
+  just what it must not do. And no change to a release, which would be a sound of its own: the level that D73 made does it.
+- **`room` is a send, not a copy of the place.** The concept asked for a softened copy. Fade, level and cut were there (D72, D73); what was missing was
+  distance. The place's own send is the song's and stays.
+- **Which keyboards.** All that the player has set to play. Rig doesn't know whose they are.
+- **Bridge**: minor 14, capability `noteRoom`, contract 1.8.0.
