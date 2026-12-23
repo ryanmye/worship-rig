@@ -80,7 +80,8 @@ constexpr ArgSpec kConfig[] = {{"mono", T::Bool, false},        {"lowResource", 
                                // INTERFACE-CHANGE(UIB): T12 O1 settings.dynamicRange 1..6 (TOUCH D43; Model clamps)
                                {"dynamicRange", T::Number, false},
                                // INTERFACE-CHANGE(SURROUND) D75 (minor 11)
-                               {"surround", T::Enum, false, "off|headphones|speakers"}};
+                               {"surround", T::Enum, false, "off|headphones|speakers"},
+                               {"compOff", T::Array, false}};  // INTERFACE-CHANGE(OUTCOMP) D101 (minor 16)
 // INTERFACE-CHANGE(CORE2B): what 'param' + `path` (engine.getParam read-back; minor 5)
 constexpr ArgSpec kGet[] = {{"what", T::Enum, true, "instruments|stats|devices|sampleStatus|state|param"},
                             {"reload", T::Bool, false},
