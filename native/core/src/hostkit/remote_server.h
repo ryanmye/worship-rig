@@ -1,6 +1,6 @@
 // The browser remote's server (remote lane, D45; REMOTE.md §2.4): one poll() thread serving the page, the pairing and
-// command routes, a long-poll state route and a WebSocket, to local-network peers only. POSIX sockets (Linux, macOS,
-// iOS). Every decision is RemoteService's (remote_service.h) and every parse is remote_net.h's; this file moves bytes.
+// command routes, a long-poll state route and a WebSocket, to local-network peers only. The system's sockets
+// through net_sys.h (macOS, iOS, Linux, Windows). Every decision is RemoteService's (remote_service.h) and every parse is remote_net.h's; this file moves bytes.
 // Thread-safety: start/stop/publishState/newCode/forgetAll/infoJson from any thread; hooks are called on the server
 // thread (or, for `info`, on the thread that changed it), never with a lock held.
 #pragma once
