@@ -30,6 +30,7 @@ Windows will probably say **"Windows protected your PC"**, because the app isn't
 
 - Plugins, and the phone remote
 - Global shortcuts, and staying open in the background
+- Deleting your own sounds inside the app. Delete their folder in Explorer instead
 - Updating by itself. Look at this page for newer versions; the app never goes online to check
 - Importing from GarageBand, and Audio Units: these only exist on a Mac
 - ASIO drivers. The app uses Windows' own sound system, so the delay between key and sound may be longer than on a Mac. We don't know yet how it feels on real audio interfaces
