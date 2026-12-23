@@ -35,6 +35,8 @@ import { songsUsing, usageText } from '../shared/sample-usage.js';
 
 /** So many of a plugin's own recordings are listed on its page as they are; more are folded away (SOUNDS, D95). */
 const SOUNDS_SHOWN = 12;
+/** While a plugin downloads by itself, Available is asked for this often (view() is a few ms, no network). */
+const INSTALLING_MS = 1000;
 const KIND_WORDS = { importer: 'Importer', integration: 'Integration', content: 'Content pack' };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 /** replaceChildren without the absent parts (replaceChildren would print a null as "null"). */
@@ -102,11 +104,15 @@ export function mountPlugins(d) {
   let loaded = false;
   // PLUGINS21: the catalogue (Available), as rig.plugins.catalog last answered
   let cat = { available: [], off: false, error: null, fetching: false, installing: [] };
+  let loadedCatalog = false;
+  let catVersions = ''; // what was installed when the catalogue was read last
+  let catTimer = 0;
   const hasCatalog = typeof api.catalog === 'function' && typeof api.installAvailable === 'function';
   let learning = null; // the export control id waiting for a note / CC
   let busy = false;
   let destroyed = false;
-  let loadSeq = 0;
+  let reading = null; // the list being read, and the one read after it (refresh)
+  let readNext = null;
   let page = null; // the open plugin page: {id, sub, parts…, form, logSeq}
 
   const status = h('p.st-hint.st-pl-status', { role: 'status', 'aria-live': 'polite', 'data-testid': 'pl-status' });
@@ -282,15 +288,33 @@ export function mountPlugins(d) {
   const nameOf = (p) => cleanPluginName(p && p.name);
   const errText = (r) => cleanPluginText((r && r.error) || 'no answer', 300);
 
-  async function refresh() {
-    const seq = ++loadSeq;
+  /**
+   * The list again. It resolves once a list that was asked for after this call is on show, so who waits for it sees what
+   * they just changed: Swift's pushes (a download's progress) overlap with it all the time. One is read at a time; however
+   * many ask meanwhile share the next.
+   * @returns {Promise<void>}
+   */
+  function refresh() {
+    if (!reading) {
+      reading = readList().finally(() => { reading = null; });
+      return reading;
+    }
+    const again = () => {
+      readNext = null;
+      return refresh();
+    };
+    readNext ||= reading.then(again, again);
+    return readNext;
+  }
+  async function readList() {
+    if (destroyed) return;
     let r;
     try {
       r = await api.list();
     } catch (err) {
       r = { error: String((err && err.message) || err) };
     }
-    if (destroyed || seq !== loadSeq) return;
+    if (destroyed) return;
     if (!r || r.error || !Array.isArray(r.plugins)) {
       say(`Plugins could not be listed: ${errText(r)}.`);
       return;
@@ -298,6 +322,7 @@ export function mountPlugins(d) {
     const before = data.plugins;
     data = { plugins: r.plugins, problems: isObj(r.problems) ? r.problems : {}, safeStart: r.safeStart === true,
       paused: r.paused === true, developer: r.developer === true };
+    if (!loaded) catVersions = versions(); // the first list: Available was asked for with it
     loaded = true;
     followPacks(before);
     // up (or ended): the state badge and the light say it from here
@@ -316,7 +341,10 @@ export function mountPlugins(d) {
       loadLog(page);
     }
     if (typeof d.onSummary === 'function') d.onSummary();
+    // an update went in by itself, or a plugin came or went: Available says so too
+    if (versions() !== catVersions && loadedCatalog) loadCatalog(false);
   }
+  const versions = () => data.plugins.map((p) => `${p.id} ${p.version}`).join('\n');
   const unsub = api.onChange(() => {
     if (host.isConnected && (!el.closest('[hidden]') || page)) refresh();
   });
@@ -1373,6 +1401,7 @@ export function mountPlugins(d) {
   };
   async function loadCatalog(refresh) {
     if (!hasCatalog) return;
+    catVersions = versions();
     if (refresh) {
       cat = { ...cat, fetching: true };
       renderAvailable();
@@ -1389,7 +1418,11 @@ export function mountPlugins(d) {
       off: !!(r && r.off), fetching: false, installing: r && Array.isArray(r.installing) ? r.installing : [],
       error: r && isObj(r.error) ? r.error : r && r.ok === false ? { message: String(r.error || 'no answer') } : null,
     };
+    loadedCatalog = true;
     render(); // the open page's line about updates too (PLUGAUTO)
+    // one is on its way by itself: nobody tells the page when it is here, waits for the user or failed, so it asks
+    clearTimeout(catTimer);
+    if (cat.installing.length && watching) catTimer = setTimeout(() => watching && loadCatalog(false), INSTALLING_MS);
   }
 
   function availRow(a) {
@@ -1530,6 +1563,7 @@ export function mountPlugins(d) {
     },
     destroy() {
       destroyed = true;
+      clearTimeout(catTimer);
       watch(false);
       unsub();
       unbar();

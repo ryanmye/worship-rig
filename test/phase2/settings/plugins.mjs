@@ -602,6 +602,73 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       }
     });
 
+    await T('Plugins: the sheet opens after an Update though pushes overlap with every list, which still follows', async () => {
+      const id = 'org.example.signedone';
+      const o = await open({ plugins: EVERYONE, developer: false, catalog: { ...CATALOG,
+        permissions: { [id]: { notify: true, read: ['song'] } } } });
+      // Swift's pushes from the moment the plugin is in (its sounds' progress): one during each list, and they go on
+      const churn = (name) => o.ev((n) => {
+        const was = window.rig.plugins[n];
+        window.rig.plugins[n] = async (...a) => {
+          const r = await was(...a);
+          const t = setInterval(() => window.__pl.change(), 8);
+          setTimeout(() => clearInterval(t), 1500);
+          return r;
+        };
+      }, name);
+      try {
+        await o.show();
+        await o.until((i) => document.querySelector(`[data-testid="pl-avail-btn-${i}"]`)?.textContent === 'Update', id);
+        await churn('installAvailable');
+        await o.page.click(`[data-testid="pl-avail-btn-${id}"]`);
+        await o.until(() => !!document.querySelector('[data-testid="pl-sheet-enable"]'), null, 4000);
+        assert.match(await o.page.textContent('[data-testid="pl-perms"]'), /See the current song/);
+        assert.match(await o.page.textContent('[data-testid="pl-status"]'), /^Updated Signed One 1\.1\.0\. It stays off until you allow it\.$/);
+        await o.page.click('[data-testid="pl-sheet-enable"]');
+        await o.until((i) => window.__pl.list.find((p) => p.id === i).state === 'running', id);
+        // with pushes all the time the list still follows
+        await o.ev((i) => {
+          window.__churn = setInterval(() => window.__pl.change(), 8);
+          window.__pl.list.find((p) => p.id === i).state = 'stopped';
+        }, id);
+        await o.until((i) => document.querySelector(`[data-testid="pl-row-${i}"]`)?.dataset.state === 'stopped', id, 4000);
+        await o.ev(() => clearInterval(window.__churn));
+      } finally {
+        await o.context.close();
+      }
+    });
+
+    await T('Plugins: Available stops saying Installing… when a download by itself has ended, and follows an update', async () => {
+      const id = 'org.example.signedone';
+      const o = await open({ plugins: EVERYONE, developer: false, catalog: CATALOG });
+      const label = (want, ms = 5000) => o.until(([i, w]) => document.querySelector(`[data-testid="pl-avail-btn-${i}"]`)?.textContent === w,
+        [id, want], ms);
+      try {
+        await o.ev((i) => {
+          const was = window.rig.plugins.catalog;
+          window.__on = [i];
+          window.rig.plugins.catalog = async (r) => ({ ...await was(r), installing: window.__on });
+        }, id);
+        await o.show();
+        await label('Installing…');
+        // it is here and waits for the user: no push, no Check again
+        await o.ev(() => { window.__on = []; });
+        await label('Update');
+        const n = (await o.calls('catalog')).length;
+        await o.page.waitForTimeout(1500);
+        assert.equal((await o.calls('catalog')).length, n, 'then it asks no more');
+        // it went in at a quiet moment while the page was open
+        await o.ev((i) => {
+          window.__pl.list.find((p) => p.id === i).version = '1.1.0';
+          window.__pl.catalog.available.find((a) => a.id === i).state = 'installed';
+          window.__pl.change();
+        }, id);
+        await label('Installed');
+      } finally {
+        await o.context.close();
+      }
+    });
+
     await T('Plugins (LAST28): many controls are one line in the sheet, their names behind Show',
       async () => {
         const id = 'org.example.moods';
