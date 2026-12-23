@@ -258,6 +258,7 @@ export class MidiInput extends EventTarget {
         virtual: c.kind === 'virtual',
         selected: this._attached.has(p.id),
         remembered: !!c.remembered,
+        ...(p.busy === true ? { busy: true } : {}), // Windows: another program holds it (native-midi.js)
       };
     });
   }
@@ -400,7 +401,10 @@ export class MidiInput extends EventTarget {
     }
     const prev = this._known.get(port.id);
     this._known.set(port.id, port.state);
-    if (prev === port.state) return; // connection open/close churn only
+    if (prev === port.state) {
+      if (typeof port.busy === 'boolean') this._emitDevices(); // native-midi.js: held by another program, or free again
+      return; // else connection open/close churn only
+    }
     if (port.state === 'connected') this._emit('input', { inputId: port.id, kind: 'hotplug' }); // lowres2
     if (port.state === 'disconnected') {
       const was = this._attached.get(port.id);

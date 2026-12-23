@@ -74,6 +74,7 @@ class NativeMidiPort extends EventTarget {
   _update(p) {
     this.name = typeof p.name === 'string' ? p.name : '';
     this.manufacturer = typeof p.manufacturer === 'string' ? p.manufacturer : '';
+    this.busy = p.busy === true; // Windows: another program holds the port, so it can't be opened
   }
 
   get connection() {
@@ -304,9 +305,11 @@ export class NativeMidiAccess extends EventTarget {
       if (!port) {
         port = kind === 'output' ? new NativeMidiOutput(this, p) : new NativeMidiInput(this, p);
         map.set(port.id, port);
-      } else port._update(p);
+      }
+      const was = port.busy;
+      port._update(p);
       const state = p.state === 'disconnected' ? 'disconnected' : 'connected';
-      if (port.state !== state) {
+      if (port.state !== state || port.busy !== was) {
         port.state = state;
         changed.push(port);
       }

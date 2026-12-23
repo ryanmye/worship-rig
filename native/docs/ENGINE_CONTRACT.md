@@ -708,7 +708,7 @@ texts where `main.js` matches them (`engine.<name> failed`, `No pad file for <ke
 | `load` | `{phase:'slot', slot, progress, token}` \| `{phase:'start'}` \| `{phase:'preload', decodedMB, pinnedMB, deferred}` \| `{phase:'instruments', count}` \| `{phase:'samples', loaded:{id: bool}}` | `loading`, `ready`, `instruments`, "Loading n/m" |
 | `click` | metronome state `{running, counting, bpm, sig, output, level, record, downbeat}` | `click`, `clickState` |
 | `warn` | `{message, code?, op?}` | `warn` |
-| `midi` | `{type:'ports', ports:[{id, name, manufacturer, state, kind}]}` \| `{type:'msg', port, data:[bytes], ts, handled?}` \| `{type:'learned', id, value\|pressed}` | Web MIDI `MIDIAccess` inputs/statechange/onmidimessage (adapter), direct-path diversions |
+| `midi` | `{type:'ports', ports:[{id, name, manufacturer, state, kind, busy?}]}` (`busy: true`: Windows, another program holds the port) \| `{type:'msg', port, data:[bytes], ts, handled?}` \| `{type:'learned', id, value\|pressed}` | Web MIDI `MIDIAccess` inputs/statechange/onmidimessage (adapter), direct-path diversions |
 | `rec` | `{state:'recording'\|'stopped'\|'error', path?, level?:{peakL, peakR}, seconds?, bytes?, files?, droppedFrames?, message?}` | recorder `state`/`level`/`warn` |
 
 Reply: `{v, re, ok, result | error}` (not an event).
