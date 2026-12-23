@@ -1,6 +1,8 @@
-# page/*.js and stopped.html as raw string literals (PAGE, OUT)
-set(text "// Made by cmake/page_scripts.cmake from src/shell/page\n#pragma once\n")
-foreach(pair bridge.js:kBridgeJs windows.js:kWindowsJs selftest.js:kSelfTestHookJs stopped.html:kStoppedHtml)
+# Scripts as raw string literals. PAGE: their folder, OUT: the header, PAIRS: file:name|file:name
+file(RELATIVE_PATH from "${CMAKE_CURRENT_LIST_DIR}/.." "${PAGE}")
+set(text "// Made by cmake/page_scripts.cmake from ${from}\n#pragma once\n")
+string(REPLACE "|" ";" PAIRS "${PAIRS}")
+foreach(pair ${PAIRS})
   string(REPLACE ":" ";" pair "${pair}")
   list(GET pair 0 file)
   list(GET pair 1 name)

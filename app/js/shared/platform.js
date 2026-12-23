@@ -12,7 +12,14 @@ const WINDOWS = Object.freeze([
   [/⌘/g, 'Ctrl+'],
   [/this Mac/g, 'this PC'],
   [/This Mac/g, 'This PC'],
+  [/your Mac/g, 'your PC'],
   [/Mac app/g, 'Windows app'],
+  [/the Trash/g, 'the Recycle Bin'],
+  [/in the Keychain/g, 'encrypted for your Windows account'],
+  [/^Mac$/, 'PC'], // the Settings category
+  [/· Mac:/g, '· PC:'],
+  [/Settings › Mac(?= ›)/g, 'Settings › PC'],
+  [/(?<= )the Mac(?=[ ’.,:])/g, 'the PC'],
 ]);
 
 /**

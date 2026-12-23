@@ -22,6 +22,8 @@ rig://app/… -> webview.cpp request() -> App::serve -> files.cpp serveFile (app
 | `src/shell/crash.cpp` | the note a crash leaves |
 | `src/shell/page/` | the scripts put in at document start: `bridge.js`, then the config line, `app/js/native-shell/*.js`, `windows.js`; `stopped.html` |
 | `src/io/` | sound, MIDI, m4a decoding (`win_io.h`) |
+| `src/plugins/` | plugins: `base/` JSON and text, `store/` what is installed (`store.h`), `run/` what runs (below) |
+| `src/remote/` | the phone remote |
 | `ci/app.ps1` | build, test, self-test, package. `ci/setup.iss` the installer (Inno Setup) |
 
 ## Build
@@ -56,22 +58,38 @@ app asks whether to bring the songs back.
 | `choosePadFolder`, `listPads` | yes | |
 | `usePadFolder` | no | the member isn't there; a Mac's folder path is skipped, as on the iPad |
 | `windowState` | yes | hidden = minimised |
-| `busPublish` | checked, then dropped | nobody listens yet (no tray, no phone) |
+| `busPublish` | yes | checked (`rig_bus.h`), then to the phones; `src/remote/remote_shell.*`, tested as `win.remote` |
 | `copyDetails`, `openReleases`, `titleBar` | Windows only | Settings › About; the title bar's light or dark |
 | `deletableSamples`, `trashUserSamples` | no | no "Delete sounds" button |
 | `hotkeysApply` and the rest of 60 | no | Settings has no Global shortcuts |
 | `setMenuBarMode`, `setLoginItem`, … (90) | no | no menu-bar rows; closing the window ends the app |
 | `update…` (70) | no | no request to GitHub at all; About has "Newer versions…", a link |
-| `remote…` (40) | no | no Remote settings |
+| `remoteInfo`, `remoteSetEnabled`, `remoteNewCode`, `remoteForgetAll`, `remoteSetFull`, `remoteAllow`, `remoteAllowScope`, `remoteDeny`, `remoteSetControl`, `remoteSetCharts`, `remoteSetPhonesCanApprove`, `remoteRemove`, `remoteRemovePairing`, `remotePublish`, `remoteReply` | yes | Settings › PC › Phone remote, off by default; `settings.json` "remote". What Windows' firewall and the kind of network say is shown (`net_look_win.cpp` only reads) |
 | `garageBand…` (80) | no | Sounds & Samples says how to bring packs from a Mac |
 | `au…` (95) | no | a song's Audio Unit says "it plays in Worship Rig on the Mac" |
-| plugins | no | no Plugins category; a plugin's own songs play as songs |
+| `pluginInvoke`, `pluginKeysEvent`, `pluginLogs`, `pluginPanelInput`, `pluginPanelShown`, `pluginPanelStart`, `pluginPanels`, `pluginPauseAll`, `pluginPlayEvent`, `pluginSetPlayUnder`, `pluginSoundEvent`, `pluginSoundRemove`, `pluginSounds`, `pluginSoundsAdd`, `pluginStart`, `pluginStateEvent`, `pluginStop`, `pluginSurroundEvent`, `pluginWindowOpen` | yes | the plugins that run: `src/plugins/run/host.cpp` |
+| `pluginGrantList`, `pluginGrantPick`, `pluginGrantRevoke`, `pluginImportCancel`, `pluginImportRun`, `pluginImportScan`, `pluginImportState` | no | plugins that import sounds don’t start here; the answer says so |
+| the other `plugin…` | yes | what is installed, allowed, in the catalogue: `src/plugins/store/`, `Plugins::methods()` |
 
-The files 40 (remote part), 60, 70, 80, 90 and 95 return at once when the platform isn't `macos`, so their members don't
+The files 60, 70, 80, 90 and 95 return at once when the platform isn't `macos`, so their members don't
 exist and the page leaves the controls out, as on the iPad. Settings › About names what is missing. An unknown call
 answers `{error}`.
 
 Words: `app/js/shared/platform.js` (`os()`), one flag (`rig.platform === 'windows'`); elsewhere every text is unchanged.
+
+## Plugins that run (`src/plugins/run`)
+
+| file | what |
+|---|---|
+| `session.*`, `policy.*`, `run_limits.h` | every rule about a plugin's messages: permissions, rates, shapes, the 2 s after a press. Plain C++, with the Mac's tests and vectors (`tests/plugins_run_test.cpp`) |
+| `page.*`, `page/*.js` | a plugin's page, locked down; the header lists the layers. All plugins share a browser of their own, apart from the app's (`%LOCALAPPDATA%\Worship Rig\WebView2-plugins`, nothing is kept in it) |
+| `runner.*` | start, hello, pings, restart after 1, 5, 30 s, the third failure in ten minutes stops it |
+| `host.*`, `sounds.cpp`, `window.*` | what plugins may do, through the same `window.__rigShell.plugin…` functions of the page as on the Mac |
+| `user_sounds.*` | the person's own sounds of a plugin |
+
+Not here: plugins that import sounds (kind `importer`), and `net.*` (a plugin's network connections): both answer in words.
+Shift held at the start, or `--no-plugins`: none starts by itself. Hidden pages keep their clocks (the browser's flags),
+so the Mac's page hold and page clock have no counterpart.
 
 ## When something breaks
 
@@ -84,12 +102,14 @@ Words: `app/js/shared/platform.js` (`os()`), one flag (`rig.platform === 'window
 ## Self-test
 
 `"Worship Rig.exe" --self-test --out <folder>`: no sound card, no keyboard, nobody there; data under
-`%TEMP%\Rig José Ñandú 音 <n>`. It starts the app six times: `main` (page, bridge, songs, what it costs, a key, a switch,
+`%TEMP%\Rig José Ñandú 音 <n>`. It starts the app seven times: `main` (page, bridge, songs, what it costs, a key, a switch,
 snapshots, the drone, a recording, files, links, pads, My Samples, details, backup, pictures, every Settings page's words,
 a page crash), `again` (the library is still there; a second start; two crashes), `lost` (storage deleted, songs back
 from the backup), `crash` (the note), `sound` (Windows' own sound: with an output it plays, without one the page says so;
 `--only sound` runs this one alone), `mac` (with `--mac-library <file>`: a library exported on a Mac, imported
-into an empty app; `test/fixtures/library-2x`). Results: `self-test.json`, `self-test.txt`, pictures and logs.
+into an empty app; `test/fixtures/library-2x`), `plugins` (one made on the spot: its way in, everything its page tries to
+get out, playing, sounds, panel, window, a hang, crashes). `--only ambient` goes online: the real Ambient out of the
+catalogue plays a mood. Results: `self-test.json`, `self-test.txt`, pictures and logs.
 
 `ci/app.ps1` runs it three times: `--only sound` first, everything from a folder named `Rig Jörg é`, and everything again
 where the installer put the app; then it uninstalls and checks that the program is gone and the songs' folders are not. A

@@ -11,6 +11,7 @@
 #include <rig/rig_hostkit.h>
 
 #include "app.h"
+#include "net_look.h"
 #include "selftest.h"
 
 namespace rigwin {
@@ -186,6 +187,8 @@ void App::ops() {
   opSamples();
   opPads();
   opApp();
+  opRemote();
+  opPlugins();
 }
 
 void App::opBackups() {
@@ -396,13 +399,6 @@ void App::opApp() {
   ops_["getInfo"] = [this](yyjson_val *, Reply reply) { reply(info()); };
   ops_["windowState"] = [this](yyjson_val *, Reply reply) { reply(obj({{"visible", minimized_ ? "false" : "true"}})); };
   // The page's state for a menu, a tray or a phone: checked as on the Mac; the alpha has nobody listening
-  ops_["busPublish"] = [](yyjson_val *b, Reply reply) {
-    const std::string j = jstr(b, "json");
-    char *why = nullptr;
-    const int bad = rig_bus_check_state(j.data(), j.size(), &why);
-    const std::string w = take(why);
-    reply(bad ? err(w.empty() ? "bad state" : w) : "{\"ok\":true}");
-  };
   ops_["copyDetails"] = [this](yyjson_val *, Reply reply) {
     const std::string d = details();
     reply(copyText(d) ? obj({{"ok", "true"}, {"text", q(d)}}) : obj({{"error", q("the clipboard is busy")}, {"text", q(d)}}));
@@ -420,6 +416,38 @@ void App::opApp() {
     ops_["selfTestError"] = [this](yyjson_val *b, Reply reply) {
       if (pageErrors_.size() < 50) pageErrors_.push_back(jstr(b, "kind") + ": " + jstr(b, "text"));
       reply("{}");
+    };
+  }
+}
+
+/** The phone remote and the bus (src/remote). Before the engine: only the page's calls and Settings start anything. */
+void App::opRemote() {
+  RemoteHooks h;
+  h.post = [this](std::function<void()> f) { post(std::move(f)); };
+  h.run = [this](const std::string &js) {
+    if (web_.ready()) web_.run(js);
+  };
+  h.log = [this](const std::string &s) { log(s); };
+  h.appDir = U(paths_.app);
+  h.build = remoteBuildId(appVersion(), rig_version_string());
+  if (!launch_.selfTest) {
+    h.save = [this](const RemoteSettings &s) {
+      remoteSettings_ = s;
+      saveSettings();
+    };
+    h.look = [this](int, std::function<void(std::string, std::string)> done) {
+      worker_.run([done] {
+        wchar_t exe[MAX_PATH * 4];
+        const DWORD n = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
+        const NetLook l = lookAtNetwork(std::wstring(exe, n));
+        done(l.firewall, l.network);
+      });
+    };
+  }
+  remote_ = std::make_unique<RemoteShell>(std::move(h), remoteSettings_);
+  for (const std::string &m : RemoteShell::methods()) {
+    ops_[m] = [this, m](yyjson_val *b, Reply reply) {
+      reply(remote_ ? remote_->call(m, rigplug::J::parse(jtext(b)).value_or(rigplug::J())) : err("closing"));
     };
   }
 }

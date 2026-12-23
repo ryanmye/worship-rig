@@ -36,7 +36,7 @@ export const V6_CATEGORIES = Object.freeze([
   { id: 'layout', label: 'Perform layout', added: true },
   { id: 'look', label: 'Look' },
   { id: 'library', label: 'Library & Backup' },
-  { id: 'mac', label: 'Mac', mac: true },
+  { id: 'mac', label: os('Mac'), mac: true },
   { id: 'plugins', label: 'Plugins', mac: true }, // lane PL4: only when today's Settings has it (the Mac app)
   { id: 'about', label: 'About' },
 ]);

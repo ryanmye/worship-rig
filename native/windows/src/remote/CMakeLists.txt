@@ -1,0 +1,22 @@
+# The phone remote in the Windows app (remote_shell.h). Any system but for net_look_win.cpp. Needs rig_hostkit and
+# win_plugins_base; the test plays the page and a phone against the real server.
+add_library(win_remote STATIC ${CMAKE_CURRENT_LIST_DIR}/remote_shell.cpp)
+target_include_directories(win_remote PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+target_link_libraries(win_remote PUBLIC win_plugins_base rig_hostkit)
+rig_target_defaults(win_remote)
+if(WIN32)
+  target_sources(win_remote PRIVATE ${CMAKE_CURRENT_LIST_DIR}/net_look_win.cpp)
+  target_compile_definitions(win_remote PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+  target_link_libraries(win_remote PRIVATE ole32 oleaut32 wtsapi32)
+endif()
+
+add_executable(win_remote_tests ${CMAKE_CURRENT_LIST_DIR}/../../tests/remote_test.cpp)
+target_include_directories(win_remote_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../../core/third_party/doctest)
+target_link_libraries(win_remote_tests PRIVATE win_remote)
+target_compile_definitions(win_remote_tests PRIVATE RIG_REPO="${CMAKE_CURRENT_LIST_DIR}/../../../..")
+rig_test_defaults(win_remote_tests)
+if(WIN32)
+  target_include_directories(win_remote_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../../core/tests/win)
+  target_compile_definitions(win_remote_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
+endif()
+add_test(NAME win.remote COMMAND win_remote_tests)
