@@ -347,6 +347,20 @@ void SelfTest::plugins() {
   row("plugins-panel", yes(tab, "\"there\":true") && yes(pressed, "\"id\":\"go\"") && yes(invoked, "\"ok\":true") && yes(probe(kId, "return t.heard('action.invoke');"), "go"),
       (e.empty() ? tab : e) + "; it heard " + pressed + "; a pedal: " + invoked);
 
+  // ---- its card on a phone (the pairing and the pages are the remote's rows)
+  js("return await window.rig.remote.setEnabled(true);", 10000);
+  int cards = 0, taken = 0;
+  ui([&] { host.phone(R"({"do":"open","ids":["org.example.probe"]})"); });
+  ui([&] { host.phone(R"({"do":"input","id":"org.example.probe","item":"x","value":0.25,"n":3})"); });
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  const std::string slid = probe(kId, "return [t.heard('panel.input').at(-1), (await t.call('window.open')).code];");
+  ui([&] {
+    cards = host.stats["published"];
+    taken = host.stats["phone"];
+  });
+  js("return await window.rig.remote.setEnabled(false);", 10000);
+  row("plugins-phone", cards >= 2 && taken == 1 && yes(slid, "0.25") && yes(slid, "refused"), std::to_string(cards) + " cards sent; the plugin heard " + slid);
+
   // ---- its window: only after the person's press; Esc is PANIC
   r = probe(kId, "return (await t.call('window.open')).code;");
   const std::string opened = js("return await window.rig.plugins.openWindow('org.example.probe');", 10000, &e);
@@ -421,7 +435,8 @@ void SelfTest::ambient() {
     const P = window.rig.plugins;
     const c = await P.catalog(true);
     const a = (c.available || []).find((x) => x.id === 'com.ryanmye.ambient');
-    if (!a) return { why: 'not in the catalogue', error: c.error, available: (c.available || []).map((x) => x.id) };
+    if (!a && c.error) return { offline: String(c.error.message || c.error) };
+    if (!a) return { why: 'not in the catalogue', available: (c.available || []).map((x) => x.id) };
     const s = Date.now();
     const put = await P.installAvailable(a.id);
     const p = (await P.list()).plugins.find((x) => x.id === a.id) || {};
@@ -429,6 +444,14 @@ void SelfTest::ambient() {
     const go = put.ok && await P.start(p.id);
     return { version: a.version, put, signed: p.signed, key: p.keyId, seconds: (Date.now() - s) / 1000, ok, go };
   )JS", 400000, &e);
+  {  // a hiccup of the network says nothing about the app
+    const Json j(r);
+    const std::string code = jstr(jget(j.root(), "put"), "code");
+    const std::string offline = jstr(j.root(), "offline");
+    if (!offline.empty() || code == "download") {
+      return row("ambient", true, "NOT TESTED: " + (offline.empty() ? "the download failed: " + jstr(jget(j.root(), "put"), "error") : "the catalogue didn’t come: " + offline));
+    }
+  }
   const bool up = becomes(id, "running", 30000);
   row("ambient-install", up && r.find("\"signed\":true") != std::string::npos, (e.empty() ? r : e) + "; it is " + state(id));
   if (!up) return;

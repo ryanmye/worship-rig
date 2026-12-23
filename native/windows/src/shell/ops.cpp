@@ -11,6 +11,7 @@
 #include <rig/rig_hostkit.h>
 
 #include "app.h"
+#include "host.h"
 #include "net_look.h"
 #include "selftest.h"
 
@@ -433,6 +434,8 @@ void App::opRemote() {
     if (desk_) desk_->state(json);
   };
   h.openMain = [this] { showMain(); };
+  h.plugin = [this](const std::string &j) { if (plugins_) plugins_->phone(j); };
+  h.pluginsChanged = [this] { if (plugins_) plugins_->remoteChanged(); };
   h.appDir = U(paths_.app);
   h.build = remoteBuildId(appVersion(), rig_version_string());
   if (!launch_.selfTest) {

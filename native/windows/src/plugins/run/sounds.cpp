@@ -106,9 +106,10 @@ void PluginHost::playSound(Runner &r, const std::string &id, const J &a, const A
                       {"fade", a["fade"].num(loop ? 2 : 0)}, {"offset", offset}});
       for (const char *k : {"pos", "secs"}) if (a.has(k)) req.set(k, a[k]);
       page("pluginSound", from(*x, true), req, [this, plugin = x->id(), run, id, f, loop, done, answer = outcome("sounds.play", "value", done)](const J &v) {
-        if (v["ok"].yes()) return done(J::obj({{"duration", seconds(f.info)}, {"loop", loop}}));
         const auto it = playing_.find(plugin);
-        if (it != playing_.end() && it->second.run == run && !v["was"].yes()) it->second.ids.erase(id);
+        if (!v["ok"].yes() && it != playing_.end() && it->second.run == run && !v["was"].yes()) it->second.ids.erase(id);
+        sounding(plugin, "");
+        if (v["ok"].yes()) return done(J::obj({{"duration", seconds(f.info)}, {"loop", loop}}));
         answer(v);
       });
     });
@@ -127,6 +128,7 @@ void PluginHost::changeSound(Runner &r, const std::string &m, const std::string 
   if (const auto it = playing_.find(r.id()); !set && it != playing_.end()) {
     if (id.empty()) it->second.ids.clear();
     else it->second.ids.erase(id);
+    sounding(r.id(), "");
   }
   page("pluginSound", from(r, true), req, [set, done, answer = outcome(m, "value", done)](const J &v) {
     if (!v["ok"].yes()) return answer(v);
@@ -175,10 +177,12 @@ void PluginHost::soundEvent(const J &b, const Reply &reply) {
     const std::string s = b["data"]["id"].str();
     if ((why != "end" && why != "error") || !it->second.ids.erase(s)) return ok(false);
     event(*r, name, J::obj({{"id", s}, {"reason", why}}));
+    sounding(id, "");
   } else if (name == "sounds.stopped") {
     if (why != "player" && why != "panic" && why != "fade" && why != "audio") return ok(false);
     it->second.ids.clear();
     event(*r, name, J::obj({{"reason", why}}));
+    sounding(id, why);
   } else {
     return ok(false);
   }
@@ -219,6 +223,7 @@ void PluginHost::removeSound(const std::string &id, const std::string &sound, st
         if (it != playing_.end() && it->second.ids.erase(sound) && r) {
           page("pluginSound", from(*r, true), J::obj({{"op", "stop"}, {"id", sound}, {"fade", 0.3}}), {});
           event(*r, "sounds.ended", J::obj({{"id", sound}, {"reason", "removed"}}));
+          sounding(id, "");
         }
         soundsChanged(id);
       }

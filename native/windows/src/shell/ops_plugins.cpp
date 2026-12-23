@@ -116,6 +116,7 @@ void App::opPlugins() {
     post([this, done] { done(launch_.selfTest ? testSounds_ : soundsDialog(hwnd_)); });
   };
   plugins_ = std::make_unique<PluginHost>(std::move(s), std::move(a));
+  plugins_->publish = [this](const std::string &j) { return remote_ && remote_->port() && remote_->publishPlugins(j); };
   for (const auto &m : PluginHost::shellMethods()) {
     ops_[m] = [this, m](yyjson_val *b, Reply reply) {
       if (!plugins_) return reply(err("closing"));
