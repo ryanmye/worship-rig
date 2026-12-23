@@ -397,11 +397,11 @@ void AudioOut::detach() {
   d_->gate.shut();
   d_->post({Impl::Cmd::kQuit, {}});
   std::unique_lock<std::mutex> lk(d_->mu);
-  if (!d_->done.wait_for(lk, std::chrono::seconds(8), [&] { return d_->ended; })) {
+  if (!d_->done.wait_for(lk, std::chrono::milliseconds(d_->t.giveUp), [&] { return d_->ended; })) {
     d_->ended = true;  // lets a waiting stop() go
     d_->done.notify_all();
     lk.unlock();
-    d_->say("Sound: the driver didn't close in 8 seconds; leaving it.");
+    d_->say("Sound: the driver doesn't close; leaving it.");
     d_->abandoned = true;
   }
 }

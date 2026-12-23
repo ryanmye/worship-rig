@@ -15,6 +15,7 @@ namespace winio {
 struct MidiTimings {  // ms
   int poll = 1000;
   int retry = 3000;  // a port another program holds
+  int giveUp = 8000;  // detach() leaves a driver that doesn't close behind
 };
 
 class MidiIo {

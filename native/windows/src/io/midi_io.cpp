@@ -432,10 +432,10 @@ void MidiIo::detach() {
   d_->quit = true;
   d_->cv.notify_all();
   d_->wake.wake();
-  if (!d_->done.wait_for(lk, std::chrono::seconds(8), [&] { return d_->inEnded && d_->outEnded; })) {
+  if (!d_->done.wait_for(lk, std::chrono::milliseconds(d_->t.giveUp), [&] { return d_->inEnded && d_->outEnded; })) {
     d_->inEnded = d_->outEnded = true;
     lk.unlock();
-    d_->say("MIDI: a driver didn't close in 8 seconds; leaving it.");
+    d_->say("MIDI: a driver doesn't close; leaving it.");
     d_->abandoned = true;
   }
 }
