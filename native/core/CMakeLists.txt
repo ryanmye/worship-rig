@@ -153,15 +153,18 @@ endforeach()
 # patch-pack scanner. Its own static library, independent of rig_core; yyjson from rig_third_party.
 file(GLOB RIG_HOSTKIT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/hostkit/*.cpp)
 if(WIN32)
-  # Not in the Windows app: the phone remote's server (POSIX sockets; its models stay in, tested) and Delete sounds
-  # (its rules are the Mac's Trash and APFS). rig_remote_* and rig_hostkit_{deletable,trash}_samples aren't there.
-  set(RIG_HOSTKIT_POSIX "/(remote_server|remote_static|remote_net|remote_c|sample_delete)\\.cpp$")
+  # Not in the Windows app: Delete sounds (its rules are the Mac's Trash and APFS). rig_hostkit_{deletable,trash}_samples
+  # aren't there.
+  set(RIG_HOSTKIT_POSIX "/sample_delete\\.cpp$")
   list(FILTER RIG_HOSTKIT_SOURCES EXCLUDE REGEX "${RIG_HOSTKIT_POSIX}")
 endif()
 list(SORT RIG_HOSTKIT_SOURCES)
 add_library(rig_hostkit STATIC ${RIG_HOSTKIT_SOURCES})
 target_include_directories(rig_hostkit PUBLIC include PRIVATE src/hostkit)
 target_link_libraries(rig_hostkit PRIVATE rig_third_party Threads::Threads)  # Threads: the remote server (D45)
+if(WIN32)  # its sockets, random codes and network adapters (net_sys_win.cpp)
+  target_link_libraries(rig_hostkit PUBLIC ws2_32 iphlpapi bcrypt)
+endif()
 rig_target_defaults(rig_hostkit)
 set_target_properties(rig_hostkit PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
@@ -258,7 +261,7 @@ if(RIG_BUILD_TESTS)
   set(_hk_posix_tests "")
   if(WIN32)  # the sources left out above
     set(_hk_posix_tests ${RIG_HOSTKIT_TEST_SOURCES})
-    set(_re "/test_(remote_server|remote_static|remote_net|remote_v2_server|sample_delete)\\.cpp$")
+    set(_re "/test_sample_delete\\.cpp$")
     list(FILTER _hk_posix_tests INCLUDE REGEX "${_re}")
     list(FILTER RIG_HOSTKIT_TEST_SOURCES EXCLUDE REGEX "${_re}")
   endif()
@@ -279,11 +282,7 @@ if(RIG_BUILD_TESTS)
   endforeach()
   rig_test_suites("${_hk_posix_tests}" _hk_skipped)
   foreach(suite ${_hk_skipped})
-    if(suite MATCHES "sample-delete")
-      rig_skipped_test(unit.${suite} "Delete sounds is not in the Windows app (the Mac's Trash)")
-    else()
-      rig_skipped_test(unit.${suite} "the phone remote's server is not in the Windows app (POSIX sockets)")
-    endif()
+    rig_skipped_test(unit.${suite} "Delete sounds is not in the Windows app (the Mac's Trash)")
   endforeach()
   # lane D52-ui3: the control-plane reserve test drives 12 readers and 4 squatter threads against its own timing
   # checks (pairing < 2 s, a reconnect with PANIC < 2.5 s): never alongside another suite (RUN_SERIAL, not a
@@ -296,13 +295,12 @@ if(RIG_BUILD_TESTS)
   target_link_libraries(rig-hostkit PRIVATE rig_hostkit)
   rig_target_defaults(rig-hostkit)
   rig_utf8_program(rig-hostkit)
-  if(NOT WIN32)
   # remote lane (D45): the browser remote's server on stdin/stdout, for test/phase2/remote (Playwright)
   add_executable(rig-remote-dev tools/hostkit/remote_dev.cpp)
   target_include_directories(rig-remote-dev PRIVATE src/hostkit)
   target_link_libraries(rig-remote-dev PRIVATE rig_hostkit)
   rig_target_defaults(rig-remote-dev)
-  endif()
+  rig_utf8_program(rig-remote-dev)
   if(NODE_EXECUTABLE)
     # server.js's scanner and this one on the same generated trees, byte for byte (test/unit/hostkit)
     add_test(NAME unit.hostkit-parity
@@ -314,18 +312,17 @@ if(RIG_BUILD_TESTS)
              COMMAND ${NODE_EXECUTABLE} --test ${RIG_REPO_ROOT}/test/unit/hostkit/bus-parity.test.mjs)
     set_tests_properties(unit.hostkit-bus-parity PROPERTIES LABELS unit TIMEOUT 300
                          ENVIRONMENT "RIG_HOSTKIT_CLI=$<TARGET_FILE:rig-hostkit>")
-    if(WIN32)
-    rig_skipped_test(unit.hostkit-remote-v2-e2e "the phone remote's server is not in the Windows app (POSIX sockets)")
-    foreach(_t samples pads)
-      rig_skipped_test(unit.hostkit-${_t}-parity
-        "compares with server.js on trees Windows can't hold (names with : and ?), in '\\\\' paths; unit.hostkit-${_t} runs")
-    endforeach()
-    else()
     # full remote (D49): bus v2 end to end, rig-remote-dev --v2 between a WebSocket device and app/js/remote-host.js
     add_test(NAME unit.hostkit-remote-v2-e2e
              COMMAND ${NODE_EXECUTABLE} --test ${RIG_REPO_ROOT}/test/unit/remote/busv2-e2e.test.mjs)
     set_tests_properties(unit.hostkit-remote-v2-e2e PROPERTIES LABELS unit TIMEOUT 300
                          ENVIRONMENT "RIG_REMOTE_DEV=$<TARGET_FILE:rig-remote-dev>")
+    if(WIN32)
+    foreach(_t samples pads)
+      rig_skipped_test(unit.hostkit-${_t}-parity
+        "compares with server.js on trees Windows can't hold (names with : and ?), in '\\\\' paths; unit.hostkit-${_t} runs")
+    endforeach()
+    else()
     # lane N2: the My Samples scanner, server.js's scanUserSamples vs hostkit (URL vs path normalised)
     add_test(NAME unit.hostkit-samples-parity
              COMMAND ${NODE_EXECUTABLE} --test ${RIG_REPO_ROOT}/test/unit/hostkit/samples-parity.test.mjs)
