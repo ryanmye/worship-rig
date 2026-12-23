@@ -31,7 +31,6 @@ class Counted {
 /** rig://app: an address with a host, treated as secure, and only our own pages may ask it for anything. */
 class Scheme final : public ICoreWebView2CustomSchemeRegistration, Counted<Scheme> {
  public:
-  virtual ~Scheme() = default;
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
     if (!out) return E_POINTER;
     *out = nullptr;
@@ -74,7 +73,6 @@ class Options final : public ICoreWebView2EnvironmentOptions,
                       public ICoreWebView2EnvironmentOptions4,
                       Counted<Options> {
  public:
-  virtual ~Options() = default;
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
     if (!out) return E_POINTER;
     *out = nullptr;

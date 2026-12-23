@@ -61,7 +61,6 @@ template <class I, class F, class... A>
 class CallbackOf<I, F, HRESULT (STDMETHODCALLTYPE I::*)(A...)> final : public I {
  public:
   explicit CallbackOf(F f) : f_(std::move(f)) {}
-  virtual ~CallbackOf() = default;
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
     if (!out) return E_POINTER;
     if (id == __uuidof(IUnknown) || id == __uuidof(I)) {

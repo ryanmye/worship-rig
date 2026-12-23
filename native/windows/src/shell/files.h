@@ -92,7 +92,7 @@ Response serveFile(const Paths &paths, const std::string &path, const std::strin
 Response text(int status, std::string_view body, std::string_view type = "text/plain");
 std::string headerLines(const Response &r);
 
-/** The document-start script: `bridge`, the config line, app/js/native-shell/*.js in name order, `after`. */
+/** The document-start script: `bridge`, the config line, the files of app/js/native-shell in name order, `after`. */
 std::string documentStart(const fs::path &appDir, std::string_view bridge, std::string_view configJson,
                           std::string_view after, std::vector<std::string> *problems);
 

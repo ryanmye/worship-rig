@@ -258,6 +258,7 @@ std::optional<std::pair<size_t, size_t>> parseRange(std::string_view h, size_t s
   if (dash == std::string_view::npos) return std::nullopt;
   const auto a = number(h.substr(0, dash));
   const auto b = number(h.substr(dash + 1));
+  if (!b && dash + 1 < h.size()) return std::nullopt;  // several ranges, or no number
   if (dash == 0) {
     if (!b || *b == 0) return std::nullopt;
     return std::pair{size - std::min(size, *b), size - 1};

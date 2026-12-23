@@ -2,8 +2,11 @@
 //   --self-test --out <folder>   the self-test (selftest.h); ends with 0 or 1
 //   --dev-tools                  F12 and the context menu
 //   --data-root <folder>         everything the app writes goes there
+#include <windows.h>
+
 #include <commctrl.h>
 #include <shellapi.h>
+#include <shobjidl.h>
 
 #include "app.h"
 #include "selftest.h"

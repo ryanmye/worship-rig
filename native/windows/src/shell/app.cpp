@@ -24,7 +24,6 @@ static constexpr wchar_t kClass[] = L"WorshipRigWindow";
 static constexpr UINT kDrain = WM_APP + 1;
 static constexpr UINT kForward = WM_APP + 2;  // a second start: come to the front
 static constexpr UINT_PTR kAwakeTimer = 1;
-static constexpr const char *kReleases = "https://github.com/ryanmye/worship-rig/releases";
 static constexpr const char *kWebView2Page = "https://developer.microsoft.com/microsoft-edge/webview2/consumer/";
 /** What a page leaves in the engine when it goes: held notes, the pedal, a recording. The drone plays on. */
 static constexpr std::string_view kReleasePage = R"([{"v":1,"op":"play","e":"panic"},{"v":1,"op":"rec","action":"stop"}])";
@@ -73,12 +72,6 @@ std::string windowsVersion() {
 static fs::path known(REFKNOWNFOLDERID id) {
   CoText p;
   return SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_CREATE, nullptr, p.out())) ? fs::path(p.get()) : fs::path();
-}
-
-static std::string envText(const wchar_t *name) {
-  wchar_t b[1024];
-  const DWORD n = GetEnvironmentVariableW(name, b, 1024);
-  return n && n < 1024 ? narrow(b) : "";
 }
 
 // ---- worker --------------------------------------------------------------------------------------------------------

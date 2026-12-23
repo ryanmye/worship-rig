@@ -1,5 +1,6 @@
 // The page's rigShell calls (native/windows/README.md has the table). Each answers once, with JSON.
-#include <commdlg.h>
+#include <windows.h>
+
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>

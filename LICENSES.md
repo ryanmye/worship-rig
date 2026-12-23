@@ -240,6 +240,16 @@ expression is the maintainer's call (D38, lic-skeptic Q3); the file no longer co
 
 ---
 
+
+## Third-party code only in the Windows app (alpha)
+
+The Windows app carries everything above and these, all in its `Licenses` folder (`native/windows/ci/app.ps1`):
+
+| Code | Where | Licence | Licence text |
+|---|---|---|---|
+| WebView2 SDK, static loader (Microsoft; NuGet `Microsoft.Web.WebView2` 1.0.4402.50, fetched by checksum when it is built, not in this repository) | linked into `Worship Rig.exe` | BSD-3-Clause | `native/windows/third_party/webview2/LICENSE.txt` |
+| miniaudio 0.11.22 | `native/devhost/third_party/miniaudio/` | public domain (Unlicense) or MIT-0 | `native/devhost/third_party/miniaudio/LICENSE` |
+
 ## Bundled sample size
 
 Total size of `app/samples/` (all instrument audio + manifest): **79.2 MB** (1,999 files, 23 instruments;

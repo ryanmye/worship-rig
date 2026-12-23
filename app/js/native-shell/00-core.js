@@ -26,7 +26,7 @@
   if (!w.__rigNative) w.__rigNative = { queue: [], receive: function (b) { this.queue.push(b); } };
   var shell = w.__rigShell = w.__rigShell || {};
   shell.native = true;
-  shell.platform = cfg.platform === 'ipados' ? 'ipados' : 'macos';
+  shell.platform = cfg.platform === 'ipados' || cfg.platform === 'windows' ? cfg.platform : 'macos';
   shell.shellVersion = 2;
   if (typeof shell.call === 'function') return; // injected once per document
 
