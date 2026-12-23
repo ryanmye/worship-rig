@@ -72,7 +72,8 @@ struct AudioOut::Impl {
   std::string openId, openName;
   std::string lastSaid;  // the page asks again every 10 s while there is no sound: one line in the log
   Clock::time_point retryAt;
-  int retryMs = 0, idleTicks = 0;
+  int retryMs = 0, idleTicks = 0, shortLived = 0;
+  Clock::time_point openedAt;
   std::uint64_t seenCallbacks = 0;
 
   void say(const std::string &s) {
@@ -203,6 +204,7 @@ struct AudioOut::Impl {
     }
     seenCallbacks = callbacks.load();
     idleTicks = 0;
+    openedAt = Clock::now();
     lastSaid.clear();
     char line[160];
     std::snprintf(line, sizeof line, ": %.0f Hz, %u outputs, buffer %u asked, %u granted (%.1f ms to the ear; %s)",
@@ -252,6 +254,11 @@ struct AudioOut::Impl {
       ++losses;
     }
     state(RIG_DEVICE_INTERRUPTED, msg.c_str());
+    shortLived = Clock::now() - openedAt < std::chrono::milliseconds(t.steady) ? shortLived + 1 : 0;
+    if (shortLived >= 3) {  // opens and dies: try now and then instead of four times a second
+      retryMs = t.retryMax;
+      return nothingToPlayOn("The sound output " + inQuotes(openName) + " keeps stopping; trying again every few seconds.");
+    }
     reopen();
   }
 
@@ -336,6 +343,7 @@ struct AudioOut::Impl {
         want = true;
         said = false;
         retryMs = 0;
+        shortLived = 0;
         req = std::move(c.req);
         {
           std::lock_guard<std::mutex> lk(mu);

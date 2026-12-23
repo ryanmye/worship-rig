@@ -46,8 +46,9 @@ class MaStream {
     ctxOk_ = false;
   }
 
-  bool open(const OpenRequest &r, const ma_device_id *id, std::uint32_t channels, bool mono, AudioDriver::Render fn,
-            void *user, Opened *out, std::string *err) {
+  /** `channels` 0 = as many as the device has. */
+  bool open(const OpenRequest &r, const ma_device_id *id, std::uint32_t channels, AudioDriver::Render fn, void *user,
+            Opened *out, std::string *err) {
     close();
     lowLatency_ = false;
     lastError_.clear();
@@ -55,10 +56,10 @@ class MaStream {
     user_ = user;
     ma_device_config dc = ma_device_config_init(ma_device_type_playback);
     dc.playback.format = ma_format_f32;
+    // The device's own number, never another: miniaudio would match the two sides by loudspeaker ("front centre"), and
+    // an interface whose outputs 3-4 Windows calls "back" would get nothing there. fitChannels does it by number.
     dc.playback.channels = channels;
     dc.playback.pDeviceID = id;
-    // output 3 is output 3, whatever Windows calls it; a mono device gets left and right together
-    dc.playback.channelMixMode = mono ? ma_channel_mix_mode_rectangular : ma_channel_mix_mode_simple;
     dc.sampleRate = 0;                                        // the device's own: the engine follows it
     dc.periodSizeInFrames = std::clamp<std::uint32_t>(r.frames, 32, kMaxFrames);
     dc.periods = 2;
@@ -66,7 +67,15 @@ class MaStream {
     dc.noPreSilencedOutputBuffer = MA_TRUE;  // every frame is written
     dc.dataCallback = [](ma_device *d, void *o, const void *, ma_uint32 n) {
       auto *s = static_cast<MaStream *>(d->pUserData);
-      s->fn_(s->user_, static_cast<float *>(o), n);
+      auto *to = static_cast<float *>(o);
+      if (s->engineCh_ == d->playback.channels) return s->fn_(s->user_, to, n);
+      for (ma_uint32 at = 0; at < n;) {
+        const ma_uint32 k = std::min(n - at, kMaxFrames);
+        s->fn_(s->user_, s->between_.data(), k);
+        fitChannels(s->between_.data(), s->engineCh_, to + static_cast<std::size_t>(at) * d->playback.channels,
+                    d->playback.channels, k);
+        at += k;
+      }
     };
     dc.pUserData = this;
     dc.wasapi.noAutoConvertSRC = MA_TRUE;  // IAudioClient3's small buffers need the device's own format
@@ -79,8 +88,10 @@ class MaStream {
       return false;
     }
     open_ = true;
+    engineCh_ = std::clamp<std::uint32_t>(dev_.playback.channels, 2, std::max<std::uint32_t>(r.maxChannels, 2));
+    if (engineCh_ != dev_.playback.channels) between_.assign(static_cast<std::size_t>(kMaxFrames) * engineCh_, 0.0f);
     out->rate = dev_.sampleRate;
-    out->channels = dev_.playback.channels;
+    out->channels = engineCh_;
     out->frames = dev_.playback.internalPeriodSizeInFrames;
     out->bufferFrames = out->frames * dev_.playback.internalPeriods;
     out->name = dev_.playback.name;
@@ -150,6 +161,8 @@ class MaStream {
   bool ctxOk_ = false, open_ = false, lowLatency_ = false;
   std::string lastError_;
   std::thread::id owner_;
+  std::uint32_t engineCh_ = 2;
+  std::vector<float> between_;  // when the device has another number of channels than the engine gives it
   AudioDriver::Render fn_ = nullptr;
   void *user_ = nullptr;
 };
@@ -166,7 +179,7 @@ class NullDriver final : public AudioDriver {
       *err = err_;
       return false;
     }
-    if (!s_.open(r, nullptr, std::min<std::uint32_t>(r.maxChannels, 4), false, fn, ctx, out, err)) return false;
+    if (!s_.open(r, nullptr, std::min<std::uint32_t>(r.maxChannels, 4), fn, ctx, out, err)) return false;
     out->name = "No sound card (silent)";
     return true;
   }
@@ -261,20 +274,24 @@ class WasapiDriver final : public AudioDriver {
 
   void init(std::function<void()> changed) override {
     com_ = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    changed_ = std::move(changed);
+    connect();
+    if (!enumerator_ && log_) log_("Sound: Windows gives no list of sound outputs (is the Windows Audio service running?).");
+    ok_ = s_.initContext(&err_);
+  }
+  void connect() {
     const HRESULT hr = CoCreateInstance(kClsidEnumerator, nullptr, CLSCTX_ALL, kIidEnumerator,
                                         reinterpret_cast<void **>(&enumerator_.p));
     if (FAILED(hr) || !enumerator_) {
       enumerator_.p = nullptr;
-      if (log_) log_("Sound: Windows gives no list of sound outputs (is the Windows Audio service running?).");
     } else {
-      notices_ = new Notices(std::move(changed));
+      notices_ = new Notices(changed_);
       if (FAILED(enumerator_->RegisterEndpointNotificationCallback(notices_))) {
         notices_->Release();
         notices_ = nullptr;
-        if (log_) log_("Sound: no notices when a sound output comes or goes; it is looked for instead.");
+        if (log_) log_("Sound: no notices when a sound output comes or goes; use “Restart sound” after plugging one in.");
       }
     }
-    ok_ = s_.initContext(&err_);
   }
   void uninit() override {
     s_.uninitContext();
@@ -290,6 +307,7 @@ class WasapiDriver final : public AudioDriver {
 
   std::vector<OutputInfo> list() override {
     std::vector<OutputInfo> out;
+    if (!enumerator_) connect();  // the audio service may have started since
     if (!enumerator_) return out;
     std::string def;
     {
@@ -339,15 +357,7 @@ class WasapiDriver final : public AudioDriver {
       *err = "The sound output won't open: its name in Windows is too long.";
       return false;
     }
-    // as many as the device has, up to what the engine uses (output pairs, the click on 3-4); mono gets the mix
-    std::uint32_t ch = 2;
-    bool mono = false;
-    for (const OutputInfo &o : list()) {
-      if (o.id != r.id) continue;
-      ch = std::clamp<std::uint32_t>(o.channels, 2, std::max<std::uint32_t>(r.maxChannels, 2));
-      mono = o.channels == 1;
-    }
-    return s_.open(r, &id, ch, mono, fn, ctx, out, err);
+    return s_.open(r, &id, 0, fn, ctx, out, err);
   }
   bool start(std::string *err) override { return s_.start(err); }
   bool alive() override { return s_.alive(); }
@@ -364,6 +374,7 @@ class WasapiDriver final : public AudioDriver {
   }
 
   LogFn log_;
+  std::function<void()> changed_;
   MaStream s_{ma_backend_wasapi};
   Com<IMMDeviceEnumerator> enumerator_;
   Notices *notices_ = nullptr;
@@ -374,6 +385,16 @@ class WasapiDriver final : public AudioDriver {
 #endif  // _WIN32
 
 }  // namespace
+
+void fitChannels(const float *in, std::uint32_t inCh, float *out, std::uint32_t outCh, std::uint32_t frames) {
+  for (std::uint32_t f = 0; f < frames; ++f, in += inCh, out += outCh) {
+    if (outCh == 1) {
+      out[0] = inCh > 1 ? 0.5f * (in[0] + in[1]) : in[0];
+      continue;
+    }
+    for (std::uint32_t c = 0; c < outCh; ++c) out[c] = c < inCh ? in[c] : 0.0f;
+  }
+}
 
 std::unique_ptr<AudioDriver> makeNullAudioDriver() { return std::make_unique<NullDriver>(); }
 #ifdef _WIN32
