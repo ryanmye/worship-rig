@@ -1,0 +1,89 @@
+# native/windows: Worship Rig for Windows (alpha)
+
+One program, `Worship Rig.exe`: the same engine (`native/core`, linked in) and the same page (`app/`) as the Mac app,
+in a Win32 window with Microsoft's WebView2. It was made without a Windows PC: GitHub's `windows-2025` runners build it
+and it tests itself there. **Nobody has heard it through a real sound card or played it with a real keyboard.**
+
+```
+page (app/, unchanged) -- webkit.messageHandlers.rig / .rigShell --> page/bridge.js -- chrome.webview --> webview.cpp
+   'E' engine messages  -> App::enginePost -> rig_post            rig_render <- src/io (WASAPI), MIDI -> rig_midi_in
+   'S' rigShell calls   -> ops.cpp                                on_event (control thread) -> App::flush -> {e:[…]}
+rig://app/… -> webview.cpp request() -> App::serve -> files.cpp serveFile (app/, docs/*.md) or rig_hostkit (/api/…)
+```
+
+| file | what |
+|---|---|
+| `src/shell/files.*` | everything without a window: addresses, ranges, backups, log, JSON, redaction. Plain C++, tested on any system (`tests/files_test.cpp`) |
+| `src/shell/webview.*`, `com.h` | WebView2: made, locked down, the pipe. `rig://app` is a registered scheme with a host, secure, for our pages only |
+| `src/shell/app.*` | the window, the engine's life, page crashes, closing |
+| `src/shell/ops.cpp` | the page's `rigShell` calls (below) |
+| `src/shell/selftest.*` | `--self-test` |
+| `src/shell/crash.cpp` | the note a crash leaves |
+| `src/shell/page/` | the scripts put in at document start: `bridge.js`, then the config line, `app/js/native-shell/*.js`, `windows.js`; `stopped.html` |
+| `src/io/` | sound, MIDI, m4a decoding (`win_io.h`) |
+| `ci/app.ps1` | build, test, self-test, package. `ci/setup.nsi` the installer |
+
+## Build
+
+`pwsh native/windows/ci/app.ps1` on a PC with Visual Studio's C++ tools and LLVM (clang-cl); it fetches the WebView2 SDK
+by checksum. On another system `cmake -S native/windows` builds and runs the shell's window-free tests only.
+`Worship Rig.exe --dev-tools` gives F12; `--data-root <folder>` puts everything it writes there.
+
+## Where things are
+
+| | |
+|---|---|
+| `%APPDATA%\Worship Rig` | `backups\` (newest 10), `settings.json` (window, pad folder), `user-samples.json` |
+| `%LOCALAPPDATA%\Worship Rig` | `WebView2\` (the page's storage: **the library**), `Logs\` (1 MB each, 4 at most, `crash.txt`) |
+| `Music\Worship Rig` | recordings; `Samples\` = My Samples |
+
+The library lives in the page's localStorage, as on the Mac. It is written when the browser process ends, so closing
+waits for that (6 s at most) after writing a last backup. If the storage is empty at a start and there is a backup, the
+app asks whether to bring the songs back.
+
+## The page's calls (`rigShell`)
+
+| call | on Windows | |
+|---|---|---|
+| `backupNow`, `latestBackup` | yes | the Mac's rotation and checks |
+| `libraryEmpty` | Windows only | the page came up without songs: offer the newest backup |
+| `getInfo` | yes | |
+| `saveFile` | yes | Windows' save dialog |
+| `userSamplesDir`, `rescanUserSamples`, `openUserSamplesFolder` | yes | `rig_hostkit`; patch packs through `/api/user-patches` |
+| `openFolder`, `revealFile` | yes | Explorer; also the log folder |
+| `openDoc` | yes | on GitHub: Windows has no program for `.md` |
+| `choosePadFolder`, `listPads` | yes | |
+| `usePadFolder` | no | the member isn't there; a Mac's folder path is skipped, as on the iPad |
+| `windowState` | yes | hidden = minimised |
+| `busPublish` | checked, then dropped | nobody listens yet (no tray, no phone) |
+| `copyDetails`, `openReleases`, `titleBar` | Windows only | Settings › About; the title bar's light or dark |
+| `deletableSamples`, `trashUserSamples` | no | no "Delete sounds" button |
+| `hotkeysApply` and the rest of 60 | no | Settings has no Global shortcuts |
+| `setMenuBarMode`, `setLoginItem`, … (90) | no | no menu-bar rows; closing the window ends the app |
+| `update…` (70) | no | no request to GitHub at all; About has "Newer versions…", a link |
+| `remote…` (40) | no | no Remote settings |
+| `garageBand…` (80) | no | Sounds & Samples says how to bring packs from a Mac |
+| `au…` (95) | no | a song's Audio Unit says "it plays in Worship Rig on the Mac" |
+| plugins | no | no Plugins category; a plugin's own songs play as songs |
+
+The files 40 (remote part), 60, 70, 80, 90 and 95 return at once when the platform isn't `macos`, so their members don't
+exist and the page leaves the controls out, as on the iPad. Settings › About names what is missing. An unknown call
+answers `{error}`.
+
+Words: `app/js/shared/platform.js` (`os()`), one flag (`rig.platform === 'windows'`); elsewhere every text is unchanged.
+
+## When something breaks
+
+- The page's process ends: panic, the recording is closed, the page is loaded again; twice within a minute: a page that
+  says so, with a link. The browser process ends: the same with a new one, then words.
+- No WebView2: a message with Microsoft's page. The exe alone, or run inside the zip: a message that says to extract it.
+- The app ends: `crash.txt` (address as `Worship Rig.exe+0x…`; the `.pdb` of a build is in the run's `windows-app-logs`),
+  and the next start says so and offers "Copy details" (no user folder, account or computer name in it).
+
+## Self-test
+
+`"Worship Rig.exe" --self-test --out <folder>`: no sound card, no keyboard, nobody there; data under
+`%TEMP%\Rig José Ñandú 音 <n>`. It starts the app four times: `main` (page, bridge, songs, a key, a switch, snapshots, the
+drone, a recording, files, links, pads, My Samples, backup, pictures, a page crash), `again` (the library is still there;
+a second start; two crashes), `lost` (storage deleted, songs back from the backup), `crash` (the note). Results:
+`self-test.json`, `self-test.txt`, pictures and logs.

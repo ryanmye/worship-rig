@@ -24,6 +24,8 @@ function Finish([int]$code) {
   exit $code
 }
 
+trap { Say "The script stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))"; Finish 1 }
+
 $pre = 'alpha.1'
 $version = "$((Get-Content (Join-Path $repo 'native/VERSION') -First 1).Trim())-$pre"
 Say "Worship Rig for Windows $version, $(git -C $repo rev-parse --short HEAD)"
@@ -106,7 +108,7 @@ foreach ($f in 'native/windows/third_party/webview2/LICENSE.txt', 'native/devhos
   Copy-Item (Join-Path $repo $f) $to
 }
 $text = (Get-Content -Raw -Encoding utf8 (Join-Path $PSScriptRoot 'read-me-first.txt')).Replace('@VERSION@', $version)
-Set-Content -Encoding utf8 -NoNewline (Join-Path $dir 'Read me first.txt') ($text -replace "`r?`n", "`r`n")
+[IO.File]::WriteAllText((Join-Path $dir 'Read me first.txt'), ($text -replace "`r?`n", "`r`n"))
 # what the program needs from Windows: no file that a clean PC lacks
 $dlls = (dumpbin /nologo /dependents (Join-Path $dir 'Worship Rig.exe') | Select-String '^\s+(\S+\.dll)\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value }) -join ', '
 Say "Uses: $dlls"

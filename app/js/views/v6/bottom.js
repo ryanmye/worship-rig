@@ -10,6 +10,7 @@ import { MAX_SLOTS } from '../../shared/params.js';
 import { slotMuteState } from './perform-lib.js';
 import { slotColor, button, icon, HOLD_MS } from './lib.js';
 import { rangeKeyboard } from './keyboard.js';
+import { os } from '../../shared/platform.js';
 
 const KEY_LABELS = Object.entries(KEY_MAP).map(([code, off]) => [off, code === 'Semicolon' ? ';' : code.slice(3)]);
 
@@ -52,7 +53,7 @@ export function bottomRow(v, o = {}) {
   revertBtn.setDisabled(true);
   const fadeLabel = h('span.fade-label', { text: 'Fade out' });
   const fadeBtn = button(d, '.btn-fade.v6-act', fadeLabel, {
-    title: 'Fade everything out over 6 s (⌘⇧F). Play any note to bring the sound back.',
+    title: os('Fade everything out over 6 s (⌘⇧F). Play any note to bring the sound back.'),
     'data-testid': `${pre}-fade`,
   });
   d.listen(fadeBtn, 'click', () => {
@@ -64,7 +65,7 @@ export function bottomRow(v, o = {}) {
   const panicBtn = button(d, '.btn-panic.v6-act', [h('span.panic-l', { text: 'PANIC' }),
     h('small.panic-k', { text: 'or Esc' })], {
     'data-testid': `${pre}-panic`, 'aria-label': 'Panic: all notes off (or Esc)',
-    title: 'All notes off and the click stops (Esc, ⌘.)',
+    title: os('All notes off and the click stops (Esc, ⌘.)'),
   });
   d.listen(panicBtn, 'click', () => controller.panic());
   // D23.1: Lock as today's Perform (views/perform.js, UX S1): one tap locks; unlocking needs the 600 ms hold, so a

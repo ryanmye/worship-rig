@@ -24,6 +24,7 @@
 //     balance and Fixed stay), says where the numbers come from and that they are unchecked, with Undo;
 //   - "Shape is on" next to Calibrate while a Shape slider is off its middle, so a fresh calibration (which keeps the
 //     sliders, D51) isn't mistaken for the whole curve.
+import { os } from '../../shared/platform.js';
 import { h, setText } from './util.js';
 import {
   checkCurve, parseVelocity, formatVelocity, compileCurve, calAt, calVelocity, curveFromTouch, CAL_PRESETS,
@@ -574,7 +575,7 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     } catch {
       text.focus();
       text.select();
-      setText(libNote, `“${it.name}” is in the Pianoteq text box${approx}: press ⌘C (Ctrl+C) to copy it.`);
+      setText(libNote, `“${it.name}” is in the Pianoteq text box${approx}: ${os('press ⌘C (Ctrl+C) to copy it.')}`);
     }
   }
   function deleteLibrary() {
@@ -789,7 +790,7 @@ export function velocityEditor({ name, label, store, controller, toast = () => {
     } catch {
       text.focus();
       text.select();
-      say('Selected: press ⌘C (Ctrl+C) to copy it.');
+      say(os('Selected: press ⌘C (Ctrl+C) to copy it.'));
     }
   }
 

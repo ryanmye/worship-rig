@@ -1,0 +1,48 @@
+# Worship Rig for Windows: a first alpha
+
+**This is an early version and it has hardly been tested.** It was built and checked by machines; nobody has played it on a real Windows PC yet. Please try it at home and tell us what happens. **Don't use it in a service.**
+
+It has the same sounds, songs and screens as the Mac app.
+
+## You need
+
+- Windows 11, or Windows 10 (22H2), on a normal 64-bit Intel or AMD PC. Not a PC with a Snapdragon (ARM) chip.
+- Microsoft's WebView2. Windows 11 has it, and most Windows 10 PCs too. If it's missing, the app says so and shows you where to get it.
+- About 150 MB of space.
+
+## Install
+
+- **Worship-Rig-Windows-x64-alpha-setup.exe** installs it for you, with an entry in the Start menu. No administrator needed.
+- **Worship-Rig-Windows-x64-alpha.zip** runs without installing. Right-click it, choose *Extract All*, then open *Worship Rig* in the new folder. It doesn't run from inside the zip.
+
+Windows will probably say **"Windows protected your PC"**, because the app isn't signed yet. Press *More info*, then *Run anyway*. Do that only if you got the file from this page.
+
+## What should work
+
+- Playing: all built-in sounds, layers, effects, the drone, snapshots, setlists, the metronome, chord charts, Easy Transpose
+- USB keyboards and controllers, and the computer's own keyboard
+- Recording to WAV
+- Your own samples, pads and song packs. Packs made on a Mac play here: copy their folders
+- Songs from a Mac: *Export library* there, *Import…* here (Settings › Library & Backup)
+- Automatic backups of your songs
+
+## What isn't there yet
+
+- Plugins, and the phone remote
+- Global shortcuts, and staying open in the background
+- Updating by itself. Look at this page for newer versions; the app never goes online to check
+- Importing from GarageBand, and Audio Units: these only exist on a Mac
+- ASIO drivers. The app uses Windows' own sound system, so the delay between key and sound may be longer than on a Mac. We don't know yet how it feels on real audio interfaces
+
+If another program is using your keyboard, Windows 10 may not let Worship Rig have it. Close the other program and plug the keyboard in again.
+
+## Tell us
+
+What we most want to know: does it start, does your keyboard play, how is the delay, does the sound crackle?
+
+1. In Worship Rig: Settings › About › **Copy details**. Your name and folders are taken out.
+2. Open an issue at https://github.com/ryanmye/worship-rig/issues, paste, and say what you did and what you heard.
+
+If the app closes by itself, it offers the same details the next time you open it.
+
+Uninstalling (Windows Settings › Apps) leaves your songs, backups, recordings and samples on the PC.

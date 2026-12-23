@@ -14,6 +14,7 @@
 //     static subpage (Mac › Phone remote) opens it; Plugins gets a summary once its module has loaded.
 // Everything done here is journalled and undone by destroy() (the flag turned off, live too), which leaves today's
 // Settings exactly as it was. The .v6-st scope (not .v6): styles-v6.css's `.v6` rule lays out the v6 Perform's root.
+import { os } from '../../shared/platform.js';
 import { h, setText, disposer, rafCoalesce } from '../components/util.js';
 import { byId as themeById, resolveThemeId, lightSiblings, LIGHT_AUTO_KEY } from '../../shared/themes.js';
 import { customizeList, sidebarLayout } from './sidebar/sidebar.js';
@@ -112,7 +113,7 @@ function enhance(api, d) {
   const isElectron = !!api.isElectron;
   // lane N0: the native 2.0 app keeps backups too (rig.backupNow), and its About names the app, never Chrome
   const shellBackups = api.shellBackups !== undefined ? !!api.shellBackups : isElectron;
-  const appLabel = api.nativeShell ? (api.rig && api.rig.platform === 'ipados' ? 'iPad app' : 'Mac app') : null;
+  const appLabel = api.nativeShell ? (api.rig && api.rig.platform === 'ipados' ? 'iPad app' : os('Mac app', api.rig)) : null;
   const S = () => store.get().settings;
 
   // ---------------------------------------------------------------- journalled DOM changes
