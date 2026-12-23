@@ -173,7 +173,7 @@ TEST_SUITE("pluginlevel") {
     const std::vector<std::string> one = {pad()};
     CHECK(rigtest::contains(E(app, one).call(R"({"v":1,"op":"hello","protocol":1,"id":1})"), "\"noteRoom\""));
     // what reaches the Room: the place's own send, and with `room` 0.5 half of the plugin's signal on top
-    E dry(app, one), its(app, one, "fx.reverb.input"), more(app, one, "fx.reverb.input");
+    E dry(app, one), its(app, one, "fx.reverb.output"), more(app, one, "fx.reverb.output");
     more.level(1, 0.05, 0.05, R"(,"room":0.5)");
     for (E *e : {&dry, &its, &more}) {
       e->plug("on", 60, 0.2);
@@ -183,7 +183,7 @@ TEST_SUITE("pluginlevel") {
     CHECK(extra > 0.2 * t13::rms(dry.L, 1, 1.4));
     CHECK(extra < 0.8 * t13::rms(dry.L, 1, 1.4));
     // the player's note on the same place: bit for bit as without it; and the dry sound of the plugin's doesn't move
-    E pl(app, one, "fx.reverb.input"), plRoom(app, one, "fx.reverb.input"), dryRoom(app, one);
+    E pl(app, one, "fx.reverb.output"), plRoom(app, one, "fx.reverb.output"), dryRoom(app, one);
     plRoom.level(1, 0.05, 0.05, R"(,"room":1)");
     dryRoom.level(1, 0.05, 0.05, R"(,"room":1)");
     for (E *e : {&pl, &plRoom}) {
@@ -195,7 +195,7 @@ TEST_SUITE("pluginlevel") {
     CHECK(same(pl.L, plRoom.L));
     CHECK(same(dry.L, dryRoom.L));
     // no step on its way, and the session's end takes it along
-    E y(app, one, "fx.reverb.input"), z(app, one, "fx.reverb.input");
+    E y(app, one, "fx.reverb.output"), z(app, one, "fx.reverb.output");
     y.plug("on", 60, 0.2);
     y.level(1, 0.5, 0.8, R"(,"room":1)");
     y.over(1.6);

@@ -735,7 +735,7 @@ TEST_SUITE("sampler") {
     const double rings = next(""), damped = next(R"({"v":1,"op":"play","e":"panic","when":0.1})");
     INFO("rings ", rings, " after a PANIC ", damped);
     CHECK(rings > damped + 6);
-    CHECK(next(R"({"v":1,"op":"set","path":"slots.0.mono","value":"lowest"})") < rings - 6);
+    CHECK(next(R"({"v":1,"op":"set","path":"slots.0.mono","value":"lowest","when":0.1})") < rings - 6);
     TempApp app("alive-bad", manifest(""));
     Eng e(app.app());
     e.post(R"({"v":1,"op":"play","e":"pedal","id":9})");

@@ -60,6 +60,7 @@ constexpr ArgSpec kPlay[] = {{"e", T::Enum, true, "on|off|pedal|wheel|bend|swell
                              {"slot", T::Int, false},      // INTERFACE-CHANGE(ATTACK) D73 (minor 10): e "level"
                              {"level", T::Number, false},
                              {"cut", T::Number, false},
+                             {"room", T::Number, false},   // INTERFACE-CHANGE(AFTERGLOW) D97 (minor 15): e "level"
                              {"spot", T::Int, false},      // INTERFACE-CHANGE(SURROUND) D75 (minor 11): "on", "spot"
                              {"pos", T::Object, false}};   // e "spot": {az, el?, dist?, width?}
 constexpr ArgSpec kClick[] = {{"action", T::Enum, true, "start|stop|config"},
