@@ -1,5 +1,6 @@
 // The sound output without a sound card: the callback under the allocation trap, miniaudio's silent device end to end,
 // and a fake Windows whose devices come, go, die and change their rate.
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <vector>

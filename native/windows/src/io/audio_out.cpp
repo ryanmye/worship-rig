@@ -20,7 +20,7 @@ constexpr const char *kNoOutput =
     "No sound output found. Plug in headphones or an interface, or turn one on in Windows' sound settings; the rig "
     "starts by itself then.";
 
-std::string quoted(const std::string &name) { return "“" + (name.empty() ? std::string("?") : name) + "”"; }
+std::string inQuotes(const std::string &name) { return "“" + (name.empty() ? std::string("?") : name) + "”"; }
 
 struct Request {
   std::string id;  // "" = follow the default
@@ -224,14 +224,14 @@ struct AudioOut::Impl {
     const OutputInfo *o = target();
     if (!o) return nothingToPlayOn(kNoOutput);
     if (!req.id.empty() && o->id != req.id)
-      say("Sound: the chosen output isn't there; using " + quoted(o->name) + " until it is.");
+      say("Sound: the chosen output isn't there; using " + inQuotes(o->name) + " until it is.");
     std::string err;
     bool ok = openOne(*o, &err);
     if (!ok && !req.id.empty() && o->id == req.id) {  // the chosen one won't open: better the default than silence
       const std::string first = err;
       for (const OutputInfo &d : outputs) {
         if (!d.isDefault || d.id == req.id) continue;
-        say("Sound: " + first + " Trying " + quoted(d.name) + ".");
+        say("Sound: " + first + " Trying " + inQuotes(d.name) + ".");
         ok = openOne(d, &err);
       }
     }
@@ -244,8 +244,8 @@ struct AudioOut::Impl {
     closeDevice();
     refresh();
     const bool there = std::any_of(outputs.begin(), outputs.end(), [&](const OutputInfo &o) { return o.id == openId; });
-    const std::string msg = there ? "Windows stopped the sound output " + quoted(openName) + "; opening it again."
-                                  : "The sound output " + quoted(openName) + " is gone (unplugged or turned off).";
+    const std::string msg = there ? "Windows stopped the sound output " + inQuotes(openName) + "; opening it again."
+                                  : "The sound output " + inQuotes(openName) + " is gone (unplugged or turned off).";
     say("Sound: " + msg);
     {
       std::lock_guard<std::mutex> lk(mu);
@@ -264,7 +264,7 @@ struct AudioOut::Impl {
     if (std::none_of(outputs.begin(), outputs.end(), [&](const OutputInfo &o) { return o.id == openId; })) return lost();
     const OutputInfo *o = target();
     if (o && o->id != openId) {
-      say("Sound: moving to " + quoted(o->name) + ".");
+      say("Sound: moving to " + inQuotes(o->name) + ".");
       reopen();
     }
   }

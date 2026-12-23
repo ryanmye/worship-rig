@@ -1,7 +1,9 @@
 // .m4a: where the music starts and ends (built by hand, any system), and on Windows a file written by Windows' own
 // encoder and read back: right rate, right length, not a frame off, whichever way the file says it.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <vector>
