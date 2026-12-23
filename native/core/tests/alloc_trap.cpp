@@ -44,8 +44,20 @@ static void *trapAlignedAlloc(std::size_t n, std::align_val_t al) {
   count(n);
   void *p = nullptr;
   const std::size_t a = std::max(static_cast<std::size_t>(al), sizeof(void *));
+#if defined(_WIN32)
+  p = _aligned_malloc(n ? n : 1, a);
+  if (!p) throw std::bad_alloc();
+#else
   if (posix_memalign(&p, a, n ? n : 1) != 0 || !p) throw std::bad_alloc();
+#endif
   return p;
+}
+static void alignedFree(void *p) {
+#if defined(_WIN32)
+  _aligned_free(p);
+#else
+  std::free(p);
+#endif
 }
 
 void *operator new(std::size_t n) {
@@ -101,14 +113,14 @@ void *operator new[](std::size_t n, std::align_val_t al, const std::nothrow_t &)
   }
 }
 void operator delete(void *p, std::align_val_t) noexcept {
-  std::free(p);
+  alignedFree(p);
 }
 void operator delete[](void *p, std::align_val_t) noexcept {
-  std::free(p);
+  alignedFree(p);
 }
 void operator delete(void *p, std::size_t, std::align_val_t) noexcept {
-  std::free(p);
+  alignedFree(p);
 }
 void operator delete[](void *p, std::size_t, std::align_val_t) noexcept {
-  std::free(p);
+  alignedFree(p);
 }

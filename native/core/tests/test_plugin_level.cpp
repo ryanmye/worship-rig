@@ -17,7 +17,7 @@ using t13::kSR;
 
 struct E : t13::Eng {
   explicit E(const PadApp &a, const std::vector<std::string> &slots, const char *tap = "slot0.pan")
-      : t13::Eng(true, kSR, a.dir.string()) {
+      : t13::Eng(true, kSR, a.dir.generic_string()) {
     REQUIRE(use(t13::patch(slots)));
     REQUIRE(rig_test_tap(e, tap) == RIG_OK);
   }

@@ -96,10 +96,10 @@ struct Pack {
     const char *names[] = {"C2", "Gb2", "C3", "Gb3", "C4", "Gb4", "C5"};
     for (int i = 0; i < 7; ++i) {
       const int midi = 36 + 6 * i;
-      rig::io::writeWavPcm16((dir / "test-pad" / "v" / (std::string(names[i]) + ".wav")).string(),
+      rig::io::writeWavPcm16((dir / "test-pad" / "v" / (std::string(names[i]) + ".wav")).generic_string(),
                              padNote(midi, 26, kSr, 1.5, 1.5, 2.9 + 0.4 * i), kSr);  // loops 2.9 .. 5.3 s
     }
-    rig::io::writeWavPcm16((dir / "short-pad" / "v" / "C3.wav").string(), padNote(48, 2, kSr, 0.3, 0.5), kSr);
+    rig::io::writeWavPcm16((dir / "short-pad" / "v" / "C3.wav").generic_string(), padNote(48, 2, kSr, 0.3, 0.5), kSr);
     std::ofstream(dir / "manifest.json") << R"({"instruments":[
       {"id":"test-pad","name":"Test Pad","category":"pad","group":"Test / Pads","ext":"wav","maxSec":30,"gainTrim":4,
        "layers":[{"vel":[0,127],"dir":"test-pad/v","notes":["C2","Gb2","C3","Gb3","C4","Gb4","C5"]}]},
@@ -112,8 +112,8 @@ struct Pack {
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
   }
-  std::string manifest() const { return (dir / "manifest.json").string(); }
-  std::string note(const char *name) const { return (dir / "test-pad" / "v" / (std::string(name) + ".wav")).string(); }
+  std::string manifest() const { return (dir / "manifest.json").generic_string(); }
+  std::string note(const char *name) const { return (dir / "test-pad" / "v" / (std::string(name) + ".wav")).generic_string(); }
 };
 
 inline Pack &pack() {

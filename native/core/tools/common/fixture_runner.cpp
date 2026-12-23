@@ -107,7 +107,13 @@ RunResult runFixture(const Fixture &f, const std::string &goldenDir, double sr) 
   // T12 overlay: the app dir (sample manifest, gain trims) and the Chromium-decoded PCM (golden README "Sampler PCM")
   const std::string appDir = goldenDir + "/../../app";
   cfg.app_dir = appDir.c_str();
-  if (!std::getenv("RIG_SAMPLES_PCM_OVERRIDE")) setenv("RIG_SAMPLES_PCM_OVERRIDE", (goldenDir + "/pcm").c_str(), 1);
+  if (!std::getenv("RIG_SAMPLES_PCM_OVERRIDE")) {
+#if defined(_WIN32)
+    _putenv_s("RIG_SAMPLES_PCM_OVERRIDE", (goldenDir + "/pcm").c_str());
+#else
+    setenv("RIG_SAMPLES_PCM_OVERRIDE", (goldenDir + "/pcm").c_str(), 1);
+#endif
+  }
   rig_status st;
   rig_engine *e = rig_create(&cfg, &st);
   if (!e) {

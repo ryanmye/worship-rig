@@ -29,3 +29,6 @@ native/golden/out/
 tools/golden/decode-dump/data/raw*/
 native/core/build-*.log*
 native/build-*.log*
+# the Windows build (native/windows): logs, release files, other systems' renders to compare with
+native/windows/out/
+native/windows/ref/

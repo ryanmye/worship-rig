@@ -23,6 +23,10 @@
 #include <cstring>
 #include <iostream>
 #include <string>
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <vector>
 
 #include "js_json.h"
@@ -72,6 +76,10 @@ int print(char *s) {
 }  // namespace
 
 int main(int argc, char **argv) {
+#if defined(_WIN32)
+  _setmode(_fileno(stdin), _O_BINARY);  // the parity tests compare bytes
+  _setmode(_fileno(stdout), _O_BINARY);
+#endif
   if (argc < 2) return usage();
   const std::string cmd = argv[1];
   const char *ids = argc > 3 ? argv[3] : nullptr;
