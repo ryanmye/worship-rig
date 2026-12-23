@@ -90,7 +90,7 @@ void XFilter::process(float *const *ch, unsigned nch, std::size_t n, std::int64_
   const float f = fp_ ? fp_->processKRate(frame0, sr) : freq_;
   const float q = qp_ ? qp_->processKRate(frame0, sr) : q_;
   const float d = dp_ ? dp_->processKRate(frame0, sr) : 0.0f;
-  if (dirty_ || f != last_[0] || q != last_[1] || d != last_[2]) {
+  if (dirty_ || f != last_[0] || q != last_[1] || d != last_[2] || sr != rate_) {
     const double nyquist = 0.5 * static_cast<double>(static_cast<float>(sr));
     const float fc = f < 0 ? 0 : (f > static_cast<float>(nyquist) ? static_cast<float>(nyquist) : f);
     double nf = fc / nyquist;
@@ -100,6 +100,7 @@ void XFilter::process(float *const *ch, unsigned nch, std::size_t n, std::int64_
     last_[0] = f;
     last_[1] = q;
     last_[2] = d;
+    rate_ = sr;
     dirty_ = false;
   }
   for (unsigned c = 0; c < nch; ++c) k_[c].process(ch[c], ch[c], n);
