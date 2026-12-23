@@ -825,7 +825,7 @@ if want selftest; then
       "RIG_SETFLOW_DIR=$setflow_dir RIG_SELFTEST_CI=$selftest_ci)" >> "$log"
     rc=0
     tmo 357 env RIG_SELFTEST=1 RIG_ELECTRON_BACKUPS="$fixture" RIG_EXS_DIR="$exs_dir" \
-      RIG_SETFLOW_DIR="$setflow_dir" RIG_SELFTEST_CI="$selftest_ci" "$exe" --self-test \
+      RIG_SETFLOW_DIR="$setflow_dir" RIG_SELFTEST_OUT="$out" RIG_SELFTEST_CI="$selftest_ci" "$exe" --self-test \
       > "$out/selftest.stdout" 2>> "$log" || rc=$?
     line="$(grep -F '"tool":"worship-rig-selftest"' "$out/selftest.stdout" | tail -n 1 || true)"
     # every check, as the app logged it, in this run's own output (the CI log)
