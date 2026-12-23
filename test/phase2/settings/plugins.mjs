@@ -673,6 +673,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           Object.assign(e.dataset, x || {});
         }
       }, on);
+      await o.page.route('**/fonts/*.woff2', (r) => r.fulfill({ path: path.join(ROOT, 'app/fonts', path.basename(new URL(r.request().url()).pathname)) }));
       try {
         await o.show('samples');
         await row('^Concert Grand A concert grand that answers the hand\\. Full · 113 MB Small · 55 MB Get$');
