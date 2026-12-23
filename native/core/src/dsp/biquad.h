@@ -50,7 +50,20 @@ class Biquad {
   /** Sample-accurate coefficients (a-rate automation): c[k] for frame k. In place allowed. */
   void processVarying(const float *in, float *out, std::size_t n, const BiquadCoeffs *c);
 
+  /** LEAN (D94): `count` sections one after another over 1 or 2 channels in place, f[i][c] for channel c. The same
+   *  bits as process() on each section and channel, in less than half the time: both channels side by side, two sections
+   *  at once (the second one frame behind), nothing at all for silence in a section that is at rest or for a section
+   *  that changes nothing (a low-pass at nyquist). */
+  static void chain(Biquad *const *f, unsigned count, float *const *ch, unsigned nch, std::size_t n);
+  /** One section over both channels. */
+  static void stereo(Biquad (&f)[2], float *const *ch, std::size_t n) {
+    Biquad *const one[1] = {f};
+    chain(one, 1, ch, 2, n);
+  }
+
  private:
+  bool atRest() const;
+  bool identity() const;
   BiquadCoeffs c_;
   double x1_ = 0, x2_ = 0, y1_ = 0, y2_ = 0;
 };
@@ -90,7 +103,14 @@ class BiquadFilter {
    * One quantum (n ≤ 128) of `nch` channels in place: ch[c] is read and overwritten. frame0 / sampleRate drive the
    * params.
    */
-  void process(float *const *ch, unsigned nch, std::size_t n, std::int64_t frame0, double sampleRate);
+  void process(float *const *ch, unsigned nch, std::size_t n, std::int64_t frame0, double sampleRate) {
+    BiquadFilter *const one[1] = {this};
+    chain(one, 1, ch, nch, n, frame0, sampleRate);
+  }
+  /** LEAN (D94): `count` (at most kMaxChain) filters one after another: what process() on each in turn gives. */
+  static constexpr unsigned kMaxChain = 16;
+  static void chain(BiquadFilter *const *f, unsigned count, float *const *ch, unsigned nch, std::size_t n,
+                    std::int64_t frame0, double sampleRate);
   /** Advance the params only (Chromium ProcessOnlyAudioParams, while the node propagates silence). */
   void processParamsOnly(std::size_t n, std::int64_t frame0, double sampleRate);
   const BiquadCoeffs &coeffs() const { return k_[0].coeffs(); }

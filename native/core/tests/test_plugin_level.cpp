@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "inst/source_level.h"
 #include "test_pad_util.h"
 
 namespace {
@@ -277,5 +278,38 @@ TEST_SUITE("pluginlevel") {
     CHECK(down == doctest::Approx(-10.3).epsilon(0.02));  // 12 dB an octave
     CHECK(kink(x.L, 0.35, 1.6) < 1.1 * kink(ref.L, 0.35, 1.6));
     CHECK(same(x.L, ref.L, 1.6));
+  }
+
+  // LEAN (D94): left and right are filtered side by side, and a filter at rest is skipped; the third bus still goes sample by
+  // sample, so the same sound in all three must come out as the same bits
+  TEST_CASE("the cut's three buses give the same bits for the same sound, also after silence") {
+    using rig::inst::SourceLevel;
+    struct Tags final : rig::inst::VoiceTags {
+      void retag(int, bool) override {}
+      bool anyTagged() const override { return true; }
+    } tags;
+    constexpr std::size_t kN = 128;
+    SourceLevel lv;
+    double t = 0;
+    bool same = true, sounded = false;
+    for (int q = 0; q < 3000; ++q, t += kN / 48000.0) {
+      if (q == 2) lv.moveFromNow(0.5, 1, 1500, t);
+      if (q == 1500) lv.moveFromNow(1, 0.5, 20000, t);  // open again: the filter goes out and then does nothing
+      if (q == 2200) lv.moveFromNow(0.8, 0.5, 900, t);
+      lv.begin(t, 48000, kN, &tags);
+      float b[3][kN] = {};
+      if (q % 900 < 300)  // sound, then long enough silence for the filter to be empty
+        lv.voice(1, 1, kN, b[0], b[1], b[2], 1, [&](float *l, float *r, float *x) {
+          for (std::size_t i = 0; i < kN; ++i) {
+            const float v = std::sin(static_cast<float>(q * static_cast<int>(kN) + static_cast<int>(i)) * 0.11f);
+            l[i] += v, r[i] += v, x[i] += v;
+          }
+        });
+      lv.end(kN, b[0], b[1], b[2]);
+      same = same && std::memcmp(b[0], b[2], sizeof b[0]) == 0 && std::memcmp(b[1], b[2], sizeof b[1]) == 0;
+      sounded = sounded || b[2][64] != 0;
+    }
+    CHECK(same);
+    CHECK(sounded);
   }
 }

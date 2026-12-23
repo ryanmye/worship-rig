@@ -633,7 +633,9 @@ void SlotEqChains::process(float *const *ch, unsigned nch, std::size_t n, std::i
     Side &sd = sides_[si];
     float *x[2] = {scratch_[0], scratch_[1]};
     for (unsigned c = 0; c < nch; ++c) std::memcpy(x[c], ch[c], n * sizeof(float));
-    for (int i = 0; i < sd.count; ++i) sd.nodes[i].bq.process(x, nch, n, frame0, sr);
+    wa::BiquadFilter *chain[kIds];
+    for (int i = 0; i < sd.count; ++i) chain[i] = &sd.nodes[i].bq;
+    wa::BiquadFilter::chain(chain, static_cast<unsigned>(sd.count), x, nch, n, frame0, sr);
     sd.gain.process(x, x, nch, n, frame0, sr);
     for (unsigned c = 0; c < nch; ++c) {
       if (first) std::memcpy(out[c], x[c], n * sizeof(float));

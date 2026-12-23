@@ -17,11 +17,13 @@
 // Audio thread only; fixed storage.
 #pragma once
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 
+#include "dsp/two.h"
 #include "num/js_math.h"
 
 namespace rig::inst {
@@ -240,6 +242,7 @@ class SourceLevel {
   void filter(Cut &f, float *const ch[3], std::size_t n) const {
     const bool on = ramp_.cutTo < kPluginCutOff || (!ramp_.done(t_) && ramp_.cutFrom < kPluginCutOff);
     if (!on && f.mix == 0) return;
+    if (f.mix == (on ? 1 : 0) && quiet(f, ch, n)) return;  // LEAN (D94): silence, and nothing rings
     const double cross = (on ? 1 : -1) / (kCross * sr_), k = std::sqrt(2.0);
     constexpr std::size_t kStep = 16;
     for (std::size_t o = 0; o < n; o += kStep) {
@@ -247,7 +250,22 @@ class SourceLevel {
       const double g = std::tan(js::kPi * hz / sr_), a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
       const std::size_t e = std::min(n, o + kStep);
       const double mix0 = f.mix;
-      for (int c = 0; c < 3; ++c) {
+      if (ch[0] && ch[1]) {  // LEAN (D94): left and right side by side, the same bits
+        const wa::Two va1 = wa::both(a1, a1), va2 = wa::both(a2, a2), va3 = wa::both(a3, a3), two = wa::both(2, 2);
+        wa::Two z1 = wa::both(f.ic[0][0], f.ic[1][0]), z2 = wa::both(f.ic[0][1], f.ic[1][1]);
+        for (std::size_t i = o; i < e; ++i) {
+          f.mix = std::clamp(f.mix + cross, 0.0, 1.0);
+          const wa::Two x = wa::both(ch[0][i], ch[1][i]), v3 = x - z2, v1 = va1 * z1 + va2 * v3,
+                        v2 = z2 + va2 * z1 + va3 * v3;
+          z1 = two * v1 - z1;
+          z2 = two * v2 - z2;
+          const wa::Two y = x + (v2 - x) * wa::both(f.mix, f.mix);
+          ch[0][i] = static_cast<float>(y[0]);
+          ch[1][i] = static_cast<float>(y[1]);
+        }
+        for (int c = 0; c < 2; ++c) f.ic[c][0] = z1[c], f.ic[c][1] = z2[c];
+      }
+      for (int c = ch[0] && ch[1] ? 2 : 0; c < 3; ++c) {
         if (!ch[c]) continue;
         double &z1 = f.ic[c][0], &z2 = f.ic[c][1];
         f.mix = mix0;
@@ -260,6 +278,18 @@ class SourceLevel {
         }
       }
     }
+  }
+  /** Nothing comes in and the filter has nothing left: what comes out is what came in. (Zeros of the plus kind: the buses
+   *  start as such; a filter that has rung out may hold the other kind, and one round makes them plus.) */
+  static bool quiet(const Cut &f, float *const ch[3], std::size_t n) {
+    for (int c = 0; c < 3; ++c) {
+      if (!ch[c]) continue;
+      if (f.ic[c][0] != 0 || f.ic[c][1] != 0 || std::signbit(f.ic[c][0]) || std::signbit(f.ic[c][1])) return false;
+      std::uint32_t any = 0;
+      for (std::size_t i = 0; i < n; ++i) any |= std::bit_cast<std::uint32_t>(ch[c][i]);
+      if (any) return false;
+    }
+    return true;
   }
 
   LevelRamp ramp_;
