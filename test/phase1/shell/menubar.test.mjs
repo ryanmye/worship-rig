@@ -111,7 +111,7 @@ async function setup(opts = {}) {
   const clk = opts.clk || clock();
   const bus = opts.bus !== undefined ? opts.bus : createBus({ role: 'main', rig: null, BroadcastChannel: BC, timers: clk.timers, now: clk.now });
   const recorder = opts.recorder || null;
-  const ctl = createController({ store, engine, midi, recorder, doc, nav: null, win: new EventTarget(), rig: null, timers: fakeTimers(), now: () => 0, bus });
+  const ctl = createController({ store, engine, midi, recorder, doc, nav: null, win: new EventTarget(), rig: null, timers: fakeTimers(), now: opts.now || (() => 0), bus });
   const events = [];
   for (const t of ['openMain', 'lowResource', 'bus-command']) ctl.addEventListener(t, (e) => events.push([t, e.detail]));
   await ctl.start();
@@ -385,7 +385,9 @@ test('controller.modes: select / next / prev wrap; from a song outside the set n
 
 test('v11-decisions: nextSong / prevSong step the current setlist like Perform\'s → / ← (no wrap; modes untouched)',
   async () => {
-    const { store, ctl, events } = await setup();
+    let t = 0; // each press well after the one before: two at once are one (D91)
+    const press = (type) => { t += 20000; return ctl.handleCommand({ v: 1, type }); };
+    const { store, ctl, events } = await setup({ now: () => t });
     const order = store.get().songOrder;
     const menu = store.addSetlist('Menu', [order[9], order[10]]);
     store.set('settings.menuBarSetlistId', menu); // the modes are another set: the hotkeys must not use them
@@ -396,20 +398,20 @@ test('v11-decisions: nextSong / prevSong step the current setlist like Perform\'
     assert.equal(store.get().settings.currentSongId, set[0]);
     const picked = [];
     ctl.addEventListener('songSelected', (e) => picked.push(e.detail.id));
-    assert.equal(ctl.handleCommand({ v: 1, type: 'nextSong' }), true);
+    assert.equal(press('nextSong'), true);
     await settle();
     assert.equal(store.get().settings.currentSongId, set[1]);
-    ctl.handleCommand({ v: 1, type: 'nextSong' });
+    press('nextSong');
     await settle();
     assert.equal(store.get().settings.currentSongId, set[2]);
-    ctl.handleCommand({ v: 1, type: 'nextSong' });
+    press('nextSong');
     await settle();
     assert.equal(store.get().settings.currentSongId, set[2], 'the end of the setlist stops (like →), no wrap');
-    ctl.handleCommand({ v: 1, type: 'prevSong' });
+    press('prevSong');
     await settle();
     assert.equal(store.get().settings.currentSongId, set[1]);
-    ctl.handleCommand({ v: 1, type: 'prevSong' });
-    ctl.handleCommand({ v: 1, type: 'prevSong' });
+    press('prevSong');
+    press('prevSong');
     await settle();
     assert.equal(store.get().settings.currentSongId, set[0], 'the start stops too');
     assert.equal(store.get().settings.setlistIndex, 0);

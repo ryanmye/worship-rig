@@ -15,11 +15,11 @@ private func keysSession(_ perms: [String: Any] = ["keys": true], api: String = 
     return s
 }
 private func goes(_ out: [RigPluginSession.Output]) -> Bool {
-    for case .hostCall = out { return true }
+    for case .hostCall in out { return true }
     return false
 }
 
-func testKeys() {
+func testPlayerKeys() {
     let note: [String: Any] = ["note": 60, "vel": 70, "at": 1.5, "dur": 2.25]
     let bundle: [String: Any] = ["now": 5.0, "playing": false, "notes": [note]]
     // listening: with the permission, and only {on: true | false}

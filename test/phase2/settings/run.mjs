@@ -1647,6 +1647,7 @@ try {
       await runPlugins({ browser, createServer, ROOT, SHOTS, results }); // lane PL4: Settings › Plugins
     }
     else if (m === 'bridge') await runBridge({ browser, createServer, ROOT, SHOTS, results });
+    else if (m === 'v6' && process.env.RIG_ONLY) continue; // its tests hang together: all or none
     else if (m === 'v6') await runV6({ browser, createServer, ROOT, SHOTS, results });
     else await runMode(m, browser);
   }

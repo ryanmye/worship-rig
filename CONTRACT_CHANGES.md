@@ -18918,5 +18918,5 @@ one that says 1.7 with "needs plugin API 1.7", as they do every newer minor.
 ### Tests
 
 test/unit/plugins/keys.test.mjs (the ear, the host over the real controller, the privacy rules, `away`, `room`), manifest-schema (5 vectors), swift-unit
-`testKeys`, core `pluginlevel` "AFTERGLOW", settings "Plugins (AFTERGLOW)", and the self-test's plugins-play row: its plugin listens, hears the
+`testPlayerKeys`, core `pluginlevel` "AFTERGLOW", settings "Plugins (AFTERGLOW)", and the self-test's plugins-play row: its plugin listens, hears the
 player's note and none of its own, Rig's list says so, and PANIC tells it to forget. The SDK's side is `rigbuild/29/afterglow-sdk.patch`.
