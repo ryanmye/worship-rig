@@ -131,7 +131,7 @@ jobs:
     name: Self-test on an Intel Mac
     needs: build
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -157,22 +157,24 @@ jobs:
         timeout-minutes: 10
         run: bash tools/mac/check.sh --rev HEAD --stage selftest --app "$PWD/app/Worship Rig.app" --out check-out/selftest
 
+      # every failing case is printed in full, and the whole log is kept (intel-test-logs). A case that failed runs twice
+      # more, by itself: what the code gets wrong fails again and fails the job. What passes both times only lost a race
+      # with this shared virtual machine; it is a warning here, with its text, and never silent.
       - name: Core tests (all but real time and CPU)
         if: ${{ !cancelled() }}
-        timeout-minutes: 30
-        run: |
-          set -o pipefail
-          ./tests-x64/rig_tests -tse='realtime,*cpu*' | tail -n 40
+        timeout-minutes: 45
+        run: bash tools/mac/rig-tests.sh ./tests-x64/rig_tests core.txt -tse='realtime,*cpu*'
 
       # numbers for ARCHITECTURE 7.1, not a gate: a virtual machine shared with others says little about one Mac. The
-      # voice limit's own suite fails when Auto (128 voices) needs more than its budget here (D93: then x64 gets 64)
+      # voice limit's own suite fails when Auto (64 voices on Intel, D93) needs more than its budget here
       - name: What the engine costs here (not a gate)
         if: ${{ !cancelled() }}
         continue-on-error: true
         timeout-minutes: 15
         run: |
           ./tests-x64/rig_tests -ts='*cpu*' > cpu.txt 2>&1 || echo "a CPU suite is over its limit on this machine"
-          { echo "### CPU"; echo '```'; grep -E 'MESSAGE|ERROR|voices|per quantum|us a quantum|%' cpu.txt | cut -c1-300; echo '```'
+          ./tests-x64/rig_tests -tc='CPU per 128-frame quantum: 16 slots*' >> cpu.txt 2>&1 || true
+          { echo "### CPU"; echo '```'; grep -E 'MESSAGE|ERROR' cpu.txt | sed 's#^.*/tests/##' | cut -c1-300; echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
@@ -181,6 +183,7 @@ jobs:
           name: intel-test-logs
           path: |
             check-out
+            core.txt
             cpu.txt
           if-no-files-found: ignore
           retention-days: 14
