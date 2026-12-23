@@ -9,8 +9,12 @@ on:
       parts:
         description: 'what to run'
         type: choice
-        options: [all, core, app]
+        options: [all, core, app, sound]
         default: all
+      from_run:
+        description: 'sound only: the id of the run whose app and tests it takes'
+        type: string
+        default: ''
       publish:
         description: 'put the app files on a pre-release with this tag (windows-…); empty = no release'
         type: string
@@ -21,12 +25,12 @@ permissions:
 
 jobs:
   goldens:
-    if: inputs.parts != 'app'
+    if: inputs.parts == 'all' || inputs.parts == 'core'
     uses: ./.github/workflows/goldens.yml
 
   # the same revision's golden renders on Linux and on a Mac, for "Windows sounds like the Mac" (ci/identity.mjs)
   renders:
-    if: inputs.parts != 'app'
+    if: inputs.parts == 'all' || inputs.parts == 'core'
     needs: goldens
     strategy:
       fail-fast: false
@@ -61,7 +65,7 @@ jobs:
 
   core:
     # a render job that fails only leaves its comparison out
-    if: always() && inputs.parts != 'app' && needs.goldens.result == 'success'
+    if: always() && (inputs.parts == 'all' || inputs.parts == 'core') && needs.goldens.result == 'success'
     needs: [goldens, renders]
     runs-on: windows-2025
     timeout-minutes: 90
@@ -95,7 +99,7 @@ jobs:
           if-no-files-found: ignore
 
   app:
-    if: inputs.parts != 'core'
+    if: inputs.parts == 'all' || inputs.parts == 'app'
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -128,25 +132,34 @@ jobs:
           retention-days: 3
 
   # Real WASAPI, on a machine of its own: it installs a third-party sound driver and trusts its publisher, so nothing
-  # here is published. It shows when it fails; `publish` doesn't wait for it.
+  # here is published. It shows when it fails; `publish` doesn't wait for it. Alone, on the files of an earlier run:
+  # gh workflow run windows.yml --ref v2-native -f parts=sound -f from_run=<id>
   sound:
     if: ${{ !cancelled() && inputs.parts != 'core' }}
     needs: app
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: windows-io-tests
           path: native/windows/out/tests
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           name: windows-app
           path: native/windows/out/app
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: A virtual sound card, and what we play through it
         shell: pwsh
+        timeout-minutes: 18  # it ends by itself in 15
         run: ./native/windows/ci/sound.ps1
       - uses: actions/upload-artifact@v4
         if: always()
