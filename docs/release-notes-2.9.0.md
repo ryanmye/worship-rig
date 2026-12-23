@@ -9,6 +9,12 @@ Worship Rig 2.9 lets a snapshot take its time, and has room for a piano that fol
 - **Five snapshots per song** instead of three.
 - The snapshots you have come in as they did before.
 
+### Also new
+
+- **Fixed:** opening the window of an Audio Unit that had frozen did nothing, for good. Now Rig says after ten seconds that it
+  could not be opened, and you can try again.
+- Rig stays quicker while a plugin asks it many things at once.
+
 ### For plugin makers
 
 Plugin API 1.7: with a permission of its own (`keys`), a plugin can follow the notes you play, about a second later. Rig shows when one
