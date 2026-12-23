@@ -156,9 +156,10 @@ export function permissionLines(perms, kind, full, fields) {
         && (port < RIG_OWN_PORTS.from || port > RIG_OWN_PORTS.to)) macPorts.push(port);
   }
   for (const port of macPorts) add('net', `Connect to this Mac on port ${port}`);
-  for (const e of list(p.exports)) {
-    if (isObj(e)) add('exports', `Add ${quoted(clean(e.label))} to MIDI Learn and pedals`);
-  }
+  // LAST28 (2.8): more than one is one line, their names behind its Show (`names`)
+  const controls = list(p.exports).filter(isObj).map((e) => clean(e.label));
+  if (controls.length === 1) add('exports', `Add ${quoted(controls[0])} to MIDI Learn and pedals`);
+  else if (controls.length) out.push({ key: 'exports', text: `Add ${controls.length} controls to MIDI Learn and pedals`, names: controls });
   // PLAYNOTES (API 1.1, Rig 2.2): spec/permissions.md's sheet wording, word for word
   if (p.play === true) add('play', PLAY_WORDS);
   // SETLIST (API 1.1): spec/permissions.md's sheet wording, word for word

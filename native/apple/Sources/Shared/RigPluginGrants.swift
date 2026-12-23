@@ -65,6 +65,27 @@ enum RigPluginGrants {
         approved != nil && added(approved: approved, requested: requested).isEmpty
     }
 
+    /// `covers`, for an update. A signed plugin's update from the catalogue (`trusted`) may bring other `exports`, and that asks
+    /// for nothing (LAST28, D80): an export is a name the user may teach a pedal or key. Until they do nothing happens, and then
+    /// the plugin hears only that name: it is no input of the user's that opens anything, and what it does next needs its own
+    /// permission as ever. Every other permission, and every unsigned plugin, as `covers`.
+    static func coversUpdate(approved: [String: Any]?, requested: [String: Any], trusted: Bool) -> Bool {
+        var asks = requested
+        if trusted { asks["exports"] = nil }
+        return covers(approved: approved, requested: asks)
+    }
+
+    /// What an update did to the controls: how many names are new, and which are gone (with the label they had). A name
+    /// with another label is the same control.
+    static func exportChange(from old: [String: Any], to new: [String: Any]) -> (added: Int, gone: [[String: String]]) {
+        func list(_ p: [String: Any]) -> [(String, String)] {
+            (p["exports"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+                .compactMap { e in (e["name"] as? String).map { ($0, e["label"] as? String ?? $0) } }
+        }
+        let had = list(old), has = Set(list(new).map(\.0)), was = Set(had.map(\.0))
+        return (has.subtracting(was).count, had.filter { !has.contains($0.0) }.map { ["name": $0.0, "label": $0.1] })
+    }
+
     /// The same grants both ways (PL4 review N1: the sheet's Allow names the permissions it showed, and the host
     /// approves only when they are what the installed version asks for).
     static func same(_ a: [String: Any], _ b: [String: Any]) -> Bool {

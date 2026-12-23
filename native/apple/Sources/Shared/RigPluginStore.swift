@@ -724,7 +724,10 @@ final class RigPluginStore {
             if unsigned || approvedKind(m.id).map({ $0 != m.kind.rawValue }) == true {
                 // PL4 review N5: another kind (content that now runs code) is a new plugin to the sheet
                 setApproval(m.id, nil, kind: nil, enable: false)
-            } else if let a = approved(m.id), RigPluginGrants.covers(approved: a, requested: m.permissions) {
+            } else if let a = approved(m.id), RigPluginGrants.coversUpdate(
+                approved: a, requested: m.permissions,
+                trusted: origin == "catalogue" && before?.wasSigned == true && s.keyId != nil) {
+                // (LAST28: with a signed update's new exports, so they can be taught)
                 // PL4 review N2: asking for no more, it installs quietly, and the approval shrinks to what it asks
                 // now, so a later version asking again for what this one dropped shows the sheet
                 setApproval(m.id, m.permissions, kind: m.kind.rawValue, enable: false)

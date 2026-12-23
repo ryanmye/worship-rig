@@ -454,14 +454,17 @@ export const songsOf = (state, plugin) => state.songOrder.map((id) => state.song
   .filter((s) => s && s.plugin === plugin);
 
 const LOCKED = 'Perform Lock is on';
+/** Messages of one plugin this close together are one, with one Undo (LAST28, 2.8): after an update it may renew them all. */
+export const TOGETHER_MS = 10000;
 /**
  * Take a plugin's song out of the library, with an Undo that puts it back where it was, setlists too. For the plugin's
  * songs.remove, and for Remove on its page in Settings (which also removes one the user has edited).
  * @param {{store:object, toast?:Function}} o
  * @param {string} id
+ * @param {(text:string, undo:() => boolean) => void} [offer] another way to say it
  * @returns {boolean}
  */
-export function removePluginSong({ store, toast }, id) {
+export function removePluginSong({ store, toast }, id, offer = (text, undo) => offerUndo({ store, toast }, text, undo)) {
   const s0 = store.get();
   const song = s0.songs[id];
   if (!song || !song.plugin || s0.settings.performLock || store.loadInfo?.readOnly) return false;
@@ -469,7 +472,7 @@ export function removePluginSong({ store, toast }, id) {
   const lists = Object.values(s0.setlists).filter((l) => l.songIds.includes(id)).map((l) => ({ id: l.id,
     before: l.songIds, after: l.songIds.filter((x) => x !== id) }));
   if (!store.deleteSong(id)) return false;
-  offerUndo({ store, toast }, `Removed “${song.name}” from your library`, () => {
+  offer(`Removed “${song.name}” from your library`, () => {
     if (store.get().songs[id]) return false;
     if (!store.putPluginSong(song, { at }).ok) return false;
     for (const l of lists) {
@@ -492,6 +495,16 @@ function offerUndo({ store, toast }, text, undo) {
   toast(text, 'info', { ms: 8000, action: { label: 'Undo', run } });
 }
 
+const songsText = (n) => `${n} song${n === 1 ? '' : 's'}`;
+/** "Moods updated 3 songs, added 2 and removed 1". @param {string} by @param {Map<string, {verb:string}>} songs */
+function togetherText(by, songs) {
+  const n = { updated: 0, added: 0, removed: 0 };
+  for (const s of songs.values()) n[s.verb] += 1;
+  const parts = Object.entries(n).filter(([, k]) => k)
+    .map(([verb, k], i) => `${verb} ${i ? k : songsText(k)}`);
+  return `${by} ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]}`;
+}
+
 /**
  * @param {object} o
  * @param {object} o.store
@@ -499,10 +512,55 @@ function offerUndo({ store, toast }, text, undo) {
  * @param {Promise<*>} [o.ready] the instrument list is complete (My Samples too)
  * @param {() => Promise<Map<string,string>>} [o.packs] controller.userSamplePacks
  * @param {(text:string, kind?:string, opts?:object) => *} [o.toast]
+ * @param {() => number} [o.now] ms, for tests
  * @returns {{call:(from:object, req:object) => Promise<object>}}
  */
 export function createPluginSongs(o) {
   const { store } = o;
+  const now = o.now || (() => Date.now());
+  /** plugin id → its open message: {by, at, songs: id → {name, verb}, undos, handle} (tell). */
+  const together = new Map();
+
+  /**
+   * Say what a plugin did to a song, with Undo. More of the same plugin within TOGETHER_MS goes into the message that is
+   * up: one count, one Undo for all, the last change first. A song the user has changed since is left alone, and named.
+   * `alone`: what the user pressed for just now (force) keeps a message, and an Undo, of its own.
+   */
+  function tell(from, { id, name, verb, text, undo, alone = false }) {
+    if (typeof o.toast !== 'function') return;
+    const by = cleanPluginName(from.name);
+    let g = together.get(from.plugin);
+    if (alone || !g || now() - g.at > TOGETHER_MS) {
+      g = { by, songs: new Map(), undos: [], handle: null };
+      if (alone) together.delete(from.plugin);
+      else together.set(from.plugin, g);
+    }
+    g.at = now();
+    const was = g.songs.get(id);
+    const kept = !!was && was.verb === 'added' && verb === 'updated';
+    g.songs.set(id, { name, verb: kept ? 'added' : verb });
+    g.undos.push({ id, undo });
+    const words = g.songs.size > 1 ? togetherText(by, g.songs) : kept ? g.text : text;
+    g.text = words;
+    if (g.handle?.update?.(words)) return;
+    const mine = g;
+    g.handle = o.toast(words, 'info', { ms: 8000, action: { label: 'Undo', run: () => undoAll(from.plugin, mine) } });
+  }
+
+  function undoAll(plugin, g) {
+    if (store.get().settings.performLock) return o.toast(`Not undone: ${LOCKED}.`, 'warn');
+    if (together.get(plugin) === g) together.delete(plugin);
+    const stayed = new Set();
+    for (const u of g.undos.splice(0).reverse()) if (!u.undo()) stayed.add(u.id);
+    if (!stayed.size) return undefined;
+    const names = [...g.songs].filter(([id]) => stayed.has(id)).map(([, s]) => `“${s.name}”`);
+    const all = stayed.size === g.songs.size;
+    const which = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
+      : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+    return o.toast(all && names.length === 1 ? 'Not undone: the song has changed since.'
+      : all ? 'Not undone: the songs have changed since.'
+        : `Undone, but not for ${which}: changed since.`, 'warn');
+  }
   const readOnly = () => !!(store.loadInfo && store.loadInfo.readOnly);
 
   function catalog(packOf = null) {
@@ -561,15 +619,16 @@ export function createPluginSongs(o) {
     }
     const id = put(cur ? probe : { ...probe, id: null });
     const after = store.get().songs[id];
-    offerUndo(o, cur ? `${by} updated “${name}”` : `${by} added “${name}” to your library`, () => {
-      const now = store.get().songs[id];
-      if (!now || now.plugin !== from.plugin || isEdited(now)
-        || now.pluginMade.sig !== after.pluginMade.sig) return false;
+    tell(from, { id, name, verb: cur ? 'updated' : 'added', alone: a.force === true,
+      text: cur ? `${by} updated “${name}”` : `${by} added “${name}” to your library`, undo: () => {
+      const is = store.get().songs[id];
+      if (!is || is.plugin !== from.plugin || isEdited(is)
+        || is.pluginMade.sig !== after.pluginMade.sig) return false;
       if (!cur) return store.deleteSong(id);
       // exactly the song before, but for a key, tempo, volume or drone moved since
-      const back = keepMoved(cur, now, movingOf(after));
+      const back = keepMoved(cur, is, movingOf(after));
       return store.putPluginSong(back).ok;
-    });
+    } });
     return { id, created: !cur, missing: built.missing };
   }
 
@@ -582,7 +641,7 @@ export function createPluginSongs(o) {
     if (state.settings.currentSongId === s.id) throw new Refusal('busy', `"${s.name}" is the song on Perform now`);
     const list = Object.values(state.setlists).find((l) => l.songIds.includes(s.id) && l.plugin !== from.plugin);
     if (list) throw new Refusal('busy', `"${s.name}" is in a setlist this plugin didn't make`);
-    if (!removePluginSong(o, s.id)) throw new Refusal('failed', 'the library could not be changed');
+    if (!removePluginSong(o, s.id, (text, undo) => tell(from, { id: s.id, name: s.name, verb: 'removed', text, undo }))) throw new Refusal('failed', 'the library could not be changed');
     return null;
   }
 

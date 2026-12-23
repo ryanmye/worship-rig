@@ -72,13 +72,24 @@ private func testPackWords() {
     guard case .success(let m) = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.8.0") else {
         return failures.append("soundPack: a plugin with songs")
     }
-    let s = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.8.0", soundPack: { ["state": now, "version": "1.0.0"] })
+    let s = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.8.0", extraMethods: ["soundPack.get"], soundPack: { ["state": now, "version": "1.0.0"] })
     _ = s.receive(up, now: 0)
     expect(s.packEvent(["state": "ready"]) == nil && s.instrumentsEvent() == nil, "soundPack: no event before the welcome")
     now = "ready"
     let w = sends(s.receive(msg(#"{"v":1,"t":"hello","api":"1.6","id":"org.example.p","version":"1.0.0"}"#), now: 0)).first
     let told = (w?["soundPack"] as? [String: Any])?["state"] as? String
     expect(told == "ready", "soundPack: in the welcome")
+    // soundPack.get: only on the user's own input, once, within 2 s; only for a plugin that names sounds
+    func get(_ s: RigPluginSession, _ i: Int, _ t: TimeInterval) -> String {
+        let out = s.receive(msg(#"{"v":1,"t":"call","id":\#(i),"method":"soundPack.get","args":{}}"#), now: t)
+        if out.contains(where: { if case .hostCall(_, "soundPack.get", _) = $0 { return true } else { return false } }) { return "asked" }
+        return (sends(out).first?["error"] as? [String: Any])?["code"] as? String ?? "?"
+    }
+    expect(get(s, 1, 10) == "refused", "soundPack.get: not by itself")
+    s.userInput(now: 20)
+    expect([get(s, 2, 21), get(s, 3, 21.5)] == ["asked", "refused"], "soundPack.get: once per press")
+    s.windowInput(now: 30)
+    expect(get(s, 4, 32.5) == "refused", "soundPack.get: 2.5 s later")
     let heard = [s.packEvent(["state": "old"]), s.instrumentsEvent()].map { $0?["name"] as? String }
     expect(heard == ["soundPack.changed", "instruments.changed"], "soundPack: the events")
     // rigp computes the same (test/soundpack.test.mjs in the SDK)

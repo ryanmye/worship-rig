@@ -269,7 +269,8 @@
                   "songs.remove",
                   "instruments.find",
                   "play.spots",
-                  "surround.set"
+                  "surround.set",
+                  "soundPack.get"
                 ]
               }
             }
@@ -620,7 +621,8 @@
             "songs.remove",
             "instruments.find",
             "play.spots",
-            "surround.set"
+            "surround.set",
+            "soundPack.get"
           ]
         },
         "args": {
@@ -4466,6 +4468,18 @@
         },
         "version": {
           "description": "The version the manifest names.",
+          "type": "string"
+        }
+      }
+    },
+    "value.soundPack.get": {
+      "description": "API 1.6: the state after the press, as soundPack.changed has it (api.md §9.12).",
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
           "type": "string"
         }
       }

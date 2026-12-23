@@ -75,6 +75,35 @@ private func testAutoCheck(_ root: URL) {
     expect(check(free, staged(id, "1.2.0"), .folder, approved: nil) == .ask, "a folder's, never allowed: it waits")
     expect(check(signed, staged(signed.id, "1.2.0", signed: true), .catalogue, approved: nil) == .install,
            "the catalogue's, never allowed: it stays off and asks for everything")
+    // LAST28: other `exports` alone ask for nothing, for a signed plugin from the catalogue
+    func ex(_ list: [(String, String)], _ more: [String: Any] = [:]) -> [String: Any] {
+        ["notify": true, "exports": list.map { ["name": $0.0, "label": $0.1] }].merging(more) { $1 }
+    }
+    let had = ex([("next", "Next"), ("stop", "Stop")]), now = ex([("next", "Next mood"), ("rain", "Rain"), ("train", "Train")])
+    expect(check(signed, staged(signed.id, "1.2.0", now, signed: true), .catalogue, approved: had) == .install,
+           "exports added, gone and renamed: signed, from the catalogue: by itself")
+    expect(check(signed, staged(signed.id, "1.2.0", now, signed: true), .catalogue) == .install, "the first exports too")
+    expect(check(free, staged(id, "1.2.0", now), .folder, approved: had) == .ask, "unsigned: it waits, as before")
+    expect(check(free, staged(id, "1.2.0", now, signed: true), .catalogue, approved: had) == .ask, "unsigned until now: it waits")
+    for (k, v) in [("read", ["song"]), ("actions", ["panic"]), ("net", [["proto": "http", "host": "example.org", "port": 443, "scope": "internet"]]),
+                   ("setlist", true), ("sounds", true), ("songs", true), ("play", true), ("panel", true), ("window", true)] as [(String, Any)] {
+        let ask = ex([("next", "Next mood"), ("rain", "Rain")], [k: v])
+        expect(!RigPluginGrants.coversUpdate(approved: had, requested: ask, trusted: true), "\(k) with new exports: it waits")
+    }
+    expect(!RigPluginGrants.coversUpdate(approved: ["exports": had["exports"]!], requested: now, trusted: true), "notify with new exports: it waits")
+    expect(!RigPluginGrants.coversUpdate(approved: nil, requested: now, trusted: true), "never allowed: never covered")
+    let change = RigPluginGrants.exportChange(from: had, to: now)
+    expect(change.added == 2 && change.gone == [["name": "stop", "label": "Stop"]], "what the notice says: \(change)")
+    // the approved record takes the new list over, so that they can be taught; not for an unsigned one
+    for (sid, isSigned, origin) in [("org.example.exp", true, "catalogue"), ("org.example.expfree", false, "folder")] {
+        _ = try! store.commit(staged(sid, "1.0.0", had, signed: isSigned), origin: origin)
+        store.approve(sid, had, kind: "integration")
+        let p = try! store.commit(staged(sid, "1.1.0", now, signed: isSigned), origin: origin)
+        expect(RigPluginGrants.covers(approved: store.approved(sid), requested: p.manifest.permissions) == isSigned,
+               "\(sid): approved with its new exports: \(isSigned)")
+    }
+    _ = try! store.commit(staged("org.example.exp", "1.2.0", ex([("next", "N")], ["actions": ["panic"]]), signed: true), origin: "catalogue")
+    expect((store.approved("org.example.exp")?["exports"] as? [Any])?.count == 3, "asking for more besides: the approval stays, and the sheet names all of it")
     // never another id
     no(check(free, staged("org.example.other", "1.2.0"), .folder), "not org.example.auto", "another id")
     // never signed to unsigned

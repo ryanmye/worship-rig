@@ -336,21 +336,23 @@ func testPhoneCards() {
 
     // a phone's press: an item of the card, while the button is still what the phone showed
     let perms: [String: Any] = ["panel": true, "window": true, "sounds": true, "songs": true, "play": true]
-    let o: [String: Any] = ["api": "1.5", "id": "org.example.t", "name": "T", "version": "1.0.0", "kind": "integration",
+    let o: [String: Any] = ["api": "1.6", "id": "org.example.t", "name": "T", "version": "1.0.0", "kind": "integration",
                             "minRig": "2.0.0", "entry": "main.js", "author": "a", "license": "MIT", "permissions": perms,
                             "panel": ["title": "T"], "window": ["entry": "w.html", "title": "T", "width": 400, "height": 300],
-                            "integration": [String: Any]()]
+                            "integration": [String: Any](),
+                            "soundPack": ["name": "T sounds", "version": "1.0.0", "files": String(repeating: "a", count: 64), "bytes": 1]]
     let r = RigPluginManifest.parse(try! JSONSerialization.data(withJSONObject: o), rigVersion: "2.6.0")
     guard case .success(let m) = r else { return failures.append("phone: the manifest: \(r)") }
     let gated: [(String, Any)] = [
         ("window.open", [String: Any]()), ("sounds.import", [String: Any]()), ("surround.set", ["mode": "headphones"]),
+        ("soundPack.get", [String: Any]()),
         ("songs.make", ["name": "C", "force": true, "song": ["places": [["instrument": [["kind": "pad"]]]]]]),
     ]
     func run() -> RigPluginSession {
         let s = RigPluginSession(manifest: m, limits: RigPluginLimits(), rigVersion: "2.6.0",
                                  extraMethods: Set(gated.map(\.0) + ["panel.set"]))
         _ = s.receive(up, now: 0)
-        _ = s.receive(msg(#"{"v":1,"t":"hello","api":"1.5","id":"org.example.t","version":"1.0.0"}"#), now: 0)
+        _ = s.receive(msg(#"{"v":1,"t":"hello","api":"1.6","id":"org.example.t","version":"1.0.0"}"#), now: 0)
         let items: [[String: Any]] = [
             ["type": "status", "id": "s", "text": "x"],
             ["type": "button", "id": "go", "label": "Stop", "style": "primary", "pressed": true],

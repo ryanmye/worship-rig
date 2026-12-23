@@ -11,6 +11,10 @@
 //                   the user's hand in the folder: left alone; Replace puts the old one in the Trash
 //                   a broken download: the plugin updates, its sounds stay, nothing is left behind
 //                   from a folder that holds both; Remove with the sounds
+//                   "Without the sounds", then the plugin's own button (soundPack.get): refused without the user's press;
+//                     with it they come, and a folder the user changed stays
+//                   a plugin that brought none, its sounds in place by hand: a version that brings them updates by itself and
+//                     brings the folder up to date; with a file of the user's in it the plugin updates and the folder stays
 #if os(macOS)
 import CryptoKit
 import Foundation
@@ -33,7 +37,7 @@ final class RigSelfTestPacks {
     private let busyBefore: ((String) -> Bool)?
     static let id = "org.selftest.pack", keyId = "test-packs", name = "Selftest sounds"
     static let row = "plugins-packs"
-    static let need: TimeInterval = 12
+    static let need: TimeInterval = 14
 
     init(host: RigHost, report: RigSelfTestReport, plugins: RigPlugins, tempRoot: URL, deadline: Date) {
         self.host = host
@@ -75,7 +79,8 @@ final class RigSelfTestPacks {
             report.check(Self.row, bad.isEmpty, ms: ms, bad.isEmpty
                 ? "installed from the catalogue with its sounds (the engine lists them, the plugin hears of it); updated at a "
                     + "quiet moment, none fetched when they are the same; a changed folder left alone, then replaced; a broken "
-                    + "download leaves the old ones; added from one folder with them; removed with them, to the Trash"
+                    + "download leaves the old ones; added from one folder with them; removed with them, to the Trash; fetched on the plugin's own button after a press; a folder put there by hand "
+                    + "brought up to date with the plugin, by itself, and left alone with a file of the user's in it"
                 : bad.joined(separator: "; "))
             done()
         }
@@ -95,7 +100,8 @@ final class RigSelfTestPacks {
             c.quietForTest = { [weak self] in self?.quiet ?? false }
             catalog = c
             plugins.catalog = c
-            stepInstall { [self] in stepUpdate { [self] in stepHands { [self] in stepBroken { [self] in stepFolder { finish() } } } } }
+            stepInstall { [self] in stepUpdate { [self] in stepHands { [self] in stepBroken { [self] in stepFolder { [self] in stepAsk { [self] in stepByHand(extra: false) { [self] in
+                stepByHand(extra: true) { finish() } } } } } } } }
         }
     }
 
@@ -205,6 +211,83 @@ final class RigSelfTestPacks {
         }
     }
 
+    /// The plugin calls soundPack.get when its settings change (its script below).
+    private func ask(_ what: String, _ line: String, _ next: @escaping () -> Void) {
+        let r = plugins.runner(Self.id), n = r?.logs.count ?? 0
+        r?.settingsChanged([:])
+        wait(what, { (r?.logs.dropFirst(n) ?? []).contains { $0.hasPrefix(line) } }, next)
+    }
+
+    /// The catalogue's `v`, installed fresh and allowed (`sounds`: the sheet's answer).
+    private func fresh(_ v: String, sounds n: Int, allow: Bool, _ next: @escaping () -> Void) {
+        plugins.handle("pluginRemove", ["id": Self.id, "sounds": true]) { [self] _, _ in
+            try? FileManager.default.removeItem(at: folder)
+            release(v, sounds: n)
+            catalog?.refresh(reason: "self-test") { [self] in
+                call("pluginInstallAvailable") { [self] r in
+                    if r["ok"] as? Bool != true { bad.append("install \(v): \(r)") }
+                    approve(sounds: allow)
+                    wait("\(v) runs", { self.version() == v && self.plugins.runner(Self.id)?.logs.contains { $0.hasPrefix("up ") } == true }, next)
+                }
+            }
+        }
+    }
+
+    private func stepAsk(_ next: @escaping () -> Void) {
+        fresh("3.0.0", sounds: 1, allow: false) { [self] in
+            ask("no press", "get refused") { [self] in
+                if state() != "missing" || pack()?["wanted"] as? Bool != false { bad.append("asked without a press: \(pack() ?? [:])") }
+                plugins.runner(Self.id)?.userInput() // as a click on the plugin's panel
+                ask("a press", #"get {"state":"getting"}"#) { [self] in
+                    wait("its sounds on its own button", { self.state() == "ready" && self.digest() == self.digests[1] && self.heard("ready")
+                        && self.pack()?["wanted"] as? Bool == true }) { [self] in
+                        let mine = folder.appendingPathComponent("a/note.txt")
+                        try? Data("mine".utf8).write(to: mine)
+                        plugins.runner(Self.id)?.userInput()
+                        ask("a changed folder", #"get {"state":"changed"}"#) { [self] in
+                            if (try? String(contentsOf: mine, encoding: .utf8)) != "mine" { bad.append("soundPack.get wrote over the user's folder") }
+                            next()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The version before had no soundPack; its folder came by hand. "Update automatically" is on, as for every plugin
+    /// from the catalogue.
+    private func stepByHand(extra: Bool, _ next: @escaping () -> Void) {
+        let old = extra ? "5.0.0" : "4.0.0", new = extra ? "5.1.0" : "4.1.0"
+        fresh(old, sounds: 0, allow: true) { [self] in
+            try? FileManager.default.copyItem(at: source(1), to: folder)
+            if extra { try? Data("mine".utf8).write(to: folder.appendingPathComponent("mine.txt")) }
+            release(new, sounds: 2, earlier: [digests[1]!], exports: 8) // and new controls: they ask for nothing
+            catalog?.refresh(reason: "self-test")
+            wait("\(new) by itself, the folder \(extra ? "left alone" : "up to date")", {
+                self.version() == new && self.plugins.store.isEnabled(Self.id) && self.plugins.runner(Self.id)?.state == .running
+                    && self.state() == (extra ? "changed" : "ready") && self.heard(extra ? "changed" : "ready")
+            }) { [self] in
+                if extra ? !FileManager.default.fileExists(atPath: folder.appendingPathComponent("mine.txt").path) : digest() != digests[2] {
+                    bad.append("\(new): the folder is \(pack() ?? [:])")
+                }
+                if plugins.liveExports().filter({ $0.hasPrefix("plugin:\(Self.id):") }).count != 8 { bad.append("\(new): its new controls can't be taught") }
+                toasts { [self] t in
+                    if !t.contains("8 new controls for MIDI Learn and pedals.") { bad.append("the notice: \(t)") }
+                    next()
+                }
+            }
+        }
+    }
+
+    /// Every message on the page.
+    private func toasts(_ done: @escaping (String) -> Void) {
+        after(0.2) { [self] in
+            host.webView.callAsyncJavaScript("return document.getElementById('toasts').innerText;", arguments: [:], in: nil, in: .page) { r in
+                if case .success(let v) = r { done(v as? String ?? "") } else { done("\(r)") }
+            }
+        }
+    }
+
     // MARK: helpers
 
     private func item() -> [String: Any]? {
@@ -304,21 +387,28 @@ final class RigSelfTestPacks {
         return try? Data(contentsOf: z)
     }
 
-    private func write(_ v: String, sounds n: Int, to d: URL, sign: Bool) {
-        makeSounds(n)
-        guard let z = zips[n], let files = digests[n] else { return }
-        var pack: [String: Any] = ["name": Self.name, "version": "\(n).0.0", "files": files, "bytes": 1000]
+    /// `n` 0: without a soundPack.
+    private func write(_ v: String, sounds n: Int, to d: URL, sign: Bool, earlier: [String] = [], exports: Int = 0) {
+        if n > 0 { makeSounds(n) }
+        let z = zips[n] ?? Data()
+        var pack: [String: Any] = ["name": Self.name, "version": "\(n).0.0", "files": digests[n] ?? "", "bytes": 1000]
+        if !earlier.isEmpty { pack["earlier"] = earlier }
         if sign { pack.merge(["url": "http://127.0.0.1:\(port)/s\(n).zip", "sha256": RigPluginFiles.sha256Hex(z), "size": z.count]) { $1 } }
-        let m: [String: Any] = [
+        var m: [String: Any] = [
             "api": "1.6", "id": Self.id, "name": "Selftest Pack", "version": v, "kind": "integration", "minRig": plugins.rigVersion,
-            "entry": "main.js", "author": "Worship Rig self-test", "license": "MIT", "permissions": ["songs": true],
+            "entry": "main.js", "author": "Worship Rig self-test", "license": "MIT",
+            "permissions": ["songs": true].merging(exports == 0 ? [:] : ["exports": (1...exports).map { ["name": "m\($0)", "label": "Mood \($0)"] }]) { $1 } as [String: Any],
             "integration": [String: Any](), "soundPack": pack,
         ]
+        if n == 0 { m["soundPack"] = nil }
         let js = (RigSelfTestPlugins.prelude + """
             const take = window.__rigPlugin.receive;
             window.__rigPlugin.receive = (t) => {
               const m = JSON.parse(t);
               if (m.t === 'event') log('event ' + m.name + ' ' + JSON.stringify(m.data));
+              if (m.t === 'event' && m.name === 'settings.changed') {
+                call('soundPack.get', {}).then((r) => log('get ' + (r.ok ? JSON.stringify(r.value) : r.error.code)));
+              }
               take(t);
             };
             onWelcome = (m) => log('up @VERSION@ ' + JSON.stringify(m.soundPack));
@@ -341,17 +431,17 @@ final class RigSelfTestPacks {
     }
 
     /// Version `v` with sounds `n`, in the catalogue.
-    private func release(_ v: String, sounds n: Int) {
+    private func release(_ v: String, sounds n: Int, earlier: [String] = [], exports: Int = 0) {
         let d = tmp.appendingPathComponent("plugin", isDirectory: true)
-        write(v, sounds: n, to: d, sign: true)
-        guard let z = zip(d, parent: false), let s = zips[n] else { return bad.append("no package \(v)") }
+        write(v, sounds: n, to: d, sign: true, earlier: earlier, exports: exports)
+        guard let z = zip(d, parent: false), n == 0 || zips[n] != nil else { return bad.append("no package \(v)") }
         http.set("/\(v).zip", z)
         seq += 1
-        var o: [String: Any] = ["seq": seq, "generated": "2026-12-23T00:00:00Z", "keyId": Self.keyId, "plugins": [
+        var e: [String: Any] =
             ["id": Self.id, "name": "Selftest Pack", "version": v, "minRig": plugins.rigVersion, "description": "", "kind": "integration",
-             "zip": ["url": "http://127.0.0.1:\(port)/\(v).zip", "sha256": RigPluginFiles.sha256Hex(z), "size": z.count],
-             "soundPack": ["name": Self.name, "version": "\(n).0.0", "size": s.count]],
-        ]]
+             "zip": ["url": "http://127.0.0.1:\(port)/\(v).zip", "sha256": RigPluginFiles.sha256Hex(z), "size": z.count]]
+        if let s = zips[n] { e["soundPack"] = ["name": Self.name, "version": "\(n).0.0", "size": s.count] as [String: Any] }
+        var o: [String: Any] = ["seq": seq, "generated": "2026-12-23T00:00:00Z", "keyId": Self.keyId, "plugins": [e]]
         guard let canon = RigCanonicalJSON.encode(o), let sig = try? key.signature(for: canon) else { return }
         o["sig"] = sig.base64EncodedString()
         try? JSONSerialization.data(withJSONObject: o).write(to: tmp.appendingPathComponent("index.json"), options: [.atomic])

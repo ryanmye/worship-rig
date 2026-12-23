@@ -35,7 +35,14 @@ function world(o = {}) {
   const store = makeStore(o.storage ? { storage: o.storage } : {});
   const toasts = [];
   const list = { now: o.list || LIST };
-  const ps = createPluginSongs({ store, toast: (text, kind, opts) => toasts.push({ text, kind, opts }),
+  // LAST28: each message far from the one before, unless `together`; a toast that is up can get other words (main.js)
+  let clock = 0;
+  const say = (text, kind, opts) => {
+    const t = { text, kind, opts };
+    toasts.push(t);
+    return { update: (words) => !t.gone && !!(t.text = words) };
+  };
+  const ps = createPluginSongs({ store, toast: say, now: o.now || (() => { clock += 20000; return clock; }),
     instruments: () => list.now, packs: async () => new Map([['flute', 'winds-folder']]) });
   const go = (op, args, from = PL) => ps.call(from, { op, args });
   const make = (name, song, more = {}, from = PL) => go('make', { name, song, ...more }, from);
@@ -289,6 +296,74 @@ test('Undo: a new song goes, a replaced one is back exactly, one changed since s
   assert.deepEqual(lib(w.store), mine);
   assert.match(w.toasts.at(-1).text, /^Not undone/);
   assert.notEqual(id, id2);
+});
+
+test('LAST28: what one plugin does within 10 s is one message, with one Undo for all of it', async () => {
+  let t = 0;
+  const w = world({ now: () => t });
+  const names = Array.from({ length: 18 }, (_, i) => `Mood ${i + 1}`);
+  const ids = [];
+  for (const n of names) ids.push((await w.make(n, SONG)).ret.id);
+  assert.deepEqual(w.toasts.map((x) => x.text), ['Moods added 18 songs']);
+  t += 10001;
+  const before = lib(w.store);
+  const first = clone(song(w.store, ids[0]));
+  const NEW = { ...SONG, places: [pad({ level: 0.3 })] };
+  for (const n of names) {
+    t += 500;
+    assert.equal((await w.make(n, NEW)).ok, true);
+  }
+  assert.deepEqual(w.toasts.map((x) => x.text), ['Moods added 18 songs', 'Moods updated 18 songs']);
+  w.undo();
+  assert.deepEqual(lib(w.store), before, 'all of them, exactly');
+  assert.equal(w.toasts.length, 2, 'nothing more to say');
+  // some changed by the user since: those stay, the rest is undone, and it says which
+  for (const n of names) await w.make(n, NEW);
+  w.store.set(`songs.${ids[2]}.patch.slots.0.gain`, 0.9);
+  w.store.deleteSong(ids[4]);
+  const mine = clone(song(w.store, ids[2]));
+  w.undo();
+  assert.equal(w.toasts.at(-1).text, 'Undone, but not for “Mood 3” and “Mood 5”: changed since.');
+  assert.deepEqual(clone(song(w.store, ids[2])), mine);
+  assert.equal(song(w.store, ids[4]), undefined);
+  assert.deepEqual(clone(song(w.store, ids[0])), first);
+  assert.equal(song(w.store, ids[17]).patch.slots.length, SONG.places.length);
+});
+
+test('LAST28: the same song twice, other plugins, a forced one, a message that has gone, and Perform Lock', async () => {
+  let t = 0;
+  const w = world({ now: () => t });
+  const before = lib(w.store);
+  const id = (await w.make('Cavern', SONG)).ret.id;
+  await w.make('Cavern', { ...SONG, notes: 'two' });
+  assert.deepEqual(w.toasts.map((x) => x.text), ['Moods added “Cavern” to your library'], 'one song, added');
+  await w.make('Other', SONG, {}, { plugin: 'org.example.other', name: 'Other one' });
+  assert.equal(w.toasts.length, 2, 'another plugin, another message');
+  await w.make('Second', SONG);
+  assert.equal((await w.go('remove', { id })).ok, true);
+  assert.equal(w.toasts[0].text, 'Moods added 1 song and removed 1');
+  // the toast went (time, or another one): the next one carries the whole count
+  w.toasts[0].gone = true;
+  await w.make('Third', SONG);
+  assert.equal(w.toasts.at(-1).text, 'Moods added 2 songs and removed 1');
+  // under the lock nothing is undone, and it can be pressed again after
+  w.store.set('settings.performLock', true);
+  const locked = lib(w.store);
+  w.undo();
+  assert.deepEqual(lib(w.store), locked);
+  w.toasts.pop();
+  w.store.set('settings.performLock', false);
+  w.toasts[1].opts.action.run();
+  w.undo();
+  assert.deepEqual(lib(w.store), before, 'everything back, in reverse');
+  // what the user pressed for has a message and an Undo of its own
+  const a = (await w.make('A', SONG)).ret.id;
+  w.store.set(`songs.${a}.patch.slots.0.gain`, 0.9);
+  const edited = clone(song(w.store, a));
+  await w.make('A', SONG, { force: true });
+  assert.equal(w.toasts.at(-1).text, 'Moods updated “A”');
+  w.undo();
+  assert.deepEqual(clone(song(w.store, a)), edited);
 });
 
 test('remove: only an unedited one off the stage; Undo puts it back in its place and its setlists', async () => {

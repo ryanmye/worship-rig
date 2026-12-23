@@ -1528,6 +1528,12 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **When**: the quiet moment of D65 (2 minutes without input, no drone, no recording, no plugin's sound), and not while any
   plugin holds a play session or this one has a window or an import open. One short notice after it, none while Perform is
   locked.
+- **Amended in 2.8: other `exports` are no request for more**, for a signed plugin's update from the catalogue. A plugin's update with eight
+  new moods waited for the user, for eight names. An export is a name that can be taught to a pedal or key: nothing happens until the
+  user does that, the plugin then hears only the name, and it is no press that opens a picker, a window or a download. The new list
+  is taken over into the approval, so the new ones can be taught; the notice says how many there are, and names a taught one that is
+  gone. Another label for the same name keeps its pedal. Every other permission waits as before, also together with new exports, and
+  then the sheet names all of it. An unsigned plugin waits as before.
 
 ## D81: The menu-bar popover shows the plugin that plays (Rig 2.6, plugin API 1.5; owner's ask, 2026-12-22)
 
@@ -1718,7 +1724,8 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **160 MiB is the tool's rule, not Rig's** (264 MiB since 2.3): it is what somebody should have to download for a plugin.
 - **48 is as many as a list can hold and still be read.** The sidebar already drew more than five as the system's own list. The menu
   bar's card and the phones had only arrows: 24 taps to the other end. There the name now opens a list, from six options on; the
-  arrows stay. The phones use their own (a finger knows it); the popover draws one over the card, as it does for the drone's keys.
+  arrows stay. The phones use their own (a finger knows it; the select over the name has no
+  look of its own, or WebKit gives it 21 px of height); the popover draws one over the card, as it does for the drone's keys.
 
 ## D96: A plugin brings its own sounds (Rig 2.8, plugin API 1.6; owner's ask, 2026-12-22)
 
@@ -1738,6 +1745,14 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Updates** go in with the plugin at the same quiet moment. If the sounds can't be had, the plugin updates alone and says what is
   missing; Rig tries again with its next check. Nobody who was never asked gets a download: only a folder that is there already is
   kept up to date. A folder the user deleted stays deleted.
+- **The plugin may ask for them itself** (`soundPack.get`), only within 2 s of the user's press on its panel or window at the Mac: the
+  place where somebody notices that a sound is missing is the plugin, not Settings. It is the same as "Get its sounds", and the yes of
+  someone who said no before.
+- **Somebody whose plugin brought none and whose folder came by hand** needs to do nothing: the version that brings them is no request
+  for more (nor are new `exports`: D80), so it installs by itself, and a folder that is an earlier release is brought up to date with
+  it. With a file of the user's in it the plugin updates and the folder stays. Checked in the app.
+- **A plugin that renews its songs after that** (`songs.make`) says so once: what it does within 10 s is one message with one Undo. A song
+  the user changed in between stays, and is named.
 - **Only sound and text**, one folder, no songs: a plugin asks for its songs (`songs.make`), and the user sees whose they are.
 - **512 MiB** for the zip, 640 MiB unpacked, 4000 files, 64 MiB a file, and 1 GiB has to stay free. The largest one known is 155 MB and
   may become 250. Twice that leaves room for years, and is about half an hour on a slow line. A longer download than that would

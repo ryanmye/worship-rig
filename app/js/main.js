@@ -39,14 +39,28 @@ const TOAST_RANK = { info: 0, ok: 0, warn: 1, error: 2 };
  * @param {string} msg
  * @param {'info'|'ok'|'warn'|'error'} [kind='info']
  * @param {{ms?:number, action?:{label:string, run:()=>void}}} [opts]
- * @returns {{dismiss():void}|null} a handle that takes this toast down early (U7c-flake: a caller whose later result
+ * @returns {{dismiss():void, update(msg:string):boolean}|null} a handle: `update` gives this toast, while it is still up, other
+ *   words and its full time again (LAST28: one message for a plugin's songs); `dismiss` takes it down early (U7c-flake: a caller whose later result
  *   makes it untrue, as a song menu Delete retry after "Could not make a backup first"); null when nothing is shown
  */
 function toast(msg, kind = 'info', opts = {}) {
   const text = String(msg ?? '').trim();
   if (!text || !toastsEl) return null;
   // only this toast: once it has gone, a later one with the same words is not taken down by an old handle
-  const handle = (entry) => ({ dismiss: () => (liveToasts.get(text) === entry ? dismiss(text) : undefined) });
+  const handle = (entry) => ({
+    dismiss: () => (liveToasts.get(entry.text) === entry ? dismiss(entry.text) : undefined),
+    update: (words) => {
+      const t = String(words ?? '').trim();
+      if (!t || liveToasts.get(entry.text) !== entry || (t !== entry.text && liveToasts.has(t))) return false;
+      liveToasts.delete(entry.text);
+      entry.text = t;
+      liveToasts.set(t, entry);
+      setText(entry.el.querySelector('.toast-msg'), t);
+      clearTimeout(entry.timer);
+      entry.timer = arm(() => dismiss(entry.text));
+      return true;
+    },
+  });
   const k = TOAST_MS[kind] ? kind : 'info';
   const ms = opts.ms ?? TOAST_MS[k];
   const arm = (fn) => (Number.isFinite(ms) && ms > 0 ? setTimeout(fn, ms) : null); // ms 0 / Infinity = stays
@@ -58,6 +72,7 @@ function toast(msg, kind = 'info', opts = {}) {
     existing.timer = arm(() => dismiss(text));
     return handle(existing);
   }
+  let entry = null;
   const countEl = h('span.toast-count');
   const el = h('div.toast', { role: k === 'error' ? 'alert' : 'status', class: k, 'data-kind': k }, h('span.toast-msg', { text }), countEl);
   if (opts.action && typeof opts.action.run === 'function') {
@@ -65,11 +80,11 @@ function toast(msg, kind = 'info', opts = {}) {
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       opts.action.run();
-      dismiss(text);
+      dismiss(entry.text);
     });
     el.insertBefore(b, countEl);
   }
-  const entry = { el, countEl, count: 1, kind: k, timer: arm(() => dismiss(text)) };
+  entry = { text, el, countEl, count: 1, kind: k, timer: arm(() => dismiss(entry.text)) };
   liveToasts.set(text, entry);
   placeToasts();
   toastsEl.append(el);
@@ -1892,9 +1907,14 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
   };
   // PLUGAUTO (2.6, D80): a plugin was updated by itself. Said once, and never while Perform is locked for the service (as
   // updateToastFor); its page in Settings has the version and the day.
-  globalThis.__rigShell.pluginUpdated = (name, version) => {
+  // LAST28: with its new controls (`controls`: {plugin, added, gone: [{name, label}]}), and the taught ones it lost.
+  globalThis.__rigShell.pluginUpdated = (name, version, controls = null) => {
     if (locked()) return;
-    import('./shared/plugin-text.js').then((m) => toast(m.updatedText(name, version))).catch(() => {});
+    const taught = store.get().settings.midiLearn || {};
+    const gone = (controls?.gone || []).filter((x) => taught[`plugin:${controls.plugin}:${x.name}`]).map((x) => x.label);
+    const added = Number(controls?.added) || 0;
+    import('./shared/plugin-text.js').then((m) => toast(m.updatedText(name, version, { added, gone }), 'info',
+      added || gone.length ? { ms: 8000 } : {})).catch(() => {});
   };
   // PANELS (2.2, PANEL.md): plugin tabs in Perform's sidebar (plugin-panels.js, RigPluginPanels.swift). The Mac app
   // only (plugins run there; never the iPad app or the remote). plugin-panels.js is loaded only once a plugin has a

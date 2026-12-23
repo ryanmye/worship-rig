@@ -116,6 +116,18 @@ final class RigSelfTestSongs {
             """),
         .press("remove", "remove ok"),
         .page("as before", "return { ok: !mine() && lib() === window.__songsBefore };"),
+        // LAST28: many songs at once are one message on the page, with one Undo for all
+        .page("one message for many", """
+            const from = { plugin: 'org.selftest.many', name: 'Selftest Many' };
+            for (let i = 1; i <= 6; i += 1) {
+              await window.__rigShell.pluginSongs(from, { op: 'make',
+                args: { name: `Selftest many ${i}`, song: { places: [{ instrument: [{ kind: 'pad' }] }] } } });
+            }
+            const up = [...document.querySelectorAll('#toasts .toast:not(.leaving)')].filter((t) => /Selftest Many/.test(t.textContent));
+            const said = up.map((t) => t.querySelector('.toast-msg').textContent);
+            up[0]?.querySelector('button')?.click();
+            return { ok: said.length === 1 && said[0] === 'Selftest Many added 6 songs' && lib() === window.__songsBefore, said };
+            """),
     ]
 
     private func steps(_ integ: RigPluginIntegrations, _ rest: ArraySlice<Step>, _ done: @escaping () -> Void) {

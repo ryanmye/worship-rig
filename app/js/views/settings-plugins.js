@@ -456,7 +456,11 @@ export function mountPlugins(d) {
     const ex = exportsOf(p);
     // pl7-skeptic N5: only for an enabled, approved integration (the host fires nothing else)
     const approved = isObj(p.approved) && !Object.keys(addedPermissions(p.approved, p.permissions)).length;
-    if (!ex.length || !learn || !p.enabled || !approved) return null;
+    if (!learn || !p.enabled || !approved) return null;
+    // LAST28: taught, and gone with an update: said here until the user clears it (its pedal or key plays as before)
+    const has = new Set(ex.map((e) => `plugin:${p.id}:${e.name}`));
+    const lost = (learn.taught?.(p.id) || []).filter((id) => !has.has(id));
+    if (!ex.length && !lost.length) return null;
     return h('div.st-pl-exports', { 'data-testid': `pl-exports-${p.id}` },
       ...ex.map((e) => {
         const id = `plugin:${p.id}:${e.name}`;
@@ -471,6 +475,13 @@ export function mountPlugins(d) {
             `pl-learn-${p.id}-${e.name}`, 'aria-label': `Learn ${label}`, disabled: busy || (!!learning && !waiting) }),
           btn('Clear', () => learn.clear(id), { 'data-testid': `pl-unlearn-${p.id}-${e.name}`,
             'aria-label': `Clear ${label}`, disabled: !m || waiting }));
+      }),
+      ...lost.map((id) => {
+        const name = cleanPluginText(id.split(':')[2], 64);
+        return h('div.st-inline.st-pl-export', { 'data-control': id },
+          h('span.st-pl-xlabel', { text: `${name}: this version doesn’t have it` }),
+          h('span.st-map', { text: learn.text(learn.mapping(id), id) }),
+          btn('Clear', () => learn.clear(id), { 'data-testid': `pl-unlearn-${p.id}-${name}`, 'aria-label': `Clear ${name}` }));
       }));
   }
 
@@ -641,9 +652,14 @@ export function mountPlugins(d) {
   const signedLine = (p) => (fromFolder(p) ? FOLDER_SIGNED_LINE : SIGNED_LINE);
   /** The permission lines (the sheet's and the page's: one list, shared/plugin-sheet.js). */
   function permissionList(p, perms, full, testid = 'pl-perms') {
+    const open = !!document.querySelector(`[data-testid="${testid}"] .st-pl-names[open]`); // through a redraw of the page
     const lines = permissionLines(perms, p.kind, full, p.settings);
     return h('ul.st-pl-perms', { 'data-testid': testid },
-      ...lines.map((l) => h('li', { 'data-perm': l.key, text: l.text })));
+      ...lines.map((l) => (l.names
+        ? h('li', { 'data-perm': l.key }, h('details.st-pl-names', { open: open && testid !== 'pl-perms' },
+          h('summary', {}, h('span', { text: l.text }), h('span.st-pl-show', { 'aria-hidden': 'true' })),
+          h('ul', {}, ...l.names.map((n) => h('li', { text: n })))))
+        : h('li', { 'data-perm': l.key, text: l.text }))));
   }
 
   function openSheet(p, { restart = false } = {}) {

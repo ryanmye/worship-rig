@@ -18777,10 +18777,21 @@ Mac only; the iPad and Chrome have no plugins, and nothing changes there.
   none. `files` is SHA-256 of the canonical JSON `{path: sha256}` of the folder's files, dot files and Finder's Icon left out.
 - `welcome.soundPack` and the event `soundPack.changed`: `{state, version}`, state `ready | getting | missing | old | changed`. Only for a
   plugin with a `soundPack`.
+- `soundPack.get {}` → `{state}`: only within 2 s of the user's input on the plugin's panel or window (`refused`; not from a phone), at
+  `sounds.list`'s rate; `invalid` without a `soundPack`. As "Get its sounds": one at a time, a changed folder answers `changed`.
 - Event `instruments.changed` `{}`: My Samples was read again. For a plugin with `songs` and `"api": "1.6"`.
 - Catalogue: `soundPack` `{name, version, size}` on an entry and on a release in `newer` or `large`, to show only. Rigs before 2.8 ignore it
   (checked with the code of 2.1.2, 2.2.0, 2.4.0 and 2.6.0).
 - The SDK's side (spec, schemas, `rigp sounds pack | check`, tests) is `rigbuild/28/plugsounds-sdk.patch`, on top of lean-sdk.patch.
+
+### Updates, messages, the sheet (LAST28)
+
+- A signed plugin's catalogue update that differs only in `exports` installs by itself (`RigPluginGrants.coversUpdate`), and the approval takes
+  the new list over. `__rigShell.pluginUpdated(name, version, controls?)`: `{plugin, added, gone: [{name, label}]}`.
+- `songs.make` and `.remove`: one plugin's messages within 10 s are one, with one Undo (`TOGETHER_MS`); one with `force` stays alone. The
+  toast's handle has `update(text)`.
+- The permission sheet: more than one export is one line, the names behind Show (`permissionLines` gives them as `names`).
+- The phones' select over a long choice's name: `appearance: none`, or WebKit draws it 21 px high.
 
 ### The app
 
@@ -18798,5 +18809,5 @@ Mac only; the iPad and Chrome have no plugins, and nothing changes there.
 ### Tests
 
 - swift-unit `pack.swift` (`plugin-unit --sound-pack <zip> <soundPack.json> <folder>` reads a zip that rigp made), manifest vectors,
-  test/unit/plugins/sound-pack, test/phase2/settings/plugins.mjs, self-test `plugins-packs` (the plugin rows' budget is 153 s, was 141;
-  check.sh's outer limit 353 s, was 341).
+  test/unit/plugins/sound-pack, test/phase2/settings/plugins.mjs, self-test `plugins-packs` (the plugin rows' budget is 155 s, was 141;
+  check.sh's outer limit 355 s, was 341).
