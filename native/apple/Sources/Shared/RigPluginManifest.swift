@@ -135,6 +135,8 @@ struct RigPluginManifest {
     let window: RigPluginWindowSpec?
     /// SOUNDS (API 1.2): the package's own recordings.
     let sounds: [RigPluginSoundSpec]
+    /// PLUGSOUNDS (API 1.6, D96): its own sampled sounds for My Samples, nil without any.
+    let pack: RigPluginPackSpec?
     /// `com.ryanmye.*` (§3.1). Ruling (k), 2.0: there is no signing and the developer switch is the only gate, so an
     /// unsigned folder install may use any id, reserved or not; this flag is only shown (PL4) and logged.
     /// TODO(2.1 signing, PL6): refuse a reserved id unless Ryan's key signed it, in
@@ -147,7 +149,7 @@ struct RigPluginManifest {
     static let kinds = ["importer", "integration", "content"]
     static let topLevel: Set<String> = ["api", "id", "name", "version", "author", "description", "kind", "minRig",
                                         "entry", "license", "permissions", "settings", "settingsVersion", "importer",
-                                        "integration", "content", "panel", "window", "sounds"]
+                                        "integration", "content", "panel", "window", "sounds", "soundPack"]
     static let required = ["api", "id", "name", "version", "author", "kind", "minRig", "license", "permissions"]
     static let settingTypes: Set<String> = ["text", "number", "bool", "choice", "lan-host", "secret", "map"]
     static let integrationTopics: Set<String> = ["song", "setlist", "snapshot", "transport", "lock", "library.index",
@@ -464,11 +466,21 @@ private struct RigPluginManifestChecker {
         let panelTitle = try checkPanel(perms, minor: minor)
         let window = try checkWindow(perms, kind: kind, minor: minor)
         let sounds = try checkSounds(perms, kind: kind, minor: minor)
+        var pack: RigPluginPackSpec?
+        if let x = o["soundPack"] { // PLUGSOUNDS
+            if kind != .integration { throw bad("soundPack", "soundPack is not allowed when kind is \(kind.rawValue)") }
+            if minor < 6 { throw bad("soundPack", "soundPack needs plugin API 1.6 (set api to \"1.6\")") }
+            switch RigPluginPack.parse(x) {
+            case .failure(let e): throw bad("soundPack", e.message)
+            case .success(let p): pack = p
+            }
+        }
 
         return RigPluginManifest(api: api, id: id, name: name, version: version, author: author,
                                  description: description, kind: kind, minRig: minRig, entry: entry, license: license,
                                  permissions: perms, actions: actions, notify: notify, settings: settings,
                                  settingsVersion: settingsVersion, panelTitle: panelTitle, window: window, sounds: sounds,
+                                 pack: pack,
                                  reserved: RigPluginManifest.isReserved(id), raw: o)
     }
 

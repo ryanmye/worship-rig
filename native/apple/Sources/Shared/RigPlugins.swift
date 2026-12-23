@@ -67,6 +67,8 @@ final class RigPlugins: NSObject, RigShellFeature {
     let developer: Bool
     /// PLUGINS21: the catalogue (Available, signed installs and updates, revocations); made by RigHost.
     var catalog: RigPluginCatalogHost?
+    /// PLUGSOUNDS (2.8, D96): the sampled sounds plugins bring; made by RigHost.
+    weak var packs: RigPluginPacks?
     /// PLUGFOLDER: picks the folder for "Add a plugin from a folder" (nil URL = cancelled). nil = the native panel;
     /// the self-test sets it, since it can't click a panel.
     var pickFolder: ((@escaping (URL?) -> Void) -> Void)?
@@ -206,6 +208,7 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// Run (PL3), content packs never.
     func launch() {
         catalog?.launch() // PLUGINS21: the last catalogue's revocations apply before anything starts
+        packs?.launch()
         let all = store.list(rigVersion: rigVersion)
         NSLog("rig plugins: developer switch %@, %d installed%@", developer ? "on" : "off", all.count,
               autoStart ? "" : " (safe start)")
@@ -304,7 +307,13 @@ final class RigPlugins: NSObject, RigShellFeature {
     /// `expect` (Reload, PL4 review N4): the id the folder must still hold; another plugin there is refused.
     func install(from src: URL, expect: String? = nil,
                  done: @escaping (Result<RigInstalledPlugin, RigPluginFilesError>) -> Void) {
-        store.stageAsync(from: src, rigVersion: rigVersion) { [weak self] r in
+        // PLUGSOUNDS: the folder that holds a plugin and its sounds will do too
+        let folder: URL
+        switch RigPluginPack.pluginFolder(src) {
+        case .failure(let e): return done(.failure(e))
+        case .success(let d): folder = d
+        }
+        store.stageAsync(from: folder, rigVersion: rigVersion) { [weak self] r in
             guard let self else { return }
             switch r {
             case .failure(let e):
@@ -316,7 +325,10 @@ final class RigPlugins: NSObject, RigShellFeature {
                     return done(.failure(RigPluginFilesError(
                         code: "other-plugin", message: "that folder now holds \(id), not \(expect)")))
                 }
-                self.commitStaged(staged, origin: "folder", done: done)
+                self.commitStaged(staged, origin: "folder") { [weak self] r in
+                    if case .success(let p) = r { self?.packs?.follow(p.id) }
+                    done(r)
+                }
             }
         }
     }
@@ -339,7 +351,8 @@ final class RigPlugins: NSObject, RigShellFeature {
             do {
                 let p = try self.store.commit(staged, origin: origin)
                 self.catalog?.installed(id)
-                done(.success(p))
+                self.packs?.drop(id, unless: p.manifest.pack)
+                if let packs = self.packs { packs.examine(only: id) { done(.success(p)) } } else { done(.success(p)) }
             } catch let e as RigPluginFilesError {
                 done(.failure(e))
             } catch {
@@ -351,21 +364,26 @@ final class RigPlugins: NSObject, RigShellFeature {
         if runners[id] != nil { stop(id, reason: RigPluginStopReason.reload, done: go) } else { go() }
     }
 
-    func remove(_ id: String, done: @escaping (String?) -> Void) {
+    /// `alsoSounds` (PLUGSOUNDS): the folder it brought to My Samples goes to the Trash too; `done`'s second: why it didn't.
+    func remove(_ id: String, alsoSounds: Bool = false, done: @escaping (String?, String?) -> Void) {
         stop(id, reason: RigPluginStopReason.remove) { [weak self] in
             guard let self else { return }
             self.runners.removeValue(forKey: id)
             self.catalog?.dropPending(id)
-            do {
-                try self.store.remove(id)
-                done(nil)
-            } catch {
-                done("\(error)")
+            let go = { (stayed: String?) in
+                do {
+                    try self.store.remove(id)
+                    done(nil, stayed)
+                } catch {
+                    done("\(error)", stayed)
+                }
+                self.changed()
+                self.pushExports()
             }
-            self.changed()
-            self.pushExports()
+            if let packs = self.packs { packs.removing(id, alsoSounds: alsoSounds, go) } else { go(nil) }
         }
     }
+    func remove(_ id: String, done: @escaping (String?) -> Void) { remove(id) { e, _ in done(e) } }
 
     /// For Settings › Plugins (PL4): every installed plugin, its state and why, and the folders that failed.
     func list() -> [String: Any] {
@@ -385,6 +403,7 @@ final class RigPlugins: NSObject, RigShellFeature {
                     // PLUGFOLDER (D66): added from a folder (a 2.0 install has no origin: folders only then)
                     "fromFolder": !store.fromCatalogue(p.id),
                     "update": catalog?.updateInfo(p) ?? NSNull(),
+                    "soundPack": packs?.info(p) ?? NSNull(), // PLUGSOUNDS (D96)
                     // PLUGAUTO (D80): "Update automatically" (null: it can't), where from, and the last update
                     "autoUpdate": catalog?.autoUpdate(p) ?? NSNull(),
                     "updatesFrom": catalog?.route(p)?.rawValue ?? NSNull(),
@@ -430,8 +449,13 @@ final class RigPlugins: NSObject, RigShellFeature {
             changed()
             reply(["ok": true], nil)
         case "pluginApprove":
-            reply(approve(id, version: body["version"] as? String ?? "",
-                          shown: body["permissions"] as? [String: Any]), nil)
+            let r = approve(id, version: body["version"] as? String ?? "", shown: body["permissions"] as? [String: Any])
+            // PLUGSOUNDS: the sheet's yes or no to the sounds that come with it
+            if r["ok"] as? Bool == true, let yes = body["sounds"] as? Bool {
+                store.setPackWanted(id, yes)
+                if yes { packs?.get(id, base: catalog?.takeDownloaded(id) ?? 0) { _ in } }
+            }
+            reply(r, nil)
         case "pluginCatalog":
             guard let c = catalog else { return reply(["ok": false, "error": "no catalogue"], nil) }
             if body["refresh"] as? Bool == true {
@@ -476,7 +500,11 @@ final class RigPlugins: NSObject, RigShellFeature {
             }
             reply(["lines": lines], nil)
         case "pluginRemove":
-            remove(id) { e in reply(e == nil ? ["ok": true] : ["ok": false, "error": e!], nil) }
+            remove(id, alsoSounds: body["sounds"] as? Bool == true) { e, stayed in
+                var r: [String: Any] = e == nil ? ["ok": true] : ["ok": false, "error": e!]
+                if let stayed { r["soundsStayed"] = stayed }
+                reply(r, nil)
+            }
         case "pluginInstallFromFolder":
             // PLUGFOLDER (D66): "Add a plugin from a folder", for everyone (no developer switch)
             let picked: (URL?) -> Void = { [weak self] url in
@@ -489,7 +517,7 @@ final class RigPlugins: NSObject, RigShellFeature {
             panel.canChooseFiles = false
             panel.allowsMultipleSelection = false
             panel.prompt = "Add Plugin"
-            panel.message = "Choose the plugin’s folder (the one with manifest.json inside). "
+            panel.message = "Choose the plugin’s folder, or the one that holds it and its sounds. "
                 + "Only add plugins you trust."
             panel.begin { resp in picked(resp == .OK ? panel.url : nil) }
         default:
@@ -629,6 +657,16 @@ final class RigPlugins: NSObject, RigShellFeature {
                 "const s = window.__rigShell; if (s && typeof s.pluginChanged === 'function') s.pluginChanged();",
                 arguments: [:], in: nil, in: .page, completionHandler: nil)
         }
+    }
+
+    private var lastProgress = Date.distantPast
+    /// PLUGSOUNDS: a download's bar in Settings (`__rigShell.pluginProgress`), at most five times a second.
+    func pushProgress(_ id: String, got: Int64, total: Int64, over: Bool = false, force: Bool = false) {
+        guard pageListens, pageWatching, force || Date().timeIntervalSince(lastProgress) >= 0.2 else { return }
+        lastProgress = Date()
+        host?.webView.callAsyncJavaScript(
+            "const s = window.__rigShell; if (s && typeof s.pluginProgress === 'function') s.pluginProgress(p);",
+            arguments: ["p": ["id": id, "got": NSNumber(value: got), "total": NSNumber(value: total), "over": over]], in: nil, in: .page, completionHandler: nil)
     }
 
     /// app/js/plugin-host/rig-plugins.js (window.rig.plugins for Settings › Plugins), or nil when it can't be read.

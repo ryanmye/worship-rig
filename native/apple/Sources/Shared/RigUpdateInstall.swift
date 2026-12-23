@@ -472,12 +472,19 @@ final class RigUpdateDownloader: NSObject, URLSessionDownloadDelegate {
     private var progress: ((Int64, Int64) -> Void)?
     private var done: ((String?) -> Void)?
     private var moved: String? // nil = moved; else why not
+    // PLUGSOUNDS (D96): a large download goes on after a dropped line, and the user can stop it
+    private let retries: Int
+    private var tried = 0
+    private var stopped = false
+    private var tooBig = false
+    private weak var task: URLSessionDownloadTask?
+    static var retryDelay: TimeInterval = 3
     private var sessionMade = false
     private lazy var session: URLSession = {
         sessionMade = true
         let conf = URLSessionConfiguration.ephemeral
         conf.timeoutIntervalForRequest = 60
-        conf.timeoutIntervalForResource = 30 * 60
+        conf.timeoutIntervalForResource = resource
         conf.requestCachePolicy = .reloadIgnoringLocalCacheData
         conf.urlCache = nil
         conf.httpCookieStorage = nil
@@ -485,7 +492,11 @@ final class RigUpdateDownloader: NSObject, URLSessionDownloadDelegate {
         return URLSession(configuration: conf, delegate: self, delegateQueue: nil)
     }()
 
-    init(base: String, maxBytes: Int64, userAgent: String = "Worship-Rig") {
+    private let resource: TimeInterval
+
+    init(base: String, maxBytes: Int64, userAgent: String = "Worship-Rig", resource: TimeInterval = 30 * 60, retries: Int = 0) {
+        self.resource = resource
+        self.retries = retries
         self.maxBytes = maxBytes
         self.userAgent = userAgent
         testOrigin = RigDownloadHosts.testOrigin(base: base, defaultBase: RigUpdateRelease.defaultDownloadBase)
@@ -505,7 +516,22 @@ final class RigUpdateDownloader: NSObject, URLSessionDownloadDelegate {
         moved = "no file"
         var req = URLRequest(url: url)
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        session.downloadTask(with: req).resume()
+        let t = session.downloadTask(with: req)
+        task = t
+        t.resume()
+    }
+
+    /// PLUGSOUNDS: stop it (main thread); `done` hears "cancelled".
+    func cancel() {
+        stopped = true
+        if let t = task { t.cancel() } else { settle("cancelled") }
+    }
+
+    private func settle(_ why: String?) {
+        let d = done
+        done = nil
+        progress = nil
+        DispatchQueue.main.async { d?(why) }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -516,6 +542,7 @@ final class RigUpdateDownloader: NSObject, URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         if totalBytesWritten > maxBytes || totalBytesExpectedToWrite > maxBytes {
+            tooBig = true
             downloadTask.cancel()
             return
         }
@@ -541,11 +568,24 @@ final class RigUpdateDownloader: NSObject, URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let why: String? = error.map { $0.localizedDescription } ?? moved
-        let d = done
-        done = nil
-        progress = nil
-        DispatchQueue.main.async { d?(why) }
+        if let e = error as NSError?, !stopped, tried < retries, e.code != NSURLErrorCancelled {
+            tried += 1
+            let data = e.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, url = task.originalRequest?.url
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryDelay * Double(tried)) { [self] in
+                guard !stopped else { return settle("cancelled") }
+                var t: URLSessionDownloadTask?
+                if let data { t = session.downloadTask(withResumeData: data) } else if let url, allowed(url) {
+                    var req = URLRequest(url: url)
+                    req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+                    t = session.downloadTask(with: req)
+                }
+                guard let t else { return settle(e.localizedDescription) }
+                self.task = t
+                t.resume()
+            }
+            return
+        }
+        settle(stopped ? "cancelled" : tooBig ? "it is larger than it should be" : error.map { $0.localizedDescription } ?? moved)
     }
 }
 #endif

@@ -27,6 +27,7 @@ enum RigSelfTestCI {
         "plugins-songs", // SONGMAKE (D74): new in 2.5, the same
         "plugins-surround", // SURROUND (D75): new in 2.5, the same
         "plugins-update", // PLUGAUTO (D80): new in 2.6, the same
+        "plugins-packs", // PLUGSOUNDS (D96): new in 2.8, the same
     ]
 
     /// The rows also relaxed on CI when reported "not run" (the page step skipped for time): the list and the hold.

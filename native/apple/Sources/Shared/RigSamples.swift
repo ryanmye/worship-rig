@@ -202,7 +202,16 @@ final class RigSamples: RigShellFeature {
     /// removes anything. Runs on `queue`.
     static let trashC: rig_hostkit_trash_fn = { path, err, cap, _ in
         guard let path else { return 1 }
-        let url = URL(fileURLWithPath: String(cString: path))
+        guard let why = trash(URL(fileURLWithPath: String(cString: path))) else { return 0 }
+        if let err, cap > 0 {
+            let msg = Array(why.utf8CString.prefix(cap - 1)) + [0]
+            msg.withUnsafeBufferPointer { b in err.update(from: b.baseAddress!, count: b.count) }
+        }
+        return 1
+    }
+
+    /// One file or folder to the Trash; nil: done, else why not (any thread).
+    static func trash(_ url: URL) -> String? {
         do {
             if let root = RigPaths.overrideRoot {
                 let bin = root.appendingPathComponent("Trash", isDirectory: true)
@@ -212,13 +221,9 @@ final class RigSamples: RigShellFeature {
             } else {
                 try FileManager.default.trashItem(at: url, resultingItemURL: nil)
             }
-            return 0
+            return nil
         } catch {
-            if let err, cap > 0 {
-                let msg = Array(error.localizedDescription.utf8CString.prefix(cap - 1)) + [0]
-                msg.withUnsafeBufferPointer { b in err.update(from: b.baseAddress!, count: b.count) }
-            }
-            return 1
+            return error.localizedDescription
         }
     }
     #endif

@@ -56,6 +56,7 @@ final class RigHost: NSObject, ObservableObject {
     private(set) var pluginPanels: RigPluginPanels?
     private(set) var pluginSetlist: RigPluginSetlist?
     private(set) var pluginSongs: RigPluginSongs?
+    private(set) var pluginPacks: RigPluginPacks?
     private(set) var pluginWindows: RigPluginWindows?
     private(set) var pluginSounds: RigPluginSounds?
     private(set) var pluginSurround: RigPluginSurround?
@@ -302,6 +303,9 @@ final class RigHost: NSObject, ObservableObject {
         let around = RigPluginSurround(plugins: p) // SURROUND (API 1.4): surround.set, surround.changed
         shellRouter.register(around)
         pluginSurround = around
+        let packs = RigPluginPacks(plugins: p) // PLUGSOUNDS (API 1.6): the sampled sounds a plugin brings
+        shellRouter.register(packs)
+        pluginPacks = packs
         pluginSetlist = RigPluginSetlist(plugins: p) // SETLIST (API 1.1): setlist.set / setlist.undo
         pluginSongs = RigPluginSongs(plugins: p) // SONGMAKE (API 1.4): songs.*, instruments.find
     }

@@ -53,6 +53,7 @@ final class RigPluginStore {
     let persist: Bool
     static let defaultsKey = "rigPlugins"
     private var memory: [String: Any] = [:]
+    private var packRecords: [String: RigPluginPackRecord] = [:]
     /// persist == false: the secrets the Keychain would hold, by id then key.
     private var memorySecrets: [String: [String: String]] = [:]
     /// Folders that failed discovery, with why (listed by PL4 so a broken plugin can be removed).
@@ -195,6 +196,33 @@ final class RigPluginStore {
 
     /// PLUGAUTO: the last time another version took the place of the installed one: {version, at (ms since 1970)}.
     func lastUpdate(_ id: String) -> [String: Any]? { (state[id] as? [String: Any])?["updated"] as? [String: Any] }
+
+    /// PLUGSOUNDS (2.8, D96): does the user want the sounds that come with it? nil: never asked.
+    func packWanted(_ id: String) -> Bool? { (state[id] as? [String: Any])?["pack"] as? Bool }
+    func setPackWanted(_ id: String, _ on: Bool?) { if packWanted(id) != on { set(id, "pack", on) } }
+    /// PLUGSOUNDS: they were being fetched when Rig last looked (a quit in the middle).
+    func packBusy(_ id: String) -> Bool { (state[id] as? [String: Any])?["packBusy"] as? Bool == true }
+    func setPackBusy(_ id: String, _ on: Bool) { if packBusy(id) != on { set(id, "packBusy", on ? true : nil) } }
+
+    /// PLUGSOUNDS: what Rig knows of the folder it looks after in My Samples (<id>/.pack.json).
+    func packRecord(_ id: String) -> RigPluginPackRecord? {
+        if let r = packRecords[id] { return r }
+        guard RigPluginManifest.validId(id),
+              let d = try? Data(contentsOf: root.appendingPathComponent(id).appendingPathComponent(RigPluginPack.recordName)),
+              let r = RigPluginPackRecord((try? JSONSerialization.jsonObject(with: d)) as? [String: Any]) else { return nil }
+        packRecords[id] = r
+        return r
+    }
+    func setPackRecord(_ id: String, _ r: RigPluginPackRecord?) {
+        guard RigPluginManifest.validId(id) else { return }
+        packRecords[id] = r
+        let u = root.appendingPathComponent(id).appendingPathComponent(RigPluginPack.recordName)
+        guard let r, let d = try? JSONSerialization.data(withJSONObject: r.json, options: [.sortedKeys]) else {
+            try? FileManager.default.removeItem(at: u)
+            return
+        }
+        try? d.write(to: u, options: [.atomic])
+    }
 
     private func set(_ id: String, _ key: String, _ value: Any?) {
         var s = state
@@ -725,6 +753,7 @@ final class RigPluginStore {
         if FileManager.default.fileExists(atPath: base.path) { try FileManager.default.removeItem(at: base) }
         forget(id)
         forgetSecrets(id)
+        packRecords.removeValue(forKey: id)
     }
 
     // MARK: storage (storage.get / storage.set)

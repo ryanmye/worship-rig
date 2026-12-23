@@ -879,10 +879,14 @@ final class RigPluginSession {
     private(set) var stats: [String: Int] = [:]
     private(set) var lastStatus: (state: String, text: String)?
 
+    /// PLUGSOUNDS: its own sounds as this run starts (RigPluginPacks.brief).
+    private let soundPack: [String: Any]?
+
     init(manifest: RigPluginManifest, limits: RigPluginLimits, rigVersion: String, extraMethods: Set<String> = [],
          stored: RigPluginSettingsRecord? = nil, grants: [String: Any] = [:], speechGated: Bool = false,
-         pastSecrets: [String] = []) {
+         pastSecrets: [String] = [], soundPack: [String: Any]? = nil) {
         self.manifest = manifest
+        self.soundPack = soundPack
         self.speechGated = speechGated
         self.limits = limits
         self.rigVersion = rigVersion
@@ -1082,8 +1086,9 @@ final class RigPluginSession {
             lim["chunk"] = limits.chunkBytes
             lim["quotaGB"] = (manifest.permissions["quotaGB"] as? NSNumber)?.doubleValue ?? 2
         }
-        let welcome: [String: Any] = ["v": 1, "t": "welcome", "api": RigPluginAPI.version, "rig": rigVersion,
+        var welcome: [String: Any] = ["v": 1, "t": "welcome", "api": RigPluginAPI.version, "rig": rigVersion,
                                       "grants": grants, "settings": settings, "limits": lim]
+        if let soundPack { welcome["soundPack"] = soundPack } // PLUGSOUNDS (API 1.6)
         return [.send(welcome), .ready]
     }
 
@@ -1509,6 +1514,18 @@ final class RigPluginSession {
     func surroundEvent(_ mode: String) -> [String: Any]? {
         guard welcomed, !stopping, !ended, RigPluginSurroundPolicy.hears(manifest) else { return nil }
         return ["v": 1, "t": "event", "name": RigPluginSurroundPolicy.event, "data": ["mode": mode]]
+    }
+
+    /// PLUGSOUNDS (API 1.6): soundPack.changed {state, version}, for a plugin that brings sounds.
+    func packEvent(_ data: [String: Any]) -> [String: Any]? {
+        guard welcomed, !stopping, !ended, manifest.pack != nil else { return nil }
+        return ["v": 1, "t": "event", "name": "soundPack.changed", "data": data]
+    }
+
+    /// PLUGSOUNDS (API 1.6): instruments.changed {}: My Samples was read again. For a plugin that may see instruments.
+    func instrumentsEvent() -> [String: Any]? {
+        guard welcomed, !stopping, !ended, has("songs"), RigPluginSurroundPolicy.minor(manifest) >= 6 else { return nil }
+        return ["v": 1, "t": "event", "name": "instruments.changed", "data": [String: Any]()]
     }
 
     /// SOUNDS: a click or a key in the plugin's own window (RigPluginNSWindow). It never lets window.open through.

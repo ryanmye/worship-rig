@@ -86,6 +86,7 @@
 //   plugins-songs     (SONGMAKE, RigSelfTestSongs.swift) a plugin's own song: made, edited, replaced, undone, read, removed
 //   plugins-surround  (SURROUND, RigSelfTestSurround.swift) a sound on its side, the user's switch, Mono output
 //   plugins-update    (PLUGAUTO, RigSelfTestAutoUpdate.swift) updates by themselves: from a folder, and from the catalogue
+//   plugins-packs     (PLUGSOUNDS, RigSelfTestPacks.swift) the sampled sounds a plugin brings to My Samples
 // The `plugins` section of the JSON has each row's milliseconds and the probe verdicts.
 #if os(macOS)
 import Foundation
@@ -127,6 +128,7 @@ final class RigSelfTestPlugins {
     private var songs: RigSelfTestSongs?
     private var surround: RigSelfTestSurround?
     private var autoUpdate: RigSelfTestAutoUpdate?
+    private var packs: RigSelfTestPacks?
 
     /// Shorter supervision than the app's (RigPluginLimits defaults), so the rows fit the self-test's budget; the
     /// message, act and flood limits are the app's own.
@@ -217,7 +219,7 @@ final class RigSelfTestPlugins {
                                                                         rowPanel { [self] in
                                                                             rowWindow { [self] in
                                                                                 rowSounds { [self] in
-                                                                                    rowSongs { [self] in rowSurround { [self] in rowUpdate { [self] in finish(done) } } }
+                                                                                    rowSongs { [self] in rowSurround { [self] in rowUpdate { [self] in rowPacks { [self] in finish(done) } } } }
                                                                                 }
                                                                             }
                                                                         }
@@ -1870,6 +1872,17 @@ extension RigSelfTestPlugins {
         autoUpdate = step
         step.run { [self] in
             autoUpdate = nil
+            next()
+        }
+    }
+
+    /// PLUGSOUNDS (D96): plugins-packs (RigSelfTestPacks.swift): the sampled sounds a plugin brings.
+    private func rowPacks(_ next: @escaping () -> Void) {
+        guard let p = plugins else { return next() }
+        let step = RigSelfTestPacks(host: host, report: report, plugins: p, tempRoot: tmp, deadline: deadline)
+        packs = step
+        step.run { [self] in
+            packs = nil
             next()
         }
     }

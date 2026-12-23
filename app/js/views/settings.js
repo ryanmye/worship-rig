@@ -2384,6 +2384,7 @@ export function mountSettings(el, ctx) {
       const sidebarTab = ctx.pluginSidebarTab
         || (sb ? m.sidebarTabOf(sb.sidebarLayout(), sb.prefsWithShown) : null);
       pluginsView = m.mountPlugins({ plugins: rig.plugins, h, btn, host: dialog, toast, learn, subpage, sidebarTab, songs,
+        library: () => store.get(),
         onSummary: () => v6?.refresh?.() });
       place('plugins', pluginsView.el);
       if (current !== 'plugins' || !isOpen) pluginsView.hidden(); // left (or closed) while the module loaded

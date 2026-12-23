@@ -505,6 +505,14 @@ func testCatalogNewer() {
     expect(needs?.code == "needs-rig" && needs?.message.contains("needs Worship Rig 2.1.0 ") == true,
            "the lowest Rig that would do: \(needs?.message ?? "nil")")
 
+    // PLUGSOUNDS (D96): what comes with a release is said before its install
+    if let c = parsed(doc([rel("1.1.0", "2.8.0", ["soundPack": ["name": "Test sounds", "version": "1.0.0", "size": 155]])])) {
+        let p = row(c, "2.8.0")["soundPack"] as? [String: Any]
+        expect(p?["name"] as? String == "Test sounds" && p?["size"] as? Int == 155 && row(c, "2.7.0")["soundPack"] == nil, "its sounds: \(p ?? [:])")
+    }
+    for bad in [["name": "../x", "version": "1.0.0", "size": 1], ["name": "Xx", "version": "1.0.0", "size": 0], ["name": "Xx"]] as [[String: Any]] {
+        if case .success = RigPluginCatalog.parse(signCatalog(doc([rel("1.1.0", "2.8.0", ["soundPack": bad])]))) { failures.append("a bad soundPack was taken") }
+    }
     // LEAN (D95): `large`, the list for zips that Rig 2.2 refuses a catalogue for, counts like `newer`
     func withLarge(_ large: Any, newer: Any = two, revoked: [String] = []) -> [String: Any] {
         var d = doc(newer, revoked: revoked)

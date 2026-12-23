@@ -1839,6 +1839,12 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
     surroundTold = mode;
     if (mode) Promise.resolve(globalThis.__rigShell.call?.('pluginSurroundEvent', { mode })).catch(() => {});
   });
+  // PLUGSOUNDS (2.8, D96): My Samples was read again: the plugins that see instruments hear of it (RigPluginPacks)
+  if (rig.platform === 'macos') {
+    controller.addEventListener('user-samples', () => {
+      Promise.resolve(globalThis.__rigShell.call?.('pluginInstrumentsChanged')).catch(() => {});
+    });
+  }
   // SETLIST (API 1.1): an integration's setlist.set / setlist.undo (Swift checked the permission, rate and shape;
   // `from` is its stamp). plugin-setlist.js is loaded on the first call only.
   let pluginSetlist = null;
