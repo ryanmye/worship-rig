@@ -1,5 +1,10 @@
 #include "selftest.h"
 
+#include <windows.h>
+
+#include <psapi.h>
+#include <tlhelp32.h>
+
 #include <yyjson.h>
 
 #include <algorithm>
@@ -195,6 +200,7 @@ void SelfTest::run() {
   if (p == "main") main();
   else if (p == "again") again();
   else if (p == "lost") lost();
+  else if (p == "sound") sound();
   else if (p == "crash") {
     row("crash-start", loaded(1), "the page is up; now it ends badly on purpose");
     ui([] { *reinterpret_cast<volatile int *>(8) = 1; }, 5000);
@@ -273,6 +279,7 @@ void SelfTest::main() {
 
   js("await window.__rig.controller.packsReady; const c = window.__rig.controller; const end = Date.now() + 40000;"
      "while (!c.status.ready && Date.now() < end) await new Promise((r) => setTimeout(r, 100)); return c.status.ready;", 45000);
+  feel();
   play("note-key", true);
   picture("perform");
 
@@ -294,27 +301,39 @@ void SelfTest::main() {
   }
   play("note-next-song", false);
 
+  // what the page's own buttons call: Save twice, back to the first, then the second over one bar (2 s at 120)
   r = js(R"JS(
     const { store, controller } = window.__rig;
+    const scenes = controller.scenes;
     const id = store.get().settings.currentSongId;
     const song = () => store.getSong(id);
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-    const at = `songs.${id}.patch.slots.0.gain`;
-    const gain = () => song().patch.slots[0].gain;
-    const first = gain();
-    const saved1 = controller.saveScene(0, { name: 'Leise' });
-    await wait(200);
-    store.set(at, 0.25);
-    await wait(200);
-    const saved2 = controller.saveScene(1, { name: 'Laut' });
-    await wait(200);
-    const went = controller.goScene(0);
-    await wait(400);
-    return { saved1, saved2, went: went !== false, scenes: (song().scenes || []).length, first, now: gain() };
+    const heard = () => scenes.shown(song()).patch.slots[0].gain;
+    store.set(`songs.${id}.tempo`, 120);
+    store.set(`songs.${id}.patch.slots.0.gain`, 0.2);
+    await wait(300);
+    const one = scenes.save(0, { name: 'Leise' });
+    scenes.go(null);
+    await wait(900);
+    store.set(`songs.${id}.patch.slots.0.gain`, 0.9);
+    await wait(300);
+    const two = scenes.save(1, { name: 'Laut', comeIn: { bars: 1 } });
+    scenes.go(0);
+    await wait(1200);
+    const low = heard();
+    scenes.go(1);
+    await wait(900);
+    const midway = heard();
+    await wait(2500);
+    return { one, two, saved: (song().scenes || []).map((x) => x.name), playing: scenes.state().n, low, midway, high: heard() };
   )JS", 20000, &e);
   {
     const Json j(r);
-    row("snapshots", jnum(j.root(), "scenes") >= 2 && jbool(j.root(), "went"), e.empty() ? r : e);
+    const double low = jnum(j.root(), "low");
+    const double mid = jnum(j.root(), "midway");
+    const double high = jnum(j.root(), "high");
+    row("snapshots", yyjson_arr_size(jget(j.root(), "saved")) == 2 && jnum(j.root(), "playing") == 1 && low < 0.25 && high > 0.85 &&
+                         mid > low + 0.05 && mid < high - 0.05, e.empty() ? r : e);
   }
 
   js("window.__rig.controller.panic(); await new Promise((r) => setTimeout(r, 2500));", 6000);
@@ -425,7 +444,7 @@ void SelfTest::main() {
     std::string h = narrow(home);
     for (std::string *s : {&low, &h}) std::transform(s->begin(), s->end(), s->begin(), [](unsigned char c) { return static_cast<char>(c < 128 ? tolower(c) : c); });
     writeFile(app_.launch_.out / "details.txt", t);
-    row("copy-details", t.find("WebView2") != std::string::npos && t.find("Last log lines") != std::string::npos && !h.empty() && low.find(h) == std::string::npos,
+    row("copy-details", t.find("WebView2") != std::string::npos && t.find("Last log lines") != std::string::npos && !h.empty() && low.find(h) == std::string::npos && low.find("\\users\\") == std::string::npos && low.find("/users/") == std::string::npos,
         std::to_string(t.size()) + " bytes, no user folder in them; " + e);
   }
 
@@ -444,11 +463,12 @@ void SelfTest::main() {
   js("document.getElementById('btn-settings').click(); await new Promise((r) => setTimeout(r, 1500));", 5000);
   const bool p3 = picture("settings");
   r = js(R"JS(
-    const bad = /.{0,40}(\u2318|\u2325|\u2303|Finder|[Mm]enu.bar|macOS|this Mac|Mac app|System Settings|Trash).{0,40}/g;
+    const bad = /.{0,40}(\u2318|\u2325|\u2303|Finder|[Mm]enu.bar|macOS|this Mac|your Mac|Mac app|System Settings|Trash).{0,40}/g;
     const found = [];
+    const fine = 'and Audio Units (they only exist on the Mac).'; // Settings › About, what Windows doesn't have
     const look = (where) => {
       const texts = [document.body.innerText, ...[...document.querySelectorAll('[title]')].map((e) => e.title)];
-      for (const t of texts) for (const m of t.matchAll(bad)) found.push(where + ': ' + m[0]);
+      for (const t of texts) for (const m of t.replace(fine, '').matchAll(bad)) found.push(where + ': ' + m[0]);
     };
     const tabs = [...document.querySelectorAll('[data-testid=settings-nav] [role=tab]')];
     for (const t of tabs) {
@@ -553,6 +573,100 @@ void SelfTest::lost() {
       "the page's storage was deleted; asked: " + asked + (r.find(kMarker) != std::string::npos ? "; the songs came back from the backup" : "; the songs didn't come back"));
 }
 
+/** Windows' own sound, as people get it: with a card it plays, without one the page says so. */
+void SelfTest::sound() {
+  std::string e;
+  if (!loaded(1) || !boot("sound-boot")) return;
+  js("const c = window.__rig.controller; const end = Date.now() + 40000;"
+     "while (!c.status.ready && Date.now() < end) await new Promise((r) => setTimeout(r, 100));", 45000);
+  std::this_thread::sleep_for(std::chrono::seconds(2));
+  std::string diag;
+  ui([&] { diag = win_io_diag(app_.io_); });
+  const Json d(diag);
+  yyjson_val *audio = jget(d.root(), "audio");
+  const size_t outputs = yyjson_arr_size(jget(audio, "outputs"));
+  const std::string head = js("return document.getElementById('audio-text').textContent + ' | ' + document.getElementById('audio-led').className;", 5000, &e);
+  const std::string said = js("return [...document.querySelectorAll('body *')].filter((x) => !x.children.length && /[Ss]ound|output/.test(x.textContent)"
+                              " && x.closest('[class*=toast], [class*=banner]')).map((x) => x.textContent.trim()).slice(0, 5);", 5000, &e);
+  picture(outputs ? "sound-card" : "no-sound-card");
+  const bool okay = head.find("Sound OK") != std::string::npos;
+  if (!outputs) {
+    row("no-sound-card", !okay, "no output on this machine; the top bar: " + head + "; the page: " + said + "; " + diag.substr(0, 500));
+    return;
+  }
+  row("sound-card", okay && jbool(audio, "running") && jstr(audio, "driver") != "none", "the top bar: " + head + "; " + diag.substr(0, 700));
+  uint64_t f0 = 0;
+  uint64_t f1 = 0;
+  const auto frames = [this](uint64_t *f) {
+    rig_meters m{};
+    m.struct_size = sizeof m;
+    if (rig_get_meters(app_.engine_, &m) == RIG_OK) *f = m.frames;
+  };
+  ui([&] { frames(&f0); });
+  std::this_thread::sleep_for(std::chrono::seconds(2));
+  ui([&] { frames(&f1); });
+  const double rate = jnum(audio, "rate", 48000);
+  const double got = static_cast<double>(f1 - f0) / 2;
+  row("sound-card-clock", got > rate * 0.9 && got < rate * 1.1, num(got, 0) + " frames a second at " + num(rate, 0) + " Hz");
+  play("sound-card-note", true);
+}
+
+/** What it costs: how long until the songs are ready, the memory, and the processor while nobody plays. */
+void SelfTest::feel() {
+  FILETIME born{};
+  FILETIME x{};
+  FILETIME now{};
+  GetProcessTimes(GetCurrentProcess(), &born, &x, &x, &x);
+  GetSystemTimeAsFileTime(&now);
+  const auto n64 = [](const FILETIME &f) { return (static_cast<uint64_t>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+  const double ready = static_cast<double>(n64(now) - n64(born)) / 1e7;
+  // the app and the browser processes under it
+  const auto family = [] {
+    std::vector<DWORD> v = {GetCurrentProcessId()};
+    const HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    for (size_t i = 0; i < v.size(); ++i) {
+      PROCESSENTRY32W p{};
+      p.dwSize = sizeof p;
+      for (BOOL more = Process32FirstW(s, &p); more; more = Process32NextW(s, &p)) {
+        if (p.th32ParentProcessID == v[i] && std::find(v.begin(), v.end(), p.th32ProcessID) == v.end()) v.push_back(p.th32ProcessID);
+      }
+    }
+    CloseHandle(s);
+    return v;
+  };
+  struct Use { double own = 0, all = 0, cpu = 0, ownCpu = 0; size_t processes = 0; };
+  const auto use = [&] {
+    Use u;
+    for (const DWORD id : family()) {
+      const HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, id);
+      if (!h) continue;
+      PROCESS_MEMORY_COUNTERS_EX m{};
+      GetProcessMemoryInfo(h, reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&m), sizeof m);
+      FILETIME c{};
+      FILETIME k{};
+      FILETIME t{};
+      GetProcessTimes(h, &c, &c, &k, &t);
+      CloseHandle(h);
+      const double mb = static_cast<double>(m.PrivateUsage) / 1048576;
+      const double sec = static_cast<double>(n64(k) + n64(t)) / 1e7;
+      u.all += mb;
+      u.cpu += sec;
+      ++u.processes;
+      if (id == GetCurrentProcessId()) {
+        u.own = mb;
+        u.ownCpu = sec;
+      }
+    }
+    return u;
+  };
+  const Use a = use();
+  std::this_thread::sleep_for(std::chrono::seconds(10));
+  const Use b = use();
+  row("feel", true, "songs ready " + num(ready, 1) + " s after the start; memory " + num(b.all, 0) + " MB in " + std::to_string(b.processes) +
+                        " processes, the app itself " + num(b.own, 0) + " MB; processor at rest " + num((b.cpu - a.cpu) * 10, 1) +
+                        "% of one core, the app itself " + num((b.ownCpu - a.ownCpu) * 10, 1) + "%");
+}
+
 // ---- the conductor -------------------------------------------------------------------------------------------------
 
 static DWORD phase(const std::string &name, const fs::path &out, const fs::path &root, DWORD seconds) {
@@ -577,7 +691,7 @@ static DWORD phase(const std::string &name, const fs::path &out, const fs::path 
   return code;
 }
 
-int runSelfTest(const fs::path &out0) {
+int runSelfTest(const fs::path &out0, const std::string &only) {
   std::error_code ec;
   const fs::path out = fs::absolute(out0, ec);
   fs::create_directories(out, ec);
@@ -611,20 +725,23 @@ int runSelfTest(const fs::path &out0) {
     return code;
   };
   const Paths p = makePaths({}, {}, {}, {}, root);
-  run("main", 420);
-  int backups = 0;
-  for (fs::directory_iterator it(p.backups, ec), end; !ec && it != end; it.increment(ec)) ++backups;
-  own("backup-on-disk", backups >= 1, std::to_string(backups) + " backups in the backups folder after closing");
-  run("again", 300);
-  fs::remove_all(p.web, ec);
-  own("storage-deleted", !ec && !fs::exists(p.web, ec), "the page's storage folder was deleted on purpose");
-  run("lost", 180);
-  const DWORD c = run("crash", 120);
-  const auto note = readFile(p.logs / "crash.txt");
-  own("crash-note", c != 0 && c != 9002 && note && note->find("c0000005") != std::string::npos && note->find("Worship Rig.exe+0x") != std::string::npos,
-      note ? note->substr(0, 300) : "no note");
+  if (only.empty()) {
+    run("main", 420);
+    int backups = 0;
+    for (fs::directory_iterator it(p.backups, ec), end; !ec && it != end; it.increment(ec)) ++backups;
+    own("backup-on-disk", backups >= 1, std::to_string(backups) + " backups in the backups folder after closing");
+    run("again", 300);
+    fs::remove_all(p.web, ec);
+    own("storage-deleted", !ec && !fs::exists(p.web, ec), "the page's storage folder was deleted on purpose");
+    run("lost", 180);
+    const DWORD c = run("crash", 120);
+    const auto note = readFile(p.logs / "crash.txt");
+    own("crash-note", c != 0 && c != 9002 && note && note->find("c0000005") != std::string::npos && note->find("Worship Rig.exe+0x") != std::string::npos,
+        note ? note->substr(0, 300) : "no note");
+    if (note) writeFile(out / "crash.txt", *note);
+  }
+  if (only.empty() || only == "sound") run("sound", 180);
   for (const char *f : {"Worship Rig.log", "Worship Rig.1.log"}) fs::copy_file(p.logs / f, out / f, fs::copy_options::overwrite_existing, ec);
-  if (note) writeFile(out / "crash.txt", *note);
   fs::remove_all(root, ec);
 
   txt += "\r\n" + std::to_string(rows.size() - static_cast<size_t>(failed)) + " of " + std::to_string(rows.size()) + " rows passed\r\n";

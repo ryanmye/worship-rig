@@ -73,18 +73,6 @@ if ($LASTEXITCODE) {
 }
 Say 'Build ok.'
 $bad = $false
-# Windows Server, which GitHub's machines are, has no Media Foundation by itself; a PC has, and .m4a files need it
-if (-not (Test-Path "$env:SystemRoot\System32\mfreadwrite.dll") -and (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue)) {
-  $f = Install-WindowsFeature Server-Media-Foundation
-  Say "Media Foundation installed here: $($f.Success), restart needed: $($f.RestartNeeded)"
-}
-if ($env:GITHUB_ACTIONS) { $env:RIG_NEED_MF = '1' }
-# a virtual sound card, so that real WASAPI is tested too (GitHub's machines only)
-& (Join-Path $PSScriptRoot 'sound-card.ps1') -Dir (Join-Path $out 'card') *>&1 | Tee-Object (Join-Path $logs 'sound-card.txt')
-Say "Sound card for the tests: $(if ($env:RIG_CARD) { $env:RIG_CARD } else { 'none (sound-card.txt)' })"
-# -V: the io tests print what they measured
-ctest --test-dir $build -V 2>&1 | Tee-Object (Join-Path $logs 'ctest.log')
-if ($LASTEXITCODE) { $bad = $true; Say 'Unit tests FAILED (ctest.log)' } else { Say 'Unit tests ok.' }
 
 # ---- the folder people get
 $name = 'Worship Rig'
@@ -94,8 +82,6 @@ Copy-Item (Join-Path $build 'Worship Rig.exe') $dir
 Copy-Item (Join-Path $build 'Worship Rig.pdb') $logs -ErrorAction SilentlyContinue
 # the sound and MIDI check a tester can run and send
 Copy-Item (Join-Path $build 'src/io/rig-win-probe.exe') $dir
-& (Join-Path $dir 'rig-win-probe.exe') 1 2>&1 | Tee-Object (Join-Path $logs 'probe.txt')
-if ($LASTEXITCODE) { $bad = $true; Say "rig-win-probe FAILED ($LASTEXITCODE)" }
 # app/ and docs/*.md as they are in git, nothing that lies around beside them
 git -C $repo -c core.quotepath=off ls-files -- app 'docs/*.md' | ForEach-Object {
   $to = Join-Path $dir $_
@@ -118,43 +104,71 @@ Say "Uses: $dlls"
 if ($dlls -match 'VCRUNTIME|MSVCP|ucrtbased|vcomp') { $bad = $true; Say 'It needs the Visual C++ runtime, which a clean PC may lack.' }
 
 # ---- the packaged app tests itself, from a folder with a space and letters like people have
-$elsewhere = Join-Path $env:RUNNER_TEMP 'Rig Jörg é'
-if (-not $env:RUNNER_TEMP) { $elsewhere = Join-Path $env:TEMP 'Rig Jörg é' }
+function SelfTest([string]$exe, [string]$where, [string]$title, [string[]]$more = @()) {
+  $test = Join-Path $logs $where
+  $p = Start-Process -FilePath $exe -ArgumentList (@('--self-test', '--out', "`"$test`"") + $more) -PassThru
+  $null = $p.Handle  # else the exit code is lost
+  if (-not $p.WaitForExit(20 * 60 * 1000)) { Say "${title}: didn't end in 20 minutes."; $p.Kill($true); $script:bad = $true; return }
+  $result = Join-Path $test 'self-test.txt'
+  if (Test-Path $result) { Get-Content -Encoding utf8 $result | ForEach-Object { Say "  $($_.Substring(0, [Math]::Min(400, $_.Length)))" } }
+  if ($p.ExitCode -ne 0) { $script:bad = $true; Say "$title FAILED ($($p.ExitCode))" } else { Say "$title ok." }
+}
+$elsewhere = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }) 'Rig Jörg é'
 if (Test-Path $elsewhere) { Remove-Item -Recurse -Force $elsewhere }
 Copy-Item -Recurse $dir (Join-Path $elsewhere $name)
-$test = Join-Path $logs 'self-test'
-$p = Start-Process -FilePath (Join-Path $elsewhere "$name/Worship Rig.exe") -ArgumentList '--self-test', '--out', "`"$test`"" -PassThru
-if (-not $p.WaitForExit(20 * 60 * 1000)) { Say 'The self-test didn''t end in 20 minutes.'; $p.Kill($true); $bad = $true }
-$result = Join-Path $test 'self-test.txt'
-if (Test-Path $result) { Get-Content -Encoding utf8 $result | ForEach-Object { Say "  $($_.Substring(0, [Math]::Min(400, $_.Length)))" } }
-if ($p.ExitCode -ne 0) { $bad = $true; Say "Self-test FAILED ($($p.ExitCode))" } else { Say 'Self-test ok.' }
+$exe = Join-Path $elsewhere "$name/Worship Rig.exe"
+SelfTest $exe 'no-card' 'A PC without a sound output' @('--only', 'sound')
+
+# ---- unit tests, with what a PC has and Windows Server lacks
+# Windows Server, which GitHub's machines are, has no Media Foundation by itself; a PC has, and .m4a files need it
+if (-not (Test-Path "$env:SystemRoot\System32\mfreadwrite.dll") -and (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue)) {
+  $f = Install-WindowsFeature Server-Media-Foundation
+  Say "Media Foundation installed here: $($f.Success), restart needed: $($f.RestartNeeded)"
+}
+if ($env:GITHUB_ACTIONS) { $env:RIG_NEED_MF = '1' }
+# a virtual sound card, so that real WASAPI is tested too (GitHub's machines only)
+& (Join-Path $PSScriptRoot 'sound-card.ps1') -Dir (Join-Path $out 'card') *>&1 | Tee-Object (Join-Path $logs 'sound-card.txt')
+Say "Sound card for the tests: $(if ($env:RIG_CARD) { $env:RIG_CARD } else { 'none (sound-card.txt)' })"
+# -V: the io tests print what they measured
+ctest --test-dir $build -V 2>&1 | Tee-Object (Join-Path $logs 'ctest.log')
+if ($LASTEXITCODE) { $bad = $true; Say 'Unit tests FAILED (ctest.log)' } else { Say 'Unit tests ok.' }
+
+# the sound and MIDI check a tester can run and send
+& (Join-Path $dir 'rig-win-probe.exe') 1 2>&1 | Tee-Object (Join-Path $logs 'probe.txt')
+if ($LASTEXITCODE) { $bad = $true; Say "rig-win-probe FAILED ($LASTEXITCODE)" }
+SelfTest $exe 'self-test' 'Self-test'
 
 # ---- zip, installer, checksums
 $base = 'Worship-Rig-Windows-x64-alpha'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($dir, (Join-Path $release "$base.zip"), 'Optimal', $true, [Text.Encoding]::UTF8)
-$nsis = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $inno = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-Say "Installer tools here: NSIS $(if ($nsis) { 'yes' } else { 'no' }), Inno Setup $(if ($inno) { 'yes' } else { 'no' })"
-if ($nsis) {
-  $setup = Join-Path $release "$base-setup.exe"
-  & $nsis /V2 "/DVERSION=$version" "/DSTAGE=$dir" "/DOUT=$setup" (Join-Path $PSScriptRoot 'setup.nsi') 2>&1 | Tee-Object (Join-Path $logs 'setup.log')
+if (-not $inno) { Say 'No Inno Setup here: no installer.' }
+else {
+  & $inno /Qp "/DVersion=$version" "/DNumbers=$(($version -split '-')[0])" "/DStage=$dir" "/DOut=$release" "/DName=$base-setup" (Join-Path $PSScriptRoot 'setup.iss') 2>&1 |
+    Tee-Object (Join-Path $logs 'setup.log')
   if ($LASTEXITCODE) { $bad = $true; Say 'The installer was not made (setup.log)' }
   else {
-    # in and out again, silently: the shortcut and the program come and go, the songs stay
+    # in, tested where it was put, and out again: the program and its entries come and go, the songs stay
     $to = Join-Path $env:LOCALAPPDATA 'Programs\Worship Rig'
     $link = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Worship Rig.lnk'
-    $songs = Join-Path $env:APPDATA 'Worship Rig\backups\rig-20260101-000000.json'
-    New-Item -ItemType Directory -Force (Split-Path $songs) | Out-Null
-    Set-Content $songs '{}'
-    Start-Process -Wait $setup '/S'
-    $in = (Test-Path "$to\Worship Rig.exe") -and (Test-Path "$to\app\index.html") -and (Test-Path $link)
-    Start-Process -Wait "$to\Uninstall.exe" -ArgumentList '/S', "_?=$to"
-    $gone = -not (Test-Path "$to\Worship Rig.exe") -and -not (Test-Path "$to\app") -and -not (Test-Path $link) -and
-      -not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WorshipRig')
-    $kept = Test-Path $songs
+    $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1A5D0E-52A4-4B7C-9C41-0B6E6D1B7A2F}_is1'
+    $theirs = (Join-Path $env:APPDATA 'Worship Rig\backups\rig-20260101-000000.json'), (Join-Path $env:LOCALAPPDATA 'Worship Rig\WebView2\songs.txt')
+    foreach ($f in $theirs) { New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; Set-Content $f '{}' }
+    $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$(Join-Path $logs 'install.log')`""
+    $p = Start-Process -Wait -PassThru (Join-Path $release "$base-setup.exe") -ArgumentList $quiet
+    $in = ($p.ExitCode -eq 0) -and (Test-Path "$to\Worship Rig.exe") -and (Test-Path "$to\app\index.html") -and (Test-Path $link) -and (Test-Path $entry)
+    if ($in) { SelfTest "$to\Worship Rig.exe" 'installed' 'Self-test of the installed app' }
+    if ($in) { Start-Process -Wait "$to\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' }
+    for ($i = 0; $i -lt 60 -and (Test-Path $to); $i++) { Start-Sleep 1 }  # it finishes from a copy of itself
+    $gone = -not (Test-Path $to) -and -not (Test-Path $link) -and -not (Test-Path $entry)
+    $kept = -not ($theirs | Where-Object { -not (Test-Path $_) })
     if ($in -and $gone -and $kept) { Say 'Installer ok: in, out again, songs kept.' }
-    else { $bad = $true; Say "Installer FAILED: installed $in, removed $gone, songs kept $kept" }
+    else {
+      $bad = $true
+      Say "Installer FAILED: installed $in ($($p.ExitCode)), removed $gone, songs kept $kept"
+      if (Test-Path $to) { Get-ChildItem -Recurse $to | Select-Object -First 20 | ForEach-Object { Say "  left: $($_.FullName)" } }
+    }
   }
 }
 $sums = Get-ChildItem $release -File | Where-Object Name -ne 'SHA256SUMS' | Sort-Object Name | ForEach-Object {
