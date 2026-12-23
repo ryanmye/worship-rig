@@ -433,7 +433,7 @@ export function mountSettings(el, ctx) {
   // inside the scrolling .st-body; only the selected panel is shown
   // lane PL4: Settings › Plugins exists only while Swift gave the page rig.plugins (PLUGINS21: the Mac app, for
   // everyone). Elsewhere: no category, no DOM, and views/settings-plugins.js is never requested
-  const hasPlugins = !!(nativeShell && rig.platform === 'macos' && rig.plugins
+  const hasPlugins = !!(nativeShell && (rig.platform === 'macos' || rig.platform === 'windows') && rig.plugins
     && typeof rig.plugins.list === 'function');
   const cats = SETTINGS_CATEGORIES.filter((c) => (!c.mac || macFeatures) && (!c.plugins || hasPlugins));
   const uid = titleId.slice(9);
@@ -1801,8 +1801,8 @@ export function mountSettings(el, ctx) {
           + 'doesn’t look for updates by itself here.' }),
       ),
       said,
-      h('p.st-hint', { text: 'Not on Windows yet: plugins, updating by itself, importing from GarageBand, '
-        + 'and Audio Units (they only exist on the Mac).' }));
+      h('p.st-hint', { text: 'Not on Windows yet: updating by itself, importing from GarageBand, and Audio Units '
+        + '(they only exist on the Mac).' }));
   }
   async function renderAbout() {
     const rows = [];

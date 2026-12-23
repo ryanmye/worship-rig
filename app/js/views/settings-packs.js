@@ -7,6 +7,7 @@ import { h } from './components/util.js';
 import { segmented } from './components/buttons.js';
 import { packRows, packState, packBarText, firstSize } from '../shared/sound-packs.js';
 import { sizeText } from '../shared/plugin-sheet.js';
+import { os } from '../shared/platform.js';
 import { cleanPluginText } from '../shared/plugin-text.js';
 import { songsUsing, usageText } from '../shared/sample-usage.js';
 
@@ -109,7 +110,7 @@ export function mountPacks(d) {
     const songs = [...new Map([...songsUsing(d.library(), refs).values()].flat().map((x) => [x.id, x])).values()];
     asking = { id: s.id, text: r?.known === false
       ? 'The folder in My Samples isn’t as it came, so it stays there. It only leaves this list.'
-      : `${sizeText(s.plugin?.soundPack?.bytes || s.size)} go to the Trash. ${usageText(songs)}`
+      : `${sizeText(s.plugin?.soundPack?.bytes || s.size)} go to ${os('the Trash')}. ${usageText(songs)}`
         + `${songs.length ? ' Without it those places are silent.' : ''}` };
     render();
     listEl.querySelector('[data-testid="pack-remove-yes"]')?.focus();
@@ -120,7 +121,7 @@ export function mountPacks(d) {
     const r = await Promise.resolve(api.remove(s.id, true)).catch((err) => ({ ok: false, error: String(err?.message || err) }));
     if (destroyed) return;
     say(!r?.ok ? `Not removed: ${errText(r)}.` : r.soundsStayed ? `Its folder stays in My Samples: ${cleanPluginText(r.soundsStayed, 200)}.`
-      : `${nameOf(row, s)} is in the Trash.`);
+      : `${nameOf(row, s)} is in ${os('the Trash')}.`);
     await refresh();
     d.onSamples?.();
   }

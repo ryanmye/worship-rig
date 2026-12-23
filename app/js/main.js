@@ -1874,7 +1874,7 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
     if (mode) Promise.resolve(globalThis.__rigShell.call?.('pluginSurroundEvent', { mode })).catch(() => {});
   });
   // PLUGSOUNDS (2.8, D96): My Samples was read again: the plugins that see instruments hear of it (RigPluginPacks)
-  if (rig.platform === 'macos') {
+  if (rig.platform === 'macos' || rig.platform === 'windows') {
     controller.addEventListener('user-samples', () => {
       Promise.resolve(globalThis.__rigShell.call?.('pluginInstrumentsChanged')).catch(() => {});
     });
@@ -1938,7 +1938,7 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
   // PANELS (2.2, PANEL.md): plugin tabs in Perform's sidebar (plugin-panels.js, RigPluginPanels.swift). The Mac app
   // only (plugins run there; never the iPad app or the remote). plugin-panels.js is loaded only once a plugin has a
   // panel: these two stand in for its hooks until then, and the first answer to `pluginPanels` says whether one has.
-  if (rig.platform === 'macos') {
+  if (rig.platform === 'macos' || rig.platform === 'windows') {
     const shell = globalThis.__rigShell;
     const loadPanels = () => {
       pluginPanels ||= import('./plugin-panels.js').then((m) => m.installPluginPanels({

@@ -9,7 +9,6 @@ namespace rigplug {
 
 namespace {
 
-std::string n2s(double v) { return J(v).dump(); }
 bool numIn(const J &v, double lo, double hi) { return v.isNum() && v.num() >= lo && v.num() <= hi; }
 bool wholeIn(const J &v, double lo, double hi) { return v.isInt() && v.num() >= lo && v.num() <= hi; }
 std::string cut(const std::string &s, size_t n) { return text::encode(text::decode(s).substr(0, n)); }
@@ -24,6 +23,11 @@ std::string unknown(const J &o, const std::set<std::string> &known) {
 }
 
 }  // namespace
+
+bool allows(const Manifest &m, std::string_view permission) {
+  const J &v = m.permissions[permission];
+  return v.isBool() ? v.yes() : v.isArr() ? v.size() > 0 : !v.none();
+}
 
 // ---- play ----------------------------------------------------------------------------------------------------------
 
@@ -126,7 +130,7 @@ J startAnswer(const J &page) {
 
 namespace surround {
 bool isMode(const std::string &m) { return m == "off" || m == "headphones" || m == "speakers"; }
-bool hears(const Manifest &m) { return m.apiMinor >= 4 && (m.has("play") || m.has("sounds")); }
+bool hears(const Manifest &m) { return m.minor >= 4 && (allows(m, "play") || allows(m, "sounds")); }
 Refusal check(const J &a) {
   if (isMode(a["mode"].str())) return std::nullopt;
   return Error{"invalid", "surround.set {mode}: mode is off, headphones or speakers"};
@@ -145,9 +149,6 @@ std::map<std::string, int64_t> PlayRuns::everyone(const std::string &reason, con
 namespace sounds {
 
 const std::set<std::string> kMethods = {"sounds.list", "sounds.play", "sounds.set", "sounds.stop", "sounds.import", "sounds.remove"};
-const std::set<std::string> kExtensions = {"wav", "flac", "m4a", "aac", "mp3", "caf", "aif", "aiff"};
-
-bool validId(const std::string &s) { return text::isWord(s, 32, "-") && s[0] != '-'; }
 
 Refusal check(const std::string &method, const J &a, int minor) {
   const auto bad = [&method](const std::string &why) { return Error{"invalid", method + ": " + why}; };
@@ -684,14 +685,14 @@ Refusal checkSettingsSet(const J &args, const Manifest &m, J &set, std::vector<s
   return std::nullopt;
 }
 
-PanelTab panelTab(const std::string &run, Kind kind, const std::string &blocked, bool paused, bool missing, bool approved) {
+PanelTab panelTab(const std::string &run, Manifest::Kind kind, const std::string &blocked, bool paused, bool missing, bool approved) {
   if (run == "running") return {"running", false, ""};
   if (run == "starting" || run == "restarting") return {"starting", false, ""};
   if (run == "stopping") return {"stopped", false, "Stopping…"};
   if (run == "suspended") return {"stopped", false, "Suspended until Worship Rig restarts: it sent too many messages"};
   if (!blocked.empty()) return {"stopped", false, text::display(blocked, 120)};
   if (!approved) return {"stopped", false, "Needs approval in Settings › Plugins"};
-  if (paused && kind == Kind::Integration) return {"stopped", false, "Pause all plugins is on (Settings › Plugins)"};
+  if (paused && kind == Manifest::Kind::integration) return {"stopped", false, "Pause all plugins is on (Settings › Plugins)"};
   if (missing) return {"stopped", false, "Fill in its settings first (Settings › Plugins)"};
   return {"stopped", true, ""};
 }

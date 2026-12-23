@@ -1,0 +1,15 @@
+# Plugins, the half that runs them. This library is plain C++ (the rules, one run's session, the person's own sounds: tested on any system);
+# the browser part (runner, host, windows) is compiled into the app, ../../../CMakeLists.txt.
+add_library(win_plugins_run STATIC policy.cpp session.cpp user_sounds.cpp)
+target_include_directories(win_plugins_run PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(win_plugins_run PUBLIC win_plugins_store)
+rig_target_defaults(win_plugins_run)
+add_executable(win_plugins_run_tests ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/plugins_run_test.cpp)
+target_include_directories(win_plugins_run_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../core/third_party/doctest)
+target_link_libraries(win_plugins_run_tests PRIVATE win_plugins_run)
+target_compile_definitions(win_plugins_run_tests PRIVATE RIG_REPO="${CMAKE_CURRENT_SOURCE_DIR}/../../../../..")
+rig_test_defaults(win_plugins_run_tests)
+if(MSVC)
+  target_sources(win_plugins_run_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../../core/cmake/utf8.manifest)
+endif()
+add_test(NAME unit.win-plugins-run COMMAND win_plugins_run_tests)

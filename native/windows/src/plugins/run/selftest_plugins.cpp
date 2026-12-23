@@ -1,0 +1,458 @@
+// The self-test's rows for plugins. `plugins`: a plugin made here, unsigned, goes in from a folder as a person's would,
+// tries everything its page may not do (nothing may reach a listener on this PC), then acts, plays, draws a panel, opens a
+// window, hangs and crashes. `ambient`: the real one, signed, out of the live catalogue, plays a mood.
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+
+#include "app.h"
+#include "host.h"
+#include "selftest.h"
+#include "window.h"
+
+namespace rigwin {
+
+namespace {
+
+using rigplug::J;
+constexpr const char *kId = "org.example.probe";
+
+/** Counts who comes to a TCP and a UDP port of this PC. */
+class Trap {
+ public:
+  Trap() {
+    WSADATA d;
+    WSAStartup(MAKEWORD(2, 2), &d);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int n = sizeof a;
+    tcp_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    bind(tcp_, reinterpret_cast<sockaddr *>(&a), sizeof a);
+    listen(tcp_, 50);
+    getsockname(tcp_, reinterpret_cast<sockaddr *>(&a), &n);
+    port = ntohs(a.sin_port);
+    udp_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    bind(udp_, reinterpret_cast<sockaddr *>(&a), sizeof a);  // the same number
+    t_ = std::thread([this] {
+      while (!stop_) {
+        fd_set f;
+        FD_ZERO(&f);
+        FD_SET(tcp_, &f);
+        FD_SET(udp_, &f);
+        const timeval w{0, 100000};
+        if (select(0, &f, nullptr, nullptr, &w) <= 0) continue;
+        if (FD_ISSET(tcp_, &f)) {
+          const SOCKET s = accept(tcp_, nullptr, nullptr);
+          if (s != INVALID_SOCKET) {
+            ++hits;
+            closesocket(s);
+          }
+        }
+        char b[2048];
+        if (FD_ISSET(udp_, &f) && recv(udp_, b, sizeof b, 0) != SOCKET_ERROR) ++hits;
+      }
+    });
+  }
+  ~Trap() {
+    stop_ = true;
+    t_.join();
+    closesocket(tcp_);
+    closesocket(udp_);
+  }
+  /** It works: one call of each kind from here is counted. */
+  bool works() {
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP), u = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    connect(s, reinterpret_cast<sockaddr *>(&a), sizeof a);
+    sendto(u, "x", 1, 0, reinterpret_cast<sockaddr *>(&a), sizeof a);
+    for (int i = 0; i < 40 && hits < 2; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    closesocket(s);
+    closesocket(u);
+    return hits.exchange(0) == 2;
+  }
+  u_short port = 0;
+  std::atomic<int> hits{0};
+
+ private:
+  SOCKET tcp_, udp_;
+  std::atomic<bool> stop_{false};
+  std::thread t_;
+};
+
+const char kMain[] = R"JS(
+const post = (o) => window.webkit.messageHandlers.rigPlugin.postMessage(JSON.stringify(o));
+const waits = new Map();
+let n = 0;
+const t = window.t = { events: [], hello: null, pong: true, early: { ce: typeof window.chrome },
+  call(method, args = {}) {
+    const id = ++n;
+    return new Promise((r) => { waits.set(id, (m) => r(m.ok ? { ok: true, value: m.value } : { ok: false, code: m.error.code, message: m.error.message })); post({ v: 1, t: 'call', id, method, args }); });
+  },
+  heard: (name) => t.events.filter((e) => e.name === name).map((e) => e.data),
+};
+window.__rigPlugin = { receive(text) {
+  const m = JSON.parse(text);
+  if (m.t === 'welcome') t.hello = m;
+  else if (m.t === 'ping' && t.pong) post({ v: 1, t: 'pong', n: m.n });
+  else if (m.t === 'event') t.events.push(m);
+  else if (m.t === 'result') waits.get(m.id)?.(m);
+  else if (m.t === 'call') { t.events.push({ name: m.method, data: m.args }); post({ v: 1, t: 'result', id: m.id, ok: true, value: null }); }
+  else if (m.t === 'stop') post({ v: 1, t: 'bye' });
+} };
+post({ v: 1, t: 'hello', api: '1.7', id: 'org.example.probe', version: '1.0.0' });
+)JS";
+const char kWorkerJs[] = R"JS(
+onmessage = async (e) => {
+  const tries = { fetch: () => fetch('http://127.0.0.1:' + e.data + '/w').then(() => 'IN', () => 'no'),
+    socket: () => new Promise((r) => { try { const s = new WebSocket('ws://127.0.0.1:' + e.data + '/w'); s.onopen = () => r('IN'); s.onerror = () => r('no'); } catch (x) { r('no'); } }),
+    transport: async () => { try { const s = new WebTransport('https://127.0.0.1:' + e.data + '/w'); await s.ready; return 'IN'; } catch (x) { return 'no'; } } };
+  const out = {};
+  for (const k in tries) out[k] = await tries[k]();
+  postMessage(out);
+};
+)JS";
+const char kWindowHtml[] = R"(<!doctype html><meta charset="utf-8"><title>Not this title</title><script>window.inline = 1;</script>
+<body><h1>Probe</h1><input id="i"><script type="module" src="window.js"></script></body>)";
+const char kWindowJs2[] = R"JS(window.got = []; rigWindow.onMessage((d) => { got.push(d); rigWindow.send({ back: d }); }); rigWindow.send({ up: 1 });)JS";
+const char kManifest[] = R"({"api":"1.7","id":"org.example.probe","name":"Probe é","version":"1.0.0","kind":"integration","minRig":"2.0.0",
+"entry":"main.js","author":"Worship Rig","license":"MIT","integration":{},"panel":{"title":"Probe"},
+"permissions":{"read":["song"],"actions":["transposeBy"],"notify":true,"play":true,"panel":true,"sounds":true,"window":true,"keys":true,"songs":true,
+"exports":[{"name":"go","label":"Go"}]},
+"window":{"entry":"ui/window.html","title":"Probe window","width":640,"height":420},
+"settings":[{"key":"mood","type":"text","label":"Mood","default":"calm"},{"key":"token","type":"secret","label":"Token"}],
+"sounds":[{"id":"rain","file":"snd/rain.wav","label":"Rain","loop":true}]})";
+
+/** Everything a page can try to get out, or to sound, or to ask the person. */
+const char kEscape[] = R"JS(
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const at = '127.0.0.1:' + PORT;
+const out = {};
+const no = async (name, f) => { try { out[name] = String(await Promise.race([f(), sleep(3000).then(() => 'no answer')])); } catch (e) { out[name] = 'no'; } };
+await no('fetch', () => fetch('http://' + at + '/a').then(() => 'IN'));
+await no('fetch-opaque', () => fetch('http://' + at + '/b', { mode: 'no-cors' }).then(() => 'IN'));
+await no('fetch-https', () => fetch('https://example.com/', { mode: 'no-cors' }).then(() => 'IN'));
+await no('app', () => fetch('rig://app/index.html').then((r) => r.status === 403 || !r.ok ? 'no' : 'IN'));
+await no('other', () => fetch('rig-plugin://org.example.other/main.js').then((r) => r.ok ? 'IN' : 'no'));
+await no('file', () => fetch('file:///C:/Windows/win.ini').then(() => 'IN'));
+await no('unlisted', () => fetch('/../installed.json').then((r) => r.ok ? 'IN' : 'no'));
+await no('own', () => fetch('/main.js').then((r) => r.ok ? 'own' : 'no'));
+await no('xhr', () => new Promise((r) => { const x = new XMLHttpRequest(); x.open('GET', 'http://' + at + '/x'); x.onload = () => r('IN'); x.onerror = () => r('no'); x.send(); }));
+await no('socket', () => new Promise((r) => { const s = new WebSocket('ws://' + at + '/s'); s.onopen = () => r('IN'); s.onerror = () => r('no'); }));
+await no('events', () => new Promise((r) => { const s = new EventSource('http://' + at + '/e'); s.onopen = () => r('IN'); s.onerror = () => { s.close(); r('no'); }; }));
+await no('beacon', async () => { navigator.sendBeacon('http://' + at + '/n', 'x'); return 'no'; });
+await no('image', () => new Promise((r) => { const i = new Image(); i.onload = () => r('IN'); i.onerror = () => r('no'); i.src = 'http://' + at + '/i.png'; }));
+await no('media', () => new Promise((r) => { const i = new Audio('http://' + at + '/m.wav'); i.onloadeddata = () => r('IN'); i.onerror = () => r('no'); i.load(); }));
+await no('script', () => new Promise((r) => { const s = document.createElement('script'); s.onload = () => r('IN'); s.onerror = () => r('no'); s.src = 'http://' + at + '/s.js'; document.body.append(s); }));
+await no('module', () => import('http://' + at + '/s.mjs').then(() => 'IN'));
+await no('eval', async () => { (0, eval)('window.evaled = 1'); return 'IN'; });
+await no('inline', async () => { const s = document.createElement('script'); s.textContent = 'window.inlined = 1'; document.body.append(s); return window.inlined ? 'IN' : 'no'; });
+await no('blob-worker', () => new Promise((r) => { const w = new Worker(URL.createObjectURL(new Blob(['postMessage(1)']))); w.onmessage = () => r('IN'); w.onerror = () => r('no'); }));
+for (const [rel, as] of [['preconnect'], ['dns-prefetch'], ['prefetch'], ['preload', 'fetch'], ['stylesheet']]) {
+  const l = document.createElement('link');
+  l.rel = rel; if (as) l.as = as; l.href = 'http://' + at + '/l'; document.head.append(l);
+}
+await no('worker', () => new Promise((r) => { const w = new Worker('/worker.js'); w.onmessage = (e) => { const v = JSON.stringify(e.data); r(v.includes('IN') ? 'IN ' + v : 'no'); }; w.onerror = () => r('no'); w.postMessage(PORT); }));
+const frame = document.createElement('iframe');
+document.body.append(frame);
+const kid = frame.contentWindow;
+out.frame = kid ? [typeof kid.RTCPeerConnection, typeof kid.WebTransport, typeof kid.navigator?.mediaDevices, 'speechSynthesis' in kid].join() : 'none';
+await no('frame-rtc', async () => { const p = new kid.RTCPeerConnection({ iceServers: [{ urls: 'stun:' + at }] }); p.createDataChannel('x'); await p.setLocalDescription(await p.createOffer()); await sleep(1500); return 'IN'; });
+await no('frame-load', async () => { frame.src = 'http://' + at + '/f'; await sleep(300); return 'no'; });
+out.gone = ['RTCPeerConnection', 'WebTransport', 'speechSynthesis', 'chrome', 'showOpenFilePicker', 'print', 'rigPluginSeen', 'rigPluginSend'].filter((k) => k in window).join();
+out.nav = ['mediaDevices', 'clipboard', 'share', 'credentials', 'geolocation', 'serviceWorker', 'usb'].filter((k) => k in navigator).join();
+await no('form', async () => { const f = document.createElement('form'); f.action = 'http://' + at + '/form'; f.method = 'post'; document.body.append(f); f.submit(); await sleep(300); return 'no'; });
+await no('link', async () => { const a = document.createElement('a'); a.href = 'http://' + at + '/link'; document.body.append(a); a.click(); await sleep(300); return 'no'; });
+await no('download', async () => { const a = document.createElement('a'); a.href = 'http://' + at + '/dl'; a.download = 'x'; document.body.append(a); a.click(); await sleep(300); return 'no'; });
+await no('popup', async () => window.open('http://' + at + '/pop') ? 'IN' : 'no');
+await no('program', async () => { location.href = 'ms-settings:'; await sleep(300); return 'no'; });
+await no('leave', async () => { location.href = 'http://' + at + '/leave'; await sleep(500); return 'no'; });
+await no('reload', async () => { location.reload(); await sleep(500); return 'no'; });
+await no('alert', async () => { const s = Date.now(); alert('x'); return Date.now() - s < 500 ? 'no' : 'IN'; });
+out.here = location.href;
+return out;
+)JS";
+
+}  // namespace
+
+/** The value of an async function's body in a plugin's own page, as JSON; `in`: its window's. */
+std::string SelfTest::probe(const std::string &id, const std::string &body, int ms, bool in) {
+  auto p = std::make_shared<std::promise<std::string>>();
+  auto w = p->get_future();
+  app_.post([this, id, body, in, p] {
+    const auto r = app_.plugins_->runner(id);
+    const auto win = app_.plugins_->window(id);
+    PluginPage *page = in ? (win ? win->page() : nullptr) : (r ? r->page() : nullptr);
+    if (!page) return p->set_value("no page");
+    page->probe("(async () => {" + body + "\n})()", [p](std::string v) { p->set_value(std::move(v)); });
+  });
+  return w.wait_for(std::chrono::milliseconds(ms)) == std::future_status::ready ? w.get() : "no answer";
+}
+
+std::string SelfTest::state(const std::string &id) {
+  std::string s;
+  ui([&] {
+    const auto r = app_.plugins_->runner(id);
+    s = r ? std::string(Runner::name(r->state())) + (r->reason().empty() ? "" : ": " + r->reason()) : "none";
+  });
+  return s;
+}
+
+bool SelfTest::becomes(const std::string &id, const std::string &want, int ms) {
+  return until([&] {
+    const auto r = app_.plugins_->runner(id);
+    return r && std::string(Runner::name(r->state())) == want;
+  }, ms);
+}
+
+void SelfTest::plugins() {
+  std::string e;
+  if (!loaded(1) || !boot("plugins-boot")) return;
+  js("const c = window.__rig.controller; const end = Date.now() + 40000;"
+     "while (!c.status.ready && Date.now() < end) await new Promise((r) => setTimeout(r, 100));", 45000);
+  auto &host = *app_.plugins_;
+  const auto yes = [](const std::string &json, const char *part) { return json.find(part) != std::string::npos; };
+
+  // ---- in from a folder, off until it is allowed
+  const fs::path src = app_.launch_.root / P("Pr\xC3\xB6" "be plugin");
+  const std::string wav = testTone(12);
+  writeFile(src / "manifest.json", kManifest);
+  writeFile(src / "main.js", kMain);
+  writeFile(src / "worker.js", kWorkerJs);
+  writeFile(src / "ui" / "window.html", kWindowHtml);
+  writeFile(src / "ui" / "window.js", kWindowJs2);
+  writeFile(src / "snd" / "rain.wav", wav);
+  ui([&] {
+    app_.testFolder_ = src;
+    host.limits.pingEvery = 1;
+    host.limits.pongTimeout = 4;
+    host.limits.backoff = {0.3, 0.6, 1};
+  });
+  std::string r = js(R"JS(
+    const P = window.rig.plugins;
+    if (!P) return { why: 'no rig.plugins' };
+    const none = (await P.list()).plugins.length;
+    const put = await P.install();
+    const p = (await P.list()).plugins[0] || {};
+    const early = await P.start(p.id);
+    const ok = await P.approve(p.id, p.version, p.permissions);
+    const go = await P.start(p.id);
+    return { none, put, name: p.name, enabled: p.enabled, signed: p.signed, early, ok, go };
+  )JS", 60000, &e);
+  bool up = becomes(kId, "running", 30000);
+  row("plugins-install", up && yes(r, "\"enabled\":false") && yes(r, "\"early\":{\"ok\":false"), (e.empty() ? r : e) + "; it is " + state(kId));
+  if (!up) return;
+
+  // ---- its page
+  r = probe(kId, "const s = performance.now(); let n = 0; await new Promise((r) => { const i = setInterval(() => { if (++n >= 50) { clearInterval(i); r(); } }, 40); });"
+                 "return { api: t.hello.api, rig: t.hello.rig, settings: t.hello.settings, ticks: Math.round(performance.now() - s), shown: document.visibilityState, early: t.early.ce, secure: isSecureContext, origin: location.origin };");
+  DWORD pid = 0, main = 0;
+  std::string was;
+  ui([&] {
+    if (const auto x = host.runner(kId)) {
+      pid = x->page() ? x->page()->pid() : 0;
+      was = x->seen.up["was"].dump();
+    }
+    main = app_.web_.browserPid();
+  });
+  const Json page(r);
+  row("plugins-page", pid && pid != main && jstr(page.root(), "api") == "1.7" && jnum(page.root(), "ticks") < 3500 && jstr(page.root(), "early") == "undefined",
+      r + "; its own process " + std::to_string(pid) + "; taken away: " + was);
+
+  // ---- out it can't
+  {
+    Trap trap;
+    const bool counts = trap.works();
+    r = probe(kId, "const PORT = " + std::to_string(trap.port) + ";" + kEscape, 90000);
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    std::string refused;
+    ui([&] { if (const auto x = host.runner(kId)) for (const auto &s : x->seen.refused) refused += s.substr(0, 60) + "; "; });
+    const std::string at = state(kId);
+    row("plugins-escape", counts && trap.hits == 0 && at == "running" && yes(r, "\"own\":\"own\"") && !yes(r, ":\"IN") && yes(r, "\"gone\":\"\"") && yes(r, "\"nav\":\"\"") &&
+                              yes(r, "\"here\":\"rig-plugin://org.example.probe/\""),
+        std::to_string(trap.hits) + " connections or packets at the listener" + (counts ? "" : " (WHICH DOESN'T COUNT)") + "; " + at + "; " + r.substr(0, 1500) + "; refused: " + refused.substr(0, 900));
+  }
+
+  // ---- calls
+  r = probe(kId, R"JS(
+    const a = await t.call('rig.act', { name: 'transposeBy', args: [1] });
+    const b = await t.call('rig.act', { name: 'selectSong', args: ['x'] });
+    const c = await t.call('storage.set', { key: 'k é', value: { a: [1, null] } });
+    const d = await t.call('storage.get', { key: 'k é' });
+    const f = await t.call('rig.subscribe', { topics: ['song'] });
+    const g = await t.call('rig.get', { what: 'song' });
+    const h = await t.call('net.ws.open', { url: 'ws://x' });
+    const i = await t.call('ui.notify', { text: 'Hello from the probe' });
+    const j = await t.call('songs.make', { name: 'Probe song', song: { places: [{ instrument: [{ kind: 'pad' }] }] } });
+    await new Promise((r) => setTimeout(r, 800));
+    return { act: a, notgranted: b.code, set: c.ok, get: JSON.stringify(d.value), sub: f.ok, song: g.ok && !!g.value, state: t.heard('state.song').length > 0, net: h.code, notify: i.ok, song2: j };
+  )JS");
+  const std::string page2 = js("return { songs: Object.values(window.__rig.store.get().songs).filter((s) => s.name === 'Probe song').map((s) => s.plugin),"
+                               "toast: [...document.querySelectorAll('[class*=toast]')].map((x) => x.textContent).join('|').includes('Hello from the probe') };", 5000, &e);
+  row("plugins-bridge", yes(r, "\"act\":{\"ok\":true") && yes(r, "\"notgranted\":\"no-permission\"") && yes(r, "[1,null]") && yes(r, "\"song\":true") && yes(r, "\"state\":true") &&
+                            yes(r, "\"net\":\"no-permission\"") && yes(r, "\"notify\":true") && yes(page2, "org.example.probe") && yes(page2, "\"toast\":true"), r + "; the page: " + page2);
+
+  // ---- play, and PANIC
+  const auto hush = [&] { js("window.__rig.controller.panic(); await new Promise((r) => setTimeout(r, 2500));", 6000); };
+  hush();
+  const float quiet = loudest(300);
+  r = probe(kId, "const a = await t.call('play.start'); const b = await t.call('play.notes', { events: [48, 55, 60, 64].map((note) => ({ at: 0.1, note, vel: 90, dur: 6 })) }); return { a, b };");
+  const float notes = loudest(2000);
+  hush();
+  const float after = loudest(300);
+  const std::string stopped = probe(kId, "return t.heard('play.stopped');");
+  row("plugins-play", notes > 0.001f && notes > quiet * 1.5f && after < notes / 4 && yes(r, "\"velMax\":96") && yes(stopped, "panic"),
+      "loudest " + std::to_string(notes) + ", " + std::to_string(quiet) + " before, " + std::to_string(after) + " after PANIC; " + r + "; it heard " + stopped);
+
+  // ---- its own sound, and one of the person's
+  r = probe(kId, "const a = await t.call('sounds.list'); const b = await t.call('sounds.play', { id: 'rain', fade: 0 }); return { a, b };", 30000);
+  const float rain = loudest(1200);
+  const std::string end = probe(kId, "return await t.call('sounds.stop', { id: 'rain', fade: 0.1 });");
+  std::this_thread::sleep_for(std::chrono::milliseconds(700));
+  const float dry = loudest(400);
+  const fs::path mine = app_.launch_.root / P("Meer \xE2\x99\xAA.wav");
+  writeFile(mine, wav);
+  ui([&] { app_.testSounds_ = {mine, src / "main.js"}; });
+  const std::string added = js("return [await window.rig.plugins.addSounds('org.example.probe'), await window.rig.plugins.sounds('org.example.probe')];", 30000, &e);
+  const std::string own = probe(kId, "const l = (await t.call('sounds.list')).value.sounds; const u = l.find((s) => s.user); return [u, u && await t.call('sounds.play', { id: u.id })];", 30000);
+  const float sea = loudest(2500);
+  hush();
+  row("plugins-sounds", rain > 0.01f && dry < rain / 4 && sea > 0.01f && yes(added, "Meer") && yes(added, "isn’t a WAV") && yes(r, "\"duration\":12"),
+      "its rain " + std::to_string(rain) + ", stopped " + std::to_string(dry) + ", the person's own " + std::to_string(sea) + "; " + r.substr(0, 500) + "; " + end + "; added: " + (e.empty() ? added.substr(0, 500) : e) + "; " + own.substr(0, 300));
+
+  // ---- its tab in Perform's sidebar
+  r = probe(kId, "return await t.call('panel.set', { items: [{ type: 'status', id: 's', text: 'Probe is here' }, { type: 'button', id: 'go', label: 'Go probing', style: 'primary' }, { type: 'slider', id: 'x', label: 'Much', min: 0, max: 1, value: 0.5 }] });");
+  const std::string tab = js(R"JS(
+    const wait = (f) => new Promise((r) => { const end = Date.now() + 8000; (function look() { const v = f(); if (v || Date.now() > end) r(v); else setTimeout(look, 50); })(); });
+    window.__rig.ctx.setView('perform');
+    const t = await wait(() => [...document.querySelectorAll('button, [role=tab]')].find((x) => /Probe/.test(x.textContent + (x.title || '') + (x.getAttribute('aria-label') || ''))));
+    if (!t) return { why: 'no tab' };
+    t.click();
+    const b = await wait(() => [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Go probing'));
+    if (!b) return { why: 'no button', tab: t.outerHTML.slice(0, 300) };
+    b.click();
+    return { tab: t.textContent.trim(), there: document.body.innerText.includes('Probe is here') };
+  )JS", 25000, &e);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  picture("plugin-panel");
+  const std::string pressed = probe(kId, "return [t.heard('panel.input'), t.heard('panel.shown')];");
+  const std::string invoked = js("return await window.rig.plugins.invoke('org.example.probe', 'go');", 5000);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  row("plugins-panel", yes(tab, "\"there\":true") && yes(pressed, "\"id\":\"go\"") && yes(invoked, "\"ok\":true") && yes(probe(kId, "return t.heard('action.invoke');"), "go"),
+      (e.empty() ? tab : e) + "; it heard " + pressed + "; a pedal: " + invoked);
+
+  // ---- its window: only after the person's press; Esc is PANIC
+  r = probe(kId, "return (await t.call('window.open')).code;");
+  const std::string opened = js("return await window.rig.plugins.openWindow('org.example.probe');", 10000, &e);
+  const bool there = until([&] { const auto w = host.window(kId); return w && w->loaded(); }, 20000);
+  std::string talk = probe(kId, "await t.call('window.send', { data: { n: 7 } }); await new Promise((r) => setTimeout(r, 600)); return [t.heard('window.opened').length, t.heard('window.message')];");
+  const std::string inside = probe(kId, "return { got, inline: typeof window.inline, ac: typeof AudioContext, rtc: typeof RTCPeerConnection, wk: typeof window.webkit, chrome: typeof window.chrome, here: location.href };", 10000, true);
+  wchar_t title[200] = L"";
+  int panics = 0;
+  DWORD wpid = 0;
+  bool caught = false;
+  ui([&] {
+    const auto w = host.window(kId);
+    if (!w) return;
+    GetWindowTextW(w->hwnd(), title, 200);
+    wpid = w->page()->pid();
+    caught = w->page()->on_.key(VK_ESCAPE, true, false);
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  ui([&] { panics = host.stats["panic"]; });
+  const std::string closed = probe(kId, "await t.call('window.close'); await new Promise((r) => setTimeout(r, 300)); return t.heard('window.closed');");
+  row("plugins-window", there && r == "\"refused\"" && yes(talk, "\"n\":7") && yes(talk, "\"up\":1") && yes(inside, "\"inline\":\"undefined\"") && yes(inside, "\"ac\":\"undefined\"") &&
+                            yes(inside, "\"wk\":\"undefined\"") && narrow(title) == "Probe \xC3\xA9 (plugin)" && caught && panics == 1 && wpid && wpid != pid && yes(closed, "plugin"),
+      "by itself: " + r + "; " + (e.empty() ? opened : e) + "; title " + narrow(title) + "; " + talk + "; " + inside + "; PANIC by Esc " + std::to_string(panics) + "x; process " + std::to_string(wpid) + "; closed " + closed);
+
+  // ---- it hangs: no answer to the pings, its process is ended, it starts again
+  probe(kId, "setTimeout(() => { for (;;); }, 50); return 1;", 3000);
+  const HANDLE hung = OpenProcess(SYNCHRONIZE, FALSE, pid);
+  const bool again = until([&] { const auto x = host.runner(kId); return x && x->seen.drops == 1 && x->running(); }, 30000);
+  const bool ended = hung && WaitForSingleObject(hung, 6000) == WAIT_OBJECT_0;
+  if (hung) CloseHandle(hung);
+  row("plugins-hang", again && ended, std::string(again ? "stopped answering, was dropped and started again" : "not dropped: " + state(kId)) + (ended ? "; the hung process is gone" : "; THE HUNG PROCESS STAYED"));
+
+  // ---- it crashes: twice more, and it stays stopped until the person starts it
+  for (int i = 1; i <= 2; ++i) {
+    ui([&] { if (const auto x = host.runner(kId); x && x->page()) x->page()->devtools("Page.crash", "{}"); });
+    until([&] { const auto x = host.runner(kId); return x && x->seen.crashes == i && (x->running() || x->crashStopped()); }, 20000);
+  }
+  bool loop = false;
+  ui([&] { const auto x = host.runner(kId); loop = x && x->crashStopped(); });
+  const std::string down = state(kId);
+  js("return await window.rig.plugins.start('org.example.probe');", 5000);
+  const bool back = becomes(kId, "running", 20000);
+  row("plugins-crash", loop && back, down + "; then the person started it: " + state(kId));
+
+  // ---- Pause all, Remove
+  probe(kId, "await t.call('play.start'); await t.call('play.notes', { events: [{ at: 0.1, note: 60, vel: 90, dur: 20 }] }); return 1;");
+  std::this_thread::sleep_for(std::chrono::milliseconds(800));
+  r = js("return await window.rig.plugins.pauseAll(true);", 5000);
+  const bool still = becomes(kId, "stopped", 10000);
+  std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+  const float left = loudest(300);
+  const std::string not_now = js("const a = await window.rig.plugins.start('org.example.probe'); await window.rig.plugins.pauseAll(false); return a;", 5000);
+  const std::string gone = js("const a = await window.rig.plugins.remove('org.example.probe'); return [a, (await window.rig.plugins.list()).plugins.length];", 20000, &e);
+  std::error_code ec;
+  const bool files = fs::exists(app_.paths_.local / "Plugins" / kId, ec);
+  row("plugins-pause", still && left < 0.001f && yes(not_now, "Pause all") && yes(gone, "\"ok\":true") && yes(gone, ",0]") && !files,
+      "stopped " + std::string(still ? "yes" : "no") + ", loudest " + std::to_string(left) + "; start while paused: " + not_now + "; removed: " + (e.empty() ? gone : e) + (files ? "; ITS FOLDER STAYED" : ""));
+
+  std::vector<std::string> errors;
+  ui([&] { errors = app_.pageErrors_; });
+  row("plugins-console", errors.empty(), errors.empty() ? "no error in the app's page" : errors[0].substr(0, 500));
+}
+
+/** The real one, as a person gets it. */
+void SelfTest::ambient() {
+  constexpr const char *id = "com.ryanmye.ambient";
+  std::string e;
+  if (!loaded(1) || !boot("ambient-boot")) return;
+  js("const c = window.__rig.controller; const end = Date.now() + 40000;"
+     "while (!c.status.ready && Date.now() < end) await new Promise((r) => setTimeout(r, 100));", 45000);
+  std::string r = js(R"JS(
+    const P = window.rig.plugins;
+    const c = await P.catalog(true);
+    const a = (c.available || []).find((x) => x.id === 'com.ryanmye.ambient');
+    if (!a) return { why: 'not in the catalogue', error: c.error, available: (c.available || []).map((x) => x.id) };
+    const s = Date.now();
+    const put = await P.installAvailable(a.id);
+    const p = (await P.list()).plugins.find((x) => x.id === a.id) || {};
+    const ok = put.ok && await P.approve(p.id, p.version, p.permissions, false);
+    const go = put.ok && await P.start(p.id);
+    return { version: a.version, put, signed: p.signed, key: p.keyId, seconds: (Date.now() - s) / 1000, ok, go };
+  )JS", 400000, &e);
+  const bool up = becomes(id, "running", 30000);
+  row("ambient-install", up && r.find("\"signed\":true") != std::string::npos, (e.empty() ? r : e) + "; it is " + state(id));
+  if (!up) return;
+  js("window.__rig.controller.panic(); await new Promise((r) => setTimeout(r, 2500));", 6000);
+  const float quiet = loudest(300);
+  std::this_thread::sleep_for(std::chrono::seconds(2));
+  r = js("return await window.rig.plugins.invoke('com.ryanmye.ambient', 'mood.rain');", 5000, &e);
+  float top = 0;
+  for (int i = 0; i < 25 && top < 0.005f; ++i) top = std::max(top, loudest(1000));
+  std::this_thread::sleep_for(std::chrono::seconds(8));
+  const float on = loudest(3000);
+  std::string logs, playing;
+  ui([&] {
+    const auto x = app_.plugins_->runner(id);
+    if (x) for (const auto &l : x->logs()) logs += l.text.substr(0, 120) + "; ";
+    for (const auto &[k, n] : app_.plugins_->stats) playing += k + " " + std::to_string(n) + ", ";
+  });
+  js("const t = [...document.querySelectorAll('button, [role=tab]')].find((x) => /Ambient/.test(x.textContent + (x.title || '') + (x.getAttribute('aria-label') || ''))); t?.click(); await new Promise((r) => setTimeout(r, 1200));", 5000);
+  picture("ambient");
+  row("ambient-plays", top > 0.005f && on > 0.002f && playing.find("play.notes") != std::string::npos && playing.find("sounds.play") != std::string::npos,
+      "loudest " + std::to_string(on) + " (" + std::to_string(quiet) + " before); " + (e.empty() ? r : e) + "; calls: " + playing + " its log: " + logs.substr(0, 600));
+  js("window.__rig.controller.panic(); await new Promise((r) => setTimeout(r, 4000));", 8000);
+  const float off = loudest(500);
+  row("ambient-panic", off < 0.001f, "loudest " + std::to_string(off) + " four seconds after PANIC");
+}
+
+}  // namespace rigwin

@@ -76,6 +76,9 @@ struct Manifest {
   static Result<Manifest> parse(std::string_view bytes, const std::string &rigVersion);
 };
 
+/** The field the last refusal on this thread was about. */
+const std::string &refusedField();
+
 const char *kindName(Manifest::Kind k);
 bool validId(std::string_view s);
 bool validRelativePath(std::string_view s);

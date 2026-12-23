@@ -91,7 +91,8 @@ git -C $repo -c core.quotepath=off ls-files -- app 'docs/*.md' | ForEach-Object 
 $bash = "$env:ProgramFiles\Git\bin\bash.exe"
 & $bash (Join-Path $repo 'native/apple/scripts/stage-licenses.sh').Replace('\', '/') (Join-Path $dir 'Licenses').Replace('\', '/')
 if ($LASTEXITCODE) { Say 'The licence texts could not be collected.'; Finish 1 }
-foreach ($f in 'native/windows/third_party/webview2/LICENSE.txt', 'native/devhost/third_party/miniaudio/LICENSE') {
+foreach ($f in 'native/windows/third_party/webview2/LICENSE.txt', 'native/devhost/third_party/miniaudio/LICENSE',
+  'native/windows/third_party/monocypher/LICENCE.md', 'native/windows/third_party/miniz/LICENSE') {
   $to = Join-Path $dir "Licenses/$f"
   New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
   Copy-Item (Join-Path $repo $f) $to
@@ -137,6 +138,7 @@ if ($LASTEXITCODE) { $bad = $true; Say 'Unit tests FAILED (ctest.log)' } else { 
 if ($LASTEXITCODE) { $bad = $true; Say "rig-win-probe FAILED ($LASTEXITCODE)" }
 $mac = '--mac-library', "`"$(Join-Path $repo 'test/fixtures/library-2x/mac.export.json')`""
 SelfTest $exe 'self-test' 'Self-test' $mac
+SelfTest $exe 'ambient' 'Ambient from the catalogue' @('--only', 'ambient')
 
 # ---- zip, installer, checksums
 $base = 'Worship-Rig-Windows-x64-alpha'

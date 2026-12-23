@@ -29,6 +29,10 @@
 namespace rigplug {
 
 namespace fs = std::filesystem;
+namespace text {
+inline constexpr int kName = 64, kAuthor = 100, kLabel = 200, kDescription = 1000;
+}
+
 /** What the install's check found in a sound: the core plays exactly `frames`. */
 struct SoundInfo {
   std::int64_t frames = 0, bytes = 0;
@@ -136,6 +140,8 @@ struct Services {
   /** Is it a recording Rig can play: decoded whole once. Any thread. */
   std::function<Result<SoundInfo>(const fs::path &file, std::int64_t maxBytes)> checkSound;
   std::function<bool()> updatesEnabled;                        // Settings › Updates
+  bool network = true;                                         // false: nothing is fetched at all
+  std::shared_ptr<class Net> net;                              // tests: theirs; else the system's
   /** Tests only: a catalogue's address, a download origin, an extra key. Never set in a release. */
   std::string testCatalogue, testDownloads, testKey;
 };
@@ -162,7 +168,7 @@ class Plugins {
   void handle(const std::string &method, const J &body, std::function<void(std::string json)> reply);
   /** Something about a run changed (state, status, log count): Settings redraws, at most every 0.3 s. */
   void changed();
-  /** The daily update check goes out: the catalogue is read with it. */
+  /** The daily update check goes out: the catalogue is read with it (nothing while update checks are off). */
   void refreshCatalogue(const std::string &reason);
 
   // ---- for the runner
@@ -170,6 +176,9 @@ class Plugins {
   Result<Installed> load(const std::string &id);
   /** Checks that it may run (enabled, allowed, not withdrawn, settings filled in, not paused), then Runs::start. */
   std::string start(const std::string &id, bool byUser);
+  struct Standing { std::string blocked; bool missing = false, approved = false; };
+  /** Without starting anything: why it may not run at all ("" = it may), required settings still empty, allowed as it is. */
+  Standing standing(const Installed &p);
   /** Every value of its settings, secrets too, fitted: what `welcome` and settings.get give the plugin. */
   J settings(const Installed &p);
   /** The settingsVersion they were stored under; nullopt: never stored (no migration). */

@@ -9,13 +9,16 @@
 #include <string>
 #include <vector>
 
-#include "limits.h"
+#include "run_limits.h"
 #include "store.h"
 
 namespace rigplug {
 
 /** nullopt = fine; else the API's code and the words. */
 using Refusal = std::optional<Error>;
+
+/** The permission is there and grants something (true, or a list with an entry). */
+bool allows(const Manifest &m, std::string_view permission);
 
 namespace play {
 constexpr int kNoteMin = 21, kNoteMax = 108, kVelMax = 96, kEvents = 64, kPlaceMax = 15, kSpotsMax = 16;
@@ -40,8 +43,7 @@ constexpr int kLabelMax = 64, kPlayingMax = 6, kUserCountMax = 100;
 constexpr double kSecMax = 900, kFadeMax = 30;
 constexpr int64_t kPackageFileMax = 64ll << 20, kUserFileMax = 320ll << 20, kUserQuota = 1ll << 30;
 constexpr int kListBytes = 256 * 1024;
-extern const std::set<std::string> kMethods, kExtensions;
-bool validId(const std::string &s);
+extern const std::set<std::string> kMethods;
 Refusal check(const std::string &method, const J &a, int minor);
 }  // namespace sounds
 
@@ -112,7 +114,7 @@ struct PanelTab {
   std::string why;
 };
 /** What a plugin's tab says. `blocked`, `missing`: why it can't start ("" = it can). */
-PanelTab panelTab(const std::string &runState, Kind kind, const std::string &blocked, bool paused, bool missing, bool approved);
+PanelTab panelTab(const std::string &runState, Manifest::Kind kind, const std::string &blocked, bool paused, bool missing, bool approved);
 
 // ---- the window ---------------------------------------------------------------------------------------------------
 

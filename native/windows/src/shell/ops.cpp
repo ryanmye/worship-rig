@@ -189,6 +189,7 @@ void App::ops() {
   opApp();
   opRemote();
   opDesk();
+  opPlugins();
 }
 
 void App::opBackups() {
