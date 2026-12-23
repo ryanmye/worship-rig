@@ -99,7 +99,7 @@ std::string hex(HRESULT hr) {
   return b;
 }
 
-int decode(const char *path, rig_decoded_audio *out, std::string *err) {
+int decode(const char *path, rig_decoded_audio *out, std::string *err, DecodeInfo *info) {
   const auto fail = [&](const std::string &why) {
     *err = why;
     return -1;
@@ -139,8 +139,9 @@ int decode(const char *path, rig_decoded_audio *out, std::string *err) {
     for (UINT32 c = 0; c < keepCh; ++c) planes->ch[c].reserve(static_cast<std::size_t>(trim.coded) + 4096);
   for (;;) {
     DWORD flags = 0;
+    LONGLONG time = 0;  // 100 ns
     Com<IMFSample> s;
-    hr = r->ReadSample(kAudio, 0, nullptr, &flags, nullptr, &s.p);
+    hr = r->ReadSample(kAudio, 0, nullptr, &flags, &time, &s.p);
     if (FAILED(hr) || (flags & MF_SOURCE_READERF_ERROR)) {
       // the Mac keeps what it could read of a damaged file as well
       if (planes->ch[0].empty()) return fail("it can't be decoded (" + hex(hr) + ")");
@@ -156,6 +157,7 @@ int decode(const char *path, rig_decoded_audio *out, std::string *err) {
       BYTE *p = nullptr;
       DWORD n = 0;
       if (SUCCEEDED(s->ConvertToContiguousBuffer(&b.p)) && b && SUCCEEDED(b->Lock(&p, nullptr, &n))) {
+        if (info && planes->ch[0].empty()) info->firstSec = static_cast<double>(time) / 1e7;
         const std::size_t sample = f.bits / 8, frame = sample * f.channels, frames = n / frame;
         for (UINT32 c = 0; c < std::min<UINT32>(keepCh, f.channels); ++c) {
           std::vector<float> &v = planes->ch[c];
@@ -170,7 +172,8 @@ int decode(const char *path, rig_decoded_audio *out, std::string *err) {
   }
   const std::uint64_t got = planes->ch[0].size();
   if (!got) return fail("there is no sound in it");
-  const Keep k = keepOf(trim, got, f.rate);
+  const Keep k = info && info->keepAll ? Keep{0, got} : keepOf(trim, got, f.rate);
+  if (info) info->got = got;
   for (UINT32 c = 0; c < keepCh; ++c) planes->data[c] = planes->ch[c].data() + k.first;
   out->struct_size = sizeof *out;
   out->sample_rate = f.rate;
@@ -183,11 +186,11 @@ int decode(const char *path, rig_decoded_audio *out, std::string *err) {
 
 }  // namespace
 
-int decodeFile(const char *path, rig_decoded_audio *out, std::string *err) {
+int decodeFile(const char *path, rig_decoded_audio *out, std::string *err, DecodeInfo *info) {
   if (!path || !*path || !out) return -1;
   const ComThread com;
   try {
-    return decode(path, out, err);
+    return decode(path, out, err, info);
   } catch (const std::bad_alloc &) {
     *err = "it is too long for the memory there is";
   } catch (const std::exception &e) {
