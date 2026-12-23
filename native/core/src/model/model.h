@@ -260,6 +260,10 @@ class Model {
   /** The pair a request plays on: itself when the device has it, else Main (0). */
   unsigned effectivePair(int requested) const;
   bool bankOn(unsigned pair) const { return pair > 0 && pair < kOutputPairs && bankOn_[pair]; }
+  /** 2.10 (D101): the output pairs (1 = Out 3-4 ..) that the song's compressor leaves alone; bit p of `mask`. Main
+   *  always has it, and the limiter stays everywhere. */
+  void setCompOff(unsigned mask);
+  unsigned compOff() const { return compOff_; }
   /** `get state` `outputs`: {channels, pairs, slots:[16 song pair numbers], drone, banks:[pair numbers], bankMissed}.
    *  Present only while outputsInUse() (a > 2-channel device or a request), so the default state is unchanged. */
   std::string outputsJson() const;
@@ -307,6 +311,7 @@ class Model {
   // sends to alone (0 = none: fan out to every live bank), each bank's check generation, the last fallback warning.
   unsigned outChannels_ = 2;
   int dronePair_ = 0;
+  unsigned compOff_ = 0;  // 2.10: setCompOff
   bool bankOn_[kOutputPairs + 1] = {};  // SURROUND (D75): + kAroundBank
   unsigned bankOnly_ = 0;
   std::uint64_t bankGen_[kOutputPairs + 1] = {};

@@ -1280,9 +1280,10 @@ test('the Windows app: Ctrl and "this PC", no Mac features; a Mac library comes 
     }
   });
 
-test('the Windows app without a sound output: no "one tap" page over it, the banner says what to do, nothing restarts; '
-  + 'an output that comes plays', { timeout: 120000 }, async () => {
-  const a = await openApp({ platform: 'windows', setup: (c) => c.addInitScript(() => {
+for (const [platform, where] of [['windows', 'Windows’ sound settings'], ['macos', 'System Settings › Sound']]) test(
+  `the app without a sound output (${platform}): no "one tap" page over it, the banner says what to do, nothing `
+  + 'restarts; an output that comes plays', { timeout: 120000 }, async () => {
+  const a = await openApp({ platform, setup: (c) => c.addInitScript(() => {
     let mock;
     window.__noSound = true;
     Object.defineProperty(window, '__bridgeMock', { get: () => mock, set: (m) => {
@@ -1302,7 +1303,7 @@ test('the Windows app without a sound output: no "one tap" page over it, the ban
     });
     await a.until(() => /No sound output\. Plug in/.test(document.querySelector('.banner-msg')?.textContent || ''));
     await a.page.waitForTimeout(3500);
-    assert.match(await banner(), /Plug in headphones or an interface/);
+    assert.ok((await banner()).includes(`Plug in headphones or an interface, or turn one on in ${where}.`), await banner());
     assert.equal(await a.ev(() => document.getElementById('overlay-start').hidden), true, 'no page over the app');
     assert.notEqual(await a.ev(() => document.getElementById('audio-text').textContent), 'Sound OK');
     const asked = await a.ev(() => window.__bridgeMock.received.filter((m) => m.op === 'audio').map((m) => m.action));

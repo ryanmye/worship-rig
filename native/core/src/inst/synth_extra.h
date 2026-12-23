@@ -56,6 +56,7 @@ class SynthExtraInstrument final : public XHost<kExtraVoiceBytes> {
   void resustainBrass(double t);
   double q2Poly() const;
   float *delayBuffer(int slot);
+  void attachPulse(int slot);  // the voice's PWM delay at the rate of now; its history starts empty
 
   const XPatchDef &patch_;
   std::shared_ptr<const WaveBank> bank_;

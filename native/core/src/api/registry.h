@@ -58,6 +58,7 @@ struct UnitSpec {
   // INTERFACE-CHANGE(out-skeptic F3, lane OUT): a copy built while its primary already runs (an output pair's FX
   // bank made mid-session): stateful DSP starts as the running primary is after silence (master compressors released)
   bool settled = false;
+  bool noGlue = false;  // 2.10 (D101): an output pair's copy without the song's compressor
 };
 
 using UnitFactory = Unit *(*)(const UnitEnv &, const UnitSpec &);  // nullptr = cannot build (warned by the Model)

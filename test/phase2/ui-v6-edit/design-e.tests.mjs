@@ -219,9 +219,10 @@ export async function designEEditTests(x) {
     const w2 = await writesOf(() => page.click('[data-testid="v6e-voices"] .seg[data-value="lowest"]'));
     assert.deepEqual(w2, ['slots.0.mono']);
     await page.click('[data-testid="v6e-voices"] .seg[data-value="off"]');
-    // no small native dropdown is left in the instrument panel (an instrument's own ≤ 5 choice included)
+    // no small native dropdown is left in the instrument panel (an instrument's own ≤ 5 choice included); keyboards and
+    // outputs have names of the player's own, any length
     const small = await ev(() => [...document.querySelectorAll('[data-testid="v6e-inst"] select')]
-      .filter((s) => s.options.length <= 5 && !s.closest('.v6e-from')).map((s) => s.getAttribute('aria-label')));
+      .filter((s) => s.options.length <= 5 && !s.closest('.v6e-from, .v6e-out')).map((s) => s.getAttribute('aria-label')));
     assert.deepEqual(small, []);
     await select('song', { focus: 'wheels' });
     await until((w) => !!document.querySelector(`${w} [data-testid="v6e-wheels-bend"] .seg`), W);

@@ -115,6 +115,8 @@ export const DEVICE_LOCAL_SETTINGS = Object.freeze([
   // OUT (D42): the names of an audio interface's output pairs ("Out 3–4: Pads to FOH") belong to that interface on
   // this machine: per output device id, never taken from a file
   'outputNames',
+  // OUTCOMP (D101): the pairs of an interface that go out without the songs' Glue
+  'outputComp',
   // SURROUND (D75): how a plugin's music comes out of each audio output of this machine
   'surround',
   // Chord charts (D7; C-SHIP / D33: on by default in 2.0, false = off): this machine's choice; a replace-import never
@@ -1212,6 +1214,23 @@ export function normalizeOutputNames(raw) {
   return out;
 }
 /**
+ * OUTCOMP (D101): settings.outputComp = {[output device id]: [pairs 2..8 without the songs' Glue]}; a pair that isn't
+ * in it has it, as before 2.10.
+ * @param {*} raw
+ * @returns {object|null} null when raw is not an object
+ */
+export function normalizeOutputComp(raw) {
+  if (!isObj(raw)) return null;
+  const out = {};
+  for (const [dev, pairs] of Object.entries(raw)) {
+    if (Object.keys(out).length >= OUTPUT_NAME_DEVICES_MAX) break;
+    if (!dev || dev.length > 256 || isReservedKey(dev) || !Array.isArray(pairs)) continue;
+    const list = [...new Set(pairs)].filter((p) => validOutputPair(p) > 1).sort((x, y) => x - y);
+    if (list.length) out[dev] = list;
+  }
+  return out;
+}
+/**
  * OUT (D42): a layer's / the drone's output pair (`slots.<i>.output`, `drone.output`).
  * @param {*} v
  * @returns {number|null|undefined} 2..8, null = Main (absent), undefined = refused
@@ -1486,9 +1505,11 @@ export const FAVORITE_INSTRUMENTS_MAX = 2000;
 /**
  * MENU900 (menu900-skeptic R2-N2): a starred instrument, 'type:id' with an id of the engine's and the converters'
  * shape (letters, digits, `:_.-`; `user:` ids are pack slugs), so a crafted backup can't mirror free text to the
- * phones through this field.
+ * phones through this field. A sound of My Samples may have a name for an id, in any script ("My Piano", a pack made by
+ * hand): the scanners take it and it plays, so it can be starred (menu900-skeptic R3-N1); still no slash and no markup.
  */
-export const FAVORITE_INSTRUMENT_RE = /^[a-z][a-z0-9-]{0,15}:[A-Za-z0-9][A-Za-z0-9:_.-]{0,279}$/;
+export const FAVORITE_INSTRUMENT_RE = new RegExp('^(?:[a-z][a-z0-9-]{0,15}:[A-Za-z0-9][A-Za-z0-9:_.-]{0,279}'
+  + "|sampler:user:[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} :_.()&'’,+#!-]{0,266})$", 'u');
 /**
  * MENU900: settings.favoriteInstruments as stored: unique FAVORITE_INSTRUMENT_RE strings, at most
  * FAVORITE_INSTRUMENTS_MAX (the first kept), in the given order. An id need not be installed: a starred My Samples
@@ -1577,6 +1598,11 @@ function normalizeSettings(raw, songs, setlists) {
     const n = normalizeOutputNames(out.outputNames);
     if (n && Object.keys(n).length) out.outputNames = n;
     else delete out.outputNames;
+  }
+  if (hasOwn(out, 'outputComp')) { // OUTCOMP (D101): the same
+    const n = normalizeOutputComp(out.outputComp);
+    if (n && Object.keys(n).length) out.outputComp = n;
+    else delete out.outputComp;
   }
   // SURROUND (D75): settings.surround optional; normalised, empty = absent (Off on every output)
   if (hasOwn(out, 'surround')) {
@@ -2867,7 +2893,7 @@ export function createStore(opts = {}) {
           || k === 'keyboards' || k === 'click' || k === 'midiClockOut' || k === 'dynamicRange'
           || k === 'droneFreeze' || k === 'chartView' || k === 'uiV6' || k === 'escPanics' || k === 'cvd'
           || k === 'recordParts' || k === 'audioUnits'
-          || k === 'outputNames' || k === 'surround' || k === 'favoriteInstruments'
+          || k === 'outputNames' || k === 'outputComp' || k === 'surround' || k === 'favoriteInstruments'
           || k === 'programChangeChannel' || k === 'touchCurves'
           || k === 'programChangeAction' || k === 'songTapAction' || k === 'pressGuard' || hasOwn(SOUND_2_CHOICES, k);
         return hasOwn(SETTINGS_VALIDATORS, k) || whole ? null : { segs, value: clone(value) };
@@ -2959,6 +2985,12 @@ export function createStore(opts = {}) {
       if (k === 'outputNames') {
         if (value === null || value === undefined) return { segs, value: undefined };
         const n = normalizeOutputNames(value);
+        if (!n) return null;
+        return { segs, value: Object.keys(n).length ? n : undefined };
+      }
+      if (k === 'outputComp') { // OUTCOMP (D101): set whole too (store.setOutputComp)
+        if (value === null || value === undefined) return { segs, value: undefined };
+        const n = normalizeOutputComp(value);
         if (!n) return null;
         return { segs, value: Object.keys(n).length ? n : undefined };
       }
@@ -4201,6 +4233,25 @@ export function createStore(opts = {}) {
       if (Object.keys(m).length) all[deviceId] = m;
       else delete all[deviceId];
       return api.set('settings.outputNames', all);
+    },
+
+    /**
+     * OUTCOMP (D101): whether one output pair of one audio interface has the songs' Glue (settings.outputComp;
+     * device-local). On is kept as absent.
+     * @param {string} deviceId
+     * @param {number} pair  2..8
+     * @param {boolean} on
+     * @returns {boolean} changed
+     */
+    setOutputComp(deviceId, pair, on) {
+      if (typeof deviceId !== 'string' || !deviceId || deviceId.length > 256 || isReservedKey(deviceId)) return false;
+      if (validOutputPair(pair) == null) return false;
+      const all = { ...(state.settings.outputComp || {}) };
+      const list = (all[deviceId] || []).filter((p) => p !== pair);
+      if (!on) list.push(pair);
+      if (list.length) all[deviceId] = list;
+      else delete all[deviceId];
+      return api.set('settings.outputComp', all);
     },
 
     /**

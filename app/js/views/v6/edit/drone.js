@@ -7,6 +7,7 @@
 // the same store addresses, so the writes are today's (no new params, no engine call).
 import { h, setText, wordSlider } from '../../edit/lib.js';
 import { formatValue } from '../../../shared/params.js';
+import { outputPick, pairLabel } from '../../edit/output-pick.js'; // OUT (D42)
 import droneModule, { droneKeyLabel } from '../sidebar/drone.js';
 import { catPanel, relsDiffer } from './catpanel.js';
 import { openChooser } from './chooser.js';
@@ -38,7 +39,7 @@ export const DRONE_CATS = Object.freeze([
 const DOT_RELS = Object.freeze({
   sound: ['hearIn', 'playIn', 'minor', 'drone.brightness', 'drone.movement', 'drone.width'],
   pads: ['drone.minorUsesRelativeMajorFile', 'drone.instrument', 'drone.padSpeed'],
-  behave: ['drone.fade', 'drone.continueAcrossSongs', 'drone.chordFollow'],
+  behave: ['drone.fade', 'drone.continueAcrossSongs', 'drone.chordFollow', 'drone.output'],
 });
 const SOURCE = { synth: 'Synth', files: 'My Pads' };
 /** Today's Drone panel words (views/edit/panels/drone.js). */
@@ -303,7 +304,10 @@ export function mountDrone(host, ctx, opts, env) {
       setText(note, files ? 'Chord follow only works with the synth drone.'
         : 'Key fade is how long the drone takes to glide to a new key.');
     });
-    return h('div.v6e-dbehave', {}, fade.el, h('div.v6e-row', {}, cont.el, follow.el), note);
+    const out = outputPick(ctx, { path: 'song.drone.output', read: (s) => s.drone?.output, testid: 'v6e-drone-output',
+      what: 'the drone' });
+    pane.offs.push(() => out.destroy());
+    return h('div.v6e-dbehave', {}, fade.el, h('div.v6e-row', {}, cont.el, follow.el), note, out.el);
   }
 
   const panel = catPanel(host, ctx, {
@@ -321,7 +325,8 @@ export function mountDrone(host, ctx, opts, env) {
           : SOURCE[d.mode] || 'Synth'}`;
       }
       if (id === 'pads') return padsText(s);
-      return `${d.continueAcrossSongs ? 'keeps across songs' : 'stops between songs'} · ${secText(d.fade ?? 4)} fade`;
+      return `${d.continueAcrossSongs ? 'keeps across songs' : 'stops between songs'} · ${secText(d.fade ?? 4)} fade${
+        d.output > 1 ? ` · ${pairLabel(d.output)}` : ''}`;
     },
     changes: () => droneChanges(ctx.song(), base()),
     sentence(s) {

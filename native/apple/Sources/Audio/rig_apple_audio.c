@@ -7,6 +7,7 @@
 #include <CoreAudio/CoreAudio.h> /* AudioHardware.h (AudioObject*) is macOS-only (SETUP_REVIEW S3) */
 #endif
 #include <mach/mach_time.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,7 @@ struct rig_apple_audio {
   uint64_t latency_ns;
   uint32_t channels;
   int started;
+  _Atomic uint64_t rendered;
 };
 
 /* ---------------------------------------------------------------------------------------------- render callback */
@@ -25,6 +27,7 @@ static OSStatus rig_render_cb(void *ref, AudioUnitRenderActionFlags *flags, cons
                               UInt32 frames, AudioBufferList *io) {
   (void)bus;
   rig_apple_audio *a = (rig_apple_audio *)ref;
+  atomic_fetch_add_explicit(&a->rendered, 1, memory_order_relaxed);
   float *outs[RIG_MAX_OUTPUT_CHANNELS];
   uint32_t n = io->mNumberBuffers;
   if (n > RIG_MAX_OUTPUT_CHANNELS) n = RIG_MAX_OUTPUT_CHANNELS;
@@ -130,6 +133,15 @@ static AudioDeviceID find_device(const char *uid) {
     if (st == noErr && dev != kAudioObjectUnknown) return dev;
   }
   return default_output();
+}
+
+int rig_apple_audio_target(const char *device_uid, uint32_t *id, uint32_t *channels, double *rate) {
+  AudioDeviceID dev = find_device(device_uid);
+  if (dev == kAudioObjectUnknown) return 0;
+  *id = dev;
+  *channels = device_out_channels(dev);
+  *rate = device_rate(dev);
+  return 1;
 }
 
 /** Frames of device + safety offset + first output stream latency, in seconds, plus the buffer. */
@@ -313,6 +325,11 @@ void rig_apple_audio_default_uid(char *buf, size_t cap) {
 
 #else /* iPadOS (RemoteIO). The AVAudioSession is configured in Swift before this is called. */
 
+int rig_apple_audio_target(const char *device_uid, uint32_t *id, uint32_t *channels, double *rate) {
+  (void)device_uid, (void)id, (void)channels, (void)rate;
+  return 0;
+}
+
 rig_apple_audio *rig_apple_audio_open(rig_engine *engine, const rig_apple_audio_request *req,
                                       rig_apple_audio_info *info, int32_t *os_status) {
   int32_t dummy;
@@ -365,6 +382,10 @@ void rig_apple_audio_default_uid(char *buf, size_t cap) {
 }
 
 #endif /* TARGET_OS_OSX */
+
+uint64_t rig_apple_audio_rendered(const rig_apple_audio *a) {
+  return a ? atomic_load_explicit(&a->rendered, memory_order_relaxed) : 0;
+}
 
 void rig_apple_audio_close(rig_apple_audio *a) {
   if (!a) return;

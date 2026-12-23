@@ -329,13 +329,15 @@ void SynthExtraInstrument::buildVoice(int note, double vel, double t) {
       break;
   }
   if (slot < 0) return;
-  if (patch_.id == XPatch::JunoPad) {
-    auto &v = static_cast<JunoVoice &>(pool_.voice(slot));
-    v.dl.attachFitting(delayBuffer(slot), delayStride_, pwmMaxDelay(v.freq), sr_);
-  } else if (patch_.id == XPatch::SquareLead) {
-    auto &v = static_cast<LeadVoice &>(pool_.voice(slot));
-    v.dl.attachFitting(delayBuffer(slot), delayStride_, pwmMaxDelay(v.freq), sr_);
-  }
+  attachPulse(slot);
+}
+
+void SynthExtraInstrument::attachPulse(int slot) {
+  XVoice &v = pool_.voice(slot);
+  XDelay *dl = patch_.id == XPatch::JunoPad      ? &static_cast<JunoVoice &>(v).dl
+               : patch_.id == XPatch::SquareLead ? &static_cast<LeadVoice &>(v).dl
+                                                 : nullptr;
+  if (dl) dl->attachFitting(delayBuffer(slot), delayStride_, pwmMaxDelay(v.freq), sr_);
 }
 
 void SynthExtraInstrument::voiceDestroyed(int) {}
@@ -542,6 +544,8 @@ void SynthExtraInstrument::applyModule(const Command &c) {
       s.tremLfoR.setWave(w->xbank->cosine.get());
       s.chorus.lfo.setWave(w->bank->basicTriangle.get());
       if (w->sampleRate > 0) s.chorus.setRate(w->sampleRate);  // T15 review item 4
+      if (patch_.id == XPatch::JunoPad || patch_.id == XPatch::SquareLead)  // 2.10: a held pulse keeps its width
+        pool_.forEach([&](int slot, XVoice &) { attachPulse(slot); });
       std::swap(w->bank, bank_);  // the payload carries the old tables back (freed on the control thread)
       std::swap(w->xbank, xbank_);
     }

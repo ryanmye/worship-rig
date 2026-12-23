@@ -259,6 +259,26 @@ export async function runDeleteSoundsTests({ page, T, ev, until, openSettings, c
     assert.ok((await rows()).some((x) => x.id === 'user:sk-felt'));
     await page.click('[data-testid="del-cancel"]');
     await until((s) => document.querySelector(s).hidden, dlg);
-    await closeSettings();
   });
+
+  await T('Delete sounds (N6): in a pack that mixes both kinds, a shared sound doesn’t stay ticked without its pack',
+    async () => {
+      await ev(() => {
+        window.__fake.del = { instruments: [['solo', true], ['duo-a', false], ['duo-b', false]].map(([id, alone]) => ({
+          id: `user:${id}`, name: id, pack: 'mix', alone, blocked: null })),
+        packs: [{ slug: 'mix', count: 3, entries: 3, whole: true, blocked: null }] };
+      });
+      await page.click('[data-testid="del-open"]');
+      await until(() => document.querySelectorAll('.st-del-row').length === 3);
+      const ticked = async () => (await rows()).filter((x) => x.checked).map((x) => x.id);
+      await pick('user:duo-a');
+      assert.deepEqual(await ticked(), ['user:solo', 'user:duo-a', 'user:duo-b'], 'it goes with the whole pack');
+      await pick('user:solo');
+      assert.deepEqual(await ticked(), [], 'the pack isn’t whole any more');
+      await pick('user:solo');
+      assert.deepEqual(await ticked(), ['user:solo'], 'alone it goes alone');
+      await page.click('[data-testid="del-cancel"]');
+      await until((s) => document.querySelector(s).hidden, dlg);
+      await closeSettings();
+    });
 }

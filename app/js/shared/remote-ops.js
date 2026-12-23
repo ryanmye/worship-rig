@@ -262,7 +262,7 @@ export const MAC_ONLY_HELPERS = Object.freeze(['setMidiLearn', 'setKeyboard', 'i
   'topUpPacks', 'seedFactory', 'setClick', 'keepCurrent', 'restoreKept', 'allowOverwrite', 'setReadOnly', 'reload',
   'update',
   // lane OUT (D42, out-skeptic): names of the Mac's audio-interface pairs (settings.outputNames, device-local)
-  'setOutputName']);
+  'setOutputName', 'setOutputComp']);
 
 /**
  * DELSOUNDS (R9): the Mac app's window.rig members that list or delete the user's sound files (Settings › Sounds &

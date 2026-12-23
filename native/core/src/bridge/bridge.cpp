@@ -130,7 +130,8 @@ void opHello(Engine &e, const Req &r) {
   // INTERFACE-CHANGE(ALIVE) D99: minor 14 = `play {e:'pedal', value}` (the pedal's place), capability "pedalDepth"
   // INTERFACE-CHANGE(ARP) D76: minor 12 = the rows slots.<i>.arp* and slots.<i>.chord*, capability "noteFx"
   // INTERFACE-CHANGE(AFTERGLOW) D97: minor 15 = `room` in `play {e:'level'}`, capability "noteRoom"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 15).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(OUTCOMP) D101: minor 16 = `config {compOff}`, capability "outputComp"
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 16).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -140,6 +141,7 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("noteSource");  // INTERFACE-CHANGE(KBD, D42) (additive, minor 6)
   j.elemStr("outputs");     // INTERFACE-CHANGE(OUT) D42 (additive, minor 7)
   j.elemStr("pedalDepth");  // INTERFACE-CHANGE(ALIVE) D99
+  j.elemStr("outputComp");  // INTERFACE-CHANGE(OUTCOMP) D101 (additive, minor 16)
   j.elemStr("noteSlot");    // INTERFACE-CHANGE(PLAYNOTES) D67 (additive, minor 8)
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
   j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
@@ -578,6 +580,16 @@ void opConfig(Engine &e, const Req &r) {
   // was 1..3; rounded to 0.01; non-finite -> 1), stores it for samplers attached later and echoes the range in force
   if (yyjson_val *v = yyjson_obj_get(r.m, "dynamicRange"); v && yyjson_is_num(v))
     j.kv("dynamicRange", m.setDynamicRange(yyjson_get_num(v)));
+  // INTERFACE-CHANGE(OUTCOMP) D101: the song pair numbers (2..8) without the song's compressor; the whole list
+  if (yyjson_val *a = yyjson_obj_get(r.m, "compOff"); a && yyjson_is_arr(a)) {
+    unsigned mask = 0;
+    std::size_t i, n;
+    yyjson_val *v;
+    yyjson_arr_foreach(a, i, n, v)
+      if (yyjson_is_num(v) && yyjson_get_num(v) >= 2 && yyjson_get_num(v) <= kOutputPairs)
+        mask |= 1u << (static_cast<unsigned>(yyjson_get_num(v)) - 1);
+    m.setCompOff(mask);
+  }
   // INTERFACE-CHANGE(SURROUND) D75: answers what plays (Mono output turns it off)
   if (yyjson_val *v = yyjson_obj_get(r.m, "surround"); v && yyjson_is_str(v))
     if (auto *s = m.service<SurroundService>()) j.kv("surround", s->configure(yyjson_get_str(v)));

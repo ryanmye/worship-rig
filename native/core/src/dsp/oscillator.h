@@ -17,7 +17,13 @@ class Oscillator {
 
   Param &frequency() { return freq_; }  // a-rate
   Param &detune() { return detune_; }   // a-rate (cents)
-  void setWave(const PeriodicWave *w) { wave_ = w; }
+  /** 2.10: `phase_` counts table samples, and a table at 96 kHz has four times as many as one at 48: the place in the
+   *  cycle is kept, or the oscillators of a held note would each jump to another one. */
+  void setWave(const PeriodicWave *w) {
+    if (w && wave_ && w->tableSize() != wave_->tableSize())
+      phase_ *= static_cast<double>(w->tableSize()) / static_cast<double>(wave_->tableSize());
+    wave_ = w;
+  }
 
   /** start(t)/stop(t) at engine seconds (sub-sample accurate like Chromium: start frame = ceil(t*sr)). */
   void start(double t);

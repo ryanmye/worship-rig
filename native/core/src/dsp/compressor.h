@@ -41,6 +41,14 @@ class DynamicsCompressor {
   }
   /** A new kernel at another rate (a native rate change; Chromium builds a new context): state is reset. */
   void setSampleRate(double sampleRate);
+  /** 2.10: the rate of a kernel that is playing: detector and gain mean the same at any rate and go on. Reset, the
+   *  first 0.25 s after headphones went in were ducked by up to 2 dB. */
+  void carryToRate(double sampleRate) {
+    const float detector = detectorAverage_, gain = compressorGain_;
+    setSampleRate(sampleRate);
+    detectorAverage_ = detector;
+    compressorGain_ = gain;
+  }
   /** Look-ahead in frames (LatencyTime() * rate): 256 before the first quantum, then floor(0.006 * rate). */
   unsigned latencyFrames() const { return lastPreDelayFrames_; }
 

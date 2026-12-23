@@ -36,6 +36,12 @@ test('menu900-skeptic R2-N1 / R2-N2: a bad id or a star past the cap refuses the
     'synth:<b>', `synth:${'x'.repeat(300)}`, 7]) {
     assert.equal(store.set('settings.favoriteInstruments', ['synth:bell', bad]), false, String(bad));
   }
+  // R3-N1: a pack made by hand may have a name for an id; it plays, so it can be starred
+  for (const ok of ['sampler:user:My Piano', 'sampler:user:Klavier (weich) #2', 'sampler:user:피아노', 'sampler:user:Orgão']) {
+    assert.equal(store.set('settings.favoriteInstruments', ['synth:bell', ok]), true, ok);
+  }
+  for (const bad of ['sampler:user:/Users/someone', 'sampler:user:a/b', 'sampler:user:<b>', 'sampler:user: x',
+    'sampler:user:a\nb']) assert.equal(store.set('settings.favoriteInstruments', [bad]), false, bad);
   // loading a crafted backup drops what the setter refuses, keeps the rest
   const raw = JSON.parse(JSON.stringify(store.get()));
   raw.settings.favoriteInstruments = ['sampler:/Users/someone/secret', 'synth:bell', 'organ:gospel'];

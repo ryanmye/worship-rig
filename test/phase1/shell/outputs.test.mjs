@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createController } from '../../../app/js/controller.js';
 import {
-  normalizeSlot, normalizeDrone, validOutputPair, normalizeOutputNames, DEVICE_LOCAL_SETTINGS,
+  normalizeSlot, normalizeDrone, validOutputPair, normalizeOutputNames, normalizeOutputComp, DEVICE_LOCAL_SETTINGS,
 } from '../../../app/js/store.js';
 import { normalizeClick } from '../../../app/js/shared/click-math.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
@@ -72,6 +72,38 @@ test('store: settings.outputNames is device-local, per interface, trimmed; setOu
   store.setOutputName('uid-8', 2, '');
   store.setOutputName('uid-8', 3, null);
   assert.equal(store.get().settings.outputNames, undefined, 'empty = absent');
+});
+
+test('OUTCOMP (D101): Glue per output pair is kept per interface and reaches the core when the interface is the one', async () => {
+  assert.ok(DEVICE_LOCAL_SETTINGS.includes('outputComp'));
+  assert.deepEqual(normalizeOutputComp({ a: [3, 2, 3, 1, 9, '4'], b: [], c: 'x' }), { a: [2, 3] });
+  const engine = nativeEngine();
+  let deviceId = 'uid-8';
+  engine.outputPairs = () => ({ available: true, channels: 8, pairs: 4, deviceId });
+  const sent = [];
+  engine.setCompOff = (p) => sent.push(p);
+  const { store, ctl } = await setup({ engine });
+  assert.equal('compOff' in ctl.outputRouting(), false, 'a core that cannot');
+  store.setOutputComp('uid-8', 3, false);
+  await tick();
+  assert.deepEqual(sent, []);
+  store.setOutputComp('uid-8', 3, true);
+  assert.equal(store.get().settings.outputComp, undefined, 'on = absent');
+
+  engine.outputComp = true;
+  store.setOutputComp('uid-8', 3, false);
+  store.setOutputComp('uid-8', 2, false);
+  assert.equal(store.setOutputComp('uid-8', 1, false), false, 'Main keeps the song’s own');
+  await tick();
+  assert.deepEqual(sent.at(-1), [2, 3]);
+  assert.deepEqual(ctl.outputRouting().compOff, [2, 3]);
+  deviceId = 'other';
+  engine.dispatchEvent(new CustomEvent('statechange', { detail: { state: 'running' } }));
+  assert.deepEqual(sent.at(-1), [], 'another interface has its own');
+  deviceId = 'uid-8';
+  engine.dispatchEvent(new CustomEvent('statechange', { detail: { state: 'running' } }));
+  assert.deepEqual(sent.at(-1), [2, 3]);
+  ctl.stop?.();
 });
 
 test('click-math: the click takes pair numbers 3..8 natively; "aux" stays 3–4', () => {
