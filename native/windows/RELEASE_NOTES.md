@@ -35,13 +35,13 @@ Windows will probably say **"Windows protected your PC"**, because the app isn't
 - Importing from GarageBand, and Audio Units: these only exist on a Mac
 - ASIO drivers. The app uses Windows' own sound system, so the delay between key and sound may be longer than on a Mac. We don't know yet how it feels on real audio interfaces
 
-If another program is using your keyboard, Windows 10 may not let Worship Rig have it. Close the other program and plug the keyboard in again.
+If another program is using your keyboard, Windows 10 may not let Worship Rig have it. Settings says so. Close the other program, and Worship Rig takes the keyboard a few seconds later.
 
 ## What has been checked, and what hasn't
 
-- **Checked by a machine** (Windows Server 2025, without a sound card): it installs and uninstalls, starts, plays notes, records, switches songs, keeps your songs after closing or a crash, brings them back from a backup, and takes over a library from the Mac app. The sound it makes matches the Mac's.
-- **Never tried at all: sound coming out of a real output.** The machine had none, so the part that hands the sound to Windows is written and read twice, but has never played through a sound card. If you hear nothing or it crackles, that is the first thing we want to know.
-- **Tried by nobody**: a real keyboard, a USB interface, the delay between key and sound, a normal Windows 10 or 11 PC, a full service.
+- **Checked by a machine** (Windows Server 2025): it installs and uninstalls, starts, plays notes, records, switches songs, keeps your songs after closing or a crash, brings them back from a backup, and takes over a library from the Mac app. The sound it makes matches the Mac's.
+- **Sound, only through a pretend sound card**: on Windows Server 2025 and 2022 the app played through Windows' sound system for a minute without a gap, in tune, and went on when the sample rate was changed. That card isn't real hardware: no real sound card has been tried. If you hear nothing or it crackles, that is the first thing we want to know.
+- **Tried by nobody**: a real keyboard, a USB interface, Bluetooth, pulling an interface out while playing, sleep and wake, the delay between key and sound, a normal Windows 10 or 11 PC, a full service.
 
 ## Tell us
 
