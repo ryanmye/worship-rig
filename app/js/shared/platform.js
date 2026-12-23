@@ -24,3 +24,7 @@ export function os(text, rig = globalThis.rig) {
   if (!isWindows(rig) || typeof text !== 'string') return text;
   return WINDOWS.reduce((t, [from, to]) => t.replace(from, to), text);
 }
+
+/** A file's path as people see it: the core writes '/' on Windows too. */
+export const shownPath = (path, rig = globalThis.rig) => (isWindows(rig) && typeof path === 'string'
+  ? path.replaceAll('/', '\\') : path);

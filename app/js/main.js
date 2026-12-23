@@ -18,7 +18,7 @@ import { updateToastFor } from './shared/update-toast.js';
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
 import { createQuickTimers } from './shared/quick-timers.js';
-import { isWindows, os } from './shared/platform.js';
+import { isWindows, os, shownPath } from './shared/platform.js';
 
 const $ = (id) => document.getElementById(id);
 const rig = globalThis.rig || null;
@@ -816,13 +816,13 @@ recorder.addEventListener('state', (e) => {
     if (det.sink === 'fsa') {
       toast(`Recording “${det.filename}”. Chrome writes the file when you stop (until then the folder shows a `
         + '.crswap file), so keep this tab open.', 'info', { ms: 8000 });
-    } else toast(`Recording${det.path ? ` to ${det.path}` : det.filename ? ` “${det.filename}”` : ''}`, 'info', { ms: 3000 });
+    } else toast(`Recording${det.path ? ` to ${shownPath(det.path)}` : det.filename ? ` “${det.filename}”` : ''}`, 'info', { ms: 3000 });
   } else if (st === 'idle' || st === 'unavailable') {
     clearInterval(recTimer);
     recTimer = null;
     const res = det.result;
     if (res && !res.error) {
-      const where = res.path ? `Saved ${res.path}` : res.sink === 'fsa' ? `Saved “${res.filename}”` : `Saved “${res.filename}” (downloaded)`;
+      const where = res.path ? `Saved ${shownPath(res.path)}` : res.sink === 'fsa' ? `Saved “${res.filename}”` : `Saved “${res.filename}” (downloaded)`;
       toast(`${where} — ${fmtTime(res.durationSec || 0)}`, 'ok', res.path && rig?.revealFile ? { ms: 8000, action: { label: 'Show', run: () => rig.revealFile(res.path) } } : {});
     }
     if (st === 'unavailable') {

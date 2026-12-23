@@ -213,6 +213,20 @@ void App::opBackups() {
   };
 }
 
+/** A date and a time as this PC writes them. */
+static std::string localDate(int64_t epochMs) {
+  const int64_t t = (epochMs + 11644473600000) * 10000;
+  const FILETIME ft{static_cast<DWORD>(t & 0xFFFFFFFF), static_cast<DWORD>(t >> 32)};
+  SYSTEMTIME utc;
+  SYSTEMTIME st;
+  if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTime(nullptr, &utc, &st)) return "";
+  wchar_t d[80] = L"";
+  wchar_t c[80] = L"";
+  GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_LONGDATE, &st, nullptr, d, 80, nullptr);
+  GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &st, nullptr, c, 80);
+  return narrow(d) + ", " + narrow(c);
+}
+
 /** The page's storage is gone (a cleaned disk, a new user folder) but the backups aren't: ask, never guess. */
 void App::offerBackup() {
   if (offered_) return;
@@ -221,7 +235,7 @@ void App::offerBackup() {
     const auto f = backups::latest(paths_.backups);
     if (!f) return;
     const std::string payload = backups::payload(*f, "backups");
-    const std::string when = localTime("%d.%m.%Y %H:%M", static_cast<int64_t>(f->savedAtMs / 1000));
+    const std::string when = localDate(static_cast<int64_t>(f->savedAtMs));
     post([this, payload, when] {
       const int a = ask(L"Bring back your songs?", L"The song library is empty, but there is a backup from " + wide(when) +
                         L". You can also do this later in Settings › Library & Backup.", {L"Bring them back", L"Not now"});

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isWindows, os } from '../../../app/js/shared/platform.js';
+import { isWindows, os, shownPath } from '../../../app/js/shared/platform.js';
 
 const JS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../app/js');
 const TEXTS = ['Fade everything out over 6 s (⌘⇧F).', 'Selected: press ⌘C (Ctrl+C) to copy it.', 'Record to WAV (⌘R)',
@@ -16,6 +16,12 @@ test('on Windows: Ctrl, this PC, the Windows app', () => {
     'Selected: press Ctrl+C to copy it.', 'Record to WAV (Ctrl+R)', 'more sound than this PC’s memory', 'This PC',
     'Windows app', 'Ctrl+. always panics.']);
   assert.equal(os(null, win), null);
+});
+
+test('paths: Windows’ slashes on Windows, untouched elsewhere', () => {
+  assert.equal(shownPath('C:/Users/José/Music/a.wav', { platform: 'windows' }), 'C:\\Users\\José\\Music\\a.wav');
+  assert.equal(shownPath('/Users/a/b.wav', { platform: 'macos' }), '/Users/a/b.wav');
+  assert.equal(shownPath(null, { platform: 'windows' }), null);
 });
 
 test('everywhere else a text is exactly itself', () => {
