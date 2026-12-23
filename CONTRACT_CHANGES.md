@@ -18713,3 +18713,56 @@ untouched; no new third-party code; no bridge change.
 - Remote: `status.back`, `partial`, helper `setSkip` (Full access). The phone's play bar names the next song and shows the dot; its
   Setlist uses the whole screen (it had the upright iPad's low band: one song in view).
 - Tests: phase1/shell/nextsong, ctest `next_song`; the measuring tool is test/unit/engine-bridge/next-song-bench.mjs.
+
+## LEAN (2.8): less processor, songs that ask for less memory (D94), more room in a plugin (D95)
+
+### Core
+
+- `wa::Biquad::chain` / `stereo`, `wa::BiquadFilter::chain`: several sections over one or two channels at once (`dsp/two.h`), the bits of
+  one after the other. A section at rest skips silence, one that changes nothing (a low-pass at nyquist) is passed by. Used by the
+  slot EQ, the master EQ, the sampler and the Room; `SourceLevel::filter` works on left and right together.
+- `patch.halfMemory: true` and `slots.<i>.reach: [lo, hi]` (keys as played, before octave and transpose; anything else = absent).
+  Absent: as 2.7. `SampleRegistry::light` is the instrument as such a song has it: 16-bit samples have urls of their own
+  (`<file>#i16`), layers keep their places and lose the samples that no key of the reach uses. `CacheServiceImpl::defOf(slot)` is
+  what everything that loads, prices, pins or protects a song's samples asks now. No second copy where samples are 16-bit anyway
+  (`storage: "int16"`, the iPad) or never may be (`RIG_SAMPLES_F32`).
+- A key outside the reach: the nearest loaded sample at once; `SamplerService` looks every 0.2 s at what was played and asks for what
+  is missing, in the layers that were played. `stats.samplesReached` counts them.
+- A channel is reused by the next song only when both ask for the same (`SongGraph::prepare`).
+- `get sampleStatus` for one instrument and the event `load {phase:'samples'}` say loaded when the form a song asked for is there: the
+  shim knows samplers by id. So an ordinary song with the same sound may show as ready a moment early; it plays right.
+- Bridge minor and capabilities unchanged: page and core ship together, and a core that doesn't know the fields plays the song whole.
+
+### Measured (M4, offline, `rig_replay`; Ambient 1.2 with its public sounds; % of one performance core, before → after)
+
+| mood | processor | with Surround in headphones | samples loaded, now → 16 bits → and reach | ever played in 10 hours |
+|---|---|---|---|---|
+| Night | 4.4 → 2.4 | 7.9 → 4.2 | 393 → 331 → 242 MB | 137 MB |
+| Alley | 4.7 → 2.8 | 8.5 → 4.8 | 416 → 282 → 181 MB | 138 MB |
+| Space | 4.6 → 2.7 | 8.4 → 4.6 | 301 → 301 → 154 MB | 117 MB |
+| Garden | 3.5 → 2.2 | 6.2 → 3.5 | 417 → 288 → 181 MB | 98 MB |
+
+- The pads in these sounds are 16-bit already (manifest). All at 32 bits, as with a library that says nothing: 662, 564, 602 and 575 MB.
+- Night before, by part: EQ 29 %, the sampler's filters 18 %, the plugin level's cut 13 %, Room 14 %, resampling 5 %, master 5 %, echo 4 %.
+  With Surround, that is 36 %.
+- The reach here is what the mood played in half an hour, 6 semitones wider both ways (for the other keys). An hour with another seed
+  went outside it once (Alley), never (Night), and the memory stayed.
+- 16 bits against 32: the difference is 89 to 92 dB under the music, -113 dBFS.
+- All 118 golden renders and the moods are the same bytes before and after the filters' change. (Apple's AAC decoder can give a file two
+  slightly different answers on one Mac, so a mood with .m4a samples has to be compared more than once.)
+
+### Plugins: API 1.6 (minRig 2.8.0)
+
+- `songs.make`: `song.halfMemory`, `places[].reach`; `songs.read` gives them back. Song files (patch packs) may have them in `patch`.
+- `sounds`: 160 (64 from API 1.3, 32 before). A panel's `choice`: 48 options (24 before). Both by the plugin's own `api`.
+- Catalogue: an entry's `large`, the same list as `newer`, for zips over 72 MiB; Rig 2.8 reads both. `rigp` writes at most 160 MiB there,
+  only with minRig 2.8.0, and only beside a release of at most 72 MiB. Rig itself takes 264 MiB, as since 2.3.
+- The menu bar's card and both phone pages: from six options on (`LIST_FROM`) the choice's name opens a list.
+- The SDK's side (spec, schemas, checks, `rigp`, tests) is a patch for its repository: `rigbuild/28/lean-sdk.patch`, on api-1.5.
+
+### Tools and tests
+
+- `rig_replay --messages FILE --app app …` plays a list of timed bridge messages offline: processor (this thread's own time), memory,
+  `--wav`. `tools/lean/ambient-messages.mjs` writes one from the Ambient plugin itself (`--half yes`, `--reach N`).
+- ctest `biquad` (chain), `pluginlevel` (the three buses), `lightsong`, `sample_refill` (realtime); swift-unit; test/unit/plugins/{songs,
+  manifest-schema}; test/phase2/{mini,remote,remote-full}/cards.mjs.

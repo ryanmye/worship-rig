@@ -1671,3 +1671,44 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - The order is changed in a small list behind the set's name; the Setlist module itself keeps its shape. Under Lock it is shut.
 - Not chosen: more memory for songs that don't sound (against D83), remembering played notes in the song file (a file that changes
   by playing it), an automatic Next, tempo glides.
+
+## D94: Less processor for everything, less memory for songs that ask (Rig 2.8; owner's ask, 2026-12-22)
+
+- The ask: "is there any way to modify the engine nondestructively in a 2.7/2.8 to make ambient more resource efficient?" Measured first,
+  with the plugin itself driving the core offline (`tools/lean/ambient-messages.mjs`, `rig_replay`; an M4, 13 to 16 places).
+- **Processor: filters were most of it.** A place's EQ, its instrument's filters and the plugin level's cut took 60 % of a mood without
+  Surround; resampling 5 %, the Room 14 %. A filter waits for its own last output, so one channel at a time leaves most of the
+  processor idle. Now both channels run side by side and two filters at once, silence costs a filter at rest nothing, and one that
+  changes nothing (a low-pass at the very top) is passed by. Every bit is the same, for every song: all 118 golden renders are
+  identical files. So it needs no switch. CONTRACT_CHANGES "LEAN" has the numbers: 38 to 47 % less.
+- **Left alone:** quiet voices under loud ones (all voices' resampling together is a fifth of a percent of a core, and leaving one out
+  changes the sound), the Room, Surround's own filters (already four at a time), the mixer.
+- **Memory: two things a song can ask for, off for every other song.** `patch.halfMemory`: its samples are kept at 16 bits.
+  `slots.<i>.reach` [low, high]: only the samples that these keys use are loaded with it. Of the 300 to 420 MB of a mood, 100 to
+  140 MB were ever played in hours: whole sets of 84 bells for six notes. The plugin knows its keys; Rig can't guess them.
+- **`reach` is not `range`.** Every key still plays. One outside it plays from the nearest sample there is, and its own is there
+  within a moment and stays. So a wrong guess costs one note's tone once, never silence.
+- **By song, not by instrument.** `"storage": "int16"` in a manifest (HALFMEM) stays and is right for a pack made for this. But the same
+  pack may play in a worship song, and that one must stay bit for bit what it was. So a 16-bit copy is a sample of its own in the
+  cache, and a channel is never carried over between a song that asks and one that doesn't.
+- **What 16 bits sound like**: the difference lies about 90 dB under the music, 113 dB under full scale.
+- **Asked for by** a plugin's `songs.make` (API 1.6) or a song file (patch packs). No switch in Edit: nobody should have to know.
+- Not chosen: 16 bits for everything (D83), streaming from disk (a disk that sleeps or is busy is a risk on stage), guessing the keys
+  from what was played the last time (the first evening would be full size, and a wrong guess would be ours).
+
+## D95: Room for more in a plugin (Rig 2.8, plugin API 1.6; coordinator's brief, 2026-12-22)
+
+- **160 recordings a plugin** (64 from API 1.3), **48 options in a choice** (24), and **a zip of 160 MiB in the catalogue** (72).
+- **Why they were what they were.** Recordings and options: round numbers for what was there then; nothing depends on them. Recordings
+  are played from disk, about 2 MB of memory each while they play and six at once, so more of them cost memory nowhere; each is decoded
+  once when the plugin is installed. 72 MiB: Rig 2.2 and earlier refuse the whole catalogue for one larger zip, every other plugin
+  and every withdrawal in it included.
+- **More needs `"api": "1.6"`**, and that needs Rig 2.8. An older Rig refuses the plugin with "needs plugin API 1.6", as always, and Rig 2.8
+  holds a plugin of an older API to the older numbers, so nobody publishes one that an older Rig chokes on.
+- **Large zips have a list of their own.** `newer` (D69) won't do: Rig 2.2 reads it. An entry's `large` is the same list again,
+  read by Rig 2.8 and later; the others don't know the word, skip it and offer what they offered. Checked with the code of 2.1.2, 2.2.0,
+  2.4.0 and 2.6.0. A plugin therefore needs a release of at most 72 MiB in the catalogue before a large one, and `rigp` says so.
+- **160 MiB is the tool's rule, not Rig's** (264 MiB since 2.3): it is what somebody should have to download for a plugin.
+- **48 is as many as a list can hold and still be read.** The sidebar already drew more than five as the system's own list. The menu
+  bar's card and the phones had only arrows: 24 taps to the other end. There the name now opens a list, from six options on; the
+  arrows stay. The phones use their own (a finger knows it); the popover draws one over the card, as it does for the drone's keys.
