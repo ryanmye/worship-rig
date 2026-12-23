@@ -37,24 +37,29 @@ New-Item -Force $opt | Out-Null
 New-ItemProperty -Force $opt -Name UnicastIPv4 -Value '127.0.0.1' | Out-Null
 $audio = 'AudioEndpointBuilder', 'Audiosrv'
 foreach ($s in $audio) { Set-Service $s -StartupType Automatic; Start-Service $s }
+pnputil /add-driver (Join-Path $drv 'Scream.inf') 2>&1 | Tee-Object (Join-Path $logs 'pnputil.txt')  # devcon only makes the devices then
 foreach ($n in 1, 2) {  # two, to move between
   $p = Start-Process $devcon -ArgumentList 'install', 'Scream.inf', '*Scream' -WorkingDirectory $drv -PassThru -NoNewWindow `
     -RedirectStandardOutput (Join-Path $logs "devcon-$n.txt")
   $null = $p.Handle
-  if ($p.WaitForExit(60000)) { Say "devcon $n ended with $($p.ExitCode)" } else { $p.Kill(); Say "devcon $n didn't end in a minute" }
+  if ($p.WaitForExit(30000)) { Say "devcon $n ended with $($p.ExitCode)" } else { $p.Kill(); Say "devcon $n didn't end in 30 s" }
 }
-function Endpoints { @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue) }
+function Endpoints {  # what Windows' sound system knows as active outputs
+  @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render' -ErrorAction SilentlyContinue |
+    Where-Object { ($_.GetValue('DeviceState') -band 0xF) -eq 1 })
+}
 $cards = @(Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains '*Scream' })
 $cards | ForEach-Object { Say "$($_.InstanceId): $($_.Status) $($_.Problem)" }
 for ($i = 0; $i -lt 60 -and (Endpoints).Count -lt $cards.Count; ++$i) {
   # the services that were there before the card don't always notice it
-  if ($i % 20 -eq 5) {
+  if ($i % 20 -eq 0) {
     foreach ($s in $audio) { Restart-Service $s -Force -ErrorAction Continue }
     Say "Windows' audio services started again after $i s"
   }
   Start-Sleep 1
 }
-Endpoints | ForEach-Object { Say "Sound output: $($_.FriendlyName)" }
+Say "Active sound outputs in the registry: $((Endpoints).Count)"
+Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | ForEach-Object { Say "  $($_.FriendlyName): $($_.Status)" }
 if (-not (Endpoints)) {
   Say 'The driver is in, but Windows makes no sound output of it. What there is:'
   Get-Service $audio | ForEach-Object { Say "  $($_.Name): $($_.Status)" }
