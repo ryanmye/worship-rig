@@ -44,17 +44,17 @@ Push-Location $core
 cmake --preset windows-clang-cl 2>&1 | Tee-Object (Join-Path $out 'configure.log')
 if ($LASTEXITCODE) { Say 'Configure FAILED (configure.log)'; Finish 1 }
 cmake --build $build -- -k 0 2>&1 | Tee-Object (Join-Path $out 'build.log')
-if ($LASTEXITCODE) {
-  Say 'Build FAILED (build.log):'
+$built = $LASTEXITCODE -eq 0
+if ($built) { Say 'Build ok.' }
+else {
+  Say 'Build FAILED (build.log); the tests that did build run all the same:'
   Select-String -Path (Join-Path $out 'build.log') -Pattern 'error:|error LNK|error :|undefined symbol' |
     ForEach-Object { $_.Line.Trim() } | Select-Object -Unique -First 200 | ForEach-Object { Say "  $_" }
-  Finish 1
 }
-Say 'Build ok.'
 
 Push-Location $build
 $junit = Join-Path $out 'ctest.xml'
-ctest --output-on-failure --output-junit $junit 2>&1 | Tee-Object (Join-Path $out 'ctest.log')
+ctest --timeout 900 --output-on-failure --output-junit $junit 2>&1 | Tee-Object (Join-Path $out 'ctest.log')
 $tests = $LASTEXITCODE
 Pop-Location
 Pop-Location
@@ -85,5 +85,5 @@ if (Test-Path $renders) {
       ForEach-Object { "$($_.Name)=$($_.FullName)" })
   node (Join-Path $PSScriptRoot 'identity.mjs') $renders $out @refs 2>&1 | ForEach-Object { Say "$_" }
 }
-if ($tests -or -not $good -or $bad.Count -or $holes.Count) { Finish 1 }
+if (-not $built -or $tests -or -not $good -or $bad.Count -or $holes.Count) { Finish 1 }
 Finish 0

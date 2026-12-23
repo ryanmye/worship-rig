@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "thread_clock.h"
 #include "surround/field.h"
 #include "test_pad_util.h"
 

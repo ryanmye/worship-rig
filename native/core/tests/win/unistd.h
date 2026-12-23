@@ -79,11 +79,11 @@ inline int symlink(const char *target, const char *link) {
 
 #define AT_FDCWD (-100)
 inline int utimensat(int, const char *p, const struct timespec ts[2], int) {
-  const auto t = std::chrono::sys_time<std::chrono::nanoseconds>(std::chrono::seconds(ts[1].tv_sec) +
-                                                                 std::chrono::nanoseconds(ts[1].tv_nsec));
+  // Microsoft's file clock counts 100 ns from 1601 (it has no from_sys)
+  using Time = std::filesystem::file_time_type;
+  const Time t(Time::duration(static_cast<Time::rep>(ts[1].tv_sec) * 10000000 + ts[1].tv_nsec / 100 +
+                              116444736000000000));
   std::error_code ec;
-  std::filesystem::last_write_time(
-      posix_for_tests::path(p),
-      std::chrono::time_point_cast<std::filesystem::file_time_type::duration>(std::chrono::file_clock::from_sys(t)), ec);
+  std::filesystem::last_write_time(posix_for_tests::path(p), t, ec);
   return ec ? -1 : 0;
 }

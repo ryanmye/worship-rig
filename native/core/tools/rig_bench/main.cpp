@@ -13,6 +13,7 @@
 
 #include <time.h>
 
+#include "../common/thread_clock.h"
 #include "fx/reverb_unit.h"
 #include "num/prng.h"
 #include "rig/rig_engine.h"

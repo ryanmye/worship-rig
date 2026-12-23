@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "thread_clock.h"
 #include "fx/reverb_service.h"
 #include "model/perform.h"
 #include "test_model_util.h"
