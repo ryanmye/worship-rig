@@ -2056,8 +2056,12 @@ TEST_SUITE("hostkit-remote-round6") {
     CHECK(staticNewcomer(f.port(), "127.0.0.5") == "HTTP/1.1 200 OK");  // a normal slot, the stalled one's
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     others[0]->pause = false;
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    CHECK(others[0]->eof);  // it was the victim
+    // it was the victim: what was on its way when it was cut comes first (Windows holds more of it), then the end
+    for (const std::int64_t cut = msNow() + 8000; !others[0]->eof && msNow() < cut;) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    CHECK(others[0]->eof);
+    CHECK(others[0]->got < size);
     // the page load finishes whole
     const std::int64_t end = msNow() + 60000;
     for (auto &r : phone) {
@@ -4637,17 +4641,22 @@ TEST_SUITE("hostkit-remote-switchon-a") {
     // K2CI F1: the reader that keeps up is driven by progress, not wall time: each patch goes once the last one has
     // arrived (it used to be `w.pump(400)` between them, which assumed loopback drains ~600 KB/s; GitHub's Linux
     // runner did not)
-    for (int k = 4; k < 8; ++k) {
+#if defined(_WIN32)
+    constexpr int kEnd = 16;  // Windows takes several of them for a phone that reads nothing before a send must wait
+#else
+    constexpr int kEnd = 8;
+#endif
+    for (int k = 4; k < kEnd; ++k) {
       INFO("seq " << k);
       w.send(R"({"t":"ping"})");  // K2CI-FIX: w's wsIdleMs counts from here, not from its hello
       REQUIRE(f.server.publishV2(patch(k, 500)));
       CHECK(!w.waitForProgress("\"t\":\"patch\",\"seq\":" + std::to_string(k)).empty());
       CHECK_FALSE(w.eof);
     }
-    CHECK(w.count("\"t\":\"patch\"") == 6);
+    CHECK(w.count("\"t\":\"patch\"") == kEnd - 2);
     s.pump(3000);
     CHECK(s.eof);
-    CHECK(s.count("\"t\":\"patch\"") < 6);  // 2 caught up, fewer than the 4 that followed
+    CHECK(s.count("\"t\":\"patch\"") < kEnd - 2);  // 2 caught up, fewer than the 4 that followed
   }
 
   TEST_CASE("K2CI: R2-N3's pieces of one save (2 x 393 KB, then 2 x 500 KB, each pair in one turn) reach a phone "

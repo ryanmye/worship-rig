@@ -1,6 +1,8 @@
 // Native shell, document-start script 90 (lane N7; docs/menubar-mode.md "Native side: as built"): menu-bar mode and
 // Open at login on the Mac (Swift: RigMenuBar, a RigShellFeature, native/apple/Sources/Shared/RigMenuBar.swift; the
 // login item is RigLoginItem.swift). The iPad has no menu bar: nothing here runs there, so Settings shows no rows.
+// Windows: the icon by the clock with a menu, no popover (native/windows/src/desk); loginItemStatus is the start
+// entry's.
 //   rig.setMenuBarMode(on)   → MenuBarState | {error}: main.js mirrors settings.menuBarMode at start and on every
 //                              change (the source of truth: status item, hide-on-close, Dock icon, window events)
 //   rig.getMenuBarState()    → {on, popoverOpen, loginItem, windowVisible, tray, menuBarMode, windowDestroyed,
@@ -23,7 +25,7 @@
   var rig = w.rig;
   var shell = w.__rigShell;
   if (!rig || rig.shell !== 'native' || !shell || typeof shell.call !== 'function') return;
-  if (rig.platform !== 'macos') return;
+  if (rig.platform !== 'macos' && rig.platform !== 'windows') return;
   if (typeof rig.setMenuBarMode === 'function') return; // injected once per document
 
   var notBool = function () { return Promise.resolve({ error: 'expected a boolean' }); };

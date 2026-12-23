@@ -21,6 +21,7 @@ rig://app/… -> webview.cpp request() -> App::serve -> files.cpp serveFile (app
 | `src/shell/selftest.*` | `--self-test` |
 | `src/shell/crash.cpp` | the note a crash leaves |
 | `src/shell/page/` | the scripts put in at document start: `bridge.js`, then the config line, `app/js/native-shell/*.js`, `windows.js`; `stopped.html` |
+| `src/desk/` | global shortcuts, the icon by the clock, starting with Windows; `desk.h` has no window code (`win.desk`) |
 | `src/io/` | sound, MIDI, m4a decoding (`win_io.h`) |
 | `src/plugins/` | plugins: `base/` JSON and text, `store/` what is installed (`store.h`), `run/` what runs (below) |
 | `src/remote/` | the phone remote |
@@ -61,8 +62,9 @@ app asks whether to bring the songs back.
 | `busPublish` | yes | checked (`rig_bus.h`), then to the phones; `src/remote/remote_shell.*`, tested as `win.remote` |
 | `copyDetails`, `openReleases`, `titleBar` | Windows only | Settings › About; the title bar's light or dark |
 | `deletableSamples`, `trashUserSamples` | no | no "Delete sounds" button |
-| `hotkeysApply` and the rest of 60 | no | Settings has no Global shortcuts |
-| `setMenuBarMode`, `setLoginItem`, … (90) | no | no menu-bar rows; closing the window ends the app |
+| `hotkeysApply` | yes | `RegisterHotKey`; keys are places on the keyboard, as recorded. Another program's combination answers `taken` |
+| `setMenuBarMode`, `getMenuBarState` | yes | an icon by the clock with the Mac's status menu, no popover; closing the window hides it and writes a backup. Without a taskbar the window is minimised instead |
+| `setLoginItem`, `getLoginItem` | yes | `HKCU\…\Run`, `--hidden`: no window if the icon is on. Switched off in Task Manager = `requiresApproval` |
 | `updateInfo`, `updateSetEnabled`, `updateFetch`, `updateSaveCache`, `updateOpen`, `updateInstall`, `updateInstallStatus` | yes | `src/update/update.h`: only releases tagged `windows-…`; Settings › PC › Updates off = no request. The setup installs it, the zip version only gets the download |
 | `remoteInfo`, `remoteSetEnabled`, `remoteNewCode`, `remoteForgetAll`, `remoteSetFull`, `remoteAllow`, `remoteAllowScope`, `remoteDeny`, `remoteSetControl`, `remoteSetCharts`, `remoteSetPhonesCanApprove`, `remoteRemove`, `remoteRemovePairing`, `remotePublish`, `remoteReply` | yes | Settings › PC › Phone remote, off by default; `settings.json` "remote". What Windows' firewall and the kind of network say is shown (`net_look_win.cpp` only reads) |
 | `garageBand…` (80) | no | Sounds & Samples says how to bring packs from a Mac |
@@ -71,7 +73,7 @@ app asks whether to bring the songs back.
 | `pluginGrantList`, `pluginGrantPick`, `pluginGrantRevoke`, `pluginImportCancel`, `pluginImportRun`, `pluginImportScan`, `pluginImportState` | no | plugins that import sounds don’t start here; the answer says so |
 | the other `plugin…` | yes | what is installed, allowed, in the catalogue: `src/plugins/store/`, `Plugins::methods()` |
 
-The files 60, 80, 90 and 95 return at once when the platform isn't `macos`, so their members don't
+The files 80 and 95 return at once when the platform isn't `macos`, so their members don't
 exist and the page leaves the controls out, as on the iPad. Settings › About names what is missing. An unknown call
 answers `{error}`.
 

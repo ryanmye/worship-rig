@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "desk_win.h"
 #include "files.h"
 #include "remote_shell.h"
 #include "update.h"
@@ -29,6 +30,7 @@ struct Launch {
   fs::path root;           // everything the app writes goes under here (the self-test); empty = the normal places
   fs::path macLibrary;     // the self-test: a library exported in the Mac app
   bool devTools = false;   // --dev-tools: F12
+  bool hidden = false;     // --hidden: started with Windows
   bool noPlugins = false;  // Shift held, or --no-plugins: none starts by itself
 };
 
@@ -90,6 +92,8 @@ class App {
   void serve(const std::string &path, const std::string &range, std::function<void(Response)> done);
   void shellCall(const std::string &id, yyjson_val *body);
   void tellVisible();
+  bool visible() const { return !minimized_ && !hidden_; }
+  void awake();                   // the PC stays awake; its screen too, while the window is there
   void menu(const std::string &id);
 
   // rigShell
@@ -100,11 +104,18 @@ class App {
   void opPads();
   void opApp();
   void opRemote();
-  void opUpdates();
-  void updateCheckGoesOut();      // the plugins' catalogue is read with it
+  void opDesk();                  // src/desk/app_desk.cpp, with the next six
+  void makeDesk();
+  void setTray(bool on);          // Settings: closing the window leaves the app running
+  void showMain();
+  void hideMain();                // closed with the tray on
+  void tellTray();
+  std::string trayState();
   void opPlugins();
   std::string pluginScript();
   void launchPlugins();
+  void opUpdates();
+  void updateCheckGoesOut();      // the plugins' catalogue is read with it
   std::string info();
   std::string scan();             // worker thread: the My Samples scan's answer
   std::string applyScan(const std::string &answer);
@@ -155,9 +166,12 @@ class App {
   RECT rect_{};
   bool maximized_ = false;
   RemoteSettings remoteSettings_;
+  bool tray_ = false;
 
   bool dark_ = true;
   bool minimized_ = false;
+  bool hidden_ = false;            // closed, or started without a window: only the icon by the clock is there
+  bool placed_ = false;            // the window was on the screen, so its place is worth keeping
   bool closing_ = false;
   bool finished_ = false;
   bool pageLoaded_ = false;
@@ -189,8 +203,9 @@ class App {
   bool pluginsLaunched_ = false;
   std::unique_ptr<PluginHost> plugins_;  // from ops() to finish()
   std::unique_ptr<RemoteShell> remote_;  // the phone remote and the page's bus; from ops() to finish()
+  std::unique_ptr<Desk> desk_;           // the shortcuts and the icon by the clock; from the window to finish()
+  StartEntry startEntry_;
   std::unique_ptr<rigup::Updates> update_;
-
   Worker worker_;  // the last member: it ends first, while what its work touches is still there
 };
 

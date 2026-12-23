@@ -65,6 +65,10 @@ void setUp(int fd);
 std::ptrdiff_t recv(int fd, char *p, std::size_t n);
 std::ptrdiff_t send(int fd, const char *p, std::size_t n);
 void closeSocket(int fd);
+/** Closes a connection whose last words must arrive, on the thread that calls poll. Windows throws away what the other
+ *  side has not read yet when a socket closes over something unread here (a phone's message that crossed our "removed"),
+ *  so there it stays half open until the other side has closed, a second at most. */
+void part(int fd);
 /** After a failed recv / send: nothing is wrong, try again when poll says so. */
 bool later();
 /** ": why" of the last failed socket call, or "". */
