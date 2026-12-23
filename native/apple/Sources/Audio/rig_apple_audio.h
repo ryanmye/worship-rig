@@ -61,6 +61,15 @@ void rig_apple_audio_close(rig_apple_audio *a);
  */
 size_t rig_apple_audio_list_devices(char *buf, size_t cap);
 
+/**
+ * macOS: the device rig_apple_audio_open(device_uid) would play on now, with its output channels and rate (2.10,
+ * RigOutputKeeper). 0 = there is none (iPadOS: always).
+ */
+int rig_apple_audio_target(const char *device_uid, uint32_t *id, uint32_t *channels, double *rate);
+
+/** Render callbacks of this unit so far; 0 for NULL. Any thread. */
+uint64_t rig_apple_audio_rendered(const rig_apple_audio *a);
+
 /** Current default output device UID (macOS), "" elsewhere. Used to notice default-device changes. */
 void rig_apple_audio_default_uid(char *buf, size_t cap);
 

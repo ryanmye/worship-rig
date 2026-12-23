@@ -1,5 +1,6 @@
 // The app's side of its own update (src/update/update.h): what it needs of the app, the page's calls, and the last act.
 #include "app.h"
+#include "host.h"
 
 namespace rigwin {
 
@@ -23,7 +24,9 @@ void App::opUpdates() {
 }
 
 /** The plugins' catalogue is read with each check, under the same switch. */
-void App::updateCheckGoesOut() {}
+void App::updateCheckGoesOut() {
+  if (plugins_) plugins_->plugins().refreshCatalogue("the daily check");
+}
 
 /** The very last thing the program does: nothing of it may be in the setup's way, its mutexes neither. */
 void startSetup(const std::string &command, const fs::path &local) {

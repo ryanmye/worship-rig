@@ -18963,3 +18963,53 @@ Mac only.
 
 Tests: swift-unit `testSoundPacks` and 4 manifest vectors, test/unit/plugins/sound-packs, settings "More sounds (D100)", self-test `plugins-packs` (two
 packs through Get and Remove; `RIG_SELFTEST_PACK_ZIPS=<zip>:<zip>` takes real ones). The plugin rows' budget is 157 s, check.sh's outer limit 357 s.
+
+## MAC210 (2.10): the Mac's outputs, a held note through a change of rate, Glue per output pair (D101)
+
+### A Mac without a sound output
+
+- `RigOutputKeeper` (native/apple, macOS): RigAudio's opens, closes and tries. Its target is `rig_apple_audio_target(uid)` → CoreAudio's device number,
+  channels and rate; it reopens when that differs from what plays, tries again after 0.25, 0.5, 1 … 5 s while nothing is open, and says
+  `RIG_DEVICE_CLOSED` once. `rig_apple_audio_rendered(a)`: callbacks so far, for the check after a sleep. The iPad's path is as it was.
+- Page: `shared/platform.js` `opensOutputItself(rig)` (Windows, macOS): no restart from the watchdog while the context is `closed`, no start overlay,
+  the banner names what to plug in, and the core's "No sound output…" is no toast beside it.
+
+### A held note through a change of sample rate
+
+Measured offline: each instrument held from 48 kHz into 44.1 and 96, against an engine that had that rate all along.
+
+| | before | now |
+| --- | --- | --- |
+| every instrument, first 0.3 s (the master's compressors started afresh) | −0.5 to −3.6 dB | within 0.25 dB |
+| FM piano, strings at 96 kHz, first 0.3 s (oscillators jumped to another place in the cycle) | +4.5, −4.9 dB | within 0.05 dB |
+| Juno pad, square lead, shimmer pad at 96 kHz, as long as the note is held (pulse width, constant filters) | −1.6, −1.3, −1.3 dB | 0.00 dB |
+| a soft note of a one-layer sample at 96 kHz, above 2.5 kHz (its low-pass) | +4.8 dB | −0.1 dB |
+
+Pitch was right everywhere, before too. All 44 instruments of the catalogue were heard at C4. Organs, the drone (synth and pad files) and a
+sound of My Samples: the same picture. `DynamicsCompressor::carryToRate`, `Oscillator::setWave` keeps the phase, `XFilter` recomputes on a new rate,
+`SynthExtraInstrument::attachPulse`, `SamplerInstrument` keeps a voice's `lpHz`. At a steady rate nothing changes. An Audio Unit falls silent until it is set up again (D90).
+
+### Glue per output pair (bridge minor 16, capability `outputComp`, contract 1.10.0)
+
+- `config {compOff: [2..8]}`: the whole list of output pairs that the song's compressor leaves alone; pair 1 is ignored. `get state`: `outputs.compOff`, only when
+  it isn't empty. Core: `Model::setCompOff`; the fan-out sends those pairs `SetGlue` 0, a pair built later starts without (`UnitSpec::noGlue`).
+- `engine.outputComp`, `engine.setCompOff(pairs)`; `controller.outputRouting().compOff` (absent = this engine can't); `settings.outputComp`
+  `{[output device id]: [pairs]}`, device-local, absent = everywhere on; `store.setOutputComp(deviceId, pair, on)` (never from a phone).
+- Default: the same bytes as before. A pair without it = the pair of a song that has no compressor, bit for bit.
+
+### Edit › Output (OUT, D42)
+
+`views/edit/output-pick.js` has callers again: Edit › a sound › Advanced (`v6e-output`, `slots.<i>.output`) and Edit › Drone › Behaviour (`v6e-drone-output`,
+`drone.output`). Shown when the output has more than one pair or the song asks for one. Both count for the row's changed dot.
+
+### Small ones
+
+- `FAVORITE_INSTRUMENT_RE`: `sampler:user:` ids may have spaces, letters of any script and `( ) & ' , + # !`; still no slash, no markup.
+- Delete sounds: unticking a sound also unticks those of its pack that go only with the whole pack.
+- `modelOffered` is written once the offer has been up for 2 s (or answered), and `toast()`'s handle has `up()`.
+
+### Tests
+
+swift-unit `testOutputKeeper`; native-shell "without a sound output" (Windows and macOS); core `ratechange` and `outputs` "OUTCOMP"; phase1 shell outputs,
+engine-bridge, favorite-instruments; settings (app, bridge "OUT", mac "Delete sounds"); ui-v6-edit "OUT". `RIG_RATE_IDS="synth/bell organ/church"
+rig_tests -ts=ratechange` hears any of the catalogue.

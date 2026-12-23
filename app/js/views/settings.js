@@ -668,6 +668,7 @@ export function mountSettings(el, ctx) {
   });
   const pairNames = h('div.st-pair-names', { 'data-testid': 'setting-output-names' });
   let pairNamesKey = '';
+  const pairGlue = new Map(); // OUTCOMP (D101): pair → its switch
   const routingNow = () => (typeof controller.outputRouting === 'function' && controller.outputRouting())
     || { available: false, pairs: 1, names: {}, deviceId: 'default' };
   // out-skeptic (ui-v6-edit flag-off purity): the OUT rows join the DOM only once the engine has output pairs, so
@@ -705,29 +706,43 @@ export function mountSettings(el, ctx) {
       }
     }
     pairNamesRow.hidden = !on || r.pairs < 2;
-    const key = `${r.deviceId}|${r.pairs}`;
+    const key = `${r.deviceId}|${r.pairs}|${!!r.compOff}`;
     if (!on || key === pairNamesKey) {
       for (const inp of pairNames.querySelectorAll('input')) {
         if (inp !== document.activeElement) inp.value = r.names[inp.dataset.pair] || '';
       }
+      for (const [p, t] of pairGlue) t.set(!r.compOff?.includes(p));
       return;
     }
     pairNamesKey = key;
+    for (const t of pairGlue.values()) t.destroy?.();
+    pairGlue.clear();
     const rows = [];
     for (let p = 2; p <= r.pairs; p++) {
       const inp = h('input.ed-input.st-pair-name', { type: 'text', maxlength: '40', placeholder: 'Name (optional)',
         'aria-label': `${pairLabel(p)} name`, dataset: { pair: String(p) }, value: r.names[String(p)] || '' });
       listen(inp, 'change', () => store.setOutputName(r.deviceId, p, inp.value));
-      rows.push(h('label.st-pair-row', {}, h('span.st-pair-lbl', { text: pairLabel(p) }), inp));
+      const line = h('div.st-pair-row', {}, h('label.st-pair-label', {}, h('span.st-pair-lbl', { text: pairLabel(p) }), inp));
+      if (r.compOff) { // OUTCOMP (D101)
+        const t = C.toggle({ label: 'Glue', value: !r.compOff.includes(p),
+          onChange: (v) => store.setOutputComp(r.deviceId, p, !!v) });
+        t.el.dataset.testid = `setting-output-glue-${p}`;
+        t.el.setAttribute('aria-label', `Glue on ${pairLabel(p)}`);
+        pairGlue.set(p, t);
+        line.append(t.el);
+      }
+      rows.push(line);
     }
     pairNames.replaceChildren(...rows);
   }
   const pairNamesRow = row('Output names', pairNames,
-    'Name this interface’s outputs, e.g. “Pads to FOH”. The names stay with this interface.');
+    'Name this interface’s outputs, e.g. “Pads to FOH”. Glue is the compressor a song can have (Edit › Master): switch it '
+    + 'off where the desk has its own. Both stay with this interface.');
   pairNamesRow.hidden = true;
   listen(controller, 'output-routing', () => renderOutputs());
   settingBinds.push({ key: 'click', apply: () => renderOutputs() });
   settingBinds.push({ key: 'outputNames', apply: () => renderOutputs() });
+  settingBinds.push({ key: 'outputComp', apply: () => renderOutputs() });
 
   // ---- 2.0 Sound (native DECISIONS D1, D2, D4): voices per sound, buffer size, total voice limit. Always stored; the
   // controller sends them to the 2.0 engine (status.audioConfig.native) and the web engine ignores them, so there a
@@ -1797,7 +1812,7 @@ export function mountSettings(el, ctx) {
             : 'The details could not be copied. Try again.');
         }, { 'data-testid': 'copy-details' }),
         btn('Open log folder', () => rig.openLogs()),
-        btn('Newer versions…', () => rig.openReleases(), { title: 'Opens the download page in your browser' }),
+        btn('All versions…', () => rig.openReleases(), { title: 'Opens the download page in your browser' }),
       ),
       said,
       h('p.st-hint', { text: 'Not on Windows: importing from GarageBand, and Audio Units '

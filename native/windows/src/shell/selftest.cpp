@@ -259,12 +259,14 @@ void SelfTest::main() {
     const i = await window.rig.getInfo();
     return { shell: window.rig.shell, platform: window.rig.platform, version: i.version, licences: (i.licenses || []).length,
       menu: window.__rigShell.menuReady(), webMidi: navigator.requestMIDIAccess && !!navigator.requestMIDIAccess.nativeMidi,
-      mac: ['garageBandScan', 'audioUnits', 'setUpdateCheck'].filter((k) => k in window.rig) };
+      mac: ['garageBandScan', 'audioUnits'].filter((k) => k in window.rig),
+      updates: (await window.rig.getUpdateStatus()).state };
   )JS", 10000, &e);
   {
     const Json j(r);
     row("shell", jstr(j.root(), "platform") == "windows" && jstr(j.root(), "version") == appVersion() && jbool(j.root(), "menu") &&
-                     jbool(j.root(), "webMidi") && yyjson_arr_size(jget(j.root(), "mac")) == 0, e.empty() ? r : e);
+                     jbool(j.root(), "webMidi") && yyjson_arr_size(jget(j.root(), "mac")) == 0 &&
+                     jstr(j.root(), "updates") == "unsupported", e.empty() ? r : e);
   }
 
   uint64_t f0 = 0;

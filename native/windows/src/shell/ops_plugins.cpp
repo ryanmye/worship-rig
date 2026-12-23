@@ -101,7 +101,7 @@ void App::opPlugins() {
     if (!c.why.empty()) return rigplug::Error{"invalid", c.why};
     return rigplug::SoundInfo{c.frames, c.bytes, c.rate, c.channels};
   };
-  s.updatesEnabled = [this] { return updates_; };
+  s.updatesEnabled = [this] { return launch_.selfTest ? updates_ : update_ && update_->enabled(); };  // Settings › PC › Updates
 
   PluginHost::App a;
   a.instance = instance_;

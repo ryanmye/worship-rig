@@ -199,7 +199,7 @@ class App {
 
   std::map<UINT_PTR, std::function<void()>> later_;
   uint32_t laterSeq_ = 0;
-  bool updates_ = true;            // the plugins' catalogue and updates may be looked up
+  bool updates_ = true;            // the self-test's Settings › PC › Updates
   bool pluginsLaunched_ = false;
   std::unique_ptr<PluginHost> plugins_;  // from ops() to finish()
   std::unique_ptr<RemoteShell> remote_;  // the phone remote and the page's bus; from ops() to finish()

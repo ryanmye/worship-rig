@@ -511,6 +511,7 @@
 /* OUT (D42): the names of an interface's output pairs (native only; hidden in Chrome) */
 .st-pair-names { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .st-pair-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.st-pair-label { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; }
 .st-pair-lbl { flex: 0 0 5.5em; color: var(--muted); }
 .st-pair-name { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 4px 10px; font: inherit; font-size: 14px;
   color: var(--text, #f1f4f8); background: var(--panel, #15181d); border: 1px solid var(--line-2, #3a414d);

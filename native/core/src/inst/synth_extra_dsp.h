@@ -51,6 +51,7 @@ class XFilter {
   bool linked_ = true, dirty_ = true;
   unsigned channels_ = 0;
   float last_[3] = {0, 0, 0};
+  double rate_ = 0;  // 2.10: a held note's constant filter follows the device's rate too
   wa::Biquad k_[2];
 };
 
