@@ -29,6 +29,10 @@
 namespace rigplug {
 
 namespace fs = std::filesystem;
+namespace text {
+inline constexpr int kName = 64, kAuthor = 100, kLabel = 200, kDescription = 1000;
+}
+
 /** What the install's check found in a sound: the core plays exactly `frames`. */
 struct SoundInfo {
   std::int64_t frames = 0, bytes = 0;
