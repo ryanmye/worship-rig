@@ -10,14 +10,11 @@ takes, for which velocities, how long the strings may ring, and what Rig does wi
 What it does to a recording: the silence before the hammer goes; the level becomes what its layer and key should have
 (so steps between layers and keys are even; the manifest's `level` and `gain` give the dynamics back, exactly and without
 steps); a key that is out of tune with its neighbours is repitched; the end is cut where it is inaudible, with a fade;
-a few wide bands of an equaliser if the recipe has a `tone`; 16 bits with dither. No denoising, no reverb. Audio never goes
-into git."""
+16 bits with dither. No denoising, no equaliser, no reverb. Audio never goes into git."""
 import concurrent.futures as cf, json, os, sys
 import numpy as np, soundfile as sf
-from scipy.signal import lfilter, resample_poly
+from scipy.signal import resample_poly
 from fractions import Fraction
-
-from measure import k_weighted
 
 FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']
 name = lambda m: f'{FLATS[m % 12]}{m // 12 - 1}'
@@ -51,7 +48,7 @@ def plan(R, recipe):
 
 
 def cook(job):
-    r, out, target, cents, cap, fade, floor, tone = job
+    r, out, target, cents, cap, fade, floor = job
     x, sr = sf.read(r['file'], always_2d=True)
     e = np.abs(x).max(1)
     at = int(np.argmax(e > e.max() * .1))
@@ -59,8 +56,6 @@ def cook(job):
     if cents:                                                  # sharper = read faster
         q = Fraction(2 ** (-cents / 1200)).limit_denominator(4000)
         x = resample_poly(x, q.numerator, q.denominator, axis=0)
-    if tone:
-        x = toned(x, sr, tone, r['layer'], r['midi'])
     g = 10 ** ((target - r['loud']) / 20)
     x = x * g
     h = sr // 10
@@ -77,23 +72,6 @@ def cook(job):
     os.makedirs(os.path.dirname(out), exist_ok=True)
     sf.write(out, np.clip(y, -32768, 32767).astype(np.int16), sr, subtype='PCM_16')
     return out, clipped, n / sr
-
-
-def peak(x, sr, hz, q, gain):
-    """one band of an equaliser (the usual cookbook bell; nothing before the note, as a zero-phase one would have)"""
-    a = 10 ** (gain / 40); w = 2 * np.pi * hz / sr; al = np.sin(w) / (2 * q); c = np.cos(w)
-    return lfilter(np.array([1 + al * a, -2 * c, 1 - al * a]) / (1 + al / a),
-                   [1, -2 * c / (1 + al / a), (1 - al / a) / (1 + al / a)], x, axis=0)
-
-
-def toned(x, sr, tone, layer, midi):
-    """the recipe's `tone`: bands [Hz, Q, dB], as strong as its layer and key have it, at the loudness it had"""
-    by = float(np.interp(layer, *tone['layers']) * np.interp(midi, *tone['keys']))      # each [places, shares]
-    y = x
-    for hz, q, gain in tone['bands']:
-        y = peak(y, sr, hz, q, gain * tone['amount'] * by)
-    power = lambda z: (k_weighted(z, sr)[:sr // 2] ** 2).mean()
-    return y * np.sqrt(power(x) / power(y))
 
 
 def cap_of(m, c):  # seconds by key: long strings, short strings
@@ -119,7 +97,7 @@ def build(recipe, R, outdir):
         notes = [m for m in M if (m, u['take']) in G]
         for m in notes:
             jobs.append((G[m, u['take']], f'{outdir}/{d}/{name(m)}.flac', file_top + in_file + keys[m], tune[m],
-                         cap_of(m, recipe['seconds']), recipe['fade'], recipe['floor'], recipe.get('tone')))
+                         cap_of(m, recipe['seconds']), recipe['fade'], recipe['floor']))
         layers.append({'vel': u['vel'], 'dir': d, 'notes': [name(m) for m in notes], 'level': round(level, 2),
                        'gain': round(level - in_file, 2)})
     with cf.ProcessPoolExecutor(3) as ex:
