@@ -96,8 +96,7 @@ final class RigPluginCatalogHost {
     /// The self-test: asked instead of the page whether now is a quiet moment.
     var quietForTest: (() -> Bool)?
     private var quitObserver: NSObjectProtocol?
-    /// PLUGSOUNDS: how far each package is, and the size of the last one (its sounds' bar goes on from there).
-    private var progress: [String: (got: Int64, total: Int64)] = [:]
+    /// PLUGSOUNDS: the size of each package that came (its sounds' bar goes on from there).
     private var downloaded: [String: Int64] = [:]
 
     init(plugins: RigPlugins, persist: Bool, env: [String: String] = ProcessInfo.processInfo.environment,
