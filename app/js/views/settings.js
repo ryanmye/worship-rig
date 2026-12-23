@@ -380,6 +380,8 @@ export function mountSettings(el, ctx) {
   let pluginsView = null; // lane PL4: views/settings-plugins.js once the Plugins category was shown (showPlugins)
   let pluginsPeek = ''; // SETTINGS2: the Plugins summary from one list() when Settings opens, before showPlugins
   let pluginsLoading = null;
+  let packsView = null; // PACKS (D100): views/settings-packs.js
+  let packsLoading = null;
   let statsTimer = null;
   let prevFocus = null;
 
@@ -1551,6 +1553,7 @@ export function mountSettings(el, ctx) {
   const samplesNote = h('p.st-hint.st-samples-note');
   const samplesStatus = h('p.st-samples-status', { 'aria-live': 'polite' });
   const samplesBtns = h('div.st-inline');
+  const moreSounds = h('div'); // PACKS (D100): settings-packs.js
   const docLink = h('a.st-doc-link', { href: GARAGEBAND_DOC, target: '_blank', rel: 'noopener', text: 'Open the GarageBand guide' });
   listen(docLink, 'click', (e) => {
     const r = globalThis.rig;
@@ -1834,6 +1837,7 @@ export function mountSettings(el, ctx) {
       samplesNote,
       samplesBtns,
       samplesStatus,
+      moreSounds,
       packsLine,
       packsBtns,
       bankBox,
@@ -2317,9 +2321,30 @@ export function mountSettings(el, ctx) {
     if (focus) tabs.get(cat).focus();
     subs.sync();
     v6?.shown?.(cat, { remember, focus });
+    if (cat === 'samples') showPacks();
+    else packsView?.hidden();
     if (cat === 'plugins') showPlugins();
     else if (pluginsView) pluginsView.hidden(); // no change pushes while another category shows (PL4 review N9)
     return cat;
+  }
+  // PACKS (D100): "More sounds" loads the first time Sounds & Samples is shown, in the Mac app only (rig.plugins.catalog)
+  function showPacks() {
+    const p = globalThis.rig?.plugins;
+    if (!p || typeof p.catalog !== 'function' || typeof p.installAvailable !== 'function') return;
+    if (packsView) {
+      packsView.shown();
+      return;
+    }
+    packsLoading ||= import('./settings-packs.js').then((m) => {
+      if (destroyed) return;
+      packsView = m.mountPacks({ plugins: p, btn, library: () => store.get(), onSamples: () => renderSamples() });
+      moreSounds.replaceChildren(packsView.el);
+      cleanups.push(() => packsView.destroy());
+      if (current === 'samples' && isOpen) packsView.shown();
+    }, (err) => {
+      packsLoading = null;
+      console.warn('[settings] settings-packs.js could not load', err);
+    });
   }
   // lane PL4: the Plugins category's module loads the first time the category is shown (never outside the Mac app)
   function showPlugins() {
@@ -2572,6 +2597,7 @@ export function mountSettings(el, ctx) {
     if (gbImport) gbImport.close();
     subs.close({ focus: false }); // SETTINGS2: the next open starts on the category's own content
     subs.sync();
+    packsView?.hidden();
     if (pluginsView) {
       pluginsView.close();
       pluginsView.hidden();

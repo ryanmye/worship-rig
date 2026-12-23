@@ -427,7 +427,12 @@ private struct RigPluginManifestChecker {
         for k in RigPluginManifest.kinds where k != kind.rawValue && o[k] != nil {
             throw bad(k, "\(k) is not allowed when kind is \(kind.rawValue)")
         }
-        if o[kind.rawValue] == nil {
+        // PACKS (D100): a sound pack is a `content` plugin with nothing but its `soundPack`: no folders of its own
+        let soundsOnly = kind == .content && o["soundPack"] != nil
+        if soundsOnly, o["content"] != nil {
+            throw bad("content", "content is not allowed beside soundPack: a sound pack has only its sounds")
+        }
+        if o[kind.rawValue] == nil, !soundsOnly {
             throw bad(kind.rawValue, "\(kind.rawValue) is missing (kind \(kind.rawValue) needs it)")
         }
 
@@ -477,17 +482,23 @@ private struct RigPluginManifestChecker {
             throw bad("permissions.keys", "a plugin that hears the player's notes can't have net")
         }
         let (actions, notify) = try checkPermissions(perms, kind: kind, settings: settings)
-        try checkBlock(kind, perms)
+        if !soundsOnly {
+            try checkBlock(kind, perms)
+        } else if !perms.isEmpty { throw bad("permissions", "a sound pack asks for no permissions") }
         let panelTitle = try checkPanel(perms, minor: minor)
         let window = try checkWindow(perms, kind: kind, minor: minor)
         let sounds = try checkSounds(perms, kind: kind, minor: minor)
         var pack: RigPluginPackSpec?
         if let x = o["soundPack"] { // PLUGSOUNDS
-            if kind != .integration { throw bad("soundPack", "soundPack is not allowed when kind is \(kind.rawValue)") }
-            if minor < 6 { throw bad("soundPack", "soundPack needs plugin API 1.6 (set api to \"1.6\")") }
+            if kind == .importer { throw bad("soundPack", "soundPack is not allowed when kind is \(kind.rawValue)") }
+            let least = kind == .content ? 7 : 6 // PACKS (D100): alone, from API 1.7 (Rig 2.9)
+            if minor < least { throw bad("soundPack", "soundPack needs plugin API 1.\(least) (set api to \"1.\(least)\")") }
             switch RigPluginPack.parse(x) {
             case .failure(let e): throw bad("soundPack", e.message)
             case .success(let p): pack = p
+            }
+            if kind == .content, pack?.downloads != true { // nothing is beside it, so there is nowhere else to get them
+                throw bad("soundPack", "soundPack needs url, sha256 and size when kind is content")
             }
         }
 

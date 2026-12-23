@@ -1840,17 +1840,25 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   at all (demo "today-levels-joined"). It would change the sound of every song that uses it, so it needs his yes: in place, or
   as a second entry with the same files.
 
-### Proposal: a sound pack without a plugin, in Settings
+(The proposal that stood here, a sound pack without a plugin, is built: D100.)
 
-- **What a user sees**: Settings › My Samples, under the list, "More sounds": a row per pack (name, one line, size), one button **Get**, the
-  bar in its place while it loads, then the piano is in the instrument list. Later the row says "Installed", with Remove. For the
-  piano the one row offers both sizes; the iPad has no such downloads today and shows nothing.
-- **How**: D96 does all of it already (download from GitHub's release assets, SHA-256 and digest, never half a folder, a changed folder left
-  alone, updates, Trash). It hangs on a plugin's manifest. So a pack is a signed plugin of the kind `content`, which exists and runs no code: today
-  `soundPack` is allowed for `integration` only, and `content` needs folders in its zip. Needed: `soundPack` allowed for `content`, alone; the
-  catalogue shows such an entry under My Samples and not under Plugins; approval is the press on Get (it asks for nothing);
-  Remove takes both. RigPluginManifest, RigPluginStore, settings-plugins.js, settings.js and the SDK's schema, about a day with tests.
-- Not chosen: a second list with its own keys and downloader (a second thing to sign, revoke and test), and a file to drag into My Samples
-  (works today, is what D96 was made to end).
-- Not built: more than a small change, and in files other lanes hold. **Nothing is uploaded; hosting needs the owner's yes.**
+## D100: Sound packs to download, in Settings (Rig 2.9; D99's proposal, the owner's yes, 2026-12-23)
 
+- **Settings › Sounds & Samples › My Samples has "More sounds"**: a row per pack with its name, one line, its size and Get. The bar comes
+  in its place; then it says Installed, with Remove. Nothing in the catalogue, no heading. Not on the iPad, in Chrome or on the phones.
+- **Nothing new underneath.** A sound pack is a signed plugin of kind `content` with a `soundPack` and nothing else: no code, no folders, no
+  permissions. So the key, the catalogue, the download, the check, the swap, updates at a quiet moment, withdrawals, the Trash and "a folder
+  the user changed is left alone" are D65's, D80's and D96's as they are. Plugin API 1.7, which isn't out yet, so no new number.
+- **Get is the whole yes.** There is no permission sheet: it asks for nothing, and the size stands beside the button.
+- **The catalogue has a list of its own for them, `packs`.** Rig 2.1 to 2.8 know the kind `content`, and would show such an entry in
+  `plugins` as a plugin that needs a later Rig: no harm, but a row nobody there can use. They skip a list they don't know. Checked with the
+  code of 2.1.2, 2.4.0 and 2.8.0, both ways. `revoked` is shared.
+- **Two sizes are two packs**, each with its own id, folder and instrument, in one row by the catalogue's `group` and `label`. So a song
+  keeps the piano it was made with, either can be removed alone, and nobody has to be moved from one to the other. The price: a song with the
+  full one doesn't find it on a Mac that has the small one. Not chosen: one pack with a size inside (every rule of D96 would need a second
+  case), and the same instrument id in both (which one plays would depend on what was installed last).
+- **Never from a folder.** An unsigned pack is a folder of samples, and those go into My Samples by hand, as always.
+- **Settings › Plugins doesn't show them** or count them: to the user a piano is no plugin.
+- **Opening the page asks nobody.** The list is the catalogue as the daily check read it; with that check off there is only what it knew.
+- **Credit** (author, licence) shows in the row once a pack is installed, and is in its folder.
+- **Nothing is uploaded and no catalogue has changed.** Hosting the piano needs the owner's yes.

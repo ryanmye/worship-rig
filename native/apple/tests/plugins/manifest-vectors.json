@@ -4909,6 +4909,90 @@
     "code": "invalid",
     "field": "permissions.keys"
    }
+  },
+  {
+   "name": "PACKS: a sound pack by itself",
+   "base": "content",
+   "del": [
+    "content"
+   ],
+   "set": {
+    "api": "1.7",
+    "soundPack": {
+     "name": "Grand",
+     "version": "1.0.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 112415000,
+     "url": "https://github.com/example/grand/releases/download/v1/Grand-1.0.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 112503861
+    }
+   },
+   "expect": "ok"
+  },
+  {
+   "name": "PACKS: needs API 1.7",
+   "base": "content",
+   "del": [
+    "content"
+   ],
+   "set": {
+    "api": "1.6",
+    "soundPack": {
+     "name": "Grand",
+     "version": "1.0.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 112415000,
+     "url": "https://github.com/example/grand/releases/download/v1/Grand-1.0.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 112503861
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   },
+   "host": true
+  },
+  {
+   "name": "PACKS: never without a download",
+   "base": "content",
+   "del": [
+    "content"
+   ],
+   "set": {
+    "api": "1.7",
+    "soundPack": {
+     "name": "Grand",
+     "version": "1.0.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 112415000
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "soundPack"
+   }
+  },
+  {
+   "name": "PACKS: nothing beside its sounds",
+   "base": "content",
+   "set": {
+    "api": "1.7",
+    "soundPack": {
+     "name": "Grand",
+     "version": "1.0.0",
+     "files": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bytes": 112415000,
+     "url": "https://github.com/example/grand/releases/download/v1/Grand-1.0.0.zip",
+     "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "size": 112503861
+    }
+   },
+   "expect": {
+    "code": "invalid",
+    "field": "content"
+   }
   }
  ],
  "raw": [

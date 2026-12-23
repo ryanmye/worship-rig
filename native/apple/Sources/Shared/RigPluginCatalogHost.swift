@@ -494,7 +494,9 @@ final class RigPluginCatalogHost {
                                 "installing": installing.keys.sorted(), "rigVersion": rigVersion,
                                 "available": current?.offers(installed: installedVersions(), fromFolder: folderIds(),
                                                              rigVersion: rigVersion)
-                                    ?? []]
+                                    ?? [],
+                                // PACKS (D100): Settings › Sounds & Samples › More sounds
+                                "packs": current?.packOffers(installed: installedVersions(), rigVersion: rigVersion) ?? []]
         if let c = current {
             v["seq"] = c.seq
             v["generated"] = c.generated
@@ -529,8 +531,10 @@ final class RigPluginCatalogHost {
             plugins.stop(p.id, reason: RigPluginStopReason.disable)
             changed = true
             NSLog("rig plugins: %@ %@ was withdrawn: stopped and disabled", p.id, p.manifest.version)
-            notify(p.manifest.name, "version \(p.manifest.version) was withdrawn, so it is turned off. "
-                   + "Update or remove it in Settings › Plugins.")
+            notify(p.manifest.name, p.manifest.kind == .content // PACKS (D100): its sounds stay until the user takes them out
+                ? "version \(p.manifest.version) was withdrawn. You can remove it in Settings › Sounds & Samples."
+                : "version \(p.manifest.version) was withdrawn, so it is turned off. "
+                    + "Update or remove it in Settings › Plugins.")
         }
         if changed {
             plugins.pushExports()
@@ -573,7 +577,13 @@ final class RigPluginCatalogHost {
             case .success(let staged):
                 self.needsOK.removeValue(forKey: id)
                 plugins.commitStaged(staged, origin: "catalogue") { r in
-                    if case .success(let p) = r { plugins.packs?.follow(p.id) }
+                    if case .success(let p) = r {
+                        if p.manifest.kind == .content { // PACKS (D100): it asks for nothing: Get was the yes, to its sounds too
+                            store.approve(p.id, p.manifest.permissions, kind: p.manifest.kind.rawValue)
+                            store.setPackWanted(p.id, true)
+                            plugins.packs?.get(p.id, base: self.takeDownloaded(p.id) ?? 0) { _ in }
+                        } else { plugins.packs?.follow(p.id) }
+                    }
                     done(r)
                 }
             }
