@@ -18,7 +18,7 @@ using padtest::PadApp;
 
 /** An engine playing one slot, tapped before the sends and the master. */
 struct E : t13::Eng {
-  explicit E(const PadApp &a, const std::string &slotJson) : t13::Eng(true, kSR, a.dir.string()) {
+  explicit E(const PadApp &a, const std::string &slotJson) : t13::Eng(true, kSR, a.dir.generic_string()) {
     REQUIRE(use(t13::patch({slotJson})));
     REQUIRE(rig_test_tap(e, "slot0.pan") == RIG_OK);
   }

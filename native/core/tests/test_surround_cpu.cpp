@@ -89,11 +89,11 @@ TEST_SUITE("surround-cpu") {
       slots += (i ? "," : "") + s;
     }
     const std::string patch = R"({"slots":[)" + slots + R"(],"fx":{"reverb":{"size":1}}})";
-    const std::string wav = (app.dir / "samples" / "pad" / "C4.wav").string();
+    const std::string wav = (app.dir / "samples" / "pad" / "C4.wav").generic_string();
     double us[3];
     int k = 0;
     for (const char *mode : {"off", "speakers", "headphones"}) {
-      t13::Eng e(true, 48000, app.dir.string());
+      t13::Eng e(true, 48000, app.dir.generic_string());
       REQUIRE(e.use(patch));
       e.call(std::string(R"({"v":1,"op":"config","surround":")") + mode + "\"}");
       for (int s = 0; s < 16; ++s)
