@@ -78,6 +78,7 @@ struct SamplerZones : Owned {
   struct Sample {
     int midi = 60;
     const SampleBuffer *buf = nullptr;
+    double loopFrom = 0, loopTo = 0;  // LOOPS (D104): seconds in `buf`; 0, 0 = none
   };
   struct Layer {
     int lo = 0, hi = 127;
