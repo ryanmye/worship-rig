@@ -147,6 +147,7 @@ std::vector<TrayItem> trayMenu(const std::string &state) {
   std::vector<TrayItem> m;
   const auto line = [&m] { m.push_back({}); };
   const auto command = [&](std::string text, J cmd, bool checked = false) {
+    cmd.set("v", 1);  // the bus' version: without it no command is one
     m.push_back({TrayItem::command, std::move(text), cmd.dump(), ready, checked});
   };
   const std::string now = !ready ? "Worship Rig is starting…" : cur.isObj() ? "Now: " + label(cur) : "No song selected";

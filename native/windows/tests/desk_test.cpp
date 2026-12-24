@@ -2,6 +2,9 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest.h>
 
+#include <rig/rig_bus.h>
+#include <rig/rig_hostkit.h>
+
 #include "desk.h"
 
 using namespace rigwin;
@@ -50,11 +53,18 @@ TEST_CASE("the menu: the songs, the current one ticked, and commands the bus kno
   for (const TrayItem &i : m) t.push_back(i.kind == TrayItem::line ? "-" : i.text);
   CHECK(t == std::vector<std::string>{"Now: Way Maker  (E)", "-", "Untitled", "Way Maker  (E)", "-", "Previous", "Next",
                                       "Panic (all notes off)", "-", "Low-resource mode", "-", "Open Worship Rig", "Quit Worship Rig"});
-  CHECK(m[2].json == R"({"type":"selectMode","id":"a"})");
+  CHECK(m[2].json == R"({"type":"selectMode","id":"a","v":1})");
   CHECK_FALSE(m[2].checked);
   CHECK(m[3].checked);
   CHECK(m[9].checked);
-  CHECK(m[9].json == R"({"type":"lowResource","on":false})");
+  CHECK(m[9].json == R"({"type":"lowResource","on":false,"v":1})");
+  for (const TrayItem &i : m) {
+    if (i.kind != TrayItem::command) continue;
+    CAPTURE(i.json);
+    char *why = nullptr;
+    CHECK(rig_bus_check_command(i.json.data(), i.json.size(), &why) == 0);
+    rig_hostkit_free(why);
+  }
   CHECK(trayTip(R"({"current":{"id":"b","name":"Way Maker","key":"E"}})") == "Worship Rig: Way Maker  (E)");
 }
 
