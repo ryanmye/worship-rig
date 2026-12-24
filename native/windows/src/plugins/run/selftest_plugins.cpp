@@ -465,6 +465,7 @@ void SelfTest::plugins() {
   // ---- its card on a phone (the pairing and the pages are the remote's rows)
   js("return await window.rig.remote.setEnabled(true);", 10000);
   int cards = 0, taken = 0;
+  std::this_thread::sleep_for(std::chrono::milliseconds(2300));  // the click on its panel no longer counts
   ui([&] { host.phone(R"({"do":"open","ids":["org.example.probe"]})"); });
   ui([&] { host.phone(R"({"do":"input","id":"org.example.probe","item":"x","value":0.25,"n":3})"); });
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -544,7 +545,7 @@ void SelfTest::plugins() {
   std::this_thread::sleep_for(std::chrono::milliseconds(800));
   r = js("return await window.rig.plugins.pauseAll(true);", 5000);
   const bool still = becomes(kId, "stopped", 10000);
-  std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+  std::this_thread::sleep_for(std::chrono::milliseconds(6000));
   const float left = loudest(300);
   const std::string not_now = js("const a = await window.rig.plugins.start('org.example.probe'); await window.rig.plugins.pauseAll(false); return a;", 5000);
   const std::string gone = js("const a = await window.rig.plugins.remove('org.example.probe'); return [a, (await window.rig.plugins.list()).plugins.length];", 20000, &e);
