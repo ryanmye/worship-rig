@@ -610,7 +610,7 @@ void SelfTest::ambient() {
   feel("ambient-feel");
   js("const t = [...document.querySelectorAll('button, [role=tab]')].find((x) => x.offsetParent && /Ambient/.test(x.textContent + (x.title || '') + (x.getAttribute('aria-label') || ''))); t?.click(); await new Promise((r) => setTimeout(r, 1200));", 5000);
   picture("ambient");
-  js("window.__rig.ctx.openSettings('plugins'); await new Promise((r) => setTimeout(r, 1500));", 5000);
+  js("window.__rig.ctx.openSettings({ section: 'plugins' }); await new Promise((r) => setTimeout(r, 1500));", 5000);
   picture("settings-plugins");
   js("await window.rig.plugins.openWindow('com.ryanmye.ambient'); window.__rig.ctx.closeSettings(); await new Promise((r) => setTimeout(r, 4000));", 8000);
   const auto shot = std::make_shared<std::promise<bool>>();
