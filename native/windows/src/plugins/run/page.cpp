@@ -149,8 +149,10 @@ void PluginPage::made(Com<ICoreWebView2Controller> c) {
   b_.runsAs(browserPid());
   if (const std::string why = lock(); !why.empty()) return fail(why);
   listen();
-  if (!s_.window) ctl_->put_Bounds({0, 0, 320, 240});
-  ctl_->put_IsVisible(TRUE);  // the hidden page too: a page that counts as hidden is slowed down
+  RECT r{0, 0, 320, 240};
+  if (s_.window) GetClientRect(s_.parent, &r);  // the window had its size before its page was there: nobody tells it again
+  ctl_->put_Bounds(r);
+  ctl_->put_IsVisible(!s_.window || !IsIconic(s_.parent));  // the hidden page too: a page that counts as hidden is slowed down
   scripts();
 }
 

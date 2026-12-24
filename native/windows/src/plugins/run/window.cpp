@@ -81,9 +81,6 @@ std::string PluginWindow::open() {
     runner_->deliver(runner_->running() ? runner_->session()->event("window", "window.opened", J::obj()) : J());
   };
   page_->open();
-  RECT r{};
-  GetClientRect(hwnd_, &r);
-  page_->resize(r);
   host_.services().later(static_cast<int>(host_.limits.windowLoadTimeout * 1000), [this, a = alive_, stop] {
     if (*a && !closed_ && !loaded_) stop("its page did not load in time");
   });

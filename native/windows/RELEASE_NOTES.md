@@ -30,6 +30,7 @@ The application is not signed, so Windows may display "Windows protected your PC
 - **Files dropped on the window**: sound packs (a folder or a zip file), songs, libraries and chord charts. A folder of pads can become My Pads. While Perform Lock is on, nothing is added.
 - **Delete sounds…** (Settings › Sounds & Samples) lists your own samples and moves the selected ones to the Recycle Bin. Sounds that the Recycle Bin cannot hold are not deleted.
 - **Right-click** in a plugin's window offers Copy and Paste only.
+- **Corrected**: a plugin's window, such as Ambient's, could stay empty until its size was changed.
 
 ## New from version 2.11
 
