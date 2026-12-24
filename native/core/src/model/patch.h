@@ -18,6 +18,18 @@ struct TouchPatch {
   double shape = 1, min = 0, max = 1, top = 127;
 };
 
+/** MIDIOUT (D103): the external synth a place plays (`slots.<i>.midiOut`); an empty port = none. */
+struct MidiOutPatch {
+  std::string port;  // the output's name
+  int channel = 0;   // 0..15
+  int program = -1;  // 0..127, -1 = leave the synth as it is
+  int bank = -1;     // MSB * 128 + LSB, -1 = none
+  bool only = false;  // the instrument inside Rig is silent
+  bool on() const { return !port.empty(); }
+  bool operator==(const MidiOutPatch &) const = default;
+};
+MidiOutPatch midiOutOf(const yyjson_val *v);
+
 struct SlotPatch {
   bool present = false;
   std::string instType, instId;
@@ -44,6 +56,7 @@ struct SlotPatch {
   bool hasTouch = false;
   std::string paramsJson = "{}";  // slots.<i>.params as JSON text (instrument-specific; T11/T12/T15 parse it)
   int output = 0;  // INTERFACE-CHANGE(OUT) D42: output pair (0 = Main; the song's slots.<i>.output minus 1)
+  MidiOutPatch midiOut;  // MIDIOUT (D103)
   // LEAN (D94), off unless the song asks: `patch.halfMemory` keeps a sampler's samples at 16 bits; `slots.<i>.reach`
   // [lo, hi] (keys as played, before octave and transpose) loads those samples only that these keys use, and any other
   // once it is played. reachLo > reachHi = none given.

@@ -38,7 +38,8 @@ constexpr ArgSpec kSong[] = {{"transpose", T::Int, false},       {"routing", T::
                              {"newBar", T::Bool, false},         {"key", T::Object, false},
                              {"when", T::Number, false},
                              {"inputs", T::Array, false},    // INTERFACE-CHANGE(KBD, D42): layer filters (minor 6)
-                             {"outputs", T::Object, false}};  // INTERFACE-CHANGE(OUT) D42: {slots:[n|null], drone}
+                             {"outputs", T::Object, false},  // INTERFACE-CHANGE(OUT) D42: {slots:[n|null], drone}
+                             {"midiOut", T::Array, false}};  // INTERFACE-CHANGE(MIDIOUT) D103 (minor 17)
 constexpr ArgSpec kDrone[] = {{"key", T::Object, false},
                               {"config", T::Object, false},
                               {"files", T::Array, false},
@@ -87,7 +88,7 @@ constexpr ArgSpec kGet[] = {{"what", T::Enum, true, "instruments|stats|devices|s
                             {"reload", T::Bool, false},
                             {"patches", T::Array, false},
                             {"path", T::String, false}};
-constexpr ArgSpec kMidi[] = {{"action", T::Enum, true, "listen|route|send"},
+constexpr ArgSpec kMidi[] = {{"action", T::Enum, true, "listen|route|send|close"},
                              {"ids", T::Array, false},
                              {"on", T::Bool, false},
                              {"learn", T::Object, false},

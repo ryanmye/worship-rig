@@ -168,6 +168,7 @@ Engine::~Engine() {
   }
   hostCv_.notify_all();
   if (hostThread_.joinable()) hostThread_.join();
+  model_.perform().midiOut().close();  // MIDIOUT (D103): no synth plays on after us
   // finalise an open recording (valid WAV, rig_destroy contract) while the event batch still exists; the rec
   // service's own destructor would emit into members already destroyed
   if (recSvc_) recSvc_->stop();
@@ -361,6 +362,7 @@ void Engine::controlLoop() {
     drainAudioEvents();
     timers_.runDue(graph_.timeBase().frame / Q);
     drainMidi();
+    model_.perform().midiOut().tick(std::chrono::duration<double>(iterStart.time_since_epoch()).count());
     checkWatchdog();
     pumpRec(false);
     if (soundSvc_) soundSvc_->pump(false);  // SOUNDS (D71): ended and failed sounds

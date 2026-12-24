@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "model/model.h"
+#include "model/perform.h"
 #include "model/song.h"
 #include "samples/cache_service.h"
 
@@ -76,7 +77,7 @@ void SongGraph::pollRetiring(double tt) {
     Channel &c = retiring_[j];
     if (!c.live) continue;
     const std::uint32_t live = c.shell ? c.shell->publishedVoices() : 0;
-    if (live == 0) {
+    if (live == 0 && !m_.perform().midiOut().holds(c.id)) {  // MIDIOUT (D103): a synth still plays this place's notes
       if (std::isnan(c.zeroSince)) c.zeroSince = tt;
       if (tt - c.zeroSince >= 1.0) {
         dispose(j);

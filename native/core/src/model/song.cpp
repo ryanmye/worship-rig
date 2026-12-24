@@ -360,6 +360,11 @@ void SongGraph::setInstState(int slot, const std::string &state) {
   if (slots_[slot].live) slots_[slot].cfg.instState = state;
 }
 
+void SongGraph::setMidiOut(int slot, const MidiOutPatch &out) {
+  m_.active_.slots[slot].midiOut = out;
+  if (slots_[slot].live) slots_[slot].cfg.midiOut = out;
+}
+
 // ---- commit -------------------------------------------------------------------------------------------------------
 
 void SongGraph::sendParamOps(UnitSlot u, std::uint32_t index, std::initializer_list<Command> cmds) {
@@ -625,6 +630,7 @@ bool SongGraph::setSlotRow(const ParamRow &row, int slot, double v, double glide
   const std::string_view key = rp.substr(std::string_view("slots.<i>.").size());
   Channel &c = slots_[slot];
   if (key == "gain") {
+    if (!(v > 0)) m_.perform().midiSilent(slot, when);  // MIDIOUT (D103)
     if (!c.live) return true;  // stored; applied by the next commit
     const std::uint32_t id = c.id;
     const std::string path = "slots." + std::to_string(slot) + ".gain";
@@ -640,6 +646,7 @@ bool SongGraph::setSlotRow(const ParamRow &row, int slot, double v, double glide
       b.op = Op::Bend;
       b.f.a = 0;
       m_.sendUnitOp(instSlot(static_cast<std::size_t>(slot)), b, when);
+      m_.perform().externalChanged(when);
     } else if (v != 0.0) {
       m_.perform().bendEnabled(slot, when);  // T14: true in pitch mode -> inst.setBend(bend * range)
     }

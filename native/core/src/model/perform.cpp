@@ -121,7 +121,7 @@ bool hasLegato(const std::string &kind) {
 
 // ---- Perform: plumbing -------------------------------------------------------------------------------------------
 
-Perform::Perform(Model &m) : m_(m), fx_(m, *this), sleep_(std::make_unique<Sleep>(m, *this)) {
+Perform::Perform(Model &m) : m_(m), fx_(m, *this), out_(m), sleep_(std::make_unique<Sleep>(m, *this)) {
   // v11-reverb-quiet: reverb builds wait for a pause (audio.js fx.env.quietFor = () => this.quietFor())
   if (auto *rp = dynamic_cast<fx::ReverbPool *>(m_.service<ReverbService>()))
     rp->setQuietProbe([this] { return quietFor(); });
@@ -132,7 +132,97 @@ Perform::~Perform() {
 }
 
 bool Perform::send(const Command &c) {
+  const bool strikes = c.op == Op::NoteOn || c.op == Op::LegatoTo;
+  if (c.target < kUnitSlots &&
+      (strikes || (out_.active() && (c.op == Op::NoteOff || c.op == Op::FadeNote || c.op == Op::StepCut)))) {
+    const auto u = static_cast<UnitSlot>(c.target);
+    const SongGraph &sg = m_.songGraph();
+    const Channel *C = isInstSlot(u) ? &sg.channel(static_cast<int>(c.target - static_cast<std::uint32_t>(instSlot(0))))
+                       : isRetireInstSlot(u)
+                           ? &sg.retiring(static_cast<int>(c.target - static_cast<std::uint32_t>(retireInstSlot(0))))
+                           : nullptr;
+    if (C && C->live && tapMidi(c, C->id)) return true;
+  }
   return m_.send(c);  // through the T13 command gate
+}
+
+// ---- MIDIOUT (D103): external synths -----------------------------------------------------------------------------
+
+bool Perform::tapMidi(const Command &c, std::uint32_t ch) {
+  const SlotPatch *cfg = cfgOf(ch);
+  if (!cfg || !(out_.active() || cfg->midiOut.on())) return false;
+  const double t = c.frame == kFrameNow ? m_.now() : static_cast<double>(c.frame) / m_.sink().timeBase().sampleRate;
+  return out_.command(ch, cfg->midiOut, !(cfg->gain > 0), c, std::max(t, m_.now()));
+}
+
+double Perform::fadeNow(double t) const {
+  if (!fadeSeq_ || t <= fadeT0_) return fadeSeq_ ? fadeFrom_ : 1;
+  if (t >= fadeT0_ + fadeS_) return 0;
+  const double f0 = std::max(fadeFrom_, wa::kExpFloor);
+  return f0 * js::pow(wa::kExpFloor / f0, (t - fadeT0_) / fadeS_);
+}
+
+void Perform::fadeStep(std::uint32_t token) {
+  if (fadeSeq_ != token || !out_.active()) return;
+  const double now = m_.now();
+  syncMidi(now);
+  if (now < fadeT0_ + fadeS_) m_.sink().at(now + 0.05, [this, token](double) { fadeStep(token); });
+}
+
+void Perform::syncMidi(double t) {
+  midi::MidiOut::Want want[kMaxSlots];
+  const SongGraph &sg = m_.songGraph();
+  const Routing &R = sg.routing();
+  bool any = false;
+  for (int i = 0; i < kMaxSlots; ++i) {
+    const SlotPatch &c = m_.patch().slots[i];
+    if (!c.midiOut.on() || !sg.liveChannel(i)) continue;
+    any = true;
+    midi::MidiOut::Want &w = want[i];
+    w.out = &c.midiOut;
+    // as syncExternal: where Rig itself lets notes go under a held pedal, the synth must not hold them
+    w.pedal = pedal_ && c.sustain && !(c.pedalHold > 0) && c.mono == 0 && !NoteFx::takes(c) && !routed_;
+    if (R.bendMode == "pitch" && c.bendEnabled) w.bend = bend_, w.range = R.bendRange;
+    if (R.mod.target == "none" && std::isfinite(modMoved_)) w.mod = modMoved_;
+    w.level = sg.slotWheelFactor(i) * fadeNow(t);
+  }
+  if (any || out_.active()) out_.controllers(want, kMaxSlots, pedal_, t);
+}
+
+void Perform::midiPrograms(double t, bool unsentOnly) {
+  for (int i = 0; i < kMaxSlots; ++i)
+    if (m_.patch().slots[i].midiOut.on() && m_.songGraph().liveChannel(i))
+      out_.program(m_.patch().slots[i].midiOut, t, unsentOnly);
+}
+
+void Perform::setMidiOuts(const yyjson_val *cv, double when) {
+  yyjson_val *v = const_cast<yyjson_val *>(cv);
+  const double t = tOf(when);
+  bool changed = false;
+  for (int i = 0; i < kMaxSlots; ++i) {
+    const MidiOutPatch next = midiOutOf(yyjson_is_arr(v) ? yyjson_arr_get(v, static_cast<std::size_t>(i)) : nullptr);
+    const MidiOutPatch was = m_.patch().slots[i].midiOut;
+    if (next == was) continue;
+    changed = true;
+    m_.songGraph().setMidiOut(i, next);
+    const Channel *ch = m_.songGraph().liveChannel(i);
+    if (!ch) continue;
+    const bool moved = next.port != was.port || next.channel != was.channel;
+    if (moved) out_.end(ch->id, t);
+    if (next.on() && (moved || next.program != was.program || next.bank != was.bank)) out_.program(next, t);
+  }
+  if (changed) syncMidi(t);
+}
+
+void Perform::midiPorts(const midi::PortTable &ports) {
+  if (!out_.active() || !out_.ports(ports)) return;
+  midiPrograms(m_.now(), true);
+  syncMidi(m_.now());
+}
+
+void Perform::midiSilent(int slot, double when) {
+  if (!out_.active()) return;
+  if (const Channel *ch = m_.songGraph().liveChannel(slot)) out_.end(ch->id, tOf(when));
 }
 
 double Perform::tOf(double when) const {
@@ -276,6 +366,7 @@ bool Perform::noteOnTouch(int note, int vel, double when, const Touch *kbdTouch,
     fadeSeq_ = 0;
     ParamOut g(*this, UnitSlot::MasterChain, kMasterFadeGain);
     wa::rampTo(g, 1.0, t, 0.005);
+    syncMidi(t);  // MIDIOUT (D103)
   }
   if (sounding_.count(n)) noteOff(n, t);  // duplicate note-on = re-strike
   held_.insert(n);
@@ -403,6 +494,7 @@ void Perform::sendOff(std::uint32_t ch, int sn, double t) {
       x.frame = std::max(f, now);
       x.target = static_cast<std::uint32_t>(instSlot(static_cast<std::size_t>(c->slot)));
       x.aux = static_cast<std::uint32_t>(sn & 0xff);
+      if (out_.active()) tapMidi(x, ch);  // MIDIOUT (D103)
       m_.sink().send(x);  // ungated: the old occupant still holds the note at this frame
       return;
     }
@@ -644,6 +736,7 @@ bool Perform::pressFiltered(std::uint16_t s, int n, int vel, double when, const 
     fadeSeq_ = 0;
     ParamOut g(*this, UnitSlot::MasterChain, kMasterFadeGain);
     wa::rampTo(g, 1.0, t, 0.005);
+    syncMidi(t);  // MIDIOUT (D103)
   }
   std::vector<std::uint16_t> &ns = noteSrc_[n];
   std::vector<Entry> &entries = sounding_[n];
@@ -1111,6 +1204,7 @@ void Perform::allNotesOff(double when) {
   c.frame = frameOf(t);
   c.target = kAllSlots;
   send(c);
+  out_.allOff(t);  // MIDIOUT (D103)
   resetMono();
   sounding_.clear();
   unpedalAll();
@@ -1126,6 +1220,7 @@ void Perform::allNotesOff(double when) {
   const std::string mode = m_.songGraph().routing().bendMode;
   bend_ = 0;
   applyBend(t, mode);
+  syncMidi(t);  // MIDIOUT (D103)
   fx::sendDelayPanic(m_, t);
   if (auto *s = m_.service<SoundService>()) s->stopAll("panic", 0.03);  // SOUNDS (D71)
   pluginLevel(-1, NAN, 0, NAN, t);  // ATTACK (D73)
@@ -1150,6 +1245,7 @@ void Perform::fadeOutAll(double seconds, double when) {
   ParamOut g(*this, UnitSlot::MasterChain, kMasterFadeGain);
   wa::glideFrom(g, from, 0.0, t, s);
   const std::uint32_t token = fadeSeq_;
+  if (out_.active()) m_.sink().at(t, [this, token](double) { fadeStep(token); });  // MIDIOUT (D103)
   m_.sink().at(t + s, [this, token](double tt) {
     if (fadeSeq_ != token) return;
     fx_.clear(tt);  // ARP (D76)
@@ -1158,6 +1254,8 @@ void Perform::fadeOutAll(double seconds, double when) {
     c.frame = frameOf(tt);
     c.target = kAllSlots;
     send(c);
+    out_.allOff(tt);  // MIDIOUT (D103)
+    syncMidi(tt);
     resetMono();
     sounding_.clear();
     unpedalAll();
@@ -1177,6 +1275,7 @@ void Perform::endFade() {
   fadeSeq_ = 0;
   ParamOut g(*this, UnitSlot::MasterChain, kMasterFadeGain);
   wa::rampTo(g, 1.0, m_.now(), 0.005);
+  syncMidi(m_.now());  // MIDIOUT (D103)
 }
 
 void Perform::noteInput(double when) {
@@ -1264,6 +1363,7 @@ void Perform::channelDisposed(std::uint32_t channelId) {
   mono_.erase(channelId);
   fx_.channelGone(channelId);  // ARP (D76)
   external_.erase(channelId);  // AUHOST (D90)
+  out_.end(channelId, m_.now());  // MIDIOUT (D103)
   if (auto *s = m_.service<SurroundService>()) s->channelGone(channelId);
 }
 

@@ -33,6 +33,11 @@ std::uint64_t hostTimeFor(Model &m, double t) {
   return h->host_time_ns(h->user) + static_cast<std::uint64_t>(std::llround((t - m.now()) * 1e9));
 }
 
+std::uint64_t hostTimeAtOutput(Model &m, double t) {
+  if (const Engine *e = engineOf(m); e && e->clockMap().valid()) return e->clockMap().hostTimeAt(t);
+  return hostTimeFor(m, t);
+}
+
 double engineTimeFor(Model &m, std::uint64_t hostNs) {
   const double now = m.now();
   if (!hostNs) return now;
@@ -86,6 +91,8 @@ void MidiServiceImpl::onBytes(std::uint16_t port, const std::uint8_t *bytes, std
     ++filtered_;
     return;
   }
+  if (len <= 3 && p && m_.perform().midiOut().active() && m_.perform().midiOut().echo(p->name, bytes, len, hostNs))
+    return;  // MIDIOUT (D103): our own note, sent back
   const double ts = engineTimeFor(m_, hostNs);
   // jitterFree: host time + one quantum of fixed delay (contract 6.3), else the next block
   const double when = router_.jitterFree() && hostNs ? ts + 128.0 / m_.sink().timeBase().sampleRate : -1.0;
@@ -119,6 +126,7 @@ bool MidiServiceImpl::ports(const char *json, std::size_t len) {
     parser_.reset(table_.wireId(id));
     parser_.reset(PortTable::legacyHash(id));
   }
+  m_.perform().midiPorts(table_);  // MIDIOUT (D103)
   JsonOut j;
   j.begin().kv("v", 1).kv("ev", "midi").kv("type", "ports").key("ports").raw(table_.json()).end();
   m_.emit(j.take());
@@ -174,6 +182,10 @@ std::string MidiServiceImpl::op(const yyjson_val *cmsg) {
     const std::uint64_t at = yyjson_is_num(w) ? hostTimeFor(m_, yyjson_get_num(w)) : 0;
     h->midi_send(h->user, yyjson_get_str(port), bytes.data(), bytes.size(), at);
     return "{\"sent\":true}";
+  }
+  if (action == "close") {  // MIDIOUT (D103): the app quits
+    m_.perform().midiOut().close();
+    return "{}";
   }
   return std::string();  // unknown action: unsupported
 }

@@ -302,10 +302,33 @@ bool parsePatch(const yyjson_val *patch, PatchSpec &out, std::string *err) {
     yyjson_val *ph = yyjson_obj_get(s, "pedalHold");
     if (ph && yyjson_is_num(ph)) sp.pedalHold = std::fmin(30.0, std::fmax(2.0, yyjson_get_num(ph)));
     sp.output = outputPairOf(yyjson_obj_get(s, "output"));  // INTERFACE-CHANGE(OUT) D42
+    sp.midiOut = midiOutOf(yyjson_obj_get(s, "midiOut"));    // INTERFACE-CHANGE(MIDIOUT) D103
   }
   applyTable(p, out);
   applyRoleDefaults(p, out);  // INTERFACE-CHANGE(T13)
   return true;
+}
+
+MidiOutPatch midiOutOf(const yyjson_val *cv) {
+  // {port, channel 1..16, program 1..128, bank 0..16383, only}; as people count, so one off from the wire
+  MidiOutPatch out;
+  yyjson_val *v = const_cast<yyjson_val *>(cv);
+  if (!v || !yyjson_is_obj(v)) return out;
+  const auto whole = [v](const char *key, int lo, int hi) {
+    yyjson_val *x = yyjson_obj_get(v, key);
+    const double n = x && yyjson_is_num(x) ? yyjson_get_num(x) : NAN;
+    return n >= lo && n <= hi && n == std::floor(n) ? static_cast<int>(n) : -1;
+  };
+  yyjson_val *port = yyjson_obj_get(v, "port");
+  if (!port || !yyjson_is_str(port) || yyjson_get_len(port) > 256) return out;
+  out.port = yyjson_get_str(port);
+  out.channel = std::max(0, whole("channel", 1, 16) - 1);
+  if (const int p = whole("program", 1, 128); p > 0) {
+    out.program = p - 1;
+    out.bank = whole("bank", 0, 16383);
+  }
+  out.only = yyjson_is_true(yyjson_obj_get(v, "only"));
+  return out;
 }
 
 int outputPairOf(const yyjson_val *v) {
