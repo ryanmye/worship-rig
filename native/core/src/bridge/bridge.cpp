@@ -131,7 +131,8 @@ void opHello(Engine &e, const Req &r) {
   // INTERFACE-CHANGE(ARP) D76: minor 12 = the rows slots.<i>.arp* and slots.<i>.chord*, capability "noteFx"
   // INTERFACE-CHANGE(AFTERGLOW) D97: minor 15 = `room` in `play {e:'level'}`, capability "noteRoom"
   // INTERFACE-CHANGE(OUTCOMP) D101: minor 16 = `config {compOff}`, capability "outputComp"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 16).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(SOUNDFX) D105: minor 18 = the rows slots.<i>.fx*, capability "soundFx" (17 is MIDIOUT's, D103)
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 18).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -142,6 +143,7 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("outputs");     // INTERFACE-CHANGE(OUT) D42 (additive, minor 7)
   j.elemStr("pedalDepth");  // INTERFACE-CHANGE(ALIVE) D99
   j.elemStr("outputComp");  // INTERFACE-CHANGE(OUTCOMP) D101 (additive, minor 16)
+  j.elemStr("soundFx");     // INTERFACE-CHANGE(SOUNDFX) D105 (additive, minor 18)
   j.elemStr("noteSlot");    // INTERFACE-CHANGE(PLAYNOTES) D67 (additive, minor 8)
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
   j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)

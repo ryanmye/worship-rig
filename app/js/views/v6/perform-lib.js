@@ -19,6 +19,9 @@ export function noteFxWord(slot) {
   return [on('chord') && 'Chord', on('arp') && 'Arp'].filter(Boolean).join(' + ');
 }
 
+/** SOUNDFX (D105): the sound has effects of its own on. @param {object|null} slot @returns {boolean} */
+export const hasSoundFx = (slot) => [slot?.fx1, slot?.fx2].some((k) => !!k && k !== 'off');
+
 /**
  * Room a strip's step panel needs above its chip (polish-2A): five 44 px steps, their gaps, the title row with the
  * 44 px ×, padding and border (299 px), plus the ON tile it opens below (≈ 52 px incl. the strip padding), so the

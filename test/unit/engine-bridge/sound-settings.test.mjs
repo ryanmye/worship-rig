@@ -46,7 +46,7 @@ test('hello: the mock answers minor and caps as the core does (5: getParam; 4: d
   const h = await r.engine._hello;
   assert.equal(h.minor, MOCK_MINOR);
   // getParam = 5; KBD (D42) play {from} + song {inputs} = 6; OUT: 7; PLAYNOTES: 8; SOUNDS: 9; ATTACK (D72): 10; SURROUND (D75): 11; STEMS (D78), SHIMMER (D77), ARP (D76): 12; NEXTSONG (D91): 13
-  assert.equal(MOCK_MINOR, 16);
+  assert.equal(MOCK_MINOR, 18);
   assert.ok(h.minor >= 3, 'droneFreeze is minor 3');
   for (const c of ['polyphony', 'bufferFrames', 'slots16', 'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam',
     'outputs']) {

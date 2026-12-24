@@ -2,7 +2,9 @@
 // "strip" service (10 ms coalescing of the strip rows, fx.js Coalescer; contract 2.3 "co").
 #pragma once
 #include <cstdint>
+#include <memory>
 
+#include "fx/sound_fx.h"
 #include "graph/unit.h"
 #include "mix/slot_eq.h"
 #include "model/services.h"
@@ -25,6 +27,14 @@ struct SlotEqChange : Owned {
   double when = 0;   // automation time (s)
   bool step = false;  // fresh channel: set instantly
 };
+
+/** SOUNDFX (D105): payload of StripOp::SoundFx. `made` = the effects themselves, for a strip built without any. */
+struct SoundFxChange : Owned {
+  fx::SoundFxSpec spec;
+  std::unique_ptr<fx::SoundFx> made;
+};
+/** Send SoundFx to the strip of channel `slot` at `when`; `make`: that strip has none yet. */
+bool sendSoundFx(Model &m, int slot, const fx::SoundFxSpec &spec, bool make, double when);
 
 /** Send SetEq(spec, when, step) to the strip of channel `slot` (0..15) now. False when no strip is attached. */
 bool sendSlotEq(Model &m, int slot, const SlotEqSpec &spec, double when, bool step = false);

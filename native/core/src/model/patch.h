@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "fx/sound_fx_spec.h"
 #include "mix/slot_spec.h"
 
 struct yyjson_val;
@@ -40,6 +41,7 @@ struct SlotPatch {
   double arpFeel = 0.5;  // 0 = exact
   int chord = 0;      // enum index of slots.<i>.chord (off|triad|sus2|add9|open)
   bool chordBass = false;
+  fx::SoundFxSpec soundFx;  // SOUNDFX (D105): the sound's own effects
   TouchPatch touch;
   bool hasTouch = false;
   std::string paramsJson = "{}";  // slots.<i>.params as JSON text (instrument-specific; T11/T12/T15 parse it)

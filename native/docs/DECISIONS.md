@@ -1883,3 +1883,26 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **The Output row is back in Edit.** D64 removed it with the classic panels, and with it the only way to route a sound: per-pair Glue would
   have had nothing to act on. It shows only where there is something to choose.
 - **Not changed:** the names of output pairs, what a pair plays, and every sound at a steady rate (bit for bit).
+
+## D105: A sound's own effects (Rig 2.11, lane SOUNDFX, 2026-12-24)
+
+- **Two places in a row, on each sound.** Off is absent, and then the strip is the one of 2.10, bit for bit.
+- **First thing in the strip: before the level, the EQ and the sends.** A drive after the fader would clean up whenever the player fades, and
+  roughen when a snapshot raises the sound. The EQ afterwards takes the edge off what an effect adds, and the Room, the Echo and the chorus hear the
+  sound as it comes out of its amplifier. The price: turning a sound down before a drive isn't possible; the Amount is for that.
+- **Six effects, one to three controls each:** rotary speaker (Speed, Strength), drive with a cabinet (Amount, Tone, Speaker cabinet), tremolo (Speed or
+  In time, Depth, Side to side), phaser (Speed, Depth, Color), ensemble (Amount, Movement), compressor (Amount). One of each per sound. Not
+  made: a delay or a room per sound (the sends do that), a graphic EQ, a wah.
+- **The compressor is in** because it costs next to nothing and a piano in a full band is where it's missed.
+- **Named rows, not "knob A".** `fxDriveAmount` has its own default and its own name in MIDI Learn, and an effect taken off and put back is as it was.
+- **As loud with an effect as without it**, within about 2 dB, so that one judges the sound and not the level. The drive restores three quarters of what it
+  takes from soft and loud playing, so a rough sound still follows the hand.
+- **The rotary's speed is a number from slow to fast**, though Edit shows two buttons: so the mod wheel or a pedal can be learned to it, and
+  half way is allowed. The rotors get there in their own time (a horn about a second, a drum about five).
+- **An organ has a rotary of its own.** Adding the Rotary speaker puts that to rest and goes on at its speed; removing it gives it back. Two in a
+  row would only blur.
+- **Snapshots hold which effects are on**, as they do for Easy Chord and the arpeggiator (D76); the controls are the song's.
+- **A tremolo in time keeps the tempo, not the click's beat:** it starts from the top with the first note after a silence, so it goes with the hands.
+- **Where nothing plays them, Edit doesn't show them** (capability `soundFx`): an older core, and Chrome.
+- **Surround (D75):** a plugin's placed notes on a sound with an effect go through the effect, and so play from the front.
+- **Not in the plugins' song format**, like the arpeggiator.
