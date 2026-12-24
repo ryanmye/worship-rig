@@ -62,10 +62,10 @@ void SelfTest::remote() {
       std::to_string(page.status) + ", " + std::to_string(page.body.size()) + " bytes" +
           (page.body.find("the Mac.") != std::string::npos ? ", still in the Mac's words" : ""));
 
-  js("window.__rig.ctx.openSettings('remote'); await new Promise((r) => setTimeout(r, 900));", 5000, &e);
+  js("window.__rig.ctx.openSettings({ section: 'remote' }); await new Promise((r) => setTimeout(r, 900));", 5000, &e);
   const std::string seen = js("const t = document.querySelector('[data-testid=\"settings-remote\"]');"
                               "const c = t && t.querySelector('canvas');"
-                              "return t ? { text: t.innerText.slice(0, 1500), qr: !!c && !c.hidden && c.width > 60 } : null;", 5000, &e);
+                              "return t ? { text: t.innerText.slice(0, 5000), qr: !!c && !c.hidden && c.width > 60 } : null;", 5000, &e);
   picture("settings-remote");
   js("window.__rig.ctx.closeSettings();", 5000);
   const Json s(seen);
@@ -91,8 +91,8 @@ void SelfTest::remote() {
   const Json f(js("return await window.rig.remote.setFullRemote(true);", 10000, &e));
   const int port2 = static_cast<int>(jnum(f.root(), "port", 0));
   const Answer full = http(port2, "GET", "/full/");
-  const size_t v = full.body.find("/v/");
-  const std::string file = v == std::string::npos ? "" : full.body.substr(v, full.body.find('"', v) - v);
+  const size_t v = full.body.find("\"/v/");
+  const std::string file = v == std::string::npos ? "" : full.body.substr(v + 1, full.body.find('"', v + 1) - v - 1);
   const Answer part = file.empty() ? Answer{} : http(port2, "GET", file);
   const Answer kept = http(port2, "GET", (file.empty() ? "/v/x" : file.substr(0, file.find('/', 3))) + "/js/native-shell/40-bus.js");
   row("remote-full", jbool(f.root(), "v2") && full.status == 200 && part.status == 200 && kept.status == 404,

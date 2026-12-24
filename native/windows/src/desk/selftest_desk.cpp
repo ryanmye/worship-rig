@@ -123,14 +123,15 @@ void SelfTest::desk() {
     if (other.empty() && i.kind == TrayItem::command && !i.checked && i.json.find("selectMode") != std::string::npos) other = i.json;
   }
   const std::string before = js("return window.__rig.store.get().settings.currentSongId;", 5000);
-  ui([&] { if (!other.empty()) app_.remote_->localCommand(other); });
+  std::string refused;
+  ui([&] { if (!other.empty()) refused = app_.remote_->localCommand(other); });
   std::string after = before;
   for (int k = 0; k < 40 && after == before; ++k) {
     std::this_thread::sleep_for(std::chrono::milliseconds(250));
     after = js("return window.__rig.store.get().settings.currentSongId;", 5000);
   }
   row("tray-menu", items.size() >= 9 && items[0].text.rfind("Now: ", 0) == 0 && tip.size() > 13 && !other.empty() && after != before,
-      text + tip + "; chosen: " + before + " -> " + after);
+      text + tip + "; chosen: " + before + " -> " + after + (refused.empty() ? "" : ", refused: " + refused));
 
   ui([&] { app_.showMain(); });
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
