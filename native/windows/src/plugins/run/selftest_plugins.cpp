@@ -604,10 +604,94 @@ void SelfTest::plugins() {
   });
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   ui([&] { panics = host.stats["panic"]; });
+  // the right-click menu, on a text field: Copy and Paste
+  const Json box(probe(kId, "const r = document.getElementById('i').getBoundingClientRect(); return { x: r.x + 8, y: r.y + 8 };", 5000, true));
+  std::string menu;
+  ui([&] {
+    host.browser().quietMenus = true;
+    const auto w = host.window(kId);
+    for (const char *type : {"mousePressed", "mouseReleased"}) {
+      if (w) w->page()->devtools("Input.dispatchMouseEvent", J::obj({{"type", type}, {"x", jnum(box.root(), "x")}, {"y", jnum(box.root(), "y")}, {"button", "right"}, {"clickCount", 1}}).dump());
+    }
+  });
+  until([&] {
+    if (const auto w = host.window(kId)) menu = w->page()->menu;
+    return !menu.empty();
+  }, 5000);
   const std::string closed = probe(kId, "await t.call('window.close'); await new Promise((r) => setTimeout(r, 300)); return t.heard('window.closed');");
   row("plugins-window", there && r == "\"refused\"" && yes(talk, "\"n\":7") && yes(talk, "\"up\":1") && yes(inside, "\"inline\":\"undefined\"") && yes(inside, "\"ac\":\"undefined\"") &&
-                            yes(inside, "\"wk\":\"undefined\"") && narrow(title) == "Probe \xC3\xA9 (plugin)" && caught && panics == 1 && wpid && wpid != pid && yes(closed, "plugin"),
-      "by itself: " + r + "; " + (e.empty() ? opened : e) + "; title " + narrow(title) + "; " + talk + "; " + inside + "; PANIC by Esc " + std::to_string(panics) + "x; process " + std::to_string(wpid) + "; closed " + closed);
+                            yes(inside, "\"wk\":\"undefined\"") && narrow(title) == "Probe \xC3\xA9 (plugin)" && menu == "copy paste " && caught && panics == 1 && wpid && wpid != pid && yes(closed, "plugin"),
+      "by itself: " + r + "; " + (e.empty() ? opened : e) + "; title " + narrow(title) + "; " + talk + "; " + inside + "; right-click: " + menu + "; PANIC by Esc " + std::to_string(panics) + "x; process " + std::to_string(wpid) + "; closed " + closed);
+
+  // ---- real keys and clicks in its window, when this machine lets a test have them
+  {
+    ui([&] {
+      host.shown = true;
+      app_.testSounds_.clear();
+    });
+    js("return await window.rig.plugins.openWindow('org.example.probe');", 10000);
+    until([&] { const auto w = host.window(kId); return w && w->loaded(); }, 20000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    HWND h = nullptr;
+    int next = 0, prev = 0, panic = 0;
+    const auto count = [&] {
+      ui([&] {
+        next = host.stats["next"];
+        prev = host.stats["prev"];
+        panic = host.stats["panic"];
+      });
+    };
+    ui([&] {
+      const auto w = host.window(kId);
+      if (!w) return;
+      h = w->hwnd();
+      w->front();
+    });
+    const auto key = [](WORD vk, bool ctrl) {
+      INPUT i[4]{};
+      UINT n = 0;
+      const auto add = [&](WORD k, DWORD up) {
+        i[n].type = INPUT_KEYBOARD;
+        i[n].ki.wVk = k;
+        i[n++].ki.dwFlags = up | (k == VK_LEFT || k == VK_RIGHT ? KEYEVENTF_EXTENDEDKEY : 0);
+      };
+      if (ctrl) add(VK_CONTROL, 0);
+      add(vk, 0);
+      add(vk, KEYEVENTF_KEYUP);
+      if (ctrl) add(VK_CONTROL, KEYEVENTF_KEYUP);
+      SendInput(n, i, sizeof *i);
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    };
+    bool front = false;
+    for (int i = 0; i < 20 && !front; ++i) {
+      front = h && GetForegroundWindow() == h;
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    count();
+    const int n0 = next, p0 = prev, e0 = panic;
+    const std::string shut = probe(kId, "return (await t.call('sounds.import')).code;");
+    RECT box2{};
+    if (h) GetWindowRect(h, &box2);
+    SetCursorPos((box2.left + box2.right) / 2, box2.bottom - 60);
+    INPUT click[2]{};
+    click[0].type = click[1].type = INPUT_MOUSE;
+    click[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    click[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    if (front) SendInput(2, click, sizeof *click);
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    const std::string allowed = probe(kId, "const a = await t.call('sounds.import'); return a.ok || a.code;");
+    if (front) key(VK_RIGHT, true), key(VK_LEFT, true), key(VK_ESCAPE, false);
+    const std::string arrived = probe(kId, "document.getElementById('i').focus(); return document.hasFocus();", 5000, true);
+    if (front) key(VK_RIGHT, true);  // in a text field it moves the cursor
+    count();
+    ui([&] { host.shown = false; });
+    probe(kId, "return await t.call('window.close');");
+    const std::string detail = "add sounds before a click: " + shut + ", after: " + allowed + "; Ctrl+Right " + std::to_string(next - n0) + "x, Ctrl+Left " + std::to_string(prev - p0) + "x, Esc " +
+                               std::to_string(panic - e0) + "x; the page has the keyboard: " + arrived;
+    if (!front || arrived != "true") row("plugins-window-keys", true, "NOT TESTED: this machine gives the window no keyboard; " + detail);
+    else row("plugins-window-keys", shut == "\"refused\"" && allowed == "true" && next - n0 == 1 && prev - p0 == 1 && panic - e0 == 1, detail);
+    hush();
+  }
 
   // ---- it hangs: no answer to the pings, its process is ended, it starts again
   probe(kId, "setTimeout(() => { for (;;); }, 50); return 1;", 3000);

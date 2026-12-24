@@ -80,6 +80,8 @@ class PluginHost final : public rigplug::Runs {
   rigplug::Plugins &plugins() { return *store_; }
   const rigplug::Services &services() const { return s_; }
   const App &app() const { return a_; }
+  bool unseen() const { return a_.unseen && !shown; }
+  bool shown = false;  // the self-test: this window is really there, for real keys and clicks
   PluginBrowser &browser() { return browser_; }
   const std::set<std::string> &methods() const { return methods_; }
   void call(Runner &r, const std::string &method, const J &args, Answer done);
