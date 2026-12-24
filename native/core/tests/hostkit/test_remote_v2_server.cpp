@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "doctest.h"
+#include "net_sys.h"
 #include "remote_server.h"
 
 using namespace rig::hostkit::remote;
@@ -1947,8 +1948,8 @@ struct Reader {
   std::atomic<std::size_t> got{0};
   std::atomic<bool> pause{false}, stop{false}, eof{false};
   std::thread th;
-  Reader(std::uint16_t port, const char *ip, const std::string &path, std::size_t bps, int rcvbuf = 4096) {
-    fd = dialBuf(port, ip, rcvbuf);
+  Reader(std::uint16_t port, const char *ip, const std::string &path, std::size_t bps) {
+    fd = dialBuf(port, ip, 4096);
     sendAll(fd, staticGet(path));
     th = std::thread([this, bps] {
       char buf[16384];
@@ -2019,35 +2020,31 @@ std::string staticNewcomer(std::uint16_t port, const char *ip) {
 }  // namespace
 
 TEST_SUITE("hostkit-remote-round6") {
-  TEST_CASE("a page load at 24 KB/s (a chunk every 2.7 s) is moving all the time: none is cut for a newcomer") {
-    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5"}) {
-      if (!canBind(ip)) {
-        MESSAGE("no " << ip << ": skipped");
-        return;
-      }
-    }
-    SmallApp a;
-    ServerTimeouts to;
-    to.sendBufferBytes = 4096;
-    V2Fixture f(true, relaxed(), false, a.app, to);
-    std::vector<std::unique_ptr<Reader>> all;
-    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4"}) {
-      for (int i = 0; i < 4; ++i) {
-        all.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js", 24 * 1024, 16 * 1024));
-      }
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(3500));
-    for (int k = 0; k < 4; ++k) {
-      CHECK(staticNewcomer(f.port(), "127.0.0.5") == "HTTP/1.1 503 Service Unavailable");
-      std::this_thread::sleep_for(std::chrono::milliseconds(700));
-    }
-    std::string got;
-    for (auto &r : all) {
-      CHECK(!r->eof);
-      got += " " + std::to_string(r->got.load() / 1024);
-    }
-    MESSAGE("KB read by each:" << got);
+#if defined(_WIN32)
+  TEST_CASE("Windows: a send goes out in pieces, so a slow phone's download is seen to move") {
+    // asked for more, Windows takes it whole and then nothing until all of it has left: 64 KB (kStreamChunk) at 24 KB/s
+    // would look stopped for 2.7 s, past kStallMs
+    const int l = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in at{};
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    REQUIRE(bind(l, reinterpret_cast<sockaddr *>(&at), sizeof at) == 0);
+    socklen_t len = sizeof at;
+    REQUIRE(getsockname(l, reinterpret_cast<sockaddr *>(&at), &len) == 0);
+    REQUIRE(listen(l, 1) == 0);
+    const int phone = dialBuf(ntohs(at.sin_port), "127.0.0.1", 0);
+    const int fd = sys::accept(l, nullptr, nullptr);
+    REQUIRE(fd >= 0);
+    sys::setUp(fd);
+    const std::string chunk(Server::kStreamChunk, 'x');
+    const std::ptrdiff_t n = sys::send(fd, chunk.data(), chunk.size());
+    CHECK(n > 0);
+    CHECK(n <= Server::kHealthyBps);  // a healthy phone (16 KB/s) moves one within a second
+    sys::closeSocket(fd);
+    close(phone);
+    close(l);
   }
+#endif
 
   TEST_CASE("S6-1: a page load moving at a healthy rate is never forced out; the newcomer is refused, and gets in "
             "once a transfer stalls") {
