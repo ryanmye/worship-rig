@@ -34,13 +34,35 @@ static std::wstring flags() {
          L" --disable-remote-playback-api --autoplay-policy=user-gesture-required";
 }
 
+PluginBrowser::PluginBrowser(Setup s) : s_(std::move(s)) {
+  // from late 2024 every WebView2 has all that a plugin's page is locked down with; it updates itself on every PC
+  CoText v;
+  int cmp = -1;
+  tooOld_ = FAILED(GetAvailableCoreWebView2BrowserVersionString(nullptr, v.out())) || FAILED(CompareBrowserVersions(v.get(), L"130.0.0.0", &cmp)) || cmp < 0;
+}
+PluginBrowser::~PluginBrowser() { if (process_) CloseHandle(process_); }
+
+void PluginBrowser::runsAs(DWORD pid) {
+  if (!pid || pid == pid_) return;
+  if (process_) CloseHandle(process_);
+  pid_ = pid;
+  process_ = OpenProcess(SYNCHRONIZE, FALSE, pid);
+}
+
 /** Its processes end when the last plugin's page closed, or when one of them crashed. What is made of the old one a
  *  moment later fails (0x80010108): then again with a new one, a few times, a little later each time. */
 void PluginBrowser::make(HWND parent, const std::wstring &profile, int tries, Made done) {
+  if (tooOld_) return done(nullptr, nullptr, kTooOld);
   if (env_) return controller(parent, profile, tries, done);
+  if (waiting_.empty() && ending() && std::none_of(pages_.begin(), pages_.end(), [this](const PluginPage *p) { return p->browserPid() == pid_; })) {
+    const ULONGLONG now = GetTickCount64();
+    if (!waitUntil_) waitUntil_ = now + 3000;
+    if (now < waitUntil_) return s_.later(50, [this, parent, profile, tries, done] { make(parent, profile, tries, done); });
+  }
+  waitUntil_ = 0;
   waiting_.push_back([this, parent, profile, tries, done](std::string why) {
     if (why.empty()) return controller(parent, profile, tries, done);
-    if (tries >= kTries) return done(nullptr, why);
+    if (tries >= kTries) return done(nullptr, nullptr, why);
     s_.later(250 * (tries + 1), [this, parent, profile, tries, done] { make(parent, profile, tries + 1, done); });
   });
   if (waiting_.size() > 1) return;
@@ -70,24 +92,24 @@ void PluginBrowser::make(HWND parent, const std::wstring &profile, int tries, Ma
 
 void PluginBrowser::controller(HWND parent, const std::wstring &profile, int tries, const Made &done) {
   const auto env = env_.as<ICoreWebView2Environment10>();
-  if (!env) return done(nullptr, kTooOld);
   const auto failed = [this, parent, profile, tries, done, old = env_.get()](HRESULT h) {
     if (env_.get() == old) lost();
-    if (tries >= kTries) return done(nullptr, "the page did not load: WebView2 made no page for the plugin (" + hex(h) + ")");
+    if (tries >= kTries) return done(nullptr, nullptr, "the page did not load: WebView2 made no page for the plugin (" + hex(h) + ")");
     s_.log("plugins: no page (" + hex(h) + "), once more with a new browser");
     s_.later(250 * (tries + 1), [this, parent, profile, tries, done] { make(parent, profile, tries + 1, done); });
   };
+  if (!env) return failed(RPC_E_DISCONNECTED);
   Com<ICoreWebView2ControllerOptions> o;
   HRESULT h = env->CreateCoreWebView2ControllerOptions(o.out());
   if (SUCCEEDED(h) && o) h = o->put_ProfileName(profile.c_str());
   if (SUCCEEDED(h) && o) h = o->put_IsInPrivateModeEnabled(TRUE);
   if (FAILED(h) || !o) return failed(FAILED(h) ? h : E_FAIL);
   h = env->CreateCoreWebView2ControllerWithOptions(
-      parent, o.get(), on<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([this, done, failed](HRESULT r, ICoreWebView2Controller *c) {
+      parent, o.get(), on<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([this, done, failed, by = env_](HRESULT r, ICoreWebView2Controller *c) {
                          const Com<ICoreWebView2Controller> page(c);
-                         s_.post([done, failed, r, page] {
+                         s_.post([done, failed, r, page, by] {
                            if (FAILED(r) || !page) return failed(FAILED(r) ? r : E_FAIL);
-                           done(page, "");
+                           done(page, by, "");
                          });
                        }).get());
   if (FAILED(h)) failed(h);
@@ -109,13 +131,14 @@ void PluginPage::open() {
   b_.pages_.push_back(this);
   // the profile's name says nothing of the plugin, and a plugin's window is never in its main page's process
   const std::string name = (s_.window ? "w" : "p") + rigplug::sha256(s_.id).substr(0, 40);
-  b_.make(s_.parent, wide(name), 0, [w = weak_from_this()](Com<ICoreWebView2Controller> c, const std::string &why) {
+  b_.make(s_.parent, wide(name), 0, [w = weak_from_this()](Com<ICoreWebView2Controller> c, const PluginBrowser::Env &by, const std::string &why) {
     const auto p = w.lock();
     if (!p || p->closed_) {
       if (c) c->Close();
       return;
     }
     if (!c) return p->fail(why);
+    p->env_ = by;
     p->made(std::move(c));
   });
 }
@@ -123,17 +146,18 @@ void PluginPage::open() {
 void PluginPage::made(Com<ICoreWebView2Controller> c) {
   ctl_ = std::move(c);
   if (FAILED(ctl_->get_CoreWebView2(web_.out())) || !web_) return fail("WebView2 gave no page for the plugin");
-  if (!lock()) return fail(kTooOld);
+  b_.runsAs(browserPid());
+  if (const std::string why = lock(); !why.empty()) return fail(why);
   listen();
   if (!s_.window) ctl_->put_Bounds({0, 0, 320, 240});
   ctl_->put_IsVisible(TRUE);  // the hidden page too: a page that counts as hidden is slowed down
   scripts();
 }
 
-/** False: this WebView2 lacks a switch the page can't go without. */
-bool PluginPage::lock() {
+std::string PluginPage::lock() {
+  constexpr const char *kGone = "the page did not load: its browser went away";  // then it is started again
   Com<ICoreWebView2Settings> s;
-  if (FAILED(web_->get_Settings(s.out()))) return false;
+  if (FAILED(web_->get_Settings(s.out()))) return kGone;
   const bool dev = b_.s_.devTools;
   s->put_IsWebMessageEnabled(FALSE);
   s->put_AreHostObjectsAllowed(FALSE);
@@ -152,7 +176,7 @@ bool PluginPage::lock() {
   const auto w20 = web_.as<ICoreWebView2_20>();
   const auto w22 = web_.as<ICoreWebView2_22>();
   const auto c4 = ctl_.as<ICoreWebView2Controller4>();
-  if (!s3 || !s4 || !s6 || !s8 || !w8 || !w18 || !w20 || !w22 || !c4 || !b_.env_.as<ICoreWebView2Environment13>()) return false;
+  if (!s3 || !s4 || !s6 || !s8 || !w8 || !w18 || !w20 || !w22 || !c4 || !env_.as<ICoreWebView2Environment13>()) return kGone;
   s3->put_AreBrowserAcceleratorKeysEnabled(dev);
   s4->put_IsGeneralAutofillEnabled(FALSE);
   s4->put_IsPasswordAutosaveEnabled(FALSE);
@@ -161,10 +185,11 @@ bool PluginPage::lock() {
   c4->put_AllowExternalDrop(FALSE);
   if (s_.window) c4->put_DefaultBackgroundColor({255, 17, 17, 17});
   BOOL muted = FALSE;
-  if (FAILED(w8->put_IsMuted(TRUE)) || FAILED(w8->get_IsMuted(&muted)) || !muted) return false;
+  if (FAILED(w8->put_IsMuted(TRUE)) || FAILED(w8->get_IsMuted(&muted)) || !muted) return kGone;
   // everything any part of the page asks for comes to `request`
-  return SUCCEEDED(w22->AddWebResourceRequestedFilterWithRequestSourceKinds(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-                                                                            COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL));
+  const HRESULT h = w22->AddWebResourceRequestedFilterWithRequestSourceKinds(L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                                                                            COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL);
+  return SUCCEEDED(h) ? "" : kGone;
 }
 
 void PluginPage::listen() {
@@ -236,7 +261,7 @@ void PluginPage::listen() {
         const bool browser = k == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
         if (!browser && k != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) return;  // a busy page misses its pong
         soon([browser](PluginPage &p) {
-          if (browser) p.b_.lost();
+          if (browser && p.b_.env_.get() == p.env_.get()) p.b_.lost();
           p.pid_ = 0;
           if (p.on_.ended) p.on_.ended();
         });
@@ -390,14 +415,14 @@ void PluginPage::request(ICoreWebView2WebResourceRequestedEventArgs *a) {
   const Com<ICoreWebView2WebResourceRequestedEventArgs> args(a);
   const auto answer = [w = weak_from_this(), args, hold](const File &f) {
     const auto p = w.lock();
-    if (!p || p->closed_ || !p->b_.env_) return;
+    if (!p || p->closed_) return;
     Com<IStream> body;
     if (!f.body.empty()) *body.out() = SHCreateMemStream(reinterpret_cast<const BYTE *>(f.body.data()), static_cast<UINT>(f.body.size()));
     const std::string head = "Content-Type: " + f.type + "\r\nContent-Length: " + std::to_string(f.body.size()) +
                              "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin"
                              + (p->b_.bare ? std::string() : std::string("\r\nContent-Security-Policy: ") + kPluginCsp);
     Com<ICoreWebView2WebResourceResponse> res;
-    p->b_.env_->CreateWebResourceResponse(body.get(), f.status, f.status == 200 ? L"OK" : L"No", wide(head).c_str(), res.out());
+    p->env_->CreateWebResourceResponse(body.get(), f.status, f.status == 200 ? L"OK" : L"No", wide(head).c_str(), res.out());
     if (res) args->put_Response(res.get());
     if (hold) hold->Complete();
   };
@@ -423,7 +448,7 @@ void PluginPage::request(ICoreWebView2WebResourceRequestedEventArgs *a) {
 void PluginPage::process(int tries) {
   UINT32 frame = 0;
   if (const auto w = web_.as<ICoreWebView2_20>()) w->get_FrameId(&frame);
-  const auto env = b_.env_.as<ICoreWebView2Environment13>();
+  const auto env = env_.as<ICoreWebView2Environment13>();
   if (!env || !frame) return fail("sandbox: the plugin’s process is unknown");
   env->GetProcessExtendedInfos(on<ICoreWebView2GetProcessExtendedInfosCompletedHandler>(
       [this, w = weak_from_this(), frame, tries](HRESULT, ICoreWebView2ProcessExtendedInfoCollection *all) {

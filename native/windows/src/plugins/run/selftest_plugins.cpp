@@ -370,6 +370,19 @@ void SelfTest::plugins() {
     row("plugins-twenty", clean == 20, std::to_string(clean) + " of 20 pages clean; " + found.substr(0, 600));
   }
 
+  // ---- stopped and started, or updated from its folder, while its browser is just going away: it runs every time
+  {
+    std::string seen;
+    int good = 0;
+    for (int i = 0; i < 10; ++i) {
+      js("const P = window.rig.plugins, id = 'org.example.probe', wait = (ms) => new Promise((f) => setTimeout(f, ms));" +
+             std::string(i % 2 ? "await P.reload(id); await wait(" : "await P.stop(id); await wait(") + std::to_string(i * 60) + "); await P.setEnabled(id, true); return await P.start(id);", 20000);
+      if (becomes(kId, "running", 15000)) ++good;
+      else seen += std::to_string(i) + ": " + state(kId) + "; ";
+    }
+    row("plugins-again", good == 10, std::to_string(good) + " of 10 quick restarts and updates run; " + seen);
+  }
+
   // ---- without the script, the CSP and the refused requests: the browser's own flags hold every way out
   {
     Trap trap;

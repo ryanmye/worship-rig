@@ -44,22 +44,31 @@ class PluginBrowser {
     std::function<void(int ms, std::function<void()>)> later;
     std::function<void(const std::string &)> log;
   };
-  explicit PluginBrowser(Setup s) : s_(std::move(s)) {}
+  explicit PluginBrowser(Setup s);
+  ~PluginBrowser();
   /** The self-test only: pages without guard.js, the CSP and the refused requests, to see what the browser's flags hold
    *  back on their own. */
   bool bare = false;
 
  private:
   friend class PluginPage;
-  using Made = std::function<void(Com<ICoreWebView2Controller> page, std::string why)>;
+  using Env = Com<ICoreWebView2Environment>;
+  using Made = std::function<void(Com<ICoreWebView2Controller> page, Env by, std::string why)>;
   void make(HWND parent, const std::wstring &profile, int tries, Made done);
   void controller(HWND parent, const std::wstring &profile, int tries, const Made &done);
   void lost() { env_.reset(); }
+  /** Its process, to wait for its end: a new browser over the old one's folder begins only then. */
+  void runsAs(DWORD pid);
+  bool ending() const { return process_ && WaitForSingleObject(process_, 0) == WAIT_TIMEOUT; }
 
   Setup s_;
-  Com<ICoreWebView2Environment> env_;
+  Env env_;  // for the next page; each page keeps the one that made it
   std::vector<std::function<void(std::string why)>> waiting_;
   std::vector<PluginPage *> pages_;
+  bool tooOld_ = false;  // decided once: later a missing answer means that the browser is going away
+  DWORD pid_ = 0;
+  HANDLE process_ = nullptr;
+  ULONGLONG waitUntil_ = 0;
 };
 
 class PluginPage : public std::enable_shared_from_this<PluginPage> {
@@ -118,7 +127,8 @@ class PluginPage : public std::enable_shared_from_this<PluginPage> {
 
  private:
   void made(Com<ICoreWebView2Controller> c);
-  bool lock();
+  /** "" = locked down, else why the page may not run. */
+  std::string lock();
   void listen();
   void scripts();
   void request(ICoreWebView2WebResourceRequestedEventArgs *a);
@@ -133,6 +143,7 @@ class PluginPage : public std::enable_shared_from_this<PluginPage> {
 
   PluginBrowser &b_;
   Setup s_;
+  PluginBrowser::Env env_;
   Com<ICoreWebView2Controller> ctl_;
   Com<ICoreWebView2> web_;
   bool closed_ = false, navigated_ = false, seen_ = false;
