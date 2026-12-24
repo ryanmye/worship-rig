@@ -19,6 +19,8 @@ class WebView {
     std::function<void(std::string id, yyjson_val *body)> shell;            // 'S'
     std::function<void(const std::string &path, const std::string &range, std::function<void(Response)>)> serve;
     std::function<void(const std::string &url)> external;                   // a link for the browser
+    /** Where the files lie that came with the page's call `key` (__rigWin.withFiles); just before `shell`. */
+    std::function<void(std::string key, std::vector<fs::path>)> files;
     std::function<void()> committed;                                        // another document is in the page now
     std::function<void(bool ok, const std::string &url, int status)> loaded;
     /** `gone`: the browser itself ended, this object is empty; else only the page did. */

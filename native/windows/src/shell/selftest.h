@@ -35,6 +35,7 @@ class SelfTest {
   void feel(const std::string &name = "feel");
   void remote();  // src/remote/selftest_remote.cpp
   void desk();    // src/desk/selftest_desk.cpp
+  void files();   // src/files/selftest_files.cpp
   void plugins();  // src/plugins/run/selftest_plugins.cpp
   void ambient();
   void noDrone();

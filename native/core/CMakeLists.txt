@@ -152,12 +152,6 @@ endforeach()
 # ---- rig_hostkit (lane N1): host-side helpers for the Apple shell and rig-devhost (include/rig/rig_hostkit.h): the
 # patch-pack scanner. Its own static library, independent of rig_core; yyjson from rig_third_party.
 file(GLOB RIG_HOSTKIT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/hostkit/*.cpp)
-if(WIN32)
-  # Not in the Windows app: Delete sounds (its rules are the Mac's Trash and APFS). rig_hostkit_{deletable,trash}_samples
-  # aren't there.
-  set(RIG_HOSTKIT_POSIX "/sample_delete\\.cpp$")
-  list(FILTER RIG_HOSTKIT_SOURCES EXCLUDE REGEX "${RIG_HOSTKIT_POSIX}")
-endif()
 list(SORT RIG_HOSTKIT_SOURCES)
 add_library(rig_hostkit STATIC ${RIG_HOSTKIT_SOURCES})
 target_include_directories(rig_hostkit PUBLIC include PRIVATE src/hostkit)
@@ -258,13 +252,6 @@ if(RIG_BUILD_TESTS)
   # ---- rig_hostkit: unit tests (unit.hostkit-*), the CLI the node parity test drives, and that test
   file(GLOB RIG_HOSTKIT_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/hostkit/*.cpp)
   list(SORT RIG_HOSTKIT_TEST_SOURCES)
-  set(_hk_posix_tests "")
-  if(WIN32)  # the sources left out above
-    set(_hk_posix_tests ${RIG_HOSTKIT_TEST_SOURCES})
-    set(_re "/test_sample_delete\\.cpp$")
-    list(FILTER _hk_posix_tests INCLUDE REGEX "${_re}")
-    list(FILTER RIG_HOSTKIT_TEST_SOURCES EXCLUDE REGEX "${_re}")
-  endif()
   add_executable(rig_hostkit_tests ${RIG_HOSTKIT_TEST_SOURCES})
   target_include_directories(rig_hostkit_tests PRIVATE third_party/doctest src/hostkit)
   # rig_core too (lane N2): the hostkit-core round trip feeds the core the manifest hostkit writes
@@ -279,10 +266,6 @@ if(RIG_BUILD_TESTS)
   foreach(suite ${_hk_suites})
     add_test(NAME unit.${suite} COMMAND rig_hostkit_tests -ts=${suite})
     set_tests_properties(unit.${suite} PROPERTIES LABELS unit)
-  endforeach()
-  rig_test_suites("${_hk_posix_tests}" _hk_skipped)
-  foreach(suite ${_hk_skipped})
-    rig_skipped_test(unit.${suite} "Delete sounds is not in the Windows app (the Mac's Trash)")
   endforeach()
   # lane D52-ui3: the control-plane reserve test drives 12 readers and 4 squatter threads against its own timing
   # checks (pairing < 2 s, a reconnect with PANIC < 2.5 s): never alongside another suite (RUN_SERIAL, not a

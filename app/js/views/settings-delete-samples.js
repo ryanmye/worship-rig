@@ -1,5 +1,5 @@
 // Settings › Sounds & Samples › "Delete sounds…" (lane DELSOUNDS; Ryan 2026-12-02: "option to selectively delete
-// sounds"). The Mac app only: mounted when window.rig has deletableSamples and trashUserSamples (the native shell's
+// sounds"). The Mac app and the Windows app only (there the Recycle Bin, src/files/app_files.cpp): mounted when window.rig has deletableSamples and trashUserSamples (the native shell's
 // 50-samples.js, macOS; RigSamples.swift → rig_hostkit sample_delete.h). Electron and Chrome have no such members, so
 // there is no button there (Electron retires with 2.0, D59); the phones never load Settings and can't call either
 // (R9; remote-ops.js MAC_ONLY_HELPERS).
@@ -17,6 +17,7 @@
 // it back on the same control (by data-testid), else on the step's first one (Back on the confirm step); Tab and
 // Shift+Tab wrap inside the card, as in the GarageBand panel.
 import { songsUsing, bankSongsUsing, usageText } from '../shared/sample-usage.js';
+import { os } from '../shared/platform.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -29,7 +30,7 @@ export function resultText(r) {
   const done = trashed.length - listed;
   const refused = Array.isArray(r.refused) ? r.refused.length : 0;
   const parts = [];
-  if (done) parts.push(`Moved ${plural(done, 'sound')} to the Trash.`);
+  if (done) parts.push(`Moved ${plural(done, 'sound')} to ${os('the Trash')}.`);
   if (listed) parts.push(`Removed ${plural(listed, 'sound')} whose files were already gone from the list.`);
   if (refused) parts.push(`${plural(refused, 'sound')} could not be deleted.`);
   if (!done && !listed && !refused) parts.push('Nothing was deleted.');
@@ -63,7 +64,7 @@ export function mountDeleteSamples(d) {
   let ownsFlag = false;
 
   const button = btn('Delete sounds…', () => open(), { class: 'st-del-open', 'data-testid': 'del-open',
-    title: 'Move sounds you added to the Trash' });
+    title: os('Move sounds you added to the Trash') });
   const titleId = 'st-del-title';
   const closeX = btn('Close', () => close(), { class: 'st-del-close', 'data-testid': 'del-close',
     'aria-label': 'Close Delete sounds' });
@@ -71,8 +72,8 @@ export function mountDeleteSamples(d) {
   const foot = h('div.st-del-foot.st-inline');
   const card = h('div.st-del-card', { tabindex: '-1' },
     h('header.st-del-head', {}, h('h2.st-del-title', { id: titleId, text: 'Delete sounds' }), closeX),
-    h('p.st-hint', { text: 'Only sounds you added (My Samples). Built-in sounds can’t be deleted. Deleted sounds go to '
-      + 'the Trash, so you can put them back.' }),
+    h('p.st-hint', { text: os('Only sounds you added (My Samples). Built-in sounds can’t be deleted. Deleted sounds go to '
+      + 'the Trash, so you can put them back.') }),
     body,
     foot);
   const panel = h('div.st-del', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId,
@@ -237,7 +238,7 @@ export function mountDeleteSamples(d) {
       return p && p.whole && of.length === p.count && p.entries === p.count;
     }).map(([slug]) => slug);
     body.replaceChildren(
-      h('p.st-del-summary', { 'data-testid': 'del-ask', text: `Move ${plural(ids.length, 'sound')} to the Trash?` }),
+      h('p.st-del-summary', { 'data-testid': 'del-ask', text: `Move ${plural(ids.length, 'sound')} to ${os('the Trash')}?` }),
       h('div.st-del-list', { 'data-testid': 'del-usage' }, ...ids.map((id) => {
         const s = have.get(id);
         const songs = usage.get(id);
@@ -256,10 +257,10 @@ export function mountDeleteSamples(d) {
         ? h('p.st-hint', { 'data-testid': 'del-packs', text: `Also removes the pack folder${wholePacks.length === 1
           ? '' : 's'} ${wholePacks.map((x) => `“${x}”`).join(', ')}.` })
         : null,
-      h('p.st-hint', { text: 'To undo: put the files back from the Trash (Finder › Trash › Put Back), then press '
-        + 'Rescan.' }));
+      h('p.st-hint', { text: os('To undo: put the files back from the Trash (Finder › Trash › Put Back), then press '
+        + 'Rescan.') }));
     foot.replaceChildren(
-      btn('Move to Trash', () => run(ids), { 'data-testid': 'del-confirm', class: 'danger' }),
+      btn(os('Move to Trash'), () => run(ids), { 'data-testid': 'del-confirm', class: 'danger' }),
       btn('Back', () => {
         view = 'list';
         render('del-next');
@@ -329,7 +330,7 @@ export function mountDeleteSamples(d) {
       foot.replaceChildren(btn('Try again', () => load(), { 'data-testid': 'del-retry' }),
         btn('Close', () => close(), { 'data-testid': 'del-cancel' }));
     } else if (view === 'working') {
-      body.replaceChildren(h('p.st-del-summary', { 'data-testid': 'del-working', text: 'Moving to the Trash…' }));
+      body.replaceChildren(h('p.st-del-summary', { 'data-testid': 'del-working', text: os('Moving to the Trash…') }));
       foot.replaceChildren();
     } else if (view === 'confirm') renderConfirm();
     else renderList();

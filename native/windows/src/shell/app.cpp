@@ -530,6 +530,7 @@ void App::startPage() {
   KillTimer(hwnd_, kSlowScanTimer);
   web_.on_.log = [this](const std::string &s) { log(s); };
   web_.on_.engine = [this](std::string_view j) { enginePost(j); };
+  web_.on_.files = [this](std::string key, std::vector<fs::path> f) { withCall_[key] = std::move(f); };
   web_.on_.shell = [this](std::string id, yyjson_val *b) { shellCall(id, b); };
   web_.on_.serve = [this](const std::string &p, const std::string &r, std::function<void(Response)> d) { serve(p, r, d); };
   web_.on_.external = [this](const std::string &u) { post([this, u] { openWeb(u); }); };
@@ -548,7 +549,7 @@ void App::startPage() {
 
   std::vector<std::string> problems;
   const std::string config = obj({{"platform", q("windows")}, {"menuOwnsShortcuts", "false"}, {"keepsAwake", "true"}});
-  std::string script = documentStart(paths_.app, kBridgeJs, config, pluginScript() + "\n;\n" + kWindowsJs, &problems);
+  std::string script = documentStart(paths_.app, kBridgeJs, config, pluginScript() + "\n;\n" + kWindowsJs + "\n;\n" + kDropJs, &problems);
   if (launch_.selfTest) script = std::string(kSelfTestHookJs) + "\n;\n" + script;
   for (const auto &p : problems) log(p);
   web_.start(hwnd_, paths_.web, script, launch_.devTools, [this](std::string why) {
@@ -758,6 +759,7 @@ void App::quitNow() {
 }
 
 void App::finish() {
+  ending_ = true;
   if (plugins_) plugins_->quit();  // before the engine and the page they play through
   enginePost(kReleasePage);
   const DWORD pid = web_.browserPid();

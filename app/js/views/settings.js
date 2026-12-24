@@ -1644,6 +1644,16 @@ export function mountSettings(el, ctx) {
           : 'No sample instruments yet.',
     );
     const kids = [];
+    // the Windows app: its own window for a folder or a zip, and what comes of it (page/drop.js); dropping does the same
+    if (r && typeof r.addSamples === 'function') {
+      const add = (kind) => async () => {
+        const did = await r.addSamples(kind);
+        if (did && did.added) renderPacks();
+        renderSamples();
+      };
+      kids.push(btn('Add a folder…', add('folder'), { class: 'st-samples-add', title: 'A sound pack, or a folder that holds '
+        + 'several. You can also drop it on the window' }), btn('Add a zip…', add('zip'), { class: 'st-samples-add-zip' }));
+    }
     if (r && typeof r.openUserSamplesFolder === 'function') kids.push(btn('Open folder', () => openSamplesFolder(), { class: 'st-samples-open' }));
     // no Rescan without server support: the controller would request a route that isn't there (a 404 = console error)
     if (supported) kids.push(btn('Rescan', rescanSamples, { class: 'st-samples-rescan', title: 'Look for new or changed sample instruments' }));
@@ -1794,8 +1804,9 @@ export function mountSettings(el, ctx) {
       samplesPath,
       h('ol.st-howto-steps', {},
         h('li', { text: 'On the Mac, open Settings › Sounds & Samples in Worship Rig and press Open folder.' }),
-        h('li', { text: 'Copy the pack folders you want (a USB stick will do) into the My Samples folder here.' }),
-        h('li', { text: 'Press Rescan. They show up under “My Samples” in the instrument picker.' }),
+        h('li', { text: 'Bring the pack folders you want, or a zip of them, to this PC (a USB stick will do).' }),
+        h('li', { text: 'Drop them on this window, or press Add a folder… or Add a zip…. They show up under “My Samples” in the '
+          + 'instrument picker.' }),
       ),
       h('p.st-hint', { text: 'Importing from GarageBand or Logic itself works on the Mac only. For your own playing only: '
         + 'Apple’s sounds must not be shared or copied to other people.' }));
