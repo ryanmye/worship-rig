@@ -1746,8 +1746,28 @@ struct SmallApp {
  *  machine; `gSegment` is what came of it. The loopback's own are 64 KB, and its receiver asks for more in such steps. */
 bool gWifiSegments = false;
 int gSegment = 0;
+/** Threads that dial thousands of times a second (round 7's squatters, some 130 000 connections in one run) may run out of
+ *  local ports or find the door shut for a moment: they try again. A phone's own dial never does: that one must work. */
+thread_local bool gFlooding = false;
+std::atomic<int> gRefused{0}, gRefusedWhy{0};
 #endif
 int dialBuf(std::uint16_t port, const char *from, int rcvbuf) {
+#if defined(_WIN32)
+  for (int tries = 0; gFlooding && tries < 200; ++tries) {
+    sockaddr_in s{}, a{};
+    s.sin_family = a.sin_family = AF_INET;
+    inet_pton(AF_INET, from, &s.sin_addr);
+    a.sin_port = htons(port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd >= 0 && bind(fd, reinterpret_cast<sockaddr *>(&s), sizeof s) == 0 && connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0)
+      return fd;
+    gRefusedWhy = WSAGetLastError();
+    ++gRefused;
+    close(fd);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+#endif
   const int fd = socket(AF_INET, SOCK_STREAM, 0);
 #if defined(_WIN32)
   if (gWifiSegments) {
@@ -1765,7 +1785,11 @@ int dialBuf(std::uint16_t port, const char *from, int rcvbuf) {
   a.sin_family = AF_INET;
   a.sin_port = htons(port);
   a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  REQUIRE(connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0);
+  const bool in = connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0;
+#if defined(_WIN32)
+  if (!in) MESSAGE("connect from " << std::string(from) << ": Windows error " << WSAGetLastError());
+#endif
+  REQUIRE(in);
 #if defined(_WIN32)
   if (gWifiSegments) {
     int len = sizeof gSegment;
@@ -1773,6 +1797,12 @@ int dialBuf(std::uint16_t port, const char *from, int rcvbuf) {
   }
 #endif
   return fd;
+}
+/** This thread is a squatter (see gFlooding). */
+void flooding() {
+#if defined(_WIN32)
+  gFlooding = true;
+#endif
 }
 std::string staticGet(const std::string &path, const char *ver = "HTTP/1.1") {
   return "GET " + path + " " + ver + "\r\nHost: 127.0.0.1:8450\r\n\r\n";
@@ -2064,6 +2094,56 @@ TEST_SUITE("hostkit-remote-round6") {
     close(l);
   }
 
+  TEST_CASE("Windows: what a sender sees of a reader at 24 KB/s, with ordinary segments (told, not judged)") {
+    const int l = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in at{};
+    at.sin_family = AF_INET;
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    REQUIRE(bind(l, reinterpret_cast<sockaddr *>(&at), sizeof at) == 0);
+    socklen_t len = sizeof at;
+    REQUIRE(getsockname(l, reinterpret_cast<sockaddr *>(&at), &len) == 0);
+    REQUIRE(listen(l, 1) == 0);
+    gWifiSegments = true;
+    const int phone = dialBuf(ntohs(at.sin_port), "127.0.0.1", 64 * 1024);
+    gWifiSegments = false;
+    const int fd = sys::accept(l, nullptr, nullptr);
+    REQUIRE(fd >= 0);
+    sys::setUp(fd);
+    std::atomic<bool> stop{false};
+    std::thread reader([&] {
+      char b[2458];
+      while (!stop) {
+        pollfd p{phone, POLLIN, 0};
+        if (poll(&p, 1, 20) > 0) recv(phone, b, sizeof b, 0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      }
+    });
+    const std::string chunk(Server::kStreamChunk, 'x');
+    const std::int64_t t0 = msNow();
+    std::int64_t last = t0;
+    std::string steps;
+    std::ptrdiff_t burst = 0;
+    while (msNow() - t0 < 12000) {
+      const std::ptrdiff_t n = sys::send(fd, chunk.data(), chunk.size());
+      if (n > 0) {
+        if (msNow() - last > 60) {
+          steps += " +" + std::to_string(msNow() - last) + " ms after " + std::to_string(burst / 1024) + " KB,";
+          burst = 0;
+        }
+        burst += n;
+        last = msNow();
+        continue;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    stop = true;
+    reader.join();
+    MESSAGE("the sender could go on" << steps);
+    sys::closeSocket(fd);
+    close(phone);
+    close(l);
+  }
+
   TEST_CASE("Windows: a page load at 24 KB/s keeps its place, on a network with ordinary segments") {
     SmallApp a;
     V2Fixture f(true, relaxed(), false, a.app);  // the send buffer Windows gives the app
@@ -2308,6 +2388,7 @@ TEST_SUITE("hostkit-remote-round7") {
     } joinAll{stop, squat};
     for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5"}) {
       squat.emplace_back([&, ip] {
+        flooding();
         int prev = -1;
         while (!stop) {
           const int fd = dialBuf(f.port(), ip, 0);
@@ -2321,6 +2402,7 @@ TEST_SUITE("hostkit-remote-round7") {
       // switch-on A B1: and from the same addresses, bare WebSocket upgrades that never authenticate, re-opened as
       // soon as the server closes them (they held the reserve: pairing 1/30, a v1 PANIC reconnect 0/30)
       squat.emplace_back([&, ip] {
+        flooding();
         while (!stop) holdUpgrade(f.port(), ip, stop);
       });
     }
@@ -3802,6 +3884,7 @@ TEST_SUITE("hostkit-remote-round7") {
     } joinAll{stop, squat};
     for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5"}) {  // round 7's two kinds
       squat.emplace_back([&, ip] {
+        flooding();
         int prev = -1;
         while (!stop) {
           const int fd = dialBuf(f.port(), ip, 0);
@@ -3813,6 +3896,7 @@ TEST_SUITE("hostkit-remote-round7") {
         if (prev >= 0) close(prev);
       });
       squat.emplace_back([&, ip] {
+        flooding();
         while (!stop) holdUpgrade(f.port(), ip, stop);
       });
     }
@@ -3831,6 +3915,9 @@ TEST_SUITE("hostkit-remote-round7") {
     for (auto &th : squat) th.join();
     for (auto &r : readers) CHECK(!r->eof);
     CHECK(Server::kReserveProvenFloorMs == 750);
+#if defined(_WIN32)
+    MESSAGE("squatters' dials that failed: " << gRefused.load() << ", the last with Windows error " << gRefusedWhy.load());
+#endif
   }
 }
 

@@ -202,6 +202,11 @@ struct Server::Client {
   bool between() const { return keepAlive && !responding && fileFd < 0 && out.empty(); }
   /** Round 5 B5-1 / N5-5: a response (or a closing reply) that has not moved for `ms`: its reader stopped. */
   bool stalled(std::int64_t now, std::int64_t ms) const {
+#if defined(_WIN32)
+    // Windows tells of a slow reader's progress in steps (16 KB pieces taken, a window opened by halves): one that has
+    // moved over a second and more may pause twice as long between two of them. One that never did has the usual time
+    if (markAt > respAt) ms *= 2;
+#endif
     return (fileFd >= 0 || !out.empty()) && now - progressAt >= ms;
   }
   // round 6 S6-1: how fast the response now going out moves (bytes sent, sampled about once a second)
@@ -225,6 +230,10 @@ struct Server::Client {
   bool healthy(std::int64_t now) const {
     if (!inFlight()) return false;
     if (now - respAt < Server::kHealthyGraceMs) return true;
+#if defined(_WIN32)
+    // up to its last step, not to now: a step on its way would count as time without bytes. A stop is `stalled`'s
+    now = progressAt;
+#endif
     const std::int64_t span = std::max<std::int64_t>(1, now - prevAt);
     return static_cast<std::int64_t>(sentTotal - prevBytes) * 1000 >= Server::kHealthyBps * span;
   }
@@ -336,7 +345,12 @@ bool Server::start(const StartOptions &opt, std::string *err) {
     break;
   }
   if (listenFd_ < 0) return fail("no free port");
-  if (::listen(sys::raw(listenFd_), 16) != 0) return fail("listen");
+#if defined(_WIN32)
+  constexpr int kBacklog = 200;  // full, Windows refuses a phone outright; other systems let it knock again by itself
+#else
+  constexpr int kBacklog = 16;
+#endif
+  if (::listen(sys::raw(listenFd_), kBacklog) != 0) return fail("listen");
   sys::setUp(listenFd_);
   sockaddr_storage bound{};
   socklen_t bl = sizeof bound;
