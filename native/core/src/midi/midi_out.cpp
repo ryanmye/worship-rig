@@ -393,11 +393,10 @@ void MidiOut::run(double t, const Ev &e) {
       for (std::size_t i = 0; i < voices_.size() && was == voices_.size(); ++i)
         if (voices_[i].ch == e.ch && voices_[i].sn == e.sn) was = i;
       const bool had = was < voices_.size();
-      if (e.dest >= 0 && !(had && e.sn == e.to) && there(dests_[static_cast<std::size_t>(e.dest)])) {
+      if (had && e.sn == e.to && voices_[was].dest == e.dest) break;  // the same note goes on
+      if (e.dest >= 0 && there(dests_[static_cast<std::size_t>(e.dest)])) {
         strike(e.dest, e.to, e.b[0], t);
         voices_.push_back({e.ch, e.to, e.dest, 0});
-      } else if (e.dest >= 0 && had) {
-        break;
       }
       if (had) drop(was, t);
       break;

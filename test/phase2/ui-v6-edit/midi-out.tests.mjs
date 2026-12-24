@@ -40,7 +40,6 @@ export async function midiOutEditTests({ T, page, ev, until, tid, toEdit, assert
       await page.press(`${tid('v6e-midiout-bank')} input >> nth=0`, 'Enter');
       await page.click(tid('v6e-midiout-only'));
       assert.deepEqual(await out(), { port: 'Juno', channel: 3, program: 12, bank: 640, only: true });
-      await page.screenshot({ path: '/Users/pengye/Documents/projects/tier2/lanes/midiout/mo.png' });
       await page.fill(el('program', 'input'), '900');
       await page.press(el('program', 'input'), 'Enter');
       assert.deepEqual(await out(), { port: 'Juno', channel: 3, only: true }, 'not a program: none, and no bank');

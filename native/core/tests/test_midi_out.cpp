@@ -238,6 +238,19 @@ TEST_SUITE("midiout") {
     CHECK(r.synth("1", 2).program == 39);
   }
 
+  TEST_CASE("a mono line that goes on in the next song, whose synth isn't there, ends on the old one") {
+    Rig r;
+    r.song(songOf(place(kJuno, R"("mono":"lowest")")));
+    r.on(67);
+    r.song(songOf(place(R"({"port":"Gone"})", R"("mono":"lowest")")));
+    CHECK(r.sounding() == 1);
+    r.on(60);
+    CHECK(r.sounding() == 0);
+    r.off(60);
+    r.off(67);
+    CHECK(r.sounding() == 0);
+  }
+
   TEST_CASE("PANIC, Fade out, the place switched off, another setting under held keys, quitting") {
     Rig r;
     r.song(songOf(place(kJuno)));
@@ -373,7 +386,8 @@ TEST_SUITE("midiout") {
   TEST_CASE("whatever happens, nothing hangs") {
     const char *more = std::getenv("RIG_MIDIOUT_SEEDS");  // the suite takes a few, a night takes thousands
     const unsigned last = more ? static_cast<unsigned>(std::atoi(more)) : 6;
-    for (unsigned seed = 1; seed <= last; ++seed) {
+    const char *from = std::getenv("RIG_MIDIOUT_FROM");
+    for (unsigned seed = from ? static_cast<unsigned>(std::atoi(from)) : 1; seed <= last; ++seed) {
       CAPTURE(seed);
       std::mt19937 g(seed);
       const auto P = [&](int percent) { return static_cast<int>(g() % 100) < percent; };

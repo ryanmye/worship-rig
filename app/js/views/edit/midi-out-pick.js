@@ -28,6 +28,12 @@ export function midiOutPick(ctx, { path, read, testid }) {
     const cur = now();
     if (cur) ctx.set(path, { ...cur, ...patch });
   };
+  let typed = false; // a field was just left: it shows what the song took, also while it still has the focus
+  const entered = (patch) => {
+    typed = true;
+    change(patch);
+    render(true);
+  };
   const port = h('select.select-input');
   const channel = h('select.select-input', {}, ...Array.from({ length: 16 }, (_, i) => h('option', {
     value: String(i + 1), text: String(i + 1) })));
@@ -39,14 +45,12 @@ export function midiOutPick(ctx, { path, read, testid }) {
   port.addEventListener('change', () => ctx.set(path, port.value ? { channel: 1, ...now(), port: port.value } : null));
   channel.addEventListener('change', () => change({ channel: Number(channel.value) }));
   program.addEventListener('change', () => {
-    change({ program: int(program.value, 1, 128) });
-    render(true);
+    entered({ program: int(program.value, 1, 128) });
   });
   const bank = () => {
     const a = int(msb.value, 0, 127);
     const b = int(lsb.value, 0, 127);
-    change({ bank: a === null && b === null ? null : (a || 0) * 128 + (b || 0) });
-    render(true);
+    entered({ bank: a === null && b === null ? null : (a || 0) * 128 + (b || 0) });
   };
   msb.addEventListener('change', bank);
   lsb.addEventListener('change', bank);
@@ -91,7 +95,10 @@ export function midiOutPick(ctx, { path, read, testid }) {
       : m?.program ? 'The program is sent when the song comes up.' : '');
   }
   render();
-  const offs = [ctx.subscribe(() => render()), ctl ? ctx.listen?.(ctl, 'midi-out-routing', () => render()) : null,
+  const offs = [ctx.subscribe(() => {
+    render(typed);
+    typed = false;
+  }), ctl ? ctx.listen?.(ctl, 'midi-out-routing', () => render()) : null,
     () => only.destroy()];
   return {
     el: row,
