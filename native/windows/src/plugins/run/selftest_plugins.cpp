@@ -534,6 +534,28 @@ void SelfTest::plugins() {
   row("plugins-pause", still && left < 0.001f && yes(not_now, "Pause all") && yes(gone, "\"ok\":true") && yes(gone, ",0]") && !files,
       "stopped " + std::string(still ? "yes" : "no") + ", loudest " + std::to_string(left) + "; start while paused: " + not_now + "; removed: " + (e.empty() ? gone : e) + (files ? "; ITS FOLDER STAYED" : ""));
 
+  // ---- it floods: the app doesn't feel it, the plugin is suspended until Worship Rig starts again
+  js("const P = window.rig.plugins; await P.install(); const p = (await P.list()).plugins[0]; await P.approve(p.id, p.version, p.permissions); return await P.start(p.id);", 60000);
+  becomes(kId, "running", 30000);
+  const auto gap = [&](int ms) {
+    double worst = 0;
+    const auto end2 = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (std::chrono::steady_clock::now() < end2) {
+      const auto t0 = std::chrono::steady_clock::now();
+      ui([] {});
+      worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return worst;
+  };
+  const double calm = gap(1000);
+  probe(kId, "setTimeout(() => { const h = window.webkit.messageHandlers.rigPlugin; const flood = () => { for (let i = 0; i < 20000; ++i) h.postMessage('{\"v\":1,\"t\":\"call\",\"id\":' + i + ',\"method\":\"rig.info\"}'); setTimeout(flood, 0); }; flood(); }, 20); return 1;", 3000);
+  const double busy = gap(5000);
+  const std::string over = state(kId);
+  const std::string no = js("return await window.rig.plugins.start('org.example.probe');", 5000);
+  row("plugins-flood", over.rfind("suspended", 0) == 0 && yes(no, "suspended") && busy < 500, over + "; the app's own thread waited " + std::to_string(static_cast<int>(busy)) + " ms at most, " + std::to_string(static_cast<int>(calm)) + " before; start: " + no);
+  js("return await window.rig.plugins.remove('org.example.probe');", 20000);
+
   std::vector<std::string> errors;
   ui([&] { errors = app_.pageErrors_; });
   row("plugins-console", errors.empty(), errors.empty() ? "no error in the app's page" : errors[0].substr(0, 500));
@@ -588,6 +610,17 @@ void SelfTest::ambient() {
   feel("ambient-feel");
   js("const t = [...document.querySelectorAll('button, [role=tab]')].find((x) => x.offsetParent && /Ambient/.test(x.textContent + (x.title || '') + (x.getAttribute('aria-label') || ''))); t?.click(); await new Promise((r) => setTimeout(r, 1200));", 5000);
   picture("ambient");
+  js("window.__rig.ctx.openSettings('plugins'); await new Promise((r) => setTimeout(r, 1500));", 5000);
+  picture("settings-plugins");
+  js("await window.rig.plugins.openWindow('com.ryanmye.ambient'); window.__rig.ctx.closeSettings(); await new Promise((r) => setTimeout(r, 4000));", 8000);
+  const auto shot = std::make_shared<std::promise<bool>>();
+  auto shown = shot->get_future();
+  ui([&] {
+    const auto w = app_.plugins_->window(id);
+    if (w && w->loaded()) w->page()->screenshot(app_.launch_.out / "ambient-window.png", [shot](bool ok) { shot->set_value(ok); });
+    else shot->set_value(false);
+  });
+  row("ambient-window", shown.wait_for(std::chrono::seconds(20)) == std::future_status::ready && shown.get(), "its own window opened (ambient-window.png)");
   row("ambient-plays", top > 0.005f && on > 0.002f && playing.find("play.notes") != std::string::npos && playing.find("sounds.play") != std::string::npos,
       "loudest " + std::to_string(on) + " (" + std::to_string(quiet) + " before); " + (e.empty() ? r : e) + "; calls: " + playing + " its log: " + logs.substr(0, 600));
   js("window.__rig.controller.panic(); await new Promise((r) => setTimeout(r, 7000));", 12000);

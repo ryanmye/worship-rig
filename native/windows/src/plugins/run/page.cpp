@@ -336,6 +336,15 @@ void PluginPage::probe(const std::string &js, std::function<void(std::string)> d
       });
 }
 
+void PluginPage::screenshot(const fs::path &png, std::function<void(bool)> done) {
+  Com<IStream> file;
+  if (!web_ || FAILED(SHCreateStreamOnFileEx(png.c_str(), STGM_CREATE | STGM_READWRITE, FILE_ATTRIBUTE_NORMAL, TRUE, nullptr, file.out()))) return done(false);
+  web_->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, file.get(), on<ICoreWebView2CapturePreviewCompletedHandler>([done, file](HRESULT r) {
+    file->Commit(STGC_DEFAULT);
+    done(SUCCEEDED(r));
+  }).get());
+}
+
 // ---- requests ------------------------------------------------------------------------------------------------------
 
 static std::optional<std::string> unescaped(std::string_view s) {

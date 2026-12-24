@@ -106,6 +106,7 @@ class PluginPage : public std::enable_shared_from_this<PluginPage> {
   DWORD pid() const { return pid_; }
   /** The self-test: JS in the page's own world, its value as JSON. */
   void probe(const std::string &js, std::function<void(std::string)> done);
+  void screenshot(const fs::path &png, std::function<void(bool)> done);
   /** The self-test: a DevTools call (Page.crash). */
   void devtools(const std::string &method, const std::string &params) { cdp(method, params); }
 
