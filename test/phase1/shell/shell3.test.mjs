@@ -270,6 +270,7 @@ test('store.set(): every PARAMS entry (incl. slots.<i>.width/eq, fx.eq, fx.comp)
       if (e.unit !== 'bool' && e.unit !== 'enum') {
         assert.equal(s.set(p, Number.NaN), false, `${p} NaN refused`);
         assert.equal(s.set(p, 'x'), false, `${p} string refused`);
+        if (e.unit === 'text') continue; // SEQ (D106): no range
         s.set(p, e.max + 1000);
         // ATTACK (D72): an offAbsent row at its off value is an absent field
         assert.equal(at(p), e.offAbsent && e.max === e.default ? undefined : e.max, `${p} clamps high`);

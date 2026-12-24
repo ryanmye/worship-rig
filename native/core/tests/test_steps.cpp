@@ -189,8 +189,9 @@ TEST_SUITE("steps") {
       if (pedal) p.e.off(60, 0.8), p.e.on(65, 1.0);  // every key was up; the pedal carries the pattern
       else p.e.on(65, 1.0), p.e.off(60, 1.05);
       p.e.until(2.0);
+      if (pedal) p.e.off(65, 2.0);
       p.e.on(67, 2.0);
-      p.e.off(65, 2.02);
+      if (!pedal) p.e.off(65, 2.02);
       p.e.until(5);
       const auto n = on();
       REQUIRE(n.size() >= 19);
@@ -572,6 +573,7 @@ TEST_SUITE("steps") {
         const bool late = c.op == 'N' && c.frame > fr(t + 0.02);
         CHECK_FALSE(late);
         if (c.op == 'N') open[c.channel * 1000 + c.note] = 1;
+        if (c.op == 'L') open[c.channel * 1000 + c.note] = 0, open[c.channel * 1000 + c.note2] = 1;  // the Bass place's mono line
         if (c.op == 'F' || c.op == 'D') open[c.channel * 1000 + c.note] = 0;
         if (c.op == 'A' || c.op == 'K')
           for (auto &[n, o] : open) o = 0;

@@ -994,7 +994,7 @@ export function mountInstrument(host, ctx, opts, env) {
     feel.el.dataset.testid = 'v6e-arp-feel';
     const arpSay = h('p.v6e-hint', { 'aria-live': 'polite', 'data-testid': 'v6e-arp-say' });
     const own = buildSteps(binder, heard); // SEQ (D106)
-    const arpBox = h('div.v6e-arpbox', {}, how.el, own.starts, rate.el, octaves.el, length.el, own.el, own.swing, feel.el);
+    const arpBox = h('div.v6e-arpbox', {}, own.el, how.el, rate.el, octaves.el, length.el, own.swing, feel.el);
     Object.assign(pane.ctl, { chord, bass, arp, arpOrder: how, arpRate: rate, arpOctaves: octaves, arpLength: length, arpFeel: feel });
     const web = browserEngine(ctx.engine) ? ' In this browser you hear your own notes; it plays in the Worship Rig app.'
       : '';
@@ -1094,14 +1094,15 @@ export function mountInstrument(host, ctx, opts, env) {
       refresh();
     });
     const el = h('div.v6e-stepbox', {}, grid.el, say, h('div.v6e-row', {},
-      h('div.v6e-choice.is-seg', { 'data-testid': 'v6e-step-plays' }, cap, plays.el), long.el, count.el));
+      h('div.v6e-choice.is-seg', { 'data-testid': 'v6e-step-plays' }, cap, plays.el), long.el),
+      h('div.v6e-row', {}, starts.el, count.el));
     Object.assign(pane.ctl, { stepsOn: toggle, steps: grid, stepsStart: starts, stepsCount: count, arpSwing: swing });
     return {
-      toggle: toggle.el, starts: starts.el, swing: swing.el, el,
+      toggle: toggle.el, swing: swing.el, el,
       show(yes) {
         on = yes;
         toggle.el.hidden = !yes && !playsSteps();
-        for (const x of [starts.el, el]) x.hidden = !yes;
+        el.hidden = !yes;
         const sl = here();
         swing.el.hidden = !yes || /\/8$/.test(ctx.song()?.timeSig || '') || !['1/8', '1/16'].includes(sl.arpRate || '1/8');
       },
