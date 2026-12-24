@@ -226,7 +226,8 @@ onmessage = async (e) => {
 )JS";
 const char kWindowHtml[] = R"(<!doctype html><meta charset="utf-8"><title>Not this title</title><script>window.inline = 1;</script>
 <body><h1>Probe</h1><input id="i"><script type="module" src="window.js"></script></body>)";
-const char kWindowJs2[] = R"JS(window.got = []; rigWindow.onMessage((d) => { got.push(d); rigWindow.send({ back: d }); }); rigWindow.send({ up: 1 });)JS";
+const char kWindowJs2[] = R"JS(window.got = []; rigWindow.onMessage((d) => { got.push(d); rigWindow.send({ back: d }); }); rigWindow.send({ up: 1 });
+window.felt = []; for (const k of ['pointerdown', 'pointerup', 'keydown']) addEventListener(k, (e) => felt.push([k, e.isTrusted, e.key || `${Math.round(e.clientX)},${Math.round(e.clientY)}`, e.ctrlKey]), true);)JS";
 const char kManifest[] = R"({"api":"1.7","id":"org.example.probe","name":"Probe é","version":"1.0.0","kind":"integration","minRig":"2.0.0",
 "entry":"main.js","author":"Worship Rig","license":"MIT","integration":{},"panel":{"title":"Probe"},
 "permissions":{"read":["song"],"actions":["transposeBy"],"notify":true,"play":true,"panel":true,"sounds":true,"window":true,"keys":true,"songs":true,
@@ -659,7 +660,10 @@ void SelfTest::plugins() {
       add(vk, 0);
       add(vk, KEYEVENTF_KEYUP);
       if (ctrl) add(VK_CONTROL, KEYEVENTF_KEYUP);
-      SendInput(n, i, sizeof *i);
+      for (UINT k = 0; k < n; ++k) {  // as fast as a person at most
+        SendInput(1, i + k, sizeof *i);
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+      }
       std::this_thread::sleep_for(std::chrono::milliseconds(500));
     };
     bool front = false;
@@ -677,17 +681,26 @@ void SelfTest::plugins() {
     click[0].type = click[1].type = INPUT_MOUSE;
     click[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
     click[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
-    if (front) SendInput(2, click, sizeof *click);
+    for (int k = 0; front && k < 2; ++k) {
+      SendInput(1, click + k, sizeof *click);
+      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
     const std::string allowed = probe(kId, "const a = await t.call('sounds.import'); return a.ok || a.code;");
     if (front) key(VK_RIGHT, true), key(VK_LEFT, true), key(VK_ESCAPE, false);
     const std::string arrived = probe(kId, "document.getElementById('i').focus(); return document.hasFocus();", 5000, true);
     if (front) key(VK_RIGHT, true);  // in a text field it moves the cursor
     count();
-    ui([&] { host.shown = false; });
+    const std::string felt = probe(kId, "return { felt, w: innerWidth, h: innerHeight };", 5000, true);
+    std::string why;
+    ui([&] {
+      if (const auto w = host.window(kId)) why = w->inputWhy();
+      why += "; told " + std::to_string(host.stats["window.input"]) + " inputs, " + std::to_string(host.stats["window.song"]) + " songs";
+      host.shown = false;
+    });
     probe(kId, "return await t.call('window.close');");
     const std::string detail = "add sounds before a click: " + shut + ", after: " + allowed + "; Ctrl+Right " + std::to_string(next - n0) + "x, Ctrl+Left " + std::to_string(prev - p0) + "x, Esc " +
-                               std::to_string(panic - e0) + "x; the page has the keyboard: " + arrived;
+                               std::to_string(panic - e0) + "x; the page has the keyboard: " + arrived + "; it felt " + felt + "; " + why;
     if (!front || arrived != "true") row("plugins-window-keys", true, "NOT TESTED: this machine gives the window no keyboard; " + detail);
     else row("plugins-window-keys", shut == "\"refused\"" && allowed == "true" && next - n0 == 1 && prev - p0 == 1 && panic - e0 == 1, detail);
     hush();
