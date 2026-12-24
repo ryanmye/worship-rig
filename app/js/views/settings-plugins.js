@@ -27,7 +27,7 @@
 //   Pause all     (lane PL7) stops every running integration; none starts and no export fires until Resume.
 // The overlay (the sheet and Remove's confirmation) sets data-gb-import on <html> while open: the flag settings.js,
 // main.js, the subpages and the v6 Settings read as "a panel over Settings owns Esc", so Esc closes the overlay only.
-import { os } from '../shared/platform.js';
+import { isWindows, os } from '../shared/platform.js';
 import { cleanPluginName, cleanPluginText } from '../shared/plugin-text.js';
 import { pluginsSummary } from '../shared/plugin-summary.js';
 import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, parseField, HEARING_WORDS, UNSIGNED_LINE,
@@ -159,7 +159,8 @@ export function mountPlugins(d) {
   const pausedLine = h('p.st-pl-safe', { 'data-testid': 'pl-paused', hidden: true,
     text: 'Paused: no integration runs and no pedal or MIDI button reaches one until you resume.' });
   const safe = h('p.st-pl-safe', { 'data-testid': 'pl-safe-start', hidden: true,
-    text: 'Safe start: plugins were not started automatically this time (⌥ was held at launch, or RigPluginsOff is '
+    text: isWindows() ? 'Safe start: plugins were not started automatically this time (Shift was held at launch). Run starts one.'
+      : 'Safe start: plugins were not started automatically this time (⌥ was held at launch, or RigPluginsOff is '
       + 'set). Run starts one.' });
   const listEl = h('div.st-pl-list', { role: 'list', 'aria-label': 'Installed plugins', 'data-testid': 'pl-list' });
   const intro = h('p.st-hint', { 'data-testid': 'pl-intro' });

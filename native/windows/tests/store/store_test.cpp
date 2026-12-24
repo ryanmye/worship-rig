@@ -688,7 +688,7 @@ TEST_SUITE("store") {
     // a quit between the two moves: the old folder comes back; nothing else of the user's is touched
     const fs::path w3 = *pack::makeWork(samples);
     fs::create_directories(w3 / "old-x");
-    fs::rename(to, w3 / "old-x/Test sounds");
+    fs::rename(to, disk::join(w3, "old-x/Test sounds"));
     write(samples / "Mine/a.wav", "x");
     write(samples / ".rig-pack-notes/a.wav", "x");
     pack::leftovers(samples);

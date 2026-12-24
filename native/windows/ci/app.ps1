@@ -169,7 +169,10 @@ else {
       $old = Start-Process -PassThru powershell -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 6' -WindowStyle Hidden
       $null = $old.Handle
       Set-Content "$to\app\old-version.txt" 'x'
-      $p = Start-Process -Wait -PassThru (Join-Path $release "$base-setup.exe") -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/RIGUPDATE=1', "/RIGPID=$($old.Id)", "/LOG=`"$(Join-Path $logs 'update.log')`""
+      # not -Wait: that would also wait for the app it opens
+      $p = Start-Process -PassThru (Join-Path $release "$base-setup.exe") -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/RIGUPDATE=1', "/RIGPID=$($old.Id)", "/LOG=`"$(Join-Path $logs 'update.log')`""
+      $null = $p.Handle
+      if (-not $p.WaitForExit(5 * 60 * 1000)) { Say 'The setup did not end in 5 minutes.'; $p.Kill($true) }
       $waited = $old.HasExited
       for ($i = 0; $i -lt 40 -and -not ($again = Get-Process 'Worship Rig' -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
       # the app may have read its line already: then its log says so

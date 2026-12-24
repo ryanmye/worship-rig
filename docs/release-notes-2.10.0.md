@@ -1,5 +1,3 @@
-(Draft.)
-
 Worship Rig 2.10 is about where the sound comes out: headphones, interfaces, and a Mac that has nothing plugged in.
 
 ### Headphones and interfaces
@@ -32,3 +30,8 @@ Your songs and sounds are as they were.
 
 From 2.0.2 or later: Settings › About › **Update and restart**. From an older version: download 2.10, open the .dmg and
 drag Worship Rig over the old app; your songs stay. Needs macOS 14.5 or later.
+
+### Intel Macs
+
+`Worship-Rig-x64.dmg` is for Macs with an Intel processor, from macOS 14.5. It has only been tested on GitHub's Intel Macs, so try it
+at home before you play it in a service.
