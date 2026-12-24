@@ -35,6 +35,19 @@ struct In {
 
 }  // namespace
 
+bool plainName(std::string_view s) {
+  if (s.empty() || s.size() > 255 || s.back() == '.' || s.back() == ' ') return false;
+  if (const auto j = J::parse(rigplug::quoted(s)); !j || j->str() != s) return false;  // bytes that aren't UTF-8 came back changed
+  if (std::any_of(s.begin(), s.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20 || std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos; }))
+    return false;
+  std::string stem(s.substr(0, s.find('.')));
+  while (!stem.empty() && stem.back() == ' ') stem.pop_back();
+  for (char &c : stem) c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c;
+  static const std::set<std::string> devices = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"};
+  if (devices.contains(stem)) return false;
+  return !(stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '0' && stem[3] <= '9');
+}
+
 Result<std::vector<Item>> scan(const std::filesystem::path &zip, const Limits &l) {
   const auto bad = [](const std::string &m) { return Error{"invalid", "the package " + m}; };
   In in(zip);
@@ -49,7 +62,7 @@ Result<std::vector<Item>> scan(const std::filesystem::path &zip, const Limits &l
   if (u16(t, e + 4) || u16(t, e + 6) || u16(t, e + 8) != count) return bad("spans disks");
   if (count == 0xFFFF || cdSize == 0xFFFFFFFF || cdAt == 0xFFFFFFFF) return bad("is zip64");
   if (count > l.files + 512 + l.files / 4) return bad("has too many entries");
-  if (cdSize > 16u << 20 || !in.read(cdAt, cdSize, cd)) return bad("has a damaged directory");
+  if (cdSize > (l.anyone ? 64u : 16u) << 20 || !in.read(cdAt, cdSize, cd)) return bad("has a damaged directory");
 
   std::vector<Item> out;
   std::int64_t total = 0;
@@ -69,7 +82,7 @@ Result<std::vector<Item>> scan(const std::filesystem::path &zip, const Limits &l
     const bool encrypted = u16(cd, p + 8) & 1;
     p += 46 + nlen + u16(cd, p + 30) + u16(cd, p + 32);
     for (const char c : i.name)
-      if (c < 0x20 || c == 0x7F) return bad("has a non-ASCII file name");
+      if (l.anyone ? static_cast<unsigned char>(c) < 0x20 : c < 0x20 || c == 0x7F) return bad("has a non-ASCII file name");
     if (encrypted) return bad("is encrypted (" + i.name + ")");
     if (i.name.starts_with("/")) return bad("has an absolute path (" + i.name + ")");
     if (i.name.find('\\') != std::string::npos) return bad("has a backslash in " + i.name);
@@ -77,6 +90,7 @@ Result<std::vector<Item>> scan(const std::filesystem::path &zip, const Limits &l
     if (dir) i.name.pop_back();
     const std::vector<std::string> segs = split(i.name, '/');
     if (std::find(segs.begin(), segs.end(), "..") != segs.end()) return bad("has a '..' path (" + i.name + ")");
+    if (l.anyone && std::any_of(segs.begin(), segs.end(), [](const std::string &s) { return s == "__MACOSX" || s.starts_with("."); })) continue;
     if (std::find(segs.begin(), segs.end(), "__MACOSX") != segs.end()) return bad("has an archive's __MACOSX folder");
     for (const std::string &s : segs)
       if (s.starts_with(".")) return bad("has a dot file (" + i.name + ")");
@@ -86,7 +100,8 @@ Result<std::vector<Item>> scan(const std::filesystem::path &zip, const Limits &l
       if (type && type != 0100000 && type != 0040000) return bad("has a special file (" + i.name + ")");
       if (type == 0040000 && !dir) return bad("has a folder without a slash (" + i.name + ")");
     }
-    if (!validRelativePath(i.name)) return bad("has a file name that is not allowed (" + rigplug::quoted(i.name) + ")");
+    if (l.anyone ? !std::all_of(segs.begin(), segs.end(), plainName) : !validRelativePath(i.name))
+      return bad("has a file name that is not allowed (" + rigplug::quoted(i.name) + ")");
     if (dir) continue;
     total += i.size;
     if (out.size() + 1 > l.files || total > l.bytes || i.size > l.file)

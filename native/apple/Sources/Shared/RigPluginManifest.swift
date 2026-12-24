@@ -69,7 +69,7 @@ enum RigPluginActions {
         "moveSetlist",
         "setCurrentSetlist", "setChart", "chartHistory", "notesHistory",
         "setMidiLearn", "setKeyboard", "importJSON", "applyDeviceSettings", "topUpPacks", "seedFactory", "setClick",
-        "keepCurrent", "restoreKept", "allowOverwrite", "setReadOnly", "reload", "update", "setOutputName",
+        "keepCurrent", "restoreKept", "allowOverwrite", "setReadOnly", "reload", "update", "setOutputName", "setOutputComp",
         "deletableSamples", "trashUserSamples", "set", "op",
     ]
     /// PL1 review N9 (proposal inconsistency (m)): ACTIONS has library and song edits, disk writes and an audio

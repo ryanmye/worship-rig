@@ -2,6 +2,7 @@
 #pragma once
 #include "com.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -11,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "bring.h"
 #include "desk_win.h"
 #include "files.h"
 #include "remote_shell.h"
@@ -111,6 +113,10 @@ class App {
   void hideMain();                // closed with the tray on
   void tellTray();
   std::string trayState();
+  void opBring();                 // src/files/app_files.cpp, with the next three
+  void bringIn(std::vector<fs::path> from, Reply reply);
+  bool askFrom(std::function<bool()> onUi);  // the worker waits for an answer of the person's
+  std::string trash(const fs::path &p);      // any thread
   void opPlugins();
   std::string pluginScript();
   void launchPlugins();
@@ -206,6 +212,9 @@ class App {
   std::unique_ptr<Desk> desk_;           // the shortcuts and the icon by the clock; from the window to finish()
   StartEntry startEntry_;
   std::unique_ptr<rigup::Updates> update_;
+  std::map<std::string, std::vector<fs::path>> withCall_;  // files that came with a page's call, until it is served
+  std::atomic<bool> ending_{false};
+  Worker bring_;   // copies sound packs; `ending_` stops it
   Worker worker_;  // the last member: it ends first, while what its work touches is still there
 };
 

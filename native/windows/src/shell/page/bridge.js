@@ -47,6 +47,19 @@
   });
 
   w.__rigWin = {
+    /** A rigShell call that tells the app where `files` (Files dropped or picked here) lie: windows.js, drop.js. */
+    withFiles: function (b, files) {
+      return new Promise(function (resolve, reject) {
+        var id = doc + (n += 1);
+        waiting[id] = { ok: resolve, no: reject };
+        try {
+          cv.postMessageWithAdditionalObjects('S' + JSON.stringify({ id: id, b: Object.assign({}, b, { files: id }) }), files);
+        } catch (e) { // an older WebView2, or something that is no file
+          delete waiting[id];
+          reject(e);
+        }
+      });
+    },
     /** The app runs __rigWin.ask(id, f) and gets what f returns, promises included. */
     ask: function (id, f) {
       Promise.resolve().then(f).then(function (v) {

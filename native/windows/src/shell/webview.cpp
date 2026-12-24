@@ -188,6 +188,25 @@ void WebView::listen() {
   }
 }
 
+/** Only files a person dropped or picked in the page can come along; WebView2 knows their places, the page doesn't. */
+static std::vector<fs::path> filesOf(ICoreWebView2WebMessageReceivedEventArgs *a) {
+  std::vector<fs::path> out;
+  Com<ICoreWebView2WebMessageReceivedEventArgs2> a2;
+  a->QueryInterface(IID_ICoreWebView2WebMessageReceivedEventArgs2, reinterpret_cast<void **>(a2.out()));
+  Com<ICoreWebView2ObjectCollectionView> all;
+  UINT32 n = 0;
+  if (!a2 || FAILED(a2->get_AdditionalObjects(all.out())) || !all || FAILED(all->get_Count(&n))) return out;
+  for (UINT32 i = 0; i < n && i < 100; ++i) {
+    Com<IUnknown> x;
+    if (FAILED(all->GetValueAtIndex(i, x.out())) || !x) continue;
+    Com<ICoreWebView2File> f;
+    x->QueryInterface(IID_ICoreWebView2File, reinterpret_cast<void **>(f.out()));
+    CoText p;
+    if (f && SUCCEEDED(f->get_Path(p.out())) && *p.get()) out.push_back(fs::path(p.get()));
+  }
+  return out;
+}
+
 void WebView::message(ICoreWebView2WebMessageReceivedEventArgs *a) {
   CoText src;
   CoText msg;
@@ -204,6 +223,7 @@ void WebView::message(ICoreWebView2WebMessageReceivedEventArgs *a) {
   const std::string id = jstr(j.root(), "id");
   if (id.empty()) return;
   if (s[0] == 'S') {
+    if (const std::string key = jstr(jget(j.root(), "b"), "files"); !key.empty() && on_.files) on_.files(key, filesOf(a));
     if (on_.shell) on_.shell(id, jget(j.root(), "b"));
   } else if (s[0] == 'A') {
     const auto it = asks_.find(static_cast<UINT_PTR>(std::strtoull(id.c_str(), nullptr, 10)));

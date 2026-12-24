@@ -4,9 +4,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -17,6 +19,9 @@
 #include "js_json.h"
 #include "rig/rig_hostkit.h"
 #include "sample_delete.h"
+#if defined(_WIN32)
+#include "posix_files_win.h"
+#endif
 
 using namespace rig::hostkit;
 
@@ -31,8 +36,9 @@ struct Tmp {
     std::free(real);
   }
   ~Tmp() {
-    const std::string cmd = "rm -rf '" + path + "'";
-    if (std::system(cmd.c_str()) != 0) MESSAGE("could not remove " << path);
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+    if (ec) MESSAGE("could not remove " << path);
   }
   static void mkdirs(const std::string &dir) {
     for (std::size_t i = 1; i <= dir.size(); ++i) {
@@ -180,11 +186,9 @@ const JVal &nth(const JVal *arr, std::size_t i) {
 /** `ls -A`, one name per entry */
 std::vector<std::string> ls(const std::string &dir) {
   std::vector<std::string> out;
-  const std::string cmd = "ls -A '" + dir + "'";
-  FILE *p = ::popen(cmd.c_str(), "r");
-  char line[256];
-  while (p && std::fgets(line, sizeof line, p)) out.emplace_back(std::string(line, std::strlen(line) - 1));
-  if (p) ::pclose(p);
+  std::error_code ec;
+  for (const auto &e : std::filesystem::directory_iterator(dir, ec)) out.push_back(e.path().filename().string());
+  std::sort(out.begin(), out.end());
   return out;
 }
 
@@ -224,6 +228,8 @@ struct TestOps {
     }
 #ifdef __APPLE__
     return ::renameatx_np(dfd, from, dfd, to, RENAME_EXCL);
+#elif defined(_WIN32)
+    return rigposix::renameExcl(dfd, from, to);
 #else
     // Linux CI: like realRenameExcl, no RENAME_EXCL here, so the code falls back to linkat (c96f510c ubuntu build).
     (void)dfd, (void)from, (void)to;
@@ -314,13 +320,7 @@ TEST_SUITE("hostkit-sample-delete") {
     CHECK(nth(m.get("instruments"), 0).get("gainTrim")->num == doctest::Approx(8.1));
     const std::string head = "{\n  \"note\": \"made by batch-app\",\n  \"instruments\": [\n";
     CHECK(slurp(pack + "/manifest.json").rfind(head, 0) == 0);
-    std::vector<std::string> left;
-    const std::string ls = "ls -A '" + pack + "'";
-    FILE *p = ::popen(ls.c_str(), "r");
-    char line[256];
-    while (p && std::fgets(line, sizeof line, p)) left.emplace_back(line);
-    if (p) ::pclose(p);
-    CHECK(left == std::vector<std::string>{"manifest.json\n", "sk-felt\n"});
+    CHECK(ls(pack) == std::vector<std::string>{"manifest.json", "sk-felt"});
     CHECK(L.ids() == std::vector<std::string>{"sk-felt"});
   }
 
@@ -642,10 +642,19 @@ TEST_SUITE("hostkit-sample-delete") {
   TEST_CASE("R2-N1: a pack folder that can't be written: listed blocked, refused, nothing trashed") {
     Lib L;
     dirPack(L.t, "p", {"a", "b"}, {"a", "b"});
+#if defined(_WIN32)
+    const auto allow = [&](const char *how) { return std::system(("icacls \"" + L.root + "/p\" " + how + " >nul").c_str()); };
+    REQUIRE(allow("/deny *S-1-1-0:(WD,AD)") == 0);
+#else
     REQUIRE(::chmod((L.root + "/p").c_str(), 0555) == 0);
+#endif
     const JVal l = L.list();
     const JVal r = L.del(R"(["a"])");
+#if defined(_WIN32)
+    REQUIRE(allow("/remove:d *S-1-1-0") == 0);
+#else
     REQUIRE(::chmod((L.root + "/p").c_str(), 0755) == 0);
+#endif
     CHECK(inst(l, "user:a")->get("blocked")->str == "its pack's list can't be changed (the pack folder is read-only)");
     CHECK(nth(r.get("refused"), 0).get("why")->str ==
           "its pack's list can't be changed (the pack folder is read-only)");
@@ -818,7 +827,7 @@ TEST_SUITE("hostkit-sample-delete") {
     Lib L;
     skPack(L.t, "Samples", "sunday-keys-pad", {"sk-a", "sk-b", "sk-c"});
     const std::string pack = L.root + "/sunday-keys-pad";
-    REQUIRE(std::system(("rm -rf '" + pack + "/sk-a'").c_str()) == 0);
+    REQUIRE(std::filesystem::remove_all(pack + "/sk-a") > 0);
     const JVal l = L.list();
     CHECK(inst(l, "user:sk-a")->get("alone")->b);
     CHECK(inst(l, "user:sk-a")->get("missing")->b);

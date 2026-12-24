@@ -20,8 +20,9 @@ rig://app/… -> webview.cpp request() -> App::serve -> files.cpp serveFile (app
 | `src/shell/ops.cpp` | the page's `rigShell` calls (below) |
 | `src/shell/selftest.*` | `--self-test` |
 | `src/shell/crash.cpp` | the note a crash leaves |
-| `src/shell/page/` | the scripts put in at document start: `bridge.js`, then the config line, `app/js/native-shell/*.js`, `windows.js`; `stopped.html` |
+| `src/shell/page/` | the scripts put in at document start: `bridge.js`, then the config line, `app/js/native-shell/*.js`, `windows.js`, `drop.js` (files dropped on the window); `stopped.html` |
 | `src/desk/` | global shortcuts, the icon by the clock, starting with Windows; `desk.h` has no window code (`win.desk`) |
+| `src/files/` | what a person brings: sound packs (`bring.h`, no window code, `win.files`), the Recycle Bin |
 | `src/io/` | sound, MIDI, m4a decoding (`win_io.h`) |
 | `src/plugins/` | plugins: `base/` JSON and text, `store/` what is installed (`store.h`), `run/` what runs (below) |
 | `src/remote/` | the phone remote |
@@ -57,11 +58,12 @@ app asks whether to bring the songs back.
 | `openFolder`, `revealFile` | yes | Explorer; also the log folder |
 | `openDoc` | yes | on GitHub: Windows has no program for `.md` |
 | `choosePadFolder`, `listPads` | yes | |
-| `usePadFolder` | no | the member isn't there; a Mac's folder path is skipped, as on the iPad |
+| `usePadFolder` | yes | the pad folder an imported library names, when it is on a drive of this PC; a Mac's path is skipped |
 | `windowState` | yes | hidden = minimised |
 | `busPublish` | yes | checked (`rig_bus.h`), then to the phones; `src/remote/remote_shell.*`, tested as `win.remote` |
 | `copyDetails`, `openReleases`, `titleBar` | Windows only | Settings › About; the title bar's light or dark |
-| `deletableSamples`, `trashUserSamples` | no | no "Delete sounds" button |
+| `deletableSamples`, `trashUserSamples` | yes | "Delete sounds…": the core's checks (`sample_delete.h`), then the Recycle Bin (`src/files/recycle.h`): what Windows would delete for good stays |
+| `addSamples`, `addDropped` | Windows only | a sound pack from a folder or a zip, chosen or dropped: copied beside My Samples, read, then put in its place; never over another without asking (`src/files/bring.h`). A folder of plain sound files can become My Pads |
 | `hotkeysApply` | yes | `RegisterHotKey`; keys are places on the keyboard, as recorded. Another program's combination answers `taken` |
 | `setMenuBarMode`, `getMenuBarState` | yes | an icon by the clock with the Mac's status menu, no popover; closing the window hides it and writes a backup. Without a taskbar the window is minimised instead |
 | `setLoginItem`, `getLoginItem` | yes | `HKCU\…\Run`, `--hidden`: no window if the icon is on. Switched off in Task Manager = `requiresApproval` |

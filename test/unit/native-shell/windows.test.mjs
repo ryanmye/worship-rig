@@ -11,7 +11,7 @@ import { ROOT, SEPARATOR, documentStartScript } from './fake-shell.mjs';
 const PAGE = path.join(ROOT, 'native/windows/src/shell/page');
 const read = (n) => fs.readFileSync(path.join(PAGE, n), 'utf8');
 const SCRIPT = [read('bridge.js'), documentStartScript({ platform: 'windows', menuOwnsShortcuts: false, keepsAwake: true }),
-  read('windows.js')].join(SEPARATOR);
+  read('windows.js'), read('drop.js')].join(SEPARATOR);
 const flush = () => new Promise((r) => setImmediate(r));
 
 function page({ location = { protocol: 'rig:', host: 'app' }, frame = false } = {}) {
@@ -88,7 +88,8 @@ test('window.rig on Windows: what the alpha has, and nothing of the Mac’s', ()
     'openDoc', 'choosePadFolder', 'listPads', 'busPublish', 'revealFile', 'copyDetails', 'openLogs', 'openReleases']) {
     assert.equal(typeof win.rig[k], 'function', k);
   }
-  for (const k of ['setHotkeys', 'testHotkey', 'setMenuBarMode', 'getMenuBarState', 'onMenuBarState', 'setLoginItem', 'getLoginItem']) {
+  for (const k of ['setHotkeys', 'testHotkey', 'setMenuBarMode', 'getMenuBarState', 'onMenuBarState', 'setLoginItem', 'getLoginItem',
+    'deletableSamples', 'trashUserSamples', 'usePadFolder', 'addSamples']) {
     assert.equal(typeof win.rig[k], 'function', k);
   }
   for (const k of ['info', 'setEnabled', 'newCode', 'allow', 'onRemote', 'remotePublish']) {
@@ -96,7 +97,7 @@ test('window.rig on Windows: what the alpha has, and nothing of the Mac’s', ()
   }
   assert.equal(typeof win.rig.setUpdateCheck, 'function');
   for (const k of ['plugins', 'garageBandScan',
-    'audioUnits', 'deletableSamples', 'usePadFolder']) assert.equal(win.rig[k], undefined, k);
+    'audioUnits']) assert.equal(win.rig[k], undefined, k);
 });
 
 test('Settings’ shortcuts reach the app as one list, and a press comes back as a command', async () => {
@@ -113,6 +114,52 @@ test('Settings’ shortcuts reach the app as one list, and a press comes back as
   assert.equal(win.__rigShell.hotkey('F9'), null, 'one that isn’t ours does nothing');
 });
 
+test('files dropped on the window: each kind to its place, nothing under Perform Lock, a drag inside the page left alone', async () => {
+  const { win, listeners, deliver } = page();
+  const objects = [];
+  win.chrome.webview.postMessageWithAdditionalObjects = (m, f) => objects.push([JSON.parse(m.slice(1)), f]);
+  const said = [];
+  const imported = [];
+  const settings = {};
+  let rescans = 0;
+  win.focus = () => {};
+  win.__rig = { ui: { toast: (t) => { said.push(t); return { dismiss() {} }; } }, ctx: { openSettings: () => false },
+    controller: { rescanUserSamples: async () => { rescans += 1; } },
+    store: { get: () => ({ settings }), importJSON: (t) => { imported.push(t); return { ok: true, songIds: ['a'], setlistIds: [] }; } } };
+  let stopped = 0;
+  const drop = (files, types = ['Files']) => {
+    const ev = { preventDefault() { stopped += 1; }, stopPropagation() {}, dataTransfer: { types, files: files.map((f) => f.file || f),
+      items: files.map((f) => ({ kind: 'file', webkitGetAsEntry: () => ({ isDirectory: !!f.dir }) })) } };
+    for (const f of listeners.drop) f(ev);
+  };
+  drop([{ name: 'x' }], ['text/plain']);
+  assert.equal(stopped, 0, 'a song dragged in a setlist');
+  drop([{ name: 'a.rig-song.json', text: async () => '{"kind":"song","song":{}}' }]);
+  await flush();
+  await flush();
+  assert.deepEqual([imported.length, said.pop()], [1, 'Imported 1 song']);
+  drop([{ name: 'manifest.json', text: async () => '{"instruments":[]}' }]);
+  await flush();
+  await flush();
+  assert.match(said.pop(), /Drop its whole folder/);
+  const folder = { name: 'Flügel' };
+  drop([{ file: folder, dir: true }]);
+  const [m, sent] = objects.pop();
+  assert.deepEqual([m.b.m, m.b.files, sent.length], ['addDropped', m.id, 1]);
+  assert.equal(sent[0], folder);
+  deliver({ r: m.id, v: { said: 'in', added: 1 } });
+  await flush();
+  await flush();
+  assert.deepEqual([rescans, said.pop()], [1, 'in']);
+  drop([{ name: 'take.wav' }]);
+  assert.match(said.pop(), /Single sound files/);
+  settings.performLock = true;
+  drop([{ file: folder, dir: true }]);
+  assert.equal(objects.length, 0);
+  assert.match(said.pop(), /Perform lock is on/);
+  assert.equal(stopped, 5, 'the browser never opens a dropped file');
+});
+
 test('every call the page can make has an answer in ops.cpp', async () => {
   const { win, calls, listeners, html } = page();
   for (const [k, f] of Object.entries(win.rig)) if (typeof f === 'function' && !k.startsWith('on')) f('x', 'y');
@@ -127,7 +174,8 @@ test('every call the page can make has an answer in ops.cpp', async () => {
   assert.ok(asked.has('libraryEmpty') && asked.has('windowState') && asked.has('titleBar'), [...asked].join());
   assert.equal(calls().filter((c) => c.b.m === 'titleBar').at(-1).b.dark, false);
   const cpp = fs.readFileSync(path.join(ROOT, 'native/windows/src/shell/ops.cpp'), 'utf8')
-    + fs.readFileSync(path.join(ROOT, 'native/windows/src/desk/app_desk.cpp'), 'utf8');
+    + fs.readFileSync(path.join(ROOT, 'native/windows/src/desk/app_desk.cpp'), 'utf8')
+    + fs.readFileSync(path.join(ROOT, 'native/windows/src/files/app_files.cpp'), 'utf8');
   const remote = fs.readFileSync(path.join(ROOT, 'native/windows/src/remote/remote_shell.cpp'), 'utf8');
   const update = fs.readFileSync(path.join(ROOT, 'native/windows/src/update/update.cpp'), 'utf8');
   const updates = update.slice(update.indexOf('Updates::methods()'), update.indexOf('return m;'));

@@ -1,9 +1,12 @@
-// Delete My Samples sounds (sample_delete.h, lane DELSOUNDS). POSIX file calls; JSON through js_json.h.
+// Delete My Samples sounds (sample_delete.h, lane DELSOUNDS). POSIX file calls (Windows: posix_files_win.h);
+// JSON through js_json.h.
 #include "sample_delete.h"
 
+#if !defined(_WIN32)
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <atomic>
 #include <cerrno>
@@ -16,6 +19,9 @@
 
 #include "fs_node.h"
 #include "samples.h"
+#if defined(_WIN32)
+#include "posix_files_win.h"
+#endif
 
 namespace rig::hostkit {
 
@@ -365,6 +371,8 @@ bool writeAt(int dfd, const std::string &name, const std::string &text, std::str
 int realRenameExcl(int dfd, const char *from, const char *to) {
 #ifdef __APPLE__
   return ::renameatx_np(dfd, from, dfd, to, RENAME_EXCL);
+#elif defined(_WIN32)
+  return rigposix::renameExcl(dfd, from, to);
 #else
   (void)dfd, (void)from, (void)to;
   errno = ENOTSUP;
@@ -527,8 +535,15 @@ bool rewrite(const Pack &p, const std::unordered_set<std::string> &gone, const s
 
 const char *unsafeTarget(const std::string &path, bool dir, const std::vector<std::string> &rootsReal,
                          const std::vector<std::string> &protectReal) {
+#if defined(_WIN32)  // "C:/..." or "//server/share/..."
+  const bool share = path.rfind("//", 0) == 0;
+  if (!share && (path.size() < 4 || path[1] != ':' || path[2] != '/')) return "not an absolute path";
+  const std::size_t first = share ? 2 : 3;
+#else
   if (path.size() < 2 || path[0] != '/') return "not an absolute path";
-  for (std::size_t i = 1; i <= path.size(); ++i) {  // no empty, '.' or '..' segment, no trailing '/'
+  const std::size_t first = 1;
+#endif
+  for (std::size_t i = first; i <= path.size(); ++i) {  // no empty, '.' or '..' segment, no trailing '/'
     const std::size_t j = path.find('/', i);
     const std::string seg = path.substr(i, (j == std::string::npos ? path.size() : j) - i);
     if (seg.empty() || seg == "." || seg == "..") return "not a plain path";
@@ -544,7 +559,7 @@ const char *unsafeTarget(const std::string &path, bool dir, const std::vector<st
   if (real != path) {
     // a link on the way, or the same folder spelled differently (case-insensitive and normalisation-insensitive
     // APFS finds "felt" for "Felt", NFC for NFD; skeptic N1: say which)
-    for (std::size_t j = path.find('/', 1); j != std::string::npos; j = path.find('/', j + 1)) {
+    for (std::size_t j = path.find('/', first); j != std::string::npos; j = path.find('/', j + 1)) {
       if (::lstat(path.substr(0, j).c_str(), &st) == 0 && S_ISLNK(st.st_mode)) return "a link above it leads elsewhere";
     }
     return "its folder's name is spelled differently on disk (case or accents)";
