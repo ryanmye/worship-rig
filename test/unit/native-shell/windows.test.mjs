@@ -167,3 +167,22 @@ test('window.rig.plugins on Windows: every call has an answer in the host or the
   assert.ok(asked.length > 25, asked.join());
   assert.deepEqual([...new Set(asked)].filter((m) => !have.has(m)), []);
 });
+
+test('a plugin’s page on Windows: what guard.js takes away stays away, and it says so once', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'native/windows/src/plugins/run/page/guard.js'), 'utf8');
+  const said = [];
+  class Navigator {}
+  Object.defineProperty(Navigator.prototype, 'mediaDevices', { get: () => ({}), configurable: true });
+  const w = { Navigator, navigator: new Navigator(), RTCPeerConnection: class {}, WebTransport: class {}, speechSynthesis: {},
+    chrome: {}, print() {}, rigPluginSeen: (s) => said.push(JSON.parse(s)) };
+  w.window = w;
+  w.top = w;
+  vm.runInNewContext(src.replace('__RIG_WINDOW__', 'false'), w);
+  assert.equal(said.length, 1);
+  for (const k of ['rtc', 'wt', 'md', 'sp']) assert.equal(said[0][k], 'undefined', k);
+  for (const k of ['RTCPeerConnection', 'WebTransport', 'speechSynthesis', 'chrome']) {
+    vm.runInContext(`window.${k} = 1; delete window.${k};`, w);
+    assert.equal(vm.runInContext(`typeof window.${k}`, w), 'undefined', `${k} came back`);
+  }
+  assert.equal(vm.runInContext('typeof window.print + typeof window.rigPluginSeen', w), 'undefinedundefined');
+});
