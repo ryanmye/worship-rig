@@ -19025,7 +19025,7 @@ rig_tests -ts=ratechange` hears any of the catalogue.
   `fx/sound_fx_register.cpp`. Owned by `SlotChannel`, null without an effect. `StripOp::SoundFx` (Owned `SoundFxChange`: the whole set, coalesced on
   `slots.<i>.fx`; it carries the `SoundFx` itself to a strip built without) and `FxTempo`. A fresh strip starts with its effects on; a reused one
   crosses over. A strip with a `SoundFx` has two sides from then on (a mono sound comes in at the panner's -3 dB), so its filters don't start over.
-- **Switching.** An effect comes and goes over the dry sound in 30 ms; another one in the same place waits for the first to be gone. Controls glide, tau
+- **Switching.** An effect runs unheard for 12 ms (its delay lines fill), then comes and goes over the dry sound in 30 ms; another one in the same place waits for the first to be gone. Controls glide, tau
   30 ms. While the strip sleeps, only the rotors turn. `sameSound` (D91) compares the effects.
 - **Bridge** minor 18 (17 is another lane's), capability `soundFx`, contract 1.12.0; `engine.soundFx`; `get param` reads the rows.
 - **Snapshots** (`SCENE_NOTEFX`): `fx1`, `fx2`, 'off' included; one saved before 2.11 leaves the song's.

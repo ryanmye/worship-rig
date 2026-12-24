@@ -133,9 +133,9 @@ TEST_SUITE("soundfx") {
       CHECK(rigtest::g_rtAllocs == before);
       CHECK_FALSE(f.on());
       // a rough drive has overtones up there by nature: it is looked at where it comes and goes
-      CHECK(ticks(s.l, 0.5, 1.9) < quiet + 0.002);
-      if (k != SoundFxKind::Drive) CHECK(ticks(s.l, 1.9, 4.9) < quiet + 0.003);
-      CHECK(ticks(s.l, 5.2, 7.9) < quiet + 0.001);
+      CHECK(ticks(s.l, 0.5, 1.9) < quiet + 0.0001);
+      if (k != SoundFxKind::Drive) CHECK(ticks(s.l, 1.9, 4.9) < quiet + 0.0005);
+      CHECK(ticks(s.l, 5.2, 7.9) < quiet + 0.0001);
       for (std::size_t i = 6 * 48000; i < s.l.size(); ++i) REQUIRE(s.l[i] == dry.l[i]);
     }
     Two once = dry, twice = dry;

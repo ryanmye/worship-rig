@@ -509,17 +509,19 @@ struct Ensemble {
   }
   void process(float *l, float *r, Ring *ring, float k) {
     amount.step(k);
+    const auto calmAt = [](double x) { return 1 / static_cast<float>(std::sqrt(x)); };  // faster is not also deeper
+    const float calm0 = calmAt(rate);
     rate += (toRate - rate) * static_cast<double>(k);
     slow.rate(0.6 * rate / sr);
     fast.rate(5.9 * rate / sr);
     const float ms = static_cast<float>(sr) * 0.001f, da = amount.slope();
-    const float calm = 1 / static_cast<float>(std::sqrt(rate));  // faster is not also deeper
+    const float dcalm = (calmAt(rate) - calm0) / static_cast<float>(kN);
     for (std::size_t i = 0; i < kN; ++i, ++w) {
       ring[0].d[w & Ring::kMask] = l[i];
       ring[1].d[w & Ring::kMask] = r[i];
       slow.next();
       fast.next();
-      const float a = amount.from + da * static_cast<float>(i + 1);
+      const float n = static_cast<float>(i + 1), a = amount.from + da * n, calm = calm0 + dcalm * n;
       const float ds = ms * (0.7f + 1.1f * a) * calm, df = ms * 0.10f * a * calm;
       const auto at = [&](float cs, float sn, float base) {
         return ms * base + ds * (slow.c * cs - slow.s * sn) + df * (fast.c * cs - fast.s * sn);
@@ -588,6 +590,7 @@ struct Compress {
 struct Place {
   SoundFxKind kind = SoundFxKind::Off, want = SoundFxKind::Off;
   float mix = 0;
+  int warm = 0;  // quanta it runs unheard first, so that its delay lines are full when it is let in
   Rotary rotary;
   Drive drive;
   Tremolo tremolo;
@@ -694,15 +697,21 @@ void SoundFx::idle() {
   for (Place &p : p_->place) {
     if (p.kind != p.want) p.begin(p_->spec, p_->bpm);
     p.mix = p.kind == SoundFxKind::Off ? 0.0f : 1.0f;
+    p.warm = 0;
     if (p.kind == SoundFxKind::Rotary) p.rotary.turn();
   }
 }
 
 void SoundFx::process(float *left, float *right) {
   for (Place &p : p_->place) {
-    if (p.kind != p.want && p.mix <= 0) p.begin(p_->spec, p_->bpm);
+    if (p.kind != p.want && p.mix <= 0) {
+      p.begin(p_->spec, p_->bpm);
+      p.warm = static_cast<int>(0.012 * p_->sr / static_cast<double>(kN)) + 1;
+    }
     if (p.kind == SoundFxKind::Off) continue;
-    const float to = std::clamp(p.mix + (p.kind == p.want ? p_->fade : -p_->fade), 0.0f, 1.0f);
+    const float way = p.kind != p.want ? -p_->fade : p.warm > 0 ? 0 : p_->fade;
+    if (p.warm > 0) --p.warm;
+    const float to = std::clamp(p.mix + way, 0.0f, 1.0f);
     if (p.mix >= 1 && to >= 1) {
       p.run(left, right, p_->glide, p_->bpm);
       continue;
