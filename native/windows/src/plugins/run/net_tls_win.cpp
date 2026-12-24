@@ -1,6 +1,5 @@
 // TLS for a plugin's wss and https: Schannel, Windows' own. The certificate is judged by Windows for the URL's host, as in
 // a browser (CERT_CHAIN_POLICY_SSL); it is not asked whether it was withdrawn, as the Mac doesn't either.
-#define WIN32_LEAN_AND_MEAN
 #define SECURITY_WIN32
 #define SCHANNEL_USE_BLACKLISTS
 #include <windows.h>
