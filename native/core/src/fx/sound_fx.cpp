@@ -219,7 +219,7 @@ struct Drive {
   HalfBand<8> up1{kFirst}, down1{kFirst};
   HalfBand<4> up2{kSecond}, down2{kSecond};
   HalfBand<3> up3{kThird}, down3{kThird};
-  wa::Biquad pre[2][2], cab[6][2], tilt[1][2], dc[1][2];
+  wa::Biquad pre[2][2], cab[6][2], tilt[1][2], post[2][2];
   Pole dull[2];
   float env = 0;
   double sr = 48000;
@@ -233,9 +233,10 @@ struct Drive {
       f[0].set(t, hz, q, db, sr);
       f[1].set(t, hz, q, db, sr);
     };
-    both(pre[0], T::Lowshelf, 180, 0, -7);  // less bass into the clippers keeps a left hand clear
+    both(pre[0], T::Lowshelf, 180, 0, -7);  // less bass into the clippers keeps a left hand clear; most of it comes back
     both(pre[1], T::Peaking, 900, 0.5, 2);
-    both(dc[0], T::Highpass, 18, -3.01, 0);
+    both(post[0], T::Highpass, 18, -3.01, 0);
+    both(post[1], T::Lowshelf, 180, 0, 5);
     both(cab[0], T::Highpass, 78, 0, 0);
     both(cab[1], T::Peaking, 115, 1.1, 2.5);
     both(cab[2], T::Peaking, 420, 0.8, -3);
@@ -262,7 +263,7 @@ struct Drive {
     rest(&pre[0][0], 4);
     rest(&cab[0][0], 12);
     rest(&tilt[0][0], 2);
-    rest(&dc[0][0], 2);
+    rest(&post[0][0], 4);
     env = 0;
     toneAt = -1;
     levels();
@@ -287,7 +288,7 @@ struct Drive {
     const float top = soft(push) / push, c = 0.65f / (top * top);
     const float at = 1 + c * gainTo * gainTo * kUsual * kUsual, now = 1 + c * gainTo * gainTo * env;
     const float half = std::sqrt(std::sqrt(now / at));
-    backTo = 1.15f * std::sqrt(at) / gainTo * half * std::sqrt(half);
+    backTo = (1.1f - 0.15f * amount.to) * std::sqrt(at) / gainTo * half * std::sqrt(half);
   }
   void process(float *l, float *r, float k) {
     amount.step(k);
@@ -329,8 +330,8 @@ struct Drive {
       l[i] = out[0] * b;
       r[i] = out[1] * b;
     }
-    wa::Biquad *const ts[2] = {dc[0], tilt[0]};
-    wa::Biquad::chain(ts, 2, ch, 2, kN);
+    wa::Biquad *const ts[3] = {post[0], post[1], tilt[0]};
+    wa::Biquad::chain(ts, 3, ch, 2, kN);
     float wet[2][kN];
     std::memcpy(wet[0], l, sizeof wet[0]);
     std::memcpy(wet[1], r, sizeof wet[1]);

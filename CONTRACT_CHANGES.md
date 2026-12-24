@@ -19036,10 +19036,11 @@ rig_tests -ts=ratechange` hears any of the catalogue.
   | | rotary | drive | tremolo | phaser | ensemble | compressor |
   |---|---|---|---|---|---|---|
   | processor, % of a core | 0.12 | 0.27 | 0.02 | 0.11 | 0.08 | 0.03 |
-  | loudness against dry, chords on seven sounds, default | -0.9..+0.8 | -1.3..+0.4 | -0.4..0 | -0.5..+0.1 | -0.8..-0.3 | see below |
+  | loudness against dry, chords on seven sounds, soft and loud, default | -1.1..+0.8 | -1.3..+1.3 | -0.4..0 | -0.5..+0.1 | -0.8..-0.3 | see below |
 
-  Eight sounds with drive and rotary: 3.3 % of a core. The compressor moves soft and loud together: about +4 dB on a soft electric piano, -3 on a loud
-  organ. Drive, a pure tone, what isn't an overtone: at 0.35 -60 dB or less up to 5.6 kHz, at 1.0 -47 (440 Hz), -58 (1.7 kHz), -40 dB (3.5 and
-  5.6 kHz, louder up there than any sound has).
+  Eight sounds with two effects each: 2.5 % of a core (60 s, all knobs up, nothing not finite). Off, all 118 golden renders
+  are 2.10's bytes. The compressor moves soft and loud together: about +4 dB on a soft electric piano, -3 on a loud
+  organ. Drive at full: -0.3..+2.3 dB. A pure tone through it, what isn't an overtone: at 0.35 -60 dB or less up to 5.6 kHz, at 1.0
+  -47 (440 Hz), -58 (1.7 kHz), -40 dB (3.5 and 5.6 kHz, louder up there than any sound has).
 - **Not in** the plugin song format.
 - **Tests.** core tests/test_sound_fx.cpp (`soundfx`); shell soundfx; ui-v6-edit "SOUNDFX (D105)".

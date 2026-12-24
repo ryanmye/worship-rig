@@ -286,7 +286,7 @@ static bool sameSound(const SlotPatch &a, const SlotPatch &b) {
   return a.gain == b.gain && a.pan == b.pan && a.width == b.width && std::equal(a.sends, a.sends + 3, b.sends) && rel &&
          a.bendEnabled == b.bendEnabled && std::equal(a.spec.eq.bands, a.spec.eq.bands + kEqBands, b.spec.eq.bands) &&
          a.spec.eq.cutHz == b.spec.eq.cutHz && a.spec.eq.hiCutHz == b.spec.eq.hiCutHz &&
-         (a.fx == b.fx || (!a.fx.any() && !b.fx.any()));  // SOUNDFX (D105)
+         (a.soundFx == b.soundFx || (!a.soundFx.any() && !b.soundFx.any()));  // SOUNDFX (D105)
 }
 
 std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token, const SwitchOptions &o) {
@@ -463,7 +463,7 @@ void SongGraph::applyReused(Channel &c, const SlotPatch &cfg, const SlotPatch &p
     sendSlotEq(m_, c.slot, cfg.spec.eq, t);
   }
   for (unsigned k = 0; k < kSendBuses; ++k) m_.moveParam(s, kStripSendReverb + k, cfg.sends[k], when, 0);
-  if (!(cfg.fx == prev.fx)) applySoundFx(c.slot, cfg.fx, when);  // SOUNDFX (D105)
+  applySoundFx(c.slot, cfg.soundFx, when);  // SOUNDFX (D105): always, a change just made may still be on its way
   if (c.hasInst) {
     if (const inst::CatalogueEntry *e = inst::findCatalogue(cfg.instType, cfg.instId)) {
       for (std::size_t k = 0; k < e->params.size(); ++k) {
@@ -596,7 +596,7 @@ bool SongGraph::commit(std::uint32_t token, double when) {
     c.live = c.hasInst || b.strip;
     if (!c.live) continue;
     slots_[i] = std::move(c);
-    slots_[i].soundFx = b.strip && slots_[i].cfg.fx.any();  // SOUNDFX (D105)
+    slots_[i].soundFx = b.strip && slots_[i].cfg.soundFx.any();  // SOUNDFX (D105)
     if (b.strip) applyFresh(slots_[i], when);
   }
   m_.active_ = std::move(plan->patch);

@@ -1890,7 +1890,7 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **First thing in the strip: before the level, the EQ and the sends.** A drive after the fader would clean up whenever the player fades, and
   roughen when a snapshot raises the sound. The EQ afterwards takes the edge off what an effect adds, and the Room, the Echo and the chorus hear the
   sound as it comes out of its amplifier. The price: turning a sound down before a drive isn't possible; the Amount is for that.
-- **Six effects, one to four controls each:** rotary speaker (Speed, Strength), drive with a cabinet (Amount, Tone, Speaker cabinet), tremolo (Speed or
+- **Six effects, one to three controls each:** rotary speaker (Speed, Strength), drive with a cabinet (Amount, Tone, Speaker cabinet), tremolo (Speed or
   In time, Depth, Side to side), phaser (Speed, Depth, Color), ensemble (Amount, Movement), compressor (Amount). One of each per sound. Not
   made: a delay or a room per sound (the sends do that), a graphic EQ, a wah.
 - **The compressor is in** because it costs next to nothing and a piano in a full band is where it's missed.

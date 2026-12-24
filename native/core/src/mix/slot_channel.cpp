@@ -52,7 +52,7 @@ class SlotChannel final : public Unit {
     Width::gainsFor(slotWidth_ * widthDefault_, n, w);
     width_.narrow() = wa::Param(n);
     width_.wide() = wa::Param(w);
-    if (sp.present && sp.fx.any()) fx_ = std::make_unique<fx::SoundFx>(sp.fx, bpm, sr);
+    if (sp.present && sp.soundFx.any()) fx_ = std::make_unique<fx::SoundFx>(sp.soundFx, bpm, sr);
   }
 
   // Units are deleted on the control thread (GarbageKind::Unit / graph teardown): payloads not handed back yet go here.

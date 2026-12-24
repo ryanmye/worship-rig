@@ -30,7 +30,7 @@ class SoundFxService final : public Service {
   }
   void changed(int slot, double when) {
     co_.push("slots." + std::to_string(slot) + ".fx", when, [this, slot](double t) {
-      m_.songGraph().applySoundFx(slot, m_.patch().slots[slot].fx, t);
+      m_.songGraph().applySoundFx(slot, m_.patch().slots[slot].soundFx, t);
     });
   }
 

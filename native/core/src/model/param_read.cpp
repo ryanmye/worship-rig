@@ -186,22 +186,22 @@ ParamRead slotRow(const ParamRow &row, const SlotPatch &sp) {
   if (k == "release") return num(sp.release);  // NaN = absent = undefined
   if (k == "pedalHold") return sp.pedalHold > 0 ? num(sp.pedalHold) : str("natural");
   if (k == "attack") return num(sp.attack);
-  if (k == "fx1" || k == "fx2") return enumValue(row, sp.fx.kind[k == "fx2"]);  // SOUNDFX (D105)
-  if (k == "fxRotarySpeed") return num(sp.fx.rotarySpeed);
-  if (k == "fxRotaryStrength") return num(sp.fx.rotaryStrength);
-  if (k == "fxDriveAmount") return num(sp.fx.driveAmount);
-  if (k == "fxDriveTone") return num(sp.fx.driveTone);
-  if (k == "fxDriveCabinet") return boolean(sp.fx.driveCabinet != 0);
-  if (k == "fxTremRate") return num(sp.fx.tremRate);
-  if (k == "fxTremSync") return enumValue(row, static_cast<int>(sp.fx.tremSync));
-  if (k == "fxTremDepth") return num(sp.fx.tremDepth);
-  if (k == "fxTremPan") return boolean(sp.fx.tremPan != 0);
-  if (k == "fxPhaserRate") return num(sp.fx.phaserRate);
-  if (k == "fxPhaserDepth") return num(sp.fx.phaserDepth);
-  if (k == "fxPhaserColor") return num(sp.fx.phaserColor);
-  if (k == "fxEnsembleAmount") return num(sp.fx.ensembleAmount);
-  if (k == "fxEnsembleRate") return num(sp.fx.ensembleRate);
-  if (k == "fxCompAmount") return num(sp.fx.compAmount);
+  if (k == "fx1" || k == "fx2") return enumValue(row, sp.soundFx.kind[k == "fx2"]);  // SOUNDFX (D105)
+  if (k == "fxRotarySpeed") return num(sp.soundFx.rotarySpeed);
+  if (k == "fxRotaryStrength") return num(sp.soundFx.rotaryStrength);
+  if (k == "fxDriveAmount") return num(sp.soundFx.driveAmount);
+  if (k == "fxDriveTone") return num(sp.soundFx.driveTone);
+  if (k == "fxDriveCabinet") return boolean(sp.soundFx.driveCabinet != 0);
+  if (k == "fxTremRate") return num(sp.soundFx.tremRate);
+  if (k == "fxTremSync") return enumValue(row, static_cast<int>(sp.soundFx.tremSync));
+  if (k == "fxTremDepth") return num(sp.soundFx.tremDepth);
+  if (k == "fxTremPan") return boolean(sp.soundFx.tremPan != 0);
+  if (k == "fxPhaserRate") return num(sp.soundFx.phaserRate);
+  if (k == "fxPhaserDepth") return num(sp.soundFx.phaserDepth);
+  if (k == "fxPhaserColor") return num(sp.soundFx.phaserColor);
+  if (k == "fxEnsembleAmount") return num(sp.soundFx.ensembleAmount);
+  if (k == "fxEnsembleRate") return num(sp.soundFx.ensembleRate);
+  if (k == "fxCompAmount") return num(sp.soundFx.compAmount);
   if (k == "touch.shape") return num(sp.touch.shape);
   if (k == "touch.min") return num(sp.touch.min);
   if (k == "touch.max") return num(sp.touch.max);
