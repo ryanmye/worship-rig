@@ -515,6 +515,33 @@ TEST_SUITE("store-flow") {
     CHECK(a.p->start("org.example.grand", true) == "a sound pack runs no code");
   }
 
+  TEST_CASE("a plugin's own sounds are each looked at once, all of them, and one bad one refuses it") {
+    App a;
+    std::atomic<int> looked{0};
+    a.s.checkSound = [&](const fs::path &p, std::int64_t) -> Result<SoundInfo> {
+      ++looked;
+      if (slurp(p) == "bad") return Error{"invalid", "it is damaged"};
+      return SoundInfo{480, 3, 48000, 1};
+    };
+    a.begin();
+    a.picked = a.t.p / "own";
+    folder(a.picked, kId);
+    J m = *J::parse(slurp(a.picked / "manifest.json")), list = J::arr();
+    for (int i = 0; i < 40; ++i) {
+      const std::string n = std::to_string(i);
+      list.push(J::obj({{"id", "s" + n}, {"file", "s/" + n + ".wav"}, {"label", n}}));
+      write(a.picked / "s" / (n + ".wav"), "ok" + n);
+    }
+    write(a.picked / "manifest.json", m.set("api", "1.6").set("sounds", list).set("permissions", J::obj({{"sounds", true}})).dump());
+    REQUIRE(a.call("pluginInstallFromFolder")["ok"].yes());
+    CHECK(looked == 40);
+    CHECK(a.p->load(kId)->sounds.size() == 40);
+    CHECK(a.p->load(kId)->sounds.at("s39").rate == 48000);
+    write(a.picked / "s/33.wav", "bad");
+    CHECK(has(a.call("pluginReload", a.id())["error"].str(), "the sound s/33.wav can’t be used: it is damaged"));
+    CHECK(a.p->load(kId));  // the one that was there stays
+  }
+
   TEST_CASE("the settings form: saved, sent to the run, and never a secret back") {
     App a;
     a.serve({a.publish("1.0.0", notify(), *J::parse(R"({"settings":[{"key":"n","type":"number","label":"N","default":1},

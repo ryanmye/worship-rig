@@ -1,8 +1,10 @@
 #include "installs.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <thread>
 
 #include "grants.h"
 #include "sha256.h"
@@ -341,11 +343,28 @@ Result<Staged> Installs::stage(const fs::path &from, bool requireSigned) const {
     if (const std::string why = reservedRule(m, sig->keyId); !why.empty()) return no("invalid", why);
     s.keyId = sig->keyId;
   }
-  for (const SoundSpec &x : m.sounds) {  // each is decoded once here, so it can't fail on stage
-    if (!s_.checkSound) return no("failed", "sounds can't be checked in this build");
-    const Result<SoundInfo> i = s_.checkSound(disk::plain(disk::join(s.staging, x.file)), sounds::kFileMax);
-    if (!i) return no("invalid", "the sound " + x.file + " can’t be used: " + i.error().message);
-    s.sounds[x.id] = *i;
+  // each sound is decoded once here, so it can't fail on stage. A plugin may bring 320: half the processor's cores do it
+  if (!m.sounds.empty() && !s_.checkSound) return no("failed", "sounds can't be checked in this build");
+  std::vector<std::optional<Result<SoundInfo>>> seen(m.sounds.size());
+  std::atomic<std::size_t> next{0};
+  std::atomic<bool> bad{false};
+  const auto work = [&] {
+    for (std::size_t i; !bad && (i = next++) < m.sounds.size();) {
+      seen[i] = s_.checkSound(disk::plain(disk::join(s.staging, m.sounds[i].file)), sounds::kFileMax);
+      if (!*seen[i]) bad = true;
+    }
+  };
+  {
+    std::vector<std::thread> more;
+    const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u);
+    for (unsigned k = 1; k < n && k < m.sounds.size(); ++k) more.emplace_back(work);
+    work();
+    for (std::thread &t : more) t.join();
+  }
+  for (std::size_t i = 0; i < seen.size(); ++i) {
+    if (seen[i] && !*seen[i])
+      return no("invalid", "the sound " + m.sounds[i].file + " can’t be used: " + seen[i]->error().message);
+    if (seen[i]) s.sounds[m.sounds[i].id] = **seen[i];
   }
   return s;
 }
