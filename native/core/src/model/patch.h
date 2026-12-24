@@ -3,9 +3,11 @@
 // holds the PARAMS-clamped value (bool 0/1, enum = member index), defaults from the PARAMS table.
 #pragma once
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
+#include "fx/sound_fx_spec.h"
 #include "mix/slot_spec.h"
 
 struct yyjson_val;
@@ -14,9 +16,36 @@ namespace rig {
 
 struct ParamRow;
 
+/** SEQ (D106): a slot's own step pattern (slots.<i>.steps; the words are app/js/shared/step-pattern.js). */
+struct StepPattern {
+  static constexpr int kMost = 32;
+  struct Step {
+    char note = '.';           // 1 2 3 h a o; '.' a rest, '-' the note before goes on
+    std::uint8_t strength = 80;  // 1..99, 80 = as the key was struck
+    std::uint8_t length = 10;    // tenths of the step, 1..10
+  };
+  Step at[kMost];
+  int count = 0;  // 8, 16 or 32; 0 = none
+};
+/** False (out untouched) when `text` is not a pattern. */
+bool parseSteps(std::string_view text, StepPattern &out);
+std::string stepsText(const StepPattern &p);
+
 struct TouchPatch {
   double shape = 1, min = 0, max = 1, top = 127;
 };
+
+/** MIDIOUT (D103): the external synth a place plays (`slots.<i>.midiOut`); an empty port = none. */
+struct MidiOutPatch {
+  std::string port;  // the output's name
+  int channel = 0;   // 0..15
+  int program = -1;  // 0..127, -1 = leave the synth as it is
+  int bank = -1;     // MSB * 128 + LSB, -1 = none
+  bool only = false;  // the instrument inside Rig is silent
+  bool on() const { return !port.empty(); }
+  bool operator==(const MidiOutPatch &) const = default;
+};
+MidiOutPatch midiOutOf(const yyjson_val *v);
 
 struct SlotPatch {
   bool present = false;
@@ -33,17 +62,23 @@ struct SlotPatch {
   double pedalHold = 0.0;  // 0 = 'natural', else seconds
   double attack = 0.0;     // ATTACK (D72): fade-in seconds of every note of a sampled instrument (0 = off)
   // ARP (D76): the slot's note effects (model/notefx.h); all off / at these values = absent
-  int arp = 0;        // enum index of slots.<i>.arp (off|up|down|updown|played|random)
+  int arp = 0;        // enum index of slots.<i>.arp (off|up|down|updown|played|random|piano|steps)
   int arpRate = 1;    // enum index of slots.<i>.arpRate (1/4|1/8|1/8t|1/16|1/8d)
   int arpOctaves = 1;
   double arpLength = 0.8;
   double arpFeel = 0.5;  // 0 = exact
   int chord = 0;      // enum index of slots.<i>.chord (off|triad|sus2|add9|open)
   bool chordBass = false;
+  fx::SoundFxSpec soundFx;  // SOUNDFX (D105): the sound's own effects
+  // SEQ (D106)
+  StepPattern steps;      // what arp 'steps' plays
+  double arpSwing = 0;    // 0..1, 1 = the off-steps come on the triplet
+  bool keyNote = false;   // the slot plays the song's key note, whatever is played
   TouchPatch touch;
   bool hasTouch = false;
   std::string paramsJson = "{}";  // slots.<i>.params as JSON text (instrument-specific; T11/T12/T15 parse it)
   int output = 0;  // INTERFACE-CHANGE(OUT) D42: output pair (0 = Main; the song's slots.<i>.output minus 1)
+  MidiOutPatch midiOut;  // MIDIOUT (D103)
   // LEAN (D94), off unless the song asks: `patch.halfMemory` keeps a sampler's samples at 16 bits; `slots.<i>.reach`
   // [lo, hi] (keys as played, before octave and transpose) loads those samples only that these keys use, and any other
   // once it is played. reachLo > reachHi = none given.

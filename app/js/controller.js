@@ -510,6 +510,7 @@ export function createController(o) {
     if (force || !prev || !same(r, routingOf({ patch: enginePatch(prev.patch) }))) call('setRouting', r);
     if (drone) applyDrone(song, prev, force, change);
     applyOutputs(song, force); // OUT (D42): live edits of the layers' / drone's output pair (native only)
+    applyMidiOuts(song, force); // MIDIOUT (D103)
     if (force || !prev || song.tempo !== prev.tempo) call('setTempo', song.tempo ?? null);
     // SNAPTIME (D98): a change under way keeps its bars at the new tempo
     if (sceneChange?.inBars && prev && prev.id === song.id && song.tempo > 0 && prev.tempo > 0
@@ -655,6 +656,23 @@ export function createController(o) {
     const all = settings().outputNames || {};
     return { ...o, available: true, names: { ...(all[o.deviceId] || {}) },
       ...(engine.outputComp === true ? { compOff: [...((settings().outputComp || {})[o.deviceId] || [])] } : {}) };
+  }
+  // ---- MIDIOUT (2.11, D103): external synths. A song switch carries them in its patch; this is for live edits
+  let midiOutsSent = ''; // JSON of the last list; '' = no place has one
+  function applyMidiOuts(song, force = false) {
+    if (secondary || !song || engine?.midiOuts !== true) return;
+    const list = (song.patch?.slots || []).slice(0, engineSlots()).map((s) => (s && s.midiOut) || null);
+    const key = list.some(Boolean) ? JSON.stringify(list) : '';
+    if (key === midiOutsSent && (!force || !key)) return;
+    midiOutsSent = key;
+    optional('setMidiOuts', list);
+  }
+  /** What Edit's MIDI out row needs. @returns {{available:boolean, ports:string[]}} the names of the Mac's MIDI outputs */
+  function midiOutRouting() {
+    if (secondary || engine?.midiOuts !== true) return { available: false, ports: [] };
+    const outs = midiClock.outputs().filter((p) => p.state !== 'disconnected');
+    const busy = outs.filter((p) => p.busy).map((p) => p.name); // Windows only
+    return { available: true, ports: [...new Set(outs.map((p) => p.name))], ...(busy.length ? { busy } : {}) };
   }
   let compOffSent = null; // OUTCOMP (D101): sent once in any case: the core may have an older page's
   /** The choice for the interface in use reaches the core. */
@@ -1154,7 +1172,7 @@ export function createController(o) {
   }
   async function applySong(id, opts = {}) {
     const retried = !!opts._retried;
-    const song = store.getSong(id);
+    let song = store.getSong(id);
     if (!song) {
       warn(`selectSong: unknown song ${id}`);
       return false;
@@ -1165,6 +1183,7 @@ export function createController(o) {
     dropPreview('song'); // PREVIEW: a song switch (or a reload of this one) ends a chooser's preview, never carried
     winSeq++; // round4-controller C3: an older window (e.g. its phase-2 re-plan) must not re-plan while this one loads
     store.selectSongId(id, opts.index);
+    song = store.getSong(id) || song; // SETS (D102): with the key it has at this place of the set
     setStatus({ loading: true, songId: id });
     emit('song-loading', { id });
     let token;
@@ -5224,6 +5243,7 @@ export function createController(o) {
     // v11-metronome: a re-plugged clock output is found again by name
     if (midi) {
       listen(midi, 'devices', () => {
+        emit('midi-out-routing', midiOutRouting()); // MIDIOUT (D103)
         if (!midiClock.name) return;
         const ok = midiClock.resolve();
         if (ok !== status.click.midiClockConnected) setClickStatus({ midiClockConnected: ok });
@@ -5995,6 +6015,7 @@ export function createController(o) {
     toggleClick,
     /** v11-metronome: MIDI outputs for Settings' clock select, and the clock's send / jitter stats. */
     midiOutputs: () => midiClock.outputs(),
+    midiOutRouting, // MIDIOUT (D103)
     clickOutputs: () => optional('clickOutputs') || { aux: false, channels: 2 },
     outputRouting, // OUT (D42)
     midiClockStats: () => midiClock.stats(),

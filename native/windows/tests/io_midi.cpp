@@ -23,8 +23,19 @@ struct Ports {
   struct Sent {
     std::vector<std::uint8_t> bytes;
     std::uint64_t at;
+    std::string port;  // by path or name
   };
   std::vector<Sent> sent;
+  std::map<std::string, int> slow;  // ms each message takes on that port
+  std::set<std::string> broken;     // takes nothing more until it is opened again
+  std::vector<std::string> outOpens, outCloses;
+  std::vector<Sent> on(const std::string &k) {
+    std::lock_guard<std::mutex> lk(mu);
+    std::vector<Sent> l;
+    for (const Sent &x : sent)
+      if (x.port == k) l.push_back(x);
+    return l;
+  }
   std::atomic<int> closeMs{0};
 
   static std::string key(const MidiPortInfo &p) { return p.path.empty() ? p.name : p.path; }
@@ -93,13 +104,29 @@ class FakeMidi final : public winio::MidiApi {
   MidiOpen openOut(std::size_t, const MidiPortInfo &want, void **h, std::string *) override {
     std::lock_guard<std::mutex> lk(p_.mu);
     if (p_.busy.count(want.name)) return MidiOpen::kBusy;
-    *h = this;
+    auto *k = new std::string(Ports::key(want));
+    p_.outOpens.push_back(*k);
+    p_.broken.erase(*k);
+    *h = k;
     return MidiOpen::kOk;
   }
-  void closeOut(void *) override {}
-  bool send(void *, const std::uint8_t *b, std::size_t n) override {
+  void closeOut(void *h) override {
     std::lock_guard<std::mutex> lk(p_.mu);
-    p_.sent.push_back({{b, b + n}, winio::nowNs()});
+    auto *k = static_cast<std::string *>(h);
+    p_.outCloses.push_back(*k);
+    delete k;
+  }
+  bool send(void *h, const std::uint8_t *b, std::size_t n) override {
+    const std::string k = *static_cast<std::string *>(h);
+    const std::uint64_t at = winio::nowNs();
+    int ms = 0;
+    {
+      std::lock_guard<std::mutex> lk(p_.mu);
+      if (p_.broken.count(k)) return false;
+      p_.sent.push_back({{b, b + n}, at, k});
+      ms = p_.slow.count(k) ? p_.slow[k] : 0;
+    }
+    if (ms) std::this_thread::sleep_for(std::chrono::milliseconds(ms));
     return true;
   }
 
@@ -302,6 +329,261 @@ TEST_SUITE("io-midi") {
     }
     MESSAGE("latest clock tick: " << worst << " ms after its time");
     CHECK(worst < 60);  // a shared build machine; the number above is the interesting one
+  }
+
+  TEST_CASE("notes to a synth: never early, and how late") {
+    Ports p;
+    p.out = {port("Synth", "s")};
+    MidiRig r(p);
+    const std::string id = idOf('o', p.out[0]);
+    REQUIRE(r.events.waitFor("\"kind\":\"output\""));
+    // handed over 3 ms ahead, as the engine does, at uneven distances of 2 to 9 ms
+    std::vector<std::uint64_t> due;
+    std::uint64_t t = winio::nowNs() + 20000000u;
+    for (int i = 0; i < 400; ++i) {
+      t += 2000000u + static_cast<std::uint64_t>(i * 7919 % 7000) * 1000u;
+      due.push_back(t);
+      while (winio::nowNs() + 3000000u < t) std::this_thread::sleep_for(std::chrono::microseconds(200));
+      const std::uint8_t on[3] = {0x90, static_cast<std::uint8_t>(i % 128), 100};
+      r.host.midi_send(r.host.user, id.c_str(), on, 3, t);
+    }
+    REQUIRE(eventually([&] { return p.on("s").size() == 400; }));
+    const auto got = p.on("s");
+    std::vector<double> late;
+    for (std::size_t i = 0; i < 400; ++i) {
+      CHECK(got[i].bytes[1] == i % 128);
+      CHECK(got[i].at >= due[i]);
+      late.push_back((static_cast<double>(got[i].at) - static_cast<double>(due[i])) / 1e6);
+    }
+    std::sort(late.begin(), late.end());
+    MESSAGE("a note reaches the driver after its time by: median " << late[200] << " ms, 95 in 100 under " << late[380] << " ms, 99 under "
+                                                                   << late[396] << " ms, worst " << late[399] << " ms");
+    CHECK(late[200] < 3);  // on a shared build machine
+  }
+
+  TEST_CASE("the engine's own notes to a synth: program first, each on time, everything off when the app quits") {
+    Ports p;
+    p.out = {port("Juno", "j")};
+    MidiRig r(p);
+    REQUIRE(r.events.waitFor("\"name\":\"Juno\""));
+    r.start(",\"bufferFrames\":128");
+    REQUIRE(r.events.waitFor("\"state\":\"running\""));
+    r.post(R"({"v":1,"op":"prepare","id":3,"patch":{"slots":[{"instrument":{"type":"test","id":"sine"},"gain":1,"params":{},)"
+           R"("midiOut":{"port":"Juno","channel":2,"program":5}},null,null,null]}})");
+    REQUIRE(r.events.waitFor("\"token\":1"));
+    r.post(R"({"v":1,"op":"commit","id":4,"token":1})");
+    CHECK(eventually([&] { return !p.on("j").empty(); }));
+    std::vector<std::uint64_t> pressed;
+    for (int i = 0; i < 20; ++i) {
+      pressed.push_back(winio::nowNs());
+      r.post(R"({"v":1,"op":"play","e":"on","n":)" + std::to_string(40 + i) + R"(,"vel":100})");
+      std::this_thread::sleep_for(std::chrono::milliseconds(13));
+      r.post(R"({"v":1,"op":"play","e":"off","n":)" + std::to_string(40 + i) + "}");
+      std::this_thread::sleep_for(std::chrono::milliseconds(7));
+    }
+    r.post(R"({"v":1,"op":"play","e":"on","n":90,"vel":100})");  // held when the app quits
+    const auto notes = [&](int status) {
+      std::vector<Ports::Sent> l;
+      for (const auto &x : p.on("j"))
+        if (x.bytes[0] == status) l.push_back(x);
+      return l;
+    };
+    REQUIRE(eventually([&] { return notes(0x91).size() == 21; }));
+    REQUIRE(eventually([&] { return notes(0x81).size() == 20; }));
+    CHECK(p.on("j")[0].bytes == std::vector<std::uint8_t>{0xC1, 4});
+    std::vector<double> after;
+    for (int i = 0; i < 20; ++i) {
+      const auto k = static_cast<std::size_t>(i);
+      CHECK(notes(0x91)[k].bytes[1] == 40 + i);
+      CHECK(notes(0x81)[k].bytes[1] == 40 + i);
+      CHECK(notes(0x81)[k].at > notes(0x91)[k].at);
+      after.push_back((static_cast<double>(notes(0x91)[k].at) - static_cast<double>(pressed[k])) / 1e6);
+    }
+    std::sort(after.begin(), after.end());
+    MESSAGE("a played key reaches the synth's driver after: median " << after[10] << " ms, least " << after[0] << ", most " << after[19]);
+    r.post(R"({"v":1,"op":"midi","action":"close"})");
+    win_io_detach(r.io);
+    CHECK(notes(0x81).size() == 21);
+    CHECK(notes(0x81).back().bytes[1] == 90);
+  }
+
+  TEST_CASE("a note's end that goes at once never overtakes the note that is still waiting; no tick of now is lost") {
+    Ports p;
+    p.out = {port("Synth", "s")};
+    p.slow["s"] = 30;  // the thread is busy meanwhile
+    MidiRig r(p);
+    const std::string id = idOf('o', p.out[0]);
+    REQUIRE(r.events.waitFor("\"kind\":\"output\""));
+    const std::uint8_t clock = 0xF8, on[3] = {0x90, 60, 100}, off[3] = {0x80, 60, 64};
+    r.host.midi_send(r.host.user, id.c_str(), &clock, 1, 0);
+    CHECK(eventually([&] { return p.on("s").size() == 1; }));
+    r.host.midi_send(r.host.user, id.c_str(), on, 3, winio::nowNs());
+    r.host.midi_send(r.host.user, id.c_str(), off, 3, 0);
+    REQUIRE(eventually([&] { return p.on("s").size() == 3; }));
+    CHECK(p.on("s")[1].bytes[0] == 0x90);
+    CHECK(p.on("s")[2].bytes[0] == 0x80);
+  }
+
+  TEST_CASE("two synths, twins by name: each gets its own, and a slow one doesn't hold the other up") {
+    Ports p;
+    p.out = {port("Synth", "a"), port("Synth", "b")};
+    p.slow["a"] = 300;
+    MidiRig r(p);
+    REQUIRE(r.events.waitFor("Synth (2)"));
+    winio::MidiIds ids;
+    const auto n = ids.assign('o', p.out);
+    std::vector<std::uint8_t> dump(3000, 1);  // a long message: whole, to its own port
+    dump.front() = 0xF0;
+    dump.back() = 0xF7;
+    r.host.midi_send(r.host.user, n[0].id.c_str(), dump.data(), dump.size(), 0);
+    CHECK(eventually([&] { return p.on("a").size() == 1; }));
+    const std::uint8_t on[3] = {0x91, 64, 90};
+    const std::uint64_t t0 = winio::nowNs();
+    r.host.midi_send(r.host.user, n[1].id.c_str(), on, 3, t0 + 5000000u);
+    REQUIRE(eventually([&] { return p.on("b").size() == 1; }));
+    CHECK(p.on("b")[0].at < t0 + 200000000u);
+    CHECK(p.on("a")[0].bytes == dump);
+    CHECK(p.on("b")[0].bytes == std::vector<std::uint8_t>(on, on + 3));
+  }
+
+  TEST_CASE("a synth pulled and put back between two looks: the engine hears both, and it is opened anew") {
+    Ports p;
+    const MidiPortInfo s = port("Synth", R"(\\?\usb#vid_1#7&2#{6994ad04-93ef-11d0-a3cc-00a0c9223196}\global)");
+    p.out = {s};
+    MidiRig r(p);
+    const std::string id = idOf('o', s);
+    REQUIRE(r.events.waitFor("\"kind\":\"output\""));
+    const std::uint8_t on[3] = {0x90, 60, 100};
+    r.host.midi_send(r.host.user, id.c_str(), on, 3, 0);
+    REQUIRE(eventually([&] { return p.on(s.path).size() == 1; }));
+    r.events.clear();
+    p.tell(s.path);
+    CHECK(r.events.waitFor("\"ports\":[]"));
+    CHECK(r.events.waitFor("\"kind\":\"output\""));
+    CHECK(eventually([&] {
+      std::lock_guard<std::mutex> lk(p.mu);
+      return p.outCloses.size() == 1;
+    }));
+    r.host.midi_send(r.host.user, id.c_str(), on, 3, 0);
+    CHECK(eventually([&] { return p.on(s.path).size() == 2; }));
+    std::lock_guard<std::mutex> lk(p.mu);
+    CHECK(p.outOpens.size() == 2);
+  }
+
+  TEST_CASE("a synth another program holds: said on the page, played when it is free, and set up again") {
+    Ports p;
+    p.out = {port("Synth", "s")};
+    p.busy = {"Synth"};
+    MidiRig r(p);
+    const std::string id = idOf('o', p.out[0]);
+    REQUIRE(r.events.waitFor("\"kind\":\"output\""));
+    const std::uint8_t on[3] = {0x90, 60, 100};
+    r.host.midi_send(r.host.user, id.c_str(), on, 3, 0);
+    CHECK(r.events.waitFor("\"busy\":true"));
+    CHECK(r.log.waitFor("Synth is in use by another program"));
+    {
+      std::lock_guard<std::mutex> lk(p.mu);
+      p.busy.clear();
+    }
+    r.events.clear();
+    CHECK(eventually([&] {
+      r.host.midi_send(r.host.user, id.c_str(), on, 3, 0);
+      return !p.on("s").empty();
+    }));
+    CHECK(r.events.waitFor("\"ports\":[]"));  // gone and back: the engine sends its program and pedal
+    CHECK(r.events.waitFor("\"kind\":\"output\""));
+    CHECK(r.log.count("in use by another program") == 1);
+  }
+
+  TEST_CASE("a synth that takes nothing any more is opened again") {
+    Ports p;
+    p.out = {port("Synth", "s")};
+    MidiRig r(p);
+    const std::string id = idOf('o', p.out[0]);
+    REQUIRE(r.events.waitFor("\"kind\":\"output\""));
+    const std::uint8_t on[3] = {0x90, 60, 100};
+    r.host.midi_send(r.host.user, id.c_str(), on, 3, 0);
+    REQUIRE(eventually([&] { return p.on("s").size() == 1; }));
+    {
+      std::lock_guard<std::mutex> lk(p.mu);
+      p.broken = {"s"};
+    }
+    r.host.midi_send(r.host.user, id.c_str(), on, 3, 0);
+    CHECK(r.log.waitFor("Synth takes no MIDI"));
+    CHECK(eventually([&] {
+      r.host.midi_send(r.host.user, id.c_str(), on, 3, 0);
+      return p.on("s").size() > 1;
+    }));
+  }
+
+  TEST_CASE("the app ends: what is on its way still goes, and nothing rings on in the synth") {
+    Ports p;
+    p.out = {port("Synth", "s")};
+    MidiRig r(p);
+    const std::string id = idOf('o', p.out[0]);
+    REQUIRE(r.events.waitFor("\"kind\":\"output\""));
+    const auto send = [&](std::uint8_t a, std::uint8_t b, std::uint8_t c, std::uint64_t at) {
+      const std::uint8_t m[3] = {a, b, c};
+      r.host.midi_send(r.host.user, id.c_str(), m, 3, at);
+    };
+    const std::uint64_t now = winio::nowNs();
+    const std::uint8_t clock = 0xF8;
+    send(0x90, 60, 100, now);
+    send(0x92, 72, 100, now);
+    send(0xB2, 64, 127, now);
+    send(0x80, 60, 64, now + 60000000u);
+    r.host.midi_send(r.host.user, id.c_str(), &clock, 1, now + 70000000u);
+    send(0x90, 61, 100, now + 5000000000u);  // far off: never
+    CHECK(eventually([&] { return p.on("s").size() == 3; }));
+    win_io_detach(r.io);
+    const auto got = p.on("s");
+    using V = std::vector<std::uint8_t>;
+    REQUIRE(got.size() == 6);
+    CHECK(got[3].bytes == V{0x80, 60, 64});
+    CHECK(got[3].at >= now + 60000000u);
+    CHECK(got[4].bytes == V{0x82, 72, 64});
+    CHECK(got[5].bytes == V{0xB2, 64, 0});
+    CHECK(p.outCloses.size() == 1);
+  }
+
+  TEST_CASE("quitting with a key, the pedal and the pitch wheel held: the engine's goodbye is sent before the port closes") {
+    using V = std::vector<std::uint8_t>;
+    Ports p;
+    p.out = {port("Synth", "s")};
+    MidiRig r(p);
+    REQUIRE(r.events.waitFor("\"kind\":\"output\""));
+    const auto heard = [&](const V &b) {
+      for (const auto &m : p.on("s"))
+        if (m.bytes == b) return true;
+      return false;
+    };
+    r.start();
+    r.events.clear();
+    r.post(R"({"v":1,"op":"prepare","id":20,"patch":{"slots":[{"instrument":{"type":"synth","id":"warm-pad"},)"
+           R"("midiOut":{"port":"Synth","channel":3,"program":12}}]}})");
+    REQUIRE(r.events.waitFor("\"token\":"));
+    const std::string t = r.events.text();
+    r.post(R"({"v":1,"op":"commit","id":21,"token":)" + std::to_string(std::atoi(t.c_str() + t.find("\"token\":") + 8)) + "}");
+    CHECK(eventually([&] { return heard({0xC2, 11}); }));
+    r.post(R"({"v":1,"op":"play","e":"pedal","down":true})");
+    r.post(R"({"v":1,"op":"play","e":"bend","x":1})");
+    r.post(R"({"v":1,"op":"play","e":"on","n":60,"vel":100})");
+    CHECK(eventually([&] { return heard({0x92, 60, 100}) && heard({0xB2, 64, 127}) && heard({0xE2, 127, 127}); }));
+    {
+      std::lock_guard<std::mutex> lk(p.mu);
+      p.slow["s"] = 5;
+      p.sent.clear();
+    }
+    // as App::finish does
+    r.bye.ask(r.e);
+    CHECK(r.bye.wait(5000));
+    win_io_detach(r.io);
+    CHECK(heard({0x82, 60, 64}));
+    CHECK(heard({0xB2, 64, 0}));
+    CHECK(heard({0xE2, 0, 64}));  // the port alone wouldn't know: this one comes from the engine
+    CHECK(heard({0xB2, 123, 0}));
+    winio::MidiGoodbye none;
+    CHECK_FALSE(none.wait(5000));  // nobody was asked: no waiting
   }
 
   TEST_CASE("detach closes every port, and a driver's late callback finds nobody") {

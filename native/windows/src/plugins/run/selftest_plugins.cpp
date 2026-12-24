@@ -226,7 +226,8 @@ onmessage = async (e) => {
 )JS";
 const char kWindowHtml[] = R"(<!doctype html><meta charset="utf-8"><title>Not this title</title><script>window.inline = 1;</script>
 <body><h1>Probe</h1><input id="i"><script type="module" src="window.js"></script></body>)";
-const char kWindowJs2[] = R"JS(window.got = []; rigWindow.onMessage((d) => { got.push(d); rigWindow.send({ back: d }); }); rigWindow.send({ up: 1 });)JS";
+const char kWindowJs2[] = R"JS(window.got = []; rigWindow.onMessage((d) => { got.push(d); rigWindow.send({ back: d }); }); rigWindow.send({ up: 1 });
+window.felt = []; for (const k of ['pointerdown', 'pointerup', 'keydown']) addEventListener(k, (e) => felt.push([k, e.isTrusted, e.key ? `${e.key}/${e.code}` : `${Math.round(e.clientX)},${Math.round(e.clientY)}`, e.ctrlKey]), true);)JS";
 const char kManifest[] = R"({"api":"1.7","id":"org.example.probe","name":"Probe é","version":"1.0.0","kind":"integration","minRig":"2.0.0",
 "entry":"main.js","author":"Worship Rig","license":"MIT","integration":{},"panel":{"title":"Probe"},
 "permissions":{"read":["song"],"actions":["transposeBy"],"notify":true,"play":true,"panel":true,"sounds":true,"window":true,"keys":true,"songs":true,
@@ -591,6 +592,8 @@ void SelfTest::plugins() {
   const bool there = until([&] { const auto w = host.window(kId); return w && w->loaded(); }, 20000);
   std::string talk = probe(kId, "await t.call('window.send', { data: { n: 7 } }); await new Promise((r) => setTimeout(r, 600)); return [t.heard('window.opened').length, t.heard('window.message')];");
   const std::string inside = probe(kId, "return { got, inline: typeof window.inline, ac: typeof AudioContext, rtc: typeof RTCPeerConnection, wk: typeof window.webkit, chrome: typeof window.chrome, here: location.href };", 10000, true);
+  const Json size(probe(kId, "return { w: Math.round(innerWidth * devicePixelRatio), h: Math.round(innerHeight * devicePixelRatio) };", 5000, true));
+  RECT client{};
   wchar_t title[200] = L"";
   int panics = 0;
   DWORD wpid = 0;
@@ -599,6 +602,7 @@ void SelfTest::plugins() {
     const auto w = host.window(kId);
     if (!w) return;
     GetWindowTextW(w->hwnd(), title, 200);
+    GetClientRect(w->hwnd(), &client);
     wpid = w->page()->pid();
     caught = w->page()->on_.key(VK_ESCAPE, true, false);
   });
@@ -619,9 +623,10 @@ void SelfTest::plugins() {
     return !menu.empty();
   }, 5000);
   const std::string closed = probe(kId, "await t.call('window.close'); await new Promise((r) => setTimeout(r, 300)); return t.heard('window.closed');");
-  row("plugins-window", there && r == "\"refused\"" && yes(talk, "\"n\":7") && yes(talk, "\"up\":1") && yes(inside, "\"inline\":\"undefined\"") && yes(inside, "\"ac\":\"undefined\"") &&
+  const bool fills = client.right > 0 && std::abs(jnum(size.root(), "w") - client.right) <= 2 && std::abs(jnum(size.root(), "h") - client.bottom) <= 2;
+  row("plugins-window", there && fills && r == "\"refused\"" && yes(talk, "\"n\":7") && yes(talk, "\"up\":1") && yes(inside, "\"inline\":\"undefined\"") && yes(inside, "\"ac\":\"undefined\"") &&
                             yes(inside, "\"wk\":\"undefined\"") && narrow(title) == "Probe \xC3\xA9 (plugin)" && menu == "copy paste " && caught && panics == 1 && wpid && wpid != pid && yes(closed, "plugin"),
-      "by itself: " + r + "; " + (e.empty() ? opened : e) + "; title " + narrow(title) + "; " + talk + "; " + inside + "; right-click: " + menu + "; PANIC by Esc " + std::to_string(panics) + "x; process " + std::to_string(wpid) + "; closed " + closed);
+      "by itself: " + r + "; " + (e.empty() ? opened : e) + "; title " + narrow(title) + "; " + talk + "; " + inside + "; its page is " + std::to_string(static_cast<int>(jnum(size.root(), "w"))) + "x" + std::to_string(static_cast<int>(jnum(size.root(), "h"))) + " in " + std::to_string(client.right) + "x" + std::to_string(client.bottom) + "; right-click: " + menu + "; PANIC by Esc " + std::to_string(panics) + "x; process " + std::to_string(wpid) + "; closed " + closed);
 
   // ---- real keys and clicks in its window, when this machine lets a test have them
   {
@@ -647,19 +652,24 @@ void SelfTest::plugins() {
       h = w->hwnd();
       w->front();
     });
-    const auto key = [](WORD vk, bool ctrl) {
+    // `place`: with the key's place on the keyboard, as a real one sends it; without, as some macro pads do
+    const auto key = [](WORD vk, bool ctrl, bool place = true) {
       INPUT i[4]{};
       UINT n = 0;
       const auto add = [&](WORD k, DWORD up) {
         i[n].type = INPUT_KEYBOARD;
         i[n].ki.wVk = k;
+        if (place) i[n].ki.wScan = static_cast<WORD>(MapVirtualKeyW(k, MAPVK_VK_TO_VSC));
         i[n++].ki.dwFlags = up | (k == VK_LEFT || k == VK_RIGHT ? KEYEVENTF_EXTENDEDKEY : 0);
       };
       if (ctrl) add(VK_CONTROL, 0);
       add(vk, 0);
       add(vk, KEYEVENTF_KEYUP);
       if (ctrl) add(VK_CONTROL, KEYEVENTF_KEYUP);
-      SendInput(n, i, sizeof *i);
+      for (UINT k = 0; k < n; ++k) {  // as fast as a person at most
+        SendInput(1, i + k, sizeof *i);
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+      }
       std::this_thread::sleep_for(std::chrono::milliseconds(500));
     };
     bool front = false;
@@ -671,23 +681,36 @@ void SelfTest::plugins() {
     const int n0 = next, p0 = prev, e0 = panic;
     const std::string shut = probe(kId, "return (await t.call('sounds.import')).code;");
     RECT box2{};
-    if (h) GetWindowRect(h, &box2);
-    SetCursorPos((box2.left + box2.right) / 2, box2.bottom - 60);
+    if (h) GetClientRect(h, &box2);
+    POINT at{box2.right / 2, box2.bottom - 60};
+    if (h) ClientToScreen(h, &at);
+    SetCursorPos(at.x, at.y);
+    const HWND under = GetAncestor(WindowFromPoint(at), GA_ROOT);
     INPUT click[2]{};
     click[0].type = click[1].type = INPUT_MOUSE;
     click[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
     click[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
-    if (front) SendInput(2, click, sizeof *click);
+    for (int k = 0; front && k < 2; ++k) {
+      SendInput(1, click + k, sizeof *click);
+      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
     const std::string allowed = probe(kId, "const a = await t.call('sounds.import'); return a.ok || a.code;");
-    if (front) key(VK_RIGHT, true), key(VK_LEFT, true), key(VK_ESCAPE, false);
+    if (front) key(VK_RIGHT, true), key(VK_LEFT, true, false), key(VK_ESCAPE, false);
     const std::string arrived = probe(kId, "document.getElementById('i').focus(); return document.hasFocus();", 5000, true);
     if (front) key(VK_RIGHT, true);  // in a text field it moves the cursor
     count();
-    ui([&] { host.shown = false; });
+    const std::string felt = probe(kId, "return { felt, w: innerWidth, h: innerHeight };", 5000, true);
+    std::string why;
+    ui([&] {
+      if (const auto w = host.window(kId)) why = w->inputWhy();
+      if (under != h) why += "; ANOTHER WINDOW LIES OVER IT";
+      why += "; told " + std::to_string(host.stats["window.input"]) + " inputs, " + std::to_string(host.stats["window.song"]) + " songs";
+      host.shown = false;
+    });
     probe(kId, "return await t.call('window.close');");
     const std::string detail = "add sounds before a click: " + shut + ", after: " + allowed + "; Ctrl+Right " + std::to_string(next - n0) + "x, Ctrl+Left " + std::to_string(prev - p0) + "x, Esc " +
-                               std::to_string(panic - e0) + "x; the page has the keyboard: " + arrived;
+                               std::to_string(panic - e0) + "x; the page has the keyboard: " + arrived + "; it felt " + felt + "; " + why;
     if (!front || arrived != "true") row("plugins-window-keys", true, "NOT TESTED: this machine gives the window no keyboard; " + detail);
     else row("plugins-window-keys", shut == "\"refused\"" && allowed == "true" && next - n0 == 1 && prev - p0 == 1 && panic - e0 == 1, detail);
     hush();

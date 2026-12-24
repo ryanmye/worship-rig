@@ -11,8 +11,38 @@
 
 namespace rig {
 
+bool parseSteps(std::string_view text, StepPattern &out) {
+  const std::size_t n = text.size() / 4;
+  if (text.size() % 4 || (n != 8 && n != 16 && n != 32)) return false;
+  StepPattern p;
+  p.count = static_cast<int>(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    const char *c = text.data() + 4 * i;
+    if (!std::memchr("123hao.-", c[0], 8)) return false;
+    for (int k = 1; k < 4; ++k)
+      if (c[k] < '0' || c[k] > '9') return false;
+    const int s = 10 * (c[1] - '0') + c[2] - '0';
+    if (!s) return false;
+    p.at[i] = {c[0], static_cast<std::uint8_t>(s), static_cast<std::uint8_t>(c[3] == '0' ? 10 : c[3] - '0')};
+  }
+  out = p;
+  return true;
+}
+
+std::string stepsText(const StepPattern &p) {
+  std::string s;
+  for (int i = 0; i < p.count; ++i) {
+    const StepPattern::Step &x = p.at[i];
+    s += x.note;
+    s += static_cast<char>('0' + x.strength / 10);
+    s += static_cast<char>('0' + x.strength % 10);
+    s += static_cast<char>('0' + x.length % 10);
+  }
+  return s;
+}
+
 bool jsonToParamValue(const ParamRow &row, const yyjson_val *v, double &out) {
-  if (!v) return false;
+  if (!v || row.kind == 3) return false;  // SEQ (D106): text has no number
   if (row.kind == 1) {  // bool: booleans, numbers >= .5, true/on/1
     if (yyjson_is_bool(const_cast<yyjson_val *>(v)))
       out = yyjson_get_bool(const_cast<yyjson_val *>(v)) ? 1 : 0;
@@ -88,6 +118,25 @@ const Field kFields[] = {
     SLOTF("slots.<i>.arpFeel", sp.arpFeel = v),
     SLOTF("slots.<i>.chord", sp.chord = static_cast<int>(v)),
     SLOTF("slots.<i>.chordBass", sp.chordBass = v != 0),
+    SLOTF("slots.<i>.fx1", sp.soundFx.kind[0] = static_cast<int>(v)),  // SOUNDFX (D105)
+    SLOTF("slots.<i>.fx2", sp.soundFx.kind[1] = static_cast<int>(v)),
+    SLOTF("slots.<i>.fxRotarySpeed", sp.soundFx.rotarySpeed = v),
+    SLOTF("slots.<i>.fxRotaryStrength", sp.soundFx.rotaryStrength = v),
+    SLOTF("slots.<i>.fxDriveAmount", sp.soundFx.driveAmount = v),
+    SLOTF("slots.<i>.fxDriveTone", sp.soundFx.driveTone = v),
+    SLOTF("slots.<i>.fxDriveCabinet", sp.soundFx.driveCabinet = v),
+    SLOTF("slots.<i>.fxTremRate", sp.soundFx.tremRate = v),
+    SLOTF("slots.<i>.fxTremSync", sp.soundFx.tremSync = v),
+    SLOTF("slots.<i>.fxTremDepth", sp.soundFx.tremDepth = v),
+    SLOTF("slots.<i>.fxTremPan", sp.soundFx.tremPan = v),
+    SLOTF("slots.<i>.fxPhaserRate", sp.soundFx.phaserRate = v),
+    SLOTF("slots.<i>.fxPhaserDepth", sp.soundFx.phaserDepth = v),
+    SLOTF("slots.<i>.fxPhaserColor", sp.soundFx.phaserColor = v),
+    SLOTF("slots.<i>.fxEnsembleAmount", sp.soundFx.ensembleAmount = v),
+    SLOTF("slots.<i>.fxEnsembleRate", sp.soundFx.ensembleRate = v),
+    SLOTF("slots.<i>.fxCompAmount", sp.soundFx.compAmount = v),
+    SLOTF("slots.<i>.arpSwing", sp.arpSwing = v),  // SEQ (D106)
+    SLOTF("slots.<i>.keyNote", sp.keyNote = v != 0),
     SLOTF("slots.<i>.touch.shape", sp.touch.shape = v),
     SLOTF("slots.<i>.touch.min", sp.touch.min = v),
     SLOTF("slots.<i>.touch.max", sp.touch.max = v),
@@ -270,6 +319,9 @@ bool parsePatch(const yyjson_val *patch, PatchSpec &out, std::string *err) {
       const double lo = yyjson_get_num(yyjson_arr_get(re, 0)), hi = yyjson_get_num(yyjson_arr_get(re, 1));
       if (lo >= 0 && hi <= 127 && lo <= hi) sp.reachLo = static_cast<int>(lo), sp.reachHi = static_cast<int>(hi);
     }
+    yyjson_val *own = yyjson_obj_get(s, "steps");  // SEQ (D106)
+    if (!own || !yyjson_is_str(own) || !parseSteps({yyjson_get_str(own), yyjson_get_len(own)}, sp.steps))
+      if (const ParamRow *r = findParam("slots.<i>.steps")) parseSteps(r->enums, sp.steps);
     yyjson_val *inst = yyjson_obj_get(s, "instrument");
     if (inst && yyjson_is_obj(inst)) {
       yyjson_val *t = yyjson_obj_get(inst, "type"), *id = yyjson_obj_get(inst, "id");
@@ -302,10 +354,33 @@ bool parsePatch(const yyjson_val *patch, PatchSpec &out, std::string *err) {
     yyjson_val *ph = yyjson_obj_get(s, "pedalHold");
     if (ph && yyjson_is_num(ph)) sp.pedalHold = std::fmin(30.0, std::fmax(2.0, yyjson_get_num(ph)));
     sp.output = outputPairOf(yyjson_obj_get(s, "output"));  // INTERFACE-CHANGE(OUT) D42
+    sp.midiOut = midiOutOf(yyjson_obj_get(s, "midiOut"));    // INTERFACE-CHANGE(MIDIOUT) D103
   }
   applyTable(p, out);
   applyRoleDefaults(p, out);  // INTERFACE-CHANGE(T13)
   return true;
+}
+
+MidiOutPatch midiOutOf(const yyjson_val *cv) {
+  // {port, channel 1..16, program 1..128, bank 0..16383, only}; as people count, so one off from the wire
+  MidiOutPatch out;
+  yyjson_val *v = const_cast<yyjson_val *>(cv);
+  if (!v || !yyjson_is_obj(v)) return out;
+  const auto whole = [v](const char *key, int lo, int hi) {
+    yyjson_val *x = yyjson_obj_get(v, key);
+    const double n = x && yyjson_is_num(x) ? yyjson_get_num(x) : NAN;
+    return n >= lo && n <= hi && n == std::floor(n) ? static_cast<int>(n) : -1;
+  };
+  yyjson_val *port = yyjson_obj_get(v, "port");
+  if (!port || !yyjson_is_str(port) || yyjson_get_len(port) > 256) return out;
+  out.port = yyjson_get_str(port);
+  out.channel = std::max(0, whole("channel", 1, 16) - 1);
+  if (const int p = whole("program", 1, 128); p > 0) {
+    out.program = p - 1;
+    out.bank = whole("bank", 0, 16383);
+  }
+  out.only = yyjson_is_true(yyjson_obj_get(v, "only"));
+  return out;
 }
 
 int outputPairOf(const yyjson_val *v) {

@@ -10,6 +10,7 @@
 #include "bridge/json_out.h"
 #include "bridge/schema.h"
 #include "drone/drone_service.h"  // T16: config {droneFreeze}
+#include "midi/midi_service.h"  // MIDIOUT (D103): hostOf
 #include "model/param_read.h"  // INTERFACE-CHANGE(CORE2B): get param
 #include "model/patch.h"
 #include "model/perform.h"  // KBD (D42): NoteFrom
@@ -131,7 +132,11 @@ void opHello(Engine &e, const Req &r) {
   // INTERFACE-CHANGE(ARP) D76: minor 12 = the rows slots.<i>.arp* and slots.<i>.chord*, capability "noteFx"
   // INTERFACE-CHANGE(AFTERGLOW) D97: minor 15 = `room` in `play {e:'level'}`, capability "noteRoom"
   // INTERFACE-CHANGE(OUTCOMP) D101: minor 16 = `config {compOff}`, capability "outputComp"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 16).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(MIDIOUT) D103: minor 17 = `slots[i].midiOut` in a patch, `song {midiOut}`, `midi {close}`, capability
+  // "midiOut" (a host that can send MIDI)
+  // INTERFACE-CHANGE(SOUNDFX) D105: minor 18 = the rows slots.<i>.fx*, capability "soundFx" (17 is MIDIOUT's, D103)
+  // INTERFACE-CHANGE(SEQ) D106: minor 19 = the rows slots.<i>.steps, arpSwing, keyNote and arp 'steps', capability "steps"
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 19).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -142,16 +147,19 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("outputs");     // INTERFACE-CHANGE(OUT) D42 (additive, minor 7)
   j.elemStr("pedalDepth");  // INTERFACE-CHANGE(ALIVE) D99
   j.elemStr("outputComp");  // INTERFACE-CHANGE(OUTCOMP) D101 (additive, minor 16)
+  j.elemStr("soundFx");     // INTERFACE-CHANGE(SOUNDFX) D105 (additive, minor 18)
   j.elemStr("noteSlot");    // INTERFACE-CHANGE(PLAYNOTES) D67 (additive, minor 8)
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
   j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
   if (const auto *s = e.model().service<SurroundService>(); s && s->available()) j.elemStr("surround");  // D75 (minor 11)
   j.elemStr("noteRoom");  // INTERFACE-CHANGE(AFTERGLOW) D97 (additive, minor 15)
   j.elemStr("noteFx");  // INTERFACE-CHANGE(ARP) D76 (additive, minor 12)
+  j.elemStr("steps");  // INTERFACE-CHANGE(SEQ) D106 (additive, minor 19)
   // INTERFACE-CHANGE(AUHOST) D90: minor 13 = instruments of type 'au' in a patch and the event `ext`, capability "ext"
   if (e.model().service("ext")) j.elemStr("ext");
   j.elemStr("firstNotes");  // INTERFACE-CHANGE(NEXTSONG) D91 (additive, minor 13)
   j.elemStr("roomShimmer");  // INTERFACE-CHANGE(SHIMMER) D77 (additive, minor 12)
+  if (const rig_host *h = midi::hostOf(e.model()); h && h->midi_send) j.elemStr("midiOut");  // MIDIOUT (minor 17)
   if (e.model().service(RecService::kName)) j.elemStr("rec").elemStr("recParts");
   j.endArray();
   j.kv("sampleRate", e.sampleRate()).kv("seed", e.seed()).end();
@@ -437,6 +445,8 @@ void opSong(Engine &e, const Req &r) {  // contract order: transpose, routing, t
     m.setKeyContext(static_cast<int>(getNum(k, "pc", 0)), yyjson_is_true(yyjson_obj_get(k, "minor")));
   // INTERFACE-CHANGE(KBD, D42): engine.setLayerInputs (one entry per slot; null = Any), after the contract's order
   if (yyjson_val *v = yyjson_obj_get(r.m, "inputs"); v && yyjson_is_arr(v)) m.setLayerInputs(v, when);
+  // INTERFACE-CHANGE(MIDIOUT) D103: one entry per slot ({port, channel, program, bank, only} | null), the whole list
+  if (yyjson_val *v = yyjson_obj_get(r.m, "midiOut"); v && yyjson_is_arr(v)) m.perform().setMidiOuts(v, when);
   // INTERFACE-CHANGE(OUT) D42: {slots: [pair number | null] (index = slot; null / 1 = Main), drone: n | null}; the
   // pair numbers are the song's (1 = Main, 2 = Out 3-4, ...). Absent = unchanged. Reply: the device's pairs.
   if (yyjson_val *o = yyjson_obj_get(r.m, "outputs"); o && yyjson_is_obj(o)) {

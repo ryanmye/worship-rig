@@ -71,6 +71,8 @@ final class RigApp: NSObject, RigShellFeature {
     /// How long quitStop may wait for the recorder (ms); Swift gives up 1 s after that.
     static let stopTimeoutMs = 3000
     private static let recStop = Data(#"{"v":1,"op":"rec","action":"stop"}"#.utf8)
+    /// MIDIOUT (D103): the external synths' notes end; the process goes without rig_destroy.
+    private static let midiClose = Data(#"{"v":1,"op":"midi","action":"close"}"#.utf8)
     private static let queryJS =
         "const s = window.__rigShell; return s && typeof s.quitQuery === 'function' ? s.quitQuery() : null;"
     private static let stopJS =
@@ -314,6 +316,7 @@ final class RigApp: NSObject, RigShellFeature {
             // answer); with nothing recording the core ignores it
             guard let self, let host = self.host else { return done(out) }
             host.post(Self.recStop)
+            host.post(Self.midiClose)
             out.coreStopPosted = true
             self.waitCoreIdle(until: Date().addingTimeInterval(1.0), minimum: Date().addingTimeInterval(0.3)) {
                 out.coreRecordingAtExit = self.coreRecording

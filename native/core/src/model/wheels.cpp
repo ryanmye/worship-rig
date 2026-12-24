@@ -303,6 +303,7 @@ void Perform::syncExternal(double t) {
     const Channel &c = sg.retiring(static_cast<int>(j));
     one(c, retireInstSlot(j), c.cfg, false);
   }
+  syncMidi(t);  // MIDIOUT (D103)
 }
 
 bool Perform::pedalDepth(double x, double when) {  // ALIVE (D99)
@@ -333,11 +334,13 @@ void Perform::afterCommit(const std::string &oldBendMode, double when) {
   if (oldBendMode != m_.songGraph().routing().bendMode) neutralBend(oldBendMode, t);
   applyFxWheels(t, 0.03);  // SongGraph::commit ramped the strips (tau 30 ms)
   if (auto *d = dynamic_cast<PerformDrone *>(m_.service("drone"))) d->droneSongChanged(t);
+  midiPrograms(t, false);  // MIDIOUT (D103)
   syncPedalSwell(t);
   fx_.slotChanged(-1, t);  // ARP (D76): an instrument both songs use has the new song's note effects
 }
 
 void Perform::bendEnabled(int slot, double when) {
+  syncMidi(tOf(when));  // MIDIOUT (D103)
   // audio.js _setSlotParam: bendEnabled true in pitch mode -> inst.setBend(bend * range, t)
   const Routing &R = m_.songGraph().routing();
   const Channel *c = m_.songGraph().liveChannel(slot);
@@ -362,7 +365,10 @@ void Perform::pitchBend(double x, double when) {
   noteInput(when);
   const double t = tOf(when);
   bend_ = std::isfinite(x) ? std::max(-1.0, std::min(1.0, x)) : 0.0;
-  m_.songGraph().coalesce("bend", t, [this](double tt) { applyBend(tt, m_.songGraph().routing().bendMode); });
+  m_.songGraph().coalesce("bend", t, [this](double tt) {
+    applyBend(tt, m_.songGraph().routing().bendMode);
+    syncMidi(tt);  // MIDIOUT (D103)
+  });
 }
 
 void Perform::neutralBend(const std::string &oldMode, double t) {

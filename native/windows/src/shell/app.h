@@ -15,6 +15,7 @@
 #include "bring.h"
 #include "desk_win.h"
 #include "files.h"
+#include "midi_goodbye.h"
 #include "remote_shell.h"
 #include "update.h"
 #include "webview.h"
@@ -214,6 +215,7 @@ class App {
   std::unique_ptr<rigup::Updates> update_;
   std::map<std::string, std::vector<fs::path>> withCall_;  // files that came with a page's call, until it is served
   std::atomic<bool> ending_{false};
+  winio::MidiGoodbye goodbye_;
   Worker bring_;   // copies sound packs; `ending_` stops it
   Worker worker_;  // the last member: it ends first, while what its work touches is still there
 };

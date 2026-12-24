@@ -239,14 +239,14 @@ double SamplerInstrument::levelAt(double v) const {
   return c[i - 1].second + (dv > 0 ? (v - c[i - 1].first) / dv * (c[i].second - c[i - 1].second) : 0);
 }
 
-/** A repeated note's recording: one of the few nearest to its velocity (its layer, and the layers beside it if they are close),
- *  but never the one the same key had last. `first` for a key's first strike. By the seed. */
+/** A repeated note's recording: one of the few nearest to its velocity (its layer, the layers of the same velocities, which
+ *  are other takes of it (LOOPS, D104), and then the layers beside it if they are close), but never the one the same key had last. `first` for a key's first strike. By the seed. */
 const SamplerZones::Layer *SamplerInstrument::pickTake(const SamplerZones::Layer *first, double v, int n,
                                                        const SamplerZones::Sample *&s) {
   struct Take {
     const SamplerZones::Layer *layer = nullptr;
     const SamplerZones::Sample *sample = nullptr;
-  } take[3];
+  } take[samples::kTakesMax];
   unsigned have = 0;
   const auto add = [&](const SamplerZones::Layer *l, const SamplerZones::Sample *x) {
     if (x && x->buf) take[have++] = {l, x};
@@ -256,24 +256,26 @@ const SamplerZones::Layer *SamplerInstrument::pickTake(const SamplerZones::Layer
   for (const auto &l : zones_->layers) {
     if (l.release || &l == first) continue;
     if (l.lo < first->lo) below = &l;
-    else if (!above) above = &l;
+    else if (!above && !(l.lo == first->lo && l.hi == first->hi)) above = &l;
   }
   const bool up = v > (first->lo + first->hi) / 2.0;
-  const unsigned want = static_cast<unsigned>(std::clamp(setup_.alive.takes, 1, 3));
+  const unsigned want = static_cast<unsigned>(std::clamp(setup_.alive.takes, 1, samples::kTakesMax));
+  const int key = s->midi;
+  const auto take1 = [&](const SamplerZones::Layer &l) {
+    if (have >= want) return;
+    for (const auto &x : l.samples)
+      if (x.midi == key) return add(&l, &x);  // the same key only: the one next door has another tone
+  };
+  for (const auto &l : zones_->layers)
+    if (&l != first && !l.release && l.lo == first->lo && l.hi == first->hi) take1(l);
   for (const SamplerZones::Layer *l : {up ? above : below, up ? below : above})
     // a layer too far off in loudness is another tone, not another take of this one
-    if (l && have < want && std::abs(l->level - first->level) <= kTakeReach) {
-      for (const auto &x : l->samples)
-        if (x.midi == s->midi) {  // the same key only: the one next door has another tone
-          add(l, &x);
-          break;
-        }
-    }
+    if (l && std::abs(l->level - first->level) <= kTakeReach) take1(*l);
   const SampleBuffer *const last = lastTake_[n];
   const std::uint32_t strike = strikes_[n]++;
   unsigned pick = 0;
   if (last && have > 1) {
-    unsigned other[3], k = 0;
+    unsigned other[samples::kTakesMax], k = 0;
     for (unsigned i = 0; i < have; ++i)
       if (take[i].sample->buf != last) other[k++] = i;
     std::uint32_t h = setup_.seed * 2654435761u ^ (static_cast<std::uint32_t>(n) << 16) ^ strike * 0x9E3779B1u;
@@ -454,6 +456,7 @@ void SamplerInstrument::noteOn(int note, int vel, float velGain, std::int64_t fr
   wa::setNow(v.env.gain(), js::pow(10, gDb / 20), t);  // the 2 ms fade-in is baked into the buffer
   v.release = clampD(release_, 0.005, 5) * 6.9;      // params.release is τ; BasicVoice wants time to −60 dB
   v.ignoreRelease = setup_.undampedFrom >= 0 && n >= setup_.undampedFrom;
+  if (s->loopTo > s->loopFrom) v.src.setLoop(true, s->loopFrom, s->loopTo);  // LOOPS (D104)
   v.src.start(t);
 }
 

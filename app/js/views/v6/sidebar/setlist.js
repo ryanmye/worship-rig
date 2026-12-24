@@ -1,17 +1,17 @@
 // Sidebar module: Setlist (D16; D6 "Cue, then Go"; UI6-build-plan U3; mockup mock_v6.py setlist_body(), tab
 // "Sidebar · Setlist"). U1's song-bar setlist popover, moved here: the list with now / cued markers (a tap cues, a tap
 // on the cued one clears it, GO plays it; controller.cueSong / clearCue / go, unchanged), Prev, GO with the cued (or
-// next) song's name, plus "+ Add song": From my library (Edit's Library… flow: store.addToSetlist), From the Song bank
-// (U7a: the Song bank browser over the stage, views/v6/bank/), New song (store.addSong at the end; it is
-// not selected, so the sound playing never changes from here). Perform lock (perform.js LOCK): the list, Prev and GO
+// next) song's name, plus "+ Add song" (add-song.js; SETS D102: a library song next or at the end, the Song bank, a new
+// song) and the set itself behind its name (setlist-order.js). Neither switches a song. Perform lock (perform.js LOCK): the list, Prev and GO
 // stay live (they cue); adding songs is frozen, as Edit is. TAPGO: a tap goes through controller.tapSong, which cues
 // (D6, the default) or, with Settings › Perform › Tapping a song on "Play it at once", switches at once (1.x).
 import { h, setText, disposer } from '../../components/util.js';
 import { say } from '../../components/voice.js';
-import { keyName } from '../../../shared/music.js';
-import { button, popover } from '../lib.js';
-import { songTapOf, skipOf } from '../../../store.js';
-import { keyAndTempo, setOrder } from './setlist-order.js';
+import { button } from '../lib.js';
+import { skipOf } from '../../../store.js';
+import { setOrder } from './setlist-order.js';
+import { addSong } from './add-song.js';
+import { keyAndTempo, songOn } from './set-edits.js';
 
 /** NEXTSONG (D91): what the dot on Next says, honestly: Next plays at once, or it needs a moment. */
 const NEXT_TEXT = {
@@ -38,7 +38,7 @@ export default {
     const titleText = h('span', { text: '' });
     const title = button(d, '.v6-sl-title', titleText, {
       'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-testid': 'v6-sl-title',
-      title: 'Change the order, skip a song, fade the pads across',
+      title: 'Change the set: order, keys, skip or remove a song',
     });
     const addBtn = button(d, '.v6-sl-add', '+ Add song', {
       'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-testid': 'v6-sl-add',
@@ -82,13 +82,13 @@ export default {
         ? controller.songState(id, i) : null));
       // rebuilt only when something it shows changed: a status tick between a pointer-down and its click must not
       // replace the row being tapped (U1)
-      const next = JSON.stringify([cur, ids, ids.map((id) => [st.songs[id]?.name, st.songs[id]?.hearIn,
-        st.songs[id]?.minor, st.songs[id]?.tempo]), states, skip]);
+      const songs = ids.map((id, i) => songOn(store, id, i)); // SETS (D102): in the key they have in this set
+      const next = JSON.stringify([cur, ids, songs.map((s) => [s?.name, keyAndTempo(s)]), states, skip]);
       if (next !== sig) {
         const top = list.scrollTop;
         sig = next;
         list.replaceChildren(...ids.map((id, i) => {
-          const s = st.songs[id];
+          const s = songs[i];
           const ss = states[i];
           const now = i === cur;
           const off = skip.includes(i);
@@ -111,7 +111,7 @@ export default {
       setText(prev, back ? '◀ Back' : '◀ Prev');
       prev.title = back && st.songs[back.id] ? `Back to “${st.songs[back.id].name}”, as it was` : '';
       const t = typeof controller.goTarget === 'function' ? controller.goTarget() : null;
-      const ts = t ? st.songs[t.id] : null;
+      const ts = t ? songOn(store, t.id, t.index) : null;
       go.disabled = !ts;
       go.classList.toggle('cued', !!t?.cued);
       const ts1 = t && typeof controller.songState === 'function' ? controller.songState(t.id, t.index) : null;
@@ -152,114 +152,11 @@ export default {
     d.listen(addBtn, 'click', () => {
       if (addPop) return addPop.close();
       if (m.isLocked()) return;
-      addPop = popover({
-        host: m.host, anchor: addBtn, label: 'Add song', className: 'v6-addsong', testid: 'v6-addsong', align: 'end',
-        build: (pb, pd, close) => buildAdd(pb, pd, close),
-        onClose: () => {
-          addPop = null;
-        },
-      });
+      addPop = addSong(m, addBtn, { openOrder, onClose: () => {
+        addPop = null;
+      } });
       addPop.render();
     });
-
-    function buildAdd(pb, pd, close) {
-      const menu = h('div.v6-add-menu');
-      const libBox = h('div.v6-add-lib', { hidden: true });
-      const fromLib = button(pd, '.v6-add-it', [h('b', { text: 'From my library' }), h('small', { text: '' })], {
-        'data-testid': 'v6-add-library',
-      });
-      const fromBank = button(pd, '.v6-add-it', [h('b', { text: 'From the Song bank' }), h('small', { text: '' })], {
-        'data-testid': 'v6-add-bank',
-      });
-      const blank = button(pd, '.v6-add-it', [h('b', { text: 'New song' }),
-        h('small', { text: 'blank piano + pad, at the end' })], { 'data-testid': 'v6-add-new' });
-      // NEXTSONG: here too, where the set's name has no room (the short upright iPads)
-      const order = button(pd, '.v6-add-it', [h('b', { text: 'Change the order' }),
-        h('small', { text: 'move or skip a song, fade the pads across' })], { 'data-testid': 'v6-add-order' });
-      pd.listen(order, 'click', () => {
-        close();
-        openOrder(addBtn);
-      });
-      menu.append(fromLib, fromBank, blank, order);
-      pb.append(h('div.v6-pop-h', { text: 'Add song' }), menu, libBox);
-      let libOpen = false;
-      let libSig = '';
-      pd.listen(fromLib, 'click', () => {
-        libOpen = true;
-        renderAdd();
-      });
-      pd.listen(fromBank, 'click', (e) => {
-        close();
-        // U7a (D17): the browser over the stage (today's list in Settings when there is none)
-        if (typeof m.openBank === 'function') m.openBank({ mode: 'bank', focus: e.detail === 0 });
-        else m.ctx.openSettings?.({ section: 'bank' });
-      });
-      pd.listen(blank, 'click', () => {
-        if (m.isLocked()) return;
-        const id = store.addSong(null, { name: 'New Song' });
-        close();
-        if (!id) return;
-        const s = store.getSong(id);
-        const tap = songTapOf(store.get().settings) === 'switch' ? 'play' : 'cue'; // TAPGO: say what a tap does
-        m.toast(`Added “${s ? s.name : 'New Song'}” at the end. Tap it to ${tap} it.`, 'ok', {
-          ms: 5000,
-          action: {
-            label: 'Edit it',
-            run: () => {
-              const i = store.navIds().lastIndexOf(id);
-              controller.selectSong(id, i >= 0 ? { index: i } : {});
-              m.ctx.setView?.('edit');
-            },
-          },
-        });
-      });
-      function renderAdd() {
-        const st = store.get();
-        const sl = store.currentSetlist();
-        const p = typeof controller.patchPacks === 'function' ? controller.patchPacks() : null;
-        const bankN = p && p.enabled ? Number(p.bankSongs) || 0 : 0;
-        fromLib.disabled = !sl;
-        order.disabled = !sl || !sl.songIds.length;
-        setText(fromLib.lastChild, sl ? `add one to “${sl.name}”` : 'you are playing the whole library');
-        fromBank.disabled = !bankN;
-        setText(fromBank.lastChild, bankN ? `${bankN} ready-made song${bankN === 1 ? '' : 's'} from your packs`
-          : 'no Song bank packs');
-        menu.hidden = libOpen;
-        libBox.hidden = !libOpen;
-        if (!libOpen) {
-          libSig = '';
-          return;
-        }
-        const inSet = new Set(sl ? sl.songIds : []);
-        const rest = sl ? st.songOrder.filter((id) => !inSet.has(id)) : [];
-        // rebuilt only when the list it shows changed (every store change re-renders an open popover)
-        const next = JSON.stringify(rest.map((id) => [id, st.songs[id]?.name, st.songs[id]?.hearIn,
-          st.songs[id]?.minor]));
-        if (next === libSig) return;
-        libSig = next;
-        const back = button(pd, '.v6-add-back', '◀ Back', { 'data-testid': 'v6-add-back' });
-        pd.listen(back, 'click', () => {
-          libOpen = false;
-          renderAdd();
-        });
-        const rows = rest.map((id) => {
-          const s = st.songs[id];
-          const b = button(pd, '.v6-add-row', [h('b', { text: s.name }),
-            h('span.k', { text: keyName(s.hearIn, s.minor) }), h('small', { text: 'Add' })],
-          { 'data-id': id, 'data-testid': `v6-add-lib-${id}`, 'aria-label': `Add ${s.name} to the setlist` });
-          pd.listen(b, 'click', () => {
-            if (m.isLocked() || !store.currentSetlist()) return;
-            if (store.addToSetlist(store.currentSetlist().id, id)) m.toast(`Added “${s.name}”.`, 'ok', { ms: 2000 });
-            renderAdd();
-          });
-          return b;
-        });
-        if (!rows.length) rows.push(h('p.v6-pop-p', { text: 'Every library song is already in this setlist.' }));
-        libBox.replaceChildren(h('div.v6-add-libh', {}, back, h('span', { text: 'Library songs' })),
-          h('div.v6-add-rows', {}, ...rows));
-      }
-      return renderAdd;
-    }
 
     d.add(store.subscribe(() => render()));
     d.add(controller.onStatus(() => render()));

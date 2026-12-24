@@ -286,6 +286,18 @@ std::vector<SamplerDef> normalizeManifest(const yyjson_val *json, const std::str
           }
         }
       }
+      if (const yyjson_val *lp = get(L, "loops"); isObj(lp)) {  // LOOPS (D104): {"C4": [from, to], ...}
+        std::size_t i, n;
+        yyjson_val *k, *v;
+        yyjson_obj_foreach(const_cast<yyjson_val *>(lp), i, n, k, v) {
+          int midi;
+          if (!parseNoteName(yyjson_get_str(k), midi) || !isArr(v)) continue;
+          const double from = toNumber(yyjson_arr_get(v, 0)), to = toNumber(yyjson_arr_get(v, 1));
+          if (!(from >= 0) || !(to >= from + kLoopMin) || !(to <= kMaxSecMax)) continue;
+          for (SampleRef &s : layer.samples)
+            if (s.midi == midi) s.loopFrom = from, s.loopTo = to;
+        }
+      }
       std::stable_sort(layer.samples.begin(), layer.samples.end(),
                        [](const SampleRef &a, const SampleRef &b) { return a.midi < b.midi; });
       if (strOr(get(L, "role")) == "release") {  // ALIVE (D99)
@@ -375,7 +387,7 @@ std::vector<SamplerDef> normalizeManifest(const yyjson_val *json, const std::str
       const double x = v && yyjson_is_num(const_cast<yyjson_val *>(v)) ? toNumber(v) : NAN;
       return std::isfinite(x) ? clampd(x, lo, hi) : dflt;
     };
-    d.alive.takes = static_cast<int>(number("takes", 1, 3, 1));
+    d.alive.takes = static_cast<int>(number("takes", 1, kTakesMax, 1));
     const yyjson_val *hp = get(inst, "halfPedal");
     d.alive.pedal = hp && yyjson_is_true(const_cast<yyjson_val *>(hp));
     const double wd = toNumber(get(inst, "widthDefault"));

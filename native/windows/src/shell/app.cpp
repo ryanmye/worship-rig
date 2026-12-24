@@ -587,6 +587,7 @@ void App::enginePost(std::string_view j) {
 
 void App::onEvent(void *u, const char *json, size_t len) {
   auto *self = static_cast<App *>(u);
+  if (self->ending_.load(std::memory_order_relaxed)) self->goodbye_.saw({json, len});
   bool first;
   {
     const std::lock_guard<std::mutex> l(self->em_);
@@ -762,11 +763,13 @@ void App::finish() {
   ending_ = true;
   if (plugins_) plugins_->quit();  // before the engine and the page they play through
   enginePost(kReleasePage);
+  goodbye_.ask(engine_);
   const DWORD pid = web_.browserPid();
   if (hwnd_) WTSUnRegisterSessionNotification(hwnd_);
   remote_.reset();  // the phones hear that it is off
   web_.close();
   plugins_.reset();
+  if (engine_ && !goodbye_.wait(1000)) log("the engine didn't say goodbye to the synths in time");
   if (io_) win_io_detach(io_);
   rig_destroy(engine_);  // an open recording becomes a whole file here
   engine_ = nullptr;

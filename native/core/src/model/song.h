@@ -74,6 +74,7 @@ struct Channel {
   Move fader;                  // sc.faderMove
   double wheel = 1;            // wheel factor last sent
   double morph = 0;            // sc.morph
+  bool soundFx = false;        // SOUNDFX (D105): its strip has effects of its own (built with them, or sent since)
   double zeroSince = NAN;      // retire poll: first audio time seen with no live voice
 };
 
@@ -97,6 +98,8 @@ class SongGraph {
   bool setSlotRow(const ParamRow &row, int slot, double v, double glide, double when, double prevGain);
   /** audio.js eqAudition: true for any slot 0..15 (also empty, T02 #4); the strip hears it when it exists. */
   bool eqAudition(int slot, std::string_view mode, double when);
+  /** SOUNDFX (D105): the effects of the sound that plays in `slot` now. */
+  void applySoundFx(int slot, const fx::SoundFxSpec &spec, double when);
   bool auditioned(int slot) const { return slot >= 0 && slot < kMaxSlots && (bypass_ >> slot & 1u); }
   double setDynamicRange(double range);
   double dynamicRange() const { return dynRange_; }
@@ -114,6 +117,8 @@ class SongGraph {
   UnitSlot instUnitOf(std::uint32_t channelId) const;
   /** W3A (T13 review O4): the frame from which the Model's current occupant of `u` plays (the gate's slotFrame). */
   std::int64_t occupantFrame(UnitSlot u) const { return slotFrame_[static_cast<std::size_t>(u)]; }
+  /** MIDIOUT (D103): the place's external synth, for the song that plays. */
+  void setMidiOut(int slot, const MidiOutPatch &out);
   /** A live or retiring channel by id, or nullptr (disposed). */
   const Channel *channelById(std::uint32_t id) const;
   /** The live channel of slot i, or nullptr (audio.js this.slots[i]). */

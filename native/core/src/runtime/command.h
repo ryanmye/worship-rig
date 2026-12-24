@@ -110,6 +110,8 @@ enum class Op : std::uint16_t {
   // instrument slot; the pending NoteOns with kNoteStep and a number (f.e) up to f.a go, each with its NoteOff (the same
   // number). aux bit 0: the NoteOffs that are left (steps that sound now) come at once (f.c > 0: but not
   // note f.c - 1); bit 1: within f.b frames. A MoveUnit takes pending steps along.
+  // SEQ (D106): aux bit 2 = nothing is taken back; the NoteOff of the one step f.a moves to frame f.b, or to this
+  // command's when that is later.
   StepCut = 30
 };
 

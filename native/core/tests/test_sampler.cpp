@@ -556,7 +556,7 @@ TEST_SUITE("sampler") {
       {"vel":[0,63],"dir":"a","notes":["C4"],"level":-20,"gain":-6}]}]})");
     REQUIRE(a.size() == 1);
     CHECK(a[0].alive.smooth);
-    CHECK(a[0].alive.takes == 3);
+    CHECK(a[0].alive.takes == 6);
     CHECK(a[0].alive.pedal);
     CHECK(a[0].alive.fall == 4);
     CHECK(a[0].layers.back().release);
@@ -740,6 +740,68 @@ TEST_SUITE("sampler") {
     Eng e(app.app());
     e.post(R"({"v":1,"op":"play","e":"pedal","id":9})");
     CHECK(e.all().find("'down' is required") != std::string::npos);
+  }
+
+  // ---- LOOPS (D104) ----
+
+  TEST_CASE("LOOPS: a held note goes round between its loop's ends and leaves with its key; without, or cut short, it plays out") {
+    const std::string f = fixtures();
+    const auto run = [&](const std::string &more, const char *maxSec) {
+      TempApp app("loops", R"({"instruments":[{"id":"p","category":"strings","ext":"wav","release":0.05,"undampedFrom":null,"maxSec":)" +
+                               std::string(maxSec) + R"(,"layers":[{"vel":[0,127],"dir":")" + f + R"(/test-keys/loud","notes":["C4"])" + more +
+                               "}]}]}");
+      Eng e(app.app());
+      e.use("p");
+      e.on(60, 100, 0.1);
+      e.off(60, 5.0);
+      return e.render(6);
+    };
+    const auto d = run(R"(,"loops":{"C4":[0.5,1.5]})", "30");  // the file is 2.5 s
+    const double first = db(rms(d, 0.7, 1.5));
+    INFO("first ", first, " later ", db(rms(d, 4, 4.9)), " after ", db(rms(d, 5.6, 5.9)));
+    CHECK(db(rms(d, 1.7, 2.5)) == doctest::Approx(first).epsilon(0.02));  // the second and the fourth time round
+    CHECK(db(rms(d, 3.7, 4.5)) == doctest::Approx(first).epsilon(0.02));
+    CHECK(db(rms(d, 5.6, 5.9)) < first - 60);
+    CHECK(db(rms(run("", "30"), 4, 4.9)) < first - 60);
+    CHECK(db(rms(run(R"(,"loops":{"C4":[0.5,1.5]})", "2"), 4, 4.9)) < first - 60);  // it has a fade at its end: no loop
+  }
+
+  TEST_CASE("LOOPS: a loop needs a from, a to and some length; layers of the same velocities are takes of each other") {
+    const std::string json = R"({"instruments":[{"id":"g","takes":4,"layers":[
+      {"vel":[0,63],"dir":"a","notes":["C4","D4","E4","F4"],"level":-9,"loops":{"C4":[1,4.5],"D4":[2,1],"E4":[1,1.01],"F4":3,"X":[1,2]}},
+      {"vel":[0,63],"dir":"b","notes":["C4"],"level":-9},{"vel":[64,127],"dir":"c","notes":["C4"],"level":-2}]}]})";
+    yyjson_doc *doc = yyjson_read(json.data(), json.size(), 0);
+    const auto v = rig::samples::normalizeManifest(yyjson_doc_get_root(doc), "/p/manifest.json", {});
+    yyjson_doc_free(doc);
+    REQUIRE(v.size() == 1);
+    const auto &x = v[0].layers[0].samples;
+    CHECK(x[0].loopFrom == 1);
+    CHECK(x[0].loopTo == 4.5);
+    for (std::size_t i = 1; i < x.size(); ++i) CHECK(x[i].loopTo == 0);
+
+    std::unique_ptr<rig::samples::Stored> buf[3];
+    for (auto &b : buf) b = loadWav(fixtures() + "/test-keys/loud/C4.wav", 60);
+    rig::SamplerSetup s;
+    s.multiLayer = true;
+    s.alive.takes = 4;
+    s.curve = {{31.5, -9}, {95.5, -2}};
+    auto *z = new rig::SamplerZones();
+    for (int i = 0; i < 3; ++i) {
+      rig::SamplerZones::Layer l;
+      l.lo = i < 2 ? 0 : 64;
+      l.hi = i < 2 ? 63 : 127;
+      l.level = i < 2 ? -9 : -2;
+      l.samples.push_back({60, buf[i].get()});
+      z->layers.push_back(std::move(l));
+    }
+    rig::SamplerInstrument u(s, z, kSR);
+    UnitRig r(u);
+    for (int i = 0; i < 6; ++i) {  // two takes in turn; the louder layer is 7 dB away and no take of it
+      u.noteOn(60, 60, static_cast<float>(60 / 127.0), r.frame);
+      CHECK(u.lastSample() == buf[i % 2].get());
+      r.quantum();
+      u.noteOff(60, r.frame, false);
+    }
   }
 
   TEST_CASE("cost per 128-frame block (printed; no timing assertion on a shared box)") {

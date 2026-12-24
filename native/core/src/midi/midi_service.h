@@ -27,6 +27,9 @@ const rig_host *hostOf(const Model &m);
 /** Engine time t -> host clock ns for rig_host.midi_send (0 = now or past): T08's ClockMap (render timestamps) when
  *  it has an anchor, else a linear map through rig_host.host_time_ns() and the engine's current time. */
 std::uint64_t hostTimeFor(Model &m, double t);
+/** MIDIOUT (D103): the host ns at which engine time t is heard at the output, also for t = now (the sound of now is still
+ *  on its way there); 0 = no telling, send at once. */
+std::uint64_t hostTimeAtOutput(Model &m, double t);
 /** Host ns (rig_midi_in) -> engine seconds; 0 or no host clock = now. */
 double engineTimeFor(Model &m, std::uint64_t hostNs);
 /** The platform id of rig_midi_in's uint16: T08's MidiPortTable index (Engine::midiPortId), else the T00 string hash

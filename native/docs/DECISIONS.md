@@ -1883,3 +1883,110 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **The Output row is back in Edit.** D64 removed it with the classic panels, and with it the only way to route a sound: per-pair Glue would
   have had nothing to act on. It shows only where there is something to choose.
 - **Not changed:** the names of output pairs, what a pair plays, and every sound at a steady rate (bit for bit).
+
+## D105: A sound's own effects (Rig 2.11, lane SOUNDFX, 2026-12-24)
+
+- **Two places in a row, on each sound.** Off is absent, and then the strip is the one of 2.10, bit for bit.
+- **First thing in the strip: before the level, the EQ and the sends.** A drive after the fader would clean up whenever the player fades, and
+  roughen when a snapshot raises the sound. The EQ afterwards takes the edge off what an effect adds, and the Room, the Echo and the chorus hear the
+  sound as it comes out of its amplifier. The price: turning a sound down before a drive isn't possible; the Amount is for that.
+- **Six effects, one to three controls each:** rotary speaker (Speed, Strength), drive with a cabinet (Amount, Tone, Speaker cabinet), tremolo (Speed or
+  In time, Depth, Side to side), phaser (Speed, Depth, Color), ensemble (Amount, Movement), compressor (Amount). One of each per sound. Not
+  made: a delay or a room per sound (the sends do that), a graphic EQ, a wah.
+- **The compressor is in** because it costs next to nothing and a piano in a full band is where it's missed.
+- **Named rows, not "knob A".** `fxDriveAmount` has its own default and its own name in MIDI Learn, and an effect taken off and put back is as it was.
+- **As loud with an effect as without it**, within about 2 dB, so that one judges the sound and not the level. The drive restores three quarters of what it
+  takes from soft and loud playing, so a rough sound still follows the hand.
+- **The rotary's speed is a number from slow to fast**, though Edit shows two buttons: so the mod wheel or a pedal can be learned to it, and
+  half way is allowed. The rotors get there in their own time (a horn about a second, a drum about five).
+- **An organ has a rotary of its own.** Adding the Rotary speaker puts that to rest and goes on at its speed; removing it gives it back. Two in a
+  row would only blur.
+- **Snapshots hold which effects are on**, as they do for Easy Chord and the arpeggiator (D76); the controls are the song's.
+- **A tremolo in time keeps the tempo, not the click's beat:** it starts from the top with the first note after a silence, so it goes with the hands.
+- **Where nothing plays them, Edit doesn't show them** (capability `soundFx`): an older core, and Chrome.
+- **Surround (D75):** a plugin's placed notes on a sound with an effect go through the effect, and so play from the front.
+- **Not in the plugins' song format**, like the arpeggiator.
+
+## D104: Strings, brass, woodwinds and bass, to download (Rig 2.11, lane PACKS, 2026-12-24)
+
+- **Four packs, one per family**, in D100's form, unsigned and not uploaded. One size each: no instrument takes more than 117 MB of memory,
+  so there is nothing a small one would save.
+- **A loop, not a long file.** The owner found looped 3-second samples bad. The recordings here are held for 4 to 17 s; a 30-second file
+  would have to be made up by looping anyway and cost three times the memory. So the core learned to go round (`loops`), and the files are
+  prepared for it: slow drifts of level evened out first (the vibrato stays), then the place found where the note's end fits its beginning best, in
+  phase and vibrato, 3 to 13 s apart, joined over 0.4 s (sections over 1.5 s) by fades that know how alike the two are.
+- **Sections are layered from different recordings**: the string sections from the violins', violas' and cellos' own section recordings (two
+  neighbouring keys each, seated apart, with the solo double bass below), horns and brass from single players. Those are single notes of one
+  player, so each gets its own slow drift of pitch and its own place. Where a player is moved by three semitones or more the instrument's body stays
+  where it was. **Whether the horns convince as a section only his ear can say**; Solo Horn is the honest one beside them.
+- **The cello was recorded without vibrato.** Its vibrato is made here (14 cents, about 5 a second, late, never quite even) and comes round
+  with the loop. Two bows, up and down, are two takes. The soft flute is a plain note with a little of the same.
+- **Touch as the app's pads have it**: 8 dB from soft to loud for the strings and 10 to 13 for the others (the synth pads have 4, the piano 29),
+  because in a layered song a pad that vanishes under a soft piano is no pad. The tone still changes with the layer.
+- **Sources**, all CC0 1.0 in their own LICENSE: VSCO 2 Community Edition (line 1), Karoryfer x bigcat cello (line 3; its readme, line 3: "you can do
+  whatever you want with it"), D. Smolken's double bass (line 3).
+- **Left out:** String Cyborgs (its readme: bowed strings "used as oscillators in a subtractive synthesizer"; no violin family), Meatbass and
+  Ergo (loud, close, for other music), VCSL (recorders, saxophones; nothing these lack), tremolo, spiccato and muted ones, the trumpet alone (its soft layer
+  is thin; it sits high in Warm Brass), the bassoon.
+- **Weak:** the horn has no recording between C4 and D5, so those keys are moved by up to seven semitones; the solo violin's soft and loud are two
+  different tones at velocity 75; no legato; the upright bass is one close mono microphone.
+- **On the site and in Settings:** four rows under More sounds (D100), each with one line and its size. A repository for the files like the
+  piano's: README with the credits and CC0, four zips as release assets, no audio in its tree. Needs the owner's yes.
+
+## D103: A place can play a hardware synth (Rig 2.11, lane MIDIOUT, 2026-12-24)
+
+- **A setting of a place, not a kind of instrument**: Edit › a sound › Advanced › MIDI out: the output, the channel, a program (and bank) if wanted,
+  and "Only the synth". So it can double Rig's own sound or take its place, and everything a place has applies: range, octave, transpose, touch,
+  Mono, Chord & Arp, the keyboard it listens to.
+- **The synth gets what the instrument gets.** The notes are taken on their way to the place's instrument, not from the keyboard.
+- **A song names the output by its name**, as the MIDI clock does: CoreMIDI's numbers are one Mac's. Two synths of the same name can't be told apart.
+- **Sent**: notes, sustain (CC 64), bend (with RPN 0 when the song's range isn't 2), CC 1 when the song's mod wheel is free, CC 11 for what the song's wheels
+  and a Fade out do to the place's level. **Not sent**: the fader. A synth's loudness is set at the synth; a fader that also turned it down would leave it
+  down in every song after. The place switched off (or its level at 0) is silent there too.
+- **A plugin's notes stay inside Rig**: their level is not the player's, and MIDI has no word for it.
+- **The program goes out each time the song comes up**, except while old notes still ring there under the same one. Another program ends them first.
+- **Nothing hangs**: every note is written down with where it was struck, and its note-off goes there. Tested by chance: thousands of random presses, songs,
+  settings, cables pulled, PANICs; then a pretend synth must be silent.
+- **In time with Rig's own sound**: stamped with the moment Rig's sound of that instant reaches the output, less the limiter's look-ahead of 6 ms. A hardware
+  synth takes about that long itself; that is a guess, to be checked with one.
+- **A device that sends back what it gets** (MIDI thru, a virtual bus): a message with the bytes just sent to that name is dropped. A finger's note-off never is.
+
+For the owner to say: whether the place's fader should turn the synth down as well (CC 7).
+
+## D102: The set bends, the song stays (Rig 2.11, lane SETS; the owner's backlog "smoother setlist UI", 2026-12-24)
+
+- Played through first, as a Sunday with six songs (rigbuild/211/sets-findings.md). Loading, Back, skip and the double-press guard (D91) held up. What did
+  harm: the same song twice had one key for both, a song from outside went to the end so that Next said "End of set", a key for tonight changed the
+  library's song, and the open order list lay over PANIC.
+- **A key can belong to a place of the set.** Chosen in the set's list it is for that place only, and the song keeps its own. The Key button on Perform goes on
+  changing the song, as people know it, except at a place that has a key of its own; it says so there. Not chosen: every key change belongs to the
+  set (a key corrected on stage would be lost with the set), and guessing by whether a song is in the set twice.
+- **While such a place plays, the song itself has the key** and the store remembers the song's own. Not chosen: an overlay beside the song, which the
+  drone, the chart, Edit, the phone and every plugin would each have to know.
+- **Taking the playing song out of the set never changes what you hear**: its key goes back with the next song.
+- **"Next" and "End" are two buttons**, not a guess: on stage a song is wanted next, at home at the end. Next clears a cue: the last word counts.
+- **A song that was played goes in once more** (Play again); one still to come moves up. So the set never loses its place.
+- **One row of buttons for the picked song, always in the same place**, instead of three buttons on every row that moved with it. A removal picks
+  nothing, so a double tap takes one song out. The playing song can't be skipped or removed here.
+- **Undo is a button in the list**, for everything done there, back to the start; not a question before. It leaves a set alone that a plugin or another
+  screen changed since.
+- Not changed: tap cues and GO plays (or Play it at once), pedals, MIDI, Edit's list, what plugins may do (`setlist.set` still takes one key per song).
+
+## D106: A step pattern of one's own, and pedal notes (Rig 2.11, lane SEQ, 2026-12-24)
+
+- **It is an order of the arpeggiator**, not a second machine beside it: the same clock, speeds, Feel, pedal and panic. One of the two is on.
+- **A step names a place in the chord** (lowest, 2nd, 3rd, highest, all, the lowest an octave up), never a pitch: one pattern fits every chord of a song. A chord
+  with fewer notes plays its highest instead of nothing, so a single key pulses.
+- **The pattern belongs to the bar.** Its place is worked out from the click's bars (without the click: from the first key), so a hand that comes back finds it
+  where it would have been. In 3/4 a pattern of eight eighths plays its first six and starts with the next bar; Edit dims the rest and says so. Letting it drift
+  against the bar would be clever and wrong in a song.
+- **Long notes follow the hand.** A note both chords have sounds on; the others turn into the new chord's 35 ms after the last finger. Waiting for the next step
+  would leave the old chord under the new one for up to a bar.
+- **A hand that is late, or comes in the middle of a long note, is heard now**, not at the next strike.
+- **Strength is touch and level**, 80 = as the key was struck: on a pad or an organ velocity alone does nothing.
+- **Stored as one short word** in one row, not 32 rows or a list: it is checked whole, can't be half right, and is 128 characters at the most.
+- **Pedal notes: most was there.** Voices › Lowest note holds the lowest note, and with the arpeggiator on repeats it; Easy Chord on a Mono place plays the chord's
+  root. Missing was the root of the song's key: Voices › **Key note**. It lies at C2..B2 whatever is played, so that it doesn't move with the hand; the place's
+  Octave moves it. It is not struck again until every key was up.
+- **Drawing**: a bar's height is the strength, down to the floor is a rest, a tap picks the step. Five starting patterns, made for this.
+- **Left out**: several patterns per song (a snapshot switches it on and off), a pitch per step, a light that runs along.

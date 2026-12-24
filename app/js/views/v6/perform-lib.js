@@ -16,8 +16,11 @@ export const SILENT_NOTE = 'Silent here · these play on the 2.0 engine';
  */
 export function noteFxWord(slot) {
   const on = (k) => !!slot && !!slot[k] && slot[k] !== 'off';
-  return [on('chord') && 'Chord', on('arp') && 'Arp'].filter(Boolean).join(' + ');
+  return [on('chord') && 'Chord', on('arp') && (slot.arp === 'steps' ? 'Steps' : 'Arp')].filter(Boolean).join(' + ');
 }
+
+/** SOUNDFX (D105): the sound has effects of its own on. @param {object|null} slot @returns {boolean} */
+export const hasSoundFx = (slot) => [slot?.fx1, slot?.fx2].some((k) => !!k && k !== 'off');
 
 /**
  * Room a strip's step panel needs above its chip (polish-2A): five 44 px steps, their gaps, the title row with the

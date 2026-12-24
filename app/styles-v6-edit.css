@@ -220,6 +220,44 @@
 .v6.v6-edit .v6e-notes .toggle { min-height: 44px; }
 .v6.v6-edit .v6e-arpbox { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
 .v6.v6-edit .v6e-arpbox > .ev2-ws { flex: 1 1 200px; max-width: 420px; }
+/* SOUNDFX (D105): Effects */
+.v6.v6-edit .v6e-sfx [hidden] { display: none; }
+.v6.v6-edit .v6e-cn[hidden] { display: none; }
+.v6.v6-edit .v6e-sfx-row, .v6.v6-edit .v6e-sfx-starts { display: flex; flex-direction: column; gap: 10px; }
+.v6.v6-edit .v6e-sfx-card { display: flex; flex-direction: column; gap: 10px; padding: 8px 12px 12px; border-radius: 12px;
+  background: var(--panel-2); border: 1px solid var(--line); }
+.v6.v6-edit .v6e-sfx-name { flex: 1 1 auto; font-size: 15px; }
+.v6.v6-edit .v6e-sfx-knobs { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
+.v6.v6-edit .v6e-sfx-knobs > .ev2-ws { flex: 1 1 200px; max-width: 420px; }
+.v6.v6-edit .v6e-sfx :is(.btn, .toggle) { min-height: 44px; }
+.v6.v6-edit .v6e-sfx-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.v6.v6-edit .v6e-sfx-add { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  height: auto; padding: 8px 12px; text-align: left; white-space: normal; }
+.v6.v6-edit .v6e-sfx-add small { color: var(--muted); font-size: 12px; font-weight: 400; }
+/* SEQ (D106): Step pattern. Eight steps to a group, so they wrap by the half bar; 44 px each at the least */
+.v6.v6-edit .v6e-notes .v6e-arpbox > [hidden] { display: none; }
+.v6.v6-edit .v6e-stepbox { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.v6.v6-edit .v6e-stepbox .v6e-row { flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
+.v6.v6-edit .v6e-stepbox .v6e-seg .seg { min-width: 0; padding: 0 12px; min-height: 44px; }
+.v6.v6-edit .v6e-steps { display: flex; flex-wrap: wrap; gap: 8px 6px; touch-action: none; user-select: none;
+  -webkit-user-select: none; }
+.v6.v6-edit .v6e-step8 { flex: 1 1 352px; max-width: 520px; min-width: 0; display: grid;
+  grid-template-columns: repeat(8, minmax(44px, 1fr)); }
+.v6.v6-edit .v6e-step { position: relative; min-width: 0; display: flex; flex-direction: column; cursor: ns-resize;
+  border-radius: 8px; }
+.v6.v6-edit .v6e-step-t { position: relative; display: block; height: 92px; margin: 0 2px; border-radius: 6px;
+  background: var(--panel-2); border-bottom: 2px solid var(--line-2); }
+.v6.v6-edit .v6e-step.beat .v6e-step-t { background: var(--panel-3, var(--panel-2)); border-bottom-color: var(--muted); }
+.v6.v6-edit .v6e-step-t i { position: absolute; left: 0; bottom: 0; height: var(--h); width: var(--w); border-radius: 5px;
+  background: var(--c); }
+.v6.v6-edit .v6e-step.joined .v6e-step-t i { width: calc(100% + 4px); border-top-right-radius: 0;
+  border-bottom-right-radius: 0; }
+.v6.v6-edit .v6e-step.hold .v6e-step-t i { opacity: .55; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.v6.v6-edit .v6e-step-w { height: 20px; font-size: 12px; line-height: 20px; text-align: center; color: var(--muted); }
+.v6.v6-edit .v6e-step.on .v6e-step-t { box-shadow: 0 0 0 2px var(--accent); }
+.v6.v6-edit .v6e-step.on .v6e-step-w { color: var(--text); font-weight: 700; }
+.v6.v6-edit .v6e-step.unused { opacity: .35; }
+.v6.v6-edit .v6e-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .v6.v6-edit .v6e-advrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-tonehost { min-height: 0; }
@@ -511,6 +549,14 @@
 .v6.v6-edit .v6e-out-note { flex: 1 1 220px; padding-bottom: 12px; color: var(--muted); font-size: 13px; }
 .v6.v6-edit .v6e-out-note:empty { display: none; }
 .v6.v6-edit .v6e-out.warn .v6e-out-note { color: var(--warn, #d9a441); }
+/* MIDIOUT (D103): Advanced › MIDI out (views/edit/midi-out-pick.js) */
+.v6.v6-edit .v6e-midi .select[hidden], .v6.v6-edit .v6e-midi .toggle[hidden] { display: none; }
+.v6.v6-edit .v6e-midi .select { flex: 0 0 88px; }
+.v6.v6-edit .v6e-midi .select:first-child { flex: 0 1 280px; }
+.v6.v6-edit .v6e-midi-bank { display: flex; gap: 6px; }
+.v6.v6-edit .v6e-midi .select:has(.v6e-midi-bank) { flex-basis: 150px; }
+.v6.v6-edit .v6e-midi input.select-input { color: inherit; font: inherit; }
+.v6.v6-edit .v6e-midi .toggle { min-height: 44px; }
 /* TOUCH2 (D48): a Fixed layer's own value under Touch (views/edit/layer-input.js layerFixed) */
 .v6.v6-edit .layer-fixed { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; min-width: 0; }
 .v6.v6-edit .layer-fixed-note { color: var(--muted); font-size: 13px; }

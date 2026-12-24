@@ -23,6 +23,7 @@
 
 #include "graph/unit.h"
 #include "inst/source_level.h"
+#include "midi/midi_out.h"
 #include "model/notefx.h"
 #include "model/patch.h"
 #include "runtime/command.h"
@@ -193,6 +194,14 @@ class Perform {
   void statsFields(std::string &out) const;
   /** Audio sleep / wake and the perform queue while not awake (model/sleep.h, W3A). */
   Sleep &sleeper() { return *sleep_; }
+  /** MIDIOUT (D103): the external synths of the song's places (midi/midi_out.h). */
+  midi::MidiOut &midiOut() { return out_; }
+  /** The song's places have these outputs now (live edits; `v` = an array, null = none). */
+  void setMidiOuts(const yyjson_val *v, double when);
+  /** The Mac's ports changed. */
+  void midiPorts(const midi::PortTable &t);
+  /** The place is switched off (its level went to 0): its synth is, too. */
+  void midiSilent(int slot, double when);
   /** ARP (D76): Easy Chord and the arpeggiator (model/notefx.h). */
   NoteFx &noteFx() { return fx_; }
   const Sleep &sleeper() const { return *sleep_; }
@@ -288,6 +297,12 @@ class Perform {
   friend class Sleep;  // W3A: the `out` ramp (ParamOut), the voices blocker (sounding, pedaled, mono)
 
   bool send(const Command &c);
+  /** MIDIOUT (D103): a note command on its way to the instrument of channel `ch`. True: only the synth plays it. */
+  bool tapMidi(const Command &c, std::uint32_t ch);
+  void syncMidi(double t);
+  void midiPrograms(double t, bool unsentOnly);
+  double fadeNow(double t) const;
+  void fadeStep(std::uint32_t token);
   double tOf(double when) const;
   std::int64_t frameOf(double t) const;
   void sendNote(Op op, UnitSlot u, int sn, double vel01, double t, int vel = 0, double fade = 0, bool carry = false,
@@ -361,6 +376,7 @@ class Perform {
 
   Model &m_;
   NoteFx fx_;
+  midi::MidiOut out_;  // MIDIOUT (D103)
   // notes (audio.js sounding / held / pedaled / pedal)
   std::map<int, std::vector<Entry>> sounding_;
   std::set<int> held_;

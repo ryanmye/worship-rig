@@ -9,10 +9,10 @@ namespace rig {
 
 struct ParamRow {
   const char *path;            // "slots.<i>.gain", "fx.reverb.size", "master.volume", ...
-  int kind;                    // 0 number, 1 bool, 2 enum
+  int kind;                    // 0 number, 1 bool, 2 enum, 3 text (no number: Model::set and parsePatch take it apart)
   double def, min, max, step;  // NAN where absent (bool/enum have no range)
   bool log;
-  const char *enums;     // "a|b|c" for enum rows, else ""
+  const char *enums;     // "a|b|c" for enum rows, the default for a text row, else ""
   const char *coalesce;  // coalescing key or nullptr
   int smoothing;         // index into smoothingText()
 };

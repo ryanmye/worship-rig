@@ -19013,3 +19013,134 @@ sound of My Samples: the same picture. `DynamicsCompressor::carryToRate`, `Oscil
 swift-unit `testOutputKeeper`; native-shell "without a sound output" (Windows and macOS); core `ratechange` and `outputs` "OUTCOMP"; phase1 shell outputs,
 engine-bridge, favorite-instruments; settings (app, bridge "OUT", mac "Delete sounds"); ui-v6-edit "OUT". `RIG_RATE_IDS="synth/bell organ/church"
 rig_tests -ts=ratechange` hears any of the catalogue.
+
+## SOUNDFX (2.11): up to two effects on one sound (D105)
+
+- **PARAMS** (17 more rows, 131), all `offAbsent` and `native`: `slots.<i>.fx1`, `fx2` (`SOUND_FX`: off, rotary, drive, tremolo, phaser, ensemble,
+  compress); `fxRotarySpeed` 0..1 (0 slow, 1 fast), `fxRotaryStrength` 0.6; `fxDriveAmount` 0.35, `fxDriveTone` 0.5, `fxDriveCabinet` true; `fxTremRate`
+  0.2..12 Hz (4.5), `fxTremSync` (off, 1/2, 1/4, 1/8, 1/8t, 1/16), `fxTremDepth` 0.5, `fxTremPan` true; `fxPhaserRate` 0.05..6 Hz (0.35),
+  `fxPhaserDepth` 0.6, `fxPhaserColor` 0.3; `fxEnsembleAmount` 0.5, `fxEnsembleRate` 0.5; `fxCompAmount` 0.5. The first offAbsent switches that are
+  on when absent. `fx2` equal to `fx1` = off.
+- **Core.** `fx/sound_fx.{h,cpp}` (`SoundFx`: this repository's code, published designs cited at each effect), `fx/sound_fx_spec.h`, service and rows in
+  `fx/sound_fx_register.cpp`. Owned by `SlotChannel`, null without an effect. `StripOp::SoundFx` (Owned `SoundFxChange`: the whole set, coalesced on
+  `slots.<i>.fx`; it carries the `SoundFx` itself to a strip built without) and `FxTempo`. A fresh strip starts with its effects on; a reused one
+  crosses over. A strip with a `SoundFx` has two sides from then on (a mono sound comes in at the panner's -3 dB), so its filters don't start over.
+- **Switching.** An effect runs unheard for 12 ms (its delay lines fill), then comes and goes over the dry sound in 30 ms; another one in the same place waits for the first to be gone. Controls glide, tau
+  30 ms. While the strip sleeps, only the rotors turn. `sameSound` (D91) compares the effects.
+- **Bridge** minor 18, capability `soundFx`, contract 1.12.0; `engine.soundFx`; `get param` reads the rows.
+- **Snapshots** (`SCENE_NOTEFX`): `fx1`, `fx2`, 'off' included; one saved before 2.11 leaves the song's.
+- **Edit** › a sound › Effects (`views/v6/edit/sound-fx.js`), between Room & Echo and Chord & Arp; hidden where `playsSoundFx(engine)` is false. MIDI Learn on
+  a control as everywhere (right-click, or hold).
+- **Measured** (48 kHz, one M4 core, `-O3`):
+
+  | | rotary | drive | tremolo | phaser | ensemble | compressor |
+  |---|---|---|---|---|---|---|
+  | processor, % of a core | 0.12 | 0.27 | 0.02 | 0.11 | 0.08 | 0.03 |
+  | loudness against dry, chords on seven sounds, soft and loud, default | -1.1..+0.8 | -1.3..+1.3 | -0.4..0 | -0.5..+0.1 | -0.8..-0.3 | see below |
+
+  Eight sounds with two effects each: 2.5 % of a core (60 s, all knobs up, nothing not finite). Off, all 118 golden renders
+  are 2.10's bytes. The compressor moves soft and loud together: about +4 dB on a soft electric piano, -3 on a loud
+  organ. Drive at full: -0.3..+2.3 dB. A pure tone through it, what isn't an overtone: at 0.35 -60 dB or less up to 5.6 kHz, at 1.0
+  -47 (440 Hz), -58 (1.7 kHz), -40 dB (3.5 and 5.6 kHz, louder up there than any sound has).
+- **Not in** the plugin song format.
+- **Tests.** core tests/test_sound_fx.cpp (`soundfx`); shell soundfx; ui-v6-edit "SOUNDFX (D105)".
+
+## PACKS (2.11): held notes that go round, and packs of strings, brass, woodwinds and bass (D104)
+
+### Sample manifests: new optional field (native core; the web engine and older Rigs ignore it)
+
+- `layers[].loops`: `{"C4": [from, to], ...}`, seconds in the file. A held note goes round between them until it is let go, then leaves with
+  the instrument's release. The file is made for it: its end is joined to what comes before `from`, and it goes on a few hundredths past
+  `to` for the resampler. At least 0.05 s, at most 60 s in. A note without one plays out as ever; so does a file that was cut at its
+  decode cap (`maxSec`), which has a fade there. An older Rig plays such a note to the end of its file (4 to 17 s): the packs need 2.11.
+- `takes` goes to 6 (was 3), and **layers with the same `vel` are takes of each other**: they come before the layers beside. They are one
+  point on the curve of `level`. No manifest until now had two layers with one `vel`, so nothing changes for the piano.
+- No row in PARAMS, no bridge message, no capability.
+
+### The packs (`tools/samples/orchestra-packs`; the audio is not in git)
+
+`recipes.py` what is in them, `sound.py` what happens to a recording, `build.py`, `check.py` (every note held 20 s, in numbers), `rows.py` (zips
+and unsigned D100 rows; its folder digest gives the published piano's).
+
+| pack | instruments (memory decoded) | download |
+| --- | --- | --- |
+| Strings | Warm Strings 92 MB, Solo Cello 117, Solo Violin 63 | 128 MB |
+| Brass | French Horns 84, Warm Brass 100, Solo Horn 58 | 71 MB |
+| Woodwinds | Solo Flute 50, Solo Oboe 25, Solo Clarinet 62 | 58 MB |
+| Double Bass | Upright Bass 50, Bowed Bass 38 | 23 MB |
+
+Measured on the built files, usual (worst): a held note's level swings 1 to 3 dB (6) over 20 s, vibrato and bow included; tuning within 1 cent (9,
+under a vibrato); neighbouring keys equally loud within 0.1 dB (1.2); a note speaks within 0.1 s (0.2). In the engine, 33 notes held 30 s at 48 and
+44.1 kHz: level swings 0.4 to 2.8 dB; what the joins of the three looked at closely add above 8 kHz is under -76 dBFS. At velocity 80 the sections
+are within 2 dB of Warm Pad and Strings, solos 2 to 3 dB above them.
+
+## MIDIOUT (2.11): a place plays an external synth (D103)
+
+- **Song**: `slots.<i>.midiOut` `{port, channel 1..16, program? 1..128, bank? 0..16383 (MSB × 128 + LSB, only with a program), only?: true}`; set whole, absent = none.
+  `store.js validMidiOut`. Older Rigs keep the field and ignore it.
+- **Bridge** minor 17, capability `midiOut` (the host has `midi_send`), contract 1.11.0: `slots[i].midiOut` in a patch; `song {midiOut: [object | null]}` = the whole
+  list, for live edits (a place whose port or channel changes ends its notes there); `midi {action: 'close'}` = everything off, nothing more is sent (the app quits:
+  RigApp.finishQuit). `engine.midiOuts`, `engine.setMidiOuts(list)`; `controller.midiOutRouting()` `{available, ports}`, event `midi-out-routing`.
+- **Core**: `midi/midi_out.h`, owned by Perform. `Perform::tapMidi` hands it every NoteOn, NoteOff, FadeNote, LegatoTo and StepCut on its way to an instrument;
+  `syncMidi` the controllers. Its queue holds the arpeggiator's steps until 3 ms before they are due, so StepCut takes them back. `Engine::controlLoop` ticks it: when
+  the engine's clock has stood still for 0.3 s (the sound output was pulled out) the note-offs still owed go at once. A retiring place stays while it owes one.
+- **Ports**: gone = what sounded there is forgotten; back = pedal up, notes off, controllers reset, then the song's program and the pedal as they are.
+- **PANIC and the end of a Fade out**: each note off, then CC 64 0, 123, 120 on every channel used.
+- **Echo**: `MidiServiceImpl::onBytes` drops a message from an input with the name of an output in use when the same bytes went there within 40 ms (notes 250 ms); a
+  note-off only while a note that came back is down.
+- **UI**: `views/edit/midi-out-pick.js` in Advanced, under Output (`v6e-midiout`).
+
+Measured on this Mac with a virtual destination and a 128-frame device of 4, 12 and 30 ms: 148 notes each, played and arpeggiated. They arrive 6.0 ms before Rig's own
+sound of the same note is at the output (median; −6.00 to −5.96 for the arpeggio, one played note in a hundred −9.5). The 6 ms are the limiter's look-ahead, left
+as a head start for the synth. Without the field the core renders the same bytes and sends nothing.
+
+Tests: core `midiout` (`RIG_MIDIOUT_SEEDS=250` for a long chance run), phase1/shell/midi-out, engine-bridge, ui-v6-edit "MIDIOUT".
+
+## SETS (2.11): next and after that, a key for one place, a song put in next, Undo (D102)
+
+### Store
+
+- `setlists.<id>.keys` = `[{at, id, hearIn, playIn, transposeOctave}]`, sorted by place; absent = every song in its own key. Written whole with
+  `store.set` (null / [] = absent; bad entries are dropped), as `padFade` is, so there is no new store helper and nothing new for the native
+  servers. Follows every list edit as `skip` does. `id` is the song it was chosen for: an entry that isn't on its song means nothing (Rig 2.10
+  moves songs without moving `keys`).
+- `settings.libraryKey` = `{id, hearIn, playIn, transposeOctave}`, the store's own (`set` refuses it): while a place with a key plays, the key is on the
+  song itself, so everything that reads the song has the key you hear, and this is the song's own. It goes back when another place or song is
+  selected. A key written to the song meanwhile (Key on Perform, Edit, a plugin's transpose) belongs to the place.
+  Export, backup and Export song have the song's own key and no `libraryKey`; the saved library has both, so a restart goes on in the place's key.
+- `shared/place-keys.js` (pure): `placeKeysOf`, `placeKeyOf`, `withPlaceKey`, `librarySong`, `songAt(lib, setlist, at, id)`. Anything that lists a set reads the
+  song through `songAt`: `store.getSong(id)` has the key of the place that plays. `currentGapOf(state)`.
+- `controller.applySong` reads the song again after `store.selectSongId`, so the engine gets the place's key with the song. Without `keys` it is the same object.
+- Plugin topic `setlist`: `key` is the key at that place.
+
+### Views
+
+- Song bar: `v6-upnext`, "Next Rhodes · E, then Anthem · D" (Cued for a cue), whatever the sidebar shows; a tap opens the Setlist module.
+- The set (`v6-order`, setlist-order.js): rows are picked (`.v6-order-pick`; the next song is, as it opens) or dragged by `.v6-order-grip` (↑ / ↓ on it with
+  a keyboard); `v6-order-next` (Play next, or Play again for one that was played), `-key`, `-skip`, `-remove`, `-undo`. The ▲ ▼ and Skip of each row are gone.
+- "+ Add song" (add-song.js): `v6-add-find` and the library with `v6-add-next-<id>` / `v6-add-end-<id>`; Enter = Next for the first one found. Gone:
+  `v6-add-library`, `v6-add-lib-<id>`, `v6-add-back`. `v6-add-bank`, `-new`, `-order` stay.
+- Both popovers stay off PANIC (`placeAbovePanic`). `views/v6/sidebar/set-edits.js` has the edits with their Undo (30 back, in memory; a set changed
+  elsewhere since is left alone) and `findSongs`.
+- The phone's play bar: "next: Rhodes · E".
+
+Tests: phase1/shell/place-keys, unit/v6/set-edits, ui-v6 "SETS (D102)", remote-full "NEXTSONG phone".
+
+## SEQ (2.11): a place's own step pattern, and the key note (D106)
+
+- **PARAMS** (3 rows, all `offAbsent` and `native`): `slots.<i>.steps`, `arpSwing` 0..1, `keyNote`; `slots.<i>.arp` has an eighth value, `steps`. Everything else
+  (speed, Feel, clock, pedal, PANIC) is the arpeggiator's.
+- **A new unit, `text`**: a row with `valid(v)` and `maxLength` in place of a range. `clamp`: a word it takes, else the default; `store.set`: anything else is
+  refused. In `engine-api.json` `type: 'text'`; in the core `ParamRow::kind` 3 with the default in `enums`; `Model::set` and `parsePatch` read it.
+- **The word** (`app/js/shared/step-pattern.js`, core `parseSteps`): 8, 16 or 32 steps of four characters, at most 128: which note (`1` lowest, `2`, `3`, `h`
+  highest, `a` all, `o` the lowest an octave up, `.` rest, `-` the note before goes on), strength 01..99 (80 = as struck), length in tenths (0 = all).
+- **Core** (`NoteFx::sendPattern`, `patternPlace`, `follow`, `retime`). The step is worked out from the bar, not counted from the first key. A pattern longer than a
+  bar plays as many whole bars as it has; dotted steps run over the bar lines. A long note has its NoteOff on the way from the start.
+- **Op::StepCut aux bit 2**: the NoteOff of one step moves. Nothing else new on the audio thread.
+- **Key note**: `NoteFx::takes`; a sounding key note goes on under the next chord (`NoteFx::sound`).
+- **Snapshots** hold `arp`, so they switch a pattern on and off; its steps are the song's.
+- **Bridge** minor 19, capability `steps`, `engine.stepPatterns`; contract 1.13.0. Rig 2.10 and older read `arp: 'steps'` as off and keep `steps`.
+- **Edit**: Chord & Arp › Step pattern (`step-grid.js`), Advanced › Voices › Key note (writes `mono: 'lowest'` too, what an older Rig plays). Not shown where the
+  engine lacks the capability, unless the song uses it. **Perform**: "Steps" beside the fader.
+- **Not in it**: the plugin API's song format has no names for the rows; no light on the step that sounds.
+- **Tests**: core `steps`; unit shared/step-pattern; shell steps; ui-v6-edit "SEQ (D106)".

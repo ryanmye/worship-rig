@@ -63,7 +63,8 @@ Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Plannin
 
 ## 2.0.x — sound library expansion (Ryan, 2026-11-22: after 2.0 ships, not in 2.0)
 
-- [ ] **Optional sound packs: strings, brass, woodwinds, acoustic bass.** Only CC0 sources, verified 2026-11-22:
+- [ ] **Optional sound packs: strings, brass, woodwinds, acoustic bass.** Built for 2.11 (D104), four packs, not published: waits for Ryan's
+      ear, his yes to a repository for the files, and signing. Only CC0 sources, verified 2026-11-22 and again 2026-12-24:
       - **VSCO 2 Community Edition.** Strings, woodwinds and brass. "Creative Commons 0 (i.e. public domain)";
         github.com/sgossner/VSCO-2-CE says CC0-1.0.
       - **Karoryfer CC0 libraries** (license as listed on sfzinstruments.github.io): String Cyborgs (violin family),
@@ -404,7 +405,7 @@ The full remote stays off by default; none of these is reachable with it off.
 
       Related: the A-list items "Chord / lyric / chart display on Perform" (ChordPro import) and "Planning Center
       Services import" share the parsing and the add-to-setlist path. **M–L, cloud**
-- [ ] **Smoother setlist UI and song switching.** Make moving between songs in a set quicker and less error-prone on
+- [x] **Smoother setlist UI and song switching.** (2.7 D91; 2.11 D102, CONTRACT_CHANGES "SETS") Make moving between songs in a set quicker and less error-prone on
       stage. Details still to be decided with Ryan. Builds on 2.0's background sample loading (CORE2A: the old song
       plays until the new one is loaded; the newest switch wins), and could preload the next song in the set.
       **M, cloud + Ryan hands-on**
@@ -512,7 +513,8 @@ The full remote stays off by default; none of these is reachable with it off.
 - Metronome / click track (tempo per song already exists) with a count-in and a MIDI-clock out option. **M, cloud**
 - Chord / lyric / chart display on Perform (import ChordPro or plain text per song; auto-scroll; the chord readout
   already exists). **L, cloud**
-- MIDI-out to hardware synths (send the transposed notes and program changes per song). **M, cloud+local test**
+- ~~MIDI-out to hardware synths (send the transposed notes and program changes per song). **M, cloud+local test**~~ Built for 2.11 (D103); open: a real
+  synth (MAC_CHECK "MIDIOUT"), whether the fader goes along (CC 7).
 - Multitrack recording (per-slot stems + drone as separate WAVs; the recorder currently captures the master). **M, cloud**
 - (Shimmer done in 2.6, D77: Edit > Effects > Room.) True shimmer reverb (pitch-shifted feedback path) and a real choir pad (formant + ensemble) — cut from v1 for sound
   quality reasons; needs listening iteration. **M, cloud + Ryan's ears**

@@ -26,15 +26,15 @@ for (const s of smoothing) {
   out.push(`  ${parts.map(q).join('\n  ')},`);
 }
 out.push('};');
-out.push('// path, kind (0 number, 1 bool, 2 enum), default, min, max, step, log, enum "a|b|c", coalesce, smoothing');
+out.push('// path, kind (0 number, 1 bool, 2 enum, 3 text), default, min, max, step, log, enum "a|b|c", coalesce, smoothing');
 out.push('static const ParamRow kParamRows[RIG_PARAM_COUNT] = {');
 for (const r of [...rows].sort((a, b) => (a.path < b.path ? -1 : 1))) {
-  const kind = r.type === 'boolean' ? 1 : r.type === 'enum' ? 2 : 0;
+  const kind = r.type === 'boolean' ? 1 : r.type === 'enum' ? 2 : r.type === 'text' ? 3 : 0;
   const enumIdx = Math.max(0, (r.enum || []).indexOf(r.default));
   const def = kind === 1 ? (r.default ? '1.0' : '0.0') : kind === 2 ? `${enumIdx}.0` : num(r.default);
   const head = `  {${q(r.path)}, ${kind}, ${def}, ${num(r.min)}, ${num(r.max)}, ${num(r.step)}, `;
   out.push(`${head}${r.curve === 'log' ? 'true' : 'false'},\n    ` +
-    `${q((r.enum || []).join('|'))}, ${r.coalesce ? q(r.coalesce) : 'nullptr'}, ${smoothing.indexOf(r.smoothing)}},`);
+    `${q(kind === 3 ? r.default : (r.enum || []).join('|'))}, ${r.coalesce ? q(r.coalesce) : 'nullptr'}, ${smoothing.indexOf(r.smoothing)}},`);
 }
 out.push('};');
 const text = out.join('\n') + '\n';

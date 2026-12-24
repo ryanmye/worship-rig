@@ -1271,6 +1271,15 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * SOUNDFX (D105): true once the core said it plays the effects of one sound (slots.<i>.fx*): hello capability 'soundFx'
+   * (minor 18).
+   * @returns {boolean}
+   */
+  get soundFx() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('soundFx'));
+  }
+
+  /**
    * ATTACK (D73): true once the core said it moves the level of a plugin's own notes (`play {e:'level'}`): hello
    * capability 'noteLevel' (minor 10).
    * @returns {boolean}
@@ -1571,6 +1580,15 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * SEQ (D106): true once the core said it plays a place's own step pattern and the key note (the rows
+   * slots.<i>.steps, arpSwing, keyNote and arp 'steps'): hello capability 'steps' (minor 19).
+   * @returns {boolean}
+   */
+  get stepPatterns() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('steps'));
+  }
+
+  /**
    * OUTCOMP (D101): true once the core said an output pair can go without the songs' compressor: hello capability
    * 'outputComp' (minor 16).
    * @returns {boolean}
@@ -1605,6 +1623,26 @@ export class BridgeEngine extends EventTarget {
     if (Array.isArray(o.slots)) outputs.slots = o.slots.slice(0, NATIVE_SLOT_COUNT).map(pairOf);
     if (o.drone !== undefined) outputs.drone = pairOf(o.drone);
     this._send('song', { outputs, ...this._whenArg(when) });
+    return true;
+  }
+
+  /**
+   * MIDIOUT (D103): true once the core said that places can play external synths: hello capability 'midiOut' (minor 17).
+   * @returns {boolean}
+   */
+  get midiOuts() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('midiOut'));
+  }
+
+  /**
+   * MIDIOUT (D103): the external synth of each place of the song that plays (a song switch carries them in its patch).
+   * What sounds on a synth that a place leaves ends there.
+   * @param {Array<object|null>} list  slots[i].midiOut, the whole list
+   * @returns {boolean} false when the core does not take it
+   */
+  setMidiOuts(list, { when } = {}) {
+    if (!this.midiOuts || !this._started) return false;
+    this._send('song', { midiOut: list.slice(0, NATIVE_SLOT_COUNT), ...this._whenArg(when) });
     return true;
   }
 

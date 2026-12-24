@@ -10,6 +10,8 @@
 import { RATE_LIMITED } from './remote-controller.js';
 import { CHART_REFUSED } from './remote-store.js';
 import { openOverlay } from '../../js/views/components/overlay.js';
+import { songOn } from '../../js/views/v6/sidebar/set-edits.js';
+import { keyName } from '../../js/shared/music.js';
 
 /** What a refusal says (the remote's own toasts; ack errors are REMOTE-FULL §4.7's). */
 export const REFUSAL_TEXT = Object.freeze({
@@ -472,13 +474,14 @@ export function mountShell(root, ctx) {
     const busy = ss && ss.loading ? 'loading…' : Date.now() < busyUntil ? 'loading…' : '';
     // NEXTSONG (D91): the next song's name and whether it is ready; Prev says when it is Back
     const gt = navOk && c && c.goTarget ? c.goTarget : null;
-    const gs = gt ? store.getSong(gt.id) : null;
+    const gs = gt ? songOn(store, gt.id, gt.index) : null; // SETS (D102): in the key it has in this set
     const load = gt ? c.songs?.[`${gt.id}@${gt.index}`] : null;
     playNext.dataset.load = !gs || !load ? '' : load.partial ? 'partial' : String(load.load || '');
     const back = ss && ss.back && !ss.cue;
     playPrev.textContent = back ? '↩︎' : '◀︎';
     playPrev.setAttribute('aria-label', back ? 'Back to the song before' : 'Previous song');
-    playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', busy || (gs ? `next: ${gs.name}` : '')]
+    const says = gs ? `next: ${gs.name} · ${keyName(gs.hearIn, gs.minor)}` : '';
+    playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', busy || says]
       .filter(Boolean).join(' · ') : '';
     panic.disabled = false;
     trustBtn.hidden = !live;

@@ -29,13 +29,14 @@ class PluginWindow {
   HWND hwnd() const { return hwnd_; }
   const std::string &id() const { return id_; }
   PluginPage *page() { return page_.get(); }
+  const std::string &inputWhy() const { return why_; }  // for the self-test
 
  private:
   static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l);
   LRESULT message(UINT m, WPARAM w, LPARAM l);
   void frame(const J &f);
   bool key(UINT vk, bool down, bool repeat);
-  bool hadInput() const;
+  bool hadInput();
   void place();
   void save();
 
@@ -49,6 +50,7 @@ class PluginWindow {
   rigplug::WindowQueue outbox_;
   bool checked_ = false, loaded_ = false, closed_ = false, saving_ = false;
   int arrow_ = 0;
+  std::string why_;
   ULONGLONG arrowAt_ = 0;
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };

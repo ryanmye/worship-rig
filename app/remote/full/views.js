@@ -31,12 +31,14 @@ export const APP_ROOT = new URL('../../', import.meta.url).href;
  * the engine's private fallbacks the views read when getRuntimeState is missing.
  */
 export const ENGINE_DETECTED = Object.freeze(['getEqResponse', 'getSlotPlayRange', 'eqAudition', 'auditionNote',
-  'slotAnalysers', 'reloadManifests', 'analyserL', 'analyserR', 'ctx', 'slotLevel', '_fade', 'setParam']);
+  'slotAnalysers', 'reloadManifests', 'analyserL', 'analyserR', 'ctx', 'slotLevel', '_fade', 'setParam',
+  'soundFx', 'stepPatterns']); // SOUNDFX (D105), SEQ (D106): the Mac's core plays them; the views show them for the remote too
 /** Controller members views feature-detect (`typeof controller.x === 'function'`): absent here, by design. */
 export const CONTROLLER_DETECTED = Object.freeze(['resumeAudio', 'eqAudition', 'getEqResponse', 'getSlotPlayRange',
   'slotAnalysers', 'auditionNote', 'userSamplePacks', // MENU900: the source tags' pack folders (Mac only)
   'previewInstrument', 'endPreview', // PREVIEW: the chooser's live preview plays on the Mac's keyboard (Mac only)
-  'outputRouting']); // OUT: the Output row of a sound and the drone; hidden here, the interface is the Mac's
+  'outputRouting', // OUT: the Output row of a sound and the drone; hidden here, the interface is the Mac's
+  'midiOutRouting']); // MIDIOUT (D103): the MIDI out row: likewise
 
 /**
  * Link one stylesheet from the build's root under `attr` (once) and wait for it.

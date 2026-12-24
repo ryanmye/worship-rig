@@ -18,6 +18,8 @@ inline constexpr double kReleaseMin = 0.02, kReleaseMax = 1.5;
 inline constexpr double kGainTrimMaxDb = 30;
 inline constexpr double kUserReleaseDefault = 0.15;
 inline constexpr int kPianoUndampedFrom = 90;
+inline constexpr int kTakesMax = 6;       // `takes` of an instrument
+inline constexpr double kLoopMin = 0.05;  // LOOPS (D104): a shorter loop is a tone of its own, not a held note
 
 /** LEAN (D94): a sample url with this at its end is the same file, kept at 16 bits whatever the cache's storage. */
 inline constexpr const char *kHalfSep = "#i16";
@@ -27,6 +29,8 @@ std::string fileOf(const std::string &url);
 struct SampleRef {
   int midi = 0;
   std::string url;  // file path (cache key base)
+  // LOOPS (D104): seconds in the file between which a held note goes round (`loops` of its layer); 0, 0 = it plays out
+  double loopFrom = 0, loopTo = 0;
 };
 struct Layer {
   int lo = 0, hi = 127;
