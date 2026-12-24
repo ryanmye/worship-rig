@@ -15,7 +15,7 @@ struct SoundFxSpec {
   double tremRate = 4.5, tremSync = 0, tremDepth = 0.5, tremPan = 1; // Hz; off|1/2|1/4|1/8|1/8t|1/16; 1 = side to side
   double phaserRate = 0.35, phaserDepth = 0.6, phaserColor = 0.3;
   double ensembleAmount = 0.5, ensembleRate = 0.5;
-  double compAmount = 0.5;
+  double compAmount = 0.5, compFeel = 0;                             // quick|gentle
 
   bool operator==(const SoundFxSpec &) const = default;
   /** The effect of place `k`: the second place never repeats the first. */

@@ -54,11 +54,12 @@ export async function soundFxEditTests(x) {
         await until(() => /Drive › Rotary/.test(document.querySelector('[data-testid="v6e-cat-fx"]').textContent));
         await ev(() => {
           const i = document.querySelector('[data-testid="v6e-fxDriveAmount"] input');
-          i.value = '700';
+          i.value = '750'; // three quarters of the way: 0.38 (D108)
           i.dispatchEvent(new Event('input', { bubbles: true }));
           i.dispatchEvent(new Event('change', { bubbles: true }));
         });
-        assert.deepEqual(await slot(), { fx1: 'drive', fx2: 'rotary', fxDriveAmount: 0.7, own: 'off' });
+        assert.deepEqual(await slot(), { fx1: 'drive', fx2: 'rotary', fxDriveAmount: 0.38, own: 'off' });
+        assert.match(await text('v6e-fxDriveAmount'), /75%/);
         assert.equal(await ev(() => document.querySelector('[data-testid="v6e-cat-fx"] .v6e-cd').hidden), false);
         for (const [w, hgt] of [[1280, 800], [1024, 700], [820, 1180]]) {
           await page.setViewportSize({ width: w, height: hgt });
@@ -77,13 +78,75 @@ export async function soundFxEditTests(x) {
         await until(() => window.__rig.store.currentSong().patch.slots[0].params.rotary === 'slow');
         await page.click(tid('v6e-sfx-remove-drive'));
         await until(() => !('fx1' in window.__rig.store.currentSong().patch.slots[0]));
-        assert.deepEqual(await slot(), { fxDriveAmount: 0.7, own: 'slow' }, 'an effect keeps its knobs for next time');
+        assert.deepEqual(await slot(), { fxDriveAmount: 0.38, own: 'slow' }, 'an effect keeps its knobs for next time');
         // a tremolo in time says at what tempo
         await page.click(tid('v6e-sfx-add-tremolo'));
         await until(() => !!document.querySelector('[data-testid="v6e-fxTremRate"]')?.offsetParent);
         await page.selectOption(`${tid('v6e-fxTremSync')} select`, { label: '1/8' });
         await until(() => !document.querySelector('[data-testid="v6e-fxTremRate"]').offsetParent);
         assert.equal((await slot()).fxTremSync, '1/8');
+      } finally {
+        await ev(() => {
+          delete window.__rig.ctx.engine.soundFx;
+          window.__rig.ctx.setView('perform');
+          window.__rig.store.resetToFactory(window.__rig.store.currentSong().id);
+        });
+        await toEdit();
+        await settled?.();
+      }
+    });
+
+  await T('SOUNDFX (D108): what is added starts right for the sound, written out; a named start is what it says; what a song has stays',
+    async () => {
+      const use = (type, id, more = {}) => ev(([t, d, m]) => {
+        const st = window.__rig.store;
+        st.resetToFactory(st.currentSong().id);
+        window.__rig.ctx.engine.soundFx = true;
+        st.set('slots.0.instrument', { type: t, id: d });
+        for (const [k, v] of Object.entries(m)) st.set(`slots.0.${k}`, v);
+      }, [type, id, more]);
+      const add = async (kind) => {
+        await page.click(tid(`v6e-sfx-add-${kind}`));
+        await until((k) => window.__rig.store.currentSong().patch.slots[0].fx1 === k, kind);
+        const { own: _own, ...fx } = await slot();
+        return fx;
+      };
+      const name = async (label) => {
+        await press('v6e-sfx-starts', label);
+        await until(() => !!window.__rig.store.currentSong().patch.slots[0].fx1);
+        const { own: _own, ...fx } = await slot();
+        return fx;
+      };
+      await toEdit();
+      try {
+        await use('synth', 'strings');
+        await open();
+        assert.deepEqual(await add('ensemble'), { fx1: 'ensemble', fxEnsembleAmount: 1.4 });
+        assert.match(await text('v6e-fxEnsembleAmount'), /70%/);
+        await use('sampler', 'salamander-piano');
+        await open();
+        assert.deepEqual(await add('compress'), { fx1: 'compress', fxCompAmount: 0.35, fxCompFeel: 'gentle' });
+        await press('v6e-fxCompFeel', 'Quick');
+        await until(() => !('fxCompFeel' in window.__rig.store.currentSong().patch.slots[0]));
+        // a song of 2.11 with a compressor: its own, and Edit says which
+        await use('sampler', 'salamander-piano', { fx1: 'compress' });
+        await open();
+        assert.deepEqual(await slot(), { fx1: 'compress', own: undefined });
+        assert.equal(await ev(() => document.querySelector('[data-testid="v6e-fxCompFeel"] [aria-checked="true"], '
+          + '[data-testid="v6e-fxCompFeel"] [aria-pressed="true"]')?.textContent), 'Quick');
+        // knobs from earlier don't leak into a named start
+        await use('sampler', 'clean-guitar', { fxTremSync: '1/16', fxTremRate: 11 });
+        await open();
+        assert.deepEqual(await name('Tremolo amp'), { fx1: 'tremolo', fxTremPan: false, fxTremDepth: 0.35 });
+        await page.click(tid('v6e-fxTremPan'));
+        await until(() => !('fxTremPan' in window.__rig.store.currentSong().patch.slots[0]));
+        assert.deepEqual(await slot(), { fx1: 'tremolo', own: undefined }, 'side to side has its own depth');
+        await page.click(tid('v6e-fxTremPan'));
+        await until(() => window.__rig.store.currentSong().patch.slots[0].fxTremDepth === 0.35);
+        await use('organ', 'gospel', { 'params.rotary': 'slow' });
+        await open();
+        assert.deepEqual(await name('Warm rotary'), { fx1: 'drive', fx2: 'rotary', fxDriveAmount: 0.05, fxDriveTone: 0.4,
+          fxDriveCabinet: false, fxRotaryStrength: 0.5 });
       } finally {
         await ev(() => {
           delete window.__rig.ctx.engine.soundFx;

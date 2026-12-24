@@ -4,7 +4,7 @@
 //
 // A mapping is settings.midiLearn[<path>] = {cc, channel, min?, max?, invert?}: the key is a §4 path in the current-
 // song grammar ('slots.1.sends.reverb', 'fx.delay.feedback'), so it follows whichever song plays (O-AW-ML rule 2).
-import { describe, faderTaper, inverseTaper, clamp, isLearnable, slotName, parsePath, MAX_SLOTS } from './params.js';
+import { describe, faderTaper, inverseTaper, driveAmountAt, driveTurnOf, clamp, isLearnable, slotName, parsePath, MAX_SLOTS } from './params.js';
 
 /**
  * A PARAMS path a CC can drive: a numeric row with a finite min/max that is not a switch, a choice or a whole-number
@@ -57,13 +57,13 @@ export function isCustomLearn(id) {
  * for a time from 0 up (ATTACK: Fade in),
  * else 'lin'.
  * @param {string} path
- * @returns {'taper'|'log'|'square'|'lin'}
+ * @returns {'taper'|'log'|'square'|'drive'|'lin'}
  */
 export function learnCurve(path) {
   const e = describe(path);
   if (!e) return 'lin';
   if (e.unit === 'dB-display') return 'taper';
-  if (e.curve === 'square') return 'square';
+  if (e.curve === 'square' || e.curve === 'drive') return e.curve;
   return e.curve === 'log' && e.min > 0 ? 'log' : 'lin';
 }
 
@@ -103,6 +103,7 @@ function scaleOf(path) {
       toVal: (p) => Math.exp(a + p * (b - a)),
     };
   }
+  if (curve === 'drive') return { toPos: driveTurnOf, toVal: driveAmountAt }; // D108
   if (curve === 'square') {
     return {
       toPos: (v) => Math.sqrt((Math.min(e.max, Math.max(e.min, v)) - e.min) / (e.max - e.min)),

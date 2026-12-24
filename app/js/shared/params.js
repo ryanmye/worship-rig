@@ -23,7 +23,7 @@ export const MAX_SLOTS = 16; // INTERFACE-CHANGE(UIA): new
  * @property {number} [max]
  * @property {number|boolean|string|null} default
  * @property {'lin'|'dB-display'|'dB'|'Hz'|'s'|'semis'|'midi'|'bool'|'enum'|'text'} unit  'dB' = a value stored in dB (EQ gains)
- * @property {'lin'|'log'|'square'} curve   UI mapping ('square' = min + (max - min)·pos²: a time from 0 up); 'dB-display' params use faderTaper() regardless
+ * @property {'lin'|'log'|'square'|'drive'} curve   UI mapping ('drive' = driveAmountAt; 'square' = min + (max - min)·pos²: a time from 0 up); 'dB-display' params use faderTaper() regardless
  * @property {string[]} [enum]
  * @property {(v:*) => boolean} [valid] SEQ (D106), unit 'text' only: the words the row takes (at most `maxLength` characters)
  * @property {number} [step]       1 for integer params
@@ -150,7 +150,7 @@ export const PARAMS = Object.freeze([
   enm('slots.<i>.fx2', SOUND_FX, 'off', 'Effect 2', { offAbsent: true, native: true }),
   num('slots.<i>.fxRotarySpeed', 0, 1, 0, 'lin', 'lin', 'Rotary speed', { offAbsent: true, native: true }),
   num('slots.<i>.fxRotaryStrength', 0, 1, 0.6, 'lin', 'lin', 'Rotary strength', { offAbsent: true, native: true }),
-  num('slots.<i>.fxDriveAmount', 0, 1, 0.35, 'lin', 'lin', 'Drive amount', { offAbsent: true, native: true }),
+  num('slots.<i>.fxDriveAmount', 0, 1, 0.35, 'lin', 'drive', 'Drive amount', { offAbsent: true, native: true }),
   num('slots.<i>.fxDriveTone', 0, 1, 0.5, 'lin', 'lin', 'Drive tone', { offAbsent: true, native: true }),
   bool('slots.<i>.fxDriveCabinet', true, 'Drive cabinet', { offAbsent: true, native: true }),
   num('slots.<i>.fxTremRate', 0.2, 12, 4.5, 'Hz', 'log', 'Tremolo speed', { offAbsent: true, native: true }),
@@ -161,9 +161,12 @@ export const PARAMS = Object.freeze([
   num('slots.<i>.fxPhaserRate', 0.05, 6, 0.35, 'Hz', 'log', 'Phaser speed', { offAbsent: true, native: true }),
   num('slots.<i>.fxPhaserDepth', 0, 1, 0.6, 'lin', 'lin', 'Phaser depth', { offAbsent: true, native: true }),
   num('slots.<i>.fxPhaserColor', 0, 1, 0.3, 'lin', 'lin', 'Phaser color', { offAbsent: true, native: true }),
-  num('slots.<i>.fxEnsembleAmount', 0, 1, 0.5, 'lin', 'lin', 'Ensemble amount', { offAbsent: true, native: true }),
+  // to 1 as in 2.11, on to 2 it takes the sound's place (D108)
+  num('slots.<i>.fxEnsembleAmount', 0, 2, 0.5, 'lin', 'lin', 'Ensemble amount', { offAbsent: true, native: true }),
   num('slots.<i>.fxEnsembleRate', 0, 1, 0.5, 'lin', 'lin', 'Ensemble speed', { offAbsent: true, native: true }),
   num('slots.<i>.fxCompAmount', 0, 1, 0.5, 'lin', 'lin', 'Compressor amount', { offAbsent: true, native: true }),
+  // absent = 2.11's way; Edit writes 'gentle' for a compressor somebody adds (D108)
+  enm('slots.<i>.fxCompFeel', ['quick', 'gentle'], 'quick', 'Compressor feel', { offAbsent: true, native: true }),
   // SEQ (D106): what arp 'steps' plays (shared/step-pattern.js), how much its off-steps swing (1 = triplets), and a slot
   // that holds the song's key note, whatever is played
   text('slots.<i>.steps', validSteps, STEPS_MAX, STEPS_DEFAULT, 'Step pattern', { offAbsent: true, native: true }),
@@ -378,6 +381,24 @@ export function inverseTaper(gain) {
   const g = Number(gain);
   if (!(g > 0)) return 0;
   return Math.min(1, Math.cbrt(g / 2));
+}
+
+/**
+ * D108: how far the drive's Amount (slider or knob) is turned → the stored amount. The overtones a drive adds are nearly all
+ * there by 0.5, so 2.11's even scale was rough from its middle on. Up to a quarter the two are the same; three quarters is 0.38.
+ * What is stored means what it did.
+ * @param {number} pos01
+ * @returns {number} 0..1
+ */
+export function driveAmountAt(pos01) {
+  const p = Math.min(1, Math.max(0, Number(pos01) || 0));
+  return p <= 0.25 ? p : p <= 0.75 ? 0.25 + (p - 0.25) * 0.26 : 0.38 + (p - 0.75) * 2.48;
+}
+
+/** Inverse of driveAmountAt. @param {number} amount @returns {number} 0..1 */
+export function driveTurnOf(amount) {
+  const v = Math.min(1, Math.max(0, Number(amount) || 0));
+  return v <= 0.25 ? v : v <= 0.38 ? 0.25 + (v - 0.25) / 0.26 : Math.min(1, 0.75 + (v - 0.38) / 2.48);
 }
 
 /**
