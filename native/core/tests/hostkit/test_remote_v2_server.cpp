@@ -1947,8 +1947,8 @@ struct Reader {
   std::atomic<std::size_t> got{0};
   std::atomic<bool> pause{false}, stop{false}, eof{false};
   std::thread th;
-  Reader(std::uint16_t port, const char *ip, const std::string &path, std::size_t bps) {
-    fd = dialBuf(port, ip, 4096);
+  Reader(std::uint16_t port, const char *ip, const std::string &path, std::size_t bps, int rcvbuf = 4096) {
+    fd = dialBuf(port, ip, rcvbuf);
     sendAll(fd, staticGet(path));
     th = std::thread([this, bps] {
       char buf[16384];
@@ -1965,7 +1965,7 @@ struct Reader {
         }
         pollfd p{fd, POLLIN, 0};
         if (poll(&p, 1, 20) <= 0) continue;
-        const ssize_t n = recv(fd, buf, sizeof buf, 0);
+        const ssize_t n = recv(fd, buf, std::min(sizeof buf, bps / 10 - inTick), 0);
         if (n <= 0) {
           eof = true;
           return;
@@ -2019,6 +2019,36 @@ std::string staticNewcomer(std::uint16_t port, const char *ip) {
 }  // namespace
 
 TEST_SUITE("hostkit-remote-round6") {
+  TEST_CASE("a page load at 24 KB/s (a chunk every 2.7 s) is moving all the time: none is cut for a newcomer") {
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5"}) {
+      if (!canBind(ip)) {
+        MESSAGE("no " << ip << ": skipped");
+        return;
+      }
+    }
+    SmallApp a;
+    ServerTimeouts to;
+    to.sendBufferBytes = 4096;
+    V2Fixture f(true, relaxed(), false, a.app, to);
+    std::vector<std::unique_ptr<Reader>> all;
+    for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4"}) {
+      for (int i = 0; i < 4; ++i) {
+        all.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js", 24 * 1024, 16 * 1024));
+      }
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(3500));
+    for (int k = 0; k < 4; ++k) {
+      CHECK(staticNewcomer(f.port(), "127.0.0.5") == "HTTP/1.1 503 Service Unavailable");
+      std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    }
+    std::string got;
+    for (auto &r : all) {
+      CHECK(!r->eof);
+      got += " " + std::to_string(r->got.load() / 1024);
+    }
+    MESSAGE("KB read by each:" << got);
+  }
+
   TEST_CASE("S6-1: a page load moving at a healthy rate is never forced out; the newcomer is refused, and gets in "
             "once a transfer stalls") {
     for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4", "127.0.0.5"}) {
@@ -2052,9 +2082,22 @@ TEST_SUITE("hostkit-remote-round6") {
     for (auto &r : others) CHECK(!r->eof);
     // one of the other readers stops reading: after kStallMs it is the one to go, and the newcomer gets in
     others[0]->pause = true;
+    const std::int64_t paused = msNow();
     std::this_thread::sleep_for(std::chrono::milliseconds(Server::kStallMs + 500));
-    CHECK(staticNewcomer(f.port(), "127.0.0.5") == "HTTP/1.1 200 OK");  // a normal slot, the stalled one's
+    std::string in = staticNewcomer(f.port(), "127.0.0.5");
+#if defined(_WIN32)
+    // Windows can go on taking a little for a small, full window for a moment after its reader stopped, so the 2 s
+    // count from later than here. A socket that never counted as stalled would still fail
+    while (in != "HTTP/1.1 200 OK" && msNow() - paused < 10000) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));
+      in = staticNewcomer(f.port(), "127.0.0.5");
+    }
+#endif
+    MESSAGE("in " << msNow() - paused << " ms after the reader stopped, which had " << others[0]->got.load() << " bytes");
+    CHECK(in == "HTTP/1.1 200 OK");  // a normal slot, the stalled one's
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    for (std::size_t i = 1; i < others.size(); ++i) CHECK(!others[i]->eof);
+    for (auto &r : phone) CHECK(!r->eof);
     others[0]->pause = false;
     // it was the victim: what was on its way when it was cut comes first (Windows holds more of it), then the end
     for (const std::int64_t cut = msNow() + 8000; !others[0]->eof && msNow() < cut;) {

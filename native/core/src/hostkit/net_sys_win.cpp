@@ -114,7 +114,10 @@ std::ptrdiff_t recv(int fd, char *p, std::size_t n) {
   return r;
 }
 std::ptrdiff_t send(int fd, const char *p, std::size_t n) {
-  const int r = ::send(raw(fd), p, static_cast<int>(std::min<std::size_t>(n, 1u << 30)), 0);
+  // Windows takes a send of any size whole as soon as it has a little room, and then nothing until all of it has left. In
+  // pieces the server sees a slow phone's download move (Server::stalled: 2 s without a byte), as on the other systems
+  constexpr std::size_t kPiece = 16 * 1024;
+  const int r = ::send(raw(fd), p, static_cast<int>(std::min(n, kPiece)), 0);
   if (r < 0) gError = WSAGetLastError();
   return r;
 }
