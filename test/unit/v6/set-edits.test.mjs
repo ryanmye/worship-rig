@@ -81,7 +81,8 @@ test('a set changed elsewhere since is left alone', () => {
 });
 
 test('two letters find a song: the start of its name, of a word, its initials, then anywhere', () => {
-  const songs = ['Building Swell', 'Goodness of God', 'Upright + Pad', 'Café Song', 'Swell'].map((name, i) => ({ id: `${i}`, name }));
+  const songs = ['Building Swell', 'Goodness of God', 'Upright + Pad', 'Café Song', 'Swell']
+    .map((name, i) => ({ id: `${i}`, name }));
   const f = (q) => findSongs(songs, q).map((s) => s.name);
   assert.deepEqual(f('sw'), ['Swell', 'Building Swell']);
   assert.deepEqual(f('gog'), ['Goodness of God']);

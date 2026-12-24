@@ -480,7 +480,8 @@ export function mountShell(root, ctx) {
     const back = ss && ss.back && !ss.cue;
     playPrev.textContent = back ? '↩︎' : '◀︎';
     playPrev.setAttribute('aria-label', back ? 'Back to the song before' : 'Previous song');
-    playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', busy || (gs ? `next: ${gs.name} · ${keyName(gs.hearIn, gs.minor)}` : '')]
+    const says = gs ? `next: ${gs.name} · ${keyName(gs.hearIn, gs.minor)}` : '';
+    playAt.textContent = cur ? [at >= 0 ? `${at + 1} / ${ids.length}` : '', busy || says]
       .filter(Boolean).join(' · ') : '';
     panic.disabled = false;
     trustBtn.hidden = !live;

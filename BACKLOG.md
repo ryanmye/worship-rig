@@ -404,7 +404,7 @@ The full remote stays off by default; none of these is reachable with it off.
 
       Related: the A-list items "Chord / lyric / chart display on Perform" (ChordPro import) and "Planning Center
       Services import" share the parsing and the add-to-setlist path. **M–L, cloud**
-- [ ] **Smoother setlist UI and song switching.** Make moving between songs in a set quicker and less error-prone on
+- [x] **Smoother setlist UI and song switching.** (2.7 D91; 2.11 D102, CONTRACT_CHANGES "SETS") Make moving between songs in a set quicker and less error-prone on
       stage. Details still to be decided with Ryan. Builds on 2.0's background sample loading (CORE2A: the old song
       plays until the new one is loaded; the newest switch wins), and could preload the next song in the set.
       **M, cloud + Ryan hands-on**

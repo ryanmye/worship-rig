@@ -19033,7 +19033,7 @@ rig_tests -ts=ratechange` hears any of the catalogue.
 
 ### Views
 
-- Song bar: `v6-upnext`, "Next Rhodes · E, then Anthem D" (Cued for a cue), whatever the sidebar shows; a tap opens the Setlist module.
+- Song bar: `v6-upnext`, "Next Rhodes · E, then Anthem · D" (Cued for a cue), whatever the sidebar shows; a tap opens the Setlist module.
 - The set (`v6-order`, setlist-order.js): rows are picked (`.v6-order-pick`; the next song is, as it opens) or dragged by `.v6-order-grip` (↑ / ↓ on it with
   a keyboard); `v6-order-next` (Play next, or Play again for one that was played), `-key`, `-skip`, `-remove`, `-undo`. The ▲ ▼ and Skip of each row are gone.
 - "+ Add song" (add-song.js): `v6-add-find` and the library with `v6-add-next-<id>` / `v6-add-end-<id>`; Enter = Next for the first one found. Gone:

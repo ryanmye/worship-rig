@@ -23,7 +23,7 @@ import { SPACE_PRESETS, matchPreset } from '../../shared/fx-presets.js';
 import { singItInShift, songFxValue, SPACE_PATHS, roomSizeWord } from './perform-lib.js';
 import { button, popover, icon, signed, HOLD_MS, MINUS } from './lib.js';
 import { songMenu } from './song-menu.js';
-import { keyAndTempo, songOn } from './sidebar/set-edits.js';
+import { songOn } from './sidebar/set-edits.js';
 import { tapper } from './sidebar/metronome.js';
 
 /** UI-5: the words for the two keys, the same in the song bar, Edit's header and Edit › Song. */
@@ -91,18 +91,25 @@ export function songBar(v, host, snapChip) {
   // SETS (D102): Next and the one after it
   const upCap = h('span.v6-cap', { text: 'Next' });
   const upName = h('b', { text: '' });
+  const upKey = h('span.k', { text: '' }); // never cut
   const upThen = h('small', { text: '' });
-  const upNext = button(d, '.v6-upnext', [upCap, upName, upThen], { 'data-testid': 'v6-upnext' });
+  const upNext = button(d, '.v6-upnext', [upCap, upName, upKey, upThen], { 'data-testid': 'v6-upnext' });
   d.listen(upNext, 'click', () => v.openSidebar?.('setlist'));
+  let upSig = '';
   function renderNext() {
     const t = store.currentSong() ? controller.goTarget?.() : null;
     const s = t ? songOn(store, t.id, t.index) : null;
     const n = s && t.index >= 0 ? store.step?.(t.index, 1) : null;
     const s2 = n ? songOn(store, n.id, n.index) : null;
-    const next = [s ? s.name : '', s ? keyAndTempo(s) : '', s2 ? `then ${s2.name} ${keyName(s2.hearIn, s2.minor)}` : ''];
+    const next = [s ? s.name : '', s ? keyName(s.hearIn, s.minor) : '',
+      s2 ? `then ${s2.name} · ${keyName(s2.hearIn, s2.minor)}` : ''];
+    const sig = JSON.stringify([next, !!t?.cued]);
+    if (sig === upSig) return;
+    upSig = sig;
     upNext.hidden = !s;
     setText(upCap, t?.cued ? 'Cued' : 'Next');
-    setText(upName, next.slice(0, 2).filter(Boolean).join(' · '));
+    setText(upName, next[0]);
+    setText(upKey, next[1]);
     setText(upThen, next[2]);
     if (s) {
       upNext.setAttribute('aria-label', `${t.cued ? 'Cued' : 'Next'}: ${next.filter(Boolean).join(', ')}. Open the setlist`);

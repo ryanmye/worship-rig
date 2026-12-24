@@ -64,7 +64,7 @@ export function setOrder(m, anchor, onClose) {
         grid.el, ownKey);
       // one box of one height for both: the buttons under it never move
       const box = h('div.v6-order-box', {}, rows, keyBox);
-      box.style.height = `${(Math.max(4, Math.min(8, set()?.songIds.length || 0)) + 1) * 48}px`;
+      box.style.height = `${(Math.max(4, Math.min(6, set()?.songIds.length || 0)) + 1) * 48}px`;
 
       const act = (id, label) => button(d, '.v6-order-act', label, { 'data-act': id, 'data-testid': `v6-order-${id}` });
       const acts = { next: act('next', 'Play next'), key: act('key', 'Key'), skip: act('skip', 'Skip'),
@@ -149,7 +149,9 @@ export function setOrder(m, anchor, onClose) {
             const b = r.getBoundingClientRect();
             return r !== row && y < b.top + b.height / 2;
           });
-          if (after ? row.nextElementSibling !== after : rows.lastElementChild !== row) rows.insertBefore(row, after || null);
+          if (after ? row.nextElementSibling !== after : rows.lastElementChild !== row) {
+            rows.insertBefore(row, after || null);
+          }
         };
         const roll = () => {
           const b = rows.getBoundingClientRect();

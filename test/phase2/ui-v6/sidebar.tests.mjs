@@ -515,7 +515,7 @@ export async function sidebarTests(x) {
     const up = () => page.textContent(tid('v6-upnext'));
     try {
       await until(() => /Sets Two/.test(document.querySelector('[data-testid="v6-upnext"]').textContent), null, 20000);
-      assert.match(await up(), /^NextSets Two · Cthen Sets Three C$/);
+      assert.match(await up(), /^NextSets TwoCthen Sets Three · C$/);
       await page.click(tid('v6-sl-title'));
       // off PANIC, which plays on under an open list
       assert.equal(await ev(() => {
@@ -538,7 +538,7 @@ export async function sidebarTests(x) {
       // the picked one (it was dragged): a key at this place only
       await page.click(tid('v6-order-key'));
       await page.click(`${tid('v6-order-keys')} [data-pc="7"]`);
-      await until(() => /Four · G/.test(document.querySelector('[data-testid="v6-upnext"]').textContent));
+      await until(() => /FourG/.test(document.querySelector('[data-testid="v6-upnext"]').textContent));
       assert.equal(await ev((id) => window.__rig.store.getSong(id).hearIn, w.ids[3]), 0, 'the library’s song keeps its key');
       await page.click(tid('v6-order-key')); // Done
       // the playing song once more, and out again; the buttons never move
@@ -562,7 +562,7 @@ export async function sidebarTests(x) {
       await page.press(tid('v6-add-find'), 'Enter');
       await isOrder('One Outside Two Three Four');
       assert.equal(await ev(() => !!document.querySelector('[data-testid="v6-addsong"]')), false);
-      assert.match(await up(), /^NextZebra Outside · Cthen Sets Two C$/);
+      assert.match(await up(), /^NextZebra OutsideCthen Sets Two · C$/);
       assert.equal((await song()).name, 'Sets One', 'nothing switched');
       await page.click('#toasts .toast-action');
       await isOrder('One Two Three Four');

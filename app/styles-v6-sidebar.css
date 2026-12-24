@@ -296,11 +296,13 @@
 .v6 .v6-side .v6-slist { flex: 1 1 auto; min-height: 0; max-height: none; overflow: hidden auto; }
 .v6 .v6-setlist .v6-prow { flex: none; }
 .v6 .v6-setlist .v6-prev { flex: 1 1 0; padding: 0 8px; }
-.v6 .v6-addsong { width: 360px; max-width: calc(100% - 16px); box-sizing: border-box; }
+.v6 .v6-pop.v6-addsong { width: 360px; max-width: calc(100% - 16px); box-sizing: border-box; }
 .v6 .v6-add-rows { display: flex; flex-direction: column; gap: 4px; }
 .v6 .v6-add-lib { flex: 0 1 300px; min-height: 100px; overflow: hidden auto; }
 /* 16 px: iOS zooms the page into a smaller field */
-.v6 .v6-add-find { flex: none; width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; font: 400 16px var(--font); }
+.v6 .v6-add-find { flex: none; width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; font: 400 16px var(--font);
+  color: var(--text); background: var(--panel-2); border: 1px solid var(--v6-field-line); border-radius: 10px; }
+.v6 .v6-add-find::placeholder { color: var(--muted); }
 .v6 .v6-add-menu { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .v6 .v6-add-it { display: flex; flex-direction: column; align-items: flex-start; text-align: left; min-height: 44px;
   min-width: 0; padding: 6px 8px; line-height: 1.25; font-size: 13px; }

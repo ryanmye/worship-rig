@@ -34,7 +34,7 @@ export function addSong(m, anchor, o) {
     const blank = it('v6-add-new', 'New song');
     const order = it('v6-add-order', 'Change the set');
     setText(blank.lastChild, 'at the end');
-    setText(order.lastChild, 'order, key, skip');
+    setText(order.lastChild, 'order, keys');
     pb.append(h('div.v6-pop-h', { text: 'Add song' }), find, rows, h('div.v6-add-menu', {}, fromBank, blank, order));
     if (window.visualViewport) pd.listen(window.visualViewport, 'resize', () => placeAbovePanic(pop, m.host));
     let query = '';
