@@ -764,7 +764,8 @@ std::string refusal(std::string_view name) {
       "insertSlot", "removeSlot", "moveSlot", "addToSetlist", "removeFromSetlist", "moveSong", "setSkip", "moveSetlist",
       "setCurrentSetlist", "setChart", "chartHistory", "notesHistory", "setMidiLearn", "setKeyboard", "importJSON",
       "applyDeviceSettings", "topUpPacks", "seedFactory", "setClick", "keepCurrent", "restoreKept", "allowOverwrite",
-      "setReadOnly", "reload", "update", "setOutputName", "deletableSamples", "trashUserSamples", "set", "op"};
+      "setReadOnly", "reload", "update", "setOutputName", "setOutputComp",
+      "deletableSamples", "trashUserSamples", "set", "op"};
   const std::string n(name);
   if (grantable().contains(name)) return "";
   if (const auto it = excluded.find(name); it != excluded.end())
