@@ -29,6 +29,9 @@ SETS = {
     'pizz': (f'{BASS}/pizz', 0, ['p[a-d]', 'm[a-d]', 'f[a-d]']),
 }
 
+# recordings that wander in colour or pitch: their key has its other dynamics
+SKIP = ['BKCtbss_SusVib_D1_v1']
+
 
 def section(*players):
     return [dict(zip(('set', 'dyn', 'near', 'pan', 'gain', 'keys'), p)) for p in players]
@@ -58,38 +61,38 @@ def alone(name, d, **k):
 COMMON = {'attack': .15, 'even': .75, 'after': .5, 'least': 2.5, 'fade': .4, 'solo': True, 'range': 20, 'width': 1}
 
 INSTRUMENTS = [
-    dict(COMMON, pack='rig-strings', id='warm-strings', trim=4.8, name='Warm Strings', category='strings', keys=(28, 97, 3), solo=False,
-         attack=.4, even=.85, after=.9, least=3.5, fade=1.5, release=.3, range=18, tone=[('shelf', 3500, -3), ('bell', 400, .6, 1)],
+    dict(COMMON, pack='rig-strings', id='warm-strings', trim=2.6, name='Warm Strings', category='strings', keys=(28, 97, 3), solo=False,
+         attack=.4, even=.85, after=.9, least=3.5, fade=1.5, release=.3, range=8, tone=[('shelf', 3500, -3), ('bell', 400, .6, 1)],
          layers=[((0, 52), strings(0)), ((53, 92), strings(0) + strings(1)), ((93, 127), strings(1))], by=[VSCO_BY]),
     dict(COMMON, pack='rig-strings', id='solo-cello', trim=6.5, name='Solo Cello', category='strings', keys=(36, 84, 3), attack=.16,
-         after=.45, least=1.6, fade=.35, release=.14, range=24, vibrato=dict(rate=5.3, cents=14, swell=1.0, start=.3, grow=.9), takes=2,
+         after=.45, least=1.6, fade=.35, release=.14, range=13, vibrato=dict(rate=5.3, cents=14, swell=1.0, start=.3, grow=.9), takes=2,
          rounds=2, tone=[('shelf', 5000, -2)],
          layers=[(v, alone('cello', d, pick=p)) for v, d in (((0, 40), 0), ((41, 70), 1 / 3), ((71, 100), 2 / 3), ((101, 127), 1))
                  for p in ('_d', '_g')], by=[CELLO_BY]),
-    dict(COMMON, pack='rig-strings', id='solo-violin', trim=6.5, name='Solo Violin', category='strings', keys=(55, 97, 3), attack=.2,
-         even=1, after=.8, least=3.5, fade=.5, release=.14, range=22, tone=[('shelf', 4500, -2.5)],
+    dict(COMMON, pack='rig-strings', id='solo-violin', trim=6.5, name='Solo Violin', category='strings', keys=(55, 93, 3), attack=.2,
+         even=1, after=.8, least=3.5, fade=.5, release=.14, range=13, tone=[('shelf', 4500, -2.5)],
          layers=[((0, 74), alone('violin', 0)), ((75, 127), alone('violin', 1))], by=[VSCO_BY]),
-    dict(COMMON, pack='rig-brass', id='french-horns', trim=6.5, name='French Horns', category='brass', keys=(34, 79, 3), solo=False, attack=.16,
-         after=.8, least=5, fade=1.2, release=.16, range=24, together=10, drift=(.8, 6), settle=(.25, .85),
+    dict(COMMON, pack='rig-brass', id='french-horns', trim=5.7, name='French Horns', category='brass', keys=(34, 79, 3), solo=False, attack=.16,
+         after=.8, least=5, fade=1.2, release=.16, range=13, together=10, drift=(.8, 6), settle=(.25, .85),
          layers=[((0, 45), horns(.2)), ((46, 85), horns(.55)), ((86, 127), horns(1))], by=[VSCO_BY]),
-    dict(COMMON, pack='rig-brass', id='warm-brass', trim=6.2, name='Warm Brass', category='brass', keys=(28, 82, 3), solo=False, attack=.16,
-         after=.8, least=5, fade=1.2, release=.16, range=24, together=10, drift=(.8, 5), settle=(.25, .85),
+    dict(COMMON, pack='rig-brass', id='warm-brass', trim=5.5, name='Warm Brass', category='brass', keys=(28, 82, 3), solo=False, attack=.16,
+         after=.8, least=5, fade=1.2, release=.16, range=13, together=10, drift=(.8, 5), settle=(.25, .85),
          tone=[('shelf', 3500, -2)],
          layers=[((0, 45), brass(.2)), ((46, 85), brass(.5)), ((86, 127), brass(1))], by=[VSCO_BY]),
-    dict(COMMON, pack='rig-brass', id='solo-horn', trim=6.5, name='Solo Horn', category='brass', keys=(34, 79, 3), attack=.12, release=.13, range=24,
+    dict(COMMON, pack='rig-brass', id='solo-horn', trim=5.8, name='Solo Horn', category='brass', keys=(34, 79, 3), attack=.12, release=.13, range=13,
          layers=[((0, 45), alone('horn', .2)), ((46, 85), alone('horn', .55)), ((86, 127), alone('horn', 1))], by=[VSCO_BY]),
-    dict(COMMON, pack='rig-woodwinds', id='solo-flute', trim=5.6, name='Solo Flute', category='woodwinds', keys=(60, 96, 3), attack=.1, release=.1,
+    dict(COMMON, pack='rig-woodwinds', id='solo-flute', range=12, trim=5.6, name='Solo Flute', category='woodwinds', keys=(60, 96, 3), attack=.1, release=.1,
          layers=[((0, 60), alone('flute-plain', 0, vibrato=dict(rate=4.9, cents=7, swell=1.6, start=.35, grow=.9))),
                  ((61, 127), alone('flute', 0))], by=[VSCO_BY]),
-    dict(COMMON, pack='rig-woodwinds', id='solo-oboe', trim=5.3, name='Solo Oboe', category='woodwinds', keys=(58, 89, 3), attack=.1, release=.1,
+    dict(COMMON, pack='rig-woodwinds', id='solo-oboe', range=12, trim=5.3, name='Solo Oboe', category='woodwinds', keys=(58, 89, 3), attack=.1, release=.1,
          layers=[((0, 70), alone('oboe', 0)), ((71, 127), alone('oboe', 1))], by=[VSCO_BY], tone=[('shelf', 5000, -2)]),
-    dict(COMMON, pack='rig-woodwinds', id='solo-clarinet', trim=5, name='Solo Clarinet', category='woodwinds', keys=(50, 89, 3), attack=.1,
+    dict(COMMON, pack='rig-woodwinds', id='solo-clarinet', range=12, trim=5, name='Solo Clarinet', category='woodwinds', keys=(50, 89, 3), attack=.1,
          release=.1, layers=[((0, 45), alone('clarinet', 0)), ((46, 85), alone('clarinet', .5)), ((86, 127), alone('clarinet', 1))],
          by=[VSCO_BY]),
     dict(COMMON, pack='rig-bass', id='upright-bass', trim=8, name='Upright Bass', category='bass', keys=(24, 57, 3), plucked=True, release=.07,
-         takes=4, range=26, layers=[(v, alone('pizz', d, pick=p)) for v, d in (((0, 50), 0), ((51, 95), .5), ((96, 127), 1))
+         takes=4, range=18, layers=[(v, alone('pizz', d, pick=p)) for v, d in (((0, 50), 0), ((51, 95), .5), ((96, 127), 1))
                                     for p in ('a.', 'b.', 'c.', 'd.')], by=[BASS_BY]),
-    dict(COMMON, pack='rig-bass', id='bowed-bass', trim=6, name='Bowed Bass', category='bass', keys=(28, 58, 3), attack=.25, even=.85, after=.8,
-         least=3, fade=.5, release=.18, range=20, layers=[((0, 74), alone('contrabass', 0)), ((75, 127), alone('contrabass', 1))],
+    dict(COMMON, pack='rig-bass', id='bowed-bass', trim=4.8, name='Bowed Bass', category='bass', keys=(28, 58, 3), attack=.25, even=.85, after=.8,
+         least=3, fade=.5, release=.18, range=10, layers=[((0, 74), alone('contrabass', 0)), ((75, 127), alone('contrabass', 1))],
          by=[VSCO_BY]),
 ]

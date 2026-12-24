@@ -1883,3 +1883,30 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **The Output row is back in Edit.** D64 removed it with the classic panels, and with it the only way to route a sound: per-pair Glue would
   have had nothing to act on. It shows only where there is something to choose.
 - **Not changed:** the names of output pairs, what a pair plays, and every sound at a steady rate (bit for bit).
+
+## D104: Strings, brass, woodwinds and bass, to download (Rig 2.11, lane PACKS, 2026-12-24)
+
+- **Four packs, one per family**, in D100's form, unsigned and not uploaded. One size each: no instrument takes more than 117 MB of memory,
+  so there is nothing a small one would save.
+- **A loop, not a long file.** The owner found looped 3-second samples bad. The recordings here are held for 4 to 17 s; a 30-second file
+  would have to be made up by looping anyway and cost three times the memory. So the core learned to go round (`loops`), and the files are
+  prepared for it: slow drifts of level evened out first (the vibrato stays), then the place found where the note's end fits its beginning best, in
+  phase and vibrato, 3 to 13 s apart, joined over 0.4 s (sections over 1.5 s) by fades that know how alike the two are.
+- **Sections are layered from different recordings**: the string sections from the violins', violas' and cellos' own section recordings (two
+  neighbouring keys each, seated apart, with the solo double bass below), horns and brass from single players. Those are single notes of one
+  player, so each gets its own slow drift of pitch and its own place. Where a player is moved by three semitones or more the instrument's body stays
+  where it was. **Whether the horns convince as a section only his ear can say**; Solo Horn is the honest one beside them.
+- **The cello was recorded without vibrato.** Its vibrato is made here (14 cents, about 5 a second, late, never quite even) and comes round
+  with the loop. Two bows, up and down, are two takes. The soft flute is a plain note with a little of the same.
+- **Touch as the app's pads have it**: 8 dB from soft to loud for the strings and 10 to 13 for the others (the synth pads have 4, the piano 29),
+  because in a layered song a pad that vanishes under a soft piano is no pad. The tone still changes with the layer.
+- **Sources**, all CC0 1.0 in their own LICENSE: VSCO 2 Community Edition (line 1), Karoryfer x bigcat cello (line 3; its readme, line 3: "you can do
+  whatever you want with it"), D. Smolken's double bass (line 3).
+- **Left out:** String Cyborgs (its readme: bowed strings "used as oscillators in a subtractive synthesizer"; no violin family), Meatbass and
+  Ergo (loud, close, for other music), VCSL (recorders, saxophones; nothing these lack), tremolo, spiccato and muted ones, the trumpet alone (its soft layer
+  is thin; it sits high in Warm Brass), the bassoon.
+- **Weak:** the horn has no recording between C4 and D5, so those keys are moved by up to seven semitones; the solo violin's soft and loud are two
+  different tones at velocity 75; no legato; the upright bass is one close mono microphone.
+- **On the site and in Settings:** four rows under More sounds (D100), each with one line and its size. A repository for the files like the
+  piano's: README with the credits and CC0, four zips as release assets, no audio in its tree. Needs the owner's yes.
+

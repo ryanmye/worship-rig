@@ -19013,3 +19013,32 @@ sound of My Samples: the same picture. `DynamicsCompressor::carryToRate`, `Oscil
 swift-unit `testOutputKeeper`; native-shell "without a sound output" (Windows and macOS); core `ratechange` and `outputs` "OUTCOMP"; phase1 shell outputs,
 engine-bridge, favorite-instruments; settings (app, bridge "OUT", mac "Delete sounds"); ui-v6-edit "OUT". `RIG_RATE_IDS="synth/bell organ/church"
 rig_tests -ts=ratechange` hears any of the catalogue.
+
+## PACKS (2.11): held notes that go round, and packs of strings, brass, woodwinds and bass (D104)
+
+### Sample manifests: new optional field (native core; the web engine and older Rigs ignore it)
+
+- `layers[].loops`: `{"C4": [from, to], ...}`, seconds in the file. A held note goes round between them until it is let go, then leaves with
+  the instrument's release. The file is made for it: its end is joined to what comes before `from`, and it goes on a few hundredths past
+  `to` for the resampler. At least 0.05 s, at most 60 s in. A note without one plays out as ever; so does a file that was cut at its
+  decode cap (`maxSec`), which has a fade there. An older Rig plays such a note to the end of its file (4 to 17 s): the packs need 2.11.
+- `takes` goes to 6 (was 3), and **layers with the same `vel` are takes of each other**: they come before the layers beside. They are one
+  point on the curve of `level`. No manifest until now had two layers with one `vel`, so nothing changes for the piano.
+- No row in PARAMS, no bridge message, no capability.
+
+### The packs (`tools/samples/orchestra-packs`; the audio is not in git)
+
+`recipes.py` what is in them, `sound.py` what happens to a recording, `build.py`, `check.py` (every note held 20 s, in numbers), `rows.py` (zips
+and unsigned D100 rows; its folder digest gives the published piano's).
+
+| pack | instruments (memory decoded) | download |
+| --- | --- | --- |
+| Strings | Warm Strings 92 MB, Solo Cello 117, Solo Violin 63 | 128 MB |
+| Brass | French Horns 84, Warm Brass 100, Solo Horn 58 | 71 MB |
+| Woodwinds | Solo Flute 50, Solo Oboe 25, Solo Clarinet 62 | 58 MB |
+| Double Bass | Upright Bass 50, Bowed Bass 38 | 23 MB |
+
+Measured on the built files, usual (worst): a held note's level swings 1 to 3 dB (6) over 20 s, vibrato and bow included; tuning within 1 cent (9,
+under a vibrato); neighbouring keys equally loud within 0.1 dB (1.2); a note speaks within 0.1 s (0.2). In the engine, 33 notes held 30 s at 48 and
+44.1 kHz: level swings 0.4 to 2.8 dB; what the joins of the three looked at closely add above 8 kHz is under -76 dBFS. At velocity 80 the sections
+are within 2 dB of Warm Pad and Strings, solos 2 to 3 dB above them.

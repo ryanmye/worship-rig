@@ -8,7 +8,7 @@ import concurrent.futures as cf, glob, json, os, re, sys
 import numpy as np
 
 from sound import *
-from recipes import INSTRUMENTS, SETS
+from recipes import INSTRUMENTS, SETS, SKIP
 
 FILE_LEVEL = -20.0     # LUFS of a held note in its file: loud enough for 16 bits, with room for the peaks
 
@@ -19,7 +19,7 @@ def recordings(root, which, pick=None):
     out = {}
     for p in sorted(glob.glob(f'{root}/{glob.escape(folder)}/*.wav')):
         b = os.path.basename(p)
-        if pick and pick not in b:
+        if (pick and pick not in b) or any(s in b for s in SKIP):
             continue
         for i, d in enumerate(dynamics):
             if re.search(f'_{d}[_.]', b):

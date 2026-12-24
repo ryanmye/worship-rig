@@ -63,7 +63,8 @@ Not in v1.1: EQ simple mode, shimmer/choir, chord charts, stage display, Plannin
 
 ## 2.0.x — sound library expansion (Ryan, 2026-11-22: after 2.0 ships, not in 2.0)
 
-- [ ] **Optional sound packs: strings, brass, woodwinds, acoustic bass.** Only CC0 sources, verified 2026-11-22:
+- [ ] **Optional sound packs: strings, brass, woodwinds, acoustic bass.** Built for 2.11 (D104), four packs, not published: waits for Ryan's
+      ear, his yes to a repository for the files, and signing. Only CC0 sources, verified 2026-11-22 and again 2026-12-24:
       - **VSCO 2 Community Edition.** Strings, woodwinds and brass. "Creative Commons 0 (i.e. public domain)";
         github.com/sgossner/VSCO-2-CE says CC0-1.0.
       - **Karoryfer CC0 libraries** (license as listed on sfzinstruments.github.io): String Cyborgs (violin family),

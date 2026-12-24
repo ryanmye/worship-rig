@@ -53,6 +53,20 @@ No pitch, tuning, or timbral changes were made.
 
 ---
 
+## Strings, brass, woodwinds and double bass (CC0 1.0) — optional packs, not in the app
+
+| Library | Used for | Licence, as read | Source |
+| --- | --- | --- | --- |
+| VS Chamber Orchestra 2: Community Edition (Sam Gossner, Simon Dalzell; cutting: Elan Hickler / Soundemote) | Warm Strings, Solo Violin, French Horns, Warm Brass, Solo Horn, Solo Flute, Solo Oboe, Solo Clarinet, Bowed Bass | `LICENSE` line 1: "CC0 1.0 Universal" | https://github.com/sgossner/VSCO-2-CE |
+| Karoryfer x bigcat cello (played by Kamila Borowiak) | Solo Cello | `LICENSE` line 3: "CC0 1.0 Universal"; `readme.txt` lines 3 and 11 | https://github.com/sfzinstruments/karoryfer-bigcat.cello |
+| D. Smolken Rubner double bass | Upright Bass | `LICENSE` line 3: "CC0 1.0 Universal" | https://github.com/sfzinstruments/dsmolken.double-bass |
+
+CC0 asks for no credit; the packs give it anyway ("About these sounds.txt", their manifests). **Modifications:** tuned, levelled, looped, sections
+layered from several recordings, vibrato added to the cello and the soft flute, tops gently lowered, 16-bit FLAC (`tools/samples/orchestra-packs/`). The audio is not in this repository and
+not in the app.
+
+---
+
 ## bitKlavier Grand (CC-BY 4.0) — optional pack, not in the app
 
 - **Title:** The bitKlavier Grand, microphones "Stage Lid ORTF" (a Steinway D, Taplin Auditorium, Princeton University, 2021)
