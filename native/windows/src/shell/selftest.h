@@ -37,6 +37,7 @@ class SelfTest {
   void desk();    // src/desk/selftest_desk.cpp
   void plugins();  // src/plugins/run/selftest_plugins.cpp
   void ambient();
+  void store();  // src/plugins/store/selftest_store.cpp
   std::string probe(const std::string &id, const std::string &body, int ms = 15000, bool window = false);
   std::string state(const std::string &id);
   bool becomes(const std::string &id, const std::string &state, int ms);

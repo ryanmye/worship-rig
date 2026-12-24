@@ -204,7 +204,10 @@ void SelfTest::run() {
   else if (p == "sound") sound();
   else if (p == "mac") mac();
   else if (p == "plugins") plugins();
-  else if (p == "ambient") ambient();
+  else if (p == "ambient") {
+    ambient();
+    store();
+  }
   else if (p == "crash") {
     row("crash-start", loaded(1), "the page is up; now it ends badly on purpose");
     ui([] { *reinterpret_cast<volatile int *>(8) = 1; }, 5000);
@@ -786,7 +789,7 @@ int runSelfTest(const fs::path &out0, const std::string &only, const fs::path &m
     if (note) writeFile(out / "crash.txt", *note);
   }
   if (only.empty() || only == "plugins") run("plugins", 420);
-  if (only == "ambient") run("ambient", 900);  // it goes online: only when asked for
+  if (only == "ambient") run("ambient", 1700);  // it goes online: only when asked for
   if (!macLibrary.empty() && (only.empty() || only == "mac")) run("mac", 180);
   if (only.empty() || only == "sound") run("sound", 180);
   for (const char *n : {"plugins", "ambient"}) {
