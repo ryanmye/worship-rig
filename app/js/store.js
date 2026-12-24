@@ -64,6 +64,9 @@ import {
 import { normalizeClick, validTimeSig } from './shared/click-math.js';
 import { normalizeScenes } from './shared/scenes.js';
 import { comeInsFrom } from './shared/come-in.js';
+import {
+  KEY_FIELDS, keyFieldsOf, validKeyFields, placeKeysOf, placeKeyOf, withPlaceKey, librarySong,
+} from './shared/place-keys.js'; // SETS (D102)
 import { validPackEntry, packModeOf, songFingerprint, PACK_ID_RE, PACK_ID_MAX } from './shared/patch-packs.js';
 import { learnFields, isLearnablePath, isPluginControl } from './shared/learn.js';
 import { isAu, auRef } from './shared/audio-units.js'; // AUHOST (D90)
@@ -641,7 +644,7 @@ export function audioSleepSecOf(settings) {
   return v === null ? AUDIO_SLEEP_DEFAULT_SEC : v;
 }
 /** Settings that only move around the library (not an edit of it; round2-shell #2). */
-const NAV_SETTINGS = new Set(['currentSongId', 'setlistIndex', 'currentSetlistId']);
+const NAV_SETTINGS = new Set(['currentSongId', 'setlistIndex', 'currentSetlistId', 'libraryKey']);
 /** Settings that change how the app looks, not the library (themes-setup): they don't mark it edited. */
 const LOOK_SETTINGS = new Set(['theme']);
 /** Prefix of a trial song's id (U7a, D17 Try it): never library state (see the header). */
@@ -1417,6 +1420,11 @@ export const PAD_FADE_MAX = 30;
 export function skipOf(sl) {
   return sl && Array.isArray(sl.skip) ? sl.skip.filter((i) => Number.isInteger(i) && i >= 0 && i < sl.songIds.length) : [];
 }
+/** SETS (D102): where Next goes on after the playing entry was taken out of its set (null: it is there). */
+export function currentGapOf(state) {
+  const { setlistGap, setlistIndex: i } = state.settings;
+  return setlistGap && Number.isInteger(i) && i >= 0 ? i : null;
+}
 /** NEXTSONG: a set's "Fade the pads across" in seconds; 0 = off (setlists.<id>.padFade absent). */
 export function padFadeOf(sl) {
   const v = sl ? Number(sl.padFade) : 0;
@@ -1439,6 +1447,19 @@ function normalizeSetlist(raw, id, songs) {
     });
     if (at.length) out.skip = at;
     else delete out.skip;
+  }
+  if ('keys' in out) { // SETS (D102): so do the places' keys
+    const at = [];
+    let j = 0;
+    all.forEach((s, i) => {
+      if (!keep(s)) return;
+      const k = Array.isArray(raw.keys) && raw.keys.find((x) => isObj(x) && x.at === i);
+      if (k) at.push({ ...k, at: j });
+      j++;
+    });
+    const clean = placeKeysOf({ songIds: out.songIds, keys: at });
+    if (clean.length) out.keys = clean;
+    else delete out.keys;
   }
   if ('padFade' in out) {
     if (typeof raw.padFade === 'number' && padFadeOf(raw)) out.padFade = padFadeOf(raw);
@@ -1666,6 +1687,11 @@ function normalizeSettings(raw, songs, setlists) {
     delete out.songTapAction;
   }
   if (hasOwn(out, 'pressGuard') && out.pressGuard !== false) delete out.pressGuard; // NEXTSONG (D91)
+  if (hasOwn(out, 'libraryKey')) { // SETS (D102): only while a place's key is on the current song
+    const k = validKeyFields(out.libraryKey);
+    if (k && songs[out.libraryKey.id]) out.libraryKey = { id: out.libraryKey.id, ...k };
+    else delete out.libraryKey;
+  }
   // 2.0 Sound (D1, D2, D4): optional, absent = the default (no SCHEMA bump); a value off the list is dropped
   for (const k of Object.keys(SOUND_2_CHOICES)) {
     if (!hasOwn(out, k)) continue;
@@ -1754,6 +1780,11 @@ export function migrate(raw) {
   if (out.settings.currentSongId === null) {
     const sl = out.settings.currentSetlistId ? setlists[out.settings.currentSetlistId] : null;
     out.settings.currentSongId = (sl && sl.songIds[0]) || out.songOrder[0] || null;
+  }
+  const lent = out.settings.libraryKey; // SETS (D102): another song is the current one: that song has its own key again
+  if (lent && lent.id !== out.settings.currentSongId) {
+    songs[lent.id] = librarySong(out, lent.id);
+    delete out.settings.libraryKey;
   }
   const meta = isObj(raw.meta) ? raw.meta : {};
   out.meta = { ...meta, factorySeeded: bool(meta.factorySeeded, out.songOrder.length > 0) };
@@ -2264,6 +2295,8 @@ export function createStore(opts = {}) {
    * device-local settings don't count. `seed` writes (factory seed/top-up) never count.
    */
   function changed(paths, { seed = false } = {}) {
+    const lent = state.settings.libraryKey; // SETS (D102): another song is the current one now
+    if (lent && lent.id !== state.settings.currentSongId) paths = [...paths, ...giveKeyBack()];
     if (!seed && state.meta.edited === false && paths.some(isEditPath)) {
       state = setIn(state, ['meta', 'edited'], true); // bookkeeping: persisted with this change, not notified
     }
@@ -2899,11 +2932,17 @@ export function createStore(opts = {}) {
       }
       if (field === 'padFade') return rest.length ? null : { segs, value: padFadeOf({ padFade: value }) || undefined };
       if (field === 'skip') return null; // NEXTSONG: setSkip
+      if (field === 'keys') { // SETS (D102): written whole (place-keys.js withPlaceKey); null / [] = absent
+        if (rest.length || (value !== null && value !== undefined && !Array.isArray(value))) return null;
+        const keys = placeKeysOf({ songIds: sl.songIds, keys: value });
+        return { segs, value: keys.length ? keys : undefined };
+      }
       return { segs, value: clone(value) };
     }
     if (root === 'settings') {
       if (segs.length === 1) return null;
       const k = segs[1];
+      if (k === 'libraryKey') return null; // SETS (D102): the store's own
       if (segs.length > 2) {
         if (k === 'midiLearn') {
           const next = { ...state.settings.midiLearn };
@@ -3326,12 +3365,56 @@ export function createStore(opts = {}) {
   function putSongs(slId, ids, fn) {
     const was = skipOf(state.setlists[slId]);
     const had = 'skip' in state.setlists[slId];
+    const keys = placeKeysOf(state.setlists[slId]); // SETS (D102): the places' keys too
+    const hadKeys = 'keys' in state.setlists[slId];
     const paths = [put(['setlists', slId, 'songIds'], ids)];
+    if (hadKeys) {
+      const moved = fn ? keys.map((k) => ({ k, r: fn(k.at, false) })).filter((x) => !x.r.gap)
+        .map((x) => ({ ...x.k, at: x.r.pos })) : [];
+      const now = placeKeysOf({ songIds: ids, keys: moved });
+      paths.push(put(['setlists', slId, 'keys'], now.length ? now : undefined));
+    }
     if (!had) return paths;
     const now = fn ? was.map((i) => fn(i, false)).filter((r) => !r.gap).map((r) => r.pos).sort((a, b) => a - b) : [];
     paths.push(put(['setlists', slId, 'skip'], now.length ? now : undefined));
     return paths;
   }
+  // ---- SETS (D102): a place's own key. While that place plays its key is on the song itself (every reader has the key
+  // you hear) and settings.libraryKey keeps the song's own, which comes back with the next selection.
+  const lentKey = () => state.settings.libraryKey || null;
+  function putSongKey(id, k) {
+    return KEY_FIELDS.filter((f) => state.songs[id] && (state.songs[id][f] || 0) !== k[f])
+      .map((f) => put(['songs', id, f], k[f]));
+  }
+  /** The song has its library key again. @returns {string[]} changed paths */
+  function giveKeyBack() {
+    const own = lentKey();
+    return own ? [put(['settings', 'libraryKey'], undefined), ...putSongKey(own.id, own)] : [];
+  }
+  /** The setlist place that plays, or null (the library list, a trial song, an entry taken out of the set). */
+  function playingPlace() {
+    const { listId, pos, gap } = navState();
+    return listId && pos >= 0 && !gap && !trialSelected() ? { slId: listId, at: pos } : null;
+  }
+  /** Put the playing place's key on its song, or take it off again. @returns {string[]} changed paths */
+  function syncPlaceKey() {
+    const id = state.settings.currentSongId;
+    const pl = playingPlace();
+    const k = pl ? placeKeyOf(state.setlists[pl.slId], pl.at) : null;
+    const paths = lentKey() && (lentKey().id !== id || !k) ? giveKeyBack() : [];
+    if (!k || !state.songs[id]) return paths;
+    if (!lentKey()) paths.push(put(['settings', 'libraryKey'], { id, ...keyFieldsOf(state.songs[id]) }));
+    return [...paths, ...putSongKey(id, k)];
+  }
+  /** A key written to the song while a place's key is on it belongs to that place (none any more: to the song). */
+  function keepPlaceKey() {
+    const id = lentKey().id;
+    const pl = playingPlace();
+    const sl = pl && state.setlists[pl.slId];
+    if (!sl || !placeKeyOf(sl, pl.at)) return [put(['settings', 'libraryKey'], { id, ...keyFieldsOf(state.songs[id]) })];
+    return [put(['setlists', pl.slId, 'keys'], withPlaceKey(sl, pl.at, state.songs[id]))];
+  }
+
   const insertAtPos = (at) => (pos, gap) => ({ pos: (gap ? at < pos : at <= pos) ? pos + 1 : pos, gap });
   const removeAtPos = (idx) => (pos, gap) => {
     if (idx < pos) return { pos: pos - 1, gap };
@@ -3612,6 +3695,13 @@ export function createStore(opts = {}) {
           return false;
         }
         paths.push(...fit.paths);
+      }
+      // SETS (D102)
+      if (v.segs[0] === 'songs' && lentKey()?.id === v.segs[1] && state.songs[v.segs[1]]
+        && (v.segs.length === 2 || KEY_FIELDS.includes(v.segs[2]))) paths.push(...keepPlaceKey());
+      if (v.segs[0] === 'setlists' && (v.segs[2] === 'keys' || (v.segs.length === 2 && lentKey()))
+        && v.segs[1] === state.settings.currentSetlistId) {
+        paths.push(...syncPlaceKey());
       }
       changed(paths);
       if (re) emitSlotMap(sid, re.order);
@@ -4153,7 +4243,7 @@ export function createStore(opts = {}) {
       const pos = Number.isInteger(index) && ids[index] === id ? index : ids.indexOf(id);
       const paths = [];
       if (state.settings.currentSongId !== id) paths.push(put(['settings', 'currentSongId'], id));
-      paths.push(...putPos(pos, false));
+      paths.push(...putPos(pos, false), ...syncPlaceKey());
       if (!paths.length) return false;
       changed(paths);
       return true;
@@ -4631,19 +4721,21 @@ export function createStore(opts = {}) {
     exportJSON({ pretty = true } = {}) {
       fitSaved(JSON.stringify(persisted())); // D55 review B1: the history goes before a backup could stop restoring
       const lib = persisted(); // U7a: a trial song is never exported or backed up
-      const { songs, songOrder, setlists, setlistOrder, meta } = lib;
+      const own = lib.settings.libraryKey; // SETS (D102): a file has every song in its own key
+      const songs = own ? { ...lib.songs, [own.id]: librarySong(lib, own.id) } : lib.songs;
+      const { songOrder, setlists, setlistOrder, meta } = lib;
       // security S3: device-local settings stay on this machine. The pad folder's absolute path carries the account
       // name (/Users/<name>/…), and the MIDI/audio device names/ids identify the hardware. Nothing reads them back:
       // a replace-import keeps this machine's values, a merge ignores settings.
       const settings = Object.fromEntries(
-        Object.entries(lib.settings).filter(([k]) => !DEVICE_LOCAL_SETTINGS.includes(k)),
+        Object.entries(lib.settings).filter(([k]) => !DEVICE_LOCAL_SETTINGS.includes(k) && k !== 'libraryKey'),
       );
       const doc = { app: 'worship-rig', kind: 'library', schema: SCHEMA, exportedAt: new Date(now()).toISOString(), songs, songOrder, setlists, setlistOrder, settings, meta };
       return JSON.stringify(doc, null, pretty ? 2 : 0);
     },
     /** One song as JSON (share a sound). */
     exportSong(id, { pretty = true } = {}) {
-      const s = state.songs[id];
+      const s = librarySong(state, id); // SETS (D102)
       if (!s) return null;
       // D55 review S7: a shared song leaves its history (earlier notes, device names) here
       const doc = { app: 'worship-rig', kind: 'song', schema: SCHEMA, exportedAt: new Date(now()).toISOString(),
@@ -4750,6 +4842,8 @@ export function createStore(opts = {}) {
         generation += 1; // round2-shell #3: read by the controller's onStore (revert snapshot)
         slotLines.clear(); // D23: the slot lineage is per library
         commit(deepFreeze(next), diffPaths(state, next));
+        const placed = syncPlaceKey(); // SETS (D102): the place it opens on may have a key of its own
+        if (placed.length) changed(placed);
         return res;
       }
       const withBlock = (r) => (deviceBlock !== undefined ? { ...r, deviceSettings: deviceBlock } : r);
@@ -4771,7 +4865,9 @@ export function createStore(opts = {}) {
         const sl = lib.setlists[oldId];
         const id = idGen('set');
         const name = names.has(sl.name) ? `${sl.name} (imported)` : sl.name;
-        paths.push(put(['setlists', id], { ...sl, id, name, songIds: sl.songIds.map((s) => map.get(s)).filter(Boolean) }));
+        const keys = sl.keys ? { keys: sl.keys.map((k) => ({ ...k, id: map.get(k.id) })) } : {}; // SETS (D102)
+        paths.push(put(['setlists', id], { ...sl, id, name, songIds: sl.songIds.map((s) => map.get(s)).filter(Boolean),
+          ...keys }));
         setlistIds.push(id);
       }
       if (setlistIds.length) paths.push(put(['setlistOrder'], [...state.setlistOrder, ...setlistIds]));

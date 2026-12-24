@@ -317,10 +317,19 @@ try {
       return !!r && r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth;
     }), 3000, 'the list, whole, on the phone');
     await page.screenshot({ path: `${SHOTS}/nextsong-phone.png` });
-    await page.click(`${tid('v6-order-1')} [data-act="down"]`);
+    await page.focus(`${tid('v6-order-1')} .v6-order-grip`);
+    await page.keyboard.press('ArrowDown');
     await until(() => sl().songIds[1] === list[2], 5000, 'moved on the Mac');
-    await page.click(`${tid('v6-order-1')} [data-act="skip"]`);
+    await page.click(`${tid('v6-order-1')} .v6-order-pick`);
+    await page.click(tid('v6-order-skip'));
     await until(() => (sl().skip || [])[0] === 1, 5000, 'skipped on the Mac');
+    // SETS (D102): a key for this place, and Undo
+    await page.click(tid('v6-order-key'));
+    await page.click(`${tid('v6-order-keys')} [data-pc="7"]`);
+    await until(() => sl().keys?.[0]?.at === 1 && sl().keys[0].hearIn === 7, 5000, 'the key on the Mac');
+    await page.click(tid('v6-order-key'));
+    await page.click(tid('v6-order-undo'));
+    await until(() => !sl().keys, 5000, 'taken back on the Mac');
     await page.keyboard.press('Escape');
     const go = () => page.evaluate(() => document.querySelector('[data-testid="v6-go"]')?.textContent);
     await until(async () => (await go())?.includes(nm(2)), 10000, 'GO names the one after it').catch(async (e) => {

@@ -11,6 +11,7 @@ import {
 import { CATEGORIES, CATEGORY_LABELS, factoryByCategory } from '../../../presets.js';
 import { keyName } from '../../../shared/music.js';
 import { isTrialId } from '../../../store.js';
+import { songAt } from '../../../shared/place-keys.js';
 
 /** The search box appears when a list has more than 8 songs (ui-edit "song search appears for > 8 songs"). */
 export const SEARCH_MIN = 9;
@@ -466,8 +467,9 @@ export default {
       });
       if (current) li.classList.add('on');
       const num = h('small.ev2-list-num', { text: String(i + 1) });
+      const hear = songAt(store.get(), inSetlist ? store.currentSetlist() : null, i, s.id)?.hearIn || 0; // SETS (D102)
       const key = h('em.ev2-list-key', {
-        text: keyName(s.hearIn || 0, !!s.minor), title: `Key of ${keyName(s.hearIn || 0, !!s.minor)}`,
+        text: keyName(hear, !!s.minor), title: `Key of ${keyName(hear, !!s.minor)}`,
       });
       let name;
       if (renaming && renaming.i === i) {

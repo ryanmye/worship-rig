@@ -1952,3 +1952,22 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **A device that sends back what it gets** (MIDI thru, a virtual bus): a message with the bytes just sent to that name is dropped. A finger's note-off never is.
 
 For the owner to say: whether the place's fader should turn the synth down as well (CC 7).
+
+## D102: The set bends, the song stays (Rig 2.11, lane SETS; the owner's backlog "smoother setlist UI", 2026-12-24)
+
+- Played through first, as a Sunday with six songs (rigbuild/211/sets-findings.md). Loading, Back, skip and the double-press guard (D91) held up. What did
+  harm: the same song twice had one key for both, a song from outside went to the end so that Next said "End of set", a key for tonight changed the
+  library's song, and the open order list lay over PANIC.
+- **A key can belong to a place of the set.** Chosen in the set's list it is for that place only, and the song keeps its own. The Key button on Perform goes on
+  changing the song, as people know it, except at a place that has a key of its own; it says so there. Not chosen: every key change belongs to the
+  set (a key corrected on stage would be lost with the set), and guessing by whether a song is in the set twice.
+- **While such a place plays, the song itself has the key** and the store remembers the song's own. Not chosen: an overlay beside the song, which the
+  drone, the chart, Edit, the phone and every plugin would each have to know.
+- **Taking the playing song out of the set never changes what you hear**: its key goes back with the next song.
+- **"Next" and "End" are two buttons**, not a guess: on stage a song is wanted next, at home at the end. Next clears a cue: the last word counts.
+- **A song that was played goes in once more** (Play again); one still to come moves up. So the set never loses its place.
+- **One row of buttons for the picked song, always in the same place**, instead of three buttons on every row that moved with it. A removal picks
+  nothing, so a double tap takes one song out. The playing song can't be skipped or removed here.
+- **Undo is a button in the list**, for everything done there, back to the start; not a question before. It leaves a set alone that a plugin or another
+  screen changed since.
+- Not changed: tap cues and GO plays (or Play it at once), pedals, MIDI, Edit's list, what plugins may do (`setlist.set` still takes one key per song).
