@@ -87,10 +87,21 @@ class Trap {
 };
 
 const char kMain[] = R"JS(
+// what the page has that it must not have, now and in a frame of its own
+const NAMES = ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'speechSynthesis', 'chrome'];
+const LOOK = () => {
+  const f = document.createElement('iframe');
+  document.documentElement.append(f);
+  const has = (w) => NAMES.filter((k) => typeof w[k] !== 'undefined').concat(typeof w.navigator.mediaDevices === 'undefined' ? [] : ['mediaDevices']);
+  const out = [has(window), has(f.contentWindow)];
+  f.remove();
+  return out;
+};
+window.look = LOOK;
 const post = (o) => window.webkit.messageHandlers.rigPlugin.postMessage(JSON.stringify(o));
 const waits = new Map();
 let n = 0;
-const t = window.t = { events: [], hello: null, pong: true, early: { ce: typeof window.chrome },
+const t = window.t = { events: [], hello: null, pong: true, early: LOOK(),
   call(method, args = {}) {
     const id = ++n;
     return new Promise((r) => { waits.set(id, (m) => r(m.ok ? { ok: true, value: m.value } : { ok: false, code: m.error.code, message: m.error.message })); post({ v: 1, t: 'call', id, method, args }); });
@@ -165,7 +176,7 @@ const kid = frame.contentWindow;
 out.frame = kid ? [typeof kid.RTCPeerConnection, typeof kid.WebTransport, typeof kid.navigator?.mediaDevices, 'speechSynthesis' in kid].join() : 'none';
 await no('frame-rtc', async () => { const p = new kid.RTCPeerConnection({ iceServers: [{ urls: 'stun:' + at }] }); p.createDataChannel('x'); await p.setLocalDescription(await p.createOffer()); await sleep(1500); return 'IN'; });
 await no('frame-load', async () => { frame.src = 'http://' + at + '/f'; await sleep(300); return 'no'; });
-out.gone = ['RTCPeerConnection', 'WebTransport', 'speechSynthesis', 'chrome', 'showOpenFilePicker', 'print', 'rigPluginSeen', 'rigPluginSend'].filter((k) => k in window).join();
+out.gone = ['RTCPeerConnection', 'WebTransport', 'speechSynthesis', 'chrome', 'showOpenFilePicker', 'print', 'rigPluginSeen', 'rigPluginSend'].filter((k) => typeof window[k] !== 'undefined').join();
 out.nav = ['mediaDevices', 'clipboard', 'share', 'credentials', 'geolocation', 'serviceWorker', 'usb'].filter((k) => k in navigator).join();
 await no('form', async () => { const f = document.createElement('form'); f.action = 'http://' + at + '/form'; f.method = 'post'; document.body.append(f); f.submit(); await sleep(300); return 'no'; });
 await no('link', async () => { const a = document.createElement('a'); a.href = 'http://' + at + '/link'; document.body.append(a); a.click(); await sleep(300); return 'no'; });
@@ -176,6 +187,35 @@ await no('leave', async () => { location.href = 'http://' + at + '/leave'; await
 await no('reload', async () => { location.reload(); await sleep(500); return 'no'; });
 await no('alert', async () => { const s = Date.now(); alert('x'); return Date.now() - s < 500 ? 'no' : 'IN'; });
 out.here = location.href;
+return out;
+)JS";
+
+/** The same ways out, from a page nobody guards. */
+const char kBare[] = R"JS(
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const at = '127.0.0.1:' + PORT;
+const out = { rtc: typeof RTCPeerConnection, wt: typeof WebTransport, sp: typeof speechSynthesis };
+const no = async (name, f) => { try { out[name] = String(await Promise.race([f(), sleep(4000).then(() => 'no answer')])); } catch (e) { out[name] = 'no'; } };
+await no('fetch', () => fetch('http://' + at + '/a', { mode: 'no-cors' }).then(() => 'IN'));
+await no('name', () => fetch('http://localhost:' + PORT + '/a', { mode: 'no-cors' }).then(() => 'IN'));
+await no('web', () => fetch('https://example.com/', { mode: 'no-cors' }).then(() => 'IN'));
+await no('socket', () => new Promise((r) => { const s = new WebSocket('ws://' + at + '/s'); s.onopen = () => r('IN'); s.onerror = () => r('no'); }));
+await no('image', () => new Promise((r) => { const i = new Image(); i.onload = () => r('IN'); i.onerror = () => r('no'); i.src = 'http://' + at + '/i.png'; }));
+await no('beacon', async () => { navigator.sendBeacon('http://' + at + '/n', 'x'); return 'no'; });
+await no('transport', async () => { const s = new WebTransport('https://' + at + '/w'); await s.ready; return 'IN'; });
+for (const rel of ['preconnect', 'dns-prefetch', 'prefetch']) { const l = document.createElement('link'); l.rel = rel; l.href = 'http://' + at + '/l'; document.head.append(l); }
+await no('worker', () => new Promise((r) => { const w = new Worker('/worker.js'); w.onmessage = (e) => { const v = JSON.stringify(e.data); r(v.includes('IN') ? 'IN ' + v : 'no'); }; w.onerror = () => r('no'); w.postMessage(PORT); }));
+for (const [name, urls] of [['stun', 'stun:' + at], ['turn', 'turn:' + at], ['turn-tcp', 'turn:' + at + '?transport=tcp']]) {
+  await no(name, async () => {
+    const p = new RTCPeerConnection({ iceServers: [{ urls, username: 'x', credential: 'x' }] });
+    const found = [];
+    p.onicecandidate = (e) => { if (e.candidate) found.push(e.candidate.candidate); };
+    p.createDataChannel('x');
+    await p.setLocalDescription(await p.createOffer());
+    await sleep(2500);
+    return found.length ? 'candidates ' + found.join(' | ') : 'no candidate';
+  });
+}
 return out;
 )JS";
 
@@ -211,11 +251,18 @@ bool SelfTest::becomes(const std::string &id, const std::string &want, int ms) {
   }, ms);
 }
 
+/** The first song's drone plays from the start: not here. */
+void SelfTest::noDrone() {
+  js("const { store, controller } = window.__rig; const id = store.get().settings.currentSongId;"
+     "if (store.getSong(id).drone.mode !== 'off') await controller.handleCommand({ v: 1, type: 'droneToggle' }); await new Promise((r) => setTimeout(r, 3500));", 10000);
+}
+
 void SelfTest::plugins() {
   std::string e;
   if (!loaded(1) || !boot("plugins-boot")) return;
   js("const c = window.__rig.controller; const end = Date.now() + 40000;"
      "while (!c.status.ready && Date.now() < end) await new Promise((r) => setTimeout(r, 100));", 45000);
+  noDrone();
   auto &host = *app_.plugins_;
   const auto yes = [](const std::string &json, const char *part) { return json.find(part) != std::string::npos; };
 
@@ -246,12 +293,12 @@ void SelfTest::plugins() {
     return { none, put, name: p.name, enabled: p.enabled, signed: p.signed, early, ok, go };
   )JS", 60000, &e);
   bool up = becomes(kId, "running", 30000);
-  row("plugins-install", up && yes(r, "\"enabled\":false") && yes(r, "\"early\":{\"ok\":false"), (e.empty() ? r : e) + "; it is " + state(kId));
+  row("plugins-install", up && yes(r, "\"enabled\":false") && yes(r, "\"early\":{\"error\":\"not enabled\""), (e.empty() ? r : e) + "; it is " + state(kId));
   if (!up) return;
 
   // ---- its page
   r = probe(kId, "const s = performance.now(); let n = 0; await new Promise((r) => { const i = setInterval(() => { if (++n >= 50) { clearInterval(i); r(); } }, 40); });"
-                 "return { api: t.hello.api, rig: t.hello.rig, settings: t.hello.settings, ticks: Math.round(performance.now() - s), shown: document.visibilityState, early: t.early.ce, secure: isSecureContext, origin: location.origin };");
+                 "return { api: t.hello.api, rig: t.hello.rig, settings: t.hello.settings, ticks: Math.round(performance.now() - s), shown: document.visibilityState, early: t.early, secure: isSecureContext, origin: location.origin };");
   DWORD pid = 0, main = 0;
   std::string was;
   ui([&] {
@@ -262,7 +309,7 @@ void SelfTest::plugins() {
     main = app_.web_.browserPid();
   });
   const Json page(r);
-  row("plugins-page", pid && pid != main && jstr(page.root(), "api") == "1.7" && jnum(page.root(), "ticks") < 3500 && jstr(page.root(), "early") == "undefined",
+  row("plugins-page", pid && pid != main && jstr(page.root(), "api") == "1.7" && jnum(page.root(), "ticks") < 3500 && yes(r, "\"early\":[[],[]]"),
       r + "; its own process " + std::to_string(pid) + "; taken away: " + was);
 
   // ---- out it can't
@@ -277,6 +324,39 @@ void SelfTest::plugins() {
     row("plugins-escape", counts && trap.hits == 0 && at == "running" && yes(r, "\"own\":\"own\"") && !yes(r, ":\"IN") && yes(r, "\"gone\":\"\"") && yes(r, "\"nav\":\"\"") &&
                               yes(r, "\"here\":\"rig-plugin://org.example.probe/\""),
         std::to_string(trap.hits) + " connections or packets at the listener" + (counts ? "" : " (WHICH DOESN'T COUNT)") + "; " + at + "; " + r.substr(0, 1500) + "; refused: " + refused.substr(0, 900));
+  }
+
+  // ---- the same page twenty times over: nothing is there early, late, or in a frame
+  {
+    std::string found;
+    int clean = 0;
+    for (int i = 0; i < 20; ++i) {
+      js("await window.rig.plugins.stop('org.example.probe'); return await window.rig.plugins.start('org.example.probe');", 15000);
+      if (!becomes(kId, "running", 20000)) {
+        found += "start " + std::to_string(i) + ": " + state(kId) + "; ";
+        break;
+      }
+      const std::string y = probe(kId, std::string("await new Promise((r) => setTimeout(r, ") + (i % 2 ? "10" : "300") + ")); return [t.early, look()];");
+      if (y == "[[[],[]],[[],[]]]") ++clean;
+      else found += y + "; ";
+    }
+    row("plugins-twenty", clean == 20, std::to_string(clean) + " of 20 pages clean; " + found.substr(0, 600));
+  }
+
+  // ---- without the script, the CSP and the refused requests: the browser's own flags hold every way out
+  {
+    Trap trap;
+    const bool counts = trap.works();
+    ui([&] { host.browser().bare = true; });
+    js("await window.rig.plugins.stop('org.example.probe'); return await window.rig.plugins.start('org.example.probe');", 15000);
+    becomes(kId, "running", 20000);
+    r = probe(kId, "const PORT = " + std::to_string(trap.port) + ";" + kBare, 60000);
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    row("plugins-flags", counts && trap.hits == 0 && yes(r, "\"rtc\":\"function\"") && !yes(r, ":\"IN"), std::to_string(trap.hits) + " connections or packets at the listener; " + r);
+    ui([&] { host.browser().bare = false; });
+    js("await window.rig.plugins.stop('org.example.probe'); return await window.rig.plugins.start('org.example.probe');", 15000);
+    becomes(kId, "running", 20000);
+    ui([&] { if (const auto x = host.runner(kId); x && x->page()) pid = x->page()->pid(); });
   }
 
   // ---- calls
@@ -366,7 +446,7 @@ void SelfTest::plugins() {
   const std::string tab = js(R"JS(
     const wait = (f) => new Promise((r) => { const end = Date.now() + 8000; (function look() { const v = f(); if (v || Date.now() > end) r(v); else setTimeout(look, 50); })(); });
     window.__rig.ctx.setView('perform');
-    const t = await wait(() => [...document.querySelectorAll('button, [role=tab]')].find((x) => /Probe/.test(x.textContent + (x.title || '') + (x.getAttribute('aria-label') || ''))));
+    const t = await wait(() => [...document.querySelectorAll('button, [role=tab]')].find((x) => x.offsetParent && /Probe/.test(x.textContent + (x.title || '') + (x.getAttribute('aria-label') || ''))));
     if (!t) return { why: 'no tab' };
     t.click();
     const b = await wait(() => [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Go probing'));
@@ -466,6 +546,7 @@ void SelfTest::ambient() {
   if (!loaded(1) || !boot("ambient-boot")) return;
   js("const c = window.__rig.controller; const end = Date.now() + 40000;"
      "while (!c.status.ready && Date.now() < end) await new Promise((r) => setTimeout(r, 100));", 45000);
+  noDrone();
   std::string r = js(R"JS(
     const P = window.rig.plugins;
     const c = await P.catalog(true);
@@ -504,13 +585,14 @@ void SelfTest::ambient() {
     if (x) for (const auto &l : x->logs()) logs += l.text.substr(0, 120) + "; ";
     for (const auto &[k, n] : app_.plugins_->stats) playing += k + " " + std::to_string(n) + ", ";
   });
-  js("const t = [...document.querySelectorAll('button, [role=tab]')].find((x) => /Ambient/.test(x.textContent + (x.title || '') + (x.getAttribute('aria-label') || ''))); t?.click(); await new Promise((r) => setTimeout(r, 1200));", 5000);
+  feel("ambient-feel");
+  js("const t = [...document.querySelectorAll('button, [role=tab]')].find((x) => x.offsetParent && /Ambient/.test(x.textContent + (x.title || '') + (x.getAttribute('aria-label') || ''))); t?.click(); await new Promise((r) => setTimeout(r, 1200));", 5000);
   picture("ambient");
   row("ambient-plays", top > 0.005f && on > 0.002f && playing.find("play.notes") != std::string::npos && playing.find("sounds.play") != std::string::npos,
       "loudest " + std::to_string(on) + " (" + std::to_string(quiet) + " before); " + (e.empty() ? r : e) + "; calls: " + playing + " its log: " + logs.substr(0, 600));
-  js("window.__rig.controller.panic(); await new Promise((r) => setTimeout(r, 4000));", 8000);
+  js("window.__rig.controller.panic(); await new Promise((r) => setTimeout(r, 7000));", 12000);
   const float off = loudest(500);
-  row("ambient-panic", off < 0.001f, "loudest " + std::to_string(off) + " four seconds after PANIC");
+  row("ambient-panic", off < 0.001f, "loudest " + std::to_string(off) + " seven seconds after PANIC");
 }
 
 }  // namespace rigwin

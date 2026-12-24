@@ -273,6 +273,7 @@ void PluginPage::scripts() {
   onCdp(L"Runtime.bindingCalled", [this](const std::string &j) { soon([j](PluginPage &p) { p.binding(j); }); });
   std::string guard = kGuardJs;
   guard.replace(guard.find("__RIG_WINDOW__"), 14, s_.window ? "true" : "false");
+  if (b_.bare) guard = "if (window === window.top) rigPluginSeen('{\"rtc\":\"undefined\",\"wt\":\"undefined\",\"md\":\"undefined\",\"sp\":\"undefined\"}');";
   std::string channel = std::string(kChannelBeforeJs) + "\n" + s_.channel;
   if (s_.window) channel += "\n" + std::string(kWindowInputJs);
   const std::vector<std::pair<std::string, J>> steps = {
@@ -371,7 +372,7 @@ void PluginPage::request(ICoreWebView2WebResourceRequestedEventArgs *a) {
     if (!f.body.empty()) *body.out() = SHCreateMemStream(reinterpret_cast<const BYTE *>(f.body.data()), static_cast<UINT>(f.body.size()));
     const std::string head = "Content-Type: " + f.type + "\r\nContent-Length: " + std::to_string(f.body.size()) +
                              "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin"
-                             "\r\nContent-Security-Policy: " + kPluginCsp;
+                             + (p->b_.bare ? std::string() : std::string("\r\nContent-Security-Policy: ") + kPluginCsp);
     Com<ICoreWebView2WebResourceResponse> res;
     p->b_.env_->CreateWebResourceResponse(body.get(), f.status, f.status == 200 ? L"OK" : L"No", wide(head).c_str(), res.out());
     if (res) args->put_Response(res.get());
@@ -379,6 +380,10 @@ void PluginPage::request(ICoreWebView2WebResourceRequestedEventArgs *a) {
   };
   const std::string own = origin();
   if (url.rfind(own + "/", 0) != 0) {
+    if (b_.bare) {  // on to the network, if there is one
+      hold->Complete();
+      return;
+    }
     soon([url = url.substr(0, 200)](PluginPage &p) { if (p.on_.refused) p.on_.refused("request " + url); });
     return answer({403, "text/plain", "no"});
   }

@@ -658,7 +658,7 @@ void SelfTest::sound() {
 }
 
 /** What it costs: how long until the songs are ready, the memory, and the processor while nobody plays. */
-void SelfTest::feel() {
+void SelfTest::feel(const std::string &name) {
   FILETIME born{};
   FILETIME x{};
   FILETIME now{};
@@ -708,7 +708,7 @@ void SelfTest::feel() {
   const Use a = use();
   std::this_thread::sleep_for(std::chrono::seconds(10));
   const Use b = use();
-  row("feel", true, "songs ready " + num(ready, 1) + " s after the start; memory " + num(b.all, 0) + " MB in " + std::to_string(b.processes) +
+  row(name, true, "songs ready " + num(ready, 1) + " s after the start; memory " + num(b.all, 0) + " MB in " + std::to_string(b.processes) +
                         " processes, the app itself " + num(b.own, 0) + " MB; processor at rest " + num((b.cpu - a.cpu) * 10, 1) +
                         "% of one core, the app itself " + num((b.ownCpu - a.ownCpu) * 10, 1) + "%");
 }
