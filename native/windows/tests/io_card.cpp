@@ -206,9 +206,11 @@ bool card() {
 /** Plays on and is heard: 440 Hz, whatever just happened. */
 void checkHeard(Playing &r, const std::string &when) {
   Tone t;
-  // A hole is ours when our callback was late (the device had played all it held), the engine's when it gave zeros. Else
-  // Windows' mixer, the card's driver or the recorder made it (one came in run 51462749696, before this was counted): said,
-  // and heard again once; two in a row are looked into whoever's they are.
+  bool missed = false;
+  // A gap is ours when the rendering took longer than the device holds, the engine's when it gave zeros: never allowed. A
+  // callback that Windows woke too late is `late` without a long rendering (this shared machine was elsewhere: once in run
+  // 51543593302), and a hole with neither is the mixer's, the driver's or the recorder's (once in run 51462749696). Those
+  // are said and heard again once; two in a row fail whoever's they are.
   for (int take = 1; take <= 2; ++take) {
     const std::string late = r.field("late"), silent = r.field("wentSilent");
     Loopback l(r.field("id"));
@@ -218,12 +220,15 @@ void checkHeard(Playing &r, const std::string &when) {
     t = listenTo(l.samples(), l.rate);
     MESSAGE(when << ": " << r.field("device") << ", heard " << l.samples().size() << " samples at " << l.rate << " Hz, loudest "
                  << t.peak << ", " << t.hz << " Hz, holes " << t.holes << "; our late callbacks " << late << " -> "
-                 << r.field("late") << ", the engine's silences " << silent << " -> " << r.field("wentSilent") << ", gaps the recorder reports " << l.gaps.load());
-    CHECK_MESSAGE(r.field("late") == late, "our callback was late");
+                 << r.field("late") << ", the engine's silences " << silent << " -> " << r.field("wentSilent") << ", longest rendering " << r.field("longestMs") << " ms, gaps the recorder reports " << l.gaps.load());
+    CHECK_MESSAGE(std::atof(r.field("longestMs").c_str()) < std::atof(r.field("deviceBuffer").c_str()) / std::atof(r.field("rate").c_str()) * 1000,
+                  "the rendering took longer than the device holds");
     CHECK_MESSAGE(r.field("wentSilent") == silent, "the engine gave silence under a held note");
-    if (!t.holes) break;
-    if (take == 1) MESSAGE("a hole that isn't from our callback; once more");
+    missed = r.field("late") != late;
+    if (!t.holes && !missed) break;
+    if (take == 1) MESSAGE((missed ? "Windows woke the sound too late" : "a hole that isn't from our callback") << "; once more");
   }
+  CHECK_MESSAGE(!missed, "the callback came late twice in a row");
   CHECK(t.holes == 0);
   CHECK(t.peak > 0.01f);
   CHECK(std::fabs(t.hz - 440) < 1.5);
