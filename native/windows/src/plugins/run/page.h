@@ -52,8 +52,8 @@ class PluginBrowser {
  private:
   friend class PluginPage;
   using Made = std::function<void(Com<ICoreWebView2Controller> page, std::string why)>;
-  void make(HWND parent, const std::wstring &profile, bool again, Made done);
-  void controller(HWND parent, const std::wstring &profile, bool again, const Made &done);
+  void make(HWND parent, const std::wstring &profile, int tries, Made done);
+  void controller(HWND parent, const std::wstring &profile, int tries, const Made &done);
   void lost() { env_.reset(); }
 
   Setup s_;

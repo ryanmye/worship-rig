@@ -469,7 +469,7 @@ void App::header() {
 
 bool App::makeEngine() {
   WinIoOptions o;
-  o.null_audio = o.null_midi = launch_.selfTest && launch_.phase != "sound";
+  o.null_audio = o.null_midi = launch_.selfTest && launch_.phase != "sound" && launch_.phase != "ambient-card";
   o.log = [](void *c, const char *s) { static_cast<App *>(c)->log(std::string("io: ") + s); };
   o.log_ctx = this;
   io_ = win_io_create(o);

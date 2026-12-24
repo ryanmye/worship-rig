@@ -204,6 +204,7 @@ void SelfTest::run() {
   else if (p == "sound") sound();
   else if (p == "mac") mac();
   else if (p == "plugins") plugins();
+  else if (p == "ambient-card") ambient();
   else if (p == "ambient") {
     ambient();
     store();
@@ -758,7 +759,7 @@ int runSelfTest(const fs::path &out0, const std::string &only, const fs::path &m
   const auto run = [&](const std::string &name, DWORD seconds) {
     const ULONGLONG t0 = GetTickCount64();
     // the Mac's library goes into an empty app, and so do the plugins
-    const bool fresh = name == "mac" || name == "plugins" || name == "ambient";
+    const bool fresh = name == "mac" || name == "plugins" || name.rfind("ambient", 0) == 0;
     const DWORD code = phase(name, out, fresh ? root / P(name) : root, fs::absolute(macLibrary, ec), seconds);
     if (const auto t = readFile(out / P("rows-" + name + ".jsonl"))) {
       size_t at = 0;
@@ -789,10 +790,11 @@ int runSelfTest(const fs::path &out0, const std::string &only, const fs::path &m
     if (note) writeFile(out / "crash.txt", *note);
   }
   if (only.empty() || only == "plugins") run("plugins", 420);
+  if (only == "ambient-card") run("ambient-card", 140);  // through Windows' own sound
   if (only == "ambient") run("ambient", 1700);  // it goes online: only when asked for
   if (!macLibrary.empty() && (only.empty() || only == "mac")) run("mac", 180);
   if (only.empty() || only == "sound") run("sound", 180);
-  for (const char *n : {"plugins", "ambient"}) {
+  for (const char *n : {"plugins", "ambient", "ambient-card"}) {
     const fs::path log = makePaths({}, {}, {}, {}, root / P(n)).logs / "Worship Rig.log";
     if (fs::exists(log, ec)) fs::copy_file(log, out / P(std::string(n) + ".log"), fs::copy_options::overwrite_existing, ec);
   }

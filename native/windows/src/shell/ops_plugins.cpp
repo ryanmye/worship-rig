@@ -72,7 +72,7 @@ void App::opPlugins() {
   rigplug::Services s;
   s.root = paths_.local / "Plugins";
   s.persist = !launch_.selfTest;
-  s.network = !launch_.selfTest || launch_.phase == "ambient";
+  s.network = !launch_.selfTest || launch_.phase.rfind("ambient", 0) == 0;
   s.rigVersion = appVersion().substr(0, appVersion().find('-'));
   s.userAgent = "WorshipRig/" + appVersion() + " (Windows)";
   s.post = [this](std::function<void()> f) { post(std::move(f)); };

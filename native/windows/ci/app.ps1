@@ -26,7 +26,7 @@ function Finish([int]$code) {
 
 trap { Say "The script stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))"; Finish 1 }
 
-$pre = 'alpha.1'
+$pre = 'alpha.2'
 $version = "$((Get-Content (Join-Path $repo 'native/VERSION') -First 1).Trim())-$pre"
 Say "Worship Rig for Windows $version, $(git -C $repo rev-parse --short HEAD)"
 

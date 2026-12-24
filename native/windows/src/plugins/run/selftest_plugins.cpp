@@ -2,6 +2,7 @@
 // tries everything its page may not do (nothing may reach a listener on this PC), then acts, plays, draws a panel, opens a
 // window, hangs and crashes. `ambient`: the real one, signed, out of the live catalogue, plays a mood.
 #include <winsock2.h>
+#include <mmdeviceapi.h>
 #include <ws2tcpip.h>
 
 #include <algorithm>
@@ -19,6 +20,32 @@ namespace {
 
 using rigplug::J;
 constexpr const char *kId = "org.example.probe";
+
+/** IAudioMeterInformation (endpointvolume.h), as far as it is used. */
+MIDL_INTERFACE("C02216F6-8C67-4B5B-9D00-D008E73E0064") OutputMeter : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetPeakValue(float *peak) = 0;
+};
+
+/** The loudest sample Windows itself sends to its sound output in `ms`; -1: it has none. */
+float heard(int ms) {
+  (void)CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  float top = -1;
+  {
+    Com<IMMDeviceEnumerator> all;
+    Com<IMMDevice> out;
+    Com<OutputMeter> meter;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(all.out()))) && SUCCEEDED(all->GetDefaultAudioEndpoint(eRender, eConsole, out.out())) &&
+        SUCCEEDED(out->Activate(__uuidof(OutputMeter), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(meter.out())))) {
+      for (int i = 0; i < ms / 10; ++i) {
+        float now = 0;
+        if (SUCCEEDED(meter->GetPeakValue(&now))) top = std::max(top, now);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+    }
+  }
+  CoUninitialize();
+  return top;
+}
 
 /** Counts who comes to a TCP and a UDP port of this PC. */
 class Trap {
@@ -545,14 +572,16 @@ void SelfTest::plugins() {
   std::this_thread::sleep_for(std::chrono::milliseconds(800));
   r = js("return await window.rig.plugins.pauseAll(true);", 5000);
   const bool still = becomes(kId, "stopped", 10000);
-  std::this_thread::sleep_for(std::chrono::milliseconds(6000));
+  std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+  const float echo = loudest(300);  // the reverb of what stopped: it must go on falling to nothing
+  std::this_thread::sleep_for(std::chrono::milliseconds(4500));
   const float left = loudest(300);
   const std::string not_now = js("const a = await window.rig.plugins.start('org.example.probe'); await window.rig.plugins.pauseAll(false); return a;", 5000);
   const std::string gone = js("const a = await window.rig.plugins.remove('org.example.probe'); return [a, (await window.rig.plugins.list()).plugins.length];", 20000, &e);
   std::error_code ec;
   const bool files = fs::exists(app_.paths_.local / "Plugins" / kId, ec);
   row("plugins-pause", still && left < 0.001f && yes(not_now, "Pause all") && yes(gone, "\"ok\":true") && yes(gone, ",0]") && !files,
-      "stopped " + std::string(still ? "yes" : "no") + ", loudest " + std::to_string(left) + "; start while paused: " + not_now + "; removed: " + (e.empty() ? gone : e) + (files ? "; ITS FOLDER STAYED" : ""));
+      "stopped " + std::string(still ? "yes" : "no") + ", loudest " + std::to_string(echo) + " after 2.5 s, " + std::to_string(left) + " after 7 s" + "; start while paused: " + not_now + "; removed: " + (e.empty() ? gone : e) + (files ? "; ITS FOLDER STAYED" : ""));
 
   // ---- it floods: the app doesn't feel it, the plugin is suspended until Worship Rig starts again
   js("const P = window.rig.plugins; await P.install(); const p = (await P.list()).plugins[0]; await P.approve(p.id, p.version, p.permissions); return await P.start(p.id);", 60000);
@@ -621,6 +650,12 @@ void SelfTest::ambient() {
   for (int i = 0; i < 25 && top < 0.005f; ++i) top = std::max(top, loudest(1000));
   std::this_thread::sleep_for(std::chrono::seconds(8));
   const float on = loudest(3000);
+  if (app_.launch_.phase == "ambient-card") {
+    const float out = heard(3000);
+    std::string diag;
+    ui([&] { diag = win_io_diag(app_.io_); });
+    row("ambient-card", out > 0.002f, "Windows' own meter of its sound output: " + std::to_string(out) + "; " + diag.substr(0, 500));
+  }
   std::string logs, playing;
   ui([&] {
     const auto x = app_.plugins_->runner(id);
