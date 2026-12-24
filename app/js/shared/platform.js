@@ -22,7 +22,7 @@ const WINDOWS = Object.freeze([
   [/^Mac$/, 'PC'], // the Settings category
   [/· Mac:/g, '· PC:'],
   [/Settings › Mac(?= ›)/g, 'Settings › PC'],
-  [/(?<= )the Mac(?=[ ’.,:])/g, 'the PC'],
+  [/(?<=[ (])the Mac(?=[ ’.,:])/g, 'the PC'],
 ]);
 
 /**

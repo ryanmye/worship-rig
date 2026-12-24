@@ -246,6 +246,7 @@ std::vector<Address> addresses() {
   struct Found {
     Address a;
     ULONG metric;
+    bool inside;  // a network that only this PC's virtual machines are on
   };
   std::vector<Found> found;
   for (const auto *i = reinterpret_cast<const IP_ADAPTER_ADDRESSES *>(buf.data()); i; i = i->Next) {
@@ -269,9 +270,12 @@ std::vector<Address> addresses() {
       if (!isLocalIPv4(h) || (h >> 24) == 127) continue;
       char text[INET_ADDRSTRLEN] = {0};
       inet_ntop(AF_INET, &a->sin_addr, text, sizeof text);
-      found.push_back({{name, text, rank}, i->Ipv4Metric});
+      found.push_back({{name, text, rank}, i->Ipv4Metric, made && !gateway});
     }
   }
+  // Settings lists every address to try: not one that no phone can reach, unless it is all there is
+  if (std::any_of(found.begin(), found.end(), [](const Found &f) { return !f.inside; }))
+    std::erase_if(found, [](const Found &f) { return f.inside; });
   std::stable_sort(found.begin(), found.end(), [](const Found &a, const Found &b) { return a.metric < b.metric; });
   for (Found &f : found) out.push_back(std::move(f.a));
   return out;
