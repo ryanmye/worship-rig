@@ -1580,6 +1580,15 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * SEQ (D106): true once the core said it plays a place's own step pattern and the key note (the rows
+   * slots.<i>.steps, arpSwing, keyNote and arp 'steps'): hello capability 'steps' (minor 19).
+   * @returns {boolean}
+   */
+  get stepPatterns() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('steps'));
+  }
+
+  /**
    * OUTCOMP (D101): true once the core said an output pair can go without the songs' compressor: hello capability
    * 'outputComp' (minor 16).
    * @returns {boolean}

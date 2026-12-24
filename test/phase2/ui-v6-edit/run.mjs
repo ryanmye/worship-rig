@@ -38,6 +38,7 @@ import { midiOutEditTests } from './midi-out.tests.mjs';
 import { shimmerEditTests } from './shimmer.tests.mjs';
 import { noteFxEditTests } from './notefx.tests.mjs';
 import { soundFxEditTests } from './soundfx.tests.mjs';
+import { stepEditTests } from './steps.tests.mjs';
 import { uifixEditTests } from './uifix.tests.mjs';
 import { designEEditTests } from './design-e.tests.mjs';
 import { designpEditTests } from './designp.tests.mjs';
@@ -1060,6 +1061,7 @@ try {
   // ARP (2.6, notefx.tests.mjs, D76): Chord & Arp, and the sign on the strip
   await noteFxEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await soundFxEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
+  await stepEditTests({ T, page, ev, until, tid, toEdit, assert, settled, SHOTS }); // SEQ (D106): Step pattern, Key note
   await snapresEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await layoutFu2Tests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors });
   await audioUnitEditTests({ T, browser, origin, assert, MIDI_PERMISSIONS, waitRigReady, pinTheme, errors }); // D90

@@ -74,13 +74,14 @@ function paramRows(PARAMS, BEHAVIOUR, INSTRUMENT_PARAM_ENTRY) {
     const b = rules.find((x) => x.re.test(e.path));
     const r = { path: e.path, unit: e.unit, default: e.default };
     if (e.unit === 'enum') r.enum = e.enum;
+    else if (e.unit === 'text') r.maxLength = e.maxLength; // SEQ (D106)
     else {
       r.min = e.min;
       r.max = e.max;
     }
     for (const k of ['step', 'optional', 'words', 'dynamic', 'curve', 'label', 'offAbsent', 'native']) if (e[k] !== undefined) r[k] = e[k];
     const dyn = e.dynamic ? 'number|boolean|string' : 'number';
-    r.type = e.unit === 'bool' ? 'boolean' : e.unit === 'enum' ? 'enum' : dyn;
+    r.type = e.unit === 'bool' ? 'boolean' : e.unit === 'enum' ? 'enum' : e.unit === 'text' ? 'text' : dyn;
     if (b) {
       r.coalesce = b.co === 'path' ? e.path : b.co;
       r.smoothing = b.smoothing;

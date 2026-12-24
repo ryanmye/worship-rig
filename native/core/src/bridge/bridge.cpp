@@ -135,7 +135,8 @@ void opHello(Engine &e, const Req &r) {
   // INTERFACE-CHANGE(MIDIOUT) D103: minor 17 = `slots[i].midiOut` in a patch, `song {midiOut}`, `midi {close}`, capability
   // "midiOut" (a host that can send MIDI)
   // INTERFACE-CHANGE(SOUNDFX) D105: minor 18 = the rows slots.<i>.fx*, capability "soundFx" (17 is MIDIOUT's, D103)
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 18).kv("engine", rig_version_string());
+  // INTERFACE-CHANGE(SEQ) D106: minor 19 = the rows slots.<i>.steps, arpSwing, keyNote and arp 'steps', capability "steps"
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 19).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -153,6 +154,7 @@ void opHello(Engine &e, const Req &r) {
   if (const auto *s = e.model().service<SurroundService>(); s && s->available()) j.elemStr("surround");  // D75 (minor 11)
   j.elemStr("noteRoom");  // INTERFACE-CHANGE(AFTERGLOW) D97 (additive, minor 15)
   j.elemStr("noteFx");  // INTERFACE-CHANGE(ARP) D76 (additive, minor 12)
+  j.elemStr("steps");  // INTERFACE-CHANGE(SEQ) D106 (additive, minor 19)
   // INTERFACE-CHANGE(AUHOST) D90: minor 13 = instruments of type 'au' in a patch and the event `ext`, capability "ext"
   if (e.model().service("ext")) j.elemStr("ext");
   j.elemStr("firstNotes");  // INTERFACE-CHANGE(NEXTSONG) D91 (additive, minor 13)

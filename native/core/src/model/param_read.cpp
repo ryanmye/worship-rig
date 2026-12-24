@@ -202,6 +202,9 @@ ParamRead slotRow(const ParamRow &row, const SlotPatch &sp) {
   if (k == "fxEnsembleAmount") return num(sp.soundFx.ensembleAmount);
   if (k == "fxEnsembleRate") return num(sp.soundFx.ensembleRate);
   if (k == "fxCompAmount") return num(sp.soundFx.compAmount);
+  if (k == "steps") return str(stepsText(sp.steps));  // SEQ (D106)
+  if (k == "arpSwing") return num(sp.arpSwing);
+  if (k == "keyNote") return boolean(sp.keyNote);
   if (k == "touch.shape") return num(sp.touch.shape);
   if (k == "touch.min") return num(sp.touch.min);
   if (k == "touch.max") return num(sp.touch.max);

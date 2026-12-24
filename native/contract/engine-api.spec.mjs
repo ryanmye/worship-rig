@@ -28,7 +28,9 @@
 // MIDIOUT (D103): 1.11.0 = a place plays an external synth (additive: hello minor 17, capability 'midiOut': `slots[i].midiOut` in
 // a patch, `song {midiOut}`, `midi {action: 'close'}`)
 // SOUNDFX (D105): 1.12.0 = effects of one sound (additive: hello minor 18, capability 'soundFx': the rows slots.<i>.fx*)
-export const CONTRACT_VERSION = '1.12.0';
+// SEQ (D106): 1.13.0 = a place's own step pattern and the key note (additive: hello minor 19, capability 'steps': the rows
+// slots.<i>.steps, arpSwing, keyNote and the order 'steps' of slots.<i>.arp)
+export const CONTRACT_VERSION = '1.13.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -306,6 +308,10 @@ export const METHODS = [
   { name: 'setCompOff', kind: 'method', sync: true, returns: 'boolean', nativeOnly: true,
     ref: 'engine-bridge/bridge-engine.js', args: [a('pairs', 'int[] 2..8 (the whole list)')],
     callers: ['controller.js (applyOutputComp)'], bridge: { op: 'config', field: 'compOff' } },
+  // SEQ (D106, minor 17, capability 'steps')
+  { name: 'stepPatterns', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['views/v6/edit/instrument.js (Chord & Arp, Voices)'],
+    effect: "true once hello has answered with the capability 'steps'", bridge: { local: 'hello caps' } },
   // STEMS (D78, minor 12, capability 'recParts')
   { name: 'recordsParts', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (canRecordParts)'],
@@ -463,6 +469,9 @@ export const PARAM_BEHAVIOUR = [
   { match: '^slots\\.<i>\\.fx', co: 'slots.<i>.fx',
     smoothing: 'an effect comes and goes over the dry sound in 30 ms; knobs glide, tau 30 ms; rotors take their own time',
     drives: "the sound's own effects, before its fader, EQ and sends", ref: 'fx/sound_fx.h (D105)' },
+  { match: '^slots\\.<i>\\.(steps|arpSwing|keyNote)$', co: null,
+    smoothing: 'none (a running pattern from its next step; the key note from the next key)',
+    drives: 'the step pattern and the key note (model/notefx)', ref: 'native only (D106)' },
   { match: '^slots\\.<i>\\.bendEnabled$', co: null, smoothing: 'immediate inst.setBend', drives: 'instrument bend',
     ref: 'audio.js:1215' },
   { match: '^slots\\.<i>\\.(octave|transpose|lowNote|highNote|sustain|mono|velocityCurve)$', co: null,

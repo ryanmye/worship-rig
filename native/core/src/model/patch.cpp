@@ -11,8 +11,38 @@
 
 namespace rig {
 
+bool parseSteps(std::string_view text, StepPattern &out) {
+  const std::size_t n = text.size() / 4;
+  if (text.size() % 4 || (n != 8 && n != 16 && n != 32)) return false;
+  StepPattern p;
+  p.count = static_cast<int>(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    const char *c = text.data() + 4 * i;
+    if (!std::memchr("123hao.-", c[0], 8)) return false;
+    for (int k = 1; k < 4; ++k)
+      if (c[k] < '0' || c[k] > '9') return false;
+    const int s = 10 * (c[1] - '0') + c[2] - '0';
+    if (!s) return false;
+    p.at[i] = {c[0], static_cast<std::uint8_t>(s), static_cast<std::uint8_t>(c[3] == '0' ? 10 : c[3] - '0')};
+  }
+  out = p;
+  return true;
+}
+
+std::string stepsText(const StepPattern &p) {
+  std::string s;
+  for (int i = 0; i < p.count; ++i) {
+    const StepPattern::Step &x = p.at[i];
+    s += x.note;
+    s += static_cast<char>('0' + x.strength / 10);
+    s += static_cast<char>('0' + x.strength % 10);
+    s += static_cast<char>('0' + x.length % 10);
+  }
+  return s;
+}
+
 bool jsonToParamValue(const ParamRow &row, const yyjson_val *v, double &out) {
-  if (!v) return false;
+  if (!v || row.kind == 3) return false;  // SEQ (D106): text has no number
   if (row.kind == 1) {  // bool: booleans, numbers >= .5, true/on/1
     if (yyjson_is_bool(const_cast<yyjson_val *>(v)))
       out = yyjson_get_bool(const_cast<yyjson_val *>(v)) ? 1 : 0;
@@ -105,6 +135,8 @@ const Field kFields[] = {
     SLOTF("slots.<i>.fxEnsembleAmount", sp.soundFx.ensembleAmount = v),
     SLOTF("slots.<i>.fxEnsembleRate", sp.soundFx.ensembleRate = v),
     SLOTF("slots.<i>.fxCompAmount", sp.soundFx.compAmount = v),
+    SLOTF("slots.<i>.arpSwing", sp.arpSwing = v),  // SEQ (D106)
+    SLOTF("slots.<i>.keyNote", sp.keyNote = v != 0),
     SLOTF("slots.<i>.touch.shape", sp.touch.shape = v),
     SLOTF("slots.<i>.touch.min", sp.touch.min = v),
     SLOTF("slots.<i>.touch.max", sp.touch.max = v),
@@ -287,6 +319,9 @@ bool parsePatch(const yyjson_val *patch, PatchSpec &out, std::string *err) {
       const double lo = yyjson_get_num(yyjson_arr_get(re, 0)), hi = yyjson_get_num(yyjson_arr_get(re, 1));
       if (lo >= 0 && hi <= 127 && lo <= hi) sp.reachLo = static_cast<int>(lo), sp.reachHi = static_cast<int>(hi);
     }
+    yyjson_val *own = yyjson_obj_get(s, "steps");  // SEQ (D106)
+    if (!own || !yyjson_is_str(own) || !parseSteps({yyjson_get_str(own), yyjson_get_len(own)}, sp.steps))
+      if (const ParamRow *r = findParam("slots.<i>.steps")) parseSteps(r->enums, sp.steps);
     yyjson_val *inst = yyjson_obj_get(s, "instrument");
     if (inst && yyjson_is_obj(inst)) {
       yyjson_val *t = yyjson_obj_get(inst, "type"), *id = yyjson_obj_get(inst, "id");

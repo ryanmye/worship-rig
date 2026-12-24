@@ -3,6 +3,7 @@
 // holds the PARAMS-clamped value (bool 0/1, enum = member index), defaults from the PARAMS table.
 #pragma once
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -14,6 +15,21 @@ struct yyjson_val;
 namespace rig {
 
 struct ParamRow;
+
+/** SEQ (D106): a slot's own step pattern (slots.<i>.steps; the words are app/js/shared/step-pattern.js). */
+struct StepPattern {
+  static constexpr int kMost = 32;
+  struct Step {
+    char note = '.';           // 1 2 3 h a o; '.' a rest, '-' the note before goes on
+    std::uint8_t strength = 80;  // 1..99, 80 = as the key was struck
+    std::uint8_t length = 10;    // tenths of the step, 1..10
+  };
+  Step at[kMost];
+  int count = 0;  // 8, 16 or 32; 0 = none
+};
+/** False (out untouched) when `text` is not a pattern. */
+bool parseSteps(std::string_view text, StepPattern &out);
+std::string stepsText(const StepPattern &p);
 
 struct TouchPatch {
   double shape = 1, min = 0, max = 1, top = 127;
@@ -46,7 +62,7 @@ struct SlotPatch {
   double pedalHold = 0.0;  // 0 = 'natural', else seconds
   double attack = 0.0;     // ATTACK (D72): fade-in seconds of every note of a sampled instrument (0 = off)
   // ARP (D76): the slot's note effects (model/notefx.h); all off / at these values = absent
-  int arp = 0;        // enum index of slots.<i>.arp (off|up|down|updown|played|random)
+  int arp = 0;        // enum index of slots.<i>.arp (off|up|down|updown|played|random|piano|steps)
   int arpRate = 1;    // enum index of slots.<i>.arpRate (1/4|1/8|1/8t|1/16|1/8d)
   int arpOctaves = 1;
   double arpLength = 0.8;
@@ -54,6 +70,10 @@ struct SlotPatch {
   int chord = 0;      // enum index of slots.<i>.chord (off|triad|sus2|add9|open)
   bool chordBass = false;
   fx::SoundFxSpec soundFx;  // SOUNDFX (D105): the sound's own effects
+  // SEQ (D106)
+  StepPattern steps;      // what arp 'steps' plays
+  double arpSwing = 0;    // 0..1, 1 = the off-steps come on the triplet
+  bool keyNote = false;   // the slot plays the song's key note, whatever is played
   TouchPatch touch;
   bool hasTouch = false;
   std::string paramsJson = "{}";  // slots.<i>.params as JSON text (instrument-specific; T11/T12/T15 parse it)

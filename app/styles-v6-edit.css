@@ -234,6 +234,30 @@
 .v6.v6-edit .v6e-sfx-add { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
   height: auto; padding: 8px 12px; text-align: left; white-space: normal; }
 .v6.v6-edit .v6e-sfx-add small { color: var(--muted); font-size: 12px; font-weight: 400; }
+/* SEQ (D106): Step pattern. Eight steps to a group, so they wrap by the half bar; 44 px each at the least */
+.v6.v6-edit .v6e-notes .v6e-arpbox > [hidden] { display: none; }
+.v6.v6-edit .v6e-stepbox { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.v6.v6-edit .v6e-stepbox .v6e-row { flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
+.v6.v6-edit .v6e-stepbox .v6e-seg .seg { min-width: 0; padding: 0 12px; min-height: 44px; }
+.v6.v6-edit .v6e-steps { display: flex; flex-wrap: wrap; gap: 8px 6px; touch-action: none; user-select: none;
+  -webkit-user-select: none; }
+.v6.v6-edit .v6e-step8 { flex: 1 1 352px; max-width: 520px; min-width: 0; display: grid;
+  grid-template-columns: repeat(8, minmax(44px, 1fr)); }
+.v6.v6-edit .v6e-step { position: relative; min-width: 0; display: flex; flex-direction: column; cursor: ns-resize;
+  border-radius: 8px; }
+.v6.v6-edit .v6e-step-t { position: relative; display: block; height: 92px; margin: 0 2px; border-radius: 6px;
+  background: var(--panel-2); border-bottom: 2px solid var(--line-2); }
+.v6.v6-edit .v6e-step.beat .v6e-step-t { background: var(--panel-3, var(--panel-2)); border-bottom-color: var(--muted); }
+.v6.v6-edit .v6e-step-t i { position: absolute; left: 0; bottom: 0; height: var(--h); width: var(--w); border-radius: 5px;
+  background: var(--c); }
+.v6.v6-edit .v6e-step.joined .v6e-step-t i { width: calc(100% + 4px); border-top-right-radius: 0;
+  border-bottom-right-radius: 0; }
+.v6.v6-edit .v6e-step.hold .v6e-step-t i { opacity: .55; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.v6.v6-edit .v6e-step-w { height: 20px; font-size: 12px; line-height: 20px; text-align: center; color: var(--muted); }
+.v6.v6-edit .v6e-step.on .v6e-step-t { box-shadow: 0 0 0 2px var(--accent); }
+.v6.v6-edit .v6e-step.on .v6e-step-w { color: var(--text); font-weight: 700; }
+.v6.v6-edit .v6e-step.unused { opacity: .35; }
+.v6.v6-edit .v6e-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .v6.v6-edit .v6e-advrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-tonehost { min-height: 0; }

@@ -239,6 +239,7 @@ test('scanUserSamples() is usable on its own (tools / tests)', async () => {
 function sampleValue(e, cur) {
   if (e.unit === 'bool') return !(cur ?? e.default); // SOUNDFX (D105): one that is on when absent
   if (e.unit === 'enum') return e.enum.find((x) => x !== (cur ?? e.default)); // ARP (D76): off = absent
+  if (e.unit === 'text') return 'h905'.repeat(8); // SEQ (D106): slots.<i>.steps, the one text row
   for (const f of [0.37, 0.61, 0.83]) {
     let v = e.min + (e.max - e.min) * f;
     if (e.step === 1) v = Math.round(v);
@@ -269,6 +270,7 @@ test('store.set(): every PARAMS entry (incl. slots.<i>.width/eq, fx.eq, fx.comp)
       if (e.unit !== 'bool' && e.unit !== 'enum') {
         assert.equal(s.set(p, Number.NaN), false, `${p} NaN refused`);
         assert.equal(s.set(p, 'x'), false, `${p} string refused`);
+        if (e.unit === 'text') continue; // SEQ (D106): no range
         s.set(p, e.max + 1000);
         // ATTACK (D72): an offAbsent row at its off value is an absent field
         assert.equal(at(p), e.offAbsent && e.max === e.default ? undefined : e.max, `${p} clamps high`);

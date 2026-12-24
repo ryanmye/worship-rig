@@ -38,6 +38,8 @@ import { sameWithDefaults } from './catpanel.js';
 import { browserEngine } from '../drone-sound.js';
 import { choice } from './choice.js'; // UI-26: ≤ 5 options = segmented buttons
 import { layerInput, layerFixed } from '../../edit/layer-input.js'; // KBD (D42) Played from; TOUCH2 Fixed value
+import { stepGrid } from './step-grid.js'; // SEQ (D106)
+import { STEP_COUNTS, STEP_STARTS, parseSteps, formatSteps, resizeSteps, stepsUsed, startOf } from '../../../shared/step-pattern.js';
 import { outputPick, pairLabel } from '../../edit/output-pick.js'; // OUT (D42)
 import { buildSoundFx, playsSoundFx, soundFxSummary } from './sound-fx.js'; // SOUNDFX (D105)
 import { midiOutPick, midiOutWord } from '../../edit/midi-out-pick.js'; // MIDIOUT (D103)
@@ -61,9 +63,9 @@ export const CATEGORIES = Object.freeze([
   { id: 'fx', label: 'Effects', blurb: 'only this sound goes through them', // SOUNDFX (D105): hidden without a core that
     dot: PARAMS.filter((e) => e.path.startsWith('slots.<i>.fx')).map((e) => e.path.slice(10)) }, // plays them (hasCat)
   { id: 'notes', label: 'Chord & Arp', blurb: 'one key plays a chord; held keys play in turn', // ARP (D76)
-    dot: ['chord', 'chordBass', 'arp', 'arpRate', 'arpOctaves', 'arpLength', 'arpFeel'] },
+    dot: ['chord', 'chordBass', 'arp', 'arpRate', 'arpOctaves', 'arpLength', 'arpFeel', 'steps', 'arpSwing'] }, // SEQ (D106)
   { id: 'adv', label: 'Advanced', blurb: 'pan, width, fade in, transpose, voices and its own settings',
-    dot: ['pan', 'width', 'attack', 'transpose', 'mono', 'bendEnabled', 'output',
+    dot: ['pan', 'width', 'attack', 'transpose', 'mono', 'keyNote', 'bendEnabled', 'output',
       'midiOut'] }, // ATTACK (D72): + Fade in
 ]);
 export const CATEGORY_IDS = Object.freeze(CATEGORIES.map((c) => c.id));
@@ -96,6 +98,20 @@ const MONO_OPTS = [
   { value: 'lowest', label: 'Lowest note', title: 'Single note: only the lowest note you hold plays' },
   { value: 'highest', label: 'Highest note', title: 'Single note: only the highest note you hold plays' },
 ];
+/** SEQ (D106): Voices' fourth choice (slots.<i>.keyNote, with mono 'lowest' for a Rig that doesn't know it). */
+const KEY_NOTE_OPT = { value: 'key', label: 'Key note',
+  title: 'Only the song’s key note plays, and holds under every chord' };
+/** SEQ (D106): what a step plays, and how long. */
+const STEP_PLAY_OPTS = [
+  { value: '.', label: 'Rest' }, { value: '1', label: 'Low', title: 'The lowest note you hold' },
+  { value: '2', label: '2nd', title: 'The second note from below' },
+  { value: '3', label: '3rd', title: 'The third note from below' },
+  { value: 'h', label: 'High', title: 'The highest note you hold' }, { value: 'a', label: 'All', title: 'The whole chord' },
+  { value: 'o', label: 'Octave', title: 'The lowest note, an octave up' },
+  { value: '-', label: 'Hold', title: 'The note before goes on' },
+];
+const STEP_LENGTHS = [{ value: 3, label: 'Short' }, { value: 6, label: 'Medium' }, { value: 8, label: 'Long' },
+  { value: 10, label: 'Joined' }];
 // ARP (D76): the note effects, in the PARAMS enums' values
 const CHORD_OPTS = [
   { value: 'off', label: 'Off', title: 'A key plays its own note' },
@@ -258,7 +274,8 @@ export function categorySummary(cat, slot, meta, i) {
       const on = (opts, v) => opts.find((o) => o.value === v)?.label;
       const parts = [];
       if (slot.chord) parts.push(`Chord ${on(CHORD_OPTS, slot.chord)}`);
-      if (slot.arp) parts.push(`Arp ${on(ARP_OPTS, slot.arp)} ${slot.arpRate || '1/8'}`);
+      if (slot.arp === 'steps') parts.push(`Steps ${slot.arpRate || '1/8'}`); // SEQ (D106)
+      else if (slot.arp) parts.push(`Arp ${on(ARP_OPTS, slot.arp)} ${slot.arpRate || '1/8'}`);
       return parts.join(' · ') || 'Off';
     }
     case 'adv': {
@@ -271,6 +288,7 @@ export function categorySummary(cat, slot, meta, i) {
       }
       if (slot.instrument.type === 'sampler' && Number(slot.attack) > 0) parts.push(`Fade in ${secs(slot.attack)}`);
       parts.push(`Transpose ${signed(Math.round(Number(slot.transpose) || 0))}`);
+      if (slot.keyNote) parts.push('Key note'); // SEQ (D106)
       if (slot.output > 1) parts.push(pairLabel(slot.output)); // OUT (D42)
       if (slot.midiOut) parts.push(midiOutWord(slot.midiOut)); // MIDIOUT (D103)
       return parts.join(' · ');
@@ -963,7 +981,7 @@ export function mountInstrument(host, ctx, opts, env) {
     const arp = binder.ctl(P('arp'), (onChange) => C.toggle({
       label: 'Arpeggiator', title: 'The keys you hold play one after another', onChange,
     }), {
-      read: () => (heard().arp || 'off') !== 'off',
+      read: () => !['off', 'steps'].includes(heard().arp || 'off'),
       write: (on) => ctx.set(P('arp'), on ? order : 'off'),
     });
     arp.el.dataset.testid = 'v6e-arp';
@@ -985,7 +1003,8 @@ export function mountInstrument(host, ctx, opts, env) {
     feel.el.classList.add('v6e-tall');
     feel.el.dataset.testid = 'v6e-arp-feel';
     const arpSay = h('p.v6e-hint', { 'aria-live': 'polite', 'data-testid': 'v6e-arp-say' });
-    const arpBox = h('div.v6e-arpbox', {}, how.el, rate.el, octaves.el, length.el, feel.el);
+    const own = buildSteps(binder, heard); // SEQ (D106)
+    const arpBox = h('div.v6e-arpbox', {}, own.el, how.el, rate.el, octaves.el, length.el, own.swing, feel.el);
     Object.assign(pane.ctl, { chord, bass, arp, arpOrder: how, arpRate: rate, arpOctaves: octaves, arpLength: length, arpFeel: feel });
     const web = browserEngine(ctx.engine) ? ' In this browser you hear your own notes; it plays in the Worship Rig app.'
       : '';
@@ -999,16 +1018,105 @@ export function mountInstrument(host, ctx, opts, env) {
       setText(chordSay, !sl.chord ? 'One key plays a whole chord that fits the song’s key.'
         : `${single && !sl.arp ? 'Voices is set to a single note, so a key plays the chord’s root.'
           : `One key plays a chord in ${key}.`} A key outside ${key} plays the chord just below it.${web}`);
-      if (sl.arp) order = sl.arp;
+      const steps = sl.arp === 'steps'; // SEQ (D106)
+      if (sl.arp && !steps) order = sl.arp;
+      for (const x of [how, octaves, length]) x.el.hidden = steps;
+      own.show(steps);
       arpBox.hidden = !sl.arp;
       const bpm = Number(s.tempo) > 0 ? `at the song’s ${Math.round(s.tempo * 10) / 10} BPM`
         : `at ${ARP_NO_TEMPO} BPM, as the song has no tempo`;
-      setText(arpSay, !sl.arp ? 'The keys you hold play one after another, in time with the song.'
+      setText(arpSay, steps ? `Hold a chord: the steps play its notes ${bpm}. Drag up and down to draw them.${
+        sl.sustain === false ? '' : ' The sustain pedal keeps them going.'}${web}` : !sl.arp ? 'The keys you hold play one after another, in time with the song.'
         : `Hold ${sl.chord ? 'a key' : 'a few keys'}: ${sl.arp === 'piano' ? 'the piano plays around them' : 'they play in turn'} ${bpm}.${
           sl.sustain === false ? '' : ' The sustain pedal keeps them going.'}${web}`);
     });
-    box.append(chord.el, bass.el, chordSay, h('div.v6e-row', {}, arp.el), arpBox, arpSay);
+    box.append(chord.el, bass.el, chordSay, h('div.v6e-row', {}, arp.el, own.toggle), arpBox, arpSay);
     return box;
+  }
+
+  /** SEQ (D106): true where the engine plays a pattern (a remote drives a Mac that does). */
+  const playsSteps = () => ctx.engine?.stepPatterns ?? !browserEngine(ctx.engine);
+
+  // ---- SEQ (D106): Step pattern, the arpeggiator's order 'steps' (slots.<i>.steps, arpSwing) --------------------
+  function buildSteps(binder, heard) {
+    const toggle = binder.ctl(P('arp'), (onChange) => C.toggle({
+      label: 'Step pattern', title: 'A pattern of your own, played with the notes you hold', onChange,
+    }), { read: () => heard().arp === 'steps', write: (on) => ctx.set(P('arp'), on ? 'steps' : 'off') });
+    toggle.el.dataset.testid = 'v6e-steps-on';
+    const here = () => slotOf(ctx.song()) || {};
+    const write = (steps) => ctx.set(P('steps'), formatSteps(steps));
+    const rels = [`${REL()}.steps`, `${REL()}.arpRate`];
+    const starts = binder.ctl(P('steps'), (onChange) => choice(C, { label: 'Start from', onChange,
+      testid: 'v6e-steps-start', options: STEP_STARTS.map((s) => ({ value: s.id, label: s.label })) }), {
+      rels, read: () => startOf(here().steps, here().arpRate)?.id || '',
+      write: (id) => {
+        const s = STEP_STARTS.find((x) => x.id === id);
+        if (!s) return;
+        ctx.set(P('arpRate'), s.rate);
+        ctx.set(P('steps'), s.steps);
+      },
+    });
+    const count = binder.ctl(P('steps'), (onChange) => choice(C, { label: 'Steps', onChange, testid: 'v6e-steps-count',
+      options: STEP_COUNTS.map((v) => ({ value: v, label: String(v) })) }), {
+      rels, read: () => parseSteps(here().steps).length, write: (n) => write(resizeSteps(parseSteps(here().steps), n)),
+    });
+    const one = (patch) => {
+      const steps = parseSteps(here().steps);
+      const i = Math.min(grid.selected(), steps.length - 1);
+      steps[i] = { ...steps[i], ...patch };
+      write(steps);
+    };
+    const plays = C.segmented({ label: 'This step plays', options: STEP_PLAY_OPTS, className: 'v6e-seg',
+      onChange: (note) => one({ note }) });
+    const long = choice(C, { label: 'Length', options: STEP_LENGTHS, onChange: (length) => one({ length }),
+      testid: 'v6e-step-length' });
+    const cap = h('span.v6e-choice-cap');
+    const refresh = () => {
+      const s = parseSteps(here().steps)[grid.selected()];
+      if (!s) return;
+      setText(cap, `Step ${grid.selected() + 1} plays`);
+      plays.set(s.note);
+      long.set(STEP_LENGTHS.reduce((a, b) => (Math.abs(b.value - s.length) < Math.abs(a - s.length) ? b.value : a), 10));
+      long.setDisabled(s.note === '.');
+    };
+    const grid = stepGrid({ onChange: write, onSelect: refresh });
+    for (const c of [grid, plays, long]) binder.track(c);
+    let on = false;
+    const se = describe(P('arpSwing'));
+    const swing = binder.ctl(P('arpSwing'), (onChange) => wordSlider({
+      label: 'Swing', min: se.min, max: se.max, default: se.default, ends: ['straight', 'swung'],
+      word: (v) => (v < 0.03 ? 'Straight' : v < 0.4 ? 'A little' : v < 0.8 ? 'Swung' : 'Triplets'), onChange,
+    }), { write: (v) => ctx.set(P('arpSwing'), v < 0.03 ? 0 : Math.round(v * 100) / 100) });
+    swing.el.classList.add('v6e-tall');
+    swing.el.dataset.testid = 'v6e-steps-swing';
+    const say = h('p.v6e-hint', { 'data-testid': 'v6e-steps-say' });
+    binder.fn([`${REL()}.steps`, `${REL()}.arpRate`, 'timeSig'], (s) => {
+      const sl = slotOf(s);
+      if (!sl) return;
+      const steps = parseSteps(sl.steps);
+      const { used } = stepsUsed(steps.length, sl.arpRate || '1/8', s.timeSig);
+      const eighths = /\/8$/.test(s.timeSig || '');
+      const perBeat = { '1/4': 1, '1/8': 2, '1/8t': 3, '1/16': 4, '1/8d': 4 }[sl.arpRate || '1/8'];
+      grid.set(steps, { used, beat: eighths && sl.arpRate !== '1/8d' ? perBeat * 1.5 : perBeat });
+      say.hidden = used === steps.length;
+      setText(say, `In ${s.timeSig} the first ${used} steps play, so the pattern starts with the bar.`);
+      swing.el.hidden = !on || eighths || !['1/8', '1/16'].includes(sl.arpRate || '1/8');
+      refresh();
+    });
+    const el = h('div.v6e-stepbox', {}, grid.el, say, h('div.v6e-row', {},
+      h('div.v6e-choice.is-seg', { 'data-testid': 'v6e-step-plays' }, cap, plays.el), long.el),
+      h('div.v6e-row', {}, starts.el, count.el));
+    Object.assign(pane.ctl, { stepsOn: toggle, steps: grid, stepsStart: starts, stepsCount: count, arpSwing: swing });
+    return {
+      toggle: toggle.el, swing: swing.el, el,
+      show(yes) {
+        on = yes;
+        toggle.el.hidden = !yes && !playsSteps();
+        el.hidden = !yes;
+        const sl = here();
+        swing.el.hidden = !yes || /\/8$/.test(ctx.song()?.timeSig || '') || !['1/8', '1/16'].includes(sl.arpRate || '1/8');
+      },
+    };
   }
 
   // ATTACK (2.4, D72): Fade in (slots.<i>.attack), in Advanced after Width: every note of a sampled sound swells in over
@@ -1068,9 +1176,17 @@ export function mountInstrument(host, ctx, opts, env) {
     pane.ctl.transpose = binder.ctl(P('transpose'), (onChange) => C.stepper({
       label: 'Transpose', min: -12, max: 12, step: 1, format: semitones, onChange,
     }));
+    const keyNote = hasParam(P('keyNote')) && (playsSteps() || slot.keyNote === true); // SEQ (D106)
     pane.ctl.voices = binder.ctl(P('mono'), (onChange) => choice(C, {
-      label: 'Voices', options: MONO_OPTS, onChange, testid: 'v6e-voices',
-    }));
+      label: 'Voices', options: keyNote ? [...MONO_OPTS, KEY_NOTE_OPT] : MONO_OPTS, onChange, testid: 'v6e-voices',
+    }), !keyNote ? undefined : {
+      rels: [`${REL()}.mono`, `${REL()}.keyNote`],
+      read: (s) => (slotOf(s)?.keyNote ? 'key' : slotOf(s)?.mono || 'off'),
+      write: (v) => {
+        ctx.set(P('mono'), v === 'key' ? 'lowest' : v);
+        ctx.set(P('keyNote'), v === 'key');
+      },
+    });
     pane.ctl.bend = binder.ctl(P('bendEnabled'), (onChange) => C.toggle({
       label: 'Pitch bend', title: 'The pitch-bend wheel bends this sound', onChange,
     }));

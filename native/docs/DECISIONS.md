@@ -1971,3 +1971,22 @@ For the owner to say: whether the place's fader should turn the synth down as we
 - **Undo is a button in the list**, for everything done there, back to the start; not a question before. It leaves a set alone that a plugin or another
   screen changed since.
 - Not changed: tap cues and GO plays (or Play it at once), pedals, MIDI, Edit's list, what plugins may do (`setlist.set` still takes one key per song).
+
+## D106: A step pattern of one's own, and pedal notes (Rig 2.11, lane SEQ, 2026-12-24)
+
+- **It is an order of the arpeggiator**, not a second machine beside it: the same clock, speeds, Feel, pedal and panic. One of the two is on.
+- **A step names a place in the chord** (lowest, 2nd, 3rd, highest, all, the lowest an octave up), never a pitch: one pattern fits every chord of a song. A chord
+  with fewer notes plays its highest instead of nothing, so a single key pulses.
+- **The pattern belongs to the bar.** Its place is worked out from the click's bars (without the click: from the first key), so a hand that comes back finds it
+  where it would have been. In 3/4 a pattern of eight eighths plays its first six and starts with the next bar; Edit dims the rest and says so. Letting it drift
+  against the bar would be clever and wrong in a song.
+- **Long notes follow the hand.** A note both chords have sounds on; the others turn into the new chord's 35 ms after the last finger. Waiting for the next step
+  would leave the old chord under the new one for up to a bar.
+- **A hand that is late, or comes in the middle of a long note, is heard now**, not at the next strike.
+- **Strength is touch and level**, 80 = as the key was struck: on a pad or an organ velocity alone does nothing.
+- **Stored as one short word** in one row, not 32 rows or a list: it is checked whole, can't be half right, and is 128 characters at the most.
+- **Pedal notes: most was there.** Voices › Lowest note holds the lowest note, and with the arpeggiator on repeats it; Easy Chord on a Mono place plays the chord's
+  root. Missing was the root of the song's key: Voices › **Key note**. It lies at C2..B2 whatever is played, so that it doesn't move with the hand; the place's
+  Octave moves it. It is not struck again until every key was up.
+- **Drawing**: a bar's height is the strength, down to the floor is a rest, a tap picks the step. Five starting patterns, made for this.
+- **Left out**: several patterns per song (a snapshot switches it on and off), a pitch per step, a light that runs along.
