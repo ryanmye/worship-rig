@@ -499,6 +499,7 @@ void SelfTest::main() {
 
   remote();
   desk();
+  files();
 
   std::vector<std::string> errors;
   std::vector<std::string> bad;

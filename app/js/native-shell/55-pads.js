@@ -10,7 +10,7 @@
 //       folder; the core opens <folder>/<path> itself, so there is no `url` (1.x served the files over HTTP). [] when
 //       no folder is chosen; {error:'missing'} when it is gone (the drive is unplugged), which the controller turns
 //       into its "Pad folder not found" warning.
-//   rig.usePadFolder(path) → {path, name} | {error:'missing'} | {error}            (Mac only)
+//   rig.usePadFolder(path) → {path, name} | {error:'missing'} | {error}  (Mac and Windows only)
 //       D11 (DECISIONS D54): a 1.1.1 device block's pad folder, adopted only when that folder is there. The iPad has
 //       no way to open a path it was not given through the picker, so it has no such member and the block's folder
 //       is skipped there.
@@ -39,7 +39,7 @@
       }
     });
   };
-  if (rig.platform === 'macos') {
+  if (rig.platform === 'macos' || rig.platform === 'windows') {
     rig.usePadFolder = function (path) {
       return shell.call('usePadFolder', { path: path === undefined || path === null ? '' : String(path) });
     };

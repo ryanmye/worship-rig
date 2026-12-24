@@ -49,6 +49,7 @@ class PluginBrowser {
   /** The self-test only: pages without guard.js, the CSP and the refused requests, to see what the browser's flags hold
    *  back on their own. */
   bool bare = false;
+  bool quietMenus = false;  // the self-test: no right-click menu opens
 
  private:
   friend class PluginPage;
@@ -124,6 +125,7 @@ class PluginPage : public std::enable_shared_from_this<PluginPage> {
   void screenshot(const fs::path &png, std::function<void(bool)> done);
   /** The self-test: a DevTools call (Page.crash). */
   void devtools(const std::string &method, const std::string &params) { cdp(method, params); }
+  std::string menu;  // the names of what the last right-click menu had, for the self-test
 
  private:
   void made(Com<ICoreWebView2Controller> c);
@@ -133,6 +135,7 @@ class PluginPage : public std::enable_shared_from_this<PluginPage> {
   void scripts();
   void request(ICoreWebView2WebResourceRequestedEventArgs *a);
   void binding(const std::string &json);
+  void trimMenu(ICoreWebView2ContextMenuRequestedEventArgs *a);
   void process(int tries);
   void fail(const std::string &why);
   /** Runs f(*this) on the UI thread after the callback, unless the page has been closed. */

@@ -17,6 +17,8 @@ const WINDOWS = Object.freeze([
   [/This Mac/g, 'This PC'],
   [/your Mac/g, 'your PC'],
   [/Mac app/g, 'Windows app'],
+  [/\(Finder › Trash › Put Back\)/g, '(open it on the desktop, right-click them, Restore)'],
+  [/^Move to Trash$/, 'Move to Recycle Bin'],
   [/the Trash/g, 'the Recycle Bin'],
   [/in the Keychain/g, 'encrypted for your Windows account'],
   [/^Mac$/, 'PC'], // the Settings category

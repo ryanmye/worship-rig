@@ -192,6 +192,7 @@ void App::ops() {
   opDesk();
   opUpdates();
   opPlugins();
+  opBring();
 }
 
 void App::opBackups() {

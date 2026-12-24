@@ -31,20 +31,6 @@ bool App::laterTimer(UINT_PTR id) {
   return true;
 }
 
-/** To the Recycle Bin, whole; "" = done. */
-static std::string recycle(const fs::path &p) {
-  std::wstring from = p.wstring();
-  if (from.rfind(L"\\\\?\\", 0) == 0) from.erase(0, 4);
-  from.push_back(L'\0');  // a list with one name
-  SHFILEOPSTRUCTW op{};
-  op.wFunc = FO_DELETE;
-  op.pFrom = from.c_str();
-  op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING;
-  const int e = SHFileOperationW(&op);
-  if (e) return "Windows didn’t move it to the Recycle Bin (" + std::to_string(e) + ")";
-  return op.fAnyOperationsAborted ? "it stayed: the Recycle Bin has no room for it" : "";
-}
-
 static std::vector<fs::path> soundsDialog(HWND owner) {
   std::vector<fs::path> out;
   Com<IFileOpenDialog> d;
@@ -93,7 +79,7 @@ void App::opPlugins() {
   s.pickFolder = [this](std::function<void(fs::path)> done) {
     post([this, done] { done(testFolder_.empty() ? folderDialog(L"Choose the plugin’s folder. Only add plugins you trust.") : testFolder_); });
   };
-  s.recycle = recycle;
+  s.recycle = [this](const fs::path &p) { return trash(p); };
   s.sampleRoots = [this] { return std::vector<fs::path>{paths_.samples}; };
   s.rescanSamples = [this] { menu("rescanUserSamples"); };
   s.checkSound = [](const fs::path &f, std::int64_t max) -> rigplug::Result<rigplug::SoundInfo> {
@@ -111,6 +97,7 @@ void App::opPlugins() {
   a.devTools = launch_.devTools;
   a.unseen = launch_.selfTest;
   a.engine = [this](const std::string &j) { enginePost(j); };
+  a.remotePort = [this] { return remote_ ? remote_->port() : 0; };
   a.menu = [this](const std::string &id) { menu(id); };
   a.pickSounds = [this](std::function<void(std::vector<fs::path>)> done) {
     post([this, done] { done(launch_.selfTest ? testSounds_ : soundsDialog(hwnd_)); });

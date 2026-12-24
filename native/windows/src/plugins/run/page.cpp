@@ -267,6 +267,10 @@ void PluginPage::listen() {
         });
       }).get(), &t);
   if (s_.window) {
+    if (const auto w11 = web_.as<ICoreWebView2_11>()) {
+      w11->add_ContextMenuRequested(on<ICoreWebView2ContextMenuRequestedEventHandler>(
+          [this](ICoreWebView2 *, ICoreWebView2ContextMenuRequestedEventArgs *a) { trimMenu(a); }).get(), &t);
+    }
     ctl_->add_AcceleratorKeyPressed(on<ICoreWebView2AcceleratorKeyPressedEventHandler>(
         [this](ICoreWebView2Controller *, ICoreWebView2AcceleratorKeyPressedEventArgs *a) {
           COREWEBVIEW2_KEY_EVENT_KIND k = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
@@ -279,6 +283,26 @@ void PluginPage::listen() {
           if (on_.key && on_.key(key, down, ps.WasKeyDown != FALSE)) a->put_Handled(TRUE);
         }).get(), &t);
   }
+}
+
+/** Copy and Paste, and nothing of a browser's (Inspect too, with --dev-tools). */
+void PluginPage::trimMenu(ICoreWebView2ContextMenuRequestedEventArgs *a) {
+  Com<ICoreWebView2ContextMenuItemCollection> all;
+  UINT32 n = 0;
+  if (FAILED(a->get_MenuItems(all.out())) || FAILED(all->get_Count(&n))) {
+    a->put_Handled(TRUE);
+    return;
+  }
+  menu.clear();
+  for (UINT32 i = n; i-- > 0;) {
+    Com<ICoreWebView2ContextMenuItem> x;
+    CoText name;
+    if (SUCCEEDED(all->GetValueAtIndex(i, x.out()))) x->get_Name(name.out());
+    const std::string s = narrow(name.get());
+    if (s == "copy" || s == "paste" || (b_.s_.devTools && s == "inspectElement")) menu = s + " " + menu;
+    else all->RemoveValueAtIndex(i);
+  }
+  if (menu.empty() || b_.quietMenus) a->put_Handled(TRUE);
 }
 
 // ---- the scripts and the channel -----------------------------------------------------------------------------------

@@ -173,10 +173,13 @@ TEST_SUITE("io-audio") {
     CHECK(l > 0.01f);
     CHECK(rt > 0.01f);
     CHECK(g_rtAllocs == before);
+    CHECK(win_io_diag(r.io).find("\"wentSilent\":0") != std::string::npos);
     win_io_detach(r.io);
     std::fill(out.begin(), out.end(), -9.0f);
     a.render(out.data(), 512);  // a driver that calls once more
     CHECK(std::all_of(out.begin(), out.begin() + 1024, [](float x) { return x == 0.0f; }));
+    a.render(out.data(), 512);
+    CHECK(win_io_diag(r.io).find("\"wentSilent\":1") != std::string::npos);  // counted once, when it began
   }
 
   TEST_CASE("the silent device: starts, runs, takes a buffer size, restarts, stops") {

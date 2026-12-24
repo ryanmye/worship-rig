@@ -81,6 +81,7 @@ PluginHost::PluginHost(rigplug::Services s, App a)
   for (const char *m : {"panel.set", "panel.update", "settings.set"}) table_[m] = &PluginHost::panel;
   for (const char *m : {"window.open", "window.close", "window.send"}) table_[m] = &PluginHost::windows;
   for (const char *m : {"rig.get", "rig.subscribe"}) table_[m] = &PluginHost::state;
+  for (const char *m : {"net.ws.open", "net.ws.send", "net.ws.close", "net.http"}) table_[m] = &PluginHost::network;
   table_["surround.set"] = &PluginHost::around;
   table_["keys.listen"] = &PluginHost::keys;
   table_["soundPack.get"] = &PluginHost::pack;
@@ -165,7 +166,6 @@ void PluginHost::call(Runner &r, const std::string &method, const J &args, Answe
 std::string PluginHost::start(const Installed &p, bool byUser) {
   if (quitting_) return "Worship Rig is closing";
   if (p.manifest->kind == Kind::content) return "a sound pack runs no code";
-  if (p.manifest->permissions.has("net")) return "it needs a network connection to another program, which plugins can’t have in Worship Rig for Windows yet";
   if (p.manifest->kind == Kind::importer) return "Worship Rig for Windows can’t run plugins that import sounds yet";
   auto &r = runners_[p.id()];
   if (r && r->state() == Runner::State::stopping) {
@@ -207,6 +207,7 @@ rigplug::RunView PluginHost::view(const std::string &id) {
   if (r->running() && !r->session()->lastStatus().none()) v.statusJson = r->session()->lastStatus().dump();
   v.crashStopped = r->crashStopped();
   v.hearing = hearing_.count(id) > 0;
+  if (const auto it = mine_.find(id); r->running() && it != mine_.end() && it->second.net) v.netJson = it->second.net->status().dump();
   v.logs = static_cast<int>(r->logs().size());
   return v;
 }
@@ -237,6 +238,7 @@ void PluginHost::runEvent(Runner &r, const std::string &what) {
     if (hearing_.erase(r.id())) page("pluginKeys", f, over, {});
     endSounds(r);
     if (const auto w = window(r.id())) w->close("");
+    if (const auto it = mine_.find(r.id()); it != mine_.end() && it->second.net) it->second.net->closeAll();
     if (what != "stopping" && mine_.erase(r.id())) rewatch({});
   }
   store_->changed();
@@ -277,6 +279,8 @@ void PluginHost::quit() {
   if (std::exchange(quitting_, true)) return;
   windows_.clear();
   for (const auto &[id, r] : runners_) r->stopNow();
+  mine_.clear();
+  net_.reset();
   if (store_) store_->quit();
 }
 
@@ -450,6 +454,38 @@ void PluginHost::offer(const std::shared_ptr<Runner> &r, const std::string &topi
 void PluginHost::emit(Runner &r, const std::string &topic) {
   const auto it = latest_.find(topic);
   if (it != latest_.end() && mine(r).topics.count(topic)) event(r, "state." + topic, it->second);
+}
+
+// ---- the network ------------------------------------------------------------------------------------------------------------
+
+/** Every connection a plugin has is made by its run's broker (net_broker.h), never by its page. */
+void PluginHost::network(Runner &r, const std::string &m, const J &a, const Answer &done) {
+  Mine &x = mine(r);
+  if (!x.net) {
+    if (!net_) net_ = std::make_shared<rigplug::net::Hub>(rigplug::net::Hub::Setup{s_.post, s_.later});
+    const auto own = [w = r.weak_from_this(), run = r.run()]() -> std::shared_ptr<Runner> {
+      const auto q = w.lock();
+      return q && q->run() == run && q->session() ? q : nullptr;
+    };
+    rigplug::net::Broker::Setup s;
+    s.plugin = r.id();
+    s.entries = r.manifest().permissions["net"];
+    s.settings = [own] {
+      const auto q = own();
+      return q ? q->session()->settings() : J::obj();
+    };
+    s.event = [this, own](const std::string &name, const J &data) { if (const auto q = own()) event(*q, name, data); };
+    s.changed = [this] { store_->changed(); };
+    s.rigPortsNow = [this] {
+      const int port = a_.remotePort ? a_.remotePort() : 0;
+      return port ? std::set<int>{port} : std::set<int>();
+    };
+    x.net = std::make_shared<rigplug::net::Broker>(net_, std::move(s));
+  }
+  if (m == "net.http") return x.net->http(a, now(), done);
+  if (m == "net.ws.open") return x.net->open(a, done);
+  if (m == "net.ws.send") return x.net->send(a, done);
+  x.net->close(a, done);
 }
 
 /** A pedal or a button taught to one of the plugin's exports. */

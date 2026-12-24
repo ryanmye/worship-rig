@@ -1,0 +1,23 @@
+# Files a person brings (bring.h) and the Recycle Bin (recycle.h). bring.cpp is plain C++ over the plugins' disk and zip
+# code; recycle.cpp is Windows'.
+add_library(win_files STATIC ${CMAKE_CURRENT_LIST_DIR}/bring.cpp)
+target_include_directories(win_files PUBLIC ${CMAKE_CURRENT_LIST_DIR} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../shell)
+target_link_libraries(win_files PUBLIC win_plugins_store PRIVATE rig_hostkit)
+rig_target_defaults(win_files)
+if(WIN32)
+  target_sources(win_files PRIVATE ${CMAKE_CURRENT_LIST_DIR}/recycle.cpp)
+  target_compile_definitions(win_files PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+  target_link_libraries(win_files PRIVATE shell32 ole32 uuid)
+endif()
+
+add_executable(win_files_tests ${CMAKE_CURRENT_LIST_DIR}/../../tests/bring_test.cpp)
+target_include_directories(win_files_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../../core/third_party/doctest)
+target_link_libraries(win_files_tests PRIVATE win_files win_plugins_third_party)
+rig_test_defaults(win_files_tests)
+if(WIN32)
+  target_link_libraries(win_files_tests PRIVATE shell32 ole32)
+endif()
+if(MSVC)
+  target_sources(win_files_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../../core/cmake/utf8.manifest)
+endif()
+add_test(NAME win.files COMMAND win_files_tests)

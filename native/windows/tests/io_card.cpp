@@ -206,10 +206,11 @@ bool card() {
 /** Plays on and is heard: 440 Hz, whatever just happened. */
 void checkHeard(Playing &r, const std::string &when) {
   Tone t;
-  // A hole is ours when our callback was late. Else it is the machine's or the recorder's (one came in run 51462749696):
-  // said, and heard again once; two in a row are looked into whoever's they are.
+  // A hole is ours when our callback was late (the device had played all it held), the engine's when it gave zeros. Else
+  // Windows' mixer, the card's driver or the recorder made it (one came in run 51462749696, before this was counted): said,
+  // and heard again once; two in a row are looked into whoever's they are.
   for (int take = 1; take <= 2; ++take) {
-    const std::string late = r.field("late");
+    const std::string late = r.field("late"), silent = r.field("wentSilent");
     Loopback l(r.field("id"));
     REQUIRE_MESSAGE(l.ok(), when << ": the mixer can't be recorded");
     std::this_thread::sleep_for(std::chrono::milliseconds(1000));
@@ -217,8 +218,9 @@ void checkHeard(Playing &r, const std::string &when) {
     t = listenTo(l.samples(), l.rate);
     MESSAGE(when << ": " << r.field("device") << ", heard " << l.samples().size() << " samples at " << l.rate << " Hz, loudest "
                  << t.peak << ", " << t.hz << " Hz, holes " << t.holes << "; our late callbacks " << late << " -> "
-                 << r.field("late") << ", gaps the recorder reports " << l.gaps.load());
+                 << r.field("late") << ", the engine's silences " << silent << " -> " << r.field("wentSilent") << ", gaps the recorder reports " << l.gaps.load());
     CHECK_MESSAGE(r.field("late") == late, "our callback was late");
+    CHECK_MESSAGE(r.field("wentSilent") == silent, "the engine gave silence under a held note");
     if (!t.holes) break;
     if (take == 1) MESSAGE("a hole that isn't from our callback; once more");
   }
@@ -357,6 +359,7 @@ TEST_SUITE("io-card") {
     const Tone t = listenTo(l.samples(), l.rate);
     MESSAGE("60 s: heard " << static_cast<double>(l.samples().size()) / l.rate << " s, " << t.hz << " Hz, holes " << t.holes
                            << ", mixer gaps " << l.gaps.load() << ", callbacks " << r.field("callbacks") << ", late " << r.field("late")
+                           << ", the engine's silences " << r.field("wentSilent")
                            << ", longest " << r.field("longestMs") << " ms");
     CHECK(t.peak > 0.01f);
     CHECK(t.holes == 0);

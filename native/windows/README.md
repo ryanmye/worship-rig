@@ -20,8 +20,9 @@ rig://app/… -> webview.cpp request() -> App::serve -> files.cpp serveFile (app
 | `src/shell/ops.cpp` | the page's `rigShell` calls (below) |
 | `src/shell/selftest.*` | `--self-test` |
 | `src/shell/crash.cpp` | the note a crash leaves |
-| `src/shell/page/` | the scripts put in at document start: `bridge.js`, then the config line, `app/js/native-shell/*.js`, `windows.js`; `stopped.html` |
+| `src/shell/page/` | the scripts put in at document start: `bridge.js`, then the config line, `app/js/native-shell/*.js`, `windows.js`, `drop.js` (files dropped on the window); `stopped.html` |
 | `src/desk/` | global shortcuts, the icon by the clock, starting with Windows; `desk.h` has no window code (`win.desk`) |
+| `src/files/` | what a person brings: sound packs (`bring.h`, no window code, `win.files`), the Recycle Bin |
 | `src/io/` | sound, MIDI, m4a decoding (`win_io.h`) |
 | `src/plugins/` | plugins: `base/` JSON and text, `store/` what is installed (`store.h`), `run/` what runs (below) |
 | `src/remote/` | the phone remote |
@@ -57,11 +58,12 @@ app asks whether to bring the songs back.
 | `openFolder`, `revealFile` | yes | Explorer; also the log folder |
 | `openDoc` | yes | on GitHub: Windows has no program for `.md` |
 | `choosePadFolder`, `listPads` | yes | |
-| `usePadFolder` | no | the member isn't there; a Mac's folder path is skipped, as on the iPad |
+| `usePadFolder` | yes | the pad folder an imported library names, when it is on a drive of this PC; a Mac's path is skipped |
 | `windowState` | yes | hidden = minimised |
 | `busPublish` | yes | checked (`rig_bus.h`), then to the phones; `src/remote/remote_shell.*`, tested as `win.remote` |
 | `copyDetails`, `openReleases`, `titleBar` | Windows only | Settings › About; the title bar's light or dark |
-| `deletableSamples`, `trashUserSamples` | no | no "Delete sounds" button |
+| `deletableSamples`, `trashUserSamples` | yes | "Delete sounds…": the core's checks (`sample_delete.h`), then the Recycle Bin (`src/files/recycle.h`): what Windows would delete for good stays |
+| `addSamples`, `addDropped` | Windows only | a sound pack from a folder or a zip, chosen or dropped: copied beside My Samples, read, then put in its place; never over another without asking (`src/files/bring.h`). A folder of plain sound files can become My Pads |
 | `hotkeysApply` | yes | `RegisterHotKey`; keys are places on the keyboard, as recorded. Another program's combination answers `taken` |
 | `setMenuBarMode`, `getMenuBarState` | yes | an icon by the clock with the Mac's status menu, no popover; closing the window hides it and writes a backup. Without a taskbar the window is minimised instead |
 | `setLoginItem`, `getLoginItem` | yes | `HKCU\…\Run`, `--hidden`: no window if the icon is on. Switched off in Task Manager = `requiresApproval` |
@@ -88,8 +90,14 @@ Words: `app/js/shared/platform.js` (`os()`), one flag (`rig.platform === 'window
 | `runner.*` | start, hello, pings, restart after 1, 5, 30 s, the third failure in ten minutes stops it |
 | `host.*`, `sounds.cpp`, `window.*` | what plugins may do, through the same `window.__rigShell.plugin…` functions of the page as on the Mac |
 | `user_sounds.*` | the person's own sounds of a plugin |
+| `net_rules.*`, `net_broker.*`, `net_wire.*`, `net_tls_win.cpp` | a plugin's network (`net`): the rules, one broker for each run, one thread for all connections, TLS by Schannel. Its page still has none |
 
-Not here: plugins that import sounds (kind `importer`), and `net.*` (a plugin's network connections): both answer in words.
+A plugin's network is the Mac's, rule for rule, with its test cases (`tests/plugins_net_test.cpp`, a fake server on this
+machine, on any system; `plugins_tls_test.cpp`, Windows, a certificate made by the test). Different: the Mac forbids a
+connection the loopback interface; Windows can't, so both ends are compared once it is connected. Not asked, on either: whether
+a certificate was withdrawn. Never tried: a real device, `.local` names, a proxy in between.
+
+Not here: plugins that import sounds (kind `importer`): Start says so.
 Shift held at the start, or `--no-plugins`: none starts by itself. Hidden pages keep their clocks (the browser's flags),
 so the Mac's page hold and page clock have no counterpart.
 
@@ -146,6 +154,11 @@ run's files (`-f parts=sound -f from_run=<id>`). The card is Scream 4.0 (MS-PL).
 Measured in run 51455402618, both systems: 64, 128 and 256 asked, 480 frames granted; 512 asked, 528 granted; 22 ms by
 Windows' figures; 440 Hz heard back from the mixer; 60 s without a hole; 48 to 44.1 kHz and back. The switched-off output
 and the callbacks of the device's own size (`noFixedSizedCallback`) came after it.
+
+A hole in the sound: "Copy details" has `late` (our callback came when the card had played all it held), `wentSilent` (the
+engine gave zeros after sound: a note's end, or a fault under a held one) and `longestMs`. Neither moved = Windows' mixer,
+the driver or, in the tests, the recorder. One such hole of 480 frames came on windows-2022 before `late` was compared
+(run 51462749696) and not since.
 
 **Never tried**: a real card and its delay, fewer than 480 frames granted, more than two outputs on hardware, moving
 between two real outputs, unplugging, Bluetooth, sleep, exclusive use by another program, any real MIDI port. Server 2025

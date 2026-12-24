@@ -45,6 +45,8 @@ struct AudioOut::Impl {
   double nsPerFrame = 0;
   std::uint64_t latencyNs = 0, bufferNs = 0, lastStart = 0;
   std::atomic<std::uint64_t> callbacks{0}, frames{0}, late{0}, maxBusyNs{0};
+  std::atomic<std::uint64_t> wentSilent{0};  // callbacks of zeros right after one with sound: silence the engine gave itself
+  bool sounded = false;                      // the audio thread's
   std::atomic<bool> rendering{false};
 
   // ---- shared
@@ -87,6 +89,7 @@ struct AudioOut::Impl {
     rendering.store(true, std::memory_order_relaxed);
     const std::uint64_t t0 = nowNs();
     const std::uint32_t ch = channels;
+    bool some = false;
     {
       EngineCall e{gate};
       std::uint32_t at = 0;
@@ -99,7 +102,10 @@ struct AudioOut::Impl {
           rig_render(e.get(), planes, ch, n,
                      t0 + latencyNs + static_cast<std::uint64_t>(static_cast<double>(at) * nsPerFrame));
           for (std::uint32_t f = 0; f < n; ++f)
-            for (std::uint32_t c = 0; c < ch; ++c) dst[static_cast<std::size_t>(f) * ch + c] = planes[c][f];
+            for (std::uint32_t c = 0; c < ch; ++c) {
+              dst[static_cast<std::size_t>(f) * ch + c] = planes[c][f];
+              some |= planes[c][f] != 0.0f;
+            }
         }
         at += n;
       }
@@ -107,6 +113,8 @@ struct AudioOut::Impl {
     const std::uint64_t t1 = nowNs();
     // late = the device had nothing left to play before this callback came, or while it ran: a gap was heard
     if ((lastStart && t0 - lastStart > bufferNs) || t1 - t0 > bufferNs) late.fetch_add(1, std::memory_order_relaxed);
+    if (sounded && !some) wentSilent.fetch_add(1, std::memory_order_relaxed);
+    sounded = some;
     lastStart = t0;
     if (t1 - t0 > maxBusyNs.load(std::memory_order_relaxed)) maxBusyNs.store(t1 - t0, std::memory_order_relaxed);
     frames.fetch_add(total, std::memory_order_relaxed);
@@ -465,6 +473,7 @@ std::string AudioOut::diagJson() {
   j.kv("opens", static_cast<double>(d_->opens)).kv("losses", static_cast<double>(d_->losses));
   j.kv("callbacks", static_cast<double>(d_->callbacks.load())).kv("late", static_cast<double>(d_->late.load()));
   j.kv("longestMs", std::round(static_cast<double>(d_->maxBusyNs.load()) / 1e4) / 100);
+  j.kv("wentSilent", static_cast<double>(d_->wentSilent.load()));
   j.kv("error", d_->lastError).kvRaw("outputs", outputs).end();
   return j.take();
 }

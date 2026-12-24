@@ -17,11 +17,12 @@
 //   rig.openDoc(name)             → {ok:true} | {error}
 //       a bundled docs/<name>.md (name ^[a-z0-9-]{1,64}$) in the Mac's app for .md; the iPad opens it on GitHub
 //   rig.deletableSamples()        → {instruments:[{id, name, pack, alone, blocked}], packs:[{slug, count, entries,
-//                                    whole, blocked}]} | {error}                                       (Mac only)
+//                                    whole, blocked}]} | {error}                          (Mac and Windows only)
 //   rig.trashUserSamples(ids)     → {ok, trashed:[{id, pack, what, path}], refused:[{id, why}], errors} | {error}
 //       lane DELSOUNDS: Settings › Sounds & Samples › Delete sounds. `ids` are `user:<id>` strings only (never paths;
 //       the shell looks each one up in a fresh scan, rig_hostkit sample_delete.h) and go to the macOS Trash. The page
-//       rescans afterwards. The iPad and every remote have no such member (R9: Mac only).
+//       rescans afterwards. The iPad and every remote have no such member (R9: Mac only;
+//       Windows has it too, with its Recycle Bin).
 // No audio crosses rig://: the core reads the sample files itself.
 (function () {
   'use strict';
@@ -39,7 +40,7 @@
   rig.openDoc = function (name) {
     return shell.call('openDoc', { name: name === undefined || name === null ? '' : String(name) });
   };
-  if (rig.platform === 'macos') {
+  if (rig.platform === 'macos' || rig.platform === 'windows') {
     rig.revealFile = function (path) {
       return shell.call('revealFile', { path: path === undefined || path === null ? '' : String(path) });
     };
