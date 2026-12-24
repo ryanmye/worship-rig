@@ -408,7 +408,7 @@ struct Tremolo {
 
 // ---- phaser ---------------------------------------------------------------------------------------------------------
 // Four first-order all-passes swept together and added to the sound, a little of their end back into their beginning: the
-// layout of the MXR Phase 90 (F. Eichas, M. Fink, M. Holters, U. Zoelzer, "Physical Modeling of the MXR Phase 90 Guitar
+// layout of the classic pedals (F. Eichas, M. Fink, M. Holters, U. Zoelzer, "Physical Modeling of the MXR Phase 90 Guitar
 // Effect Pedal", DAFx-14). The sweep is even in octaves; the right side runs 60 degrees behind the left.
 
 struct Phaser {
