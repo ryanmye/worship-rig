@@ -1,6 +1,7 @@
 #include "midi_io.h"
 
 #include <algorithm>
+#include <bitset>
 #include <condition_variable>
 #include <cstdio>
 #include <map>
@@ -146,6 +147,7 @@ std::vector<MidiIds::Named> MidiIds::assign(char kind, const std::vector<MidiPor
 
 struct MidiIo::Impl {
   using Clock = std::chrono::steady_clock;
+  static constexpr std::uint64_t kLastNs = 250000000;  // what may still be on its way when the app ends
   struct Port {  // of the last look
     std::string id, name;
     MidiPortInfo info;
@@ -158,13 +160,22 @@ struct MidiIo::Impl {
     bool busy = false;
     Clock::time_point retryAt{};
   };
+  /** One output and the thread that owns it: a synth on a slow cable never makes another one late. */
   struct Out {
+    std::string id;
+    PreciseWait wake;
+    // under `mu`
+    std::multimap<std::uint64_t, std::vector<std::uint8_t>> queue;
+    std::string path;   // of the open handle
+    bool dead = false;  // pulled, or gone from the list: the handle is no good any more
+    bool busy = false;
+    // the thread's
     void *h = nullptr;
-    std::string path;
-  };
-  struct Due {
-    std::string port;
-    std::vector<std::uint8_t> bytes;
+    std::string name;
+    std::bitset<2048> on;     // channel << 7 | note: struck and not let go
+    std::bitset<16> pedal;
+    Clock::time_point retryAt{};
+    bool missed = false;      // messages were lost while it wouldn't open
   };
 
   std::unique_ptr<MidiApi> api;
@@ -175,14 +186,14 @@ struct MidiIo::Impl {
 
   std::mutex mu;
   std::condition_variable cv, done;
-  bool attached = false, quit = false, look = false, inEnded = false, outEnded = false;
+  bool attached = false, quit = false, look = false, inEnded = false;
+  int outsRunning = 0;
   std::set<std::string> wanted;
   std::vector<std::string> gone;     // device paths Windows says went, for the inputs
-  std::vector<std::string> goneOut;  // the same for the outputs
+  std::set<std::string> renew;       // outputs the engine is to set up again: gone for one look
   std::vector<Port> inPorts, outPorts;
   std::map<std::string, In> ins;  // the port thread's; `mu` where diagJson reads it
-  std::multimap<std::uint64_t, Due> queue;
-  PreciseWait wake;
+  std::map<std::string, std::shared_ptr<Out>> outs;
   std::string sendError;
   std::uint64_t sent = 0, lateDropped = 0;
 
@@ -226,10 +237,28 @@ struct MidiIo::Impl {
     std::set<std::string> want;
     {
       std::lock_guard<std::mutex> lk(mu);
-      inPorts = i;
-      outPorts = std::move(o);
       went.swap(gone);
       want = wanted;
+      const auto pulled = [&](const Port &p) {
+        return std::any_of(went.begin(), went.end(), [&](const std::string &x) { return sameDevice(x, p.info.path); });
+      };
+      // Pulled and put back between two looks: the list never lacked it, but the engine must hear that it was gone (held
+      // notes end; a synth gets its program again). So it is left out of this look, and the next one comes at once.
+      const auto out = std::erase_if(o, [&](const Port &p) { return pulled(p) || renew.count(p.id); });
+      const auto in = std::erase_if(i, pulled);
+      renew.clear();
+      if (out + in) look = true;
+      for (auto &[id, x] : outs) {
+        const bool there = std::any_of(o.begin(), o.end(), [&, &k = id](const Port &p) { return p.id == k; });
+        const bool mine = std::any_of(went.begin(), went.end(), [&, &y = x](const std::string &g) { return sameDevice(g, y->path); });
+        if (there && !mine) continue;
+        x->dead = true;
+        x->busy = false;
+        x->queue.clear();
+        x->wake.wake();
+      }
+      inPorts = i;
+      outPorts = std::move(o);
     }
     // a port that is no longer there, no longer wanted, or was pulled and put back between two looks (dead handle)
     for (auto &[id, in] : ins) {
@@ -282,7 +311,6 @@ struct MidiIo::Impl {
       in->error = words;
     }
     publish();
-    wake.wake();  // outputs may have gone
   }
 
   void publish() {
@@ -294,8 +322,15 @@ struct MidiIo::Impl {
       if (it != ins.end() && it->second.busy) j.kvBool("busy", true);
       j.end();
     }
-    for (const Port &p : outPorts)
-      j.begin().kv("id", p.id).kv("name", p.name).kv("manufacturer", "").kv("state", "connected").kv("kind", "output").end();
+    {
+      std::lock_guard<std::mutex> lk(mu);  // the outputs' threads say when one is busy
+      for (const Port &p : outPorts) {
+        j.begin().kv("id", p.id).kv("name", p.name).kv("manufacturer", "").kv("state", "connected").kv("kind", "output");
+        const auto it = outs.find(p.id);
+        if (it != outs.end() && it->second->busy) j.kvBool("busy", true);
+        j.end();
+      }
+    }
     j.endArray();
     const std::string s = j.take();
     if (s == published) return;
@@ -309,17 +344,14 @@ struct MidiIo::Impl {
     if (api)
       api->init([this](std::string path) {
         std::lock_guard<std::mutex> lk(mu);
-        if (!path.empty()) {
-          gone.push_back(path);
-          goneOut.push_back(std::move(path));
-        }
+        if (!path.empty()) gone.push_back(std::move(path));
         look = true;
         cv.notify_all();
       });
     std::unique_lock<std::mutex> lk(mu);
     cv.wait(lk, [&] { return attached || quit; });
     while (!quit) {
-      look = false;
+      look = false;  // a look may ask for the next one
       lk.unlock();
       if (api)
         lookAgain();
@@ -336,72 +368,143 @@ struct MidiIo::Impl {
     done.notify_all();
   }
 
-  // -------------------------------------------------------------------------------------------------- output thread
+  // -------------------------------------------------------------------------------------------------- output threads
 
-  void sendNow(std::map<std::string, Out> &outs, const Due &d) {
-    Port p;
-    {
-      std::lock_guard<std::mutex> lk(mu);
-      const auto it = std::find_if(outPorts.begin(), outPorts.end(), [&](const Port &x) { return x.id == d.port; });
-      if (it == outPorts.end()) return;
-      p = *it;
+  void close(Out &o) {
+    if (o.h) api->closeOut(o.h);
+    o.h = nullptr;
+    o.on.reset();
+    o.pedal.reset();
+  }
+
+  /** What still sounds on the synth because of us. */
+  static void note(Out &o, const std::vector<std::uint8_t> &m) {
+    if (m.size() < 3) return;
+    const std::size_t ch = m[0] & 15u, k = ch << 7 | m[1];
+    switch (m[0] & 0xF0) {
+      case 0x90: o.on[k] = m[2] > 0; break;
+      case 0x80: o.on[k] = false; break;
+      case 0xB0:
+        if (m[1] == 64) o.pedal[ch] = m[2] >= 64;
+        if (m[1] == 120 || m[1] == 123)
+          for (std::size_t n = 0; n < 128; ++n) o.on[ch << 7 | n] = false;
+        break;
+      default: break;
     }
-    Out &o = outs[d.port];
+  }
+
+  void sendNow(Out &o, const std::vector<std::uint8_t> &bytes) {
     std::string err;
     if (!o.h) {
-      const MidiOpen r = api->openOut(p.index, p.info, &o.h, &err);
-      if (r != MidiOpen::kOk) {
-        o.h = nullptr;
-        err = p.name + (r == MidiOpen::kBusy ? " is in use by another program" : " won't open (" + err + ")");
+      if (Clock::now() < o.retryAt) {
+        o.missed = true;
+        return;
       }
-      o.path = p.info.path;
+      Port p;
+      {
+        std::lock_guard<std::mutex> lk(mu);
+        const auto it = std::find_if(outPorts.begin(), outPorts.end(), [&](const Port &x) { return x.id == o.id; });
+        if (it == outPorts.end()) return;
+        p = *it;
+      }
+      o.name = p.name;
+      const MidiOpen r = api->openOut(p.index, p.info, &o.h, &err);
+      std::lock_guard<std::mutex> lk(mu);
+      const bool busy = r == MidiOpen::kBusy;
+      if (busy != o.busy || r == MidiOpen::kGone) {
+        o.busy = busy;
+        look = true;  // the page says it, or the list is an old one
+        cv.notify_all();
+      }
+      if (r == MidiOpen::kOk) {
+        o.path = p.info.path;
+        if (std::exchange(o.missed, false)) {  // its program and pedal went nowhere
+          renew.insert(o.id);
+          look = true;
+          cv.notify_all();
+        }
+      } else {
+        o.h = nullptr;
+        o.missed = true;
+        o.retryAt = Clock::now() + std::chrono::milliseconds(r == MidiOpen::kGone ? 0 : t.retry);
+        err = p.name + (busy ? " is in use by another program" : r == MidiOpen::kGone ? " is not there any more" : " won't open (" + err + ")");
+        if (err != sendError) say("MIDI out: " + err + ".");
+        sendError = err;
+        return;
+      }
     }
-    bool ok = o.h != nullptr;
-    if (ok)
-      for (const auto &m : splitMidi(d.bytes.data(), d.bytes.size())) ok = api->send(o.h, m.data(), m.size()) && ok;
-    if (!ok && err.empty()) err = p.name + " takes no MIDI";
+    bool ok = true;
+    for (const auto &m : splitMidi(bytes.data(), bytes.size())) {
+      ok = api->send(o.h, m.data(), m.size()) && ok;
+      note(o, m);
+    }
+    if (!ok) {  // most likely pulled, and Windows says so in a moment
+      err = o.name + " takes no MIDI";
+      close(o);
+      o.missed = true;
+      o.retryAt = Clock::now() + std::chrono::milliseconds(200);
+    }
     std::lock_guard<std::mutex> lk(mu);
     if (ok) ++sent;
+    if (!ok) {
+      look = true;
+      cv.notify_all();
+    }
     if (err != sendError && !err.empty()) say("MIDI out: " + err + ".");
     sendError = err;
   }
 
-  void runOut() {
+  void runOut(Out &o) {
     raiseThread();
-    std::map<std::string, Out> outs;
+    std::uint64_t last = 0;  // when it stops in any case, once the app ends
     for (;;) {
       std::uint64_t next = UINT64_MAX;
-      std::vector<Due> due;
-      std::vector<void *> dead;
+      std::vector<std::vector<std::uint8_t>> due;
+      bool dead = false;
       {
         std::lock_guard<std::mutex> lk(mu);
-        if (quit) break;
-        for (auto &[id, o] : outs) {
-          const bool there = std::any_of(outPorts.begin(), outPorts.end(), [&, &i = id](const Port &p) { return p.id == i; });
-          const bool pulled = std::any_of(goneOut.begin(), goneOut.end(), [&, &x = o](const std::string &p) { return sameDevice(p, x.path); });
-          if (o.h && (!there || pulled)) dead.push_back(std::exchange(o.h, nullptr));
-        }
-        goneOut.clear();
         const std::uint64_t now = nowNs();
-        while (!queue.empty() && queue.begin()->first <= now) {
-          Due &d = queue.begin()->second;
+        if (quit) {
+          // the app ends: the note-offs that are on their way still go, at their time; the clock doesn't
+          if (!last) last = now + kLastNs;
+          std::erase_if(o.queue, [&](const auto &x) { return x.first > last || (x.second.size() == 1 && x.second[0] == 0xF8); });
+          if (o.queue.empty() || now >= last) break;
+        }
+        dead = std::exchange(o.dead, false);
+        while (!o.queue.empty() && o.queue.begin()->first <= now) {
+          auto &[at, bytes] = *o.queue.begin();
           // clock ticks that are long past (the PC slept) would come as a burst
-          if (d.bytes.size() == 1 && d.bytes[0] == 0xF8 && now - queue.begin()->first > 100000000u)
+          if (bytes.size() == 1 && bytes[0] == 0xF8 && now - at > 100000000u)
             ++lateDropped;
           else
-            due.push_back(std::move(d));
-          queue.erase(queue.begin());
+            due.push_back(std::move(bytes));
+          o.queue.erase(o.queue.begin());
         }
-        if (!queue.empty()) next = queue.begin()->first;
+        if (!o.queue.empty()) next = o.queue.begin()->first;
       }
-      for (void *h : dead) api->closeOut(h);
-      for (const Due &d : due) sendNow(outs, d);
-      if (due.empty()) wake.until(next);
+      if (dead) {
+        close(o);
+        o.retryAt = {};
+        o.missed = false;  // the engine hears of it by the list
+      }
+      for (const auto &b : due) sendNow(o, b);
+      if (due.empty()) o.wake.until(next);
     }
-    for (auto &[id, o] : outs)
-      if (o.h) api->closeOut(o.h);
+    if (o.h) {  // nothing of ours rings on in a synth
+      for (std::size_t k = 0; k < o.on.size(); ++k) {
+        if (!o.on[k]) continue;
+        const std::uint8_t off[3] = {static_cast<std::uint8_t>(0x80 | k >> 7), static_cast<std::uint8_t>(k & 127), 64};
+        api->send(o.h, off, 3);
+      }
+      for (std::size_t c = 0; c < 16; ++c) {
+        if (!o.pedal[c]) continue;
+        const std::uint8_t up[3] = {static_cast<std::uint8_t>(0xB0 | c), 64, 0};
+        api->send(o.h, up, 3);
+      }
+    }
+    close(o);
     std::lock_guard<std::mutex> lk(mu);
-    outEnded = true;
+    --outsRunning;
     done.notify_all();
   }
 };
@@ -412,10 +515,6 @@ MidiIo::MidiIo(std::unique_ptr<MidiApi> api, LogFn log, MidiTimings t) : d_(std:
   d_->t = t;
   // detached for the same reason as AudioOut's thread: a driver that never returns must not keep the app from quitting
   std::thread([d = d_] { d->runPorts(); }).detach();
-  if (d_->api)
-    std::thread([d = d_] { d->runOut(); }).detach();
-  else
-    d_->outEnded = true;
 }
 
 MidiIo::~MidiIo() { detach(); }
@@ -432,9 +531,10 @@ void MidiIo::detach() {
   std::unique_lock<std::mutex> lk(d_->mu);
   d_->quit = true;
   d_->cv.notify_all();
-  d_->wake.wake();
-  if (!d_->done.wait_for(lk, std::chrono::milliseconds(d_->t.giveUp), [&] { return d_->inEnded && d_->outEnded; })) {
-    d_->inEnded = d_->outEnded = true;
+  for (auto &[id, o] : d_->outs) o->wake.wake();
+  if (!d_->done.wait_for(lk, std::chrono::milliseconds(d_->t.giveUp), [&] { return d_->inEnded && !d_->outsRunning; })) {
+    d_->inEnded = true;
+    d_->outsRunning = 0;
     lk.unlock();
     d_->say("MIDI: a driver doesn't close; leaving it.");
     d_->abandoned = true;
@@ -460,12 +560,27 @@ void MidiIo::listen(const char *idsJson) {
 
 void MidiIo::send(const char *port, const std::uint8_t *bytes, std::size_t n, std::uint64_t ns) {
   if (!port || !bytes || !n || !d_->api) return;
+  std::shared_ptr<Impl::Out> o;
   {
     std::lock_guard<std::mutex> lk(d_->mu);
-    if (d_->quit || d_->queue.size() >= 8192) return;
-    d_->queue.emplace(ns, Impl::Due{port, {bytes, bytes + n}});
+    if (d_->quit) return;
+    auto &x = d_->outs[port];
+    if (!x) {
+      if (std::none_of(d_->outPorts.begin(), d_->outPorts.end(), [&](const Impl::Port &p) { return p.id == port; })) {
+        d_->outs.erase(port);
+        return;
+      }
+      x = std::make_shared<Impl::Out>();
+      x->id = port;
+      ++d_->outsRunning;
+      std::thread([d = d_, x] { d->runOut(*x); }).detach();
+    }
+    o = x;
+    if (o->queue.size() >= 8192) return;
+    // "Now" is a time too: behind what was due a moment ago and is still here, or a note's end would overtake the note
+    o->queue.emplace(ns ? ns : nowNs(), std::vector<std::uint8_t>(bytes, bytes + n));
   }
-  d_->wake.wake();
+  o->wake.wake();
 }
 
 std::string MidiIo::diagJson() {
@@ -486,7 +601,10 @@ std::string MidiIo::diagJson() {
     j.end();
   }
   j.endArray().key("outputs").beginArray();
-  for (const Impl::Port &p : d_->outPorts) j.begin().kv("id", p.id).kv("name", p.name).end();
+  for (const Impl::Port &p : d_->outPorts) {
+    const auto it = d_->outs.find(p.id);
+    j.begin().kv("id", p.id).kv("name", p.name).kv("state", it == d_->outs.end() ? "not used" : it->second->busy ? "in use by another program" : "used").end();
+  }
   j.endArray().kv("sent", static_cast<double>(d_->sent)).kv("droppedLate", static_cast<double>(d_->lateDropped));
   j.kv("sendError", d_->sendError).end();
   return j.take();

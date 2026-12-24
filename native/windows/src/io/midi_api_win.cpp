@@ -153,7 +153,9 @@ class WinMm final : public MidiApi {
     return verdict(r, err);
   }
   void closeOut(void *h) override {
-    midiOutReset(static_cast<HMIDIOUT>(h));
+    // no midiOutReset first: it sends a note-off for each of 128 notes on 16 channels, two seconds on a MIDI cable
+    if (midiOutClose(static_cast<HMIDIOUT>(h)) != MIDIERR_STILLPLAYING) return;
+    midiOutReset(static_cast<HMIDIOUT>(h));  // a long message the driver never gave back
     midiOutClose(static_cast<HMIDIOUT>(h));
   }
   bool send(void *h, const std::uint8_t *b, std::size_t n) override {
@@ -173,7 +175,8 @@ class WinMm final : public MidiApi {
     l->hdr.dwBufferLength = static_cast<DWORD>(n);
     if (midiOutPrepareHeader(out, &l->hdr, sizeof l->hdr) != MMSYSERR_NOERROR) return false;
     const bool ok = midiOutLongMsg(out, &l->hdr, sizeof l->hdr) == MMSYSERR_NOERROR;
-    for (int i = 0; i < 1000; ++i) {
+    const ULONGLONG until = GetTickCount64() + 1000 + n * 1000 / 1500;  // a cable takes 3125 bytes a second
+    while (GetTickCount64() < until) {
       if (midiOutUnprepareHeader(out, &l->hdr, sizeof l->hdr) != MIDIERR_STILLPLAYING) return ok;
       Sleep(1);
     }
