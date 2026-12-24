@@ -500,6 +500,46 @@ TEST_SUITE("io-midi") {
     CHECK(p.outCloses.size() == 1);
   }
 
+  TEST_CASE("quitting with a key, the pedal and the pitch wheel held: the engine's goodbye is sent before the port closes") {
+    using V = std::vector<std::uint8_t>;
+    Ports p;
+    p.out = {port("Synth", "s")};
+    MidiRig r(p);
+    REQUIRE(r.events.waitFor("\"kind\":\"output\""));
+    const auto heard = [&](const V &b) {
+      for (const auto &m : p.on("s"))
+        if (m.bytes == b) return true;
+      return false;
+    };
+    r.start();
+    r.events.clear();
+    r.post(R"({"v":1,"op":"prepare","id":20,"patch":{"slots":[{"instrument":{"type":"synth","id":"warm-pad"},)"
+           R"("midiOut":{"port":"Synth","channel":3,"program":12}}]}})");
+    REQUIRE(r.events.waitFor("\"token\":"));
+    const std::string t = r.events.text();
+    r.post(R"({"v":1,"op":"commit","id":21,"token":)" + std::to_string(std::atoi(t.c_str() + t.find("\"token\":") + 8)) + "}");
+    CHECK(eventually([&] { return heard({0xC2, 11}); }));
+    r.post(R"({"v":1,"op":"play","e":"pedal","down":true})");
+    r.post(R"({"v":1,"op":"play","e":"bend","x":1})");
+    r.post(R"({"v":1,"op":"play","e":"on","n":60,"vel":100})");
+    CHECK(eventually([&] { return heard({0x92, 60, 100}) && heard({0xB2, 64, 127}) && heard({0xE2, 127, 127}); }));
+    {
+      std::lock_guard<std::mutex> lk(p.mu);
+      p.slow["s"] = 5;
+      p.sent.clear();
+    }
+    // as App::finish does
+    r.bye.ask(r.e);
+    CHECK(r.bye.wait(5000));
+    win_io_detach(r.io);
+    CHECK(heard({0x82, 60, 64}));
+    CHECK(heard({0xB2, 64, 0}));
+    CHECK(heard({0xE2, 0, 64}));  // the port alone wouldn't know: this one comes from the engine
+    CHECK(heard({0xB2, 123, 0}));
+    winio::MidiGoodbye none;
+    CHECK_FALSE(none.wait(5000));  // nobody was asked: no waiting
+  }
+
   TEST_CASE("detach closes every port, and a driver's late callback finds nobody") {
     Ports p;
     p.in = {port("Keys", "k")};
