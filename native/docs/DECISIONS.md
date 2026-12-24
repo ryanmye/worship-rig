@@ -1726,6 +1726,7 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
   read by Rig 2.8 and later; the others don't know the word, skip it and offer what they offered. Checked with the code of 2.1.2, 2.2.0,
   2.4.0 and 2.6.0. A plugin therefore needs a release of at most 72 MiB in the catalogue before a large one, and `rigp` says so.
 - **160 MiB is the tool's rule, not Rig's** (264 MiB since 2.3): it is what somebody should have to download for a plugin.
+  Raised to 220 MiB on 2026-12-24 (the owner's call, for more recordings in Ambient); Rig needed no change.
 - **48 is as many as a list can hold and still be read.** The sidebar already drew more than five as the system's own list. The menu
   bar's card and the phones had only arrows: 24 taps to the other end. There the name now opens a list, from six options on; the
   arrows stay. The phones use their own (a finger knows it; the select over the name has no
