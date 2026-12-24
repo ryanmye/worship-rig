@@ -134,8 +134,12 @@ gets that driver.
 |---|---|
 | `audio_out.*` | opens, follows the default, goes back to the chosen output, reopens a stream that ended. Any system |
 | `audio_driver_ma.cpp` | WASAPI through miniaudio (shared, IAudioClient3 where it gives small buffers), and the silent device |
+<<<<<<< HEAD
 | `midi_io.*`, `midi_api_win.cpp` | ports, ids, hot-plug, clock and notes out; WinMM |
 | `midi_goodbye.h` | quitting: the engine ends what other synths still hold, and the app waits for that before the ports close |
+=======
+| `midi_io.*`, `midi_api_win.cpp` | ports, ids, hot-plug, MIDI out (clock, synths); WinMM |
+>>>>>>> win-io
 | `decode_mf.cpp`, `mp4_trim.*` | m4a through Media Foundation; where the music starts and ends |
 | `probe_main.cpp` | `rig-win-probe.exe` |
 
@@ -155,6 +159,12 @@ run's files (`-f parts=sound -f from_run=<id>`). The card is Scream 4.0 (MS-PL).
 Measured in run 51455402618, both systems: 64, 128 and 256 asked, 480 frames granted; 512 asked, 528 granted; 22 ms by
 Windows' figures; 440 Hz heard back from the mixer; 60 s without a hole; 48 to 44.1 kHz and back. The switched-off output
 and the callbacks of the device's own size (`noFixedSizedCallback`) came after it.
+
+MIDI out: WinMM has no time stamps, so each output has a thread that waits for a message's moment (a high-resolution timer) and
+hands it over then: never early; how late, `win.io-midi` prints ("a note reaches the driver after its time by"). What the
+driver and the cable add is not in it: 1 ms a note on a MIDI cable. A port another program holds is `busy`, tried again
+every 3 s; when it is free, and when a port was pulled and put back unnoticed, the engine is told "gone, back" and sends
+the program and the pedal again. Ending the app sends what is due within 250 ms and ends every note of ours.
 
 A hole in the sound: "Copy details" has `late` (our callback came when the card had played all it held), `wentSilent` (the
 engine gave zeros after sound: a note's end, or a fault under a held one) and `longestMs`. Neither moved = Windows' mixer,

@@ -26,9 +26,9 @@ The application is not signed, so Windows may display "Windows protected your PC
 ## New since alpha 2
 
 - **Plugins that connect to other devices or to the internet**: they start on Windows and ask first which addresses they may reach. SetFlow itself has not been tested on Windows.
-- **Sound packs**: *Add a folder…* and *Add a zip…* in Settings › Sounds & Samples.
-- **Files dropped on the window**: sound packs (a folder or a zip file), songs, libraries and chord charts. A folder of pads can become My Pads.
-- **Delete sounds…** (Settings › Sounds & Samples) lists your own samples and moves the selected ones to the Recycle Bin.
+- **Sound packs**: *Add a folder…* and *Add a zip…* in Settings › Sounds & Samples place a sound pack in My Samples. An existing pack of the same name is replaced only after confirmation.
+- **Files dropped on the window**: sound packs (a folder or a zip file), songs, libraries and chord charts. A folder of pads can become My Pads. While Perform Lock is on, nothing is added.
+- **Delete sounds…** (Settings › Sounds & Samples) lists your own samples and moves the selected ones to the Recycle Bin. Sounds that the Recycle Bin cannot hold are not deleted.
 - **Right-click** in a plugin's window offers Copy and Paste only.
 
 ## New from version 2.11
@@ -40,7 +40,7 @@ These features are the same as in the Mac version:
 - **Effects on one sound** (Edit › a sound › Effects): rotary speaker, drive, tremolo, phaser, ensemble and compressor.
 - **Step pattern** (Edit › a sound › Chord & Arp): 8, 16 or 32 steps in time with the song.
 - **Key note**: a sound can hold or repeat the song's key note.
-- **MIDI out** (Edit › a sound › Advanced): a sound can also play a connected synthesizer, or only the synthesizer. On Windows this has not been tested with any device, real or virtual.
+- **MIDI out** (Edit › a sound › Advanced): a sound can also play a connected synthesizer, or only the synthesizer. On Windows this has only been tested with a simulated MIDI port.
 
 ## Included
 
@@ -62,11 +62,12 @@ These features are the same as in the Mac version:
 - On keyboards with an AltGr key, include the Windows key in shortcuts, because Ctrl+Alt types characters there.
 - Audio Units and GarageBand import are available on the Mac only.
 - ASIO is not supported. Audio uses the Windows sound system, and latency may be higher than on a Mac.
-- Another program that is using a MIDI keyboard or synthesizer may prevent Worship Rig from opening it.
+- Some MIDI drivers allow only one program at a time. If another program is using a keyboard or synthesizer, Worship Rig says so and tries again.
+- Single audio files cannot be added as sounds. A sound pack is a folder with a `manifest.json` file.
 
 ## Testing to date
 
-Automated tests on Windows Server 2022 and 2025 with a virtual audio device cover installation, updating, playback, recording, song storage, library import, plugins, sound packs and the phone remote. Plugins that use the network have only been tested against a simulated server. The phone remote, the shortcuts and the notification-area icon have only been tested by automated checks, not with real phones or on a person's PC. The application has not yet been tested with a physical audio interface, a MIDI keyboard, a synthesizer or a typical Windows PC.
+Automated tests on Windows Server 2022 and 2025 with a virtual audio device cover installation, updating, playback, recording, song storage, library import, plugins, sound packs and the phone remote. Plugins that use the network have only been tested against a simulated server. Dropping files has been tested through the browser component's test interface, not from Explorer. The phone remote, the shortcuts and the notification-area icon have only been tested by automated checks, not with real phones or on a person's PC. The application has not yet been tested with a physical audio interface, a MIDI keyboard, a synthesizer or a typical Windows PC.
 
 ## Reporting a problem
 

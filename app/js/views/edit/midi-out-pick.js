@@ -90,8 +90,9 @@ export function midiOutPick(ctx, { path, read, testid }) {
     put(msb, has ? m.bank >> 7 : null, force);
     put(lsb, has ? m.bank & 127 : null, force);
     only.set(!!m?.only);
-    row.classList.toggle('warn', missing);
-    setText(note, missing ? `“${m.port}” isn’t connected. The song keeps it.`
+    const busy = !!m && !!r.busy?.includes(m.port);
+    row.classList.toggle('warn', missing || busy);
+    setText(note, busy ? `Another program is using “${m.port}”. Close it there, then play a note.` : missing ? `“${m.port}” isn’t connected. The song keeps it.`
       : m?.program ? 'The program is sent when the song comes up.' : '');
   }
   render();
