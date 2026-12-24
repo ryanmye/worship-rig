@@ -326,6 +326,41 @@ void SelfTest::plugins() {
   row("plugins-sounds", rain > 0.01f && dry < rain / 4 && sea > 0.01f && yes(added, "Meer") && yes(added, "isn’t a WAV") && yes(r, "\"duration\":12"),
       "its rain " + std::to_string(rain) + ", stopped " + std::to_string(dry) + ", the person's own " + std::to_string(sea) + "; " + r.substr(0, 500) + "; " + end + "; added: " + (e.empty() ? added.substr(0, 500) : e) + "; " + own.substr(0, 300));
 
+  // ---- surround: only the person switches it on; what is placed on the right is on the right
+  const auto sides = [&](float *l, float *q) {
+    *l = *q = 0;
+    for (int i = 0; i < 60; ++i) {
+      ui([&] {
+        rig_meters m{};
+        m.struct_size = sizeof m;
+        if (rig_get_meters(app_.engine_, &m) != RIG_OK) return;
+        *l = std::max(*l, m.out_peak[0]);
+        *q = std::max(*q, m.out_peak[1]);
+      });
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  };
+  const auto press = [&] { ui([&] { if (const auto x = host.runner(kId); x && x->session()) x->session()->userInput(x->now()); }); };
+  float l0 = 0, r0 = 0, l1 = 0, r1 = 0;
+  r = probe(kId, "const s = await t.call('play.start'); await t.call('sounds.play', { id: 'rain', fade: 0, pos: { az: 90, dist: 2 } }); await new Promise((r) => setTimeout(r, 600)); return [s.value?.caps.surround, (await t.call('surround.set', { mode: 'speakers' })).code];");
+  sides(&l0, &r0);
+  press();
+  const std::string set = probe(kId, "const a = await t.call('surround.set', { mode: 'speakers' }); await new Promise((r) => setTimeout(r, 900)); return [a, t.heard('surround.changed')];");
+  sides(&l1, &r1);
+  press();
+  probe(kId, "await t.call('surround.set', { mode: 'off' }); await t.call('sounds.stop', { fade: 0 }); await t.call('play.stop'); return 1;");
+  hush();
+  row("plugins-surround", yes(r, "refused") && yes(r, "\"spots\":16") && l0 > 0.01f && std::fabs(l0 - r0) < 0.25f * std::max(l0, r0) && r1 > 1.5f * l1 && yes(set, "speakers"),
+      "off " + std::to_string(l0) + " | " + std::to_string(r0) + ", Speakers " + std::to_string(l1) + " | " + std::to_string(r1) + "; " + r + "; " + set);
+
+  // ---- what the person plays, about a second later, and only while it listens
+  probe(kId, "await t.call('keys.listen', { on: true }); return 1;");
+  const std::string sign = js("return (await window.rig.plugins.list()).plugins[0].hearing;", 5000);
+  js("window.__rig.controller.perform.noteOn(62, 90); await new Promise((r) => setTimeout(r, 700)); window.__rig.controller.perform.noteOff(62); await new Promise((r) => setTimeout(r, 3500));", 8000);
+  const std::string keys = probe(kId, "const n = t.heard('keys.notes'); await t.call('keys.listen', { on: false }); return n.flatMap((x) => x.notes);");
+  hush();
+  row("plugins-keys", yes(keys, "\"note\":62") && sign == "true", "it heard " + keys.substr(0, 300) + "; Settings says so: " + sign);
+
   // ---- its tab in Perform's sidebar
   r = probe(kId, "return await t.call('panel.set', { items: [{ type: 'status', id: 's', text: 'Probe is here' }, { type: 'button', id: 'go', label: 'Go probing', style: 'primary' }, { type: 'slider', id: 'x', label: 'Much', min: 0, max: 1, value: 0.5 }] });");
   const std::string tab = js(R"JS(
