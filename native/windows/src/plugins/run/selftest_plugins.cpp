@@ -681,6 +681,56 @@ void SelfTest::ambient() {
   js("window.__rig.controller.panic(); await new Promise((r) => setTimeout(r, 7000));", 12000);
   const float off = loudest(500);
   row("ambient-panic", off < 0.001f, "loudest " + std::to_string(off) + " seven seconds after PANIC");
+  if (app_.launch_.phase == "ambient-card") return;
+
+  // ---- Afterglow: it listens while its switch is on, and goes on from what was played; PANIC takes the memory
+  r = js(R"JS(
+    const P = window.rig.plugins, id = 'com.ryanmye.ambient', wait = (ms) => new Promise((f) => setTimeout(f, ms));
+    const me = async () => (await P.list()).plugins.find((x) => x.id === id);
+    const p = await me();
+    if (!p.permissions.keys) return { none: p.version };
+    const before = p.hearing;
+    const saved = await P.saveSettings(id, { afterglow: true }, {}, []);
+    await wait(1500);
+    const hearing = (await me()).hearing;
+    window.__rig.ctx.openSettings({ section: 'plugins' });
+    await wait(1200);
+    const says = /hears your notes/i.test(document.body.innerText);
+    window.__rig.ctx.closeSettings();
+    const hands = window.__rig.controller.perform;
+    for (const chord of [[60, 64, 67], [57, 60, 65], [55, 59, 62], [60, 64, 72]]) {
+      for (const n of chord) hands.noteOn(n, 80);
+      await wait(1400);
+      for (const n of chord) hands.noteOff(n);
+      await wait(100);
+    }
+    await wait(3500);
+    return { before, saved, hearing, says };
+  )JS", 40000, &e);
+  if (r.find("\"none\"") != std::string::npos) return row("ambient-afterglow", true, "NOT TESTED: " + r);
+  const auto starts = [&] {
+    int n = 0;
+    ui([&] { n = app_.plugins_->stats["play.start"]; });
+    return n;
+  };
+  const int s0 = starts();
+  js("return await window.rig.plugins.invoke('com.ryanmye.ambient', 'afterglow');", 5000);
+  std::this_thread::sleep_for(std::chrono::seconds(10));
+  const float glow = loudest(5000);
+  const int s1 = starts();
+  js("window.__rig.controller.panic(); await new Promise((r) => setTimeout(r, 8000));", 12000);
+  const float gone = loudest(500);
+  js("return await window.rig.plugins.invoke('com.ryanmye.ambient', 'afterglow');", 5000);
+  std::this_thread::sleep_for(std::chrono::seconds(6));
+  const float again = loudest(1000);
+  const int s2 = starts();
+  js("return await window.rig.plugins.saveSettings('com.ryanmye.ambient', { afterglow: false }, {}, []);", 5000);
+  std::this_thread::sleep_for(std::chrono::seconds(1));
+  const std::string deaf = js("return (await window.rig.plugins.list()).plugins.find((x) => x.id === 'com.ryanmye.ambient').hearing;", 5000);
+  const auto yes = [&](const char *part) { return r.find(part) != std::string::npos; };
+  row("ambient-afterglow", yes("\"before\":false") && yes("\"hearing\":true") && yes("\"says\":true") && s1 > s0 && glow > 0.002f && gone < 0.001f && s2 == s1 && again < 0.001f && deaf == "false",
+      (e.empty() ? r : e) + "; asked to come in: loudest " + std::to_string(glow) + ", started " + std::to_string(s1 - s0) + "x; after PANIC " + std::to_string(gone) +
+          "; asked again: " + std::to_string(again) + ", started " + std::to_string(s2 - s1) + "x; switched off it hears: " + deaf);
 }
 
 }  // namespace rigwin
