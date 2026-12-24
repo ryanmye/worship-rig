@@ -35,7 +35,8 @@ export const ENGINE_DETECTED = Object.freeze(['getEqResponse', 'getSlotPlayRange
 /** Controller members views feature-detect (`typeof controller.x === 'function'`): absent here, by design. */
 export const CONTROLLER_DETECTED = Object.freeze(['resumeAudio', 'eqAudition', 'getEqResponse', 'getSlotPlayRange',
   'slotAnalysers', 'auditionNote', 'userSamplePacks', // MENU900: the source tags' pack folders (Mac only)
-  'previewInstrument', 'endPreview']); // PREVIEW: the chooser's live preview plays on the Mac's keyboard (Mac only)
+  'previewInstrument', 'endPreview', // PREVIEW: the chooser's live preview plays on the Mac's keyboard (Mac only)
+  'outputRouting']); // OUT: the Output row of a sound and the drone; hidden here, the interface is the Mac's
 
 /**
  * Link one stylesheet from the build's root under `attr` (once) and wait for it.
