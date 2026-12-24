@@ -134,12 +134,8 @@ gets that driver.
 |---|---|
 | `audio_out.*` | opens, follows the default, goes back to the chosen output, reopens a stream that ended. Any system |
 | `audio_driver_ma.cpp` | WASAPI through miniaudio (shared, IAudioClient3 where it gives small buffers), and the silent device |
-<<<<<<< HEAD
 | `midi_io.*`, `midi_api_win.cpp` | ports, ids, hot-plug, clock and notes out; WinMM |
 | `midi_goodbye.h` | quitting: the engine ends what other synths still hold, and the app waits for that before the ports close |
-=======
-| `midi_io.*`, `midi_api_win.cpp` | ports, ids, hot-plug, MIDI out (clock, synths); WinMM |
->>>>>>> win-io
 | `decode_mf.cpp`, `mp4_trim.*` | m4a through Media Foundation; where the music starts and ends |
 | `probe_main.cpp` | `rig-win-probe.exe` |
 
