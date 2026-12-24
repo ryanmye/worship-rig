@@ -1933,3 +1933,22 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **On the site and in Settings:** four rows under More sounds (D100), each with one line and its size. A repository for the files like the
   piano's: README with the credits and CC0, four zips as release assets, no audio in its tree. Needs the owner's yes.
 
+## D103: A place can play a hardware synth (Rig 2.11, lane MIDIOUT, 2026-12-24)
+
+- **A setting of a place, not a kind of instrument**: Edit › a sound › Advanced › MIDI out: the output, the channel, a program (and bank) if wanted,
+  and "Only the synth". So it can double Rig's own sound or take its place, and everything a place has applies: range, octave, transpose, touch,
+  Mono, Chord & Arp, the keyboard it listens to.
+- **The synth gets what the instrument gets.** The notes are taken on their way to the place's instrument, not from the keyboard.
+- **A song names the output by its name**, as the MIDI clock does: CoreMIDI's numbers are one Mac's. Two synths of the same name can't be told apart.
+- **Sent**: notes, sustain (CC 64), bend (with RPN 0 when the song's range isn't 2), CC 1 when the song's mod wheel is free, CC 11 for what the song's wheels
+  and a Fade out do to the place's level. **Not sent**: the fader. A synth's loudness is set at the synth; a fader that also turned it down would leave it
+  down in every song after. The place switched off (or its level at 0) is silent there too.
+- **A plugin's notes stay inside Rig**: their level is not the player's, and MIDI has no word for it.
+- **The program goes out each time the song comes up**, except while old notes still ring there under the same one. Another program ends them first.
+- **Nothing hangs**: every note is written down with where it was struck, and its note-off goes there. Tested by chance: thousands of random presses, songs,
+  settings, cables pulled, PANICs; then a pretend synth must be silent.
+- **In time with Rig's own sound**: stamped with the moment Rig's sound of that instant reaches the output, less the limiter's look-ahead of 6 ms. A hardware
+  synth takes about that long itself; that is a guess, to be checked with one.
+- **A device that sends back what it gets** (MIDI thru, a virtual bus): a message with the bytes just sent to that name is dropped. A finger's note-off never is.
+
+For the owner to say: whether the place's fader should turn the synth down as well (CC 7).

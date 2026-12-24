@@ -1015,6 +1015,25 @@ export function validReach(v) {
   return v[0] <= v[1] ? [v[0], v[1]] : [v[1], v[0]];
 }
 
+/**
+ * MIDIOUT (D103): the external synth a place plays (`slots.<i>.midiOut`): {port: the output's name, channel 1..16,
+ * program? 1..128, bank? 0..16383 (MSB × 128 + LSB; only with a program), only?: true (Rig's own sound is silent)}.
+ * @param {*} v
+ * @returns {object|null|undefined} null = none (absent), undefined = refused
+ */
+export function validMidiOut(v) {
+  if (v === null || v === undefined) return null;
+  if (!isObj(v) || typeof v.port !== 'string' || !v.port.trim() || v.port.length > KEYBOARD_NAME_MAX) return undefined;
+  const whole = (x, lo, hi) => (Number.isInteger(x) && x >= lo && x <= hi ? x : null);
+  const out = { port: v.port, channel: whole(v.channel, 1, 16) ?? 1 };
+  const program = whole(v.program, 1, 128);
+  if (program !== null) out.program = program;
+  const bank = whole(v.bank, 0, 16383);
+  if (program !== null && bank !== null) out.bank = bank;
+  if (v.only === true) out.only = true;
+  return out;
+}
+
 export function normalizeSlot(raw, i) {
   if (!isObj(raw) || !isInstrumentRef(raw.instrument)) return null;
   const inst = auRef(raw.instrument) || { ...raw.instrument, type: raw.instrument.type, id: raw.instrument.id };
@@ -1030,6 +1049,11 @@ export function normalizeSlot(raw, i) {
     const o = validOutputPair(out.output);
     if (o === null || o === undefined) delete out.output;
     else out.output = o;
+  }
+  if (hasOwn(out, 'midiOut')) { // MIDIOUT (D103)
+    const m = validMidiOut(raw.midiOut);
+    if (m) out.midiOut = m;
+    else delete out.midiOut;
   }
   for (const segs of SLOT_EXTRA) {
     const v = getIn(raw, segs);
@@ -3077,6 +3101,10 @@ export function createStore(opts = {}) {
         const v = b === 'keyboard' ? validLayerKeyboard(value) : b === 'channel' ? validLayerChannel(value)
           : validLayerFixed(value);
         return v === undefined ? null : { segs, value: v === null ? undefined : v };
+      }
+      if (b === 'midiOut') { // MIDIOUT (D103): set whole
+        const m = more.length ? undefined : validMidiOut(value);
+        return m === undefined ? null : { segs, value: m === null ? undefined : m };
       }
       if (b === 'output' && more.length === 0) { // OUT (D42): 2..8; null / 1 = Main = absent; else refused
         const o = validOutputPair(value);

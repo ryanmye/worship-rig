@@ -296,7 +296,7 @@ void NoteFx::post(std::uint32_t ch, Command c, std::int64_t frame) {
   c.frame = frame;
   if (C->retire >= 0 && sg.occupantFrame(u) > frame) {
     c.target = static_cast<std::uint32_t>(instSlot(static_cast<std::size_t>(C->slot)));
-    m_.sink().send(c);
+    if (!p_.tapMidi(c, ch)) m_.sink().send(c);  // MIDIOUT (D103)
     return;
   }
   c.target = static_cast<std::uint32_t>(u);

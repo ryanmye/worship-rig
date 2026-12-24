@@ -668,6 +668,47 @@
       }
     },
     {
+      "name": "midiOuts",
+      "kind": "property",
+      "nativeOnly": true,
+      "ref": "engine-bridge/bridge-engine.js",
+      "callers": [
+        "controller.js (midiOutRouting)"
+      ],
+      "effect": "true once hello has answered with the capability 'midiOut'",
+      "bridge": {
+        "local": "hello caps"
+      }
+    },
+    {
+      "name": "setMidiOuts",
+      "kind": "method",
+      "sync": true,
+      "returns": "boolean",
+      "nativeOnly": true,
+      "ref": "engine-bridge/bridge-engine.js",
+      "args": [
+        {
+          "name": "list",
+          "type": "Array<object|null> (the whole list)"
+        },
+        {
+          "name": "when",
+          "type": "number",
+          "units": "engine s",
+          "optional": true,
+          "note": "absent/past = now"
+        }
+      ],
+      "callers": [
+        "controller.js (applyMidiOuts)"
+      ],
+      "bridge": {
+        "op": "song",
+        "field": "midiOut"
+      }
+    },
+    {
       "name": "outputsAvailable",
       "kind": "property",
       "nativeOnly": true,
@@ -7505,7 +7546,8 @@
           "key": "{pc, minor}?",
           "when": "engine s?",
           "inputs": "[{keyboard?, channel?}|null]?",
-          "outputs": "{slots?, drone?}?"
+          "outputs": "{slots?, drone?}?",
+          "midiOut": "(object|null)[]?"
         },
         "reply": "{} | {pairs, channels} (outputs)",
         "order": [
@@ -7515,6 +7557,7 @@
           "timeSig",
           "key",
           "inputs",
+          "midiOut",
           "outputs"
         ],
         "maps": [
@@ -7660,7 +7703,7 @@
       {
         "op": "midi",
         "args": {
-          "action": "'listen'|'route'|'send'",
+          "action": "'listen'|'route'|'send'|'close'",
           "ids": "string[]?",
           "on": "bool?",
           "learn": "object?",
