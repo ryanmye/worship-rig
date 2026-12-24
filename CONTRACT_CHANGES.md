@@ -19013,3 +19013,33 @@ sound of My Samples: the same picture. `DynamicsCompressor::carryToRate`, `Oscil
 swift-unit `testOutputKeeper`; native-shell "without a sound output" (Windows and macOS); core `ratechange` and `outputs` "OUTCOMP"; phase1 shell outputs,
 engine-bridge, favorite-instruments; settings (app, bridge "OUT", mac "Delete sounds"); ui-v6-edit "OUT". `RIG_RATE_IDS="synth/bell organ/church"
 rig_tests -ts=ratechange` hears any of the catalogue.
+
+## SOUNDFX (2.11): up to two effects on one sound (D105)
+
+- **PARAMS** (17 more rows, 131), all `offAbsent` and `native`: `slots.<i>.fx1`, `fx2` (`SOUND_FX`: off, rotary, drive, tremolo, phaser, ensemble,
+  compress); `fxRotarySpeed` 0..1 (0 slow, 1 fast), `fxRotaryStrength` 0.6; `fxDriveAmount` 0.35, `fxDriveTone` 0.5, `fxDriveCabinet` true; `fxTremRate`
+  0.2..12 Hz (4.5), `fxTremSync` (off, 1/2, 1/4, 1/8, 1/8t, 1/16), `fxTremDepth` 0.5, `fxTremPan` true; `fxPhaserRate` 0.05..6 Hz (0.35),
+  `fxPhaserDepth` 0.6, `fxPhaserColor` 0.3; `fxEnsembleAmount` 0.5, `fxEnsembleRate` 0.5; `fxCompAmount` 0.5. The first offAbsent switches that are
+  on when absent. `fx2` equal to `fx1` = off.
+- **Core.** `fx/sound_fx.{h,cpp}` (`SoundFx`: this repository's code, published designs cited at each effect), `fx/sound_fx_spec.h`, service and rows in
+  `fx/sound_fx_register.cpp`. Owned by `SlotChannel`, null without an effect. `StripOp::SoundFx` (Owned `SoundFxChange`: the whole set, coalesced on
+  `slots.<i>.fx`; it carries the `SoundFx` itself to a strip built without) and `FxTempo`. A fresh strip starts with its effects on; a reused one
+  crosses over. A strip with a `SoundFx` has two sides from then on (a mono sound comes in at the panner's -3 dB), so its filters don't start over.
+- **Switching.** An effect comes and goes over the dry sound in 30 ms; another one in the same place waits for the first to be gone. Controls glide, tau
+  30 ms. While the strip sleeps, only the rotors turn. `sameSound` (D91) compares the effects.
+- **Bridge** minor 18 (17 is another lane's), capability `soundFx`, contract 1.12.0; `engine.soundFx`; `get param` reads the rows.
+- **Snapshots** (`SCENE_NOTEFX`): `fx1`, `fx2`, 'off' included; one saved before 2.11 leaves the song's.
+- **Edit** › a sound › Effects (`views/v6/edit/sound-fx.js`), between Room & Echo and Chord & Arp; hidden where `playsSoundFx(engine)` is false. MIDI Learn on
+  a control as everywhere (right-click, or hold).
+- **Measured** (48 kHz, one M4 core, `-O3`):
+
+  | | rotary | drive | tremolo | phaser | ensemble | compressor |
+  |---|---|---|---|---|---|---|
+  | processor, % of a core | 0.12 | 0.27 | 0.02 | 0.11 | 0.08 | 0.03 |
+  | loudness against dry, chords on seven sounds, default | -0.9..+0.8 | -1.3..+0.4 | -0.4..0 | -0.5..+0.1 | -0.8..-0.3 | see below |
+
+  Eight sounds with drive and rotary: 3.3 % of a core. The compressor moves soft and loud together: about +4 dB on a soft electric piano, -3 on a loud
+  organ. Drive, a pure tone, what isn't an overtone: at 0.35 -60 dB or less up to 5.6 kHz, at 1.0 -47 (440 Hz), -58 (1.7 kHz), -40 dB (3.5 and
+  5.6 kHz, louder up there than any sound has).
+- **Not in** the plugin song format.
+- **Tests.** core tests/test_sound_fx.cpp (`soundfx`); shell soundfx; ui-v6-edit "SOUNDFX (D105)".
