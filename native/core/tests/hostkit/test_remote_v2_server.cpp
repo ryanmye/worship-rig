@@ -1741,8 +1741,21 @@ struct SmallApp {
     [[maybe_unused]] int rc = std::system(cmd.c_str());
   }
 };
+#if defined(_WIN32)
+/** A connection made with it set has the segments of an ordinary network (1460 bytes) if Windows does that inside one
+ *  machine; `gSegment` is what came of it. The loopback's own are 64 KB, and its receiver asks for more in such steps. */
+bool gWifiSegments = false;
+int gSegment = 0;
+#endif
 int dialBuf(std::uint16_t port, const char *from, int rcvbuf) {
   const int fd = socket(AF_INET, SOCK_STREAM, 0);
+#if defined(_WIN32)
+  if (gWifiSegments) {
+    const int mtu = 1500, mss = 1460;
+    setsockopt(fd, IPPROTO_IP, IP_USER_MTU, &mtu, sizeof mtu);
+    setsockopt(fd, IPPROTO_TCP, TCP_MAXSEG, &mss, sizeof mss);
+  }
+#endif
   if (rcvbuf) setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof rcvbuf);
   sockaddr_in s{};
   s.sin_family = AF_INET;
@@ -1753,6 +1766,12 @@ int dialBuf(std::uint16_t port, const char *from, int rcvbuf) {
   a.sin_port = htons(port);
   a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   REQUIRE(connect(fd, reinterpret_cast<sockaddr *>(&a), sizeof a) == 0);
+#if defined(_WIN32)
+  if (gWifiSegments) {
+    int len = sizeof gSegment;
+    getsockopt(static_cast<SOCKET>(fd), IPPROTO_TCP, TCP_MAXSEG, reinterpret_cast<char *>(&gSegment), &len);
+  }
+#endif
   return fd;
 }
 std::string staticGet(const std::string &path, const char *ver = "HTTP/1.1") {
@@ -1948,8 +1967,8 @@ struct Reader {
   std::atomic<std::size_t> got{0};
   std::atomic<bool> pause{false}, stop{false}, eof{false};
   std::thread th;
-  Reader(std::uint16_t port, const char *ip, const std::string &path, std::size_t bps) {
-    fd = dialBuf(port, ip, 4096);
+  Reader(std::uint16_t port, const char *ip, const std::string &path, std::size_t bps, int rcvbuf = 4096) {
+    fd = dialBuf(port, ip, rcvbuf);
     sendAll(fd, staticGet(path));
     th = std::thread([this, bps] {
       char buf[16384];
@@ -2043,6 +2062,34 @@ TEST_SUITE("hostkit-remote-round6") {
     sys::closeSocket(fd);
     close(phone);
     close(l);
+  }
+
+  TEST_CASE("Windows: a page load at 24 KB/s keeps its place, on a network with ordinary segments") {
+    SmallApp a;
+    V2Fixture f(true, relaxed(), false, a.app);  // the send buffer Windows gives the app
+    struct Segments {
+      Segments() { gWifiSegments = true; }
+      ~Segments() { gWifiSegments = false; }
+    };
+    std::vector<std::unique_ptr<Reader>> all;
+    {
+      const Segments small;
+      for (const char *ip : {"127.0.0.2", "127.0.0.3", "127.0.0.4"}) {
+        for (int i = 0; i < 4; ++i) {
+          all.push_back(std::make_unique<Reader>(f.port(), ip, "/v/b1/js/huge6.js", 24 * 1024, 64 * 1024));
+        }
+      }
+    }
+    MESSAGE("segments of " << gSegment << " bytes");
+    std::this_thread::sleep_for(std::chrono::milliseconds(8000));  // past what the buffers on both sides hold at once
+    int in = 0;
+    for (int k = 0; k < 8; ++k) {
+      in += staticNewcomer(f.port(), "127.0.0.5") != "HTTP/1.1 503 Service Unavailable";
+      std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    }
+    MESSAGE("newcomers that took a place from a slow load: " << in << " of 8");
+    if (gSegment > 0 && gSegment <= 1460) CHECK(in == 0);
+    else MESSAGE("NOT TESTED: this machine's loopback keeps its large segments");
   }
 #endif
 

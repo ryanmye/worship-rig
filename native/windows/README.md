@@ -149,6 +149,11 @@ Measured in run 51455402618, both systems: 64, 128 and 256 asked, 480 frames gra
 Windows' figures; 440 Hz heard back from the mixer; 60 s without a hole; 48 to 44.1 kHz and back. The switched-off output
 and the callbacks of the device's own size (`noFixedSizedCallback`) came after it.
 
+A hole in the sound: "Copy details" has `late` (our callback came when the card had played all it held), `wentSilent` (the
+engine gave zeros after sound: a note's end, or a fault under a held one) and `longestMs`. Neither moved = Windows' mixer,
+the driver or, in the tests, the recorder. One such hole of 480 frames came on windows-2022 before `late` was compared
+(run 51462749696) and not since.
+
 **Never tried**: a real card and its delay, fewer than 480 frames granted, more than two outputs on hardware, moving
 between two real outputs, unplugging, Bluetooth, sleep, exclusive use by another program, any real MIDI port. Server 2025
 has no MIDI service, so nothing can send into WinMM there; `midiInProc` is one line around the tested function.
