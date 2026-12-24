@@ -48,7 +48,8 @@ export function createMidiClock({ getAccess, getCtx, perfNow, warn = () => {} })
   function outputs() {
     const a = getAccess();
     if (!a || !a.outputs) return [];
-    return [...a.outputs.values()].map((p) => ({ id: p.id, name: p.name || 'MIDI output', state: p.state }));
+    return [...a.outputs.values()].map((p) => ({ id: p.id, name: p.name || 'MIDI output', state: p.state,
+      ...(p.busy ? { busy: true } : {}) })); // busy: Windows, another program holds it
   }
 
   function resolve() {

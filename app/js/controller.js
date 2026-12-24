@@ -670,8 +670,9 @@ export function createController(o) {
   /** What Edit's MIDI out row needs. @returns {{available:boolean, ports:string[]}} the names of the Mac's MIDI outputs */
   function midiOutRouting() {
     if (secondary || engine?.midiOuts !== true) return { available: false, ports: [] };
-    return { available: true, ports: [...new Set(midiClock.outputs().filter((p) => p.state !== 'disconnected')
-      .map((p) => p.name))] };
+    const outs = midiClock.outputs().filter((p) => p.state !== 'disconnected');
+    const busy = outs.filter((p) => p.busy).map((p) => p.name); // Windows only
+    return { available: true, ports: [...new Set(outs.map((p) => p.name))], ...(busy.length ? { busy } : {}) };
   }
   let compOffSent = null; // OUTCOMP (D101): sent once in any case: the core may have an older page's
   /** The choice for the interface in use reaches the core. */

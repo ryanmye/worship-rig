@@ -361,6 +361,52 @@ TEST_SUITE("io-midi") {
     CHECK(late[200] < 3);  // on a shared build machine
   }
 
+  TEST_CASE("the engine's own notes to a synth: program first, each on time, everything off when the app quits") {
+    Ports p;
+    p.out = {port("Juno", "j")};
+    MidiRig r(p);
+    REQUIRE(r.events.waitFor("\"name\":\"Juno\""));
+    r.start(",\"bufferFrames\":128");
+    REQUIRE(r.events.waitFor("\"state\":\"running\""));
+    r.post(R"({"v":1,"op":"prepare","id":3,"patch":{"slots":[{"instrument":{"type":"test","id":"sine"},"gain":1,"params":{},)"
+           R"("midiOut":{"port":"Juno","channel":2,"program":5}},null,null,null]}})");
+    REQUIRE(r.events.waitFor("\"token\":1"));
+    r.post(R"({"v":1,"op":"commit","id":4,"token":1})");
+    CHECK(eventually([&] { return !p.on("j").empty(); }));
+    std::vector<std::uint64_t> pressed;
+    for (int i = 0; i < 20; ++i) {
+      pressed.push_back(winio::nowNs());
+      r.post(R"({"v":1,"op":"play","e":"on","n":)" + std::to_string(40 + i) + R"(,"vel":100})");
+      std::this_thread::sleep_for(std::chrono::milliseconds(13));
+      r.post(R"({"v":1,"op":"play","e":"off","n":)" + std::to_string(40 + i) + "}");
+      std::this_thread::sleep_for(std::chrono::milliseconds(7));
+    }
+    r.post(R"({"v":1,"op":"play","e":"on","n":90,"vel":100})");  // held when the app quits
+    const auto notes = [&](int status) {
+      std::vector<Ports::Sent> l;
+      for (const auto &x : p.on("j"))
+        if (x.bytes[0] == status) l.push_back(x);
+      return l;
+    };
+    REQUIRE(eventually([&] { return notes(0x91).size() == 21; }));
+    REQUIRE(eventually([&] { return notes(0x81).size() == 20; }));
+    CHECK(p.on("j")[0].bytes == std::vector<std::uint8_t>{0xC1, 4});
+    std::vector<double> after;
+    for (int i = 0; i < 20; ++i) {
+      const auto k = static_cast<std::size_t>(i);
+      CHECK(notes(0x91)[k].bytes[1] == 40 + i);
+      CHECK(notes(0x81)[k].bytes[1] == 40 + i);
+      CHECK(notes(0x81)[k].at > notes(0x91)[k].at);
+      after.push_back((static_cast<double>(notes(0x91)[k].at) - static_cast<double>(pressed[k])) / 1e6);
+    }
+    std::sort(after.begin(), after.end());
+    MESSAGE("a played key reaches the synth's driver after: median " << after[10] << " ms, least " << after[0] << ", most " << after[19]);
+    r.post(R"({"v":1,"op":"midi","action":"close"})");
+    win_io_detach(r.io);
+    CHECK(notes(0x81).size() == 21);
+    CHECK(notes(0x81).back().bytes[1] == 90);
+  }
+
   TEST_CASE("a note's end that goes at once never overtakes the note that is still waiting; no tick of now is lost") {
     Ports p;
     p.out = {port("Synth", "s")};
