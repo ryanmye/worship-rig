@@ -70,6 +70,9 @@ function eqBandRows() {
   return rows;
 }
 
+/** SOUNDFX (D105): the effects a sound can have of its own, in the core's order (native/core/src/fx/sound_fx_spec.h). */
+export const SOUND_FX = Object.freeze(['off', 'rotary', 'drive', 'tremolo', 'phaser', 'ensemble', 'compress']);
+
 /** Ordered parameter table (SPEC §4). @type {ReadonlyArray<ParamEntry>} */
 export const PARAMS = Object.freeze([
   // slots
@@ -134,6 +137,27 @@ export const PARAMS = Object.freeze([
   enm('slots.<i>.chord', ['off', 'triad', 'sus2', 'add9', 'open'], 'off', 'Easy Chord',
     { offAbsent: true, native: true }),
   bool('slots.<i>.chordBass', false, 'Easy Chord bass note', { offAbsent: true, native: true }),
+  // SOUNDFX (2.11, D105): up to two effects in a row on the sound, before its level, EQ and sends (native/core/src/fx/
+  // sound_fx.h). fx1 / fx2 say which; the other rows are each effect's own knobs, kept when it is off. All absent at their
+  // default.
+  enm('slots.<i>.fx1', SOUND_FX, 'off', 'Effect 1', { offAbsent: true, native: true }),
+  enm('slots.<i>.fx2', SOUND_FX, 'off', 'Effect 2', { offAbsent: true, native: true }),
+  num('slots.<i>.fxRotarySpeed', 0, 1, 0, 'lin', 'lin', 'Rotary speed', { offAbsent: true, native: true }),
+  num('slots.<i>.fxRotaryStrength', 0, 1, 0.6, 'lin', 'lin', 'Rotary strength', { offAbsent: true, native: true }),
+  num('slots.<i>.fxDriveAmount', 0, 1, 0.35, 'lin', 'lin', 'Drive amount', { offAbsent: true, native: true }),
+  num('slots.<i>.fxDriveTone', 0, 1, 0.5, 'lin', 'lin', 'Drive tone', { offAbsent: true, native: true }),
+  bool('slots.<i>.fxDriveCabinet', true, 'Drive cabinet', { offAbsent: true, native: true }),
+  num('slots.<i>.fxTremRate', 0.2, 12, 4.5, 'Hz', 'log', 'Tremolo speed', { offAbsent: true, native: true }),
+  enm('slots.<i>.fxTremSync', ['off', '1/2', '1/4', '1/8', '1/8t', '1/16'], 'off', 'Tremolo in time',
+    { offAbsent: true, native: true }),
+  num('slots.<i>.fxTremDepth', 0, 1, 0.5, 'lin', 'lin', 'Tremolo depth', { offAbsent: true, native: true }),
+  bool('slots.<i>.fxTremPan', true, 'Tremolo side to side', { offAbsent: true, native: true }),
+  num('slots.<i>.fxPhaserRate', 0.05, 6, 0.35, 'Hz', 'log', 'Phaser speed', { offAbsent: true, native: true }),
+  num('slots.<i>.fxPhaserDepth', 0, 1, 0.6, 'lin', 'lin', 'Phaser depth', { offAbsent: true, native: true }),
+  num('slots.<i>.fxPhaserColor', 0, 1, 0.3, 'lin', 'lin', 'Phaser color', { offAbsent: true, native: true }),
+  num('slots.<i>.fxEnsembleAmount', 0, 1, 0.5, 'lin', 'lin', 'Ensemble amount', { offAbsent: true, native: true }),
+  num('slots.<i>.fxEnsembleRate', 0, 1, 0.5, 'lin', 'lin', 'Ensemble speed', { offAbsent: true, native: true }),
+  num('slots.<i>.fxCompAmount', 0, 1, 0.5, 'lin', 'lin', 'Compressor amount', { offAbsent: true, native: true }),
   // v11-touch: the slot's own touch curve (shared/touch-curve.js), read only while velocityCurve is 'custom'. Absent
   // rows = the defaults (the linear curve), so a slot only carries the ones someone moved.
   num('slots.<i>.touch.shape', TOUCH_RANGE.shape.min, TOUCH_RANGE.shape.max, TOUCH_RANGE.shape.default, 'lin', 'log',

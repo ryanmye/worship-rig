@@ -74,6 +74,7 @@ struct Channel {
   Move fader;                  // sc.faderMove
   double wheel = 1;            // wheel factor last sent
   double morph = 0;            // sc.morph
+  bool soundFx = false;        // SOUNDFX (D105): its strip has effects of its own (built with them, or sent since)
   double zeroSince = NAN;      // retire poll: first audio time seen with no live voice
 };
 
@@ -97,6 +98,8 @@ class SongGraph {
   bool setSlotRow(const ParamRow &row, int slot, double v, double glide, double when, double prevGain);
   /** audio.js eqAudition: true for any slot 0..15 (also empty, T02 #4); the strip hears it when it exists. */
   bool eqAudition(int slot, std::string_view mode, double when);
+  /** SOUNDFX (D105): the effects of the sound that plays in `slot` now. */
+  void applySoundFx(int slot, const fx::SoundFxSpec &spec, double when);
   bool auditioned(int slot) const { return slot >= 0 && slot < kMaxSlots && (bypass_ >> slot & 1u); }
   double setDynamicRange(double range);
   double dynamicRange() const { return dynRange_; }

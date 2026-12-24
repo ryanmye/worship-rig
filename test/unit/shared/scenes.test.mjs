@@ -25,7 +25,7 @@ test('constants: at most 5 scenes (D98), a glide inside the agreed 300–800 ms'
   assert.ok(SCENE_GLIDE_SEC >= 0.3 && SCENE_GLIDE_SEC <= 0.8);
 });
 
-const OFF = { arp: 'off', chord: 'off' }; // ARP (D76)
+const OFF = { arp: 'off', chord: 'off', fx1: 'off', fx2: 'off' }; // ARP (D76), SOUNDFX (D105)
 
 test('normalizeScene / normalizeScenes: clamps, drops junk, absent when empty, idempotent', () => {
   assert.equal(normalizeScene(null), null);

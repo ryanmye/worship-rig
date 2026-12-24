@@ -25,7 +25,8 @@
 // in `play {e:'level'}`)
 // OUTCOMP (D101): 1.10.0 = the song's compressor per output pair (additive: hello minor 16, capability 'outputComp':
 // `config {compOff}`)
-export const CONTRACT_VERSION = '1.10.0';
+// SOUNDFX (D105): 1.12.0 = effects of one sound (additive: hello minor 18, capability 'soundFx': the rows slots.<i>.fx*)
+export const CONTRACT_VERSION = '1.12.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -284,6 +285,10 @@ export const METHODS = [
       az: 'deg -180..180 (0 in front, 90 right)', el: 'deg -30..75', dist: 'm 2..60', width: 'deg 0..120' } }),
       a('secs', 's', { optional: true })],
     callers: ['controller.js (pluginSpot)'], bridge: { op: 'play', e: 'spot' } },
+  // SOUNDFX (D105, minor 18, capability 'soundFx'): the rows slots.<i>.fx* are played
+  { name: 'soundFx', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['views/v6/edit/sound-fx.js (playsSoundFx)'],
+    effect: "true once hello has answered with the capability 'soundFx'", bridge: { local: 'hello caps' } },
   // OUTCOMP (D101, minor 16, capability 'outputComp'): the output pairs that the song's compressor leaves alone
   { name: 'outputComp', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (outputRouting)'],
@@ -445,6 +450,9 @@ export const PARAM_BEHAVIOUR = [
   { match: '^slots\\.<i>\\.(arp|arpRate|arpOctaves|arpLength|arpFeel|chord|chordBass)$', co: null,
     smoothing: 'none (a running arpeggio from its next step; a chord from the next key)',
     drives: 'note effects between the keys and the instrument (model/notefx)', ref: 'native only (D76)' },
+  { match: '^slots\\.<i>\\.fx', co: 'slots.<i>.fx',
+    smoothing: 'an effect comes and goes over the dry sound in 30 ms; knobs glide, tau 30 ms; rotors take their own time',
+    drives: "the sound's own effects, before its fader, EQ and sends", ref: 'fx/sound_fx.h (D105)' },
   { match: '^slots\\.<i>\\.bendEnabled$', co: null, smoothing: 'immediate inst.setBend', drives: 'instrument bend',
     ref: 'audio.js:1215' },
   { match: '^slots\\.<i>\\.(octave|transpose|lowNote|highNote|sustain|mono|velocityCurve)$', co: null,

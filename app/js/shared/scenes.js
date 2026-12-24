@@ -8,6 +8,7 @@
 //                                      (D26.1) sends {reverb?, delay?} = slots.<i>.sends.reverb / .delay
 //                                      (D76) arp / chord: the slot's Arpeggiator order and Easy Chord kind as it
 //                                      played, 'off' included; their other settings are the song's
+//                                      (D105) fx1 / fx2: the sound's own effects, the same way
 //   drone    = {gain?, mode?, keyShift?}  the drone level; (D26.1) mode 'off' | 'synth' | 'files' (ON + sound: Synth
 //                                      / My Pads); (D26.1a) keyShift {semis 0..11, minor?}: a key chosen for this
 //                                      snapshot in the Save / Update dialog, relative to the song's key (song.hearIn;
@@ -54,8 +55,8 @@ export const SCENE_GLIDE_SEC = 0.5;
 export const SCENE_STEP_SEC = 0.05;
 /** D26.1: the sends a scene keeps per instrument (Space, Echo; not the chorus). */
 export const SCENE_SENDS = Object.freeze(['reverb', 'delay']);
-/** ARP (D76): the note effects a scene switches per instrument; a song keeps an off one absent, a scene holds 'off'. */
-export const SCENE_NOTEFX = Object.freeze(['arp', 'chord']);
+/** ARP (D76), SOUNDFX (D105): what a scene switches per instrument, their settings being the song's; a song keeps an off one absent, a scene holds 'off'. */
+export const SCENE_NOTEFX = Object.freeze(['arp', 'chord', 'fx1', 'fx2']); // fx1 / fx2: SOUNDFX (D105)
 /**
  * D26.1: the Space room and the Echo a scene keeps: exactly the rows shared/fx-presets.js SPACE_PRESETS / ECHO_PRESETS
  * set, so a scene holds whichever preset (or "Custom" setting) and its level was playing.
@@ -531,7 +532,7 @@ export function withoutScene(scenes, n) {
   return list;
 }
 
-const SLOT_TWEAK_RE = /^slots\.(0|[1-9]\d?)\.(gain|muted|sends\.reverb|sends\.delay|arp|chord)$/;
+const SLOT_TWEAK_RE = /^slots\.(0|[1-9]\d?)\.(gain|muted|sends\.reverb|sends\.delay|arp|chord|fx1|fx2)$/;
 const FX_RE = /^fx\.(reverb|delay)\.([A-Za-z]+)$/;
 
 /**
@@ -560,7 +561,7 @@ export function sceneHolds(scene, path) {
   return !!m && SCENE_FX[m[1]].includes(m[2]) && holdsFx(scene, m[1], m[2]);
 }
 
-const REL_SEND_RE = /^patch\.slots\.(0|[1-9]\d?)\.(sends\.(?:reverb|delay)|arp|chord)$/;
+const REL_SEND_RE = /^patch\.slots\.(0|[1-9]\d?)\.(sends\.(?:reverb|delay)|arp|chord|fx1|fx2)$/;
 const REL_FX_RE = /^patch\.fx\.(reverb|delay)(?:\.([A-Za-z]+))?$/;
 
 /**

@@ -285,7 +285,8 @@ static bool sameSound(const SlotPatch &a, const SlotPatch &b) {
                    (!std::isfinite(a.release) || a.release == b.release);
   return a.gain == b.gain && a.pan == b.pan && a.width == b.width && std::equal(a.sends, a.sends + 3, b.sends) && rel &&
          a.bendEnabled == b.bendEnabled && std::equal(a.spec.eq.bands, a.spec.eq.bands + kEqBands, b.spec.eq.bands) &&
-         a.spec.eq.cutHz == b.spec.eq.cutHz && a.spec.eq.hiCutHz == b.spec.eq.hiCutHz;
+         a.spec.eq.cutHz == b.spec.eq.cutHz && a.spec.eq.hiCutHz == b.spec.eq.hiCutHz &&
+         (a.fx == b.fx || (!a.fx.any() && !b.fx.any()));  // SOUNDFX (D105)
 }
 
 std::uint32_t SongGraph::prepare(PatchSpec &&patch, std::uint32_t token, const SwitchOptions &o) {
@@ -462,6 +463,7 @@ void SongGraph::applyReused(Channel &c, const SlotPatch &cfg, const SlotPatch &p
     sendSlotEq(m_, c.slot, cfg.spec.eq, t);
   }
   for (unsigned k = 0; k < kSendBuses; ++k) m_.moveParam(s, kStripSendReverb + k, cfg.sends[k], when, 0);
+  if (!(cfg.fx == prev.fx)) applySoundFx(c.slot, cfg.fx, when);  // SOUNDFX (D105)
   if (c.hasInst) {
     if (const inst::CatalogueEntry *e = inst::findCatalogue(cfg.instType, cfg.instId)) {
       for (std::size_t k = 0; k < e->params.size(); ++k) {
@@ -594,6 +596,7 @@ bool SongGraph::commit(std::uint32_t token, double when) {
     c.live = c.hasInst || b.strip;
     if (!c.live) continue;
     slots_[i] = std::move(c);
+    slots_[i].soundFx = b.strip && slots_[i].cfg.fx.any();  // SOUNDFX (D105)
     if (b.strip) applyFresh(slots_[i], when);
   }
   m_.active_ = std::move(plan->patch);
@@ -661,6 +664,12 @@ bool SongGraph::setSlotRow(const ParamRow &row, int slot, double v, double glide
   return key == "octave" || key == "transpose" || key == "lowNote" || key == "highNote" || key == "sustain" ||
          key == "mono" || key == "velocityCurve" || key.rfind("touch.", 0) == 0 || key == "pedalHold" ||
          key == "attack";
+}
+
+void SongGraph::applySoundFx(int slot, const fx::SoundFxSpec &spec, double when) {  // SOUNDFX (D105)
+  Channel &c = slots_[slot];
+  if (!c.live || (!c.soundFx && !spec.any())) return;  // knobs of effects that are off: the patch has them
+  if (sendSoundFx(m_, slot, spec, !c.soundFx, when)) c.soundFx = true;
 }
 
 bool SongGraph::eqAudition(int slot, std::string_view mode, double when) {

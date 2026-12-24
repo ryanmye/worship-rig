@@ -220,6 +220,20 @@
 .v6.v6-edit .v6e-notes .toggle { min-height: 44px; }
 .v6.v6-edit .v6e-arpbox { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
 .v6.v6-edit .v6e-arpbox > .ev2-ws { flex: 1 1 200px; max-width: 420px; }
+/* SOUNDFX (D105): Effects */
+.v6.v6-edit .v6e-sfx [hidden] { display: none; }
+.v6.v6-edit .v6e-cn[hidden] { display: none; }
+.v6.v6-edit .v6e-sfx-row, .v6.v6-edit .v6e-sfx-starts { display: flex; flex-direction: column; gap: 10px; }
+.v6.v6-edit .v6e-sfx-card { display: flex; flex-direction: column; gap: 10px; padding: 8px 12px 12px; border-radius: 12px;
+  background: var(--panel-2); border: 1px solid var(--line); }
+.v6.v6-edit .v6e-sfx-name { flex: 1 1 auto; font-size: 15px; }
+.v6.v6-edit .v6e-sfx-knobs { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; }
+.v6.v6-edit .v6e-sfx-knobs > .ev2-ws { flex: 1 1 200px; max-width: 420px; }
+.v6.v6-edit .v6e-sfx :is(.btn, .toggle) { min-height: 44px; }
+.v6.v6-edit .v6e-sfx-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.v6.v6-edit .v6e-sfx-add { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  height: auto; padding: 8px 12px; text-align: left; white-space: normal; }
+.v6.v6-edit .v6e-sfx-add small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .v6.v6-edit .v6e-advrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .v6.v6-edit .v6e-tonehost { min-height: 0; }

@@ -169,7 +169,7 @@ test('captureScene / applyScene (D26.1): what a scene keeps, and the song as it 
   assert.deepEqual(sc.slots.slice(0, 2), [
     ...[0, 1].map((i) => ({ gain: own.patch.slots[i].gain,
       sends: { reverb: own.patch.slots[i].sends.reverb, delay: own.patch.slots[i].sends.delay },
-      arp: 'off', chord: 'off' })), // ARP (D76): off too, so a snapshot turns a note effect off again
+      arp: 'off', chord: 'off', fx1: 'off', fx2: 'off' })), // ARP (D76): off too, so a snapshot turns a note effect off again
   ], 'chorus send not kept');
   assert.deepEqual(sc.drone, { gain: own.drone.gain, mode: own.drone.mode }, 'D26.1a: no key unless one is chosen');
   assert.deepEqual(captureScene(own, { keyShift: { semis: 3 } }).drone.keyShift, { semis: 3 });

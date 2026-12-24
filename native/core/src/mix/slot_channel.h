@@ -2,6 +2,8 @@
 // it in mix/slot_channel.cpp and registers kind "strip" (replacing the builtin skeleton strip of
 // graph/builtin_units.cpp, which only has fader -> SlotEq -> pan).
 //
+// SOUNDFX (D105): a sound with effects of its own has them first: in -> effects (fx/sound_fx.h) -> fader -> ...
+//
 // Chain (contract 3.1-3.3): in (instrument, armed while voices live) -> fader -> wheel -> width (M/S) -> SlotEq ->
 // pan -> out; sends are post-pan: io.sends[kSendReverb|kSendDelay|kSendChorus] += out * send gain.
 // Construction: from UnitSpec::patch->slots[UnitSpec::channel] (gain, pan, width x instrument widthDefault, sends,
@@ -37,6 +39,8 @@ enum class StripOp : std::uint16_t {
   // T02 appends below; values are stable once used.
   SetSlotWidth,  // f.a = slot width (0..1.5), f.b = when: rampTo tau 15 ms on the effective width (x widthDefault)
   Placed,        // SURROUND (D75): ptr = PlacedStrip (Owned): the half that takes a plugin's placed voices (io.placed)
+  SoundFx,       // SOUNDFX (D105): ptr = SoundFxChange (Owned): the sound's effects now
+  FxTempo,       // f.a = the song's tempo (0 = none), for a tremolo in time
 };
 
 struct UnitEnv;

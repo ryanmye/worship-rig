@@ -1271,6 +1271,15 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * SOUNDFX (D105): true once the core said it plays the effects of one sound (slots.<i>.fx*): hello capability 'soundFx'
+   * (minor 18).
+   * @returns {boolean}
+   */
+  get soundFx() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('soundFx'));
+  }
+
+  /**
    * ATTACK (D73): true once the core said it moves the level of a plugin's own notes (`play {e:'level'}`): hello
    * capability 'noteLevel' (minor 10).
    * @returns {boolean}

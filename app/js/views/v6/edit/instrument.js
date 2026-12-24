@@ -15,7 +15,7 @@ import {
   h, setText, getIn, relOf, hasParam, signed, pct, semitones, formatInstrumentParam, createBinder, wordSlider,
   sentence, spaceNoun,
 } from '../../edit/lib.js';
-import { defaultSlot, describe, formatValue } from '../../../shared/params.js';
+import { PARAMS, defaultSlot, describe, formatValue } from '../../../shared/params.js';
 import { noteName, keyName } from '../../../shared/music.js';
 import { SPACE_PRESETS, ECHO_PRESETS, matchPreset } from '../../../shared/fx-presets.js';
 import {
@@ -39,6 +39,7 @@ import { browserEngine } from '../drone-sound.js';
 import { choice } from './choice.js'; // UI-26: ≤ 5 options = segmented buttons
 import { layerInput, layerFixed } from '../../edit/layer-input.js'; // KBD (D42) Played from; TOUCH2 Fixed value
 import { outputPick, pairLabel } from '../../edit/output-pick.js'; // OUT (D42)
+import { buildSoundFx, playsSoundFx, soundFxSummary } from './sound-fx.js'; // SOUNDFX (D105)
 
 /**
  * The category list (D18). `dot` = the slot-relative fields compared with the Revert snapshot for the row's dot (U5b,
@@ -56,6 +57,8 @@ export const CATEGORIES = Object.freeze([
   { id: 'sustain', label: 'Sustain', blurb: 'what the sustain pedal does to it', dot: ['sustain', 'release',
     'pedalHold'] },
   { id: 'sends', label: 'Room & Echo', blurb: 'how much of it goes into the shared effects', dot: ['sends'] },
+  { id: 'fx', label: 'Effects', blurb: 'only this sound goes through them', // SOUNDFX (D105): hidden without a core that
+    dot: PARAMS.filter((e) => e.path.startsWith('slots.<i>.fx')).map((e) => e.path.slice(10)) }, // plays them (hasCat)
   { id: 'notes', label: 'Chord & Arp', blurb: 'one key plays a chord; held keys play in turn', // ARP (D76)
     dot: ['chord', 'chordBass', 'arp', 'arpRate', 'arpOctaves', 'arpLength', 'arpFeel'] },
   { id: 'adv', label: 'Advanced', blurb: 'pan, width, fade in, transpose, voices and its own settings',
@@ -248,6 +251,7 @@ export function categorySummary(cat, slot, meta, i) {
       const chorus = ch > 0.0005 ? ` · chorus ${pct(ch)}` : '';
       return `${pct(Number(s.reverb) || 0)} · ${pct(Number(s.delay) || 0)}${chorus}`;
     }
+    case 'fx': return soundFxSummary(slot); // SOUNDFX (D105)
     case 'notes': { // ARP (D76)
       const on = (opts, v) => opts.find((o) => o.value === v)?.label;
       const parts = [];
@@ -351,7 +355,7 @@ export function mountInstrument(host, ctx, opts, env) {
     navRecs.set(c.id, { el: b, dot, sum });
   }
   nav.addEventListener('keydown', (e) => {
-    const ids = CATEGORY_IDS;
+    const ids = CATEGORY_IDS.filter(hasCat);
     const k = ids.indexOf(e.target?.dataset?.cat);
     if (k < 0) return;
     const portrait = navIsRow();
@@ -421,12 +425,14 @@ export function mountInstrument(host, ctx, opts, env) {
   if (ctx.controller) ctx.listen(ctx.controller, 'scene-move', renderStrip); // SNAPTIME: a snapshot coming in
 
   // ---------------------------------------------------------------- category state
-  let cat = CATEGORY_IDS.includes(env.prefs.cat) ? env.prefs.cat : 'sound';
+  /** SOUNDFX (D105): Effects is there only where something plays them. */
+  const hasCat = (id) => id !== 'fx' || playsSoundFx(ctx.engine);
+  let cat = CATEGORY_IDS.includes(env.prefs.cat) && hasCat(env.prefs.cat) ? env.prefs.cat : 'sound';
   /** The mounted pane: its binder, cleanup list and the controls a token / focus reaches. */
   let pane = null;
   let paneKey = '';
   function choose(id, { persist = false } = {}) {
-    if (!CATEGORY_IDS.includes(id)) return;
+    if (!CATEGORY_IDS.includes(id) || !hasCat(id)) return;
     if (persist) env.prefs.setCat(id);
     if (id === cat && pane) return;
     cat = id;
@@ -477,6 +483,7 @@ export function mountInstrument(host, ctx, opts, env) {
       case 'touch': body = buildTouch(binder); break;
       case 'sustain': body = buildSustain(binder, slot, meta); break;
       case 'sends': body = buildSends(binder); break;
+      case 'fx': body = buildSoundFx({ binder, C, ctx, i, slotOf, meta }); break; // SOUNDFX (D105)
       case 'notes': body = buildNotes(binder); break;
       default: body = buildAdvanced(binder, slot, meta);
     }
@@ -1381,7 +1388,8 @@ export function mountInstrument(host, ctx, opts, env) {
       r.el.classList.toggle('on', sel);
       r.el.tabIndex = sel ? 0 : -1;
       r.el.disabled = !slot;
-      setText(r.sum, slot ? categorySummary(c.id, c.id === 'sends' || c.id === 'notes' ? heard : slot, meta, i) : '');
+      r.el.hidden = !hasCat(c.id);
+      setText(r.sum, slot ? categorySummary(c.id, c.id === 'sends' || c.id === 'notes' || c.id === 'fx' ? heard : slot, meta, i) : '');
       r.dot.hidden = !slot || !dots.has(c.id);
     }
     const orient = navIsRow() ? 'horizontal' : 'vertical';

@@ -10,7 +10,7 @@ import { scenesOf, sceneNameOf, applyScene, SCENE_NAME_MAX } from '../../shared/
 import { gainToDb, describe } from '../../shared/params.js';
 import { SPACE_PRESETS, ECHO_PRESETS, matchPreset } from '../../shared/fx-presets.js';
 import { keyName, mod12 } from '../../shared/music.js';
-import { slotMuteState, noteFxWord } from './perform-lib.js';
+import { slotMuteState, noteFxWord, hasSoundFx } from './perform-lib.js';
 import { button, COME_IN_KEY } from './lib.js';
 
 /** Level change (dB, the mean over the instruments that play in both) that makes a suggestion "louder" / "softer". */
@@ -328,6 +328,9 @@ export function saveSnapshotDialog(v, o = {}) {
         // ARP (D76): named only in a song that uses one
         live.patch.slots.some(noteFxWord) || song.patch.slots.some(noteFxWord)
           ? keepRow('Chord & Arp', 'which instruments play chords or arpeggios', true, 'v6-keeps-notefx') : null,
+        // SOUNDFX (D105): the same
+        live.patch.slots.some(hasSoundFx) || song.patch.slots.some(hasSoundFx)
+          ? keepRow('Effects', 'which sounds go through effects of their own', true, 'v6-keeps-soundfx') : null,
         keepRow('Room and Echo', `${spaceEcho}, with their levels`, true, 'v6-keeps-fx'),
         (() => {
           // UI6-snap O5: the title says what is always kept; the key is the choice below (it follows the song's key

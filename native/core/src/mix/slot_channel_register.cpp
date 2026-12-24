@@ -121,6 +121,14 @@ bool sendSlotEqStored(Model &m, int slot, const SlotEqSpec &spec) {
   return m.sendOwned(stripSlot(static_cast<std::size_t>(slot)), opOf(StripOp::SetEq), p, -1.0, kEqChangeStore);
 }
 
+bool sendSoundFx(Model &m, int slot, const fx::SoundFxSpec &spec, bool make, double when) {
+  if (!hasStrip(m, slot)) return false;
+  auto *p = new SoundFxChange();
+  p->spec = spec;
+  if (make) p->made = std::make_unique<fx::SoundFx>(fx::SoundFxSpec{}, m.song().tempo, m.sink().timeBase().sampleRate);
+  return m.sendOwned(stripSlot(static_cast<std::size_t>(slot)), opOf(StripOp::SoundFx), p, when);
+}
+
 bool sendPlacedStrip(Model &m, UnitSlot strip, const SlotEqSpec &eq, double when) {
   if (m.attachedKind(strip).empty()) return false;
   return m.sendOwned(strip, opOf(StripOp::Placed), new PlacedStrip(eq), when);
