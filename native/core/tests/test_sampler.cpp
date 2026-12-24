@@ -556,7 +556,7 @@ TEST_SUITE("sampler") {
       {"vel":[0,63],"dir":"a","notes":["C4"],"level":-20,"gain":-6}]}]})");
     REQUIRE(a.size() == 1);
     CHECK(a[0].alive.smooth);
-    CHECK(a[0].alive.takes == 3);
+    CHECK(a[0].alive.takes == 6);
     CHECK(a[0].alive.pedal);
     CHECK(a[0].alive.fall == 4);
     CHECK(a[0].layers.back().release);

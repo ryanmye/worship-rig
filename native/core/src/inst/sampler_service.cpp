@@ -38,6 +38,7 @@ struct SamplerService::Load {
   struct Entry {
     std::size_t layer = 0;
     int midi = 60;
+    double loopFrom = 0, loopTo = 0;  // LOOPS (D104)
     std::string key;
     const SampleBuffer *buf = nullptr;  // carries one cache reference (requestJob takeRef)
     samples::SampleJob job;             // FULLER: to ask again
@@ -111,7 +112,24 @@ const samples::SamplerDef *SamplerService::def(const std::string &id) {
   return cs ? cs->registry().find(id) : nullptr;
 }
 
+namespace {
+/** LOOPS (D104): where the loop is in the decoded buffer, whose start was trimmed. None in one that was cut before its end:
+ *  that has a fade there, so it plays out as ever until the whole one is decoded. */
+void loopIn(SamplerZones::Sample &z, double from, double to) {
+  const auto *st = static_cast<const samples::Stored *>(z.buf);  // the cache makes no other
+  if (!st || !(to > from) || st->capped) return;
+  const double a = from - st->onsetTrim, b = to - st->onsetTrim;
+  if (a < 0 || b > static_cast<double>(st->frames) / st->sampleRate) return;
+  z.loopFrom = a, z.loopTo = b;
+}
+}  // namespace
+
 SamplerZones *SamplerService::makeTable(Load &ld, bool final) {
+  const auto zone = [](const Load::Entry &e, const SampleBuffer *b) {
+    SamplerZones::Sample z{e.midi, b};
+    loopIn(z, e.loopFrom, e.loopTo);
+    return z;
+  };
   auto *z = new SamplerZones();
   z->instSeq = ld.instSeq;
   z->leases = leases_;
@@ -124,7 +142,7 @@ SamplerZones *SamplerService::makeTable(Load &ld, bool final) {
       if (!final && !b && cs && e.key != e.job.url) {
         // NEXTSONG: the same sample decoded shorter (as a neighbour's are) plays until the long one is there
         b = cs->cache().acquire(e.job.url);
-        if (b) L.samples.push_back({e.midi, b});
+        if (b) L.samples.push_back(zone(e, b));
         continue;
       }
       if (!b) continue;
@@ -138,7 +156,7 @@ SamplerZones *SamplerService::makeTable(Load &ld, bool final) {
         e.buf = nullptr;  // the reference moves into the table
         e.have = true;
       }
-      L.samples.push_back({e.midi, b});
+      L.samples.push_back(zone(e, b));
     }
     std::stable_sort(L.samples.begin(), L.samples.end(),
                      [](const SamplerZones::Sample &a, const SamplerZones::Sample &b) { return a.midi < b.midi; });
@@ -180,7 +198,8 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
   s.seed = env.seed;
   if (d->alive.smooth)
     for (const samples::Layer &l : d->layers)
-      if (!l.release) s.curve.emplace_back((l.lo + l.hi) / 2.0, l.level);
+      if (const double mid = (l.lo + l.hi) / 2.0; !l.release && (s.curve.empty() || s.curve.back().first != mid))
+        s.curve.emplace_back(mid, l.level);  // LOOPS (D104): takes of one layer are one point
   s.gainTrimDb = d->gainTrimDb;
   s.undampedFrom = d->undampedFrom;
   s.instSeq = spec.instSeq;
@@ -220,6 +239,7 @@ Unit *SamplerService::build(const UnitEnv &env, const UnitSpec &spec) {
       Load::Entry e;
       e.layer = li;
       e.midi = smp.midi;
+      e.loopFrom = smp.loopFrom, e.loopTo = smp.loopTo;
       e.key = bc.keyOf(smp.url, smp.midi, d->decodeOpts.maxSec);
       e.job.url = smp.url;
       e.job.midi = smp.midi;
@@ -420,6 +440,7 @@ void SamplerService::lookReach(double t) {
         Load::Entry e;
         e.layer = l;
         e.midi = smp.midi;
+        e.loopFrom = smp.loopFrom, e.loopTo = smp.loopTo;
         e.job = {smp.url, smp.midi, ld->opts};
         e.key = cs->cache().keyOf(smp.url, smp.midi, ld->opts.maxSec);
         add.push_back(ld->entries.size());
