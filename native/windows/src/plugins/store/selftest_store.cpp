@@ -75,28 +75,53 @@ void SelfTest::store() {
   }
   ui([&] { app_.testFolder_.clear(); });
 
+  // ---- More sounds, by its own buttons: Get, it plays, Remove
   r = js(R"JS(
-    const P = window.rig.plugins, id = 'com.ryanmye.concert-grand-small';
-    const c = await P.catalog(false);
-    const offer = (c.packs || []).find((x) => x.id === id);
-    if (!offer) return { why: 'not in More sounds', packs: (c.packs || []).map((x) => x.id) };
+    const id = 'com.ryanmye.concert-grand-small', q = (t) => document.querySelector(`[data-testid="${t}"]`);
+    const until = async (f, ms) => { const end = Date.now() + ms; let v; while (!(v = f()) && Date.now() < end) await new Promise((r) => setTimeout(r, 100)); return v; };
+    window.__rig.ctx.openSettings({ section: 'samples' });
+    const list = await until(() => q('more-sounds') && !q('more-sounds').hidden && q('more-sounds'), 15000);
+    if (!list) return { why: 'no More sounds in Settings' };
+    for (const seg of list.querySelectorAll('.seg')) if (!q(`pack-get-${id}`)) seg.click(); // the sizes of one piano
+    if (!q(`pack-get-${id}`)) return { why: 'no Get for the small piano', rows: list.innerText.slice(0, 500) };
+    const before = list.innerText;
     const s = Date.now();
-    const put = await P.installAvailable(id);
-    let p = {};
-    while (put.ok && Date.now() - s < 300000) {
-      p = (await P.list()).plugins.find((x) => x.id === id) || {};
-      if (p.soundPack && (p.soundPack.state === 'ready' || p.soundPack.why)) break;
-      await new Promise((f) => setTimeout(f, 500));
-    }
-    const ids = await P.soundIds(id);
-    const gone = await P.remove(id, true);
-    return { put, state: p.soundPack && p.soundPack.state, why: p.soundPack && p.soundPack.why, ids, gone, seconds: Math.round((Date.now() - s) / 1000) };
-  )JS", 420000, &e);
-  const J j = J::parse(r).value_or(J());
-  const bool offline = !j["put"]["ok"].yes() && j["put"]["code"].str() == "download";
-  row("more-sounds", offline || (j["state"].str() == "ready" && j["ids"]["known"].yes() && j["ids"]["ids"].size() > 0 && j["gone"]["ok"].yes() &&
-                                 j["gone"]["soundsStayed"].none()),
-      (offline ? "NOT TESTED: " : "") + (e.empty() ? r.substr(0, 700) : e));
+    q(`pack-get-${id}`).click();
+    let bar = false;
+    const done = await until(() => { bar = bar || !!q(`pack-bar-${id}`); return !bar ? null : q(`pack-remove-${id}`) || /didn’t come/.test(q('packs-status').textContent) && q('packs-status'); }, 300000);
+    const here = !!q(`pack-remove-${id}`);
+    const ids = here ? (await window.rig.plugins.soundIds(id)).ids : [];
+    return { got: here, bar, offline: !here && !!done, row: (done && done.closest('.st-pack') || list).innerText.slice(0, 300), said: q('packs-status').textContent, ids, before: before.slice(0, 200),
+      seconds: Math.round((Date.now() - s) / 1000) };
+  )JS", 330000, &e);
+  const J got = J::parse(r).value_or(J());
+  if (got["offline"].yes()) {
+    row("more-sounds", true, "NOT TESTED: " + r.substr(0, 700));
+    return disk::remove(work);
+  }
+  picture("more-sounds");
+  js("const { store, controller } = window.__rig; window.__rig.ctx.closeSettings(); const id = store.get().settings.currentSongId;"
+     "store.set(`songs.${id}.patch.slots.0.instrument`, { type: 'sampler', id: 'user:" + got["ids"].at(0).str() + "' }); await new Promise((r) => setTimeout(r, 6000)); controller.perform.noteOn(60, 100);", 12000);
+  const float sound = loudest(1500);
+  const auto kept = [&] { return disk::names(app_.paths_.samples).value_or(std::vector<std::string>()).size(); };
+  const size_t with = kept();
+  const std::string out = js(R"JS(
+    const id = 'com.ryanmye.concert-grand-small', q = (t) => document.querySelector(`[data-testid="${t}"]`);
+    const until = async (f, ms) => { const end = Date.now() + ms; let v; while (!(v = f()) && Date.now() < end) await new Promise((r) => setTimeout(r, 100)); return v; };
+    window.__rig.controller.perform.noteOff(60);
+    window.__rig.controller.panic();
+    window.__rig.ctx.openSettings({ section: 'samples' });
+    (await until(() => q(`pack-remove-${id}`), 10000))?.click();
+    const asked = (await until(() => q('pack-ask'), 10000))?.textContent;
+    q('pack-remove-yes')?.click();
+    const back = await until(() => q(`pack-get-${id}`), 30000);
+    const said = q('packs-status').textContent;
+    window.__rig.ctx.closeSettings();
+    return { asked, back: !!back, said };
+  )JS", 60000, &e);
+  const J gone = J::parse(out).value_or(J());
+  row("more-sounds", got["got"].yes() && got["bar"].yes() && got["ids"].size() > 0 && sound > 0.005f && gone["back"].yes() && gone["asked"].str().find("Recycle Bin") != std::string::npos && kept() + 1 == with,
+      r.substr(0, 900) + "; it plays: " + std::to_string(sound) + "; " + (e.empty() ? out : e) + "; folders in My Samples " + std::to_string(with) + ", then " + std::to_string(kept()));
   disk::remove(work);
 }
 

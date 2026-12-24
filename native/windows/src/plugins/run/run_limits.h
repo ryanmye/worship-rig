@@ -79,6 +79,9 @@ class EventWindow {
     for (int i = 0; i < std::min(n, 10000); ++i) times_.push_back(now);
     return static_cast<int>(times_.size());
   }
+  int count(double now) const {
+    return static_cast<int>(std::count_if(times_.begin(), times_.end(), [&](double t) { return now - t < window_; }));
+  }
   void clear() { times_.clear(); }
 
  private:

@@ -31,7 +31,7 @@ std::string PluginWindow::open() {
     c.lpszClassName = kClass;
     RegisterClassExW(&c);
   }
-  const bool unseen = host_.app().unseen;
+  const bool unseen = host_.unseen();
   const std::wstring title = wide(rigplug::windowTitle(runner_->manifest().name));
   hwnd_ = CreateWindowExW(unseen ? WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE : 0, kClass, title.c_str(), WS_OVERLAPPEDWINDOW, 0, 0, 400, 300, nullptr,
                           nullptr, host_.app().instance, this);
@@ -94,7 +94,7 @@ std::string PluginWindow::open() {
 /** In front and with the keyboard, because the person asked; a click on Worship Rig puts that back in front. */
 void PluginWindow::front() {
   if (!hwnd_) return;
-  if (host_.app().unseen) {
+  if (host_.unseen()) {
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     return;
   }
@@ -114,7 +114,7 @@ static BOOL CALLBACK addScreen(HMONITOR m, HDC, LPRECT, LPARAM p) {
 }
 
 void PluginWindow::place() {
-  if (host_.app().unseen) {
+  if (host_.unseen()) {
     SetWindowPos(hwnd_, nullptr, -4000, 1000, 640, 480, SWP_NOZORDER | SWP_NOACTIVATE);
     return;
   }
@@ -138,7 +138,7 @@ void PluginWindow::save() {
   KillTimer(hwnd_, kSave);
   saving_ = false;
   RECT r{};
-  if (host_.app().unseen || !IsWindowVisible(hwnd_) || IsIconic(hwnd_) || IsZoomed(hwnd_) || !GetWindowRect(hwnd_, &r)) return;
+  if (host_.unseen() || !IsWindowVisible(hwnd_) || IsIconic(hwnd_) || IsZoomed(hwnd_) || !GetWindowRect(hwnd_, &r)) return;
   host_.plugins().setWindowFrame(id_, {static_cast<double>(r.left), static_cast<double>(r.top), static_cast<double>(r.right - r.left), static_cast<double>(r.bottom - r.top)});
 }
 
@@ -220,7 +220,7 @@ bool PluginWindow::key(UINT vk, bool down, bool repeat) {
 
 /** This window has the keyboard and Windows had a key or a click just now. */
 bool PluginWindow::hadInput() const {
-  if (host_.app().unseen) return false;
+  if (host_.unseen()) return false;
   LASTINPUTINFO i{sizeof i, 0};
   return GetForegroundWindow() == hwnd_ && GetLastInputInfo(&i) && GetTickCount() - i.dwTime < 2000;
 }
