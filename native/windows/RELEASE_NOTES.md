@@ -26,8 +26,8 @@ The application is not signed, so Windows may display "Windows protected your PC
 ## New since alpha 2
 
 - **Plugins that connect to other devices or to the internet**: they start on Windows and ask first which addresses they may reach. SetFlow itself has not been tested on Windows.
-- **Sound packs**: *Add a sound pack…* in Settings › Sounds & Samples adds a folder or a zip file.
-- **Files dropped on the window**: sound packs, songs and libraries. A folder of plain audio files can be added as My Pads.
+- **Sound packs**: *Add a folder…* and *Add a zip…* in Settings › Sounds & Samples.
+- **Files dropped on the window**: sound packs (a folder or a zip file), songs, libraries and chord charts. A folder of pads can become My Pads.
 - **Delete sounds…** (Settings › Sounds & Samples) lists your own samples and moves the selected ones to the Recycle Bin.
 - **Right-click** in a plugin's window offers Copy and Paste only.
 
@@ -55,7 +55,7 @@ These features are the same as in the Mac version:
 ## Known limitations
 
 - Plugins that import files do not run yet.
-- Plugins reach a device by its number, for example 192.168.1.20. Names ending in `.local` may not work, and proxy settings are not used.
+- For plugins that connect to a device, please enter its address as a number, for example 192.168.1.20. Names ending in `.local` have not been tested. Proxy settings are not used.
 - Windows may ask once whether Worship Rig may use the network when the phone remote is switched on. Allow private networks only.
 - Windows may place the notification-area icon behind the ^ arrow in the taskbar.
 - The PC does not go to sleep by itself while Worship Rig is running, including in the background.
