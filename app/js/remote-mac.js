@@ -51,7 +51,7 @@ export function revocationToast(lr, prev = []) {
   if (!isObj(lr) || !Array.isArray(lr.devices) || !lr.devices.length) return null;
   const names = lr.devices.map((d) => (isObj(d) && cleanName(d.name)) || 'a device').join(', ');
   if (lr.reason === 'approvals-off') {
-    return `Phones can approve was turned off on this Mac: ${names} lost access`;
+    return `${os('Phones can approve was turned off on this Mac')}: ${names} lost access`;
   }
   if (lr.reason === 'approver-ended') {
     let phone = cleanName(lr.byName);

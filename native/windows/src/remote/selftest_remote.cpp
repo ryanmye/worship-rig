@@ -70,8 +70,12 @@ void SelfTest::remote() {
   js("window.__rig.ctx.closeSettings();", 5000);
   const Json s(seen);
   const std::string text = jstr(s.root(), "text");
-  row("remote-settings", text.find(code) != std::string::npos && jbool(s.root(), "qr") && text.find("Mac") == std::string::npos,
-      e.empty() ? seen.substr(0, 700) : e);
+  std::string wrong = e;
+  if (text.find(code) == std::string::npos) wrong += " no code;";
+  if (!jbool(s.root(), "qr")) wrong += " no QR code;";
+  if (const size_t mac = text.find("Mac"); mac != std::string::npos) wrong += " says Mac: ..." + text.substr(mac > 60 ? mac - 60 : 0, 120) + ";";
+  const size_t from = text.find("On a phone");
+  row("remote-settings", wrong.empty(), wrong + (from == std::string::npos ? text : text.substr(from)).substr(0, 700));
 
   const Json t(http(port, "POST", "/api/pair", "{\"code\":\"" + code + "\"}").body);
   const std::string token = jstr(t.root(), "token");
