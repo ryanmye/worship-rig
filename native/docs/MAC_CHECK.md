@@ -1778,3 +1778,12 @@ Needs a Mac with something to plug in. Keep the volume low.
 6. A Mac without any output (a Mac Pro or a virtual machine): a red line, no page over the app; plug something in and it plays.
 7. An interface with four or more outputs: Edit › a sound › Advanced › Output › Out 3–4 plays there. A song with Glue up, Settings › Sound ›
    Output names: Glue off for Out 3–4 changes that output only, without a click.
+
+## MIDIOUT: with a real synth (2.11, D103)
+
+1. Edit › a sound › Advanced › MIDI out: the synth's name is there. Play: both sound together, neither first. "Only the synth": Rig is silent.
+2. Program and bank: the number on the synth's display is the one in Rig (some count from 0, or by banks of 8). Notes right after a song change sound.
+3. Pedal, bend (a song with range 2, one with 12), a wheel that swells the place, Fade out: the synth follows, and is loud again at the next note.
+4. Hold a chord, change the song, let go: it ends. The same with PANIC, with the cable pulled and put back, with ⌘Q.
+5. A keyboard with its own sounds, Local off, as input and MIDI out: no doubled notes, no loop. The same with Local on and MIDI thru on.
+6. An arpeggio against the click: tight. A 5-pin cable with six-note chords: how much they spread.

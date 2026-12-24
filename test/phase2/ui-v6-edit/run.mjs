@@ -34,6 +34,7 @@ import { previewTests } from './preview.tests.mjs';
 import { dronePadEditTests } from './dronepad.tests.mjs';
 import { attackEditTests } from './attack.tests.mjs';
 import { outputEditTests } from './outputs.tests.mjs';
+import { midiOutEditTests } from './midi-out.tests.mjs';
 import { shimmerEditTests } from './shimmer.tests.mjs';
 import { noteFxEditTests } from './notefx.tests.mjs';
 import { uifixEditTests } from './uifix.tests.mjs';
@@ -1053,6 +1054,7 @@ try {
   // ATTACK (2.4, attack.tests.mjs, D72): Advanced › Fade in, Room › Low cut / High cut
   await attackEditTests({ T, page, ev, until, tid, toEdit, assert, settled });
   await outputEditTests({ T, page, ev, until, tid, toEdit, assert, settled }); // OUT (D42), back in 2.10
+  await midiOutEditTests({ T, page, ev, until, tid, toEdit, assert, settled }); // MIDIOUT (2.11, D103)
   await shimmerEditTests({ T, page, ev, until, tid, toEdit, assert, settled }); // 2.6, D77: Room › Shimmer
   // ARP (2.6, notefx.tests.mjs, D76): Chord & Arp, and the sign on the strip
   await noteFxEditTests({ T, page, ev, until, tid, toEdit, assert, settled });

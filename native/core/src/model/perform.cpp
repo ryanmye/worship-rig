@@ -190,9 +190,16 @@ void Perform::syncMidi(double t) {
 }
 
 void Perform::midiPrograms(double t, bool unsentOnly) {
-  for (int i = 0; i < kMaxSlots; ++i)
-    if (m_.patch().slots[i].midiOut.on() && m_.songGraph().liveChannel(i))
-      out_.program(m_.patch().slots[i].midiOut, t, unsentOnly);
+  for (int i = 0; i < kMaxSlots; ++i) {
+    const MidiOutPatch &o = m_.patch().slots[i].midiOut;
+    if (!o.on() || !m_.songGraph().liveChannel(i)) continue;
+    bool twice = false;  // two places on one sound of one synth
+    for (int k = 0; k < i; ++k) {
+      const MidiOutPatch &x = m_.patch().slots[k].midiOut;
+      twice = twice || (x.port == o.port && x.channel == o.channel && x.program == o.program && x.bank == o.bank);
+    }
+    if (!twice) out_.program(o, t, unsentOnly);
+  }
 }
 
 void Perform::setMidiOuts(const yyjson_val *cv, double when) {

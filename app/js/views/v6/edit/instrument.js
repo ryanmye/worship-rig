@@ -39,6 +39,7 @@ import { browserEngine } from '../drone-sound.js';
 import { choice } from './choice.js'; // UI-26: ≤ 5 options = segmented buttons
 import { layerInput, layerFixed } from '../../edit/layer-input.js'; // KBD (D42) Played from; TOUCH2 Fixed value
 import { outputPick, pairLabel } from '../../edit/output-pick.js'; // OUT (D42)
+import { midiOutPick, midiOutWord } from '../../edit/midi-out-pick.js'; // MIDIOUT (D103)
 
 /**
  * The category list (D18). `dot` = the slot-relative fields compared with the Revert snapshot for the row's dot (U5b,
@@ -59,7 +60,8 @@ export const CATEGORIES = Object.freeze([
   { id: 'notes', label: 'Chord & Arp', blurb: 'one key plays a chord; held keys play in turn', // ARP (D76)
     dot: ['chord', 'chordBass', 'arp', 'arpRate', 'arpOctaves', 'arpLength', 'arpFeel'] },
   { id: 'adv', label: 'Advanced', blurb: 'pan, width, fade in, transpose, voices and its own settings',
-    dot: ['pan', 'width', 'attack', 'transpose', 'mono', 'bendEnabled', 'output'] }, // ATTACK (D72): + Fade in
+    dot: ['pan', 'width', 'attack', 'transpose', 'mono', 'bendEnabled', 'output',
+      'midiOut'] }, // ATTACK (D72): + Fade in
 ]);
 export const CATEGORY_IDS = Object.freeze(CATEGORIES.map((c) => c.id));
 
@@ -266,6 +268,7 @@ export function categorySummary(cat, slot, meta, i) {
       if (slot.instrument.type === 'sampler' && Number(slot.attack) > 0) parts.push(`Fade in ${secs(slot.attack)}`);
       parts.push(`Transpose ${signed(Math.round(Number(slot.transpose) || 0))}`);
       if (slot.output > 1) parts.push(pairLabel(slot.output)); // OUT (D42)
+      if (slot.midiOut) parts.push(midiOutWord(slot.midiOut)); // MIDIOUT (D103)
       return parts.join(' · ');
     }
     default:
@@ -1112,8 +1115,10 @@ export function mountInstrument(host, ctx, opts, env) {
       : !params.length ? 'This instrument has no extra settings.' : '';
     const out = outputPick(ctx, { path: P('output'), read: (s) => slotOf(s)?.output, testid: 'v6e-output' });
     pane.offs.push(() => out.destroy());
+    const midiOut = midiOutPick(ctx, { path: P('midiOut'), read: (s) => slotOf(s)?.midiOut, testid: 'v6e-midiout' });
+    pane.offs.push(() => midiOut.destroy());
     return h('div.v6e-adv', {},
-      row, fadeSay, misc, out.el,
+      row, fadeSay, misc, out.el, midiOut.el,
       h('div.v6e-row.v6e-insthead', {}, ...instBits),
       hint ? h('p.v6e-hint', { text: hint }) : null,
       grid.childElementCount ? grid : null);

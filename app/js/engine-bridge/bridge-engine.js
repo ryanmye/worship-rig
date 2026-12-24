@@ -1609,6 +1609,26 @@ export class BridgeEngine extends EventTarget {
   }
 
   /**
+   * MIDIOUT (D103): true once the core said that places can play external synths: hello capability 'midiOut' (minor 17).
+   * @returns {boolean}
+   */
+  get midiOuts() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('midiOut'));
+  }
+
+  /**
+   * MIDIOUT (D103): the external synth of each place of the song that plays (a song switch carries them in its patch).
+   * What sounds on a synth that a place leaves ends there.
+   * @param {Array<object|null>} list  slots[i].midiOut, the whole list
+   * @returns {boolean} false when the core does not take it
+   */
+  setMidiOuts(list, { when } = {}) {
+    if (!this.midiOuts || !this._started) return false;
+    this._send('song', { midiOut: list.slice(0, NATIVE_SLOT_COUNT), ...this._whenArg(when) });
+    return true;
+  }
+
+  /**
    * MIDI clock out is native (contract 3.10/5). The sink function itself cannot run natively; only whether one is
    * attached, and its port id when the app tags it (`sink.portId`), reach native. Gap: see SHELL.md.
    */

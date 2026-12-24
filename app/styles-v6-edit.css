@@ -511,6 +511,14 @@
 .v6.v6-edit .v6e-out-note { flex: 1 1 220px; padding-bottom: 12px; color: var(--muted); font-size: 13px; }
 .v6.v6-edit .v6e-out-note:empty { display: none; }
 .v6.v6-edit .v6e-out.warn .v6e-out-note { color: var(--warn, #d9a441); }
+/* MIDIOUT (D103): Advanced › MIDI out (views/edit/midi-out-pick.js) */
+.v6.v6-edit .v6e-midi .select[hidden], .v6.v6-edit .v6e-midi .toggle[hidden] { display: none; }
+.v6.v6-edit .v6e-midi .select { flex: 0 0 88px; }
+.v6.v6-edit .v6e-midi .select:first-child { flex: 0 1 280px; }
+.v6.v6-edit .v6e-midi-bank { display: flex; gap: 6px; }
+.v6.v6-edit .v6e-midi .select:has(.v6e-midi-bank) { flex-basis: 150px; }
+.v6.v6-edit .v6e-midi input.select-input { color: inherit; font: inherit; }
+.v6.v6-edit .v6e-midi .toggle { min-height: 44px; }
 /* TOUCH2 (D48): a Fixed layer's own value under Touch (views/edit/layer-input.js layerFixed) */
 .v6.v6-edit .layer-fixed { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; min-width: 0; }
 .v6.v6-edit .layer-fixed-note { color: var(--muted); font-size: 13px; }

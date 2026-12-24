@@ -19013,3 +19013,25 @@ sound of My Samples: the same picture. `DynamicsCompressor::carryToRate`, `Oscil
 swift-unit `testOutputKeeper`; native-shell "without a sound output" (Windows and macOS); core `ratechange` and `outputs` "OUTCOMP"; phase1 shell outputs,
 engine-bridge, favorite-instruments; settings (app, bridge "OUT", mac "Delete sounds"); ui-v6-edit "OUT". `RIG_RATE_IDS="synth/bell organ/church"
 rig_tests -ts=ratechange` hears any of the catalogue.
+
+## MIDIOUT (2.11): a place plays an external synth (D103)
+
+- **Song**: `slots.<i>.midiOut` `{port, channel 1..16, program? 1..128, bank? 0..16383 (MSB × 128 + LSB, only with a program), only?: true}`; set whole, absent = none.
+  `store.js validMidiOut`. Older Rigs keep the field and ignore it.
+- **Bridge** minor 17, capability `midiOut` (the host has `midi_send`), contract 1.11.0: `slots[i].midiOut` in a patch; `song {midiOut: [object | null]}` = the whole
+  list, for live edits (a place whose port or channel changes ends its notes there); `midi {action: 'close'}` = everything off, nothing more is sent (the app quits:
+  RigApp.finishQuit). `engine.midiOuts`, `engine.setMidiOuts(list)`; `controller.midiOutRouting()` `{available, ports}`, event `midi-out-routing`.
+- **Core**: `midi/midi_out.h`, owned by Perform. `Perform::tapMidi` hands it every NoteOn, NoteOff, FadeNote, LegatoTo and StepCut on its way to an instrument;
+  `syncMidi` the controllers. Its queue holds the arpeggiator's steps until 3 ms before they are due, so StepCut takes them back. `Engine::controlLoop` ticks it: when
+  the engine's clock has stood still for 0.3 s (the sound output was pulled out) the note-offs still owed go at once. A retiring place stays while it owes one.
+- **Ports**: gone = what sounded there is forgotten; back = pedal up, notes off, controllers reset, then the song's program and the pedal as they are.
+- **PANIC and the end of a Fade out**: each note off, then CC 64 0, 123, 120 on every channel used.
+- **Echo**: `MidiServiceImpl::onBytes` drops a message from an input with the name of an output in use when the same bytes went there within 40 ms (notes 250 ms); a
+  note-off only while a note that came back is down.
+- **UI**: `views/edit/midi-out-pick.js` in Advanced, under Output (`v6e-midiout`).
+
+Measured on this Mac with a virtual destination and a 128-frame device of 4, 12 and 30 ms: 148 notes each, played and arpeggiated. They arrive 6.0 ms before Rig's own
+sound of the same note is at the output (median; −6.00 to −5.96 for the arpeggio, one played note in a hundred −9.5). The 6 ms are the limiter's look-ahead, left
+as a head start for the synth. Without the field the core renders the same bytes and sends nothing.
+
+Tests: core `midiout` (`RIG_MIDIOUT_SEEDS=250` for a long chance run), phase1/shell/midi-out, engine-bridge, ui-v6-edit "MIDIOUT".

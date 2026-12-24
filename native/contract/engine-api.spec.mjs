@@ -25,7 +25,9 @@
 // in `play {e:'level'}`)
 // OUTCOMP (D101): 1.10.0 = the song's compressor per output pair (additive: hello minor 16, capability 'outputComp':
 // `config {compOff}`)
-export const CONTRACT_VERSION = '1.10.0';
+// MIDIOUT (D103): 1.11.0 = a place plays an external synth (additive: hello minor 17, capability 'midiOut': `slots[i].midiOut` in
+// a patch, `song {midiOut}`, `midi {action: 'close'}`)
+export const CONTRACT_VERSION = '1.11.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -138,6 +140,14 @@ export const METHODS = [
   { name: 'setOutputs', kind: 'method', sync: true, nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     args: [a('o', 'object', { fields: { slots: '(int 1..8|null)[] (index = slot)', drone: 'int 1..8|null' } }), WHEN],
     callers: ['controller.js'], bridge: { op: 'song', field: 'outputs' } },
+  // MIDIOUT (D103, minor 17, capability 'midiOut'): each place's external synth, {port: name, channel 1..16, program? 1..128,
+  // bank? 0..16383, only?: true} | null; the song's patch carries them, this is for live edits
+  { name: 'midiOuts', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (midiOutRouting)'],
+    effect: "true once hello has answered with the capability 'midiOut'", bridge: { local: 'hello caps' } },
+  { name: 'setMidiOuts', kind: 'method', sync: true, returns: 'boolean', nativeOnly: true,
+    ref: 'engine-bridge/bridge-engine.js', args: [a('list', 'Array<object|null> (the whole list)'), WHEN],
+    callers: ['controller.js (applyMidiOuts)'], bridge: { op: 'song', field: 'midiOut' } },
   { name: 'outputsAvailable', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js'], effect: "true once hello has answered with the capability 'outputs'",
     bridge: { local: 'hello caps' } },
@@ -554,9 +564,9 @@ export const BRIDGE = {
     // reply then carries the device's {pairs, channels}
     { op: 'song', args: { transpose: 'int?', routing: 'Routing?', tempo: 'number|null?', timeSig: 'string?',
       newBar: 'bool?', key: '{pc, minor}?', when: 'engine s?', inputs: '[{keyboard?, channel?}|null]?',
-      outputs: '{slots?, drone?}?' },
+      outputs: '{slots?, drone?}?', midiOut: '(object|null)[]?' },
       reply: '{} | {pairs, channels} (outputs)',
-      order: ['transpose', 'routing', 'tempo', 'timeSig', 'key', 'inputs', 'outputs'],
+      order: ['transpose', 'routing', 'tempo', 'timeSig', 'key', 'inputs', 'midiOut', 'outputs'],
       maps: ['setTranspose', 'setRouting', 'setTempo', 'setTimeSig', 'setKeyContext', 'setLayerInputs', 'setOutputs'] },
     { op: 'drone', args: { key: '{pc, minor, fade?}?', config: 'SongDrone?', files: '[{name, path}]?',
       when: 'engine s?' },
@@ -613,7 +623,7 @@ export const BRIDGE = {
           'dynamicRange); param {path, value?}',
       maps: ['listInstruments', 'reloadManifests', '_debugStats', 'enumerateDevices', 'cache/registry reach-in',
         'getState', 'getParam'] },
-    { op: 'midi', args: { action: "'listen'|'route'|'send'", ids: 'string[]?', on: 'bool?', learn: 'object?',
+    { op: 'midi', args: { action: "'listen'|'route'|'send'|'close'", ids: 'string[]?', on: 'bool?', learn: 'object?',
       pedalInvert: 'bool?',
       velocitySens: 'any?', touch: '{deviceName: spec}?', jitterFree: 'bool?', port: 'string?', data: 'int[]?',
         when: 'engine s?' },

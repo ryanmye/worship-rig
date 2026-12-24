@@ -512,7 +512,8 @@ The full remote stays off by default; none of these is reachable with it off.
 - Metronome / click track (tempo per song already exists) with a count-in and a MIDI-clock out option. **M, cloud**
 - Chord / lyric / chart display on Perform (import ChordPro or plain text per song; auto-scroll; the chord readout
   already exists). **L, cloud**
-- MIDI-out to hardware synths (send the transposed notes and program changes per song). **M, cloud+local test**
+- ~~MIDI-out to hardware synths (send the transposed notes and program changes per song). **M, cloud+local test**~~ Built for 2.11 (D103); open: a real
+  synth (MAC_CHECK "MIDIOUT"), whether the fader goes along (CC 7).
 - Multitrack recording (per-slot stems + drone as separate WAVs; the recorder currently captures the master). **M, cloud**
 - (Shimmer done in 2.6, D77: Edit > Effects > Room.) True shimmer reverb (pitch-shifted feedback path) and a real choir pad (formant + ensemble) — cut from v1 for sound
   quality reasons; needs listening iteration. **M, cloud + Ryan's ears**
