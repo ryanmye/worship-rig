@@ -19,6 +19,7 @@
 //   library.charts  the current song's chart: {id, name, chart: {text, format?, key?} | null, truncated}
 
 import { keyName } from './music.js';
+import { songAt } from './place-keys.js';
 import { humanizeId, kindOf, stageName } from './instrument-names.js';
 
 /** permissions.md `read` (integrations): the topics, in the spec's order. */
@@ -149,6 +150,9 @@ function brief(id, s) {
   return { id, name: str(s.name) ?? '', key: keyName(hear, s.minor === true), tempo: num(s.tempo) };
 }
 
+/** SETS (D102): the song at a place of the current setlist, in the key it has there. */
+const atPlace = (lib, sl, id, i) => songAt(lib, sl.sl, i, id);
+
 /** The most places a song has (shared/params.js MAX_SLOTS). */
 const MAX_PLACES = 16;
 /**
@@ -234,7 +238,7 @@ export function topicValue(topic, m) {
       const sl = currentSetlist(lib);
       if (!sl) return null;
       const ids = Array.isArray(sl.sl.songIds) ? sl.sl.songIds : [];
-      const songs = ids.map((id) => songOf(lib, id) && brief(id, songOf(lib, id))).filter(Boolean);
+      const songs = ids.map((id, i) => songOf(lib, id) && brief(id, atPlace(lib, sl, id, i))).filter(Boolean);
       const head = { id: sl.id, name: str(sl.sl.name) ?? '',
         index: Number.isInteger(settings.setlistIndex) ? settings.setlistIndex : -1 };
       const c = capped(songs, VALUE_MAX_BYTES - bytesOf(head) - 40);

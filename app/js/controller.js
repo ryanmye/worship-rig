@@ -1154,7 +1154,7 @@ export function createController(o) {
   }
   async function applySong(id, opts = {}) {
     const retried = !!opts._retried;
-    const song = store.getSong(id);
+    let song = store.getSong(id);
     if (!song) {
       warn(`selectSong: unknown song ${id}`);
       return false;
@@ -1165,6 +1165,7 @@ export function createController(o) {
     dropPreview('song'); // PREVIEW: a song switch (or a reload of this one) ends a chooser's preview, never carried
     winSeq++; // round4-controller C3: an older window (e.g. its phase-2 re-plan) must not re-plan while this one loads
     store.selectSongId(id, opts.index);
+    song = store.getSong(id) || song; // SETS (D102): with the key it has at this place of the set
     setStatus({ loading: true, songId: id });
     emit('song-loading', { id });
     let token;
