@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "doctest.h"
+#include "midi_goodbye.h"
 #include "rig/rig_engine.h"
 #include "win_io_test.h"
 
@@ -60,6 +61,7 @@ inline winio::MidiTimings quickMidi() { return {20, 40, 8000}; }
 /** WinIo plus an engine wired as the shell wires them. */
 struct Rig {
   Lines events, log;
+  winio::MidiGoodbye bye;
   WinIo *io = nullptr;
   rig_engine *e = nullptr;
   rig_host host{};
@@ -80,8 +82,11 @@ struct Rig {
     rig_config_init(&cfg);
     cfg.mode = RIG_MODE_REALTIME;
     cfg.seed = 7;
-    cfg.on_event = [](void *u, const char *j, std::size_t n) { static_cast<Lines *>(u)->add(j, n); };
-    cfg.event_user = &events;
+    cfg.on_event = [](void *u, const char *j, std::size_t n) {
+      static_cast<Rig *>(u)->events.add(j, n);
+      static_cast<Rig *>(u)->bye.saw({j, n});
+    };
+    cfg.event_user = this;
     cfg.host = &host;
     e = rig_create(&cfg, nullptr);
     REQUIRE(e);

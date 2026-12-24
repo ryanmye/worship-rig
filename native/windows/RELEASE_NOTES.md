@@ -17,42 +17,56 @@
 
 The application is not signed, so Windows may display "Windows protected your PC". To continue, select *More info*, then *Run anyway*. Only do so for files downloaded from this page.
 
-## Updating from alpha 1
+## Updating
 
-Alpha 1 cannot update itself. Please download the setup from this page once; it replaces the installed version, and your songs stay. From this version on, Settings › About says when a new Windows version is available and installs it when you select **Update and restart**. Settings › PC › Updates turns these checks off. The zip version does not update itself.
+- **From alpha 2:** select **Update and restart** in Settings › About, or download the setup from this page. Your songs stay.
+- **From alpha 1:** please download the setup from this page. Alpha 1 cannot update itself.
+- The zip version does not update itself.
 
-## New in this version
+## New since alpha 2
 
-- **Plugins** (Settings › Plugins): signed plugins from Worship Rig's catalogue, such as Ambient, and plugins from a folder. Each runs in a locked page of its own and asks first what it may use. Holding Shift while Worship Rig starts keeps all plugins off.
-- **More sounds** (Settings › Sounds & Samples): free sound packs, for example a concert grand.
-- **Phone remote** (Settings › PC › Phone remote): off until it is switched on, and only for devices on the same network. While Windows is locked, control from phones is restricted.
-- **Global shortcuts** (Settings › PC › Global shortcuts): change songs or snapshots, stop all notes and adjust the master volume from any program. Off until switched on.
-- **Running in the background** (Settings › PC › Keep playing): closing the window leaves the sound running and an icon in the notification area, with the songs, Panic and Quit. Off until switched on.
-- **Start with Windows** (Settings › PC): opens Worship Rig at sign-in. Off until switched on.
-- **Updates**: see above. With the switch off, the application makes no request for updates or for the plugin catalogue.
+- **Plugins that connect to other devices or to the internet**: they start on Windows and ask first which addresses they may reach. SetFlow itself has not been tested on Windows.
+- **Sound packs**: *Add a sound pack…* in Settings › Sounds & Samples adds a folder or a zip file.
+- **Files dropped on the window**: sound packs, songs and libraries. A folder of plain audio files can be added as My Pads.
+- **Delete sounds…** (Settings › Sounds & Samples) lists your own samples and moves the selected ones to the Recycle Bin.
+- **Right-click** in a plugin's window offers Copy and Paste only.
+
+## New from version 2.11
+
+These features are the same as in the Mac version:
+
+- **Setlists**: select the set's name to reorder, skip or remove songs, or to choose what plays next, with Undo.
+- **A key for one set only**: the song in the library keeps its own key.
+- **Effects on one sound** (Edit › a sound › Effects): rotary speaker, drive, tremolo, phaser, ensemble and compressor.
+- **Step pattern** (Edit › a sound › Chord & Arp): 8, 16 or 32 steps in time with the song.
+- **Key note**: a sound can hold or repeat the song's key note.
+- **MIDI out** (Edit › a sound › Advanced): a sound can also play a connected synthesizer, or only the synthesizer. On Windows this has not been tested with any device, real or virtual.
 
 ## Included
 
 - All built-in sounds, effects, layers, the drone, snapshots, setlists, the metronome and chord charts
 - MIDI keyboards and controllers, and the computer keyboard
 - WAV recording, user samples, pads and song packs
+- Signed plugins such as Ambient, and free sound packs under *More sounds*
+- Phone remote, global shortcuts, running in the background and starting with Windows (Settings › PC); each is off until it is switched on
 - Import of a library exported from the Mac version (Settings › Library & Backup)
 - Automatic backups
 
 ## Known limitations
 
-- Plugins that connect to other devices or to the internet, such as SetFlow, and plugins that import files do not run yet.
+- Plugins that import files do not run yet.
+- Plugins reach a device by its number, for example 192.168.1.20. Names ending in `.local` may not work, and proxy settings are not used.
 - Windows may ask once whether Worship Rig may use the network when the phone remote is switched on. Allow private networks only.
 - Windows may place the notification-area icon behind the ^ arrow in the taskbar.
 - The PC does not go to sleep by itself while Worship Rig is running, including in the background.
 - On keyboards with an AltGr key, include the Windows key in shortcuts, because Ctrl+Alt types characters there.
 - Audio Units and GarageBand import are available on the Mac only.
 - ASIO is not supported. Audio uses the Windows sound system, and latency may be higher than on a Mac.
-- Another program that is using a MIDI keyboard may prevent Worship Rig from opening it.
+- Another program that is using a MIDI keyboard or synthesizer may prevent Worship Rig from opening it.
 
 ## Testing to date
 
-Automated tests on Windows Server 2022 and 2025 with a virtual audio device cover installation, updating, playback, recording, song storage, library import, plugins and the phone remote. The phone remote, the shortcuts and the notification-area icon have only been tested by automated checks, not with real phones or on a person's PC. The application has not yet been tested with a physical audio interface, a MIDI keyboard or a typical Windows PC.
+Automated tests on Windows Server 2022 and 2025 with a virtual audio device cover installation, updating, playback, recording, song storage, library import, plugins, sound packs and the phone remote. Plugins that use the network have only been tested against a simulated server. The phone remote, the shortcuts and the notification-area icon have only been tested by automated checks, not with real phones or on a person's PC. The application has not yet been tested with a physical audio interface, a MIDI keyboard, a synthesizer or a typical Windows PC.
 
 ## Reporting a problem
 

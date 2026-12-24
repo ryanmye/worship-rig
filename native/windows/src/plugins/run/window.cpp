@@ -211,18 +211,22 @@ bool PluginWindow::key(UINT vk, bool down, bool repeat) {
   };
   if (vk == VK_ESCAPE && !ctrl && !alt) return menu("panic");
   if (vk == VK_OEM_PERIOD && ctrl && !alt && !shift) return menu("panic");  // Rig's own Ctrl+.
-  if (down && !repeat && ctrl && !alt && !shift && (vk == VK_RIGHT || vk == VK_LEFT)) {
-    arrow_ = vk == VK_RIGHT ? 1 : -1;  // the page says whether it was for a text field
+  if (down && !repeat && (vk == VK_RIGHT || vk == VK_LEFT)) {  // the page says whether it was with Ctrl, and not for a text field
+    arrow_ = vk == VK_RIGHT ? 1 : -1;
     arrowAt_ = GetTickCount64();
   }
   return false;
 }
 
 /** This window has the keyboard and Windows had a key or a click just now. */
-bool PluginWindow::hadInput() const {
+bool PluginWindow::hadInput() {
   if (host_.unseen()) return false;
   LASTINPUTINFO i{sizeof i, 0};
-  return GetForegroundWindow() == hwnd_ && GetLastInputInfo(&i) && GetTickCount() - i.dwTime < 2000;
+  const HWND front = GetForegroundWindow();
+  const bool known = GetLastInputInfo(&i) != FALSE;
+  const long long ago = static_cast<long long>(GetTickCount()) - i.dwTime;
+  why_ = std::string(front == hwnd_ ? "in front" : "NOT IN FRONT") + ", Windows' last input " + (known ? std::to_string(ago) + " ms ago" : "unknown");
+  return front == hwnd_ && known && ago < 2000;
 }
 
 void PluginWindow::frame(const J &f) {
@@ -236,9 +240,11 @@ void PluginWindow::frame(const J &f) {
     if (ev.empty()) return taken();
     runner_->deliverText(ev, taken);
   } else if (k == "input") {
+    ++host_.stats["window.input"];
     if (hadInput() && runner_->running()) runner_->session()->windowInput(host_.now());
   } else if (k == "song") {
     const int by = static_cast<int>(f["by"].whole());
+    ++host_.stats["window.song"];
     if (by == 0 || by != arrow_ || GetTickCount64() - arrowAt_ > 1000) return;
     arrow_ = 0;
     ++host_.stats[by > 0 ? "next" : "prev"];
