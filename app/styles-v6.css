@@ -137,6 +137,12 @@ html[data-theme="daylight-day"] .v6 { --v6-pos-4: #f08fb8; --v6-pos-5: #c9d867; 
 .v6 .v6-edot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .v6 .v6-edot[hidden] { display: none; }
 .v6 .v6-gap { flex: 1 1 0; min-width: 0; }
+/* SETS (D102): Next and the one after it; it gives way (first the one after) before anything else in the bar */
+.v6 .btn.v6-upnext { flex: 0 1 auto; min-width: 0; min-height: 44px; padding: 0 6px; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; background: none; border: 0; box-shadow: none; }
+.v6 .btn.v6-upnext[hidden] { display: none; }
+.v6 .v6-upnext b { font: 700 16px var(--v6-book); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.v6 .v6-upnext small { flex: 0 9 auto; min-width: 0; font-size: 13px; font-weight: 400; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; }
 .v6 .v6-chord { flex-direction: row; align-items: baseline; gap: 6px; padding: 0 6px; }
 .v6 .v6-chord .chord-caption { color: var(--v6-cap); }
 .v6 .v6-chord .chord-name { font-size: 22px; min-width: 2.2ch; }

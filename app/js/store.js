@@ -1396,6 +1396,11 @@ export const PAD_FADE_MAX = 30;
 export function skipOf(sl) {
   return sl && Array.isArray(sl.skip) ? sl.skip.filter((i) => Number.isInteger(i) && i >= 0 && i < sl.songIds.length) : [];
 }
+/** SETS (D102): where Next goes on after the playing entry was taken out of its set (null: it is there). */
+export function currentGapOf(state) {
+  const { setlistGap, setlistIndex: i } = state.settings;
+  return setlistGap && Number.isInteger(i) && i >= 0 ? i : null;
+}
 /** NEXTSONG: a set's "Fade the pads across" in seconds; 0 = off (setlists.<id>.padFade absent). */
 export function padFadeOf(sl) {
   const v = sl ? Number(sl.padFade) : 0;

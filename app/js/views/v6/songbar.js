@@ -10,6 +10,7 @@
 //          right beside them (the rail when it is folded). Notes are edited in the Notes module now.
 //   UI-27  BPM + Tap here (Tap as the Click module's: songs.<id>.tempo, live under Lock as Quick › This song is); the
 //          number opens the Click module (− / +, count-in). The chord shows only while notes are held: no lone "—".
+// SETS (D102): what comes next and after that, with keys, whatever the sidebar shows; a tap opens the Setlist module.
 // Under Perform lock the Key button needs a hold, as the key and transpose did (perform.js LOCK); in its popover the
 // − / + need a hold too.
 import { h, setText, disposer } from '../components/util.js';
@@ -22,6 +23,7 @@ import { SPACE_PRESETS, matchPreset } from '../../shared/fx-presets.js';
 import { singItInShift, songFxValue, SPACE_PATHS, roomSizeWord } from './perform-lib.js';
 import { button, popover, icon, signed, HOLD_MS, MINUS } from './lib.js';
 import { songMenu } from './song-menu.js';
+import { keyAndTempo, songOn } from './sidebar/set-edits.js';
 import { tapper } from './sidebar/metronome.js';
 
 /** UI-5: the words for the two keys, the same in the song bar, Edit's header and Edit › Song. */
@@ -86,10 +88,31 @@ export function songBar(v, host, snapChip) {
     tapBtn.classList.add('flash');
   });
   const tempo = h('div.v6-tempo', { role: 'group', 'aria-label': 'Tempo', 'data-testid': 'v6-tempo' }, bpmBtn, tapBtn);
+  // SETS (D102): Next and the one after it
+  const upCap = h('span.v6-cap', { text: 'Next' });
+  const upName = h('b', { text: '' });
+  const upThen = h('small', { text: '' });
+  const upNext = button(d, '.v6-upnext', [upCap, upName, upThen], { 'data-testid': 'v6-upnext' });
+  d.listen(upNext, 'click', () => v.openSidebar?.('setlist'));
+  function renderNext() {
+    const t = store.currentSong() ? controller.goTarget?.() : null;
+    const s = t ? songOn(store, t.id, t.index) : null;
+    const n = s && t.index >= 0 ? store.step?.(t.index, 1) : null;
+    const s2 = n ? songOn(store, n.id, n.index) : null;
+    const next = [s ? s.name : '', s ? keyAndTempo(s) : '', s2 ? `then ${s2.name} ${keyName(s2.hearIn, s2.minor)}` : ''];
+    upNext.hidden = !s;
+    setText(upCap, t?.cued ? 'Cued' : 'Next');
+    setText(upName, next.slice(0, 2).filter(Boolean).join(' · '));
+    setText(upThen, next[2]);
+    if (s) {
+      upNext.setAttribute('aria-label', `${t.cued ? 'Cued' : 'Next'}: ${next.filter(Boolean).join(', ')}. Open the setlist`);
+    }
+  }
+  if (typeof controller.onStatus === 'function') d.add(controller.onStatus(renderNext));
   const el = h('section.v6-songbar', { 'data-testid': 'v6-songbar', 'aria-label': 'Current song' },
     songName, menuBtn,
     h('span.v6-cap', { text: 'Key' }), keyBtn.el, playIn,
-    spaceBtn, snapChip, h('span.v6-gap'), chord.el, tempo);
+    spaceBtn, snapChip, upNext, h('span.v6-gap'), chord.el, tempo);
 
   // ---- UI-5: the Key popover. Two key rows, as Edit › Song's two selects: "Band hears" (hearIn; a tap keeps the
   // hands and the octave) and "You play" (playIn; Ryan: Perform sets it too). Under Lock a key needs a hold, as − / +.
@@ -225,7 +248,9 @@ export function songBar(v, host, snapChip) {
           const semis = transposeSemisOf(s);
           grid.set({ pc: s.hearIn, minor: s.minor });
           playGrid.set({ pc: s.playIn, minor: s.minor });
+          const here = store.get().settings.libraryKey?.id === s.id; // SETS (D102)
           setText(hint, lockedHold() ? 'Perform lock is on: hold a key (or − / +) to change it.'
+            : here ? 'This key is only for this place in the set. The song keeps its own.'
             : 'Band hears: the key the band plays in. You play: the key under your hands.');
           setText(hears, keyName(s.hearIn, s.minor));
           setText(plays, keyName(s.playIn, s.minor));
@@ -351,6 +376,7 @@ export function songBar(v, host, snapChip) {
     spaceBtn.disabled = !song;
     bpmBtn.disabled = !song;
     tapBtn.disabled = !song;
+    renderNext();
     if (keyPop && v.isLocked() && !keyPopLocked) keyPop.close();
     keyPop?.render();
     spacePop?.render();

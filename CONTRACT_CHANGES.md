@@ -19013,3 +19013,33 @@ sound of My Samples: the same picture. `DynamicsCompressor::carryToRate`, `Oscil
 swift-unit `testOutputKeeper`; native-shell "without a sound output" (Windows and macOS); core `ratechange` and `outputs` "OUTCOMP"; phase1 shell outputs,
 engine-bridge, favorite-instruments; settings (app, bridge "OUT", mac "Delete sounds"); ui-v6-edit "OUT". `RIG_RATE_IDS="synth/bell organ/church"
 rig_tests -ts=ratechange` hears any of the catalogue.
+
+## SETS (2.11): next and after that, a key for one place, a song put in next, Undo (D102)
+
+### Store
+
+- `setlists.<id>.keys` = `[{at, id, hearIn, playIn, transposeOctave}]`, sorted by place; absent = every song in its own key. Written whole with
+  `store.set` (null / [] = absent; bad entries are dropped), as `padFade` is, so there is no new store helper and nothing new for the native
+  servers. Follows every list edit as `skip` does. `id` is the song it was chosen for: an entry that isn't on its song means nothing (Rig 2.10
+  moves songs without moving `keys`).
+- `settings.libraryKey` = `{id, hearIn, playIn, transposeOctave}`, the store's own (`set` refuses it): while a place with a key plays, the key is on the
+  song itself, so everything that reads the song has the key you hear, and this is the song's own. It goes back when another place or song is
+  selected. A key written to the song meanwhile (Key on Perform, Edit, a plugin's transpose) belongs to the place.
+  Export, backup and Export song have the song's own key and no `libraryKey`; the saved library has both, so a restart goes on in the place's key.
+- `shared/place-keys.js` (pure): `placeKeysOf`, `placeKeyOf`, `withPlaceKey`, `librarySong`, `songAt(lib, setlist, at, id)`. Anything that lists a set reads the
+  song through `songAt`: `store.getSong(id)` has the key of the place that plays. `currentGapOf(state)`.
+- `controller.applySong` reads the song again after `store.selectSongId`, so the engine gets the place's key with the song. Without `keys` it is the same object.
+- Plugin topic `setlist`: `key` is the key at that place.
+
+### Views
+
+- Song bar: `v6-upnext`, "Next Rhodes · E, then Anthem D" (Cued for a cue), whatever the sidebar shows; a tap opens the Setlist module.
+- The set (`v6-order`, setlist-order.js): rows are picked (`.v6-order-pick`; the next song is, as it opens) or dragged by `.v6-order-grip` (↑ / ↓ on it with
+  a keyboard); `v6-order-next` (Play next, or Play again for one that was played), `-key`, `-skip`, `-remove`, `-undo`. The ▲ ▼ and Skip of each row are gone.
+- "+ Add song" (add-song.js): `v6-add-find` and the library with `v6-add-next-<id>` / `v6-add-end-<id>`; Enter = Next for the first one found. Gone:
+  `v6-add-library`, `v6-add-lib-<id>`, `v6-add-back`. `v6-add-bank`, `-new`, `-order` stay.
+- Both popovers stay off PANIC (`placeAbovePanic`). `views/v6/sidebar/set-edits.js` has the edits with their Undo (30 back, in memory; a set changed
+  elsewhere since is left alone) and `findSongs`.
+- The phone's play bar: "next: Rhodes · E".
+
+Tests: phase1/shell/place-keys, unit/v6/set-edits, ui-v6 "SETS (D102)", remote-full "NEXTSONG phone".

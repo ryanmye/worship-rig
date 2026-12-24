@@ -456,14 +456,16 @@ export async function sidebarTests(x) {
     // the order: the 4th song goes one down, the new 4th is skipped
     const [n3, n4] = [await name(3), await name(4)];
     await page.click(tid('v6-sl-title'));
-    await page.click(`${tid('v6-order-3')} [data-act="down"]`);
+    await page.focus(`${tid('v6-order-3')} .v6-order-grip`);
+    await page.keyboard.press('ArrowDown');
     await until((n) => window.__rig.store.getSong(window.__rig.store.navIds()[4]).name === n, n3);
-    await page.click(`${tid('v6-order-3')} [data-act="skip"]`);
+    await page.click(`${tid('v6-order-3')} .v6-order-pick`);
+    await page.click(tid('v6-order-skip'));
     await until((n) => document.querySelector('[data-testid="v6-go"]').textContent.includes(n), n3);
     assert.equal(await ev(() => document.querySelector('[data-testid="v6-sl-3"]').classList.contains('skipped')), true);
     await page.selectOption(`${tid('v6-padfade')} select`, '4');
     assert.equal(await ev(() => window.__rig.store.currentSetlist().padFade), 4);
-    const small = await ev(() => [...document.querySelectorAll('.v6-order-row .btn')].map((b) => b.getBoundingClientRect())
+    const small = await ev(() => [...document.querySelectorAll('[data-testid="v6-order"] .btn')].map((b) => b.getBoundingClientRect())
       .filter((b) => b.width < 44 || b.height < 44).length);
     assert.equal(small, 0, 'every button is 44 px');
     assert.equal(await ev(() => {
@@ -494,6 +496,89 @@ export async function sidebarTests(x) {
     await at(was.at);
   });
 
+  await T('SETS (D102): next and after with keys in the song bar; the set: drag, a key for one place, play again, '
+    + 'remove, Undo; a song from outside by two letters goes in next', async () => {
+    await page.click(tid('v6-sb-tab-setlist'));
+    const w = await ev(() => {
+      const { store, controller } = window.__rig;
+      const was = { set: store.currentSetlist().id, song: store.currentSong().id, at: store.currentIndex() };
+      const mk = (name) => store.addSong(null, { name, setlistId: null });
+      const ids = ['Sets One', 'Sets Two', 'Sets Three', 'Sets Four'].map(mk);
+      const out = mk('Zebra Outside');
+      const id = store.addSetlist('Sets test', ids, { select: true });
+      return controller.selectSong(ids[0], { index: 0 }).then(() => ({ was, ids: [...ids, out], id }));
+    });
+    const names = () => ev(() => window.__rig.store.currentSetlist().songIds
+      .map((x) => window.__rig.store.getSong(x).name.split(' ')[1]).join(' '));
+    const isOrder = (o) => until((x) => window.__rig.store.currentSetlist().songIds
+      .map((y) => window.__rig.store.getSong(y).name.split(' ')[1]).join(' ') === x, o, 5000);
+    const up = () => page.textContent(tid('v6-upnext'));
+    try {
+      await until(() => /Sets Two/.test(document.querySelector('[data-testid="v6-upnext"]').textContent), null, 20000);
+      assert.match(await up(), /^NextSets Two · Cthen Sets Three C$/);
+      await page.click(tid('v6-sl-title'));
+      // off PANIC, which plays on under an open list
+      assert.equal(await ev(() => {
+        const a = document.querySelector('[data-testid="v6-order"]').getBoundingClientRect();
+        const b = document.querySelector('[data-testid="v6-panic"]').getBoundingClientRect();
+        return a.bottom <= b.top || a.right <= b.left;
+      }), true, 'PANIC is not covered');
+      // the 4th is dragged onto the 2nd's upper half
+      const g = await page.locator(`${tid('v6-order-3')} .v6-order-grip`).boundingBox();
+      const t = await page.locator(tid('v6-order-1')).boundingBox();
+      const foot = () => ev(() => document.querySelector('[data-testid="v6-order-skip"]').getBoundingClientRect().top);
+      const y0 = await foot();
+      await page.mouse.move(g.x + 20, g.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(g.x + 20, t.y + 60, { steps: 5 });
+      await page.mouse.move(g.x + 20, t.y + 8, { steps: 5 });
+      assert.equal(await names(), 'One Two Three Four', 'written on release');
+      await page.mouse.up();
+      await isOrder('One Four Two Three');
+      // the picked one (it was dragged): a key at this place only
+      await page.click(tid('v6-order-key'));
+      await page.click(`${tid('v6-order-keys')} [data-pc="7"]`);
+      await until(() => /Four · G/.test(document.querySelector('[data-testid="v6-upnext"]').textContent));
+      assert.equal(await ev((id) => window.__rig.store.getSong(id).hearIn, w.ids[3]), 0, 'the library’s song keeps its key');
+      await page.click(tid('v6-order-key')); // Done
+      // the playing song once more, and out again; the buttons never move
+      await page.click(`${tid('v6-order-0')} .v6-order-pick`);
+      assert.equal(await page.textContent(tid('v6-order-next')), 'Play again');
+      assert.equal(await page.isDisabled(tid('v6-order-remove')), true, 'not the playing one');
+      await page.click(tid('v6-order-next'));
+      await isOrder('One One Four Two Three');
+      await page.dblclick(tid('v6-order-remove'));
+      await isOrder('One Four Two Three');
+      assert.equal(await foot(), y0, 'the buttons stay where they are');
+      for (const o of ['One One Four Two Three', 'One Four Two Three', 'One Four Two Three', 'One Two Three Four']) {
+        await page.click(tid('v6-order-undo'));
+        await isOrder(o);
+      }
+      assert.equal(await page.isDisabled(tid('v6-order-undo')), true);
+      await page.keyboard.press('Escape');
+      // the leader calls for a song that isn't in the set
+      await page.click(tid('v6-sl-add'));
+      await page.fill(tid('v6-add-find'), 'ze');
+      await page.press(tid('v6-add-find'), 'Enter');
+      await isOrder('One Outside Two Three Four');
+      assert.equal(await ev(() => !!document.querySelector('[data-testid="v6-addsong"]')), false);
+      assert.match(await up(), /^NextZebra Outside · Cthen Sets Two C$/);
+      assert.equal((await song()).name, 'Sets One', 'nothing switched');
+      await page.click('#toasts .toast-action');
+      await isOrder('One Two Three Four');
+    } finally {
+      await page.keyboard.press('Escape');
+      await ev(async (x) => {
+        const { store, controller } = window.__rig;
+        store.setCurrentSetlist(x.was.set);
+        await controller.selectSong(x.was.song, { index: x.was.at });
+        store.deleteSetlist(x.id);
+        for (const id of x.ids) store.deleteSong(id);
+      }, w);
+      await clearToasts();
+    }
+  });
+
   await T('U3 Setlist: list now / cued, GO names the cue; + Add song: library, Song bank, New song', async () => {
     await page.click(tid('v6-sb-tab-setlist'));
     const cur = await ev(() => window.__rig.store.currentIndex());
@@ -512,12 +597,10 @@ export async function sidebarTests(x) {
     await page.click(tid('v6-sl-add'));
     await until(() => !!document.querySelector('[data-testid="v6-addsong"]'));
     assert.equal(await page.isDisabled(tid('v6-add-bank')), true, 'no Song bank packs here');
-    await page.click(tid('v6-add-library'));
-    await page.click(tid(`v6-add-lib-${libId}`));
+    await page.click(tid(`v6-add-end-${libId}`));
     await until((n) => window.__rig.store.currentSetlist().songIds.length === n + 1, n0);
     assert.equal(await ev(() => window.__rig.store.currentSetlist().songIds.at(-1)), libId);
-    await until((id) => !document.querySelector(`[data-testid="v6-add-lib-${id}"]`), libId);
-    await page.click(tid('v6-add-back'));
+    await until((id) => /in the set/.test(document.querySelector(`.v6-add-row[data-id="${id}"]`).textContent), libId);
     // New song: at the end, not selected (the playing sound never changes from here)
     await page.click(tid('v6-add-new'));
     await until((n) => window.__rig.store.currentSetlist().songIds.length === n + 2, n0);
