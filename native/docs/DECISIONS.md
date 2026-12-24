@@ -1862,3 +1862,24 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Opening the page asks nobody.** The list is the catalogue as the daily check read it; with that check off there is only what it knew.
 - **Credit** (author, licence) shows in the row once a pack is installed, and is in its folder.
 - **Nothing is uploaded and no catalogue has changed.** Hosting the piano needs the owner's yes.
+
+## D101: Where the Mac's sound comes out (Rig 2.10, lane MAC210, 2026-12-23)
+
+- **One place decides which output the Mac app plays on** (`RigOutputKeeper`): the player's choice if it is there, else the Mac's default. It
+  tries again when that changes, and by a timer that slows to one look in five seconds. The page no longer restarts the sound every ten
+  seconds while there is no output; it says so and leaves the app usable, as on Windows.
+- **Back to the chosen output when it returns**, in the middle of a song too: Settings says it is the one. While it is away Rig plays on the
+  default, as before.
+- **Nothing is reopened that needn't be.** Every change of any device used to reopen the output, with a gap.
+- **What is said, and when.** Once per loss, not per try, and only after a moment (0.25 s without any output, 0.75 s for one that won't open):
+  while devices change hands there is briefly none.
+- **After a sleep** the sound is opened anew only if it stands still two seconds later. CoreAudio brings it back by itself in most cases.
+- **A held note goes through a change of rate** as on a Mac that had the new rate all along. The master's compressors carry on: starting afresh
+  was the audible part (up to 3.5 dB less for a quarter of a second, on every instrument). An Audio Unit is the exception: it is set up
+  again and starts silent, as D90 has it. Striking its notes again by ourselves would be wrong for a piano.
+- **The compressor per output pair is a switch, not an amount** (D59's wish). The amount is the song's Glue, and a desk either has a
+  compressor of its own on that channel or not. Out 1–2 always has the song's: that is the mix itself. The limiter stays on every pair.
+  Called Glue, as in Edit › Master. Kept per interface on this Mac.
+- **The Output row is back in Edit.** D64 removed it with the classic panels, and with it the only way to route a sound: per-pair Glue would
+  have had nothing to act on. It shows only where there is something to choose.
+- **Not changed:** the names of output pairs, what a pair plays, and every sound at a steady rate (bit for bit).

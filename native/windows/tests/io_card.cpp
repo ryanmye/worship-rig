@@ -1,5 +1,5 @@
 // Windows' real sound system with a (virtual) sound card: ci/sound.ps1 puts one into the build machine and sets
-// RIG_CARD to its device instances. Without it these say NOT TESTED. What is played is recorded back from Windows'
+// RIG_CARD. Without it these say NOT TESTED. What is played is recorded back from Windows'
 // mixer (loopback), so the tests hear what a player would.
 #ifdef _WIN32
 #include <windows.h>
@@ -205,13 +205,24 @@ bool card() {
 
 /** Plays on and is heard: 440 Hz, whatever just happened. */
 void checkHeard(Playing &r, const std::string &when) {
-  Loopback l(r.field("id"));
-  REQUIRE_MESSAGE(l.ok(), when << ": the mixer can't be recorded");
-  std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-  l.stop();
-  const Tone t = listenTo(l.samples(), l.rate);
-  MESSAGE(when << ": " << r.field("device") << ", heard " << l.samples().size() << " samples at " << l.rate << " Hz, loudest "
-               << t.peak << ", " << t.hz << " Hz, holes " << t.holes);
+  Tone t;
+  // A hole is ours when our callback was late. Else it is the machine's or the recorder's (one came in run 51462749696):
+  // said, and heard again once; two in a row are looked into whoever's they are.
+  for (int take = 1; take <= 2; ++take) {
+    const std::string late = r.field("late");
+    Loopback l(r.field("id"));
+    REQUIRE_MESSAGE(l.ok(), when << ": the mixer can't be recorded");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    l.stop();
+    t = listenTo(l.samples(), l.rate);
+    MESSAGE(when << ": " << r.field("device") << ", heard " << l.samples().size() << " samples at " << l.rate << " Hz, loudest "
+                 << t.peak << ", " << t.hz << " Hz, holes " << t.holes << "; our late callbacks " << late << " -> "
+                 << r.field("late") << ", gaps the recorder reports " << l.gaps.load());
+    CHECK_MESSAGE(r.field("late") == late, "our callback was late");
+    if (!t.holes) break;
+    if (take == 1) MESSAGE("a hole that isn't from our callback; once more");
+  }
+  CHECK(t.holes == 0);
   CHECK(t.peak > 0.01f);
   CHECK(std::fabs(t.hz - 440) < 1.5);
 }
@@ -224,7 +235,7 @@ TEST_SUITE("io-card") {
     const ComHere com;
     const auto l = outputs();
     REQUIRE_FALSE(l.empty());
-    for (const auto &o : l) MESSAGE(o.name << ": " << o.channels << " outputs, " << o.rate << " Hz" << (o.isDefault ? ", default" : ""));
+    for (const auto &o : l) MESSAGE(o.name << ": " << o.channels << " outputs, " << o.rate << " Hz" << std::string(o.isDefault ? ", default" : ""));
     for (int frames : {64, 128, 256, 512}) {
       Playing r;
       r.begin(frames);
@@ -268,9 +279,18 @@ TEST_SUITE("io-card") {
     REQUIRE_MESSAGE(SUCCEEDED(hr), "SetDeviceFormat 0x" << std::hex << static_cast<unsigned long>(hr));
     CHECK(r.events.waitFor("\"sampleRate\":" + std::to_string(now), 10000));
     CHECK(eventually([&] { return r.running(); }));
+    // the test tone keeps the step it began with, so the held one is off by the two rates (the real instruments aren't)
+    const auto again = [&] {
+      r.post(R"({"v":1,"op":"play","e":"off","n":69,"id":6})");
+      std::this_thread::sleep_for(std::chrono::milliseconds(400));
+      r.post(R"({"v":1,"op":"play","e":"on","n":69,"vel":100,"id":7})");
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    };
+    again();
     checkHeard(r, "after the rate change");
     set(was);
     CHECK(r.events.waitFor("\"sampleRate\":" + std::to_string(was), 10000));
+    again();
     checkHeard(r, "and back");
     CoTaskMemFree(f);
     MESSAGE(r.log.text());
@@ -298,29 +318,18 @@ TEST_SUITE("io-card") {
     MESSAGE(r.log.text());
   }
 
-  TEST_CASE("the device is switched off and on again while a note sounds") {
+  TEST_CASE("the output is switched off and on again in Windows' settings while a note sounds") {
     if (!card()) return;
     const ComHere com;
     Playing r;
     r.begin(128);
+    Policy pol;
+    REQUIRE(pol.p);
     const std::string id = r.field("id");
-    std::string cards = std::getenv("RIG_CARD"), dev;
     const bool only = outputs().size() < 2;
-    const auto pnp = [&](const char *what) {
-      const std::string c = std::string("pnputil /") + what + "-device \"" + dev + "\"";
-      const int rc = std::system(c.c_str());
-      MESSAGE(c << " -> " << rc);
-      return rc == 0;
-    };
     r.events.clear();
-    for (;;) {  // which of the cards is the one that plays: the one whose end stops it
-      REQUIRE_FALSE(cards.empty());
-      dev = cards.substr(0, cards.find(';'));
-      cards.erase(0, std::min(cards.size(), dev.size() + 1));
-      REQUIRE(pnp("disable"));
-      if (eventually([&] { return r.events.has("\"code\":\"device\""); }, 6000)) break;
-      REQUIRE(pnp("enable"));
-    }
+    REQUIRE(SUCCEEDED(pol.p->SetEndpointVisibility(wide(id).c_str(), 0)));
+    CHECK(r.events.waitFor("\"code\":\"device\"", 10000));
     if (only) {
       CHECK(eventually([&] { return !r.running(); }, 10000));
       CHECK(r.log.waitFor("No sound output found", 10000));
@@ -328,8 +337,7 @@ TEST_SUITE("io-card") {
       CHECK(eventually([&] { return r.running() && r.field("id") != id; }, 10000));
       checkHeard(r, "on the other one");
     }
-    r.events.clear();
-    REQUIRE(pnp("enable"));
+    REQUIRE(SUCCEEDED(pol.p->SetEndpointVisibility(wide(id).c_str(), 1)));
     CHECK(eventually([&] { return r.running() && (!only || r.field("id") == id); }, 20000));
     checkHeard(r, "after it came back");
     MESSAGE(r.log.text());
@@ -348,7 +356,7 @@ TEST_SUITE("io-card") {
     l.stop();
     const Tone t = listenTo(l.samples(), l.rate);
     MESSAGE("60 s: heard " << static_cast<double>(l.samples().size()) / l.rate << " s, " << t.hz << " Hz, holes " << t.holes
-                           << ", mixer gaps " << l.gaps << ", callbacks " << r.field("callbacks") << ", late " << r.field("late")
+                           << ", mixer gaps " << l.gaps.load() << ", callbacks " << r.field("callbacks") << ", late " << r.field("late")
                            << ", longest " << r.field("longestMs") << " ms");
     CHECK(t.peak > 0.01f);
     CHECK(t.holes == 0);

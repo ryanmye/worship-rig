@@ -26,7 +26,7 @@ function Finish([int]$code) {
 
 trap { Say "The script stopped: $_ ($($_.InvocationInfo.ScriptLineNumber))"; Finish 1 }
 
-$pre = 'alpha.1'
+$pre = 'alpha.2'
 $version = "$((Get-Content (Join-Path $repo 'native/VERSION') -First 1).Trim())-$pre"
 Say "Worship Rig for Windows $version, $(git -C $repo rev-parse --short HEAD)"
 
@@ -91,11 +91,14 @@ git -C $repo -c core.quotepath=off ls-files -- app 'docs/*.md' | ForEach-Object 
 $bash = "$env:ProgramFiles\Git\bin\bash.exe"
 & $bash (Join-Path $repo 'native/apple/scripts/stage-licenses.sh').Replace('\', '/') (Join-Path $dir 'Licenses').Replace('\', '/')
 if ($LASTEXITCODE) { Say 'The licence texts could not be collected.'; Finish 1 }
-foreach ($f in 'native/windows/third_party/webview2/LICENSE.txt', 'native/devhost/third_party/miniaudio/LICENSE') {
+foreach ($f in 'native/windows/third_party/webview2/LICENSE.txt', 'native/devhost/third_party/miniaudio/LICENSE',
+  'native/windows/third_party/monocypher/LICENCE.md', 'native/windows/third_party/miniz/LICENSE') {
   $to = Join-Path $dir "Licenses/$f"
   New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
   Copy-Item (Join-Path $repo $f) $to
 }
+node (Join-Path $PSScriptRoot 'phone-words.mjs') (Join-Path $dir 'app/remote')
+if ($LASTEXITCODE) { Say 'The phone''s pages keep the Mac''s words.'; Finish 1 }
 $text = (Get-Content -Raw -Encoding utf8 (Join-Path $PSScriptRoot 'read-me-first.txt')).Replace('@VERSION@', $version)
 [IO.File]::WriteAllText((Join-Path $dir 'Read me first.txt'), ($text -replace "`r?`n", "`r`n"))
 # what the program needs from Windows: no file that a clean PC lacks
@@ -135,6 +138,7 @@ if ($LASTEXITCODE) { $bad = $true; Say 'Unit tests FAILED (ctest.log)' } else { 
 if ($LASTEXITCODE) { $bad = $true; Say "rig-win-probe FAILED ($LASTEXITCODE)" }
 $mac = '--mac-library', "`"$(Join-Path $repo 'test/fixtures/library-2x/mac.export.json')`""
 SelfTest $exe 'self-test' 'Self-test' $mac
+SelfTest $exe 'ambient' 'Ambient from the catalogue' @('--only', 'ambient')
 
 # ---- zip, installer, checksums
 $base = 'Worship-Rig-Windows-x64-alpha'
@@ -157,6 +161,28 @@ else {
     $p = Start-Process -Wait -PassThru (Join-Path $release "$base-setup.exe") -ArgumentList $quiet
     $in = ($p.ExitCode -eq 0) -and (Test-Path "$to\Worship Rig.exe") -and (Test-Path "$to\app\index.html") -and (Test-Path $link) -and (Test-Path $entry)
     if ($in) { SelfTest "$to\Worship Rig.exe" 'installed' 'Self-test of the installed app' $mac }
+    # the app's own update: the same setup as the app starts it. It waits for that process, installs over what is there,
+    # leaves its line and opens the app again
+    $updated = $false
+    if ($in) {
+      $line = Join-Path $env:LOCALAPPDATA 'Worship Rig\update-result.txt'
+      $old = Start-Process -PassThru powershell -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 6' -WindowStyle Hidden
+      $null = $old.Handle
+      Set-Content "$to\app\old-version.txt" 'x'
+      # not -Wait: that would also wait for the app it opens
+      $p = Start-Process -PassThru (Join-Path $release "$base-setup.exe") -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/RIGUPDATE=1', "/RIGPID=$($old.Id)", "/LOG=`"$(Join-Path $logs 'update.log')`""
+      $null = $p.Handle
+      if (-not $p.WaitForExit(5 * 60 * 1000)) { Say 'The setup did not end in 5 minutes.'; $p.Kill($true) }
+      $waited = $old.HasExited
+      for ($i = 0; $i -lt 40 -and -not ($again = Get-Process 'Worship Rig' -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+      # the app may have read its line already: then its log says so
+      $said = "$(if (Test-Path $line) { Get-Content $line }) $(Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Worship Rig\logs') -File -ErrorAction SilentlyContinue | Get-Content -Encoding utf8 | Select-String 'update: the last one says')"
+      $updated = $p.ExitCode -eq 0 -and $waited -and $again -and $said -match "ok $([regex]::Escape($version))" -and -not (Test-Path "$to\app\old-version.txt")
+      Say "Update over itself: $(if ($updated) { 'ok' } else { "FAILED (exit $($p.ExitCode), waited $waited, opened again $([bool]$again), said '$said')" })"
+      if (-not $updated) { $bad = $true }
+      Get-Process 'Worship Rig' -ErrorAction SilentlyContinue | Stop-Process -Force
+      Start-Sleep 3
+    }
     if ($in) { Start-Process -Wait "$to\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' }
     for ($i = 0; $i -lt 60 -and (Test-Path $to); $i++) { Start-Sleep 1 }  # it finishes from a copy of itself
     $gone = -not (Test-Path $to) -and -not (Test-Path $link) -and -not (Test-Path $entry)

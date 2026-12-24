@@ -7,6 +7,7 @@ import {
   HOTKEY_ACTIONS, MASTER_STEP_DB, acceleratorError, acceleratorFromEvent, formatAccelerator, hotkeyConflict, hotkeysOf,
   DEFAULT_HOTKEYS, HOTKEY_TEST_MS, hotkeyTestInit, hotkeyTestStep, hotkeyTestPhase,
 } from '../shared/hotkeys.js';
+import { isWindows, os } from '../shared/platform.js';
 import { say } from './components/voice.js';
 
 /** Plain words for main.js's per-shortcut state (HotkeyStatus.keys[id].state). */
@@ -28,7 +29,10 @@ export const INSTALL_PLACE_TEXT = Object.freeze({
   translocated: 'To update in one click, move Worship Rig to the Applications folder and open it from there.',
   'read-only': 'Worship Rig is running from the disk image. Drag it to Applications and open it from there to '
     + 'update in one click.',
-  'not-writable': 'This Mac account can’t change the Worship Rig app in its folder, so it can’t update itself.',
+  'not-writable': os('This Mac account can’t change the Worship Rig app in its folder, so it can’t update itself.'),
+  // Windows (src/update/update.h)
+  zip: 'This copy came from the zip, so it can’t update itself. Download gets the setup, which can: it installs beside this '
+    + 'copy and finds your songs.',
 });
 /** AUTOUPDATE (2.0.2): a failed "Update and restart" (UpdateStatus.install.error). Nothing was installed. */
 export const INSTALL_ERROR_TEXT = Object.freeze({
@@ -41,6 +45,7 @@ export const INSTALL_ERROR_TEXT = Object.freeze({
   'no-asset': 'This version can’t be installed in one click. Use Download instead.',
   'bad-response': 'GitHub sent an unexpected answer. Try again later.',
   'quit-cancelled': 'Restart cancelled. Nothing was installed.',
+  disk: 'There isn’t enough room on the disk for the update, so nothing was installed.',
 });
 const INSTALL_FALLBACK_TEXT = 'The update didn’t work, so nothing was installed. Use Download instead.';
 const INSTALL_WORKING = Object.freeze({ checking: true, downloading: true, verifying: true, restarting: true });
@@ -55,6 +60,11 @@ const INSTALL_WORKING = Object.freeze({ checking: true, downloading: true, verif
 export function isMacPlatform(platform) {
   return !platform || platform === 'darwin' || platform === 'macos';
 }
+
+/** The Windows app's own hints: its icon has a menu, and AltGr is Ctrl+Alt there. */
+export const WINDOWS_KEYS_HINT = 'Click a shortcut, then press the new keys. Esc cancels; Delete leaves that one without '
+  + 'a shortcut. Next and previous song go through the setlist like → and ← in Perform. If your keyboard has an AltGr '
+  + 'key, include the Windows key: Ctrl+Alt alone types characters there.';
 
 /** v11-decisions: actions whose label is voice copy (shared/voice.js); the rest read HOTKEY_ACTIONS' label. */
 const LABEL_VOICE = Object.freeze({ nextSong: 'hotkeyNextSong', prevSong: 'hotkeyPrevSong' });
@@ -131,7 +141,7 @@ export function mountHotkeys(d) {
   }, { class: 'st-hk-reset', 'data-testid': 'hotkey-reset' });
   const list = h('div.st-hk-list', { 'data-testid': 'hotkey-list', hidden: true },
     ...rows,
-    h('p.st-hint', { text: say('hotkeysListHint') }),
+    h('p.st-hint', { text: isWindows(rig) ? WINDOWS_KEYS_HINT : say('hotkeysListHint') }),
     mac ? h('p.st-hint', { 'data-testid': 'hotkey-mac-taken', text: say('hotkeysMacTakenHint') }) : null,
     msg,
     h('div.st-inline', {}, reset));
@@ -383,7 +393,7 @@ export function mountUpdates(d) {
     title: 'Downloads the new version, then Worship Rig quits and opens again. Your songs and settings stay.' });
   const progress = h('progress.st-update-progress', { 'data-testid': 'update-progress', max: '1', hidden: true });
   const download = btn('Download', open('download'), { class: 'st-update-download', 'data-testid': 'update-download',
-    title: 'Opens the download for this Mac in your browser' });
+    title: os('Opens the download for this Mac in your browser') });
   const notes = btn('What’s new', open('page'), { class: 'st-update-notes', 'data-testid': 'update-notes' });
   let busy = false;
   const check = btn('Check now', async () => {
@@ -398,7 +408,8 @@ export function mountUpdates(d) {
     }
   }, { class: 'st-update-now', 'data-testid': 'update-check-now' });
   const how = h('p.st-hint.st-update-how', { 'data-testid': 'update-how', hidden: true,
-    text: 'When the download has finished: quit Worship Rig, open the .dmg and drag Worship Rig to Applications '
+    text: isWindows(rig) ? 'When the download has finished: close Worship Rig and open the file. Your songs stay.'
+      : 'When the download has finished: quit Worship Rig, open the .dmg and drag Worship Rig to Applications '
       + '(replace the old one). Your songs stay.' });
   const where = h('p.st-hint.st-update-where', { 'data-testid': 'update-where', hidden: true });
   const buttons = h('div.st-inline', {}, install, download, notes, check);
@@ -431,7 +442,7 @@ export function mountUpdates(d) {
     const failed = i.state === 'failed';
     const canInstall = canInstallFn && update && i.can === true;
     if (working) text = installText(i, s);
-    else if (s.state === 'unsupported') text = 'Update checks run in the installed Mac app.';
+    else if (s.state === 'unsupported') text = os('Update checks run in the installed Mac app.');
     else if (s.state === 'checking') text = 'Checking…';
     else if (update && failed) {
       text = i.error === 'location' ? INSTALL_PLACE_TEXT[i.detail] || INSTALL_FALLBACK_TEXT

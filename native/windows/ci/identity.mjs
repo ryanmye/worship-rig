@@ -6,6 +6,8 @@
 // same instruction set) are kept in <out dir>/differ, to be compared elsewhere too.
 // Known without Windows (23 December 2026): an Apple Silicon Mac and x86-64 Linux agree byte for byte in 67 of 118; the
 // largest difference in the others is -82.2 dBFS (NEON and SSE add in another order).
+// Measured on Windows the same day: 96 of 118 like Linux, the largest difference -101.8 dBFS (fx-row-sweep). The cause
+// isn't known; pffft's cosf/sinf twiddles from Microsoft's library are not it (rounded from double: the same 96).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';

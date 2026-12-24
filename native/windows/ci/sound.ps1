@@ -57,20 +57,27 @@ function App {
   $to = Join-Path $work 'app'
   Expand-Archive $zip $to -Force
   $exe = (Get-ChildItem -Recurse $to -Filter 'Worship Rig.exe' | Select-Object -First 1).FullName
-  $dir = Join-Path $logs 'app'
-  $code = Exec $exe @('--self-test', '--only', 'sound', '--out', "`"$dir`"") 170 'app-output'
-  if ($null -eq $code) { $script:bad = $true; Say 'The app''s sound test: ended, not finished' }
-  elseif ($code) { $script:bad = $true; Say "The app's sound test: FAILED ($code)" }
-  else { Say 'The app''s sound test: ok' }
-  Get-Content -Encoding utf8 (Join-Path $dir 'self-test.txt') -ErrorAction SilentlyContinue |
-    ForEach-Object { Say "  $($_.Substring(0, [Math]::Min(600, $_.Length)))" }
+  function Phase([string]$only, [string]$what, [int]$seconds) {
+    $dir = Join-Path $logs $only
+    $code = Exec $exe @('--self-test', '--only', $only, '--out', "`"$dir`"") $seconds "$only-output"
+    if ($null -eq $code) { $script:bad = $true; Say "${what}: ended, not finished" }
+    elseif ($code) { $script:bad = $true; Say "${what}: FAILED ($code)" }
+    else { Say "${what}: ok" }
+    Get-Content -Encoding utf8 (Join-Path $dir 'self-test.txt') -ErrorAction SilentlyContinue |
+      ForEach-Object { Say "  $($_.Substring(0, [Math]::Min(600, $_.Length)))" }
+  }
+  Phase 'sound' 'The app''s sound test' 80
+  # the real Ambient through the card, on one of the two systems: it is 150 MB. Its sounds are .m4a (app.ps1 says why)
+  if ([Environment]::OSVersion.Version.Build -lt 26100) { return }
+  if (-not (Test-Path "$env:SystemRoot\System32\mfreadwrite.dll")) { Say "Media Foundation: $((Install-WindowsFeature Server-Media-Foundation).Success)" }
+  Phase 'ambient-card' 'Ambient through the card' 150
 }
 switch ($Step) {
   'first' { Test 'The probe' 'rig-win-probe.exe' '3' 60 'probe'; Card 'sizes' 'each buffer size*'; Finish }
   'minute' { Card 'minute' 'a minute without*'; Finish }
   'app' { App; Finish }
   'rate' { Card 'rate' 'the rate is changed*'; Finish }
-  'off-on' { Card 'off-on' 'the device is switched off*'; Finish }
+  'off-on' { Card 'off-on' 'the output is switched off*'; Finish }
 }
 
 # ---- the card

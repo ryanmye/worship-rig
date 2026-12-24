@@ -169,6 +169,7 @@ class SamplerInstrument final : public Instrument {
     wa::Gain env{0.0};
     wa::Biquad lp[2];
     bool useLp = false;
+    double lpHz = 0;  // its corner
     double stopAt = 0;
     double release = 0.2;        // s to −60 dB (BasicVoice.release)
     double releaseOverride = 0;  // s to −60 dB, 0 = unset (sustain: slots.<i>.release)

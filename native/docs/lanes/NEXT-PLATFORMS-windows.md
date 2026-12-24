@@ -301,6 +301,12 @@ clang-cl and cl objects link together, so the shell can be built with either.
 
 ### 5.3 Concrete issues found in the tree [R], to fix in the spike
 
+**Done 23 December 2026** (lane CORE; clang-cl 22.1 with VS 2026 on `windows-2025`): 118 ctest suites pass, goldens
+included; 23 are skipped by name. W1, W2, W4 to W6, W8: fixed. W3, W7: nothing to do for clang-cl on x64. W9: the dev
+host isn't built. W10: `unit.num` passes. W11: no difference beyond -101.8 dBFS against Linux
+(`native/windows/ci/identity.mjs`). Paths: `src/io/files.h`, `src/hostkit/fs_node_win.cpp`. Left out on Windows: the
+phone remote's server and Delete sounds. The table is as it was written before.
+
 | # | Where | Problem on Windows | Fix |
 |---|---|---|---|
 | W1 | `cmake/RigWarnings.cmake`, third-party flags in `CMakeLists.txt` | `CMAKE_CXX_COMPILER_ID MATCHES "GNU\|Clang"` is true for clang-cl, so GNU flags are passed. In clang-cl **`-Wall` = `-Weverything`** (a 2021 patch to change this was abandoned **[V]**, [D114651](https://reviews.llvm.org/D114651); LLVM's own CMake switched to `/W4` for this reason **[V]**, [r319330](https://lists.llvm.org/pipermail/llvm-commits/Week-of-Mon-20171127/505915.html)). With `-Werror` the build fails at once. | branch on `CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"`: `/W4 /WX` + `/clang:-ffp-contract=off /clang:-fno-finite-math-only` (clang's default is `-ffp-contract=on` **[U]**, so it must stay off) |

@@ -14,7 +14,7 @@
 //     static subpage (Mac › Phone remote) opens it; Plugins gets a summary once its module has loaded.
 // Everything done here is journalled and undone by destroy() (the flag turned off, live too), which leaves today's
 // Settings exactly as it was. The .v6-st scope (not .v6): styles-v6.css's `.v6` rule lays out the v6 Perform's root.
-import { os } from '../../shared/platform.js';
+import { isWindows, os } from '../../shared/platform.js';
 import { h, setText, disposer, rafCoalesce } from '../components/util.js';
 import { byId as themeById, resolveThemeId, lightSiblings, LIGHT_AUTO_KEY } from '../../shared/themes.js';
 import { customizeList, sidebarLayout } from './sidebar/sidebar.js';
@@ -36,7 +36,7 @@ export const V6_CATEGORIES = Object.freeze([
   { id: 'layout', label: 'Perform layout', added: true },
   { id: 'look', label: 'Look' },
   { id: 'library', label: 'Library & Backup' },
-  { id: 'mac', label: 'Mac', mac: true },
+  { id: 'mac', label: os('Mac'), mac: true },
   { id: 'plugins', label: 'Plugins', mac: true }, // lane PL4: only when today's Settings has it (the Mac app)
   { id: 'about', label: 'About' },
 ]);
@@ -422,7 +422,8 @@ function enhance(api, d) {
       look: lookSummary({ name: t?.name, mode: t?.mode, light: lightOf(s), cvd: s.cvd }),
       library: librarySummary({ electron: shellBackups, lastBackupAt: lastAt || null,
         songs: (state.songOrder || []).length }),
-      mac: macSummary({ menuBarMode: !!s.menuBarMode, updateCheck: s.updateCheck }),
+      mac: macSummary({ menuBarMode: !!s.menuBarMode, updateCheck: s.updateCheck,
+        windows: isWindows() }),
       plugins: typeof api.pluginsSummary === 'function' ? api.pluginsSummary() : '', // SETTINGS2
       about: aboutSummary({ version: api.about()?.version || null, electron: isElectron, app: appLabel }),
     };

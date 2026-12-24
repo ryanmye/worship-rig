@@ -13,6 +13,8 @@
 #include "io_apple_m4a.h"
 #include "io_util.h"
 #include "mp4_trim.h"
+#include "sound_check.h"
+#include "sound/sound_stream.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -48,6 +50,18 @@ Bytes header(std::uint32_t scale) { return be(0, 4) + be(0, 8) + be(scale, 4) + 
 Bytes trak(const Bytes &edts, std::uint32_t scale, std::uint32_t packets) {
   return box("trak", edts + box("mdia", box("mdhd", header(scale)) + box("hdlr", be(0, 8) + "soun" + be(0, 12)) +
                                             box("minf", box("stbl", box("stts", be(0, 4) + be(1, 4) + be(packets, 4) + be(1024, 4))))));
+}
+
+[[maybe_unused]] Bytes base64(const char *s) {
+  Bytes out;
+  std::uint32_t v = 0;
+  int bits = 0;
+  for (; *s && *s != '='; ++s) {
+    const char *k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    v = v << 6 | static_cast<std::uint32_t>(std::strchr(k, *s) - k);
+    if ((bits += 6) >= 8) out += static_cast<char>(v >> (bits -= 8));
+  }
+  return out;
 }
 
 std::string tempFile(const char *name) {
@@ -121,6 +135,58 @@ TEST_SUITE("io-decode") {
     CHECK(k.first + k.count <= 100);
   }
 
+  TEST_CASE("may this file be a plugin's sound: the Mac's checks, order and words") {
+    const auto le = [](std::uint64_t v, int n) {
+      Bytes b;
+      for (int i = 0; i < n; ++i) b += static_cast<char>(v >> (8 * i));
+      return b;
+    };
+    const auto wav = [&](std::uint32_t rate, int ch, std::uint32_t frames) {
+      const std::uint32_t bytes = frames * 2 * static_cast<std::uint32_t>(ch);
+      return "RIFF" + le(36 + bytes, 4) + "WAVEfmt " + le(16, 4) + le(1, 2) + le(static_cast<unsigned>(ch), 2) + le(rate, 4) +
+             le(rate * 2 * static_cast<unsigned>(ch), 4) + le(2 * static_cast<unsigned>(ch), 2) + le(16, 2) + "data" + le(bytes, 4) +
+             Bytes(bytes, '\1');
+    };
+    const std::string p = tempFile("Klänge.wav");
+    const auto of = [&](const Bytes &b, std::int64_t most = 64 << 20) {
+      write(p, b);
+      return win_io_check_sound(p, most);
+    };
+    const SoundCheck good = of(wav(44100, 2, 44100));
+    CHECK(good.why == "");
+    CHECK(good.frames == 44100);
+    CHECK(good.rate == 44100);
+    CHECK(good.channels == 2);
+    CHECK(good.bytes == 44 + 44100 * 4);
+    CHECK(win_io_check_sound(tempFile("no.wav"), 100).why == "it can’t be found");
+    CHECK(win_io_check_sound(rig::io::fromPath(rig::io::toPath(p).parent_path()), 100).why == "it isn’t a file");
+    CHECK(of("").why == "it is empty");
+    CHECK(of(wav(44100, 2, 44100), 1 << 10).why == "it is over 0 MB");
+    CHECK(of(wav(8000, 1, 1200000), 2 << 20).why == "it is over 2 MB");
+    CHECK(of(Bytes(5000, 'x')).why == "it is damaged, or not a kind of audio file Worship Rig can play");
+    CHECK(of(wav(48000, 4, 48000)).why == "it has 4 channels (only mono and stereo files can be used)");
+    CHECK(of(wav(4000, 1, 48000)).why == "its sample rate is 4000 Hz (8000 to 192000 can be used)");
+    CHECK(of(wav(200000, 1, 48000)).why == "its sample rate is 200000 Hz (8000 to 192000 can be used)");
+    CHECK(of(wav(8000, 1, 900 * 8000)).why == "");
+    CHECK(of(wav(8000, 1, 900 * 8000 + 1)).why == "it is over 15 minutes long");
+    CHECK(of(wav(8000, 1, 399)).why == "it has no sound in it");
+    CHECK(of(wav(8000, 1, 400)).why == "");
+    const std::string m = tempFile("bought.m4a");
+    write(m, Bytes((1 << 20) - 2, 'x') + "drms" + Bytes(100, 'x'));  // the word lies across two pieces
+    CHECK(win_io_check_sound(m, 64 << 20).why == "it is copy-protected (DRM), so other apps can’t play it");
+#ifdef _WIN32
+    write(m, base64(kAppleM4a));
+    const SoundCheck a = win_io_check_sound(m, 64 << 20);
+    CHECK(a.why == "");
+    CHECK(a.frames == 16000);
+    CHECK(a.rate == 32000);
+    CHECK(a.channels == 1);
+    const std::string c = tempFile("bed.caf");
+    write(c, Bytes(100, 'x'));
+    CHECK(win_io_check_sound(c, 64 << 20).why.find("CAF") != std::string::npos);
+#endif
+  }
+
 #ifdef _WIN32
   namespace {
   template <class T>
@@ -139,7 +205,7 @@ TEST_SUITE("io-decode") {
   }
 
   /** 1 s of the sweep through Windows' AAC encoder (or ALAC). "" = done, else what failed. */
-  std::string encode(const std::string &path, const GUID &codec, UINT32 channels) {
+  std::string encode(const std::string &path, const GUID &codec, UINT32 channels, std::uint32_t total = kFrames) {
     const auto lib = [](const wchar_t *n, const char *f) { return reinterpret_cast<void *>(GetProcAddress(LoadLibraryW(n), f)); };
     const auto createWriter = reinterpret_cast<decltype(&::MFCreateSinkWriterFromURL)>(lib(L"mfreadwrite.dll", "MFCreateSinkWriterFromURL"));
     const auto createType = reinterpret_cast<decltype(&::MFCreateMediaType)>(lib(L"mfplat.dll", "MFCreateMediaType"));
@@ -166,7 +232,7 @@ TEST_SUITE("io-decode") {
     if (FAILED(w->AddStream(out.p, &s))) return "no stream";
     if (FAILED(w->SetInputMediaType(s, in.p, nullptr))) return "no encoder";
     if (FAILED(w->BeginWriting())) return "no start";
-    for (std::uint32_t at = 0; at < kFrames; at += 4410) {
+    for (std::uint32_t at = 0; at < total; at += 4410) {
       P<IMFMediaBuffer> b;
       P<IMFSample> smp;
       const DWORD bytes = 4410 * 2 * channels;
@@ -268,17 +334,6 @@ TEST_SUITE("io-decode") {
     CHECK(a.data == nullptr);
     return h;
   }
-  Bytes base64(const char *s) {
-    Bytes out;
-    std::uint32_t v = 0;
-    int bits = 0;
-    for (; *s && *s != '='; ++s) {
-      const char *k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-      v = v << 6 | static_cast<std::uint32_t>(std::strchr(k, *s) - k);
-      if ((bits += 6) >= 8) out += static_cast<char>(v >> (bits -= 8));
-    }
-    return out;
-  }
   bool haveDecoder() {
     if (winio::decoderThere()) return true;
     MESSAGE("NOT TESTED: this Windows has no Media Foundation");
@@ -302,7 +357,7 @@ TEST_SUITE("io-decode") {
       const std::string p = tempFile("Größe 音.m4a");
       write(p, w.file);
       const Heard all = hear(p, 32000, true), kept = hear(p, 32000, false);
-      MESSAGE(w.what << ": the decoder gives " << all.frames << " frames from " << all.info.firstSec * 1000 << " ms, the music "
+      MESSAGE(w.what << ": the decoder gives " << all.frames << " frames from " << all.info.firstFrame << ", the music "
                      << all.lag << " late; kept " << kept.frames << ", " << kept.lag << " late");
       CHECK(kept.rate == 32000);
       if (!w.says) continue;
@@ -356,6 +411,126 @@ TEST_SUITE("io-decode") {
     if (SUCCEEDED(com)) CoUninitialize();
   }
 
+  struct Open {
+    rig_stream_info i{};
+    std::string err;
+    explicit Open(const std::string &path) {
+      i.struct_size = sizeof i;
+      if (winio::streamOpen(path.c_str(), &i, &err) != 0) i.cookie = nullptr;
+    }
+    ~Open() {
+      if (i.cookie) winio::streamClose(i.cookie);
+    }
+    std::vector<float> read(std::size_t n) {
+      std::vector<float> l(n), r(n);
+      std::size_t got = 0;
+      while (got < n) {
+        float *p[2] = {l.data() + got, r.data() + got};
+        const auto k = winio::streamRead(i.cookie, p, static_cast<std::uint32_t>(std::min<std::size_t>(n - got, 777)));
+        CHECK(k >= 0);
+        if (k <= 0) break;
+        got += static_cast<std::size_t>(k);
+      }
+      l.resize(got);
+      return l;
+    }
+  };
+
+  TEST_CASE("a recording in pieces: the frames of the whole file, from wherever it is asked") {
+    if (!haveDecoder()) return;
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    struct File {
+      std::string what, path, failed;
+    } files[] = {{"Apple's M4A", tempFile("apple.m4a"), ""},
+                 {"AAC", tempFile("long.m4a"), encode(tempFile("long.m4a"), MFAudioFormat_AAC, 2, 8 * kRate)},
+                 {"ALAC", tempFile("long alac.m4a"), encode(tempFile("long alac.m4a"), MFAudioFormat_ALAC, 2, 4 * kRate)},
+                 {"MP3", tempFile("long.mp3"), encode(tempFile("long.mp3"), MFAudioFormat_MP3, 2, 8 * kRate)},
+                 {"FLAC", tempFile("long.flac"), encode(tempFile("long.flac"), MFAudioFormat_FLAC, 2, 4 * kRate)}};
+    write(files[0].path, base64(kAppleM4a));
+    for (const File &f : files) {
+      if (!f.failed.empty()) {
+        MESSAGE("NOT TESTED: Windows here writes no " << f.what << " (" << f.failed << ")");
+        continue;
+      }
+      rig_decoded_audio a{};
+      std::string err;
+      REQUIRE_MESSAGE(winio::decodeFile(f.path.c_str(), &a, &err) == 0, f.what << ": " << err);
+      const std::vector<float> whole(a.data[0], a.data[0] + a.frames);
+      const std::uint32_t ch = a.channels;
+      winio::freeDecoded(&a);
+      Open s(f.path);
+      REQUIRE_MESSAGE(s.i.cookie, f.what << ": " << s.err);
+      CHECK(s.i.channels == ch);
+      const auto all = s.read(whole.size() + 5000);
+      CHECK(s.read(100).empty());  // the end stays the end
+      float worst = 0;
+      for (std::size_t i = 0; i < std::min(all.size(), whole.size()); ++i) worst = std::max(worst, std::fabs(all[i] - whole[i]));
+      MESSAGE(f.what << ": says " << s.i.frames << " frames at " << s.i.sample_rate << " Hz, gives " << all.size()
+                     << ", the whole file " << whole.size() << ", worst difference " << worst);
+      CHECK(all.size() == whole.size());
+      CHECK(worst < 1e-5f);
+      if (f.path.find("m4a") != std::string::npos) CHECK(s.i.frames == whole.size());
+      worst = 0;
+      const std::size_t n = whole.size();
+      for (std::size_t at : {std::size_t{0}, n / 2, n / 2 + 1, n / 2 + 100, std::size_t{1}, n - 700, std::size_t{1023}, n / 3, n / 3 - 50,
+                             n - 1, std::size_t{0}}) {
+        REQUIRE(winio::streamSeek(s.i.cookie, at) == 0);
+        const auto x = s.read(500);
+        CHECK(x.size() == std::min<std::size_t>(500, n - at));
+        for (std::size_t i = 0; i < x.size(); ++i) worst = std::max(worst, std::fabs(x[i] - whole[at + i]));
+      }
+      MESSAGE(f.what << ": worst difference after a seek " << worst);
+      CHECK(worst < 1e-4f);
+      CHECK(winio::streamSeek(s.i.cookie, n + 100000) == 0);
+      CHECK(s.read(10).empty());
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+  }
+
+  TEST_CASE("the engine loops an M4A as it loops the same sound in a WAV, over its seam") {
+    if (!haveDecoder()) return;
+    rig_host h{};
+    h.struct_size = sizeof h;
+    WinIoOptions o;
+    o.null_audio = o.null_midi = true;
+    WinIo *io = win_io_create(o);
+    win_io_fill_host(io, &h);
+    const std::string m4a = tempFile("bed.m4a"), wav = tempFile("bed.wav");
+    write(m4a, base64(kAppleM4a));
+    rig_decoded_audio a{};
+    std::string err;
+    REQUIRE(winio::decodeFile(m4a.c_str(), &a, &err) == 0);
+    const auto le = [](std::uint32_t v, int n) {
+      Bytes s;
+      for (int i = 0; i < n; ++i) s += static_cast<char>(v >> (8 * i));
+      return s;
+    };
+    const auto bytes = static_cast<std::uint32_t>(a.frames * 4);
+    write(wav, "RIFF" + le(36 + bytes, 4) + "WAVEfmt " + le(16, 4) + le(3, 2) + le(1, 2) + le(32000, 4) + le(128000, 4) + le(4, 2) +
+                   le(32, 2) + "data" + le(bytes, 4) + Bytes(reinterpret_cast<const char *>(a.data[0]), bytes));
+    winio::freeDecoded(&a);
+    rig::sound::SoundSpec sm, sw;
+    sm.path = m4a;
+    sw.path = wav;
+    sm.loop = sw.loop = true;
+    sm.outRate = sw.outRate = 48000;
+    rig::sound::SoundStream x, y;
+    REQUIRE_MESSAGE(x.open(sm, &h, &err), err);
+    REQUIRE_MESSAGE(y.open(sw, &h, &err), err);
+    CHECK(x.periodSec() == y.periodSec());
+    float worst = 0;
+    for (int k = 0; k < 60; ++k) {  // over two seconds of a third of a second's loop
+      std::vector<float> p(2 * 2048), q(2 * 2048);
+      REQUIRE(x.fill(p.data(), 2048) == 2048);
+      REQUIRE(y.fill(q.data(), 2048) == 2048);
+      for (std::size_t i = 0; i < p.size(); ++i) worst = std::max(worst, std::fabs(p[i] - q[i]));
+    }
+    MESSAGE("worst difference over the loops " << worst);
+    CHECK(worst < 1e-4f);
+    CHECK_FALSE(x.failed());
+    win_io_destroy(io);
+  }
+
   TEST_CASE("not a sound file, an empty one, none: an error in words, never a crash") {
     std::string err;
     rig_decoded_audio a{};
@@ -371,6 +546,10 @@ TEST_SUITE("io-decode") {
     CHECK(winio::decodeFile(nullptr, &a, &err) != 0);
     CHECK(a.data == nullptr);
     winio::freeDecoded(&a);
+    write(p, Bytes(3000, 'x'));
+    Open s(p);
+    CHECK(s.i.cookie == nullptr);
+    CHECK_FALSE(s.err.empty());
   }
 #endif
 }

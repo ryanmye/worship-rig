@@ -1,13 +1,11 @@
 // The browser remote's wire pieces (remote lane, D45). See remote_net.h.
 #include "remote_net.h"
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 
+#include "net_sys.h"
 #include "sha1.h"
 
 namespace rig::hostkit::remote {

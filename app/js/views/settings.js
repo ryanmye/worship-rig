@@ -142,7 +142,7 @@ export const PRIVACY_URL = 'https://ryanmye.github.io/worship-rig/privacy.html';
 
 /**
  * 2.0 Settings categories, in sidebar order. `mac`: only in the Mac app (rig.isElectron; the native 2.0 app once it
- * has a Mac-only feature: lane N0 `macFeatures`); in Chrome its Menu bar section (mini panel, low-resource) sits in
+ * has a Mac-only feature: lane N0 `macFeatures`; "PC" in the Windows app); in Chrome its Menu bar section (mini panel, low-resource) sits in
  * Look instead. `plugins`: only in the native Mac app (lane PL4; PLUGINS21: for everyone there since 2.1).
  */
 export const SETTINGS_CATEGORIES = Object.freeze([
@@ -151,7 +151,7 @@ export const SETTINGS_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'samples', label: 'Sounds & Samples' }),
   Object.freeze({ id: 'look', label: 'Look' }),
   Object.freeze({ id: 'library', label: 'Library & Backup' }),
-  Object.freeze({ id: 'mac', label: 'Mac', mac: true }),
+  Object.freeze({ id: 'mac', label: os('Mac'), mac: true }),
   // lane PL4: only where Swift injected window.rig.plugins (plugin-host/rig-plugins.js: every Mac launch since 2.1)
   Object.freeze({ id: 'plugins', label: 'Plugins', plugins: true }),
   Object.freeze({ id: 'about', label: 'About' }),
@@ -351,7 +351,7 @@ export function mountSettings(el, ctx) {
   // login item, N8 global shortcuts, N9 update check). Until then its one row (Low-resource) stays in Look, as in
   // Chrome
   // remote lane (D45): the browser remote (rig.remote, Mac app only) is one too
-  const hasRemote = !!(nativeShell && rig.platform === 'macos' && rig.remote
+  const hasRemote = !!(nativeShell && (rig.platform === 'macos' || rig.platform === 'windows') && rig.remote
     && typeof rig.remote.setEnabled === 'function');
   const macFeatures = isElectron || hasRemote || (nativeShell && rig.platform === 'macos'
     && ['setMenuBarMode', 'setLoginItem', 'setHotkeys', 'setUpdateCheck'].some((k) => typeof rig[k] === 'function'));
@@ -433,7 +433,7 @@ export function mountSettings(el, ctx) {
   // inside the scrolling .st-body; only the selected panel is shown
   // lane PL4: Settings › Plugins exists only while Swift gave the page rig.plugins (PLUGINS21: the Mac app, for
   // everyone). Elsewhere: no category, no DOM, and views/settings-plugins.js is never requested
-  const hasPlugins = !!(nativeShell && rig.platform === 'macos' && rig.plugins
+  const hasPlugins = !!(nativeShell && (rig.platform === 'macos' || rig.platform === 'windows') && rig.plugins
     && typeof rig.plugins.list === 'function');
   const cats = SETTINGS_CATEGORIES.filter((c) => (!c.mac || macFeatures) && (!c.plugins || hasPlugins));
   const uid = titleId.slice(9);
@@ -668,6 +668,7 @@ export function mountSettings(el, ctx) {
   });
   const pairNames = h('div.st-pair-names', { 'data-testid': 'setting-output-names' });
   let pairNamesKey = '';
+  const pairGlue = new Map(); // OUTCOMP (D101): pair → its switch
   const routingNow = () => (typeof controller.outputRouting === 'function' && controller.outputRouting())
     || { available: false, pairs: 1, names: {}, deviceId: 'default' };
   // out-skeptic (ui-v6-edit flag-off purity): the OUT rows join the DOM only once the engine has output pairs, so
@@ -705,29 +706,43 @@ export function mountSettings(el, ctx) {
       }
     }
     pairNamesRow.hidden = !on || r.pairs < 2;
-    const key = `${r.deviceId}|${r.pairs}`;
+    const key = `${r.deviceId}|${r.pairs}|${!!r.compOff}`;
     if (!on || key === pairNamesKey) {
       for (const inp of pairNames.querySelectorAll('input')) {
         if (inp !== document.activeElement) inp.value = r.names[inp.dataset.pair] || '';
       }
+      for (const [p, t] of pairGlue) t.set(!r.compOff?.includes(p));
       return;
     }
     pairNamesKey = key;
+    for (const t of pairGlue.values()) t.destroy?.();
+    pairGlue.clear();
     const rows = [];
     for (let p = 2; p <= r.pairs; p++) {
       const inp = h('input.ed-input.st-pair-name', { type: 'text', maxlength: '40', placeholder: 'Name (optional)',
         'aria-label': `${pairLabel(p)} name`, dataset: { pair: String(p) }, value: r.names[String(p)] || '' });
       listen(inp, 'change', () => store.setOutputName(r.deviceId, p, inp.value));
-      rows.push(h('label.st-pair-row', {}, h('span.st-pair-lbl', { text: pairLabel(p) }), inp));
+      const line = h('div.st-pair-row', {}, h('label.st-pair-label', {}, h('span.st-pair-lbl', { text: pairLabel(p) }), inp));
+      if (r.compOff) { // OUTCOMP (D101)
+        const t = C.toggle({ label: 'Glue', value: !r.compOff.includes(p),
+          onChange: (v) => store.setOutputComp(r.deviceId, p, !!v) });
+        t.el.dataset.testid = `setting-output-glue-${p}`;
+        t.el.setAttribute('aria-label', `Glue on ${pairLabel(p)}`);
+        pairGlue.set(p, t);
+        line.append(t.el);
+      }
+      rows.push(line);
     }
     pairNames.replaceChildren(...rows);
   }
   const pairNamesRow = row('Output names', pairNames,
-    'Name this interface’s outputs, e.g. “Pads to FOH”. The names stay with this interface.');
+    'Name this interface’s outputs, e.g. “Pads to FOH”. Glue is the compressor a song can have (Edit › Master): switch it '
+    + 'off where the desk has its own. Both stay with this interface.');
   pairNamesRow.hidden = true;
   listen(controller, 'output-routing', () => renderOutputs());
   settingBinds.push({ key: 'click', apply: () => renderOutputs() });
   settingBinds.push({ key: 'outputNames', apply: () => renderOutputs() });
+  settingBinds.push({ key: 'outputComp', apply: () => renderOutputs() });
 
   // ---- 2.0 Sound (native DECISIONS D1, D2, D4): voices per sound, buffer size, total voice limit. Always stored; the
   // controller sends them to the 2.0 engine (status.audioConfig.native) and the web engine ignores them, so there a
@@ -1797,12 +1812,11 @@ export function mountSettings(el, ctx) {
             : 'The details could not be copied. Try again.');
         }, { 'data-testid': 'copy-details' }),
         btn('Open log folder', () => rig.openLogs()),
-        btn('Newer versions…', () => rig.openReleases(), { title: 'Opens the download page in your browser. Worship Rig '
-          + 'doesn’t look for updates by itself here.' }),
+        btn('All versions…', () => rig.openReleases(), { title: 'Opens the download page in your browser' }),
       ),
       said,
-      h('p.st-hint', { text: 'Not on Windows yet: plugins, the phone remote, global shortcuts, staying open in the '
-        + 'background, updating by itself, importing from GarageBand, and Audio Units (they only exist on the Mac).' }));
+      h('p.st-hint', { text: 'Not on Windows: importing from GarageBand, and Audio Units '
+        + '(they only exist on the Mac).' }));
   }
   async function renderAbout() {
     const rows = [];
@@ -2006,7 +2020,29 @@ export function mountSettings(el, ctx) {
   // Menu bar (docs/menubar-mode.md; C7 menubar-B): menu-bar mode, which set the popover's modes come from,
   // low-resource mode, open at login (Mac app only) and a live resource line (engine._debugStats, 1 s while open)
   // =============================================================================================================
-  const mbSetSelect = h('select.ed-select.st-mb-set', { 'aria-label': 'Menu-bar set',
+  // the Windows app: an icon by the clock with a menu, and "Start with Windows"
+  const mb = isWindows(rig) ? {
+    title: 'Running in the background', set: 'Songs in the icon’s menu', keep: 'Keep in the notification area',
+    mode: 'Keep playing', modeHint: 'Closing the window keeps the sound running. Worship Rig stays as an icon by the '
+      + 'clock (Windows may put it behind the ^ arrow): click it to open the window; right-click it for the songs, Panic '
+      + 'and Quit. Until you quit, the PC does not go to sleep by itself.',
+    songs: 'Songs in its menu', songsHint: 'The songs (“modes”) to choose from in the icon’s menu, up to 6.',
+    low: ' On by itself while the window is closed.', login: 'Start with Windows',
+    loginHint: 'Open Worship Rig when you sign in: without its window if “Keep playing” is on.',
+    loginFailed: 'Start with Windows could not be changed.',
+    loginAsk: 'Windows has this switched off. Switch Worship Rig on in Windows Settings › Apps › Startup.',
+  } : {
+    title: 'Menu bar', set: 'Menu-bar set', keep: 'Keep in the menu bar',
+    mode: 'Menu-bar mode', modeHint: 'Closing the window keeps the sound running; switch modes from the menu-bar icon. '
+      + 'Quit from its menu.',
+    songs: 'Menu-bar songs', songsHint: 'The songs (“modes”) the menu-bar icon switches between, up to 6.',
+    low: ' On by itself while the window is hidden in menu-bar mode.', login: 'Open at login',
+    loginHint: 'Start in the menu bar when you log in.', loginFailed: 'Open at login could not be changed.',
+    // n7-skeptic N10 (native Mac app): registered, but macOS waits for the user's OK (System Settings opened there);
+    // it opens at login only once allowed
+    loginAsk: 'Allow Worship Rig in System Settings › General › Login Items to open it at login.',
+  };
+  const mbSetSelect = h('select.ed-select.st-mb-set', { 'aria-label': mb.set,
     'data-testid': 'setting-mb-set' });
   const mbModes = h('p.st-hint.st-mb-modes', { 'data-testid': 'setting-mb-modes' });
   // L-30: the tray icon has no slot in a full macOS menu bar; main.js toasts once and sets <html data-tray-hidden>
@@ -2020,7 +2056,7 @@ export function mountSettings(el, ctx) {
     else if (e.detail?.id === 'trayShown') syncTrayHidden(false);
   });
   const mbResource = h('p.st-status.st-mb-resource', { 'data-testid': 'setting-mb-resource' });
-  const mbMode = tog('menuBarMode', 'Keep in the menu bar');
+  const mbMode = tog('menuBarMode', mb.keep);
   mbMode.el.dataset.testid = 'setting-mb-mode';
   // low-resource: controller.setLowResource when it exists (it also tells the engine), else the setting alone
   const mbLow = C.toggle({
@@ -2038,17 +2074,15 @@ export function mountSettings(el, ctx) {
   let mbLogin = null;
   if (rig && typeof rig.setLoginItem === 'function') {
     mbLogin = C.toggle({
-      label: 'Open at login',
+      label: mb.login,
       onChange: async (v) => {
         const r = await rig.setLoginItem(!!v);
         if (r && r.error) {
           console.warn('[settings] setLoginItem', r.error);
-          toast('Open at login could not be changed.', 'error');
+          toast(mb.loginFailed, 'error');
           mbLogin.set(!v);
         } else if (r && r.loginItemStatus === 'requiresApproval') {
-          // n7-skeptic N10 (native Mac app): registered, but macOS waits for the user's OK (System Settings opened
-          // there); it opens at login only once allowed
-          toast('Allow Worship Rig in System Settings › General › Login Items to open it at login.', 'info');
+          toast(mb.loginAsk, 'info');
           mbLogin.set(false);
         }
       },
@@ -2142,21 +2176,21 @@ export function mountSettings(el, ctx) {
   // menu-bar songs, low-resource) closes the Look category instead
   const macCat = panels.has('mac') ? 'mac' : 'look';
   place(macCat,
-    h('section.st-section.st-menubar', { 'aria-label': menuBarRows ? 'Menu bar' : 'Low-resource mode',
+    h('section.st-section.st-menubar', { 'aria-label': menuBarRows ? mb.title : 'Low-resource mode',
       'data-section': 'menubar', 'data-testid': 'settings-menubar' },
-    h('h2.st-h2', { text: menuBarRows ? 'Menu bar' : 'Low-resource mode' }),
-    menuBarRows ? row('Menu-bar mode', mbMode.el, isApp
-      ? 'Closing the window keeps the sound running; switch modes from the menu-bar icon. Quit from its menu.'
+    h('h2.st-h2', { text: menuBarRows ? mb.title : 'Low-resource mode' }),
+    menuBarRows ? row(mb.mode, mbMode.el, isApp
+      ? mb.modeHint
       : 'Used by the Mac app. In Chrome, keep this tab open and use the mini panel.') : null,
     // onboarding O9: "Modes" defined where it first appears
-    menuBarRows ? row('Menu-bar songs', h('div.st-inline', {}, mbSetSelect),
-      'The songs (“modes”) the menu-bar icon switches between, up to 6.') : null,
+    menuBarRows ? row(mb.songs, h('div.st-inline', {}, mbSetSelect),
+      mb.songsHint) : null,
     menuBarRows ? mbTrayHidden : null,
     menuBarRows ? mbModes : null,
     row('Low-resource', mbLow.el, 'Only the current song stays loaded and the meters stop; the sound is the same.'
-      + (menuBarRows ? ' On by itself while the window is hidden in menu-bar mode.' : '')),
+      + (menuBarRows ? mb.low : '')),
     mbLogin
-      ? row('Open at login', mbLogin.el, 'Start in the menu bar when you log in.')
+      ? row(mb.login, mbLogin.el, mb.loginHint)
       : nativeShell ? null : h('p.st-hint.st-mb-login-hint', { text: 'Open at login is available in the Mac app.' }),
     mbOpenMini ? row('Mini panel', mbOpenMini, 'Mode buttons, master, drone and panic in a small window.') : null,
     hotkeys ? hotkeys.el : null,

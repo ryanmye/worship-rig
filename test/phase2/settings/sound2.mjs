@@ -295,6 +295,20 @@ export async function runBridge({ browser, createServer, ROOT, SHOTS, results })
       await until(() => [...document.querySelector('[data-testid="setting-click-pair"]').options]
         .some((o) => o.textContent === 'Out 3–4: Pads to FOH'));
       await page.screenshot({ path: path.join(SHOTS, 'settings-outputs-bridge.png') });
+      // OUTCOMP (D101): Glue per pair: on, off reaches the core and this interface's setting, and comes back
+      const glue = '[data-testid="setting-output-glue-3"]';
+      const glueOn = () => ev((s) => document.querySelector(s).getAttribute('aria-pressed')
+        || document.querySelector(s).getAttribute('aria-checked'), glue);
+      assert.equal(await page.locator('[data-testid^="setting-output-glue-"]').count(), 3);
+      assert.equal(await glueOn(), 'true');
+      await page.click(glue);
+      await until(() => JSON.stringify(globalThis.__bridgeMock.compOff) === '[3]');
+      assert.deepEqual(await ev(() => window.__rig.store.get().settings.outputComp), { 'mock-8': [3] });
+      assert.equal(await glueOn(), 'false');
+      await page.screenshot({ path: path.join(SHOTS, 'settings-outputs-glue.png') });
+      await page.click(glue);
+      await until(() => JSON.stringify(globalThis.__bridgeMock.compOff) === '[]');
+      assert.equal(await ev(() => window.__rig.store.get().settings.outputComp), undefined);
       // back on a 2-channel output: no name rows; the click's Out 5–6 is kept and said to be missing
       await toInterface(2, 'default');
       await until(() => document.querySelector('[data-testid="setting-output-names"]').closest('.st-row').hidden);

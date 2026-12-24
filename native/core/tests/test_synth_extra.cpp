@@ -174,8 +174,7 @@ TEST_SUITE("synth-extra") {
       const auto out = d.run(48000 / 5);
       const double hz = t11::zeroCrossHz(out[0], 960, out[0].size(), 48000);
       CAPTURE(swap);
-      if (swap) CHECK(hz == doctest::Approx(220).epsilon(0.002));
-      else CHECK(hz == doctest::Approx(220 * 48000.0 / 44100).epsilon(0.002));  // old tables: x new / old
+      CHECK(hz == doctest::Approx(220).epsilon(0.002));  // from the old tables too (2.10; it was x new / old)
       CHECK(d.count(rig::EventKind::Garbage) == (swap ? 1u : 0u));
       CHECK(d.rtAllocs == 0);
     }

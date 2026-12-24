@@ -31,7 +31,8 @@ import { pluginPanelModule } from './views/v6/sidebar/plugin-panel.js';
  */
 export function installPluginPanels(o) {
   const { rig, shell } = o || {};
-  if (!rig || rig.shell !== 'native' || rig.platform !== 'macos' || !shell || typeof shell.call !== 'function') {
+  const runs = rig && (rig.platform === 'macos' || rig.platform === 'windows');
+  if (!runs || rig.shell !== 'native' || !shell || typeof shell.call !== 'function') {
     return null;
   }
   const log = o.log || ((m, e) => console.warn(`[plugins] ${m}`, e ?? ''));

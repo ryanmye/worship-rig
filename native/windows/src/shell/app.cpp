@@ -6,6 +6,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <wtsapi32.h>
 
 #include <yyjson.h>
 
@@ -14,6 +15,8 @@
 #include <rig/rig_bus.h>
 #include <rig/rig_hostkit.h>
 
+#include "host.h"
+#include "net_look.h"
 #include "page_scripts.h"
 #include "resource.h"
 #include "selftest.h"
@@ -47,6 +50,9 @@ std::string narrow(const wchar_t *w, int len) {
 }
 
 std::string appVersion() { return RIG_WIN_VERSION; }
+
+App::App(Launch l) : launch_(std::move(l)) {}
+App::~App() = default;
 
 static std::string regText(HKEY root, const wchar_t *key, const wchar_t *name) {
   wchar_t b[256];
@@ -152,12 +158,12 @@ LRESULT App::message(UINT m, WPARAM w, LPARAM l) {
       return 0;
     case kForward:
       ++activations_;
-      if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
-      SetForegroundWindow(hwnd_);
+      showMain();
       return 1;
     case WM_TIMER:
+      if (laterTimer(w)) return 0;
       if (w >= WebView::kAskTimer) web_.askTimer(w);
-      else if (w == kAwakeTimer) SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+      else if (w == kAwakeTimer) awake();
       else if (w == kSlowScanTimer && !started_) {
         log("My Samples takes long; the page starts without it");
         startPage();
@@ -202,9 +208,16 @@ LRESULT App::message(UINT m, WPARAM w, LPARAM l) {
       DeleteObject(b);
       return 1;
     }
-    case WM_CLOSE:
-      post([this] { closing(); });
+    case WM_WTSSESSION_CHANGE:
+      if (remote_ && (w == WTS_SESSION_LOCK || w == WTS_SESSION_UNLOCK)) remote_->screenLocked(w == WTS_SESSION_LOCK);
       return 0;
+    case WM_CLOSE:
+      if (tray_) hideMain();
+      else post([this] { closing(); });
+      return 0;
+    case WM_POWERBROADCAST:
+      if (plugins_ && (w == PBT_APMSUSPEND || w == PBT_APMRESUMEAUTOMATIC)) plugins_->asleep(w == PBT_APMSUSPEND);
+      return TRUE;
     case WM_QUERYENDSESSION:
       return TRUE;
     case WM_ENDSESSION:  // Windows signs out or shuts down: what plays or records is closed properly, now
@@ -231,7 +244,7 @@ bool App::claim() {
   const std::wstring name = mutexName(paths_.data);
   mutex_ = CreateMutexW(nullptr, TRUE, name.c_str());
   if (mutex_ && GetLastError() != ERROR_ALREADY_EXISTS) {
-    CreateMutexW(nullptr, FALSE, L"WorshipRigRunning");  // setup.iss waits for it; held until the end
+    running_ = CreateMutexW(nullptr, FALSE, L"WorshipRigRunning");  // setup.iss waits for it; held until the end
     return true;
   }
   // the window may still be on its way up
@@ -299,6 +312,7 @@ void App::place(int show) {
   WINDOWPLACEMENT p{};
   p.length = sizeof p;
   p.rcNormalPosition = rect_;
+  placed_ = show != SW_HIDE;
   p.showCmd = static_cast<UINT>(maximized_ && (show == SW_SHOWNORMAL || show == SW_SHOWDEFAULT) ? SW_SHOWMAXIMIZED : show);
   SetWindowPlacement(hwnd_, &p);
 }
@@ -306,7 +320,7 @@ void App::place(int show) {
 void App::rememberPlace() {
   WINDOWPLACEMENT p{};
   p.length = sizeof p;
-  if (launch_.selfTest || !GetWindowPlacement(hwnd_, &p)) return;
+  if (launch_.selfTest || !placed_ || !GetWindowPlacement(hwnd_, &p)) return;
   rect_ = p.rcNormalPosition;
   maximized_ = p.showCmd == SW_SHOWMAXIMIZED || (p.showCmd == SW_SHOWMINIMIZED && (p.flags & WPF_RESTORETOMAXIMIZED));
   saveSettings();
@@ -316,7 +330,9 @@ void App::saveSettings() {
   const auto n = [](LONG v) { return std::to_string(v); };
   const std::string s = obj({{"window", arr({n(rect_.left), n(rect_.top), n(rect_.right), n(rect_.bottom)})},
                              {"maximized", maximized_ ? "true" : "false"},
-                             {"padFolder", pads_.empty() ? "null" : q(U(pads_))}});
+                             {"padFolder", pads_.empty() ? "null" : q(U(pads_))},
+                             {"tray", tray_ ? "true" : "false"},
+                             {"remote", remoteSettings_.json().dump()}});
   const std::string why = writeFile(paths_.data / "settings.json", s);
   if (!why.empty()) log("settings.json: " + why);
 }
@@ -336,7 +352,7 @@ int App::ask(const std::wstring &title, const std::wstring &text, const std::vec
   for (size_t i = 0; i < buttons.size(); ++i) b.push_back({static_cast<int>(100 + i), buttons[i].c_str()});
   TASKDIALOGCONFIG c{};
   c.cbSize = sizeof c;
-  c.hwndParent = hwnd_;
+  c.hwndParent = hidden_ ? nullptr : hwnd_;
   c.hInstance = instance_;
   c.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_SIZE_TO_CONTENT;
   c.pszWindowTitle = L"Worship Rig";
@@ -383,6 +399,8 @@ int App::run(HINSTANCE instance, int show) {
     }
     maximized_ = jbool(j.root(), "maximized");
     pads_ = P(jstr(j.root(), "padFolder"));
+    tray_ = jbool(j.root(), "tray");
+    if (const auto all = rigplug::J::parse(*s)) remoteSettings_ = RemoteSettings::from((*all)["remote"]);
   }
 
   // Windows slows the clocks of a program it can't see; an instrument keeps its time
@@ -394,7 +412,8 @@ int App::run(HINSTANCE instance, int show) {
     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &pt, sizeof pt);
   }
 
-  if (!makeWindow(show)) return 1;
+  hidden_ = launch_.hidden && tray_;
+  if (!makeWindow(hidden_ ? SW_HIDE : show)) return 1;
   std::error_code ec;
   if (!fs::is_regular_file(paths_.app / "index.html", ec) || !fs::is_regular_file(paths_.app / "samples" / "manifest.json", ec)) {
     ask(L"Worship Rig’s files aren’t here",
@@ -413,13 +432,16 @@ int App::run(HINSTANCE instance, int show) {
     return 1;
   }
   ops();
+  makeDesk();
   if (!makeEngine()) {
     ask(L"The sound part didn’t start", L"Close Worship Rig and start it again. If it happens every time, please report "
         L"it with the log file in\n" + paths_.logs.wstring(), {L"Close"}, true);
     return 1;
   }
-  SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+  awake();
   SetTimer(hwnd_, kAwakeTimer, 30000, nullptr);
+  WTSRegisterSessionNotification(hwnd_, NOTIFY_FOR_THIS_SESSION);
+  remote_->screenLocked(sessionLocked());
   scanThenStart();
   if (launch_.selfTest) test_ = new SelfTest(*this);
 
@@ -430,7 +452,12 @@ int App::run(HINSTANCE instance, int show) {
   }
   const int code = static_cast<int>(m.wParam);
   delete test_;
-  log("ended");
+  if (update_) setup_ = update_->setupCommand(GetCurrentProcessId());
+  if (!setup_.empty()) {  // the setup asks these whether the app is still there
+    CloseHandle(std::exchange(mutex_, nullptr));
+    CloseHandle(std::exchange(running_, nullptr));
+  }
+  log(setup_.empty() ? "ended" : "ended; the update's setup takes over");
   return code;
 }
 
@@ -442,7 +469,7 @@ void App::header() {
 
 bool App::makeEngine() {
   WinIoOptions o;
-  o.null_audio = o.null_midi = launch_.selfTest && launch_.phase != "sound";
+  o.null_audio = o.null_midi = launch_.selfTest && launch_.phase != "sound" && launch_.phase != "ambient-card";
   o.log = [](void *c, const char *s) { static_cast<App *>(c)->log(std::string("io: ") + s); };
   o.log_ctx = this;
   io_ = win_io_create(o);
@@ -511,13 +538,17 @@ void App::startPage() {
     ++loads_;
     pageLoaded_ = ok;
     log(std::string("page ") + (ok ? "loaded" : "failed to load, status " + std::to_string(status)) + ": " + url);
-    if (ok) post([this] { lastCrash(); });
+    if (ok) post([this] {
+      if (remote_ && !launch_.selfTest && !std::exchange(restored_, true)) remote_->restore();
+      launchPlugins();
+      lastCrash();
+    });
   };
   web_.on_.failed = [this](bool gone, const std::string &what) { post([this, gone, what] { pageFailed(gone, what); }); };
 
   std::vector<std::string> problems;
   const std::string config = obj({{"platform", q("windows")}, {"menuOwnsShortcuts", "false"}, {"keepsAwake", "true"}});
-  std::string script = documentStart(paths_.app, kBridgeJs, config, kWindowsJs, &problems);
+  std::string script = documentStart(paths_.app, kBridgeJs, config, pluginScript() + "\n;\n" + kWindowsJs, &problems);
   if (launch_.selfTest) script = std::string(kSelfTestHookJs) + "\n;\n" + script;
   for (const auto &p : problems) log(p);
   web_.start(hwnd_, paths_.web, script, launch_.devTools, [this](std::string why) {
@@ -576,7 +607,14 @@ void App::flush() {
   if (!e.empty() && web_.ready()) web_.post("{\"e\":[" + e + "]}");
 }
 
-void App::pageCommitted() { enginePost(kReleasePage); }
+void App::pageCommitted() {
+  if (remote_) remote_->pageGone();  // the old page's state isn't the new one's
+  post([this] {  // behind what the old page still asked for
+    if (desk_) desk_->releaseShortcuts();
+  });
+  enginePost(kReleasePage);
+  post([this] { if (plugins_) plugins_->pageReloaded(); });
+}
 
 void App::pageFailed(bool gone, const std::string &what) {
   if (finished_) return;
@@ -586,6 +624,8 @@ void App::pageFailed(bool gone, const std::string &what) {
     const std::lock_guard<std::mutex> l(em_);
     events_.clear();  // they were for the page that is gone
   }
+  if (remote_) remote_->pageGone();
+  if (desk_) desk_->releaseShortcuts();
   enginePost(kReleasePage);
   const ULONGLONG now = GetTickCount64();
   std::erase_if(failures_, [now](ULONGLONG t) { return now - t > 60000; });
@@ -666,7 +706,7 @@ void App::shellCall(const std::string &id, yyjson_val *body) {
 
 void App::tellVisible() {
   web_.run(std::string("window.__rigShell&&__rigShell.windowVisible&&__rigShell.windowVisible(") +
-           (minimized_ ? "false" : "true") + ");");
+           (visible() ? "true" : "false") + ");");
 }
 
 void App::menu(const std::string &id) { web_.run("window.__rigShell&&__rigShell.menu&&__rigShell.menu(" + q(id) + ");"); }
@@ -692,9 +732,11 @@ void App::closing() {
     };
     if (!recording) return post(end);
     post([this, end] {
+      if (hidden_) showMain();
       if (ask(L"A recording is running", L"Stop it and close Worship Rig? The recording so far is kept.",
               {L"Stop recording and close", L"Cancel"}) != 0) {
         closing_ = false;
+        if (update_) update_->closeRefused();
         return;
       }
       web_.ask("return window.__rigShell.quitStop(3000);", 4000, [this, end](std::string v2, std::string e2) {
@@ -709,15 +751,20 @@ void App::quitNow() {
   if (finished_) return;
   finished_ = true;
   rememberPlace();
+  desk_.reset();
   ShowWindow(hwnd_, SW_HIDE);
   finish();
   DestroyWindow(hwnd_);
 }
 
 void App::finish() {
+  if (plugins_) plugins_->quit();  // before the engine and the page they play through
   enginePost(kReleasePage);
   const DWORD pid = web_.browserPid();
+  if (hwnd_) WTSUnRegisterSessionNotification(hwnd_);
+  remote_.reset();  // the phones hear that it is off
   web_.close();
+  plugins_.reset();
   if (io_) win_io_detach(io_);
   rig_destroy(engine_);  // an open recording becomes a whole file here
   engine_ = nullptr;

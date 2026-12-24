@@ -2,6 +2,7 @@
 // (Sources/Audio/rig_apple_audio.c). UNBUILT on Linux.
 import Foundation
 #if os(macOS)
+import AppKit
 import CoreAudio
 #else
 import AVFoundation
@@ -19,7 +20,24 @@ final class RigAudio {
     private let queue = DispatchQueue(label: "rig.audio.control")
     #if os(macOS)
     private var listener: AudioObjectPropertyListenerBlock?
-    private var followsDefault = true
+    private var wakeToken: NSObjectProtocol?
+    /// On `queue`, like all it calls.
+    private lazy var keeper = RigOutputKeeper(RigOutputKeeper.Hooks(
+        target: { [weak self] in
+            var id: UInt32 = 0, channels: UInt32 = 0, rate = 0.0
+            let found = withOptionalCString(self?.lastRequest?.deviceId) {
+                rig_apple_audio_target($0, &id, &channels, &rate)
+            }
+            return found != 0 ? RigOutputKeeper.Target(id: id, channels: channels, rate: rate) : nil
+        },
+        open: { [weak self] in self?.openUnit() ?? nil },
+        close: { [weak self] in self?.closeUnit() },
+        rendered: { [weak self] in rig_apple_audio_rendered(self?.unit) },
+        say: { [weak self] why in
+            NSLog("rig: %@", why)
+            if let e = self?.host.engine { rig_host_audio_state(e, RIG_DEVICE_CLOSED, why) }
+        },
+        after: { [weak self] seconds, work in self?.queue.asyncAfter(deadline: .now() + seconds, execute: work) }))
     #endif
 
     init(host: RigHost) {
@@ -40,26 +58,46 @@ final class RigAudio {
         queue.async {
             self.wantsRunning = true
             self.lastRequest = (deviceId, latency, channels, bufferFrames)
+            #if os(macOS)
+            self.keeper.start()
+            #else
             _ = self.reopen()
+            #endif
         }
     }
 
     func stop() {
         queue.sync {
             wantsRunning = false
-            if let u = unit {
-                rig_apple_audio_close(u)
-                unit = nil
-            }
+            #if os(macOS)
+            keeper.stop()
+            #endif
+            closeUnit()
         }
         if let e = host.engine { rig_host_audio_state(e, RIG_DEVICE_SUSPENDED, nil) }
     }
 
+    private func closeUnit() { // on `queue`
+        if let u = unit {
+            rig_apple_audio_close(u)
+            unit = nil
+        }
+    }
+
+    #if os(iOS)
     /// Reopens the output with the last request. `quiet`: do not report a failure to the core (a retry follows).
     @discardableResult
     private func reopen(quiet: Bool = false) -> Bool {
-        guard let e = host.engine, let req = lastRequest else { return false }
-        if let u = unit { rig_apple_audio_close(u); unit = nil }
+        guard let why = openUnit() else { return true }
+        if !quiet, let e = host.engine { rig_host_audio_state(e, RIG_DEVICE_CLOSED, why) }
+        return false
+    }
+    #endif
+
+    /// Opens the output with the last request and tells the core. nil = done, else why not.
+    private func openUnit() -> String? {
+        guard let e = host.engine, let req = lastRequest else { return "the engine isn't running" }
+        closeUnit()
         var r = rig_apple_audio_request()
         r.latency_sec = req.latency
         r.channels = req.channels
@@ -67,7 +105,6 @@ final class RigAudio {
         var status: Int32 = 0
         var info = rig_apple_audio_info()
         #if os(macOS)
-        followsDefault = (req.deviceId ?? "").isEmpty
         let opened: OpaquePointer? = withOptionalCString(req.deviceId) { uid in
             r.device_uid = uid // valid for the duration of this call only; the C side copies what it needs
             return rig_apple_audio_open(e, &r, &info, &status)
@@ -86,20 +123,14 @@ final class RigAudio {
             try session.setPreferredIOBufferDuration(frames / max(session.sampleRate, 44100))
             try session.setActive(true)
         } catch {
-            if !quiet { rig_host_audio_state(e, RIG_DEVICE_CLOSED, "AVAudioSession: \(error.localizedDescription)") }
-            return false
+            return "AVAudioSession: \(error.localizedDescription)"
         }
         r.session_sample_rate = session.sampleRate
         r.session_latency_sec = session.outputLatency + session.ioBufferDuration
         r.session_buffer_frames = UInt32((session.ioBufferDuration * session.sampleRate).rounded())
         let opened = rig_apple_audio_open(e, &r, &info, &status)
         #endif
-        guard let opened else {
-            if !quiet {
-                rig_host_audio_state(e, RIG_DEVICE_CLOSED, "could not open the output device (OSStatus \(status))")
-            }
-            return false
-        }
+        guard let opened else { return "could not open the output device (OSStatus \(status))" }
         unit = opened
         if info.buffer_frames > 0 { bufferFrames = info.buffer_frames }
         let uid = withUnsafePointer(to: &info.device_uid) {
@@ -121,7 +152,7 @@ final class RigAudio {
                 rig_host_audio_started(e, &di)
             }
         }
-        return true
+        return nil
     }
 
     static func listDevices(into buf: UnsafeMutablePointer<CChar>, cap: Int) -> Int {
@@ -135,10 +166,7 @@ final class RigAudio {
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             guard let self, let e = self.host.engine else { return }
             rig_host_devices_changed(e)
-            self.queue.async {
-                // following the system default: move with it
-                if self.followsDefault, self.unit != nil { self.reopen() }
-            }
+            self.queue.async { self.keeper.devicesChanged() }
         }
         listener = block
         for sel in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultOutputDevice] {
@@ -147,17 +175,15 @@ final class RigAudio {
             let system = AudioObjectID(kAudioObjectSystemObject)
             AudioObjectAddPropertyListenerBlock(system, &addr, DispatchQueue.main, block)
         }
+        wakeToken = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                                                                      object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async { self.keeper.woke() }
+        }
     }
     #else
     /// Set to true to let other apps' audio keep playing next to the rig (AVAudioSessionCategoryOptionMixWithOthers).
     static let mixWithOthers = false
-
-    private func closeUnit() { // on `queue`
-        if let u = unit {
-            rig_apple_audio_close(u)
-            unit = nil
-        }
-    }
 
     /// After an interruption, a media-services reset or a return to the foreground: reopen if the core wants sound
     /// and the unit is gone. Retries a few times: activating the session right after an interruption often fails

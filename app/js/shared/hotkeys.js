@@ -5,6 +5,7 @@
 // v11-decisions (Ryan 2026-11-03, checklist Q3): next / previous step the setlist's songs (Perform's → / ←, the
 // footswitch nextSong / prevSong), not the menu-bar modes; the ids were nextMode / prevMode before (LEGACY_HOTKEY_IDS).
 // Pure module: no DOM, no Web Audio.
+import { isWindows } from './platform.js';
 
 /** The actions, in Settings order. `id` is the key in settings.hotkeys.keys and in main.js's status. */
 export const HOTKEY_ACTIONS = Object.freeze([
@@ -82,6 +83,9 @@ const RESERVED = Object.freeze({
   'Control+Alt+Command+8': 'Invert Colours',
 });
 
+/** Windows itself refuses a combination it or another app holds; this one it takes and never gives to anybody. */
+const RESERVED_WINDOWS = Object.freeze({ 'Control+Alt+Delete': 'its security screen' });
+
 const fnKey = (k) => /^F([1-9]|1\d|2[0-4])$/.test(k);
 
 /** @param {string} raw @returns {string|null} the canonical key name, or null when it isn't one */
@@ -154,9 +158,13 @@ export function acceleratorError(acc) {
   const p = parseAccelerator(acc);
   if (p.error) return `That isn’t a key combination (${p.error}).`;
   if (fnKey(p.key)) return null;
+  const win = isWindows();
+  if (!strongEnough(p) && win) return 'Use at least two of Ctrl, Alt and Win (Shift can be added), or a function key — '
+    + 'shorter combinations belong to other apps.';
   if (!strongEnough(p)) return 'Use at least two of ⌃ ⌥ ⌘ (⇧ can be added), or a function key — '
     + 'shorter combinations belong to other apps.';
-  const reserved = RESERVED[p.canonical];
+  const reserved = (win ? RESERVED_WINDOWS : RESERVED)[p.canonical];
+  if (reserved && win) return `Windows uses ${formatAccelerator(p.canonical, { mac: false })} for ${reserved}.`;
   if (reserved) return `macOS uses ${formatAccelerator(p.canonical)} for ${reserved}.`;
   return null;
 }
@@ -195,7 +203,8 @@ export function acceleratorFromEvent(e) {
 }
 
 /**
- * Show an accelerator the way the platform does: '⌃⌥⌘→' on the Mac, 'Ctrl+Alt+Right' elsewhere.
+ * Show an accelerator the way the platform does: '⌃⌥⌘→' on the Mac, 'Ctrl+Alt+Right' elsewhere (⌘ is 'Win' in the
+ * Windows app).
  * @param {string} acc
  * @param {{mac?: boolean}} [o] default true (the app is a Mac app)
  * @returns {string} '' for an empty or unreadable accelerator
@@ -204,7 +213,8 @@ export function formatAccelerator(acc, { mac = true } = {}) {
   const p = parseAccelerator(acc);
   if (p.error) return '';
   if (mac) return p.mods.map((m) => MOD_SYMBOL[m]).join('') + (KEY_SYMBOL[p.key] || p.key);
-  return [...p.mods.map((m) => MOD_WORD[m]), p.key].join('+');
+  const word = (m) => (m === 'Command' && isWindows() ? 'Win' : MOD_WORD[m]);
+  return [...p.mods.map(word), p.key].join('+');
 }
 
 /**

@@ -503,6 +503,14 @@
 .v6.v6-edit .v6e-from-note { color: var(--muted); font-size: 13px; }
 .v6.v6-edit .v6e-from-note:empty { display: none; }
 .v6.v6-edit .v6e-from.warn .v6e-from-note { color: var(--warn, #d9a441); }
+/* OUT (D42): Advanced › Output, Drone › Behaviour › Output (views/edit/output-pick.js) */
+.v6.v6-edit .v6e-out { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 12px; min-width: 0; }
+.v6.v6-edit .v6e-out[hidden] { display: none; }
+.v6.v6-edit .v6e-out .select { flex: 0 1 280px; min-width: 0; }
+.v6.v6-edit .v6e-out .select-input { width: 100%; min-width: 0; min-height: 44px; }
+.v6.v6-edit .v6e-out-note { flex: 1 1 220px; padding-bottom: 12px; color: var(--muted); font-size: 13px; }
+.v6.v6-edit .v6e-out-note:empty { display: none; }
+.v6.v6-edit .v6e-out.warn .v6e-out-note { color: var(--warn, #d9a441); }
 /* TOUCH2 (D48): a Fixed layer's own value under Touch (views/edit/layer-input.js layerFixed) */
 .v6.v6-edit .layer-fixed { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; min-width: 0; }
 .v6.v6-edit .layer-fixed-note { color: var(--muted); font-size: 13px; }

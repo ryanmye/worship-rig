@@ -88,8 +88,29 @@ test('window.rig on Windows: what the alpha has, and nothing of the Mac’s', ()
     'openDoc', 'choosePadFolder', 'listPads', 'busPublish', 'revealFile', 'copyDetails', 'openLogs', 'openReleases']) {
     assert.equal(typeof win.rig[k], 'function', k);
   }
-  for (const k of ['remote', 'plugins', 'setMenuBarMode', 'setLoginItem', 'setHotkeys', 'setUpdateCheck', 'garageBandScan',
+  for (const k of ['setHotkeys', 'testHotkey', 'setMenuBarMode', 'getMenuBarState', 'onMenuBarState', 'setLoginItem', 'getLoginItem']) {
+    assert.equal(typeof win.rig[k], 'function', k);
+  }
+  for (const k of ['info', 'setEnabled', 'newCode', 'allow', 'onRemote', 'remotePublish']) {
+    assert.equal(typeof win.rig.remote[k], 'function', `remote.${k}`);
+  }
+  assert.equal(typeof win.rig.setUpdateCheck, 'function');
+  for (const k of ['plugins', 'garageBandScan',
     'audioUnits', 'deletableSamples', 'usePadFolder']) assert.equal(win.rig[k], undefined, k);
+});
+
+test('Settings’ shortcuts reach the app as one list, and a press comes back as a command', async () => {
+  const { win, calls, deliver } = page();
+  const done = win.rig.setHotkeys({ on: true, keys: { panic: 'Control+Alt+Command+P', nextSong: 'F9' } });
+  await flush();
+  const c = calls().at(-1);
+  assert.equal(c.b.m, 'hotkeysApply');
+  assert.deepEqual(c.b.accs, ['F9', 'Control+Alt+Command+P']);
+  deliver({ r: c.id, v: { states: ['taken', 'ok'], codes: [1409, 0], held: 1 } });
+  const s = await done;
+  assert.deepEqual([s.keys.nextSong.state, s.keys.panic.state], ['taken', 'ok']);
+  assert.equal(win.__rigShell.hotkey('Control+Alt+Command+P'), 'panic');
+  assert.equal(win.__rigShell.hotkey('F9'), null, 'one that isn’t ours does nothing');
 });
 
 test('every call the page can make has an answer in ops.cpp', async () => {
@@ -105,9 +126,63 @@ test('every call the page can make has an answer in ops.cpp', async () => {
   const asked = new Set(calls().map((c) => c.b.m));
   assert.ok(asked.has('libraryEmpty') && asked.has('windowState') && asked.has('titleBar'), [...asked].join());
   assert.equal(calls().filter((c) => c.b.m === 'titleBar').at(-1).b.dark, false);
-  const cpp = fs.readFileSync(path.join(ROOT, 'native/windows/src/shell/ops.cpp'), 'utf8');
-  const have = new Set([...cpp.matchAll(/ops_\["(\w+)"\]/g)].map((m) => m[1]));
+  const cpp = fs.readFileSync(path.join(ROOT, 'native/windows/src/shell/ops.cpp'), 'utf8')
+    + fs.readFileSync(path.join(ROOT, 'native/windows/src/desk/app_desk.cpp'), 'utf8');
+  const remote = fs.readFileSync(path.join(ROOT, 'native/windows/src/remote/remote_shell.cpp'), 'utf8');
+  const update = fs.readFileSync(path.join(ROOT, 'native/windows/src/update/update.cpp'), 'utf8');
+  const updates = update.slice(update.indexOf('Updates::methods()'), update.indexOf('return m;'));
+  const list = remote.slice(remote.indexOf('RemoteShell::methods()'), remote.indexOf('return m;'));
+  const have = new Set([...[...cpp.matchAll(/ops_\["(\w+)"\]/g)].map((m) => m[1]),
+    ...[...(list + updates).matchAll(/"(\w+)"/g)].map((m) => m[1])]);
   assert.deepEqual([...asked].filter((m) => !have.has(m)), []);
   const table = fs.readFileSync(path.join(ROOT, 'native/windows/README.md'), 'utf8');
   assert.deepEqual([...have].filter((m) => !m.startsWith('selfTest') && !table.includes('`' + m + '`')), [], 'README table');
+});
+
+test('updates: the shell’s list of windows- releases, read by the Mac’s checker', () => {
+  const { win } = page();
+  const core = win.__rigShell.updateCore;
+  const rel = (v) => ({ tag_name: v, draft: false, prerelease: false, html_url: `${core.RELEASES_PAGE}/tag/windows-${v}`,
+    assets: [{ name: 'Worship-Rig-Windows-x64-setup.exe', browser_download_url: `${core.RELEASES_PAGE}/download/windows-${v}/Worship-Rig-Windows-x64-alpha-setup.exe` }] });
+  const o = { currentVersion: '2.9.0-alpha.1', arch: core.buildArch('windows-x64') };
+  assert.equal(o.arch, 'windows-x64');
+  const r = core.pickRelease([rel('2.9.0-alpha.1'), rel('2.9.0-alpha.2')], o);
+  assert.equal(r.latest, '2.9.0-alpha.2');
+  assert.equal(r.update, true);
+  assert.match(r.downloadUrl, /windows-2\.9\.0-alpha\.2\/Worship-Rig-Windows-x64-alpha-setup\.exe$/);
+  assert.equal(core.pickRelease([rel('2.9.0-alpha.1')], o).update, false);
+  assert.equal(core.pickRelease([], o).error, 'no-release');
+});
+
+test('window.rig.plugins on Windows: every call has an answer in the host or the store', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'app/js/plugin-host/rig-plugins.js'), 'utf8');
+  const { win, calls } = page();
+  vm.runInContext(src, vm.isContext(win) ? win : vm.createContext(win));
+  for (const [k, f] of Object.entries(win.rig.plugins)) if (!/^(on|hasExport)/.test(k)) f('x', 'y');
+  const asked = calls().map((c) => c.b.m).filter((m) => m.startsWith('plugin'));
+  const native = (f) => fs.readFileSync(path.join(ROOT, 'native/windows/src/plugins', f), 'utf8');
+  const host = native('run/host.cpp');
+  const mine = host.slice(host.indexOf('PluginHost::shellMethods()'), host.indexOf('Plugins::methods();'));
+  const have = new Set([...(mine + native('store/plugins.cpp')).matchAll(/"(plugin\w+)"/g)].map((m) => m[1]));
+  assert.ok(asked.length > 25, asked.join());
+  assert.deepEqual([...new Set(asked)].filter((m) => !have.has(m)), []);
+});
+
+test('a plugin’s page on Windows: what guard.js takes away stays away, and it says so once', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'native/windows/src/plugins/run/page/guard.js'), 'utf8');
+  const said = [];
+  class Navigator {}
+  Object.defineProperty(Navigator.prototype, 'mediaDevices', { get: () => ({}), configurable: true });
+  const w = { Navigator, navigator: new Navigator(), RTCPeerConnection: class {}, WebTransport: class {}, speechSynthesis: {},
+    chrome: {}, print() {}, rigPluginSeen: (s) => said.push(JSON.parse(s)) };
+  w.window = w;
+  w.top = w;
+  vm.runInNewContext(src.replace('__RIG_WINDOW__', 'false'), w);
+  assert.equal(said.length, 1);
+  for (const k of ['rtc', 'wt', 'md', 'sp']) assert.equal(said[0][k], 'undefined', k);
+  for (const k of ['RTCPeerConnection', 'WebTransport', 'speechSynthesis', 'chrome']) {
+    vm.runInContext(`window.${k} = 1; delete window.${k};`, w);
+    assert.equal(vm.runInContext(`typeof window.${k}`, w), 'undefined', `${k} came back`);
+  }
+  assert.equal(vm.runInContext('typeof window.print + typeof window.rigPluginSeen', w), 'undefinedundefined');
 });

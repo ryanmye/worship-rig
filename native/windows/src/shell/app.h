@@ -11,21 +11,27 @@
 #include <thread>
 #include <vector>
 
+#include "desk_win.h"
 #include "files.h"
+#include "remote_shell.h"
+#include "update.h"
 #include "webview.h"
 #include "win_io.h"
 
 namespace rigwin {
 
 class SelfTest;
+class PluginHost;
 
 struct Launch {
   bool selfTest = false;   // a child of --self-test: nothing asks, nothing opens, no sound card
-  std::string phase;       // main | again | lost | crash | sound | mac
+  std::string phase;       // main | again | lost | crash | sound | mac | plugins | ambient | ambient-card
   fs::path out;            // the self-test's results
   fs::path root;           // everything the app writes goes under here (the self-test); empty = the normal places
   fs::path macLibrary;     // the self-test: a library exported in the Mac app
   bool devTools = false;   // --dev-tools: F12
+  bool hidden = false;     // --hidden: started with Windows
+  bool noPlugins = false;  // Shift held, or --no-plugins: none starts by itself
 };
 
 /** A thread that does file work, one thing after another. */
@@ -48,18 +54,25 @@ class App {
   using Reply = std::function<void(std::string json)>;
   using Op = std::function<void(yyjson_val *body, Reply reply)>;
 
-  explicit App(Launch l) : launch_(std::move(l)) {}
+  explicit App(Launch l);
+  ~App();
   int run(HINSTANCE instance, int show);
 
   /** Runs `f` on the UI thread, in order, outside any browser callback. Any thread. */
   void post(std::function<void()> f);
   void log(const std::string &s) { log_.line(s); }
+  /** Not empty once `run` has ended with an update due: the setup's command line, for `startSetup`. */
+  const std::string &setup() const { return setup_; }
+  const fs::path &local() const { return paths_.local; }
 
  private:
   friend class SelfTest;
   static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l);
   LRESULT message(UINT m, WPARAM w, LPARAM l);
   void drain();
+  /** On the UI thread after `ms`. From the UI thread. */
+  void later(int ms, std::function<void()> f);
+  bool laterTimer(UINT_PTR id);
 
   // start
   bool claim();                   // false: the app runs already and has been brought forward
@@ -79,6 +92,8 @@ class App {
   void serve(const std::string &path, const std::string &range, std::function<void(Response)> done);
   void shellCall(const std::string &id, yyjson_val *body);
   void tellVisible();
+  bool visible() const { return !minimized_ && !hidden_; }
+  void awake();                   // the PC stays awake; its screen too, while the window is there
   void menu(const std::string &id);
 
   // rigShell
@@ -88,6 +103,19 @@ class App {
   void opSamples();
   void opPads();
   void opApp();
+  void opRemote();
+  void opDesk();                  // src/desk/app_desk.cpp, with the next six
+  void makeDesk();
+  void setTray(bool on);          // Settings: closing the window leaves the app running
+  void showMain();
+  void hideMain();                // closed with the tray on
+  void tellTray();
+  std::string trayState();
+  void opPlugins();
+  std::string pluginScript();
+  void launchPlugins();
+  void opUpdates();
+  void updateCheckGoesOut();      // the plugins' catalogue is read with it
   std::string info();
   std::string scan();             // worker thread: the My Samples scan's answer
   std::string applyScan(const std::string &answer);
@@ -118,7 +146,8 @@ class App {
   Log log_;
   HINSTANCE instance_ = nullptr;
   HWND hwnd_ = nullptr;
-  HANDLE mutex_ = nullptr;
+  HANDLE mutex_ = nullptr, running_ = nullptr;
+  std::string setup_;
   WebView web_;
   WinIo *io_ = nullptr;
   rig_engine *engine_ = nullptr;
@@ -136,9 +165,13 @@ class App {
   fs::path pads_;
   RECT rect_{};
   bool maximized_ = false;
+  RemoteSettings remoteSettings_;
+  bool tray_ = false;
 
   bool dark_ = true;
   bool minimized_ = false;
+  bool hidden_ = false;            // closed, or started without a window: only the icon by the clock is there
+  bool placed_ = false;            // the window was on the screen, so its place is worth keeping
   bool closing_ = false;
   bool finished_ = false;
   bool pageLoaded_ = false;
@@ -148,6 +181,7 @@ class App {
   std::string staged_;             // the backup latestBackup hands out next
   std::string crashNote_;
   bool offered_ = false;
+  bool restored_ = false;          // the remote was looked at once
   int exit_ = 0;
 
   // what the self-test reads
@@ -156,11 +190,22 @@ class App {
   std::vector<std::string> opened_;    // addresses and folders that would have opened
   std::vector<std::string> asked_;     // messages that would have been shown
   std::vector<std::string> pageErrors_;
+  fs::path testFolder_;                // the folder and the sounds it picks
+  std::vector<fs::path> testSounds_;
   int answer_ = 0;                     // the button the self-test presses
   int activations_ = 0;
   int loads_ = 0;
   int failedPages_ = 0;
 
+  std::map<UINT_PTR, std::function<void()>> later_;
+  uint32_t laterSeq_ = 0;
+  bool updates_ = true;            // the self-test's Settings › PC › Updates
+  bool pluginsLaunched_ = false;
+  std::unique_ptr<PluginHost> plugins_;  // from ops() to finish()
+  std::unique_ptr<RemoteShell> remote_;  // the phone remote and the page's bus; from ops() to finish()
+  std::unique_ptr<Desk> desk_;           // the shortcuts and the icon by the clock; from the window to finish()
+  StartEntry startEntry_;
+  std::unique_ptr<rigup::Updates> update_;
   Worker worker_;  // the last member: it ends first, while what its work touches is still there
 };
 
@@ -168,5 +213,6 @@ class App {
 void catchCrashes(const fs::path &dir, bool quiet);
 std::string windowsVersion();
 std::string appVersion();
+void startSetup(const std::string &command, const fs::path &local);
 
 }  // namespace rigwin

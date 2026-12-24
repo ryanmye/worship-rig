@@ -211,7 +211,7 @@ test('outside the Mac app nothing of Settings › Plugins loads (no static impor
     'only a dynamic import');
   assert.match(settings, /import\('\.\/settings-plugins\.js'\)/);
   // the gate: only with window.rig.plugins (which Swift injects in the Mac app: every launch since 2.1)
-  assert.match(settings, /const hasPlugins = !!\(nativeShell && rig\.platform === 'macos' && rig\.plugins/);
+  assert.match(settings, /const hasPlugins = !!\(nativeShell && \(rig\.platform === 'macos' \|\| rig\.platform === 'windows'\) && rig\.plugins/);
   assert.ok(!fs.readdirSync(path.join(root, 'app/js/native-shell')).some((n) => /plugin/.test(n)),
     'rig-plugins.js is not in the always-injected native-shell folder');
   assert.ok(!fs.existsSync(path.join(root, 'app/js/native-plugin/rig-plugins.js')),
