@@ -25,7 +25,7 @@ class PluginHost;
 
 struct Launch {
   bool selfTest = false;   // a child of --self-test: nothing asks, nothing opens, no sound card
-  std::string phase;       // main | again | lost | crash | sound | mac | plugins | ambient
+  std::string phase;       // main | again | lost | crash | sound | mac | plugins | ambient | ambient-card
   fs::path out;            // the self-test's results
   fs::path root;           // everything the app writes goes under here (the self-test); empty = the normal places
   fs::path macLibrary;     // the self-test: a library exported in the Mac app

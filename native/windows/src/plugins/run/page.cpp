@@ -12,6 +12,7 @@ namespace rigwin {
 
 const char kPluginCsp[] = "default-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; "
                           "form-action 'none'; worker-src 'self'";
+static constexpr int kTries = 4;
 static constexpr char kWorld[] = "rig-plugin-channel";
 static constexpr const char *kTooOld = "Microsoft’s WebView2 on this PC is too old for plugins: update it (Windows Settings › Apps › Microsoft Edge WebView2 Runtime)";
 
@@ -33,11 +34,14 @@ static std::wstring flags() {
          L" --disable-remote-playback-api --autoplay-policy=user-gesture-required";
 }
 
-void PluginBrowser::make(HWND parent, const std::wstring &profile, bool again, Made done) {
-  if (env_) return controller(parent, profile, again, done);
-  waiting_.push_back([this, parent, profile, again, done](std::string why) {
-    if (!why.empty()) return done(nullptr, why);
-    controller(parent, profile, again, done);
+/** Its processes end when the last plugin's page closed, or when one of them crashed. What is made of the old one a
+ *  moment later fails (0x80010108): then again with a new one, a few times, a little later each time. */
+void PluginBrowser::make(HWND parent, const std::wstring &profile, int tries, Made done) {
+  if (env_) return controller(parent, profile, tries, done);
+  waiting_.push_back([this, parent, profile, tries, done](std::string why) {
+    if (why.empty()) return controller(parent, profile, tries, done);
+    if (tries >= kTries) return done(nullptr, why);
+    s_.later(250 * (tries + 1), [this, parent, profile, tries, done] { make(parent, profile, tries + 1, done); });
   });
   if (waiting_.size() > 1) return;
   const auto options = environmentOptions(flags(), L"rig-plugin", {L"rig-plugin://*"});
@@ -48,27 +52,37 @@ void PluginBrowser::make(HWND parent, const std::wstring &profile, bool again, M
   const HRESULT h = CreateCoreWebView2EnvironmentWithOptions(
       nullptr, s_.data.c_str(), options.get(),
       on<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([this, settle](HRESULT r, ICoreWebView2Environment *env) {
-        if (SUCCEEDED(r) && env) env_ = Com<ICoreWebView2Environment>(env);
-        const std::string why = env_ ? "" : "the plugins’ browser didn’t start (" + hex(r) + ")";
-        s_.post([settle, why] { settle(why); });
+        const Com<ICoreWebView2Environment> made(env);
+        s_.post([this, settle, r, made] {
+          if (FAILED(r) || !made) return settle("the page did not load: the plugins’ browser didn’t start (" + hex(r) + ")");
+          env_ = made;
+          EventRegistrationToken t;
+          if (const auto e5 = made.as<ICoreWebView2Environment5>()) {
+            e5->add_BrowserProcessExited(on<ICoreWebView2BrowserProcessExitedEventHandler>([this, mine = made.get()](ICoreWebView2Environment *, ICoreWebView2BrowserProcessExitedEventArgs *) {
+              s_.post([this, mine] { if (env_.get() == mine) lost(); });
+            }).get(), &t);
+          }
+          settle("");
+        });
       }).get());
-  if (FAILED(h)) settle("the plugins’ browser didn’t start (" + hex(h) + ")");
+  if (FAILED(h)) s_.post([settle, h] { settle("the page did not load: the plugins’ browser didn’t start (" + hex(h) + ")"); });
 }
 
-void PluginBrowser::controller(HWND parent, const std::wstring &profile, bool again, const Made &done) {
+void PluginBrowser::controller(HWND parent, const std::wstring &profile, int tries, const Made &done) {
   const auto env = env_.as<ICoreWebView2Environment10>();
-  Com<ICoreWebView2ControllerOptions> o;
-  if (!env || FAILED(env->CreateCoreWebView2ControllerOptions(o.out())) || !o || FAILED(o->put_ProfileName(profile.c_str())) ||
-      FAILED(o->put_IsInPrivateModeEnabled(TRUE))) {
-    return done(nullptr, kTooOld);
-  }
-  const auto failed = [this, parent, profile, again, done](HRESULT h) {
-    lost();
-    // its browser process may have ended since the last plugin stopped: once more, with a new one
-    if (!again) return make(parent, profile, true, done);
-    done(nullptr, "WebView2 made no page for the plugin (" + hex(h) + ")");
+  if (!env) return done(nullptr, kTooOld);
+  const auto failed = [this, parent, profile, tries, done, old = env_.get()](HRESULT h) {
+    if (env_.get() == old) lost();
+    if (tries >= kTries) return done(nullptr, "the page did not load: WebView2 made no page for the plugin (" + hex(h) + ")");
+    s_.log("plugins: no page (" + hex(h) + "), once more with a new browser");
+    s_.later(250 * (tries + 1), [this, parent, profile, tries, done] { make(parent, profile, tries + 1, done); });
   };
-  const HRESULT h = env->CreateCoreWebView2ControllerWithOptions(
+  Com<ICoreWebView2ControllerOptions> o;
+  HRESULT h = env->CreateCoreWebView2ControllerOptions(o.out());
+  if (SUCCEEDED(h) && o) h = o->put_ProfileName(profile.c_str());
+  if (SUCCEEDED(h) && o) h = o->put_IsInPrivateModeEnabled(TRUE);
+  if (FAILED(h) || !o) return failed(FAILED(h) ? h : E_FAIL);
+  h = env->CreateCoreWebView2ControllerWithOptions(
       parent, o.get(), on<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([this, done, failed](HRESULT r, ICoreWebView2Controller *c) {
                          const Com<ICoreWebView2Controller> page(c);
                          s_.post([done, failed, r, page] {
@@ -95,7 +109,7 @@ void PluginPage::open() {
   b_.pages_.push_back(this);
   // the profile's name says nothing of the plugin, and a plugin's window is never in its main page's process
   const std::string name = (s_.window ? "w" : "p") + rigplug::sha256(s_.id).substr(0, 40);
-  b_.make(s_.parent, wide(name), false, [w = weak_from_this()](Com<ICoreWebView2Controller> c, const std::string &why) {
+  b_.make(s_.parent, wide(name), 0, [w = weak_from_this()](Com<ICoreWebView2Controller> c, const std::string &why) {
     const auto p = w.lock();
     if (!p || p->closed_) {
       if (c) c->Close();
@@ -334,6 +348,15 @@ void PluginPage::probe(const std::string &js, std::function<void(std::string)> d
         const auto r = J::parse(json);
         done(r ? (*r)["result"]["value"].dump() + (r->has("exceptionDetails") ? " threw " + (*r)["exceptionDetails"].dump().substr(0, 300) : "") : "no answer");
       });
+}
+
+void PluginPage::screenshot(const fs::path &png, std::function<void(bool)> done) {
+  Com<IStream> file;
+  if (!web_ || FAILED(SHCreateStreamOnFileEx(png.c_str(), STGM_CREATE | STGM_READWRITE, FILE_ATTRIBUTE_NORMAL, TRUE, nullptr, file.out()))) return done(false);
+  web_->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, file.get(), on<ICoreWebView2CapturePreviewCompletedHandler>([done, file](HRESULT r) {
+    file->Commit(STGC_DEFAULT);
+    done(SUCCEEDED(r));
+  }).get());
 }
 
 // ---- requests ------------------------------------------------------------------------------------------------------

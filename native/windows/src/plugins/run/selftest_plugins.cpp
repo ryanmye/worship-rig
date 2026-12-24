@@ -2,6 +2,7 @@
 // tries everything its page may not do (nothing may reach a listener on this PC), then acts, plays, draws a panel, opens a
 // window, hangs and crashes. `ambient`: the real one, signed, out of the live catalogue, plays a mood.
 #include <winsock2.h>
+#include <mmdeviceapi.h>
 #include <ws2tcpip.h>
 
 #include <algorithm>
@@ -19,6 +20,32 @@ namespace {
 
 using rigplug::J;
 constexpr const char *kId = "org.example.probe";
+
+/** IAudioMeterInformation (endpointvolume.h), as far as it is used. */
+MIDL_INTERFACE("C02216F6-8C67-4B5B-9D00-D008E73E0064") OutputMeter : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetPeakValue(float *peak) = 0;
+};
+
+/** The loudest sample Windows itself sends to its sound output in `ms`; -1: it has none. */
+float heard(int ms) {
+  (void)CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  float top = -1;
+  {
+    Com<IMMDeviceEnumerator> all;
+    Com<IMMDevice> out;
+    Com<OutputMeter> meter;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(all.out()))) && SUCCEEDED(all->GetDefaultAudioEndpoint(eRender, eConsole, out.out())) &&
+        SUCCEEDED(out->Activate(__uuidof(OutputMeter), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(meter.out())))) {
+      for (int i = 0; i < ms / 10; ++i) {
+        float now = 0;
+        if (SUCCEEDED(meter->GetPeakValue(&now))) top = std::max(top, now);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+    }
+  }
+  CoUninitialize();
+  return top;
+}
 
 /** Counts who comes to a TCP and a UDP port of this PC. */
 class Trap {
@@ -465,6 +492,7 @@ void SelfTest::plugins() {
   // ---- its card on a phone (the pairing and the pages are the remote's rows)
   js("return await window.rig.remote.setEnabled(true);", 10000);
   int cards = 0, taken = 0;
+  std::this_thread::sleep_for(std::chrono::milliseconds(2300));  // the click on its panel no longer counts
   ui([&] { host.phone(R"({"do":"open","ids":["org.example.probe"]})"); });
   ui([&] { host.phone(R"({"do":"input","id":"org.example.probe","item":"x","value":0.25,"n":3})"); });
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -520,19 +548,62 @@ void SelfTest::plugins() {
   const bool back = becomes(kId, "running", 20000);
   row("plugins-crash", loop && back, down + "; then the person started it: " + state(kId));
 
+  // ---- the browser all plugins share ends: the app doesn't notice, the plugin runs again in a new one
+  {
+    int before = 0, loads = 0;
+    DWORD old = 0;
+    ui([&] {
+      const auto x = host.runner(kId);
+      before = x->seen.readies;
+      loads = app_.failedPages_;
+      old = x->page() ? x->page()->browserPid() : 0;
+      const HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, old);
+      if (h) TerminateProcess(h, 1);
+      if (h) CloseHandle(h);
+    });
+    const bool anew = old && old != main && until([&] { const auto x = host.runner(kId); return x && x->running() && x->seen.readies > before; }, 30000);
+    int now = 0;
+    ui([&] { now = app_.failedPages_; });
+    row("plugins-browser", anew && now == loads, "process " + std::to_string(old) + " ended; then " + state(kId) + "; the app's page " + (now == loads ? "went on" : "WENT TOO"));
+  }
+
   // ---- Pause all, Remove
   probe(kId, "await t.call('play.start'); await t.call('play.notes', { events: [{ at: 0.1, note: 60, vel: 90, dur: 20 }] }); return 1;");
   std::this_thread::sleep_for(std::chrono::milliseconds(800));
   r = js("return await window.rig.plugins.pauseAll(true);", 5000);
   const bool still = becomes(kId, "stopped", 10000);
   std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+  const float echo = loudest(300);  // the reverb of what stopped: it must go on falling to nothing
+  std::this_thread::sleep_for(std::chrono::milliseconds(4500));
   const float left = loudest(300);
   const std::string not_now = js("const a = await window.rig.plugins.start('org.example.probe'); await window.rig.plugins.pauseAll(false); return a;", 5000);
   const std::string gone = js("const a = await window.rig.plugins.remove('org.example.probe'); return [a, (await window.rig.plugins.list()).plugins.length];", 20000, &e);
   std::error_code ec;
   const bool files = fs::exists(app_.paths_.local / "Plugins" / kId, ec);
   row("plugins-pause", still && left < 0.001f && yes(not_now, "Pause all") && yes(gone, "\"ok\":true") && yes(gone, ",0]") && !files,
-      "stopped " + std::string(still ? "yes" : "no") + ", loudest " + std::to_string(left) + "; start while paused: " + not_now + "; removed: " + (e.empty() ? gone : e) + (files ? "; ITS FOLDER STAYED" : ""));
+      "stopped " + std::string(still ? "yes" : "no") + ", loudest " + std::to_string(echo) + " after 2.5 s, " + std::to_string(left) + " after 7 s" + "; start while paused: " + not_now + "; removed: " + (e.empty() ? gone : e) + (files ? "; ITS FOLDER STAYED" : ""));
+
+  // ---- it floods: the app doesn't feel it, the plugin is suspended until Worship Rig starts again
+  js("const P = window.rig.plugins; await P.install(); const p = (await P.list()).plugins[0]; await P.approve(p.id, p.version, p.permissions); return await P.start(p.id);", 60000);
+  becomes(kId, "running", 30000);
+  const auto gap = [&](int ms) {
+    double worst = 0;
+    const auto end2 = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (std::chrono::steady_clock::now() < end2) {
+      const auto t0 = std::chrono::steady_clock::now();
+      ui([] {});
+      worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return worst;
+  };
+  const double calm = gap(1000);
+  probe(kId, "setTimeout(() => { const h = window.webkit.messageHandlers.rigPlugin; const flood = () => { for (let i = 0; i < 20000; ++i) h.postMessage('{\"v\":1,\"t\":\"call\",\"id\":' + i + ',\"method\":\"rig.info\"}'); setTimeout(flood, 0); }; flood(); }, 20); return 1;", 3000);
+  const double busy = gap(5000);
+  const std::string over = state(kId);
+  const std::string no = js("return await window.rig.plugins.start('org.example.probe');", 5000);
+  row("plugins-flood", over.rfind("suspended", 0) == 0 && yes(no, "suspended") && busy < 500, over + "; the app's own thread waited " + std::to_string(static_cast<int>(busy)) + " ms at most, " + std::to_string(static_cast<int>(calm)) + " before; start: " + no);
+  js("return await window.rig.plugins.remove('org.example.probe');", 20000);
 
   std::vector<std::string> errors;
   ui([&] { errors = app_.pageErrors_; });
@@ -579,6 +650,12 @@ void SelfTest::ambient() {
   for (int i = 0; i < 25 && top < 0.005f; ++i) top = std::max(top, loudest(1000));
   std::this_thread::sleep_for(std::chrono::seconds(8));
   const float on = loudest(3000);
+  if (app_.launch_.phase == "ambient-card") {
+    const float out = heard(3000);
+    std::string diag;
+    ui([&] { diag = win_io_diag(app_.io_); });
+    row("ambient-card", out > 0.002f, "Windows' own meter of its sound output: " + std::to_string(out) + "; " + diag.substr(0, 500));
+  }
   std::string logs, playing;
   ui([&] {
     const auto x = app_.plugins_->runner(id);
@@ -588,6 +665,17 @@ void SelfTest::ambient() {
   feel("ambient-feel");
   js("const t = [...document.querySelectorAll('button, [role=tab]')].find((x) => x.offsetParent && /Ambient/.test(x.textContent + (x.title || '') + (x.getAttribute('aria-label') || ''))); t?.click(); await new Promise((r) => setTimeout(r, 1200));", 5000);
   picture("ambient");
+  js("window.__rig.ctx.openSettings({ section: 'plugins' }); await new Promise((r) => setTimeout(r, 1500));", 5000);
+  picture("settings-plugins");
+  js("await window.rig.plugins.openWindow('com.ryanmye.ambient'); window.__rig.ctx.closeSettings(); await new Promise((r) => setTimeout(r, 4000));", 8000);
+  const auto shot = std::make_shared<std::promise<bool>>();
+  auto shown = shot->get_future();
+  ui([&] {
+    const auto w = app_.plugins_->window(id);
+    if (w && w->loaded()) w->page()->screenshot(app_.launch_.out / "ambient-window.png", [shot](bool ok) { shot->set_value(ok); });
+    else shot->set_value(false);
+  });
+  row("ambient-window", shown.wait_for(std::chrono::seconds(20)) == std::future_status::ready && shown.get(), "its own window opened (ambient-window.png)");
   row("ambient-plays", top > 0.005f && on > 0.002f && playing.find("play.notes") != std::string::npos && playing.find("sounds.play") != std::string::npos,
       "loudest " + std::to_string(on) + " (" + std::to_string(quiet) + " before); " + (e.empty() ? r : e) + "; calls: " + playing + " its log: " + logs.substr(0, 600));
   js("window.__rig.controller.panic(); await new Promise((r) => setTimeout(r, 7000));", 12000);

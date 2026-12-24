@@ -52,8 +52,8 @@ class PluginBrowser {
  private:
   friend class PluginPage;
   using Made = std::function<void(Com<ICoreWebView2Controller> page, std::string why)>;
-  void make(HWND parent, const std::wstring &profile, bool again, Made done);
-  void controller(HWND parent, const std::wstring &profile, bool again, const Made &done);
+  void make(HWND parent, const std::wstring &profile, int tries, Made done);
+  void controller(HWND parent, const std::wstring &profile, int tries, const Made &done);
   void lost() { env_.reset(); }
 
   Setup s_;
@@ -104,8 +104,15 @@ class PluginPage : public std::enable_shared_from_this<PluginPage> {
   void close(bool now = false);
 
   DWORD pid() const { return pid_; }
+  /** The process of the browser all plugins share. */
+  DWORD browserPid() const {
+    UINT32 p = 0;
+    if (web_) web_->get_BrowserProcessId(&p);
+    return p;
+  }
   /** The self-test: JS in the page's own world, its value as JSON. */
   void probe(const std::string &js, std::function<void(std::string)> done);
+  void screenshot(const fs::path &png, std::function<void(bool)> done);
   /** The self-test: a DevTools call (Page.crash). */
   void devtools(const std::string &method, const std::string &params) { cdp(method, params); }
 

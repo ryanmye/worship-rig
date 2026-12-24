@@ -53,6 +53,10 @@ class PluginHost final : public rigplug::Runs {
   void phone(const std::string &json);
   /** The remote's server started or stopped: it knows nothing yet, and no phone has a card open. */
   void remoteChanged();
+  /** The PC goes to sleep, or woke: phones that show a plugin say so instead of a lost connection. */
+  void asleep(bool on);
+  /** Worship Rig's own window closed (it may live on by the clock): the plugins' windows go with it. */
+  void closeWindows();
   /** Everything stops now; the app closes. */
   void quit();
 
