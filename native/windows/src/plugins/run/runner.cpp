@@ -375,6 +375,9 @@ void PluginFiles::serve(const std::string &path, std::function<void(PluginPage::
     if (limited) limited();
     return;
   }
+  if (home && host_.browser().bare) {
+    return done({200, "text/html; charset=utf-8", "<!doctype html><title>plugin</title><body><script type=\"module\" src=\"/" + escaped(plugin_.manifest->entry) + "\"></script>"});
+  }
   if (home) {
     return done({200, "text/html; charset=utf-8",
                  std::string("<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"") + kPluginCsp +

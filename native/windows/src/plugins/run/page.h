@@ -2,7 +2,8 @@
 // Mac's sandbox (RigPluginRunner.swift), built from what WebView2 has; each layer has a row in the self-test:
 //
 //   - a browser of its own, apart from the app's page: its own processes and folder, and flags that leave it no network
-//     (every name resolves to nothing, every connection goes to a proxy that isn't there, WebRTC only through it);
+//     (every name resolves to nothing, every connection goes to a proxy that isn't there, WebRTC only through it: UDP
+//     has no way out). This holds without any script (row plugins-flags);
 //   - each page has a profile of its own, in memory only, so a renderer process of its own (checked; no page runs in a
 //     process another page is in); its process is ended if it outlives the page;
 //   - the page is rig-plugin://<id>/; every request of any kind is answered here: the plugin's own files, or 403;
@@ -44,6 +45,9 @@ class PluginBrowser {
     std::function<void(const std::string &)> log;
   };
   explicit PluginBrowser(Setup s) : s_(std::move(s)) {}
+  /** The self-test only: pages without guard.js, the CSP and the refused requests, to see what the browser's flags hold
+   *  back on their own. */
+  bool bare = false;
 
  private:
   friend class PluginPage;
