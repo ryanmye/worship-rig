@@ -258,6 +258,13 @@ bool isStep(const Command &c) {
 
 void Graph::cutSteps(const Command &c) {
   if (c.target >= kUnitSlots) return;
+  if (c.aux & 4u) {  // SEQ (D106): f.b = the frame its NoteOff moves to
+    for (std::size_t i = 0; i < heapN_; ++i)
+      if (isStep(heap_[i]) && heap_[i].op == Op::NoteOff && heap_[i].target == c.target && heap_[i].f.e == c.f.a)
+        heap_[i].frame = std::max(c.frame, static_cast<std::int64_t>(c.f.b));
+    std::make_heap(heap_, heap_ + heapN_, later);
+    return;
+  }
   for (std::size_t i = 0; i < heapN_; ++i) {
     Command &on = heap_[i];
     if (!isStep(on) || on.target != c.target || on.op != Op::NoteOn || on.f.e > c.f.a) continue;

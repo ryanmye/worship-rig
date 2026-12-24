@@ -186,6 +186,9 @@ ParamRead slotRow(const ParamRow &row, const SlotPatch &sp) {
   if (k == "release") return num(sp.release);  // NaN = absent = undefined
   if (k == "pedalHold") return sp.pedalHold > 0 ? num(sp.pedalHold) : str("natural");
   if (k == "attack") return num(sp.attack);
+  if (k == "steps") return str(stepsText(sp.steps));  // SEQ (D106)
+  if (k == "arpSwing") return num(sp.arpSwing);
+  if (k == "keyNote") return boolean(sp.keyNote);
   if (k == "touch.shape") return num(sp.touch.shape);
   if (k == "touch.min") return num(sp.touch.min);
   if (k == "touch.max") return num(sp.touch.max);

@@ -22,6 +22,14 @@
 // few ms loose; it leans into its top note, eases off a note played twice, and follows how hard the keys were last
 // struck over a few steps; notes run into each other, the lowest longest; the pattern comes back to its first note with
 // the bar, and now and then a step is left out, turns to another note near by, or (on a beat, not too fast) is two notes.
+// Order "steps" (SEQ, D106) plays the slot's own pattern (slots.<i>.steps): each step names a place in the chord, so it
+// follows whatever is held. Its place comes from the bar (patternPlace), not from the first key: a new chord goes on where
+// the pattern is, and a sounding note that the new chord doesn't have turns into the one it has there (follow). A note
+// that goes on over several steps has its NoteOff on the way from the start, as any step's (so nothing can hang); it moves
+// when the tempo does.
+//
+// Key note (slots.<i>.keyNote, SEQ): the slot hears one note, the song's key's, whatever is played: held as long as any key
+// is, struck again only when all were up; with an order on, that note repeated.
 // Order "piano" doesn't run through the notes at all: it plays bars as a pianist's two hands would, under one pedal
 // (model/piano_figure.h). Nothing adds up: every step is placed from the grid, never from the step before. Chance is seeded.
 #pragma once
@@ -45,7 +53,7 @@ class Perform;
 struct Channel;
 
 /** PARAMS enum orders (app/js/shared/params.js). */
-enum ArpOrder : int { kArpOff = 0, kArpUp, kArpDown, kArpUpDown, kArpPlayed, kArpRandom, kArpPiano };
+enum ArpOrder : int { kArpOff = 0, kArpUp, kArpDown, kArpUpDown, kArpPlayed, kArpRandom, kArpPiano, kArpSteps };
 enum ChordKind : int { kChordOff = 0, kChordTriad, kChordSus2, kChordAdd9, kChordOpen };
 
 class NoteFx {
@@ -55,6 +63,9 @@ class NoteFx {
   static constexpr double kSnap = 0.03;     // a key this little before a step of a running grid plays on the step
   static constexpr double kTogether = 0.12;  // keys pressed within this are one chord
   static constexpr double kRing = 0.25;     // with Feel, the last notes ring this long at the most after the keys are up
+  static constexpr double kSettle = 0.035;  // a pattern's sounding notes follow a new chord once the hand is still this long
+  static constexpr double kFollow = 0.12;   // … if they have at least this long to go
+  static constexpr int kKeyNoteBase = 36;   // the key note: C2..B2, before the slot's octave and transpose
   static constexpr double kNoTempo = 90;    // bpm for a song without a tempo
 
   NoteFx(Model &m, Perform &p) : m_(m), p_(p) {}
@@ -62,7 +73,7 @@ class NoteFx {
   NoteFx &operator=(const NoteFx &) = delete;
 
   /** Keys of this slot come here. (Easy Chord on a Mono slot is only another note for the mono line: chordRoot.) */
-  static bool takes(const SlotPatch &c) { return c.arp != kArpOff || (c.chord != kChordOff && c.mono == 0); }
+  static bool takes(const SlotPatch &c) { return c.arp != kArpOff || c.keyNote || (c.chord != kChordOff && c.mono == 0); }
   /** The scale note a key plays the chord of: `note` (sounding) itself, or the one a semitone below it. */
   static int chordRoot(int note, int keyPc, bool minor);
   /** What one note of an Easy Chord plays at, so that the chord is about as loud as the one key was. */
@@ -113,7 +124,18 @@ class NoteFx {
     std::shared_ptr<const PianoFigure> figure;
     double figure0;
   };
+  struct Ring {  // SEQ (D106): a sounding note of the pattern
+    int sn;
+    double id;  // its step number (f.e)
+    double grid, on, off;
+    int at;  // the pattern's step
+    char which;
+    double v, gain;
+    Key key;
+  };
   struct Line {
+    std::vector<Ring> rings;
+    std::uint32_t turn = 0;     // the newest look at them after a key
     std::vector<Key> keys;      // press order
     std::vector<Voice> voices;  // sounding notes of a slot whose arpeggiator is off
     bool running = false;
@@ -168,6 +190,18 @@ class NoteFx {
   void sendStep(std::uint32_t ch, Line &L, const SlotPatch &c, const Place &at, double until);
   void sendPiano(std::uint32_t ch, Line &L, const SlotPatch &c, const std::vector<Tone> &tones, const Place &at,
                  double until, Step &s);
+  // SEQ (D106)
+  /** The step a pattern of `count` steps has at grid time t; `used` = the steps it plays before it starts again. A
+   *  pattern starts with a bar: one longer than the bar plays as many whole bars as it has. */
+  int patternPlace(int count, int rate, double t, int &used);
+  void sendPattern(std::uint32_t ch, Line &L, const SlotPatch &c, std::vector<Tone> tones, const Place &at, double until,
+                   Step &s);
+  /** Seconds the note that plays at grid time t still has from there (0: a rest). */
+  double patternNote(const SlotPatch &c, double t);
+  static std::vector<Tone> pick(const std::vector<Tone> &tones, char which);  // tones ascending
+  void follow(std::uint32_t ch, Line &L, const SlotPatch &c, double t);
+  void retime(std::uint32_t ch, Line &L, const SlotPatch &c, double t);
+  void moveOff(std::uint32_t ch, Ring &r, double t, double off);
   void sendOne(std::uint32_t ch, int sn, const Key &k, double v01, double gain, const SlotPatch &c, double on,
                double off);
   Beats freeBeats(double t0) const;

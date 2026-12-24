@@ -933,6 +933,10 @@ function strictParam(p, value) {
     const v = clamp(p, value);
     return isOffValue(p, v) ? undefined : v; // ARP (D76): off = the field is absent
   }
+  if (e.unit === 'text') { // SEQ (D106)
+    if (value === null || value === undefined) return undefined;
+    return !e.valid(value) ? INVALID : isOffValue(p, value) ? undefined : value;
+  }
   if (e.dynamic && (typeof value === 'boolean' || typeof value === 'string')) return value;
   if (e.words && e.words.includes(value)) return value;
   if ((e.optional || e.offAbsent) && (value === null || value === undefined)) return undefined;

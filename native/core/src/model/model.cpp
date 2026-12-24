@@ -430,6 +430,24 @@ SetResult Model::set(std::string_view path, const yyjson_val *value, double glid
     r.message = "unknown param " + std::string(path);
     return r;
   }
+  if (row->kind == 3) {  // SEQ (D106): slots.<i>.steps, the one text row
+    yyjson_val *const tv = const_cast<yyjson_val *>(value);
+    StepPattern p;
+    if (!tv || !yyjson_is_str(tv) || !parseSteps({yyjson_get_str(tv), yyjson_get_len(tv)}, p)) {
+      r.status = SetResult::Bad;
+      r.message = "bad value for " + std::string(path);
+      return r;
+    }
+    ++stats_.sets;
+    if (slot < 0 || slot >= kMaxSlots || !slotUsed(active_.slots[slot])) {
+      r.status = SetResult::NotApplied;
+      r.message = "slot is empty";
+      return r;
+    }
+    active_.slots[slot].steps = p;
+    sg_->setSlotRow(*row, slot, 0, glide, when, 0);
+    return r;
+  }
   double v;
   if (!jsonToParamValue(*row, value, v)) {
     r.status = SetResult::Bad;

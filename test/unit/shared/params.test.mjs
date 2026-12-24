@@ -6,7 +6,7 @@ import {
   EQ_BAND_COUNT, EQ_BAND_TYPES, MAX_SLOTS, slotName, slotRole, learnTargets, slotGainIndex,
 } from '../../../app/js/shared/params.js';
 
-const UNITS = ['lin', 'dB-display', 'dB', 'Hz', 's', 'semis', 'midi', 'bool', 'enum'];
+const UNITS = ['lin', 'dB-display', 'dB', 'Hz', 's', 'semis', 'midi', 'bool', 'enum', 'text'];
 
 test('table entries are well-formed', () => {
   const seen = new Set();
@@ -21,6 +21,8 @@ test('table entries are well-formed', () => {
       assert.ok(Array.isArray(e.enum) && e.enum.includes(e.default), e.path);
     } else if (e.unit === 'bool') {
       assert.equal(typeof e.default, 'boolean', e.path);
+    } else if (e.unit === 'text') { // SEQ (D106)
+      assert.ok(e.valid(e.default) && e.default.length <= e.maxLength && !e.valid('') && !e.valid(3), e.path);
     } else {
       assert.ok(e.min < e.max, e.path);
       // sustain: an optional row may default to null (the instrument's own), a row with words to one of them
@@ -50,6 +52,7 @@ test('table covers the SPEC §4 grammar', () => {
     'fx.reverb.shimmer', 'fx.reverb.shimmerFifth',
     // ARP (2.6, D76): the note effects
     ...['arp', 'arpRate', 'arpOctaves', 'arpLength', 'arpFeel', 'chord', 'chordBass'].map((k) => `slots.<i>.${k}`),
+    'slots.<i>.steps', 'slots.<i>.arpSwing', 'slots.<i>.keyNote', // SEQ (D106)
     // v11-touch: the slot's own touch curve (velocityCurve 'custom')
     ...['shape', 'min', 'max', 'top'].map((k) => `slots.<i>.touch.${k}`),
     'fx.reverb.size', 'fx.reverb.damp', 'fx.reverb.predelay', 'fx.reverb.returnGain',

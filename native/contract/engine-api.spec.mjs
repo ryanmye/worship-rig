@@ -25,7 +25,9 @@
 // in `play {e:'level'}`)
 // OUTCOMP (D101): 1.10.0 = the song's compressor per output pair (additive: hello minor 16, capability 'outputComp':
 // `config {compOff}`)
-export const CONTRACT_VERSION = '1.10.0';
+// SEQ (D106): 1.11.0 = a place's own step pattern and the key note (additive: hello minor 17, capability 'steps': the rows
+// slots.<i>.steps, arpSwing, keyNote and the order 'steps' of slots.<i>.arp)
+export const CONTRACT_VERSION = '1.11.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -291,6 +293,10 @@ export const METHODS = [
   { name: 'setCompOff', kind: 'method', sync: true, returns: 'boolean', nativeOnly: true,
     ref: 'engine-bridge/bridge-engine.js', args: [a('pairs', 'int[] 2..8 (the whole list)')],
     callers: ['controller.js (applyOutputComp)'], bridge: { op: 'config', field: 'compOff' } },
+  // SEQ (D106, minor 17, capability 'steps')
+  { name: 'stepPatterns', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['views/v6/edit/instrument.js (Chord & Arp, Voices)'],
+    effect: "true once hello has answered with the capability 'steps'", bridge: { local: 'hello caps' } },
   // STEMS (D78, minor 12, capability 'recParts')
   { name: 'recordsParts', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (canRecordParts)'],
@@ -445,6 +451,9 @@ export const PARAM_BEHAVIOUR = [
   { match: '^slots\\.<i>\\.(arp|arpRate|arpOctaves|arpLength|arpFeel|chord|chordBass)$', co: null,
     smoothing: 'none (a running arpeggio from its next step; a chord from the next key)',
     drives: 'note effects between the keys and the instrument (model/notefx)', ref: 'native only (D76)' },
+  { match: '^slots\\.<i>\\.(steps|arpSwing|keyNote)$', co: null,
+    smoothing: 'none (a running pattern from its next step; the key note from the next key)',
+    drives: 'the step pattern and the key note (model/notefx)', ref: 'native only (D106)' },
   { match: '^slots\\.<i>\\.bendEnabled$', co: null, smoothing: 'immediate inst.setBend', drives: 'instrument bend',
     ref: 'audio.js:1215' },
   { match: '^slots\\.<i>\\.(octave|transpose|lowNote|highNote|sustain|mono|velocityCurve)$', co: null,

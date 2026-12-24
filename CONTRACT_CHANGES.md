@@ -19013,3 +19013,22 @@ sound of My Samples: the same picture. `DynamicsCompressor::carryToRate`, `Oscil
 swift-unit `testOutputKeeper`; native-shell "without a sound output" (Windows and macOS); core `ratechange` and `outputs` "OUTCOMP"; phase1 shell outputs,
 engine-bridge, favorite-instruments; settings (app, bridge "OUT", mac "Delete sounds"); ui-v6-edit "OUT". `RIG_RATE_IDS="synth/bell organ/church"
 rig_tests -ts=ratechange` hears any of the catalogue.
+
+## SEQ (2.11): a place's own step pattern, and the key note (D106)
+
+- **PARAMS** (3 rows, all `offAbsent` and `native`): `slots.<i>.steps`, `arpSwing` 0..1, `keyNote`; `slots.<i>.arp` has an eighth value, `steps`. Everything else
+  (speed, Feel, clock, pedal, PANIC) is the arpeggiator's.
+- **A new unit, `text`**: a row with `valid(v)` and `maxLength` in place of a range. `clamp`: a word it takes, else the default; `store.set`: anything else is
+  refused. In `engine-api.json` `type: 'text'`; in the core `ParamRow::kind` 3 with the default in `enums`; `Model::set` and `parsePatch` read it.
+- **The word** (`app/js/shared/step-pattern.js`, core `parseSteps`): 8, 16 or 32 steps of four characters, at most 128: which note (`1` lowest, `2`, `3`, `h`
+  highest, `a` all, `o` the lowest an octave up, `.` rest, `-` the note before goes on), strength 01..99 (80 = as struck), length in tenths (0 = all).
+- **Core** (`NoteFx::sendPattern`, `patternPlace`, `follow`, `retime`). The step is worked out from the bar, not counted from the first key. A pattern longer than a
+  bar plays as many whole bars as it has; dotted steps run over the bar lines. A long note has its NoteOff on the way from the start.
+- **Op::StepCut aux bit 2**: the NoteOff of one step moves. Nothing else new on the audio thread.
+- **Key note**: `NoteFx::takes`; a sounding key note goes on under the next chord (`NoteFx::sound`).
+- **Snapshots** hold `arp`, so they switch a pattern on and off; its steps are the song's.
+- **Bridge** minor 17, capability `steps`, `engine.stepPatterns`; contract 1.11.0. Rig 2.10 and older read `arp: 'steps'` as off and keep `steps`.
+- **Edit**: Chord & Arp › Step pattern (`step-grid.js`), Advanced › Voices › Key note (writes `mono: 'lowest'` too, what an older Rig plays). Not shown where the
+  engine lacks the capability, unless the song uses it. **Perform**: "Steps" beside the fader.
+- **Not in it**: the plugin API's song format has no names for the rows; no light on the step that sounds.
+- **Tests**: core `steps`; unit shared/step-pattern; shell steps; ui-v6-edit "SEQ (D106)".

@@ -25,7 +25,7 @@ function members() {
 const has = (obj, name) => name in obj;
 const resolve = (obj, p) => p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
-test('the contract lists 92 entries and the shim expands them to members', () => {
+test('the contract lists 93 entries and the shim expands them to members', () => {
   // 63 + setDynamicRange (T12 O1) + the native-only setPolyphony / setVoiceLimit / setBufferFrames / setDroneFreeze
   // (Settings review item 2, UIB: contracted instead of allow-listed below) + getParam (CORE2B, was notContract)
   // + the native-only setLayerInputs / noteSources (KBD, D42) + setOutputs / outputsAvailable / outputPairs (OUT, D42)
@@ -33,9 +33,9 @@ test('the contract lists 92 entries and the shim expands them to members', () =>
   // + surroundAvailable / setSurround / pluginSpot (SURROUND, D75)
   // + recordsParts (STEMS, D78) + externals (AUHOST, D90) + firstNotes / firstNotesReady (NEXTSONG, D91)
   // + pedalDepth / pedalDepths (ALIVE, D99) + noteRooms (AFTERGLOW, D97)
-  // + outputComp / setCompOff (OUTCOMP, D101)
-  assert.equal(api.methods.length, 92);
-  assert.ok(members().length >= 92);
+  // + outputComp / setCompOff (OUTCOMP, D101) + stepPatterns (SEQ, D106)
+  assert.equal(api.methods.length, 93);
+  assert.ok(members().length >= 93);
 });
 
 test('every contracted method, getter and property exists with the right kind', () => {

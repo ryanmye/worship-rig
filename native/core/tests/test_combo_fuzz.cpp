@@ -57,7 +57,7 @@ std::vector<Act> acts(unsigned seed, double secs, bool smooth) {
   const auto noteFx = [&] {
     std::string x;
     if (!smooth && P(60))
-      x += R"("arp":")" + pick({"up", "down", "updown", "played", "random", "piano"}) + R"(","arpRate":")" +
+      x += R"("arp":")" + pick({"up", "down", "updown", "played", "random", "piano", "steps"}) + R"(","arpRate":")" +
            pick({"1/4", "1/8", "1/8t", "1/16", "1/8d"}) + R"(","arpOctaves":)" + num(U(1, 3)) + R"(,"arpLength":)" +
            num(F(0.1, 1)) + R"(,"arpFeel":)" + num(P(30) ? 0 : F(0, 1)) + ",";
     if (P(45)) x += R"("chord":")" + pick({"triad", "sus2", "add9", "open"}) + R"(","chordBass":)" + (P(50) ? "true," : "false,");
@@ -153,7 +153,7 @@ std::vector<Act> acts(unsigned seed, double secs, bool smooth) {
         case 3: set(s + "chord", "\"" + pick({"off", "triad", "sus2", "add9", "open"}) + "\""); break;
         case 4: set(s + "gain", num(F(0, 1))); break;
         case 5: set(s + "chordBass", P(50) ? "true" : "false"); break;
-        case 6: set(s + "arp", "\"" + pick({"off", "off", "up", "piano", "random"}) + "\""); break;
+        case 6: set(s + "arp", "\"" + pick({"off", "off", "up", "piano", "random", "steps"}) + "\""); break;
         case 7: set(s + "arpRate", "\"" + pick({"1/4", "1/8t", "1/16"}) + "\""); break;
         case 8: set(s + "arpFeel", num(P(50) ? 0 : 1)); break;
         default: set(s + "arpLength", num(F(0.1, 1)));

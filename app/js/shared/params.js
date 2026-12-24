@@ -2,6 +2,7 @@
 // Gains are stored linear 0..2 (fader taper 2·pos³, displayed in dB). Frequencies Hz, times seconds.
 import { noteName } from './music.js';
 import { TOUCH_RANGE } from './touch-curve.js';
+import { STEPS_DEFAULT, STEPS_MAX, validSteps } from './step-pattern.js'; // SEQ (D106)
 
 /**
  * Slots of a new song, and the slots the web engine (app/js/engine, the 1.x oracle) plays: 4 (Keys, Pad, Extra, Bass).
@@ -21,9 +22,10 @@ export const MAX_SLOTS = 16; // INTERFACE-CHANGE(UIA): new
  * @property {number} [min]
  * @property {number} [max]
  * @property {number|boolean|string|null} default
- * @property {'lin'|'dB-display'|'dB'|'Hz'|'s'|'semis'|'midi'|'bool'|'enum'} unit  'dB' = a value stored in dB (EQ gains)
+ * @property {'lin'|'dB-display'|'dB'|'Hz'|'s'|'semis'|'midi'|'bool'|'enum'|'text'} unit  'dB' = a value stored in dB (EQ gains)
  * @property {'lin'|'log'|'square'} curve   UI mapping ('square' = min + (max - min)·pos²: a time from 0 up); 'dB-display' params use faderTaper() regardless
  * @property {string[]} [enum]
+ * @property {(v:*) => boolean} [valid] SEQ (D106), unit 'text' only: the words the row takes (at most `maxLength` characters)
  * @property {number} [step]       1 for integer params
  * @property {string} label
  * @property {boolean} [dynamic]   true for slots.<i>.params.<key> (real range comes from listInstruments())
@@ -43,6 +45,10 @@ const bool = (path, def, label, extra = {}) =>
   Object.freeze({ path, min: 0, max: 1, default: def, unit: 'bool', curve: 'lin', label, ...extra });
 const enm = (path, values, def, label, extra = {}) =>
   Object.freeze({ path, default: def, unit: 'enum', curve: 'lin', enum: Object.freeze(values.slice()), label, ...extra });
+
+/** SEQ (D106): a short word with a grammar of its own; anything `valid` refuses is a bad value, never coerced. */
+const text = (path, valid, maxLength, def, label, extra = {}) =>
+  Object.freeze({ path, default: def, unit: 'text', curve: 'lin', valid, maxLength, label, ...extra });
 
 const MINUS6DB = Math.pow(10, -6 / 20);
 
@@ -124,7 +130,7 @@ export const PARAMS = Object.freeze([
   // order; arpRate the step (t = triplet, d = dotted), arpOctaves how far up the pattern repeats, arpLength how much of
   // its step a note fills, arpFeel how far from exact it plays (0 = exact). chord: one key plays a chord of the song's key; chordBass adds its root below. All absent at
   // their default.
-  enm('slots.<i>.arp', ['off', 'up', 'down', 'updown', 'played', 'random', 'piano'], 'off', 'Arpeggiator',
+  enm('slots.<i>.arp', ['off', 'up', 'down', 'updown', 'played', 'random', 'piano', 'steps'], 'off', 'Arpeggiator',
     { offAbsent: true, native: true }),
   enm('slots.<i>.arpRate', ['1/4', '1/8', '1/8t', '1/16', '1/8d'], '1/8', 'Arpeggiator speed',
     { offAbsent: true, native: true }),
@@ -134,6 +140,11 @@ export const PARAMS = Object.freeze([
   enm('slots.<i>.chord', ['off', 'triad', 'sus2', 'add9', 'open'], 'off', 'Easy Chord',
     { offAbsent: true, native: true }),
   bool('slots.<i>.chordBass', false, 'Easy Chord bass note', { offAbsent: true, native: true }),
+  // SEQ (D106): what arp 'steps' plays (shared/step-pattern.js), how much its off-steps swing (1 = triplets), and a slot
+  // that holds the song's key note, whatever is played
+  text('slots.<i>.steps', validSteps, STEPS_MAX, STEPS_DEFAULT, 'Step pattern', { offAbsent: true, native: true }),
+  num('slots.<i>.arpSwing', 0, 1, 0, 'lin', 'lin', 'Swing', { offAbsent: true, native: true }),
+  bool('slots.<i>.keyNote', false, 'Key note', { offAbsent: true, native: true }),
   // v11-touch: the slot's own touch curve (shared/touch-curve.js), read only while velocityCurve is 'custom'. Absent
   // rows = the defaults (the linear curve), so a slot only carries the ones someone moved.
   num('slots.<i>.touch.shape', TOUCH_RANGE.shape.min, TOUCH_RANGE.shape.max, TOUCH_RANGE.shape.default, 'lin', 'log',
@@ -266,7 +277,7 @@ export function isValidPath(path, slotCount = SLOT_COUNT) { // INTERFACE-CHANGE(
 export function isOffValue(path, value) {
   const e = describe(path);
   if (!e || e.offAbsent !== true) return false;
-  if (e.unit === 'enum' || e.unit === 'bool') return value === e.default; // ARP (D76)
+  if (e.unit === 'enum' || e.unit === 'bool' || e.unit === 'text') return value === e.default; // ARP (D76), SEQ (D106)
   return typeof value === 'number' && Math.abs(value - e.default) <= 1e-6 * Math.max(1, Math.abs(e.default));
 }
 
@@ -290,6 +301,7 @@ export function expandPaths(slotCount = SLOT_COUNT) { // INTERFACE-CHANGE(UIA): 
  * numbers: Number(value), NaN → default (dynamic: NaN → null), clamp to [min,max], round when step=1.
  * bool: booleans as-is; numbers → value >= 0.5; 'true'/'on'/'1' → true; else false.
  * enum: a member → itself; a number → enum[clamped round(index)]; else default.
+ * text (SEQ, D106): a word the row takes → itself; else default.
  * words (sustain): a numeric row's `words` ('natural') pass as-is; an optional row's null / NaN → its default (null).
  * @param {string} path
  * @param {*} value
@@ -313,6 +325,7 @@ export function clamp(path, value) {
     }
     return e.default;
   }
+  if (e.unit === 'text') return e.valid(value) ? value : e.default;
   if (e.dynamic && typeof value === 'boolean') return value;
   if (e.words && e.words.includes(value)) return value;
   let v = typeof value === 'number' ? value : Number(value);
@@ -382,6 +395,7 @@ export function formatValue(path, value) {
     case 'bool':
       return clamp(path, value) ? 'On' : 'Off';
     case 'enum':
+    case 'text':
       return String(clamp(path, value));
     case 'dB-display': {
       const db = gainToDb(Number(value));

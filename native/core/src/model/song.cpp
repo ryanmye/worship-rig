@@ -649,7 +649,8 @@ bool SongGraph::setSlotRow(const ParamRow &row, int slot, double v, double glide
     if (c.live && c.hasInst) sendRelease(c, v, when);
     return true;
   }
-  if (key.rfind("arp", 0) == 0 || key.rfind("chord", 0) == 0) {  // ARP (D76): keys held now follow
+  if (key.rfind("arp", 0) == 0 || key.rfind("chord", 0) == 0 || key == "steps" ||
+      key == "keyNote") {  // ARP (D76), SEQ (D106): keys held now follow
     m_.perform().noteFx().slotChanged(slot, when);
     m_.perform().externalChanged(when);  // AUHOST (D90)
     return true;

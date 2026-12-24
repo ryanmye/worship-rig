@@ -239,6 +239,7 @@ test('scanUserSamples() is usable on its own (tools / tests)', async () => {
 function sampleValue(e, cur) {
   if (e.unit === 'bool') return !cur;
   if (e.unit === 'enum') return e.enum.find((x) => x !== (cur ?? e.default)); // ARP (D76): off = absent
+  if (e.unit === 'text') return 'h905'.repeat(8); // SEQ (D106): slots.<i>.steps, the one text row
   for (const f of [0.37, 0.61, 0.83]) {
     let v = e.min + (e.max - e.min) * f;
     if (e.step === 1) v = Math.round(v);
