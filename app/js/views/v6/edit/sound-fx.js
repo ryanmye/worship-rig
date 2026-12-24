@@ -18,10 +18,7 @@ const ORDER = Object.freeze(Object.keys(EFFECTS));
 
 /** Good places to start, by kind of sound (shared/instrument-names.js kindOf): at most three. */
 const STARTS = Object.freeze({
-  organ: [
-    { name: 'Rotary speaker', fx: { fx1: 'rotary' } },
-    { name: 'Warm rotary', fx: { fx1: 'drive', fxDriveAmount: 0.25, fxDriveCabinet: false, fx2: 'rotary' } },
-  ],
+  organ: [{ name: 'Warm rotary', fx: { fx1: 'drive', fxDriveAmount: 0.25, fxDriveCabinet: false, fx2: 'rotary' } }],
   keys: [
     { name: 'Side to side', fx: { fx1: 'tremolo' } },
     { name: 'Slow phaser', fx: { fx1: 'phaser' } },
@@ -64,8 +61,8 @@ export function soundFxOf(slot) {
 /** The category's line: "Drive › Rotary", or "None". @param {object|null} slot @returns {string} */
 export const soundFxSummary = (slot) => soundFxOf(slot).map((k) => EFFECTS[k].short).join(' › ') || 'None';
 
-/** What the organ's own rotary was at before this page's Rotary speaker took over: "song:place" → value. */
-const ownRotary = new Map();
+/** Places ("song:place") whose organ had its own rotary off before the Rotary speaker came: it stays off after it. */
+const restOff = new Set();
 
 /**
  * @param {{binder:object, C:object, ctx:object, i:number, slotOf:(song:object) => object|null, meta:object|null}} x
@@ -76,21 +73,22 @@ export function buildSoundFx({ binder, C, ctx, i, slotOf, meta }) {
   const box = h('div.v6e-sfx', { 'data-testid': 'v6e-sfx' });
   const heard = () => slotOf(ctx.view?.() || ctx.song()) || {};
 
-  /** An organ turns by itself: its own rotary rests while the Rotary speaker does the work, and comes back after it. */
+  /** An organ turns by itself: its own rotary rests while the Rotary speaker does the work, which goes on at its speed. */
   function organRotary(next) {
     const slot = slotOf(ctx.song());
     const p = slot?.instrument?.type === 'organ' && meta?.params?.find((m) => m?.key === 'rotary');
     if (!p) return;
     const key = `${ctx.songId()}:${i}`;
-    const now = slot.params?.rotary ?? p.default;
-    if (next.includes('rotary')) {
-      if (now === 'off') return;
-      ownRotary.set(key, now);
-      ctx.set(P('params.rotary'), 'off');
-    } else if (now === 'off' && soundFxOf(slot).includes('rotary')) {
-      const was = ownRotary.get(key) ?? p.default;
-      ownRotary.delete(key);
-      if (was !== 'off') ctx.set(P('params.rotary'), was);
+    const own = slot.params?.rotary ?? p.default;
+    const had = soundFxOf(slot).includes('rotary');
+    if (next.includes('rotary') && !had) {
+      if (own === 'off') restOff.add(key);
+      else {
+        ctx.set(P('fxRotarySpeed'), own === 'fast' ? 1 : 0);
+        ctx.set(P('params.rotary'), 'off');
+      }
+    } else if (had && !next.includes('rotary') && own === 'off' && !restOff.delete(key) && p.default !== 'off') {
+      ctx.set(P('params.rotary'), Number(slot.fxRotarySpeed) >= 0.5 ? 'fast' : 'slow');
     }
   }
   /** The row of effects as it should be (up to two). */

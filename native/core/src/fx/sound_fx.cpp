@@ -287,7 +287,7 @@ struct Drive {
     const float top = soft(push) / push, c = 0.65f / (top * top);
     const float at = 1 + c * gainTo * gainTo * kUsual * kUsual, now = 1 + c * gainTo * gainTo * env;
     const float half = std::sqrt(std::sqrt(now / at));
-    backTo = 1.1f * std::sqrt(at) / gainTo * half * std::sqrt(half);
+    backTo = 1.15f * std::sqrt(at) / gainTo * half * std::sqrt(half);
   }
   void process(float *l, float *r, float k) {
     amount.step(k);
@@ -565,7 +565,7 @@ struct Compress {
     const float a = amount.to, scale = std::min(1.0f, a * 20);
     const auto pole = [&](double sec) { return static_cast<float>(1 - std::exp(-static_cast<double>(kSeg) / (sr * sec))); };
     const float mean = pole(0.008), attack = pole(0.018), release = pole(0.26);
-    const float make = scale * over(-17, a);  // back to where a sound at its usual level was
+    const float make = scale * over(-15.5f, a);  // back to where a sound at its usual level was
     for (std::size_t s = 0; s < kN; s += kSeg) {
       float e = 0;
       for (std::size_t i = s; i < s + kSeg; ++i) e = std::max(e, 0.0f) + 0.5f * (l[i] * l[i] + r[i] * r[i]);

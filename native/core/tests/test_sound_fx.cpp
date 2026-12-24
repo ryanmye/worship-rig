@@ -10,6 +10,7 @@
 #include "dsp/biquad.h"
 #include "fx/sound_fx.h"
 #include "helpers.h"
+#include "num/prng.h"
 #include "runtime/rt_guard.h"
 #include "test_model_util.h"
 
@@ -145,12 +146,14 @@ TEST_SUITE("soundfx") {
   }
 
   TEST_CASE("the rotary takes its time: the horn is fast in about a second, the drum in about five") {
-    // a tone for each rotor: how often its level goes up and down in a second
+    // noise for the horn (hz 0), a low tone for the drum: how often its level goes up and down in a second
     const auto turns = [](double hz, double from, double to, double speedAt) {
       Two s;
       const auto n = static_cast<std::size_t>(14 * kRate / 128) * 128;
       s.l.resize(n);
-      for (std::size_t i = 0; i < n; ++i) s.l[i] = static_cast<float>(0.2 * std::sin(2 * M_PI * hz * static_cast<double>(i) / kRate));
+      rig::Mulberry32 any(3);
+      for (std::size_t i = 0; i < n; ++i)
+        s.l[i] = static_cast<float>(hz > 0 ? 0.2 * std::sin(2 * M_PI * hz * static_cast<double>(i) / kRate) : 0.4 * any.next() - 0.2);
       s.r = s.l;
       SoundFxSpec p = with(SoundFxKind::Rotary);
       p.rotaryStrength = 1;
@@ -171,12 +174,16 @@ TEST_SUITE("soundfx") {
         return m / static_cast<double>(level.size());
       }();
       int up = 0;
-      for (std::size_t i = 1; i < level.size(); ++i) up += level[i - 1] < mean && level[i] >= mean;
+      bool high = level[0] > mean;
+      for (const double x : level) {
+        if (!high && x > 1.1 * mean) ++up, high = true;
+        if (x < 0.9 * mean) high = false;
+      }
       return up / (to - from);
     };
-    CHECK(turns(5000, 0, 5, 13) == doctest::Approx(0.8).epsilon(0.3));
-    CHECK(turns(5000, 6, 9, 5) > 6.0);
-    CHECK(turns(5000, 6, 9, 5) < 7.4);
+    CHECK(turns(0, 0, 10, 13) == doctest::Approx(0.8).epsilon(0.15));
+    CHECK(turns(0, 6, 9, 5) > 6.0);
+    CHECK(turns(0, 6, 9, 5) < 7.4);
     CHECK(turns(400, 1.5, 2.5, 1) < 4.5);  // the drum is still on its way
     CHECK(turns(400, 8, 12, 1) == doctest::Approx(5.7).epsilon(0.12));
   }
