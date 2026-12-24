@@ -127,7 +127,7 @@ J Desk::applyShortcuts(const J &body) {
     const char *state = "invalid";
     DWORD code = 0;
     const auto s = readShortcut(a);
-    if (s && std::find(seen.begin(), seen.end(), *s) == seen.end()) {
+    if (s && std::none_of(seen.begin(), seen.end(), [&](const Shortcut &x) { return x == *s; })) {
       seen.push_back(*s);
       const UINT vk = s->vk ? s->vk : MapVirtualKeyExW(s->scan, MAPVK_VSC_TO_VK_EX, layout);
       if (nextId_ > 0xBFF0) nextId_ = 1;
