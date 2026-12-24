@@ -111,7 +111,9 @@ from the backup), `crash` (the note), `sound` (Windows' own sound: with an outpu
 `--only sound` runs this one alone), `mac` (with `--mac-library <file>`: a library exported on a Mac, imported
 into an empty app; `test/fixtures/library-2x`), `plugins` (one made on the spot: its way in, everything its page tries to
 get out, playing, sounds, panel, window, a hang, crashes). `--only ambient` goes online: the real Ambient out of the
-catalogue plays a mood. Results: `self-test.json`, `self-test.txt`, pictures and logs.
+catalogue plays a mood, Afterglow goes on from what was played, an older one updates itself or waits for a yes, a sound
+pack comes; a bad network shows as NOT TESTED. `--only ambient-card` (`ci/sound.ps1`): Ambient through Windows' own sound,
+read from Windows' meter. Results: `self-test.json`, `self-test.txt`, pictures and logs.
 
 `ci/app.ps1` runs it three times: `--only sound` first, everything from a folder named `Rig Jörg é`, and everything again
 where the installer put the app; then it uninstalls and checks that the program is gone and the songs' folders are not. A
