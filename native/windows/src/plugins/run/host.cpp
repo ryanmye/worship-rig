@@ -636,6 +636,17 @@ void PluginHost::remoteChanged() {
   phonesChanged();
 }
 
+void PluginHost::asleep(bool on) {
+  phones_.asleep = on;
+  if (publish) publishPhones();
+}
+
+void PluginHost::closeWindows() {
+  std::vector<PluginWindow *> all;
+  for (const auto &[id, w] : windows_) all.push_back(w.get());
+  for (const auto w : all) w->close("user");
+}
+
 void PluginHost::phone(const std::string &json) {
   const auto m = J::parse(json);
   if (!m) return;

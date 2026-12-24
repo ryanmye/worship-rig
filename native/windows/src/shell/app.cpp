@@ -215,6 +215,9 @@ LRESULT App::message(UINT m, WPARAM w, LPARAM l) {
       if (tray_) hideMain();
       else post([this] { closing(); });
       return 0;
+    case WM_POWERBROADCAST:
+      if (plugins_ && (w == PBT_APMSUSPEND || w == PBT_APMRESUMEAUTOMATIC)) plugins_->asleep(w == PBT_APMSUSPEND);
+      return TRUE;
     case WM_QUERYENDSESSION:
       return TRUE;
     case WM_ENDSESSION:  // Windows signs out or shuts down: what plays or records is closed properly, now

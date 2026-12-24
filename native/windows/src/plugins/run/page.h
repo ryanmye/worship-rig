@@ -104,6 +104,12 @@ class PluginPage : public std::enable_shared_from_this<PluginPage> {
   void close(bool now = false);
 
   DWORD pid() const { return pid_; }
+  /** The process of the browser all plugins share. */
+  DWORD browserPid() const {
+    UINT32 p = 0;
+    if (web_) web_->get_BrowserProcessId(&p);
+    return p;
+  }
   /** The self-test: JS in the page's own world, its value as JSON. */
   void probe(const std::string &js, std::function<void(std::string)> done);
   void screenshot(const fs::path &png, std::function<void(bool)> done);

@@ -1,5 +1,6 @@
 // The App's side of desk.h: Settings › PC's calls, and what closing the window means.
 #include "app.h"
+#include "host.h"
 
 #include <shellapi.h>
 
@@ -88,6 +89,7 @@ void App::hideMain() {
   rememberPlace();
   hidden_ = true;
   ShowWindow(hwnd_, SW_HIDE);
+  if (plugins_) plugins_->closeWindows();
   awake();
   tellVisible();
   menu("windowHidden");

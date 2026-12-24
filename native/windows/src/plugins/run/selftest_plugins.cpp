@@ -520,6 +520,25 @@ void SelfTest::plugins() {
   const bool back = becomes(kId, "running", 20000);
   row("plugins-crash", loop && back, down + "; then the person started it: " + state(kId));
 
+  // ---- the browser all plugins share ends: the app doesn't notice, the plugin runs again in a new one
+  {
+    int before = 0, loads = 0;
+    DWORD old = 0;
+    ui([&] {
+      const auto x = host.runner(kId);
+      before = x->seen.readies;
+      loads = app_.failedPages_;
+      old = x->page() ? x->page()->browserPid() : 0;
+      const HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, old);
+      if (h) TerminateProcess(h, 1);
+      if (h) CloseHandle(h);
+    });
+    const bool anew = old && old != main && until([&] { const auto x = host.runner(kId); return x && x->running() && x->seen.readies > before; }, 30000);
+    int now = 0;
+    ui([&] { now = app_.failedPages_; });
+    row("plugins-browser", anew && now == loads, "process " + std::to_string(old) + " ended; then " + state(kId) + "; the app's page " + (now == loads ? "went on" : "WENT TOO"));
+  }
+
   // ---- Pause all, Remove
   probe(kId, "await t.call('play.start'); await t.call('play.notes', { events: [{ at: 0.1, note: 60, vel: 90, dur: 20 }] }); return 1;");
   std::this_thread::sleep_for(std::chrono::milliseconds(800));
