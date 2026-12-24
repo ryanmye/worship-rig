@@ -19,12 +19,19 @@
       }
     } catch (e) { /* the report below says that it stayed */ }
   };
+  // gone for good: nothing can put these back, as the browser does with window.chrome a moment later
+  var gone = function (name) {
+    drop(w, name);
+    try {
+      Object.defineProperty(w, name, { get: function () {}, set: function () {}, configurable: false });
+    } catch (e) { /* the report below says that it stayed */ }
+  };
   var dropAll = function (o, names) { names.forEach(function (n) { drop(o, n); }); };
-  dropAll(w, ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'WebTransport', 'speechSynthesis',
-    'SpeechSynthesisUtterance', 'SpeechRecognition', 'webkitSpeechRecognition', 'showOpenFilePicker',
+  ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'speechSynthesis', 'chrome'].forEach(gone);
+  dropAll(w, ['RTCDataChannel', 'SpeechSynthesisUtterance', 'SpeechRecognition', 'webkitSpeechRecognition', 'showOpenFilePicker',
     'showSaveFilePicker', 'showDirectoryPicker', 'PaymentRequest', 'documentPictureInPicture', 'EyeDropper',
     'Notification', 'PushManager', 'IdleDetector', 'queryLocalFonts', 'getScreenDetails', 'PresentationRequest',
-    'print', 'chrome', 'rigPluginSeen']);
+    'print', 'rigPluginSeen']);
   dropAll(w.Navigator && w.Navigator.prototype, ['mediaDevices', 'getUserMedia', 'webkitGetUserMedia', 'share',
     'canShare', 'clipboard', 'bluetooth', 'usb', 'serial', 'hid', 'credentials', 'xr', 'requestMIDIAccess',
     'geolocation', 'registerProtocolHandler', 'unregisterProtocolHandler', 'presentation', 'contacts', 'keyboard',
@@ -55,7 +62,7 @@
     rtc: typeof w.RTCPeerConnection,
     wt: typeof w.WebTransport,
     md: typeof nav.mediaDevices,
-    sp: 'speechSynthesis' in w ? 'present' : 'undefined',
+    sp: typeof w.speechSynthesis,
     ac: typeof (w.AudioContext || w.webkitAudioContext),
     cb: typeof nav.clipboard,
     sh: typeof nav.share,
