@@ -111,6 +111,7 @@ void App::opPlugins() {
   a.devTools = launch_.devTools;
   a.unseen = launch_.selfTest;
   a.engine = [this](const std::string &j) { enginePost(j); };
+  a.remotePort = [this] { return remote_ ? remote_->port() : 0; };
   a.menu = [this](const std::string &id) { menu(id); };
   a.pickSounds = [this](std::function<void(std::vector<fs::path>)> done) {
     post([this, done] { done(launch_.selfTest ? testSounds_ : soundsDialog(hwnd_)); });

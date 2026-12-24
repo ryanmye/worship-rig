@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <deque>
 
 #include "app.h"
 #include "host.h"
@@ -20,6 +21,73 @@ namespace {
 
 using rigplug::J;
 constexpr const char *kId = "org.example.probe";
+
+/** A device on the network, played by this PC: answers http, and echoes what a WebSocket says. */
+class Echo {
+ public:
+  Echo() {
+    WSADATA d;
+    WSAStartup(MAKEWORD(2, 2), &d);
+    fd_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int n = sizeof a;
+    bind(fd_, reinterpret_cast<sockaddr *>(&a), sizeof a);
+    listen(fd_, 8);
+    getsockname(fd_, reinterpret_cast<sockaddr *>(&a), &n);
+    port = ntohs(a.sin_port);
+    t_ = std::thread([this] {
+      for (SOCKET s; (s = accept(fd_, nullptr, nullptr)) != INVALID_SOCKET;) {
+        talks_.emplace_back([this, s] {
+          const DWORD ms = 60000;
+          setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&ms), sizeof ms);
+          talk(s);
+          closesocket(s);
+          ++ended;
+        });
+      }
+    });
+  }
+  ~Echo() {
+    closesocket(fd_);
+    t_.join();
+    for (auto &t : talks_) t.join();
+  }
+  int port = 0;
+  std::atomic<int> ended{0};
+
+ private:
+  static void talk(SOCKET s) {
+    std::string buf;
+    char b[4096];
+    const auto more = [&] {
+      const int n = recv(s, b, sizeof b, 0);
+      if (n > 0) buf.append(b, static_cast<size_t>(n));
+      return n > 0;
+    };
+    const auto say = [s](const std::string &x) { send(s, x.data(), static_cast<int>(x.size()), 0); };
+    while (buf.find("\r\n\r\n") == std::string::npos) if (!more()) return;
+    const std::string mark = "Sec-WebSocket-Key: ";
+    const size_t k = buf.find(mark);
+    if (k == std::string::npos) return say("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nlight");
+    say("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
+        rigplug::net::ws::accept(buf.substr(k + mark.size(), buf.find("\r\n", k) - k - mark.size())) + "\r\n\r\n");
+    buf.erase(0, buf.find("\r\n\r\n") + 4);
+    for (;;) {
+      while (buf.size() < 6 || buf.size() < 6u + (buf[1] & 0x7F)) if (!more()) return;
+      const auto n = static_cast<size_t>(buf[1] & 0x7F);
+      if ((buf[0] & 0x0F) != 1) return;
+      std::string p = "echo:";
+      for (size_t i = 0; i < n; ++i) p += static_cast<char>(buf[6 + i] ^ buf[2 + (i & 3)]);
+      buf.erase(0, 6 + n);
+      say(std::string("\x81") + static_cast<char>(p.size()) + p);
+    }
+  }
+  SOCKET fd_;
+  std::thread t_;
+  std::deque<std::thread> talks_;
+};
 
 /** IAudioMeterInformation (endpointvolume.h), as far as it is used. */
 MIDL_INTERFACE("C02216F6-8C67-4B5B-9D00-D008E73E0064") OutputMeter : public IUnknown {
@@ -291,7 +359,7 @@ void SelfTest::plugins() {
      "while (!c.status.ready && Date.now() < end) await new Promise((r) => setTimeout(r, 100));", 45000);
   noDrone();
   auto &host = *app_.plugins_;
-  const auto yes = [](const std::string &json, const char *part) { return json.find(part) != std::string::npos; };
+  const auto yes = [](const std::string &json, const std::string &part) { return json.find(part) != std::string::npos; };
 
   // ---- in from a folder, off until it is allowed
   const fs::path src = app_.launch_.root / P("Pr\xC3\xB6" "be plugin");
@@ -595,6 +663,50 @@ void SelfTest::plugins() {
   const bool files = fs::exists(app_.paths_.local / "Plugins" / kId, ec);
   row("plugins-pause", still && left < 0.001f && yes(not_now, "Pause all") && yes(gone, "\"ok\":true") && yes(gone, ",0]") && !files,
       "stopped " + std::string(still ? "yes" : "no") + ", loudest " + std::to_string(echo) + " after 2.5 s, " + std::to_string(left) + " after 7 s" + "; start while paused: " + not_now + "; removed: " + (e.empty() ? gone : e) + (files ? "; ITS FOLDER STAYED" : ""));
+
+  // ---- another plugin, one that may talk to a device: only to the one it named, and never by itself
+  {
+    constexpr const char *kNet = "org.example.net";
+    Echo device;
+    const std::string port = std::to_string(device.port);
+    const fs::path from = app_.launch_.root / "net plugin";
+    std::string code = kMain;
+    code.replace(code.find("org.example.probe"), 17, kNet);
+    writeFile(from / "main.js", code);
+    writeFile(from / "manifest.json", R"({"api":"1.7","id":"org.example.net","name":"Lights","version":"1.0.0","kind":"integration","minRig":"2.0.0","entry":"main.js","author":"Worship Rig","license":"MIT",
+"integration":{},"settings":[{"key":"host","type":"lan-host","label":"Lights","default":"127.0.0.1"}],"permissions":{"net":[{"proto":"ws","host":"$setting:host","port":)" + port + R"(,"scope":"lan"},
+{"proto":"http","host":"127.0.0.1","port":)" + port + R"(,"scope":"lan"},{"proto":"ws","host":"127.0.0.1","port":8450,"scope":"lan"}]}})");
+    ui([&] { app_.testFolder_ = from; });
+    const std::string in = js(R"JS(
+      const P = window.rig.plugins, put = await P.install();
+      const p = (await P.list()).plugins.find((x) => x.id === 'org.example.net');
+      const { permissionLines } = await import('/js/shared/plugin-sheet.js');
+      return [put.ok, await P.approve(p.id, p.version, p.permissions), await P.start(p.id), permissionLines(p.permissions, p.kind, p.permissions, p.settings).map((l) => l.text)];
+    )JS", 60000, &e);
+    const bool on = becomes(kNet, "running", 30000);
+    const std::string said = probe(kNet, "const at = '127.0.0.1:" + port + R"JS(';
+      const page = await fetch('http://' + at + '/').then(() => 'IN', () => 'no');
+      const o = await t.call('net.ws.open', { url: 'ws://' + at + '/x' });
+      const s = o.ok && await t.call('net.ws.send', { sock: o.value.sock, text: 'go é' });
+      const h = await t.call('net.http', { url: 'http://' + at + '/' });
+      const mine = (await t.call('net.ws.open', { url: 'ws://127.0.0.1:8450/' })).code;
+      const other = (await t.call('net.ws.open', { url: 'ws://127.0.0.1:9/' })).code;
+      await new Promise((r) => setTimeout(r, 500));
+      return { page, o, s, http: h.value && h.value.body, mine, other, heard: t.heard('net.ws.message') };
+    )JS", 20000);
+    const std::string line = js("return (await window.rig.plugins.list()).plugins.find((x) => x.id === 'org.example.net').net;", 5000);
+    const int was2 = device.ended;
+    js("await window.rig.plugins.remove('org.example.net');", 20000);
+    bool shut = false;
+    for (int i = 0; i < 60 && !shut; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      shut = device.ended > was2;
+    }
+    ui([&] { app_.testFolder_ = src; });
+    row("plugins-net", on && yes(said, "\"page\":\"no\"") && yes(said, "echo:go é") && yes(said, "\"http\":\"light\"") && yes(said, "\"mine\":\"scope\"") && yes(said, "\"other\":\"no-permission\"") &&
+                           yes(line, "\"open\":1") && yes(line, "127.0.0.1") && yes(in, "Connect to this PC on port " + port) && shut,
+        (e.empty() ? in : e) + "; " + said + "; Settings: " + line + (shut ? "; closed when it was removed" : "; ITS CONNECTION STAYED"));
+  }
 
   // ---- it floods: the app doesn't feel it, the plugin is suspended until Worship Rig starts again
   js("const P = window.rig.plugins; await P.install(); const p = (await P.list()).plugins[0]; await P.approve(p.id, p.version, p.permissions); return await P.start(p.id);", 60000);

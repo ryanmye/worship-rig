@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "cards.h"
+#include "net_broker.h"
 #include "page.h"
 #include "runner.h"
 #include "store.h"
@@ -35,6 +36,7 @@ class PluginHost final : public rigplug::Runs {
     std::function<void(const std::string &json)> engine;
     std::function<void(const std::string &id)> menu;  // panic, nextSong, prevSong
     std::function<void(std::function<void(std::vector<fs::path>)>)> pickSounds;
+    std::function<int()> remotePort;  // the phone remote's, 0 while it is off: no plugin reaches it
   };
   using Answer = std::function<void(const rigplug::Result<J> &)>;
   using Reply = std::function<void(std::string json)>;
@@ -109,6 +111,7 @@ class PluginHost final : public rigplug::Runs {
     std::set<std::string> due;
     rigplug::Bucket presses{rigplug::Rate{5, 5}};
     std::set<std::string> invokes;
+    std::shared_ptr<rigplug::net::Broker> net;  // made by its first net.* call
   };
   struct Playing {
     int64_t run = 0;
@@ -133,6 +136,7 @@ class PluginHost final : public rigplug::Runs {
   void windows(Runner &r, const std::string &m, const J &a, const Answer &done);
   void pack(Runner &r, const std::string &m, const J &a, const Answer &done);
   void sound(Runner &r, const std::string &m, const J &a, const Answer &done);
+  void network(Runner &r, const std::string &m, const J &a, const Answer &done);
 
   Mine &mine(Runner &r);
   void rewatch(std::function<void()> then);
@@ -179,6 +183,7 @@ class PluginHost final : public rigplug::Runs {
   rigplug::PlayRuns plays_;
   std::map<std::string, Playing> playing_;
   std::map<std::string, int64_t> hearing_;
+  std::shared_ptr<rigplug::net::Hub> net_;
   std::map<std::string, Mine> mine_;
   std::set<std::string> watched_;
   std::map<std::string, J> latest_;

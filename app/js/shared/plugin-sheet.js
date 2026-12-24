@@ -13,6 +13,7 @@
 // Plugin text (labels, hosts, types, names) is cleaned with plugin-text.js (plainText rules) before it is worded.
 // The fixed words follow permissions.md where it gives them ("Add instruments to My Samples (up to 40 GB)", "Not
 // signed: nobody has reviewed this plugin."); the rest are this lane's (LANE.md "spec questions for PL1").
+import { os } from './platform.js';
 import { cleanPluginText } from './plugin-text.js';
 
 const LABEL_MAX = 200;
@@ -158,7 +159,7 @@ export function permissionLines(perms, kind, full, fields) {
     if (n.scope === 'lan' && Number.isInteger(port) && port >= 1 && port <= 65535 && !macPorts.includes(port)
         && (port < RIG_OWN_PORTS.from || port > RIG_OWN_PORTS.to)) macPorts.push(port);
   }
-  for (const port of macPorts) add('net', `Connect to this Mac on port ${port}`);
+  for (const port of macPorts) add('net', os(`Connect to this Mac on port ${port}`));
   // LAST28 (2.8): more than one is one line, their names behind its Show (`names`)
   const controls = list(p.exports).filter(isObj).map((e) => clean(e.label));
   if (controls.length === 1) add('exports', `Add ${quoted(controls[0])} to MIDI Learn and pedals`);

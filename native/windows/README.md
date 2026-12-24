@@ -88,8 +88,14 @@ Words: `app/js/shared/platform.js` (`os()`), one flag (`rig.platform === 'window
 | `runner.*` | start, hello, pings, restart after 1, 5, 30 s, the third failure in ten minutes stops it |
 | `host.*`, `sounds.cpp`, `window.*` | what plugins may do, through the same `window.__rigShell.plugin…` functions of the page as on the Mac |
 | `user_sounds.*` | the person's own sounds of a plugin |
+| `net_rules.*`, `net_broker.*`, `net_wire.*`, `net_tls_win.cpp` | a plugin's network (`net`): the rules, one broker for each run, one thread for all connections, TLS by Schannel. Its page still has none |
 
-Not here: plugins that import sounds (kind `importer`), and `net.*` (a plugin's network connections): both answer in words.
+A plugin's network is the Mac's, rule for rule, with its test cases (`tests/plugins_net_test.cpp`, a fake server on this
+machine, on any system; `plugins_tls_test.cpp`, Windows, a certificate made by the test). Different: the Mac forbids a
+connection the loopback interface; Windows can't, so both ends are compared once it is connected. Not asked, on either: whether
+a certificate was withdrawn. Never tried: a real device, `.local` names, a proxy in between.
+
+Not here: plugins that import sounds (kind `importer`): Start says so.
 Shift held at the start, or `--no-plugins`: none starts by itself. Hidden pages keep their clocks (the browser's flags),
 so the Mac's page hold and page clock have no counterpart.
 
