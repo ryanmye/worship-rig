@@ -13,6 +13,8 @@ func testAutoUpdate(_ scratch: String) {
     try! fm.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: root) }
     testAutoCheck(root.appendingPathComponent("check"))
+    testReuse(root.appendingPathComponent("reuse"))
+    testSoundsToCome()
     testAutoStore(root.appendingPathComponent("store"))
     testFolderLook(root.appendingPathComponent("look"))
     testFolderWatch()
@@ -40,6 +42,52 @@ private func folder(_ dir: URL, _ id: String, _ version: String, perms: [String:
     writePlugin(dir, id: id, version: version, perms: perms)
     try! Data(main.utf8).write(to: dir.appendingPathComponent("main.js"))
     if signed { signFolder(dir, id: id, version: version) }
+}
+
+/// 2.14: Update takes the copy that waits, if it is the package the catalogue names now.
+private func testReuse(_ root: URL) {
+    let store = RigPluginStore(root: root.appendingPathComponent("Plugins"), persist: false)
+    let src = root.appendingPathComponent("src"), id = "org.example.reuse"
+    func entry(_ v: String, _ sha: String, id e: String? = nil) -> RigPluginCatalogEntry {
+        .init(id: e ?? id, name: "R", version: v, minRig: "2.0.0", description: "", kind: "integration",
+              zipURL: URL(string: "https://github.com/x.zip")!, sha256: sha, size: 1, permissionsSummary: [])
+    }
+    folder(src, id, "1.2.0", signed: true)
+    let s = try! store.stage(from: src, rigVersion: "2.0.0", requireSigned: true)
+    typealias A = RigPluginAutoUpdate
+    expect(A.reuses(s, sha: "aa", entry: entry("1.2.0", "aa")), "the very package: no second download")
+    expect(!A.reuses(s, sha: "aa", entry: entry("1.3.0", "aa")), "a newer version is out")
+    expect(!A.reuses(s, sha: "aa", entry: entry("1.2.0", "bb")), "the package was replaced")
+    expect(!A.reuses(s, sha: "aa", entry: entry("1.2.0", "aa", id: "org.example.other")), "another plugin")
+    expect(!A.reuses(s, sha: nil, entry: entry("1.2.0", "aa")), "a copy from a folder is no package")
+    store.discard(s)
+    folder(src, id, "1.2.0")
+    let u = try! store.stage(from: src, rigVersion: "2.0.0")
+    expect(!A.reuses(u, sha: "aa", entry: entry("1.2.0", "aa")), "not signed: never")
+    store.discard(u)
+}
+
+/// 2.14: the bar counts the sounds only when they really come.
+private func testSoundsToCome() {
+    typealias A = RigPluginAutoUpdate
+    let next = RigPluginCatalogEntry.Pack(name: "Bells", version: "1.3.0", size: 91)
+    func have(_ v: String, _ name: String = "Bells") -> RigPluginPackRecord { .init(name: name, version: v, digest: "d", dir: "/x", files: [:]) }
+    expect(A.soundsToCome(next, wanted: true, have: have("1.3.0"), found: .current) == nil, "here already")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.3.0"), found: nil) == nil, "here, not looked at yet")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.4.0"), found: .current) == nil, "a later one is here")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.2.0"), found: .current) == 91, "older than the new version wants")
+    expect(A.soundsToCome(next, wanted: nil, have: have("0.0.0"), found: .older) == 91, "an earlier one, put there by hand")
+    expect(A.soundsToCome(next, wanted: true, have: nil, found: RigPluginPack.Found.none) == 91, "missing")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.3.0"), found: RigPluginPack.Found.none) == 91, "the folder went")
+    expect(A.soundsToCome(next, wanted: nil, have: nil, found: nil) == 91, "a first install: they come after the yes")
+    expect(A.soundsToCome(next, wanted: nil, have: nil, found: nil, auto: true) == nil, "by itself nothing comes unasked")
+    expect(A.soundsToCome(next, wanted: false, have: nil, found: nil) == nil, "the user said no")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.2.0"), found: .changed) == nil, "the user's own folder stays")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.2.0"), found: .current, held: "1.3.0") == nil, "ready, waits with the update")
+    expect(A.soundsToCome(nil, wanted: true, have: nil, found: nil) == nil, "it brings none")
+    let w = RigPluginWork(step: .checking, got: 5, total: 9, sounds: 4, auto: true).view
+    expect(w["step"] as? String == "checking" && w["auto"] as? Bool == true && (w["total"] as? NSNumber)?.intValue == 9
+           && (w["sounds"] as? NSNumber)?.intValue == 4, "what Settings hears of it")
 }
 
 private func testAutoCheck(_ root: URL) {

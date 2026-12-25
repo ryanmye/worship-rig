@@ -11,6 +11,6 @@ export function pluginsSummary(data) {
   if (!list.length) return 'none installed';
   const run = list.filter((p) => p.state === 'running').length;
   const needs = list.filter((p) => p.enabled && Array.isArray(p.missing) && p.missing.length).length;
-  return [`${list.length} installed`, data.paused ? 'paused' : `${run} running`,
+  return [`${list.length} installed`, data.paused ? 'paused' : `${run} on`,
     needs ? `${needs} need${needs === 1 ? 's' : ''} settings` : ''].filter(Boolean).join(' · ');
 }

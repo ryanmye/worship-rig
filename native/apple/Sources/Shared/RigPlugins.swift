@@ -96,6 +96,12 @@ final class RigPlugins: NSObject, RigShellFeature {
     var onStopAll: (() -> Void)?
     /// PLUGAUTO (2.6): is a plugin playing, or `id` in the middle of something (a window, an import)? No update then.
     var updateBusy: ((_ id: String) -> Bool)?
+    /// 2.14: why, for Settings: window | import | plays (this one) | others (another one plays).
+    var updateWaits: ((_ id: String) -> [String])?
+    /// 2.14: what is done for each plugin right now (its bar in Settings, also when that is opened later).
+    private(set) var work: [String: RigPluginWork] = [:]
+    /// The self-test listens.
+    var onWork: ((String, RigPluginWork?) -> Void)?
     /// Lane PL7 (PLUGINS-PROPOSAL §4.1, Q3 (a)): Pause all plugins. While on, running integrations are stopped and
     /// none starts (Run, launch, a crash restart's next start), and no export fires. Kept for this launch only: a
     /// relaunch starts the enabled integrations as before [guess: the spec doesn't say; LANE.md asks].
@@ -315,6 +321,12 @@ final class RigPlugins: NSObject, RigShellFeature {
         case .failure(let e): return done(.failure(e))
         case .success(let d): folder = d
         }
+        let bar = expect ?? "" // 2.14: its bar in Settings
+        setWork(bar, RigPluginWork(step: .checking))
+        let done = { [weak self] (r: Result<RigInstalledPlugin, RigPluginFilesError>) in
+            self?.setWork(bar, nil)
+            done(r)
+        }
         store.stageAsync(from: folder, rigVersion: rigVersion) { [weak self] r in
             guard let self else { return }
             switch r {
@@ -327,9 +339,10 @@ final class RigPlugins: NSObject, RigShellFeature {
                     return done(.failure(RigPluginFilesError(
                         code: "other-plugin", message: "that folder now holds \(id), not \(expect)")))
                 }
+                self.setWork(bar, RigPluginWork(step: .installing))
                 self.commitStaged(staged, origin: "folder") { [weak self] r in
-                    if case .success(let p) = r { self?.packs?.follow(p.id) }
                     done(r)
+                    if case .success(let p) = r { self?.packs?.follow(p.id) }
                 }
             }
         }
@@ -404,7 +417,7 @@ final class RigPlugins: NSObject, RigShellFeature {
                     "revoked": store.revokedVersion(p.id) == m.version, "origin": store.origin(p.id) ?? NSNull(),
                     // PLUGFOLDER (D66): added from a folder (a 2.0 install has no origin: folders only then)
                     "fromFolder": !store.fromCatalogue(p.id),
-                    "update": catalog?.updateInfo(p) ?? NSNull(),
+                    "update": catalog?.updateInfo(p) ?? NSNull(), "work": work[p.id]?.view ?? NSNull(),
                     "soundPack": packs?.info(p) ?? NSNull(), // PLUGSOUNDS (D96)
                     // PLUGAUTO (D80): "Update automatically" (null: it can't), where from, and the last update
                     "autoUpdate": catalog?.autoUpdate(p) ?? NSNull(),
@@ -664,13 +677,22 @@ final class RigPlugins: NSObject, RigShellFeature {
     }
 
     private var lastProgress = Date.distantPast
-    /// PLUGSOUNDS: a download's bar in Settings (`__rigShell.pluginProgress`), at most five times a second.
-    func pushProgress(_ id: String, got: Int64, total: Int64, over: Bool = false, force: Bool = false) {
-        guard pageListens, pageWatching, force || Date().timeIntervalSince(lastProgress) >= 0.2 else { return }
+    /// What is done for `id` now (nil: nothing any more), and its bar in Settings (`__rigShell.pluginProgress`): each new step
+    /// at once, the bytes at most five times a second. `id` "": a folder being added, whose plugin isn't known yet.
+    func setWork(_ id: String, _ now: RigPluginWork?) {
+        let was = work[id]
+        guard was != now else { return }
+        work[id] = now
+        if was?.step != now?.step { onWork?(id, now) }
+        guard pageListens, pageWatching,
+              was?.step != now?.step || Date().timeIntervalSince(lastProgress) >= 0.2 else { return }
         lastProgress = Date()
+        var p = (now ?? was)?.view ?? [:]
+        p["id"] = id
+        p["over"] = now == nil
         host?.webView.callAsyncJavaScript(
             "const s = window.__rigShell; if (s && typeof s.pluginProgress === 'function') s.pluginProgress(p);",
-            arguments: ["p": ["id": id, "got": NSNumber(value: got), "total": NSNumber(value: total), "over": over]], in: nil, in: .page, completionHandler: nil)
+            arguments: ["p": p], in: nil, in: .page, completionHandler: nil)
     }
 
     /// app/js/plugin-host/rig-plugins.js (window.rig.plugins for Settings › Plugins), or nil when it can't be read.

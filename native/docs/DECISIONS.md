@@ -2086,3 +2086,12 @@ Measured first: with the same few bars, the 19 factory songs are 7 to 10 dB apar
   under Perform lock.
 - **A song with an Audio Unit isn't measured**: the plugin lives in a process of its own.
 - **Not on the phone and not in Chrome**: there is no core there to ask.
+
+## D113: A plugin's update is seen, and in one's own hand (Rig 2.14, 2026-12-25)
+
+- **Whatever is done for a plugin has a bar**, in every row, on its page, and when Settings is opened later: with MB while it downloads, moving (still under Reduce Motion) while
+  it is unpacked, checked and installed, with the word beside it. No button that only says "Installing…".
+- **What is here isn't fetched again.** Update installs the copy that waits, if it is still the package the catalogue names.
+- **An update that waits says for what**, from what is so now, and Update now is beside it. It asks first when something would be interrupted, and says what.
+- **Never while Perform is locked**, neither by itself nor asked for before.
+- **"On", and "Not playing".** A plugin that is on and silent isn't "Running · Stopped".

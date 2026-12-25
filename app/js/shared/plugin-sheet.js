@@ -237,7 +237,8 @@ export function covers(approved, requested) {
  */
 export function stateOf(p) {
   const s = p && p.state;
-  if (s === 'running') return { state: 'running', text: 'Running', tone: 'ok' };
+  // 2.14: "On", as its switch says: beside the plugin's own word "Running" read as playing ("Running · Stopped")
+  if (s === 'running') return { state: 'running', text: 'On', tone: 'ok' };
   if (s === 'starting') return { state: 'starting', text: 'Starting…', tone: 'busy' };
   if (s === 'stopping') return { state: 'stopping', text: 'Stopping…', tone: 'busy' };
   if (s === 'restarting') return { state: 'restarting', text: 'Restarting after a crash…', tone: 'busy' };
@@ -246,6 +247,18 @@ export function stateOf(p) {
   if (s === 'failed') return { state: 'failed', text: 'Stopped by an error', tone: 'bad' };
   if (!p || !p.enabled) return { state: 'disabled', text: 'Disabled', tone: 'off' };
   return { state: 'stopped', text: 'Stopped', tone: 'off' };
+}
+
+/**
+ * A running plugin's own words about itself (ui.status), as a row and its page show them beside "On". One that plays says
+ * "Stopped" when its music is off: "Not playing" there, since it is the music, not the plugin.
+ * @param {object} p a pluginList entry
+ */
+export function statusText(p) {
+  const s = isObj(p?.status) ? p.status : {};
+  const text = clean(s.text, 80) || clean(s.state, 16);
+  const plays = isObj(p?.permissions) && (p.permissions.play === true || p.permissions.sounds === true);
+  return plays ? text.replace(/^stopped\b/i, 'Not playing') : text;
 }
 
 /** The "last error" a row shows (the host's reason for a failure, crash stop or suspension), cleaned; '' if none. */
@@ -359,7 +372,7 @@ export function packLine(pack, auto) {
   switch (pack.state) {
     case 'ready': return { text: `${name} is in My Samples, ${sizeText(pack.bytes)}.` };
     case 'getting': return { text: `Its sounds are on their way to My Samples. It plays without them until then.` };
-    case 'waiting': return { text: 'Its new sounds are here. They go into My Samples at a quiet moment.' };
+    case 'waiting': return { text: 'Its new sounds are here. They go into My Samples once nothing is playing.' };
     case 'checking': return { text: 'Looking in My Samples…' };
     case 'changed': return { text: `The folder ${name} in My Samples isn’t as it came, so Worship Rig leaves it alone and `
       + 'it gets no new sounds.', ...(pack.can ? { action: 'replace', label: 'Replace it…' } : {}) };

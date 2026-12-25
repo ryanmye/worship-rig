@@ -8,6 +8,8 @@
 //                     plugin hears both events
 //                   update: made ready while a plugin plays, in place with the plugin at the quiet moment; a version with the
 //                     same sounds downloads none
+//                   2.14: Update while one waits: the copy that is here goes in, with its sounds, and nothing is fetched twice; not
+//                     while Perform is locked; each step is said (download, check, install)
 //                   the user's hand in the folder: left alone; Replace puts the old one in the Trash
 //                   a broken download: the plugin updates, its sounds stay, nothing is left behind
 //                   from a folder that holds both; Remove with the sounds
@@ -70,6 +72,7 @@ final class RigSelfTestPacks {
             http.stop()
             plugins.remove(Self.id) { _ in }
             plugins.updateBusy = busyBefore
+            plugins.onWork = nil
             plugins.catalog = nil
             catalog = nil
             RigPluginKeys.removeTestKeys()
@@ -103,8 +106,8 @@ final class RigSelfTestPacks {
             c.quietForTest = { [weak self] in self?.quiet ?? false }
             catalog = c
             plugins.catalog = c
-            stepInstall { [self] in stepUpdate { [self] in stepHands { [self] in stepBroken { [self] in stepFolder { [self] in stepAsk { [self] in stepByHand(extra: false) { [self] in
-                stepByHand(extra: true) { [self] in stepShelf { finish() } } } } } } } } }
+            stepInstall { [self] in stepUpdate { [self] in stepNow { [self] in stepHands { [self] in stepBroken { [self] in stepFolder { [self] in stepAsk { [self] in stepByHand(extra: false) { [self] in
+                stepByHand(extra: true) { [self] in stepShelf { finish() } } } } } } } } } }
         }
     }
 
@@ -153,6 +156,46 @@ final class RigSelfTestPacks {
                     catalog?.refresh(reason: "self-test")
                     wait("1.2.0", { self.version() == "1.2.0" && self.state() == "ready" && self.heard("ready") }) { [self] in
                         if http.hits("/s2.zip") != before || before != 1 { bad.append("the same sounds came \(http.hits("/s2.zip")) times") }
+                        next()
+                    }
+                }
+            }
+        }
+    }
+
+    private func stepNow(_ next: @escaping () -> Void) {
+        release("1.2.5", sounds: 3)
+        busy = true // as while a plugin plays: it stays here and waits
+        var steps: [String] = [], locked = true
+        plugins.onWork = { id, w in if id == Self.id { steps.append(w?.step.rawValue ?? "over") } }
+        catalog?.lockedForTest = { locked }
+        let before = http.hits("/s3.zip")
+        catalog?.refresh(reason: "self-test")
+        let info = { self.item()?["update"] as? [String: Any] }
+        wait("1.2.5 waits with its sounds", { self.host.pluginPacks?.waiting == true && info()?["ready"] as? Bool == true
+            && info()?["pending"] as? Bool == true }) { [self] in
+            if info()?["soundsToCome"] as? Int != 0 { bad.append("sounds that are here count as coming: \(info() ?? [:])") }
+            if !steps.starts(with: ["downloading", "checking", "over", "downloading"]) { bad.append("the steps by itself: \(steps)") }
+            call("pluginInstallAvailable") { [self] r in
+                if r["code"] as? String != "locked" || version() != "1.2.0" || info()?["ready"] as? Bool != true {
+                    bad.append("updated under Perform lock: \(r), \(version())")
+                }
+                locked = false
+                steps = []
+                call("pluginInstallAvailable") { [self] r in
+                    if r["ok"] as? Bool != true { bad.append("Update now: \(r)") }
+                    plugins.setEnabled(Self.id, true) // the page's part
+                    _ = plugins.start(Self.id, user: true)
+                    wait("1.2.5 now, though a plugin plays", { self.version() == "1.2.5" && self.state() == "ready"
+                        && self.digest() == self.digests[3] && self.heard("ready") }) { [self] in
+                        if http.hits("/1.2.5.zip") != 1 || http.hits("/s3.zip") != before + 1 {
+                            bad.append("fetched again: \(http.hits("/1.2.5.zip")) and \(http.hits("/s3.zip") - before) times")
+                        }
+                        if steps != ["installing", "over"] { bad.append("the steps of Update now: \(steps)") }
+                        if !plugins.work.isEmpty { bad.append("still at work: \(plugins.work)") }
+                        plugins.onWork = nil
+                        catalog?.lockedForTest = nil
+                        busy = false
                         next()
                     }
                 }
@@ -485,7 +528,7 @@ final class RigSelfTestPacks {
         let d = source(n)
         do {
             var list: [[String: Any]] = []
-            for (i, k) in ["a", "b"].prefix(n).enumerated() {
+            for (i, k) in ["a", "b", "c"].prefix(n).enumerated() {
                 try FileManager.default.createDirectory(at: d.appendingPathComponent(k), withIntermediateDirectories: true)
                 try Self.tone(261.63 * Double(i + 1)).write(to: d.appendingPathComponent("\(k)/C4.wav"))
                 list.append(["id": "st-pack-\(k)", "name": "Selftest \(k)", "ext": "wav", "layers": [["vel": [0, 127], "dir": k, "notes": ["C4"]]]])

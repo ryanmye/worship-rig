@@ -42,6 +42,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
         let base: Int64
         var got: Int64 = 0
         var total: Int64
+        var step = RigPluginWork.Step.downloading
         var download: RigUpdateDownloader?
         var cancelled = false
         var done: [(String?) -> Void] = []
@@ -67,6 +68,8 @@ final class RigPluginPacks: NSObject, RigShellFeature {
     /// id → what its folder is, for the installed version's spec.
     private var found: [String: (files: String, found: RigPluginPack.Found, dir: URL)] = [:]
     private var failed: [String: String] = [:]
+    /// 2.14: sounds that were coming by themselves until the user pressed Cancel: not again in this run, unless they ask.
+    private var declined: [String: String] = [:]
     private var told: [String: String] = [:]
     private var lastPush = Date.distantPast
 
@@ -182,7 +185,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
                 j.auto = false
                 store?.setPackBusy(id, true)
                 store?.setPackWanted(id, true)
-                push(j, force: true)
+                push(j)
                 plugins?.changed()
             }
             return
@@ -212,6 +215,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
     /// The user updated the plugin: its sounds follow, if they were wanted before (or an earlier version of them is here).
     /// Before the first Allow, and for sounds nobody was asked about, the sheet comes first.
     func follow(_ id: String) {
+        if let h = held[id], h.spec == installed(id)?.manifest.pack { return putHeld(id) } // ready already, with its update
         guard let store, store.approved(id) != nil, let s = installed(id)?.manifest.pack else { return }
         let st = state(id, s), wanted = store.packWanted(id)
         guard st == .old && wanted != false || st == .missing && wanted == true else { return }
@@ -220,12 +224,13 @@ final class RigPluginPacks: NSObject, RigShellFeature {
 
     /// RigPluginCatalogHost, an update that waits for a quiet moment: the new version's sounds, if they aren't here.
     /// `done` on the main thread, whatever came of it.
-    func prepare(_ staged: RigPluginStore.Staged, _ done: @escaping () -> Void) {
+    func prepare(_ staged: RigPluginStore.Staged, base: Int64 = 0, _ done: @escaping () -> Void) {
         let id = staged.manifest.id
-        guard let s = staged.manifest.pack, let p = installed(id), jobs[id] == nil, held[id]?.spec != s else { return done() }
+        guard let s = staged.manifest.pack, let p = installed(id), jobs[id] == nil, held[id]?.spec != s,
+              declined[id] != s.files else { return done() }
         drop(id)
         prepare(id, s, signed: staged.keyId != nil, beside: beside(p, s, source: staged.keyId == nil ? staged.source : nil),
-                auto: true, replace: false, base: 0) { _ in done() }
+                auto: true, replace: false, base: base) { _ in done() }
     }
 
     private func prepare(_ id: String, _ s: RigPluginPackSpec, signed: Bool, beside: URL?, auto: Bool, replace: Bool,
@@ -235,8 +240,9 @@ final class RigPluginPacks: NSObject, RigShellFeature {
         j.done = [done]
         jobs[id] = j
         failed.removeValue(forKey: id)
+        if !auto { declined.removeValue(forKey: id) }
         let to = place(s.name), record = store.packRecord(id), home = home()
-        push(j, force: true)
+        if !auto { push(j) } // by itself: once it is known that they come
         plugins?.changed()
         queue.async { [weak self] in
             let l = RigPluginPack.look(to, spec: s, record: record)
@@ -291,6 +297,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
                 let dl = RigUpdateDownloader(base: c.downloadBase, maxBytes: Int64(size), userAgent: c.userAgent,
                                              resource: 6 * 3600, retries: 4)
                 j.download = dl
+                self.push(j)
                 let zip = work.appendingPathComponent("sounds.zip")
                 dl.fetch(url, to: zip, progress: { [weak self] got, _ in
                     j.got = got
@@ -299,6 +306,8 @@ final class RigPluginPacks: NSObject, RigShellFeature {
                     guard let self else { return Self.sweep(work) }
                     if j.cancelled { return self.fail(j, work, "cancelled") }
                     if let why { return self.fail(j, work, Self.words(why)) }
+                    j.step = .checking
+                    self.push(j)
                     self.queue.async { self.ready(j, RigPluginPack.unpack(zip, spec: s, work: work), work: work, to: to, replace: replace) }
                 })
             }
@@ -329,6 +338,8 @@ final class RigPluginPacks: NSObject, RigShellFeature {
                     plugins?.catalog?.packReady()
                     return end(j, nil)
                 }
+                j.step = .installing
+                push(j)
                 put(j.id, h, replace: replace) { [weak self] why in self?.end(j, why) }
             }
         }
@@ -350,8 +361,8 @@ final class RigPluginPacks: NSObject, RigShellFeature {
             failed[j.id] = why
             NSLog("rig plugins: %@: its sounds: %@", j.id, why)
         }
-        if j.cancelled, !j.auto { store?.setPackWanted(j.id, false) }
-        push(j, over: true)
+        if j.cancelled { if j.auto { declined[j.id] = j.spec.files } else { store?.setPackWanted(j.id, false) } }
+        plugins?.setWork(j.id, nil)
         j.done.forEach { $0(why) }
         examine(only: j.id)
     }
@@ -447,7 +458,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
         examine { [weak self] in
             guard let self else { return }
             for x in store.list(rigVersion: p.rigVersion) {
-                guard let s = x.manifest.pack, self.jobs[x.id] == nil, self.held[x.id] == nil,
+                guard let s = x.manifest.pack, self.jobs[x.id] == nil, self.held[x.id] == nil, self.declined[x.id] != s.files,
                       p.catalog?.autoUpdate(x) == true, x.signed, s.downloads, store.packWanted(x.id) != false else { continue }
                 let st = self.state(x.id, s)
                 if st == .old || (st == .missing && store.packWanted(x.id) == true) { self.get(x.id, auto: true) { _ in } }
@@ -497,9 +508,15 @@ final class RigPluginPacks: NSObject, RigShellFeature {
 
     // MARK: Settings and the plugin
 
-    /// The bar in Settings, at most five times a second.
-    private func push(_ j: Job, force: Bool = false, over: Bool = false) {
-        if !j.auto { plugins?.pushProgress(j.id, got: j.base + j.got, total: j.base + j.total, over: over, force: force || over) }
+    /// The bar in Settings, one for the plugin's own download and this.
+    private func push(_ j: Job) {
+        plugins?.setWork(j.id, RigPluginWork(step: j.step, got: j.base + j.got, total: j.base + j.total, sounds: j.total, auto: j.auto))
+    }
+
+    /// 2.14: the size of the sounds that would come after the catalogue's `e`; nil: none.
+    func toCome(_ e: RigPluginCatalogEntry, auto: Bool = false) -> Int? {
+        RigPluginAutoUpdate.soundsToCome(e.pack, wanted: store?.packWanted(e.id), have: store?.packRecord(e.id),
+                                         found: found[e.id]?.found, held: held[e.id]?.spec.version, auto: auto)
     }
 
     /// api.md `soundPack`: what a plugin hears of its own sounds. nil: it brings none.

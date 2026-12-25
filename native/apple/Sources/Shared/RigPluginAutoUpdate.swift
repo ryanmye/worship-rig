@@ -10,6 +10,9 @@
 //   check      the last word on an automatic update, asked when it is staged and again right before it is installed:
 //              the same id, a higher version, never signed to unsigned, never one that was withdrawn, and no more
 //              permissions than were approved (else it waits for the user)
+//   reuses     2.14: is a copy that waits the very package the catalogue names now? Then Update installs it as it is
+//   soundsToCome  2.14: how much of a plugin's own sounds would come after it: only what isn't on this Mac
+//   RigPluginWork  2.14: what is done for a plugin right now (a download, the check, the install), for the bars in Settings
 //   RigPluginFolderLook   what is in a folder now, by lstat alone: nothing is opened, so nothing that lives in the cloud
 //              is fetched. A file that is not on this Mac (evicted, or still on its way) says so: `waiting`.
 //   RigPluginFolderWatch  when a newer version in a folder is taken: only once two looks, `settle` apart, saw the same
@@ -56,6 +59,43 @@ enum RigPluginAutoUpdate {
         if let k = approvedKind, k != m.kind.rawValue { return .ask }
         return RigPluginGrants.coversUpdate(approved: approved, requested: m.permissions,
                                             trusted: route == .catalogue && now.signed && new.keyId != nil) ? .install : .ask
+    }
+}
+
+extension RigPluginAutoUpdate {
+    /// `sha`: the SHA-256 of the package `staged` came from (nil: from a folder).
+    static func reuses(_ staged: RigPluginStore.Staged, sha: String?, entry: RigPluginCatalogEntry) -> Bool {
+        staged.keyId != nil && staged.manifest.id == entry.id && staged.manifest.version == entry.version
+            && sha == entry.sha256
+    }
+
+    /// The bytes of sounds that come after the version `next` belongs to; nil: none. `wanted`: the user's yes or no, nil when
+    /// nobody was asked. `have`: what Rig put in My Samples for it; `found`: what the folder is now (nil: not looked at yet);
+    /// `held`: the version that is ready already. `auto`: an update by itself, which fetches nothing unasked.
+    static func soundsToCome(_ next: RigPluginCatalogEntry.Pack?, wanted: Bool?, have: RigPluginPackRecord?,
+                             found: RigPluginPack.Found?, held: String? = nil, auto: Bool = false) -> Int? {
+        guard let next, wanted != false, held != next.version, found != .changed else { return nil }
+        let gone = found.map { $0 == RigPluginPack.Found.none } ?? false
+        guard !gone, let have, have.name == next.name else { return auto && wanted != true ? nil : next.size }
+        return RigPluginManifest.compareVersions(have.version, next.version) == -1 ? next.size : nil
+    }
+}
+
+/// What is done for a plugin right now.
+struct RigPluginWork: Equatable {
+    enum Step: String { case downloading, checking, installing }
+    var step: Step
+    /// Bytes; only a download has them.
+    var got: Int64 = 0
+    var total: Int64 = 0
+    /// How much of `total` its sounds are.
+    var sounds: Int64 = 0
+    /// Rig began it by itself.
+    var auto = false
+
+    var view: [String: Any] {
+        ["step": step.rawValue, "got": NSNumber(value: got), "total": NSNumber(value: total), "sounds": NSNumber(value: sounds),
+         "auto": auto]
     }
 }
 

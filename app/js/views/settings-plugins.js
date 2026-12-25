@@ -24,21 +24,28 @@
 //   Settings      a form drawn from the manifest's settings (api.md §5): secrets are write-only (a password box that
 //                 is always empty, "Saved" or "Not set", and Clear); the host keeps them in the Keychain.
 //   Safe start    (⌥ at launch, or RigPluginsOff) a line saying plugins were not started automatically.
+//   What is done  (2.14) every plugin that is being got or put in place has a bar, in its rows and on its page, whoever
+//                 began it (RigPlugins.setWork; also when Settings opens later). An update that waits says for what, and
+//                 Update now installs the copy that is here: after a yes if something plays, never while Perform is locked.
 //   Pause all     (lane PL7) stops every running integration; none starts and no export fires until Resume.
 // The overlay (the sheet and Remove's confirmation) sets data-gb-import on <html> while open: the flag settings.js,
 // main.js, the subpages and the v6 Settings read as "a panel over Settings owns Esc", so Esc closes the overlay only.
 import { isWindows, os } from '../shared/platform.js';
 import { cleanPluginName, cleanPluginText } from '../shared/plugin-text.js';
 import { pluginsSummary } from '../shared/plugin-summary.js';
-import { permissionLines, addedPermissions, stateOf, lastErrorOf, fieldInput, parseField, HEARING_WORDS, UNSIGNED_LINE,
+import { permissionLines, addedPermissions, stateOf, statusText, lastErrorOf, fieldInput, parseField, HEARING_WORDS, UNSIGNED_LINE,
   SIGNED_LINE, FOLDER_LINE, FOLDER_SIGNED_LINE, countText, packAsk, packLine, sizeText } from '../shared/plugin-sheet.js';
+import { workText, soundsComing, waitText, stopText } from '../shared/plugin-update.js';
 import { songsUsing, usageText } from '../shared/sample-usage.js';
+import { pluginBar } from './plugin-bar.js';
 import { isSoundPack } from '../shared/sound-packs.js';
 
 /** So many of a plugin's own recordings are listed on its page as they are; more are folded away (SOUNDS, D95). */
 const SOUNDS_SHOWN = 12;
 /** While a plugin downloads by itself, Available is asked for this often (view() is a few ms, no network). */
 const INSTALLING_MS = 1000;
+/** How often the page of a plugin whose update waits looks again (ms). */
+const WAITS_MS = 5000;
 const KIND_WORDS = { importer: 'Importer', integration: 'Integration', content: 'Content pack' };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 /** replaceChildren without the absent parts (replaceChildren would print a null as "null"). */
@@ -92,7 +99,8 @@ export { pluginsSummary };
  *   settings.js): {start(id), cancel(), clear(id), mapping(id), text(m), subscribe(cb), messages}; subpage
  *   (SETTINGS2, settings.js): {open(key, {title, render, from}), close({focus}), active()} for Settings › Plugins;
  *   sidebarTab: sidebarTabOf(…) (PANELS); songs (SONGMAKE, settings.js): the songs a plugin made {load, list(id),
- *   setlistsOf(songId), remove(module, songId), locked(), subscribe(cb)}; onSummary: the summary changed
+ *   setlistsOf(songId), remove(module, songId), locked(), subscribe(cb)}; onSummary: the summary changed; quietWhy():
+ *   what speaks against an update now (shared/quiet-moment.js quietBlocks); locked(): Perform is
  * @returns {{el: HTMLElement, refresh: Function, shown: Function, hidden: Function, close: Function,
  *   openPage: Function, summary: Function, destroy: Function}}
  */
@@ -105,7 +113,7 @@ export function mountPlugins(d) {
   let data = { plugins: [], problems: {}, safeStart: false, paused: false, developer: false };
   let loaded = false;
   // PLUGINS21: the catalogue (Available), as rig.plugins.catalog last answered
-  let cat = { available: [], off: false, error: null, fetching: false, installing: [] };
+  let cat = { available: [], off: false, error: null, fetching: false, installing: [], work: {} };
   let loadedCatalog = false;
   let catVersions = ''; // what was installed when the catalogue was read last
   let catTimer = 0;
@@ -118,9 +126,13 @@ export function mountPlugins(d) {
   let page = null; // the open plugin page: {id, sub, parts…, form, logSeq}
 
   const status = h('p.st-hint.st-pl-status', { role: 'status', 'aria-live': 'polite', 'data-testid': 'pl-status' });
-  // PLUGSOUNDS (D96): the download that is on, plugin and sounds in one bar, in the list and on the plugin's page
-  const bars = new Map(); // plugin id → {got, total}
-  const barEl = h('div.st-pl-bar', { 'data-testid': 'pl-bar', hidden: true });
+  // PLUGSOUNDS (D96), 2.14: what is done for each plugin now (RigPluginWork.view; null: the host doesn't say what), and its
+  // bars: `<place>:<id>` → pluginBar. A bar keeps its element through a redraw, so Cancel keeps its press.
+  const bars = new Map();
+  const boxes = new Map();
+  let waitTimer = 0;
+  const quietWhy = typeof d.quietWhy === 'function' ? d.quietWhy : () => [];
+  const isLocked = typeof d.locked === 'function' ? d.locked : () => false;
   const say = (text) => {
     status.textContent = text;
     if (page) page.status.textContent = text;
@@ -184,7 +196,7 @@ export function mountPlugins(d) {
   safe,
   pausedLine,
   status,
-  barEl,
+  barOf('add', '', 'pl-bar').el, // a folder that is being added: no row yet
   h('div.st-pl-headrow', {}, h('h3.st-h3', { text: 'Installed', 'data-testid': 'pl-installed-h' }),
     typeof api.pauseAll === 'function' ? pauseBtn : null),
   listEl,
@@ -347,6 +359,9 @@ export function mountPlugins(d) {
     if (typeof d.onSummary === 'function') d.onSummary();
     // an update went in by itself, or a plugin came or went: Available says so too
     if (versions() !== catVersions && loadedCatalog) loadCatalog(false);
+    // 2.14: what an update waits for changes without a word from Rig (two minutes pass, the drone ends)
+    clearTimeout(waitTimer);
+    if (watching && page && updateOf(byId(page.id) || {})?.pending) waitTimer = setTimeout(() => watching && refresh(), WAITS_MS);
   }
   const versions = () => data.plugins.map((p) => `${p.id} ${p.version}`).join('\n');
   const unsub = api.onChange(() => {
@@ -361,50 +376,58 @@ export function mountPlugins(d) {
   };
   watch(true); // mounted when the category is first shown
 
-  /** PLUGSOUNDS: one line, one bar, Cancel. */
-  function drawBar(box, id) {
-    const b = bars.get(id);
-    box.hidden = !b;
-    if (!b) {
-      box.replaceChildren();
-      delete box.dataset.id;
-      return;
-    }
-    if (box.dataset.id !== id) {
-      box.dataset.id = id;
-      box.replaceChildren(h('span.st-pl-bar-t'), h('progress.st-update-progress', { 'aria-label': 'Download', max: '1' }),
-        btn('Cancel', () => api.cancelDownload?.(id), { 'data-testid': 'pl-bar-cancel' }));
-    }
-    const p = byId(id);
-    const name = p ? nameOf(p) : cleanPluginName(b.name);
-    const its = b.sounds ? (b.total > b.sounds ? `${name} and its sounds` : `${name}’s sounds`) : name;
-    box.firstChild.textContent = b.got > 0 ? `Downloading ${its}: ${sizeText(b.got)} of ${sizeText(b.total)}`
-      : `Getting ${its}, ${sizeText(b.total)}…`;
-    box.children[1].value = b.total > 0 ? Math.min(1, b.got / b.total) : 0;
+  /** The bar of `id` in one place (row, avail, page, add), drawn as it stands now. */
+  function barOf(place, id, testid) {
+    const key = `${place}:${id}`;
+    if (!boxes.has(key)) boxes.set(key, pluginBar({ btn, testid, onCancel: () => api.cancelDownload?.(id) }));
+    const box = boxes.get(key);
+    drawBar(box, id);
+    return box;
   }
+  function drawBar(box, id) {
+    const w = bars.get(id);
+    if (w === undefined) return box.draw();
+    const p = byId(id);
+    return box.draw(w, workText(w, p ? nameOf(p) : cleanPluginName(offerOf(id)?.name || w?.name) || 'the plugin'));
+  }
+  let drawn = ''; // the plugins that had a bar at the last redraw: the rows change with them (no Install beside a bar)
   function drawBars() {
-    drawBar(barEl, [...bars.keys()][0] || '');
-    if (page) drawBar(page.bar, page.id);
+    for (const [key, box] of boxes) drawBar(box, key.slice(key.indexOf(':') + 1));
+    if ([...bars.keys()].join('\n') !== drawn) render();
   }
   const unbar = typeof api.onProgress === 'function' ? api.onProgress((p) => {
     if (!isObj(p) || typeof p.id !== 'string' || destroyed) return;
-    if (!bars.has(p.id) && !byId(p.id)) return; // a sound pack's (settings-packs.js)
-    if (p.over === true) bars.delete(p.id);
-    else bars.set(p.id, { ...bars.get(p.id), got: Number(p.got) || 0, total: Number(p.total) || 0 });
+    if (p.id && !bars.has(p.id) && !byId(p.id) && !offerOf(p.id)) return; // a sound pack's (settings-packs.js)
+    if (p.over === true) {
+      bars.delete(p.id);
+      if (p.auto === true && loadedCatalog) loadCatalog(false); // Available's button says what it is now
+    } else bars.set(p.id, workOf(p, bars.get(p.id)));
     drawBars();
   }) : () => {};
+  /** What the host says is done, as a bar takes it (`step` is 2.14's: an older host only pushed downloads). */
+  function workOf(p, was) {
+    return { ...was, step: p.step || 'downloading', got: Number(p.got) || 0, total: Number(p.total) || 0,
+      sounds: Number.isFinite(p.sounds) ? p.sounds : was?.sounds || 0 };
+  }
+  /** After each list or catalogue: Rig's own word on every plugin, also for what began while nobody looked. */
+  function followWork(id, w) {
+    if (isObj(w)) bars.set(id, workOf(w, bars.get(id)));
+    else if (w === null && bars.has(id) && !bars.get(id)?.mine) bars.delete(id);
+  }
   const packOf = (p) => (p && isObj(p.soundPack) ? p.soundPack : null);
   /** After each list: a job this page didn't see start has its bar, and what became of one is said once. */
   function followPacks(before) {
     for (const p of data.plugins) {
+      followWork(p.id, p.work);
       const now = packOf(p);
       const was = packOf(before.find((x) => x.id === p.id));
+      if (now && now.state === 'getting' && isObj(p.work)) continue;
       if (now && now.state === 'getting') {
         const b = bars.get(p.id);
-        bars.set(p.id, { got: b ? Math.max(b.got, Number(now.got) || 0) : Number(now.got) || 0,
+        bars.set(p.id, { step: 'downloading', got: b ? Math.max(b.got, Number(now.got) || 0) : Number(now.got) || 0,
           total: Number(now.total) || (b ? b.total : 0), sounds: Number(now.size) || 0 });
       } else if (was && was.state === 'getting') {
-        bars.delete(p.id);
+        if (!isObj(p.work)) bars.delete(p.id);
         if (!now) continue;
         if (now.state === 'ready') say(`${nameOf(p)}’s sounds are in My Samples.`);
         else if (now.why) say(`${nameOf(p)}’s sounds didn’t come: ${cleanPluginText(now.why, 300)}.`);
@@ -556,7 +579,7 @@ export function mountPlugins(d) {
     const folder = p.updatesFrom === 'folder';
     const hint = folder ? 'When on, Worship Rig installs and runs any newer version put into its folder. Nobody checks it.'
       : cat.off && on ? os('Update checks are off (Settings › Mac › Updates), so nothing new is found.')
-        : on ? 'New versions install at a quiet moment. One that asks for more waits for you.'
+        : on ? 'New versions are installed by themselves when nothing is playing. One that asks for more waits for you.'
           : 'New versions wait for you to press Update.';
     return [h('div.st-row', {},
       h('div.st-label', {}, h('span', { id, text: 'Update automatically' }),
@@ -616,26 +639,27 @@ export function mountPlugins(d) {
     if (busy) return;
     const before = new Map(data.plugins.map((p) => [p.id, p]));
     let verb = from ? (from.update ? 'Updated' : 'Installed') : reloadId ? 'Updated' : 'Added';
-    say(from ? `Downloading ${cleanPluginName(from.name)} ${cleanPluginText(from.version, 32)} and checking its `
-      + 'signature…' : reloadId ? `Updating ${nameOf(byId(reloadId))} from its folder…`
+    say(from ? '' : reloadId ? `Updating ${nameOf(byId(reloadId))} from its folder…`
       : 'Choose the plugin’s folder. Copying it can take a moment.');
     busy = true;
     render();
     let r;
     try {
       // PLUGINS21: from the catalogue (Available's Install, Installed's Update): Swift downloads and checks it
-      if (from) bars.set(from.id, { got: 0, total: (Number(from.size) || 0) + (Number(from.sounds) || 0), sounds: from.sounds || 0, name: from.name });
+      // (2.14: `mine` until it answers; the host says each step)
+      if (from) bars.set(from.id, { mine: true, step: from.ready ? 'installing' : 'downloading', got: 0, name: from.name, sounds: from.sounds || 0,
+        total: (Number(from.size) || 0) + (Number(from.sounds) || 0) });
+      if (reloadId) bars.set(reloadId, { mine: true, step: 'checking' });
       drawBars();
       r = from ? await api.installAvailable(from.id) : reloadId ? await api.reload(reloadId) : await api.install();
     } catch (err) {
       r = { ok: false, error: String((err && err.message) || err) };
     }
-    if (from) {
-      bars.delete(from.id);
-      drawBars();
-      loadCatalog(false);
-    }
+    for (const id of [from?.id, reloadId]) if (id && bars.get(id)?.mine) bars.delete(id);
     busy = false;
+    if (destroyed) return;
+    drawBars();
+    if (from) loadCatalog(false);
     if (destroyed) return;
     if (!r || r.cancelled) {
       say('');
@@ -677,6 +701,28 @@ export function mountPlugins(d) {
     say(`${verb} ${nameOf(p)} ${p.version}. It stays off until you allow it.`);
     openSheet(p, { restart: !!(prev && prev.enabled && prev.state === 'running') });
   }
+
+  /** Installed's Update (2.14: Update now, for one that is here): asked first if something would be interrupted. */
+  function update(p, upd) {
+    const go = () => {
+      if (isLocked()) return say('Perform is locked. Unlock it to update a plugin.');
+      const o = { ...offerOf(p.id), ...upd }; // an older host's update has no sizes: the offer has them
+      return install(null, { id: p.id, name: p.name, version: upd.version, update: true, size: o.size, sounds: soundsComing(o, p),
+        ready: upd.ready === true });
+    };
+    const why = stopText(p, waitsOf(upd), nameOf(p));
+    if (!why || isLocked()) return go();
+    openOverlay('update', `Update ${nameOf(p)} now?`);
+    oBody.replaceChildren(h('p.st-del-summary', { 'data-testid': 'pl-update-ask', text: why }));
+    oFoot.replaceChildren(btn('Update now', () => {
+      closeOverlay();
+      go();
+    }, { class: 'st-pl-primary', 'data-testid': 'pl-update-yes' }),
+    btn('Not now', () => closeOverlay(), { 'data-testid': 'pl-update-no' }));
+    focusFirst();
+    return undefined;
+  }
+  const waitsOf = (upd) => [...(Array.isArray(upd.waits) ? upd.waits : []), ...quietWhy()];
 
   // ------------------------------------------------------------------------------------------------ the sheet
   // PLUGFOLDER: where a plugin came from, in its words (a host without `fromFolder` keeps the 2.1.0 lines)
@@ -1000,13 +1046,12 @@ export function mountPlugins(d) {
     if (err) return { text: `Last error: ${err}`, tone: 'bad' };
     if (isObj(p.status) && p.state === 'running') {
       const lt = cleanPluginText(p.status.state, 16);
-      return { text: cleanPluginText(p.status.text, 80) || lt, tone: ['error', 'bad-config', 'warning'].includes(lt)
+      return { text: statusText(p), tone: ['error', 'bad-config', 'warning'].includes(lt)
         ? 'bad' : 'muted', light: lt };
     }
     const pack = packOf(p);
-    if (pack && pack.state === 'getting') return { text: 'Getting its sounds…', tone: 'muted' };
     const upd = updateOf(p);
-    if (upd) return { text: `Version ${cleanPluginText(upd.version, 32)} is available.`, tone: 'muted' };
+    if (upd) return { text: `Version ${cleanPluginText(upd.version, 32)} is ${upd.pending ? 'ready to be installed' : 'available'}.`, tone: 'muted' };
     if (data.paused && p.kind === 'integration') return { text: 'Paused.', tone: 'muted' };
     if (!isObj(p.approved)) return { text: 'Not allowed yet: turn it on to see what it asks for.', tone: 'muted' };
     return { text: cleanPluginText(p.description, 160) || KIND_WORDS[p.kind] || '', tone: 'muted' };
@@ -1048,7 +1093,7 @@ export function mountPlugins(d) {
       text: line.text }),
     h('span.st-pl-chev', { 'aria-hidden': 'true', text: '›' }));
     return h('div.st-pl-row.st-pl-item', { role: 'listitem', 'data-id': p.id, 'data-state': st.state,
-      'data-testid': `pl-row-${p.id}` }, open, sw);
+      'data-testid': `pl-row-${p.id}` }, open, sw, bars.has(p.id) ? barOf('row', p.id, `pl-row-bar-${p.id}`).el : null);
   }
 
   // ------------------------------------------------------------------------------------------------ its page
@@ -1103,9 +1148,10 @@ export function mountPlugins(d) {
     pg.learnBox = h('div');
     pg.learnSec = section('learn', 'Pedal and MIDI buttons',
       h('p.st-hint', { text: 'Buttons it adds to MIDI Learn: press Learn, then a pedal, key or pad.' }), pg.learnBox);
-    pg.bar = h('div.st-pl-bar', { 'data-testid': 'pl-page-bar', hidden: true });
+    boxes.delete(`page:${p.id}`);
+    pg.bar = barOf('page', p.id, 'pl-page-bar');
     pg.packBox = h('div.st-pl-packbox');
-    pg.packSec = section('pack', 'Its sounds in My Samples', pg.packBox, pg.bar);
+    pg.packSec = section('pack', 'Its sounds in My Samples', pg.packBox);
     pg.packSec.hidden = true;
     pg.soundsBox = h('div.st-pl-sounds');
     pg.soundsSec = section('sounds', 'Sounds', pg.soundsBox);
@@ -1121,7 +1167,7 @@ export function mountPlugins(d) {
     pg.manage = h('div.st-inline.st-pl-buttons');
     body.append(
       pg.head,
-      section('status', 'Status', pg.status, pg.state),
+      section('status', 'Status', pg.status, pg.bar.el, pg.state),
       pg.packSec,
       pg.formSec,
       pg.soundsSec,
@@ -1173,11 +1219,12 @@ export function mountPlugins(d) {
     const blocked = blockedOf(p);
     const missing = missingOf(p);
     const upd = updateOf(p);
+    const working = bars.has(p.id);
     const run = runOf(p);
     const codeKind = p.kind === 'importer' || p.kind === 'integration';
     const light = isObj(p.status) && p.state === 'running'
       ? h('span.st-pl-light', { 'data-light': cleanPluginText(p.status.state, 16), 'data-testid': `pl-light-${p.id}`,
-        text: cleanPluginText(p.status.text, 80) || cleanPluginText(p.status.state, 16) })
+        text: statusText(p) })
       : null;
     fill(pg.state, 
       h('div.st-pl-top', {},
@@ -1188,11 +1235,14 @@ export function mountPlugins(d) {
       blocked ? h('div.st-pl-error', { 'data-testid': `pl-blocked-${p.id}`, text: `Can’t run: ${blocked}.` }) : null,
       missing.length ? h('div.st-pl-error', { 'data-testid': `pl-missing-${p.id}`,
         text: `Needs settings before it can run: ${missing.join(', ')}.` }) : null,
-      upd ? h('div.st-pl-desc', { 'data-testid': `pl-update-line-${p.id}`, text: upd.pending
-        ? `Version ${cleanPluginText(upd.version, 32)} is ready: it installs at a quiet moment (never mid-song).`
+      upd && !working ? h('div.st-pl-desc', { 'data-testid': `pl-update-line-${p.id}`, text: upd.pending
+        ? waitText(upd.version, waitsOf(upd), nameOf(p))
         : upd.needsApproval ? `Version ${cleanPluginText(upd.version, 32)} asks for more: ${upd.folder === true
           ? 'Update from folder' : 'Update'} shows what.`
           : `Version ${cleanPluginText(upd.version, 32)} is available.` }) : null,
+      upd && !working && hasCatalog && upd.folder !== true ? h('div.st-inline.st-pl-buttons', {},
+        b(upd.pending && upd.ready ? 'Update now' : 'Update', () => update(p, upd), 'update', { class: 'st-pl-primary',
+          disabled: busy || isLocked(), title: isLocked() ? 'Perform is locked' : `Install version ${upd.version}` })) : null,
       h('div.st-inline.st-pl-buttons', {},
         !codeKind || (blocked && !run.running) ? null : run.running
           ? b('Stop', () => act(() => api.stop(p.id), (r) => say(r.ok ? `${nameOf(p)} stopped.`
@@ -1215,7 +1265,6 @@ export function mountPlugins(d) {
         l.action && isObj(p.approved) ? h('div.st-inline.st-pl-buttons', {}, b(l.label, () => (l.action === 'replace' ? confirmReplace(p)
           : act(() => api.getSounds(p.id), (r) => r.ok || say(`Not got: ${errText(r)}.`))), 'pack-get')) : null);
     }
-    drawBar(pg.bar, p.id);
     // exports
     const ex = exportRows(p);
     pg.learnBox.replaceChildren(...(ex ? [ex] : []));
@@ -1234,8 +1283,6 @@ export function mountPlugins(d) {
     // update, update from folder, remove
     fill(pg.auto, ...autoRow(p));
     fill(pg.manage, 
-      upd && hasCatalog && upd.folder !== true ? b('Update', () => install(null, { id: p.id, name: p.name, version: upd.version,
-        update: true }), 'update', { class: 'st-pl-primary', title: `Install version ${upd.version}` }) : null,
       // PLUGFOLDER (D66): for everyone (was the developer's Reload)
       p.canReload && fromFolder(p) ? b('Update from folder', () => install(p.id), 'reload',
         { title: 'Copy it again from the folder it was added from' }) : null,
@@ -1427,26 +1474,33 @@ export function mountPlugins(d) {
     cat = {
       available: r && Array.isArray(r.available) ? r.available.filter(isObj) : [],
       off: !!(r && r.off), fetching: false, installing: r && Array.isArray(r.installing) ? r.installing : [],
+      work: r && isObj(r.work) ? r.work : null,
       error: r && isObj(r.error) ? r.error : r && r.ok === false ? { message: String(r.error || 'no answer') } : null,
     };
     loadedCatalog = true;
+    for (const a of cat.available) {
+      if (cat.work) followWork(a.id, cat.work[a.id] || null);
+      else if (cat.installing.includes(a.id)) bars.has(a.id) || bars.set(a.id, null); // it doesn't say what is done
+      else if (bars.get(a.id) === null) bars.delete(a.id);
+    }
     render(); // the open page's line about updates too (PLUGAUTO)
     // one is on its way by itself: nobody tells the page when it is here, waits for the user or failed, so it asks
     clearTimeout(catTimer);
     if (cat.installing.length && watching) catTimer = setTimeout(() => watching && loadCatalog(false), INSTALLING_MS);
   }
 
+  const offerOf = (id) => cat.available.find((a) => a.id === id) || null;
   function availRow(a) {
     const id = String(a.id || '');
     const state = ['install', 'installed', 'update', 'older', 'needs-rig', 'folder'].includes(a.state) ? a.state
       : 'install';
     const needs = state === 'needs-rig';
-    const working = cat.installing.includes(id);
+    const working = bars.has(id);
     const summary = Array.isArray(a.permissionsSummary) ? a.permissionsSummary.map((t) => cleanPluginText(t, 200))
       .filter(Boolean) : [];
+    const here = byId(id);
     const canAct = state === 'install' || state === 'update';
-    const label = needs ? `Needs Worship Rig ${cleanPluginText(a.minRig, 16)}` : working ? 'Installing…'
-      : AVAIL[state];
+    const label = needs ? `Needs Worship Rig ${cleanPluginText(a.minRig, 16)}` : AVAIL[state];
     return h('div.st-pl-row.st-pl-offer', { role: 'listitem', 'data-id': id, 'data-state': state,
       'data-testid': `pl-avail-${id}`, 'aria-disabled': needs ? 'true' : null },
     h('div.st-pl-offer-main', {},
@@ -1459,9 +1513,10 @@ export function mountPlugins(d) {
       isObj(a.soundPack) ? h('div.st-pl-desc', { 'data-testid': `pl-avail-sounds-${id}`,
         text: `Comes with its own sounds: ${sizeText(a.soundPack.size)} for My Samples, if you want them.` }) : null,
       summary.length ? h('ul.st-pl-perms.st-pl-summary', {}, ...summary.map((t) => h('li', { text: t }))) : null),
-    btn(label, () => install(null, { id, name: a.name, version: a.version, update: state === 'update', size: a.size,
-      sounds: isObj(a.soundPack) ? a.soundPack.size : 0 }),
-      { 'data-testid': `pl-avail-btn-${id}`, disabled: busy || !canAct || working,
+    working ? barOf('avail', id, `pl-avail-bar-${id}`).el : btn(label, () => (state === 'update' && here && updateOf(here)
+      ? update(here, updateOf(here)) : install(null, { id, name: a.name, version: a.version, update: state === 'update', size: a.size,
+        sounds: soundsComing(a, here) })),
+      { 'data-testid': `pl-avail-btn-${id}`, disabled: busy || !canAct || (state === 'update' && isLocked()),
         class: canAct ? 'st-pl-primary' : null,
         title: needs ? `This plugin needs Worship Rig ${a.minRig} or later. Update Worship Rig first.`
           : state === 'folder' ? 'You added a plugin with this id from a folder. Remove it first to install this '
@@ -1543,6 +1598,7 @@ export function mountPlugins(d) {
         : 'No plugins yet. Add one from a folder.' }));
     }
     listEl.replaceChildren(...rows);
+    drawn = [...bars.keys()].join('\n');
     if (focused) listEl.querySelector(`[data-testid="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     renderAvailable();
     renderPage();
@@ -1575,6 +1631,7 @@ export function mountPlugins(d) {
     destroy() {
       destroyed = true;
       clearTimeout(catTimer);
+      clearTimeout(waitTimer);
       watch(false);
       unsub();
       unbar();

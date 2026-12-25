@@ -127,7 +127,7 @@ function installFakeNative(o) {
     },
     cancelDownload: async (id) => {
       F.calls.push(['cancelDownload', id]);
-      window.__plPack(id, { state: 'missing', wanted: false });
+      if (find(id).soundPack) window.__plPack(id, { state: 'missing', wanted: false });
       return { ok: true };
     },
     soundIds: async () => later({ ok: true, ids: ['bell', 'gong'], known: F.packKnown !== false, name: 'Test sounds' }),
@@ -322,6 +322,23 @@ const CATALOG = {
   permissions: { 'org.example.avail': { notify: true, read: ['song'] } },
 };
 
+/** The fixture has no themes of its own: the Day one, as main.js puts it on (or back to Classic). */
+const themeOf = (o, light) => o.ev(async (v) => {
+  const { themeAttrs, byId } = await import('/app/js/shared/themes.js');
+  const t = byId(v ? 'daylight-day' : 'classic');
+  document.getElementById('test-theme')?.remove();
+  if (t.css) {
+    const l = Object.assign(document.createElement('link'), { id: 'test-theme', rel: 'stylesheet', href: `/app${t.css}` });
+    await new Promise((r) => { l.onload = r; l.onerror = r; document.head.append(l); });
+  }
+  const at = themeAttrs(t.id);
+  for (const [e, x] of [[document.documentElement, at.html], [document.body, at.body]]) {
+    delete e.dataset.theme;
+    delete e.dataset.mode;
+    Object.assign(e.dataset, x || {});
+  }
+}, light);
+
 /**
  * @param {{browser: import('playwright').Browser, createServer: Function, ROOT: string, SHOTS: string,
  *   results: object[]}} o
@@ -354,10 +371,12 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
     await context.grantPermissions([...MIDI_PERMISSIONS], { origin });
     await context.addInitScript(installFakeNative, o);
     const page = await context.newPage();
+    // the themes' own faces, which the fixture's page is not beside
+    await page.route('**/fonts/*.woff2', (r) => r.fulfill({ path: path.join(ROOT, 'app/fonts', path.basename(new URL(r.request().url()).pathname)) }));
     const requests = [];
     page.on('request', (r) => requests.push(new URL(r.url()).pathname));
     page.on('console', (m) => m.type() === 'error' && errors.push(`${m.text()} @ ${m.location()?.url || '?'}`));
-    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    page.on('pageerror', (e) => errors.push(`pageerror: ${String(e.stack || e.message).split('\n').slice(0, 4).join(' | ')}`));
     await page.goto(fixture);
     await page.waitForFunction(() => !!(window.__rig && window.__rig.views && window.__rig.views.settings), null,
       { timeout: 20000 });
@@ -566,8 +585,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         const s = 'org.example.signedone';
         await o.plPage(s);
         assert.equal(await pressed(s), 'true');
-        assert.equal(await text(`pl-auto-hint-${s}`), 'New versions install at a quiet moment. One that asks for more '
-          + 'waits for you.');
+        assert.equal(await text(`pl-auto-hint-${s}`), 'New versions are installed by themselves when nothing is playing. One that asks '
+          + 'for more waits for you.');
         assert.equal(await text(`pl-updated-${s}`), 'Updated to 1.0.0 on 20 December 2026.');
         await o.page.locator('[data-testid="pl-sec-manage"]').screenshot({ path: path.join(SHOTS, 'mac-plugins-auto.png') });
         await o.page.click(`[data-testid="pl-auto-${s}"]`);
@@ -657,23 +676,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       const row = (re, ms = 5000) => o.until((s) => new RegExp(s).test(document.querySelector('[data-testid="pack-grand"]')?.innerText.replace(/\s+/g, ' ') || ''), re, ms);
       const shot = (n) => o.page.locator('.st-samples').screenshot({ path: path.join(SHOTS, `packs-${n}.png`) });
       const click = (t) => o.page.click(`[data-testid="${t}"]`);
-      // the fixture has no themes of its own: the Day one, as main.js puts it on
-      const light = (on) => o.ev(async (v) => {
-        const { themeAttrs, byId } = await import('/app/js/shared/themes.js');
-        const t = byId(v ? 'daylight-day' : 'classic');
-        document.getElementById('test-theme')?.remove();
-        if (t.css) {
-          const l = Object.assign(document.createElement('link'), { id: 'test-theme', rel: 'stylesheet', href: `/app${t.css}` });
-          await new Promise((r) => { l.onload = r; l.onerror = r; document.head.append(l); });
-        }
-        const at = themeAttrs(t.id);
-        for (const [e, x] of [[document.documentElement, at.html], [document.body, at.body]]) {
-          delete e.dataset.theme;
-          delete e.dataset.mode;
-          Object.assign(e.dataset, x || {});
-        }
-      }, on);
-      await o.page.route('**/fonts/*.woff2', (r) => r.fulfill({ path: path.join(ROOT, 'app/fonts', path.basename(new URL(r.request().url()).pathname)) }));
+      const light = (on) => themeOf(o, on);
       try {
         await o.show('samples');
         await row('^Concert Grand A concert grand that answers the hand\\. Full · 113 MB Small · 55 MB Get$');
@@ -741,7 +744,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       }
     });
 
-    await T('Plugins: Available stops saying Installing… when a download by itself has ended, and follows an update', async () => {
+    await T('Plugins: an older host that only says which are on their way: a moving bar, and it follows an update', async () => {
       const id = 'org.example.signedone';
       const o = await open({ plugins: EVERYONE, developer: false, catalog: CATALOG });
       const label = (want, ms = 5000) => o.until(([i, w]) => document.querySelector(`[data-testid="pl-avail-btn-${i}"]`)?.textContent === w,
@@ -753,7 +756,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           window.rig.plugins.catalog = async (r) => ({ ...await was(r), installing: window.__on });
         }, id);
         await o.show();
-        await label('Installing…');
+        await o.until((i) => document.querySelector(`[data-testid="pl-avail-bar-${i}"] .st-pl-bar-t`)?.textContent === 'Getting Signed One…', id);
         // it is here and waits for the user: no push, no Check again
         await o.ev(() => { window.__on = []; });
         await label('Update');
@@ -769,6 +772,166 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         await label('Installed');
       } finally {
         await o.context.close();
+      }
+    });
+
+    await T('Plugins (2.14): a bar at every step, whoever began it, in the rows and on its page, also after Settings was closed', async () => {
+      const id = 'org.example.signedone';
+      const o = await open({ plugins: EVERYONE, developer: false, catalog: CATALOG });
+      // Swift's word (RigPlugins.setWork): in list(), in catalog() and pushed while it is watched
+      const work = (w) => o.ev(([i, x]) => {
+        const F = window.__pl;
+        const p = F.list.find((q) => q.id === i);
+        const was = p.work;
+        p.work = x;
+        F.work = x ? { [i]: x } : {};
+        if (F.watching) window.__plBar({ ...(x || was), id: i, over: !x });
+      }, [id, w]);
+      const bar = (t, text, busy) => o.until(([k, s, b]) => {
+        const el = document.querySelector(`[data-testid="${k}"]`);
+        if (!el || !el.offsetParent || el.querySelector('.st-pl-bar-t').textContent !== s) return false;
+        const [p, m, c] = [el.querySelector('progress'), el.querySelector('.st-pl-busy'), el.querySelector('button')];
+        return p.hidden === b && m.hidden === !b && c.hidden === b && (b ? m : p).getBoundingClientRect().width > 100;
+      }, [t, text, busy], 5000);
+      const everywhere = async (text, busy) => {
+        for (const t of [`pl-row-bar-${id}`, `pl-avail-bar-${id}`]) await bar(t, text, busy);
+        assert.equal(await o.page.$(`[data-testid="pl-avail-btn-${id}"]`), null, 'no grey button beside it');
+      };
+      const looks = async (n) => {
+        for (const light of [false, true]) {
+          await themeOf(o, light);
+          await o.page.screenshot({ path: path.join(SHOTS, `plugins214-${n}-${light ? 'light' : 'dark'}.png`) });
+        }
+        await themeOf(o, false);
+      };
+      try {
+        await o.ev(() => {
+          const was = window.rig.plugins.catalog;
+          window.__pl.work = {};
+          for (const p of window.__pl.list) p.work = null;
+          window.rig.plugins.catalog = async (r) => ({ ...await was(r), installing: Object.keys(window.__pl.work), work: window.__pl.work });
+        });
+        // it began before Settings was open
+        await work({ step: 'downloading', got: 42e6, total: 188e6, sounds: 0, auto: true });
+        await o.show();
+        await everywhere('Downloading Signed One: 42 MB of 188 MB', false);
+        await looks('1-downloading');
+        await o.page.click(`[data-testid="pl-avail-bar-${id}"] button`);
+        assert.deepEqual(await o.calls('cancelDownload'), [[id]], 'Cancel, though Rig began it');
+        await work({ step: 'checking', got: 188e6, total: 188e6, sounds: 0, auto: true });
+        await everywhere('Unpacking and checking Signed One…', true);
+        await looks('2-checking');
+        // closed, and opened again at the next step
+        await o.page.click('.st-close');
+        await o.until(() => !window.__rig.views.settings.isOpen);
+        await work({ step: 'installing', got: 0, total: 0, sounds: 0, auto: true });
+        await o.show();
+        await everywhere('Installing Signed One…', true);
+        await o.plPage(id);
+        await bar('pl-page-bar', 'Installing Signed One…', true);
+        assert.equal(await o.page.$(`[data-testid="pl-update-${id}"]`), null, 'nothing to press meanwhile');
+        // it moves; still under Reduce Motion
+        const anim = () => o.ev(() => getComputedStyle(document.querySelector('[data-testid="pl-page-bar"] .st-pl-busy i')).animationName);
+        assert.equal(await anim(), 'st-pl-busy');
+        await o.page.emulateMedia({ reducedMotion: 'reduce' });
+        assert.equal(await anim(), 'none');
+        await o.page.emulateMedia({ reducedMotion: null });
+        await work(null);
+        await o.until(() => document.querySelector('[data-testid="pl-page-bar"]').hidden);
+        await o.back();
+        await o.until((i) => document.querySelector(`[data-testid="pl-avail-btn-${i}"]`)?.textContent === 'Update'
+          && !document.querySelector(`[data-testid="pl-row-bar-${i}"]`), id);
+      } finally {
+        await o.context.close();
+      }
+    });
+
+    await T('Plugins (2.14): an update that waits says for what; Update now asks first if something plays, never under Lock', async () => {
+      const id = 'org.example.signedone';
+      const upd = { version: '1.1.0', pending: true, needsApproval: false, ready: true, size: 188e6, soundsToCome: 0, waits: ['window', 'plays'] };
+      const o = await open({ plugins: EVERYONE.map((p) => (p.id === id ? { ...p, state: 'running', work: null, update: upd,
+        permissions: { notify: true, play: true }, approved: { notify: true, play: true }, status: { state: 'ok', text: 'Stopped' } } : p)),
+      developer: false, catalog: { ...CATALOG, permissions: { ...CATALOG.permissions, [id]: { notify: true, play: true } } } });
+      const text = (t) => o.page.textContent(`[data-testid="${t}"]`);
+      const line = (re) => o.until(([t, s]) => new RegExp(s).test(document.querySelector(`[data-testid="${t}"]`)?.textContent || ''),
+        [`pl-update-line-${id}`, re], 8000);
+      const why = (l) => o.ev((x) => { window.__rigShell = { ...window.__rigShell, pluginQuietWhy: () => x }; }, l);
+      const looks = async (n) => {
+        for (const light of [false, true]) {
+          await themeOf(o, light);
+          await o.page.screenshot({ path: path.join(SHOTS, `plugins214-${n}-${light ? 'light' : 'dark'}.png`) });
+        }
+        await themeOf(o, false);
+      };
+      try {
+        await why(['played', 'drone']);
+        await o.show();
+        await o.until((i) => document.querySelector(`[data-testid="pl-line-${i}"]`)?.textContent === 'Not playing', id);
+        assert.equal(await text(`pl-state-${id}`), 'On', 'On · Not playing, not Running · Stopped');
+        await o.plPage(id);
+        await line('^Version 1\\.1\\.0 has been downloaded\\. It will be installed by itself once its window is closed, Signed One has stopped '
+          + 'playing, the drone is off and nobody has played for two minutes\\. To install it now, choose Update now\\.$');
+        assert.equal(await text(`pl-light-${id}`), 'Not playing');
+        assert.equal(await text(`pl-update-${id}`), 'Update now');
+        await looks('3-waits');
+        // something plays: asked first, and No changes nothing
+        await o.page.click(`[data-testid="pl-update-${id}"]`);
+        assert.equal(await text('pl-update-ask'), 'Signed One will stop for a moment and then start again. Its window will close. What it is playing '
+          + 'will end. Everything else will keep playing.');
+        await looks('4-asks');
+        await o.page.click('[data-testid="pl-update-no"]');
+        assert.deepEqual(await o.calls('installAvailable'), []);
+        // Perform was locked meanwhile (from the phone): neither the button nor a yes that was already on show
+        await o.page.click(`[data-testid="pl-update-${id}"]`);
+        await o.ev(() => { window.__rig.ctx.store.set('settings.performLock', true); });
+        await o.page.click('[data-testid="pl-update-yes"]');
+        await o.until(() => document.querySelector('[data-testid="pl-page-status"]').textContent === 'Perform is locked. Unlock it to update a plugin.');
+        assert.deepEqual(await o.calls('installAvailable'), []);
+        await o.ev(() => window.__pl.change());
+        await o.until((i) => document.querySelector(`[data-testid="pl-update-${i}"]`)?.disabled, id);
+        await o.ev(() => {
+          window.__rig.ctx.store.set('settings.performLock', false);
+          window.__pl.change();
+        });
+        await o.until((i) => document.querySelector(`[data-testid="pl-update-${i}"]`)?.disabled === false, id);
+        // yes: the copy that is here goes in, no download is shown
+        await o.ev((i) => {
+          const was = window.rig.plugins.installAvailable;
+          window.rig.plugins.installAvailable = async (x) => {
+            window.__line = document.querySelector('[data-testid="pl-page-bar"] .st-pl-bar-t').textContent;
+            const p = window.__pl.list.find((q) => q.id === i);
+            const old = { state: p.state };
+            const r = await was(x);
+            return { ...r, old };
+          };
+        }, id);
+        await o.page.click(`[data-testid="pl-update-${id}"]`);
+        await o.page.click('[data-testid="pl-update-yes"]');
+        await o.until((i) => { const p = window.__pl.list.find((q) => q.id === i); return p.version === '1.1.0' && p.state === 'running'; }, id);
+        assert.equal(await o.ev(() => window.__line), 'Installing Signed One…');
+        await o.until(() => document.querySelector('[data-testid="pl-page-status"]').textContent === 'Updated Signed One 1.1.0. It asks for nothing new.');
+      } finally {
+        await o.context.close();
+      }
+      // nothing would be interrupted: no question; and its sounds are here, so the bar doesn't count them
+      const sounds = { name: 'Bells', version: '1.0.0', size: 91e6, bytes: 95e6, state: 'ready', wanted: true, can: true, got: 0, total: 0, why: null };
+      const q = await open({ plugins: EVERYONE.map((p) => (p.id === id ? { ...p, soundPack: sounds } : p)), developer: false,
+        catalog: { ...CATALOG, available: [offer(id, { name: 'Signed One', version: '1.1.0', state: 'update', installed: '1.0.0', size: 188e6,
+          soundPack: { name: 'Bells', version: '1.0.0', size: 91e6 } })] } });
+      try {
+        await q.ev(() => {
+          const was = window.rig.plugins.installAvailable;
+          window.rig.plugins.installAvailable = async (x) => {
+            await new Promise((r) => { window.__go = r; });
+            return was(x);
+          };
+        });
+        await q.show();
+        await q.page.click(`[data-testid="pl-avail-btn-${id}"]`);
+        await q.until((i) => document.querySelector(`[data-testid="pl-avail-bar-${i}"] .st-pl-bar-t`)?.textContent === 'Downloading Signed One, 188 MB…', id);
+        await q.ev(() => window.__go());
+      } finally {
+        await q.context.close();
       }
     });
 
@@ -832,7 +995,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           await o.page.click(`[data-testid="pl-avail-btn-${id}"]`);
           await o.until(() => !!window.__go);
           await o.ev((i) => window.__plBar({ id: i, got: 30e6, total: 223e6, over: false }), id);
-          await line('pl-bar', '^Downloading Moods and its sounds: 30 MB of 223 MB');
+          await line(`pl-avail-bar-${id}`, '^Downloading Moods and its sounds: 30 MB of 223 MB');
           await shot('2-plugin');
           await o.ev(() => window.__go());
           await line('pl-perms', 'Bring its own sounds, 155 MB, into My Samples$');
@@ -842,8 +1005,8 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           await o.until((i) => window.__pl.list.find((p) => p.id === i)?.soundPack.state === 'getting', id);
           assert.deepEqual(await o.calls('approve'), [[id, '1.3.0', true]]);
           await o.ev((i) => window.__plBar({ id: i, got: 152e6, total: 223e6, over: false }), id);
-          await line('pl-bar', '^Downloading Moods and its sounds: 152 MB of 223 MB');
-          assert.ok(Math.abs(await o.ev(() => document.querySelector('[data-testid="pl-bar"] progress').value) - 152 / 223) < 0.001);
+          await line(`pl-row-bar-${id}`, '^Downloading Moods and its sounds: 152 MB of 223 MB');
+          assert.ok(Math.abs(await o.ev((i) => document.querySelector(`[data-testid="pl-row-bar-${i}"] progress`).value, id) - 152 / 223) < 0.001);
           assert.equal(await o.ev((i) => window.__pl.list.find((p) => p.id === i).state, id), 'running', 'it plays meanwhile');
           await shot('4-sounds');
           await o.plPage(id);
@@ -963,7 +1126,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           'org.example.disabled': 'disabled', 'org.example.suspended': 'suspended',
           'org.example.crashed': 'crashed-stopped', 'org.example.broken': 'broken' };
         for (const [id, st] of Object.entries(want)) assert.equal(await rowState(id), st, id);
-        assert.equal(await page.textContent('[data-testid="pl-state-org.example.running"]'), 'Running');
+        assert.equal(await page.textContent('[data-testid="pl-state-org.example.running"]'), 'On');
         assert.equal(await page.textContent('[data-testid="pl-state-org.example.disabled"]'), 'Disabled');
         assert.equal(await page.textContent('[data-testid="pl-state-org.example.suspended"]'),
           'Suspended until Rig restarts');
@@ -1009,7 +1172,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         === 'running');
       // REAL22: it is up: "Starting …" doesn't stay beside Running
       await until(() => document.querySelector('[data-testid="pl-page-state-org.example.stopped"]')?.textContent
-        === 'Running' && document.querySelector('[data-testid="pl-page-status"]').textContent === '');
+        === 'On' && document.querySelector('[data-testid="pl-page-status"]').textContent === '');
       await page.click('[data-testid="pl-stop-org.example.stopped"]');
       await until(() => document.querySelector('[data-testid="pl-row-org.example.stopped"]')?.dataset.state
         === 'stopped');
@@ -1290,7 +1453,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
         window.__pl.change();
       });
       await until(() => document.querySelector('[data-testid="pl-page-state-org.example.secret"]')?.textContent
-        === 'Running');
+        === 'On');
       assert.equal(await page.getAttribute('[data-testid="pl-row-org.example.secret"]', 'data-state'), 'running');
       await ev(() => {
         const F = window.__pl;
@@ -1565,7 +1728,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       await show();
       await until(() => /installed/.test(document.querySelector('[data-testid="settings-sum-plugins"]')
         ?.textContent || ''));
-      assert.match(await page.textContent('[data-testid="settings-sum-plugins"]'), /^\d+ installed · \d+ running/);
+      assert.match(await page.textContent('[data-testid="settings-sum-plugins"]'), /^\d+ installed · \d+ on/);
       const n = await ev(() => window.__rig.views.settings.v6.search('Crashed One'));
       assert.ok(n >= 1, `hits: ${n}`);
       assert.equal(await ev(() => window.__rig.views.settings.v6.hits[0].el.dataset.testid),
@@ -1937,7 +2100,7 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           await show('about');
           await until(() => /installed/.test(document.querySelector('[data-testid="settings-sum-plugins"]')
             ?.textContent || ''));
-          assert.match(await page.textContent('[data-testid="settings-sum-plugins"]'), /^\d+ installed · \d+ running/);
+          assert.match(await page.textContent('[data-testid="settings-sum-plugins"]'), /^\d+ installed · \d+ on/);
           assert.ok(!requests.some((u) => /settings-plugins/.test(u)), 'the module is not loaded for the summary');
           assert.ok((await calls('list')).length >= 1);
           assert.notEqual(await ev(() => window.__pl.watching), true, 'nothing watched for the summary');
