@@ -19199,6 +19199,6 @@ Tests: unit/v6/share-setlist, native-shell files + polyfill, selftest-scripts, u
 - **Snapshots**: a slot entry's `knob` (0 included), in `mixOf`, so it glides as a send does, over bars too; one saved before 2.13 leaves the song's.
 - **Store**: an instrument write drops `knob` with `params`; the chooser's preview does the same. `DIFF_WATCH` has it.
 - **Views**: `views/v6/one-knob.js` (`knobDial`, `oneKnob`); `v6-knob-<i>`, `v6e-knob`; `instrumentNames().entry(ref)`; Learn mode.
-- **Levels** from `tools/knob/levels.mjs` through the real core (43 sounds of the app, and the strings, brass, woodwinds and bass packs): at most 0.6 dB off the
-  middle for the app's own, 0.9 dB for the packs. At the ends, 2 to 6 kHz: piano -7..-10 / +6..+7 dB, electric piano -8..-10 / +7, synth pads and bass more.
+- **Levels** from `tools/knob/levels.mjs` through the real core (43 sounds of the app, and the strings, brass, woodwinds and bass packs): at most 1.2 dB off the
+  middle for the app's own. At the ends, 2 to 6 kHz: piano -12..-22 / +8 dB, electric piano -14..-22 / +9, guitar -12..-20 / +7, organ -7 / +4.
 - **Tests**: shell knob; ui-v6 "KNOB (D109)"; unit scenes, shell scene-snap.

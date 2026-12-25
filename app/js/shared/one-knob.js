@@ -11,21 +11,22 @@ import { kindOf } from './instrument-names.js';
 
 /**
  * The two ends of each kind. high: dB of a high shelf of its own, in a free band of the EQ, `from` that many Hz (the EQ's
- * high shelf at 6 kHz is above most of what a piano has; without a free band it moves instead); low: dB on the EQ's low
- * shelf; cutoff: octaves on a synth's filter; tone: how much
- * of a sampler's tone (0..1) or of a synth's (0..2) is taken away or added; width: times; room: times, and `roomUp` on top;
+ * high shelf at 6 kHz is above most of what a piano has; without a free band it moves instead); top: dB from 8 kHz on, against
+ * it, so that hiss isn't lifted along; low: dB on the EQ's low shelf; cutoff: octaves on a synth's filter; tone: how much of a
+ * sampler's tone (0..1) or of a synth's (0..2) is taken away or added; width: times; room: times, and `roomUp` on top;
  * attack: times (a synth's); fade: seconds a sampled note takes to come in; drive / click: added to an organ's.
  * `words`: what one end is called, as a step towards it ("a little darker").
  */
 const KINDS = Object.freeze({
   piano: { words: ['darker', 'brighter'], from: 1600,
-    left: { high: -8, low: 1, tone: -0.35, width: 0.7, room: 0.45 }, right: { high: 6, low: -1, width: 1.2, room: 1.3, roomUp: 0.1 } },
+    left: { high: -13, low: 2, tone: -0.52, fade: 0.025, width: 0.5, room: 0.25 },
+    right: { high: 9.5, top: -5, low: -1, width: 1.4, room: 1.5, roomUp: 0.2 } },
   keys: { words: ['warmer', 'brighter'], from: 1200,
-    left: { high: -8, low: 1, tone: -0.35, width: 0.75, room: 0.45 },
-    right: { high: 7, low: -1.5, tone: 0.4, width: 1.3, room: 1.3, roomUp: 0.1 } },
+    left: { high: -13, low: 2, tone: -0.52, fade: 0.02, width: 0.55, room: 0.25 },
+    right: { high: 11, top: -5, low: -2, tone: 0.6, width: 1.5, room: 1.5, roomUp: 0.2 } },
   organ: { words: ['gentler', 'fuller'], from: 1500,
-    left: { high: -4, low: -1, drive: -0.2, click: -0.4, width: 0.8, room: 0.6 },
-    right: { high: 4, low: 2, drive: 0.25, click: 0.2, width: 1.2, room: 1.3, roomUp: 0.08 } },
+    left: { high: -2, low: -0.5, drive: -0.1, click: -0.2, width: 0.9, room: 0.8 },
+    right: { high: 2, low: 1, drive: 0.125, click: 0.1, width: 1.1, room: 1.15, roomUp: 0.04 } },
   pad: { words: ['darker', 'wider'], from: 2000,
     left: { high: -2, low: 1, cutoff: -0.9, tone: -0.4, attack: 1.6, width: 0.7, room: 0.5 },
     right: { high: 3, low: -1, cutoff: 1, attack: 0.7, width: 1.35, room: 1.25, roomUp: 0.1 } },
@@ -35,8 +36,8 @@ const KINDS = Object.freeze({
   bass: { words: ['rounder', 'clearer'], from: 700,
     left: { high: -5, low: 1, cutoff: -0.6, tone: -0.4, room: 0.5 }, right: { high: 5, low: -1.5, cutoff: 0.8, width: 1.1, room: 1.1 } },
   bells: { words: ['softer', 'brighter'], from: 1600,
-    left: { high: -7, low: 1, tone: -0.35, cutoff: -1, width: 0.75, room: 0.5 },
-    right: { high: 6, low: -1, cutoff: 0.8, width: 1.25, room: 1.3, roomUp: 0.12 } },
+    left: { high: -11.5, low: 2, tone: -0.52, cutoff: -1.5, fade: 0.015, width: 0.55, room: 0.25 },
+    right: { high: 9.5, top: -5, low: -1.5, cutoff: 1.2, width: 1.45, room: 1.5, roomUp: 0.22 } },
   synth: { words: ['darker', 'brighter'], from: 1500,
     left: { high: -3, low: 1, cutoff: -0.9, tone: -0.3, width: 0.75, room: 0.5 },
     right: { high: 4, low: -1, cutoff: 0.9, tone: 0.3, width: 1.25, room: 1.3, roomUp: 0.08 } },
@@ -58,30 +59,34 @@ export const knobEnds = (meta) => KINDS[knobKind(meta)].words;
  * tools/knob/levels.mjs: by kind (My Samples, packs), and by id for the app's own sounds that are more than 0.6 dB off that.
  */
 const LEVELS = Object.freeze({
-  piano: [0.9, 0.5, -0.4, -1],
+  piano: [1.2, 0.7, -0.9, -2.3],
   strings: [1.4, 0.8, -1, -2.2], // on the strings and woodwinds packs
-  keys: [1.1, 0.6, -1, -2.3],
-  bells: [0.6, 0.4, -0.6, -1.7],
+  keys: [1.6, 0.9, -1.7, -4.5],
+  bells: [0.8, 0.5, -1.3, -3.6],
   pad: [1.3, 0.6, -0.7, -1.4],
   bass: [-0.3, -0.2, 0.4, 0.9],
   synth: [0.3, 0.2, -0.4, -1],
-  organ: [-0.2, -0.3, 0, 0.1],
+  organ: [-0.3, -0.2, 0, 0],
 });
 const LEVELS_BY_ID = Object.freeze({
-  harpsichord: [1, 0.6, -0.8, -2],
-  'ep-rhodes': [0.5, 0.3, -0.4, -0.8],
-  clavinet: [2.8, 1.6, -1.8, -4],
-  'music-box': [2.1, 1.2, -1.5, -3],
-  marimba: [0.2, 0.1, -0.1, -0.5],
-  glockenspiel: [3.4, 1.9, -2.2, -4.6],
-  'tubular-bells': [2.7, 1.4, -1.5, -3.4],
-  'steel-drums': [1.3, 0.8, -0.9, -2],
-  'nylon-guitar': [0.3, 0.1, -0.4, -0.8],
-  'steel-guitar': [0.1, 0.1, -0.2, -0.6],
-  'clean-guitar': [1.7, 0.8, -1.2, -2.7],
-  harp: [0.2, 0.1, -0.3, -0.6],
-  dulcimer: [1.4, 0.9, -1.2, -2.8],
-  kalimba: [0.1, 0, 0, -0.3],
+  'upright-piano': [0.5, 0.3, -0.4, -1.1],
+  'honky-tonk': [1.4, 0.8, -1.2, -3.1],
+  harpsichord: [1.4, 0.9, -1.5, -3.9],
+  'ep-rhodes': [0.7, 0.4, -0.7, -1.6],
+  clavinet: [4.2, 2.4, -3.1, -6.9],
+  vibes: [0.8, 0.5, -1, -2.3],
+  'music-box': [2.9, 1.8, -2.3, -4.9],
+  marimba: [0.4, 0.2, -0.4, -1.3],
+  xylophone: [0.8, 0.5, -1.1, -2.8],
+  glockenspiel: [4.5, 2.9, -3.5, -7.1],
+  'tubular-bells': [4.1, 2.2, -2.7, -5.9],
+  'steel-drums': [1.9, 1, -1.5, -3.8],
+  'nylon-guitar': [0.4, 0.2, -0.6, -1.6],
+  'steel-guitar': [0.1, 0.1, -0.4, -1.4],
+  'clean-guitar': [2.5, 1.4, -2.1, -5.1],
+  harp: [0.2, 0.1, -0.5, -1.3],
+  dulcimer: [1.8, 1.3, -2, -5],
+  kalimba: [0.3, 0.1, -0.1, -1.2],
   'warm-pad': [2.2, 1.1, -0.9, -2.1],
   'glass-pad': [1.2, 0.6, -0.3, -0.8],
   'shimmer-pad': [3.3, 1.5, -0.7, -1.2],
@@ -90,8 +95,6 @@ const LEVELS_BY_ID = Object.freeze({
   bell: [0.8, 0.5, -0.7, -1.6],
   'dx-epiano': [-0.3, -0.2, 0.1, 0.2],
   'analog-brass': [1.2, 0.5, -0.6, -1.4],
-  gospel: [-0.9, -0.4, 0.5, 0.9],
-  full: [-0.1, 0.1, -0.2, -0.6],
 });
 
 /** This close to the middle is the middle (a finger's last pixel, a pedal's rest). */
@@ -118,7 +121,7 @@ const round = (v) => Math.round(v * 1e6) / 1e6;
 const at = (o, rel) => rel.split('.').reduce((v, k) => (v === null || v === undefined ? undefined : v[k]), o);
 
 /** The EQ as resolved rows ("eq.b8.db": …) with both shelves in; every band is written, so nothing is left to history. */
-function eqRows(eq, high, low, from) {
+function eqRows(eq, high, low, from, top) {
   const bands = readEq(eq).bands.map((b) => ({ ...b }));
   const add = (hz, db) => {
     const k = freeBand({ bands });
@@ -134,6 +137,7 @@ function eqRows(eq, high, low, from) {
     return true;
   };
   if (high && !add(from, high)) move('highshelf', high);
+  else if (high && top) add(8000, top);
   if (low && !move('lowshelf', low)) add(120, low);
   const out = {};
   for (let k = 1; k <= MAX_BANDS; k++) {
@@ -181,7 +185,7 @@ export function knobRows(slot, meta, value) {
   const room = Number(own('sends.reverb')) || 0;
   cap('sends.reverb', room * lerp(1, s.room ?? 1, x) + (s.roomUp || 0) * x);
   if (slot.instrument?.type === 'sampler') cap('attack', own('attack') + (s.fade || 0) * x);
-  Object.assign(put, eqRows(slot.eq, (s.high || 0) * x, (s.low || 0) * x, KINDS[kind].from));
+  Object.assign(put, eqRows(slot.eq, (s.high || 0) * x, (s.low || 0) * x, KINDS[kind].from, (s.top || 0) * x));
   for (const p of (Array.isArray(meta?.params) ? meta.params : [])) {
     const by = { cutoff: s.cutoff, tone: s.tone, attack: s.attack, drive: s.drive, click: s.click }[p.key];
     const both = [KINDS[kind].left, KINDS[kind].right].some((e) => e[p.key] !== undefined);

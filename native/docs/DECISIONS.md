@@ -2042,8 +2042,10 @@ For somebody who plays on Sunday and never opens Edit: "this piano a bit darker"
 - **Two words per kind** where that is clearer: Darker / Brighter, Warmer / Brighter (electric piano), Gentler / Fuller (organ), Darker / Wider (pad),
   Softer / Bigger (strings), Rounder / Clearer (bass), Softer / Brighter (bells).
 - **How hard one plays isn't in it.** A sound's touch follows the keyboard's own curve; swapping that for another in the middle of a turn would be a jump.
-- **It never makes a sound louder.** The level makes up for what the turn adds, measured on every sound of the app: within 0.6 dB on the same phrase, about 1 dB on
-  others. My Samples go by their kind, within about 2 dB.
+- **It never makes a sound louder.** The level makes up for what the turn adds, measured on every sound of the app: within 1.2 dB on the same phrase. My Samples go by
+  their kind, within 2 to 3 dB at the ends.
+- **How far the ends go** is the owner's ear on the first demos (25 December): pad, bass and synth right; piano, electric piano and guitar not far enough, now half as
+  far again and more in the ear's best octaves, with a softened stroke to the left and nothing extra above 8 kHz to the right; the organ too far, now half.
 - **It is a layer over the song, in the page.** Edit's own pages go on showing the saved settings, which can be changed while the knob is turned. No engine knows
   it, so it needs no new core, works in Chrome (what that engine can), and an older Rig plays the saved sound.
 - **A snapshot holds where it stands** and glides there. **Another instrument** in the same place starts in the middle. **MIDI Learn** has it, in Perform's Learn too.
