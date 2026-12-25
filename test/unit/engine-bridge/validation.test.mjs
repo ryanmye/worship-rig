@@ -141,9 +141,9 @@ test('driving every contracted member sends only valid messages and covers all 1
   assert.deepEqual(await e.pluginSound('set', { ref: 'p/rain', gain: 0.2 }), { playing: true });
   await e.pluginSound('stop', { owner: 'p', fade: 1 });
   // LEVELS (D112)
-  const heard = await e.songLoudness({ slots: [{ instrument: { type: 'synth', id: 'warm-pad' }, gain: 0.5 }] },
+  const loud = await e.songLoudness({ slots: [{ instrument: { type: 'synth', id: 'warm-pad' }, gain: 0.5 }] },
     { notes: [[0, 60, 1, 80]], pedal: [[0, 1]], seconds: 2, tempo: 72 });
-  assert.ok(heard.lufs < heard.peak && heard.peak < 0);
+  assert.ok(loud.lufs < loud.peak && loud.peak < 0);
   e.stopLoudness();
   assert.deepEqual(await e.pluginSound('set', { ref: 'p/rain', gain: 0.2 }), { playing: false });
   const heard = [];
