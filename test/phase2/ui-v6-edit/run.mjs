@@ -437,7 +437,7 @@ try {
     await ev(() => window.__rig.ctx.setView('perform'));
     await toEdit();
     await ev(() => window.__rig.views.edit.editState.select('slot:0'));
-    const dots = () => ev(() => Object.fromEntries([...document.querySelectorAll('.v6e-cn')]
+    const dots = () => ev(() => Object.fromEntries([...document.querySelectorAll('.v6e-cn:not([hidden])')]
       .map((b) => [b.dataset.cat, !b.querySelector('.v6e-cd').hidden])));
     const tabDot = () => ev(() => !document.querySelector('.v6e-rt[data-block="slot:0"] .v6e-rt-cd').hidden);
     await until(() => [...document.querySelectorAll('.v6e-cn .v6e-cd')].every((d) => d.hidden));
@@ -927,8 +927,8 @@ try {
           stage: getComputedStyle(document.querySelector('[data-testid="v6e-stage"]')).display,
           lib: getComputedStyle(document.querySelector('[data-testid="v6e-lib"]')).display,
           side: document.scrollingElement.scrollWidth > document.scrollingElement.clientWidth + 1,
-          rows: new Set([...document.querySelectorAll('.v6e-cn')].map((b) => Math.round(b.getBoundingClientRect().top)))
-            .size,
+          rows: new Set([...document.querySelectorAll('.v6e-cn:not([hidden])')]
+            .map((b) => Math.round(b.getBoundingClientRect().top))).size,
         }));
         assert.deepEqual(r, { dir: 'row', stage: 'none', lib: 'none', side: false, rows: r.rows });
         assert.ok(r.rows <= 2, `${r.rows} rows of category tabs`);
@@ -990,7 +990,7 @@ try {
         };
         return {
           cat: window.__rig.views.edit._debug.instance()._debug.cat(),
-          all: [...nav.querySelectorAll('.v6e-cn')].every(inSight),
+          all: [...nav.querySelectorAll('.v6e-cn:not([hidden])')].every(inSight), // Effects needs a core (D105)
           over: nav.scrollHeight - nav.clientHeight,
         };
       });

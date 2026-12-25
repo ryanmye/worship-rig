@@ -40,7 +40,7 @@ export async function u5bTests(x) {
   const dotsOf = (kind) => ev((k) => Object.fromEntries([...document.querySelectorAll(
     `[data-testid="v6e-${k}-cnav"] .v6e-cn`)].map((b) => [b.dataset.cat, !b.querySelector('.v6e-cd').hidden])),
   kind);
-  const instDots = () => ev(() => Object.fromEntries([...document.querySelectorAll('[data-testid="v6e-cnav"] .v6e-cn')]
+  const instDots = () => ev(() => Object.fromEntries([...document.querySelectorAll('[data-testid="v6e-cnav"] .v6e-cn:not([hidden])')]
     .map((b) => [b.dataset.cat, !b.querySelector('.v6e-cd').hidden])));
   const tabDot = (b) => ev((id) => !document.querySelector(`.v6e-rt[data-block="${id}"] .v6e-rt-cd`).hidden, b);
   const clearToasts = () => ev(clearToastsInPage);
