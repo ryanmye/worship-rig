@@ -19222,3 +19222,17 @@ Tests: unit/v6/share-setlist, native-shell files + polyfill, selftest-scripts, u
   top bar. `share.js` `layerDialog` is the layer both use.
 
 Tests: unit/v6/check-set, native-shell polyfill, plugins actions-mirror, remote-ops; ui-v6 "CHECK (D111)", remote-full "CHECK phone".
+
+## LEVELS (2.13): songs of a set equally loud (D112)
+
+- **Bridge** minor 20, capability `loudness`, contract 1.15.0: op `loudness` `{action: 'measure', patch, notes: [[at, note, length, velocity]], pedal: [[at, 0|1]],
+  tempo?, seconds}` → `{lufs?, peak?}` (absent: nothing to hear) or `{stopped: true}`; `{action: 'stop'}`. Answers come in order.
+- **Core** `api/loudness.{h,cpp}`: `LoudnessMeter` (BS.1770-4 at 48 kHz) and `LoudnessRunner` (one utility thread, a `RIG_MODE_OFFLINE` engine of its own with the
+  host's file decoders, 16-bit samples; dropped on stop or after 4 s without work). `Engine::measureLoudness` / `stopLoudness`.
+- **Shim** `measuresLoudness`, `songLoudness(patch, phrase)`, `stopLoudness()`. **Controller** `canMeasureLoudness`, `loudnessBusy`, `songLoudness(id)` (the patch as
+  it is played, Tone knob included, with `halfMemory` and the phrase's keys as `reach`), `stopLoudness`.
+- **Page** `shared/even-out.js` (PHRASE, `propose`), `even-out.js` (a run: go, stop, apply, undo), `views/v6/even-out.js` (the dialog); `ctx.levels`; the set's menu in
+  Perform (`v6-order-even`) and Edit's Backup & files, above Share.
+- **Measured** (M4): the 19 factory songs 7.4 dB apart before, 1.7 after; 0.55 s a song. While it runs it takes up to about 480 MB for a song with the grand piano, 60 MB
+  for synths. The meter: -3.01 LUFS for the standard's 0 dBFS tone in one channel, -23.0 for EBU Tech 3341 case 1.
+- **Tests**: core `loudness`; shell even-out; ui-v6 "LEVELS (D112)".

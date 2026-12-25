@@ -1579,6 +1579,27 @@ export class BridgeEngine extends EventTarget {
       deviceId: String(this._st.deviceId || 'default') };
   }
 
+  /** LEVELS (D112): true once the core said it measures a song's loudness: hello capability 'loudness' (minor 20). */
+  get measuresLoudness() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('loudness'));
+  }
+
+  /**
+   * LEVELS (D112): how loud a song is when `phrase` is played on it, by an engine beside the one that plays: no sound.
+   * @param {object} patch as prepare() takes it
+   * @param {{notes:number[][], pedal:number[][], seconds:number, tempo?:number}} phrase shared/even-out.js PHRASE
+   * @returns {Promise<{lufs?:number, peak?:number, stopped?:boolean}>} lufs absent: nothing to hear
+   */
+  songLoudness(patch, { notes, pedal, seconds, tempo = 0 }) {
+    return this._req('loudness', { action: 'measure', patch, notes, pedal, seconds, ...(tempo > 0 ? { tempo } : {}) },
+      { timeoutMs: 120000 });
+  }
+
+  /** LEVELS (D112): songs still to be measured answer {stopped: true}, and what it took is freed. */
+  stopLoudness() {
+    this._send('loudness', { action: 'stop' });
+  }
+
   /**
    * SEQ (D106): true once the core said it plays a place's own step pattern and the key note (the rows
    * slots.<i>.steps, arpSwing, keyNote and arp 'steps'): hello capability 'steps' (minor 19).

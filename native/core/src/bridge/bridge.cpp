@@ -1,12 +1,15 @@
 #include "bridge/bridge.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <stdexcept>
 #include <string>
 
 #include "api/engine.h"
+#include "api/loudness.h"  // LEVELS (D112)
 #include "bridge/json_out.h"
 #include "bridge/schema.h"
 #include "drone/drone_service.h"  // T16: config {droneFreeze}
@@ -136,7 +139,7 @@ void opHello(Engine &e, const Req &r) {
   // "midiOut" (a host that can send MIDI)
   // INTERFACE-CHANGE(SOUNDFX) D105: minor 18 = the rows slots.<i>.fx*, capability "soundFx" (17 is MIDIOUT's, D103)
   // INTERFACE-CHANGE(SEQ) D106: minor 19 = the rows slots.<i>.steps, arpSwing, keyNote and arp 'steps', capability "steps"
-  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 19).kv("engine", rig_version_string());
+  j.begin().kv("protocol", RIG_BRIDGE_PROTOCOL).kv("minor", 20).kv("engine", rig_version_string());
   j.key("caps").beginArray().elemStr("when").elemStr("testVoice").elemStr("meters").elemStr("rta");
   j.elemStr("polyphony").elemStr("bufferFrames").elemStr("slots16");
   j.elemStr("voiceLimit");  // D4 (additive, minor 2)
@@ -148,6 +151,7 @@ void opHello(Engine &e, const Req &r) {
   j.elemStr("pedalDepth");  // INTERFACE-CHANGE(ALIVE) D99
   j.elemStr("outputComp");  // INTERFACE-CHANGE(OUTCOMP) D101 (additive, minor 16)
   j.elemStr("soundFx");     // INTERFACE-CHANGE(SOUNDFX) D105 (additive, minor 18)
+  j.elemStr("loudness");    // INTERFACE-CHANGE(LEVELS) D112 (additive, minor 20): op `loudness`
   j.elemStr("noteSlot");    // INTERFACE-CHANGE(PLAYNOTES) D67 (additive, minor 8)
   if (e.model().service(SoundService::kName)) j.elemStr("sounds");  // INTERFACE-CHANGE(SOUNDS) D71 (minor 9)
   j.elemStr("noteFade").elemStr("roomCut").elemStr("noteLevel");  // INTERFACE-CHANGE(ATTACK) D72 (additive, minor 10)
@@ -634,6 +638,58 @@ void opSound(Engine &e, const Req &r) {  // SOUNDS (D71)
   reply(e, r, e.model().service<SoundService>()->op(r.m), "sound");
 }
 
+void opLoudness(Engine &e, const Req &r) {  // LEVELS (D112)
+  const std::string action = getStr(r.m, "action") ? getStr(r.m, "action") : "";
+  if (action == "stop") {
+    e.stopLoudness();
+    return ok(e, r, "{}");
+  }
+  yyjson_val *patch = yyjson_obj_get(r.m, "patch"), *notes = yyjson_obj_get(r.m, "notes"), *pedal = yyjson_obj_get(r.m, "pedal");
+  if (action != "measure") return fail(e, r, "bad-request", "loudness: unknown action " + action);
+  if (!patch || !yyjson_is_obj(patch) || !notes || !yyjson_is_arr(notes) || yyjson_arr_size(notes) > 256)
+    return fail(e, r, "bad-request", "loudness: patch and up to 256 notes required");
+  LoudnessJob job;
+  if (char *s = yyjson_val_write(patch, 0, nullptr)) {
+    job.patch = s;
+    std::free(s);
+  }
+  job.tempo = getNum(r.m, "tempo", 0);
+  job.seconds = std::clamp(getNum(r.m, "seconds", 10), 1.0, 60.0);
+  const auto at = [](yyjson_val *list, std::size_t k, double dflt) {
+    yyjson_val *v = yyjson_arr_get(list, k);
+    return v && yyjson_is_num(v) ? yyjson_get_num(v) : dflt;
+  };
+  std::size_t i, n;
+  yyjson_val *row;
+  yyjson_arr_foreach(notes, i, n, row) {
+    if (!yyjson_is_arr(row)) continue;
+    LoudnessJob::Note x;
+    x.at = std::clamp(at(row, 0, 0), 0.0, 60.0);
+    x.note = static_cast<int>(std::clamp(at(row, 1, 60), 0.0, 127.0));
+    x.length = std::clamp(at(row, 2, 0.5), 0.01, 60.0);
+    x.velocity = static_cast<int>(std::clamp(at(row, 3, 80), 1.0, 127.0));
+    job.notes.push_back(x);
+  }
+  if (pedal && yyjson_is_arr(pedal) && yyjson_arr_size(pedal) <= 256)
+    yyjson_arr_foreach(pedal, i, n, row)
+      if (yyjson_is_arr(row)) job.pedal.emplace_back(std::clamp(at(row, 0, 0), 0.0, 60.0), at(row, 1, 0) > 0);
+  Req back;
+  back.hasId = r.hasId;
+  back.id = r.id;
+  back.op = r.op;
+  e.measureLoudness(std::move(job), [&e, back](LoudnessResult x) {
+    JsonOut j;
+    if (!x.ok) j.begin().kvBool("stopped", true).end();
+    else {
+      j.begin();
+      if (std::isfinite(x.lufs)) j.kv("lufs", x.lufs);  // absent: nothing to hear
+      if (std::isfinite(x.peakDb)) j.kv("peak", x.peakDb);
+      j.end();
+    }
+    ok(e, back, j.take());
+  });
+}
+
 }  // namespace
 
 void Bridge::dispatch(const Req &r) {
@@ -669,6 +725,8 @@ void Bridge::dispatch(const Req &r) {
     opMidi(e_, r);
   else if (r.op == "sound")
     opSound(e_, r);
+  else if (r.op == "loudness")
+    opLoudness(e_, r);
   else if (r.op == "__throw" && (e_.config().flags & RIG_FLAG_TEST_API))
     throw std::runtime_error("test");
   else if (r.op == "__webPolyphony" && (e_.config().flags & RIG_FLAG_TEST_API)) {

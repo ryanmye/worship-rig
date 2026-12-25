@@ -50,6 +50,7 @@ import { panelsTests } from './panels.tests.mjs';
 import { shareTests } from './share.tests.mjs';
 import { checkTests } from './check.tests.mjs';
 import { knobTests } from './knob.tests.mjs';
+import { evenOutTests } from './even.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1454,6 +1455,7 @@ try {
   await shareTests({ T, page, ev, until, tid, assert });
   await checkTests({ T, page, ev, until, tid, assert }); // CHECK (D111)
   await knobTests({ T, page, ev, until, tid, settled, assert }); // KNOB (D109)
+  await evenOutTests({ T, page, ev, until, tid, assert }); // LEVELS (D112)
 
   await T('screenshots: 1280×800 Sanctuary, 2 / 5 / 7 instruments', async () => {
     await ev(() => window.__rig.ctx.setView('perform'));
