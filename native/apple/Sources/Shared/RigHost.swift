@@ -139,7 +139,6 @@ final class RigHost: NSObject, ObservableObject {
         navigation = navDelegate
         library = libraryHandler
         files = filesHandler
-        infoHandler.output = { [weak self] done in self?.audio?.outputState(done) ?? done([:]) } // CHECK (D111)
         bus = busHandler
         if selfTest != nil { busHandler.persist = false } // the self-test never reads or writes the remote setting
         samples = samplesHandler
@@ -246,6 +245,7 @@ final class RigHost: NSObject, ObservableObject {
         RigPower.shared.take(.display)
         RigPaths.ensureDirectories()
         audio = RigAudio(host: self)
+        infoHandler.output = { [weak self] done in self?.audio?.outputState(done) ?? done([:]) } // CHECK (D111)
         midi = RigMIDI(host: self)
         createEngine()
         pads.restore() // lane N4: RIG_PADS_DIR or the saved folder, to the core before the page's first listPads
