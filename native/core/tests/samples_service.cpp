@@ -247,6 +247,19 @@ TEST_SUITE("samples_service") {
     CHECK(fd[0].decodeOpts.maxSec == 30);
   }
 
+  TEST_CASE("USERKIND: the list says a pack's category where it names no group") {
+    const std::string dir = tmpDir("_userkind");
+    writeTone(dir + "/k_C4.wav", 261.6);
+    const std::string manifest = dir + "/manifest.json", rest = R"(,"layers":[{"files":{"C4":"k_C4.wav"}}]})";
+    writeText(manifest, R"([{"id":"a","category":"Pad")" + rest + R"(,{"id":"b","category":"pad","group":"Box / Pianos")" + rest +
+                            R"(,{"id":"c")" + rest + "]");
+    Env e(RIG_REPO_DIR "/app", manifest);
+    const std::string all = e.svc->userCatalogueJson();
+    CHECK(all.find(R"({"category":"pad",)") == 0);
+    CHECK(all.find("category", 5) == std::string::npos);
+    CHECK(all.find(R"("group":"Box / Pianos")") != std::string::npos);
+  }
+
   TEST_CASE("HALFMEM: a My Samples rescan that turns storage int16 on: estimates and new decodes at 2 bytes") {
     const std::string dir = tmpDir("_halfmem");
     writeTone(dir + "/k_C4.wav", 261.6);  // 4410 frames, mono

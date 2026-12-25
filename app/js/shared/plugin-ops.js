@@ -24,6 +24,7 @@ export const PLUGIN_EXCLUDED = Object.freeze({
   'scenes.take': 'edits a song\'s snapshots',
   record: 'writes a recording to disk',
   restartAudio: 'restarts the audio engine',
+  checkSet: 'reads the computer\'s state',
   revert: 'rewrites the song to its saved state',
 });
 

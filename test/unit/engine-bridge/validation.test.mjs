@@ -80,7 +80,7 @@ test('hello with the wrong protocol rejects; the engine reports itself unavailab
   await assert.rejects(r.engine._link.request('hello', { protocol: 7, app: 'x' }), (e) => e.code === 'protocol');
 });
 
-test('driving every contracted member sends only valid messages and covers all 15 ops', async () => {
+test('driving every contracted member sends only valid messages and covers all 16 ops', async () => {
   const r = rig({ channels: 4 });
   const e = r.engine;
   await e.start();
@@ -140,6 +140,11 @@ test('driving every contracted member sends only valid messages and covers all 1
   await e.pluginSound('play', { ref: 'p/rain', loop: true, gain: 0.5, fade: 2, junk: 1 });
   assert.deepEqual(await e.pluginSound('set', { ref: 'p/rain', gain: 0.2 }), { playing: true });
   await e.pluginSound('stop', { owner: 'p', fade: 1 });
+  // LEVELS (D112)
+  const loud = await e.songLoudness({ slots: [{ instrument: { type: 'synth', id: 'warm-pad' }, gain: 0.5 }] },
+    { notes: [[0, 60, 1, 80]], pedal: [[0, 1]], seconds: 2, tempo: 72 });
+  assert.ok(loud.lufs < loud.peak && loud.peak < 0);
+  e.stopLoudness();
   assert.deepEqual(await e.pluginSound('set', { ref: 'p/rain', gain: 0.2 }), { playing: false });
   const heard = [];
   e.addEventListener('sound', (x) => heard.push(x.detail));

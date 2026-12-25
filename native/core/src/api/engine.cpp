@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstring>
 
+#include "api/loudness.h"
 #include "api/registry.h"
 #include "bridge/bridge.h"
 #include "graph/test_points.h"
@@ -152,6 +153,7 @@ Engine *Engine::create(const rig_config &cfg, rig_status *err) {
 }
 
 Engine::~Engine() {
+  loudness_.reset();  // LEVELS (D112): its thread answers through onControl()
   if (extSvc_) extSvc_->hub().detach();  // AUHOST (D90): the shell's threads post nothing from here
   if (wakeLink_) {  // mackit O1: decode workers outlive wake_ (they die with model_): unhook them first
     std::lock_guard<std::mutex> lk(wakeLink_->mu);
@@ -179,6 +181,16 @@ Engine::~Engine() {
   while (graph_.popGarbage(ev)) freeGarbage(ev);
   Command c;
   while (cmdQ_.pop(c)) freeCommandPayload(c);
+}
+
+void Engine::measureLoudness(LoudnessJob job, std::function<void(LoudnessResult)> done) {
+  if (!loudness_) loudness_ = std::make_unique<LoudnessRunner>(cfg_);
+  loudness_->measure(std::move(job), model_.paths().userManifest,
+                     [this, tell = std::move(done)](LoudnessResult r) { onControl([tell, r] { tell(r); }); });
+}
+
+void Engine::stopLoudness() {
+  if (loudness_) loudness_->stop();
 }
 
 void Engine::at(double t, std::function<void(double)> fn) {

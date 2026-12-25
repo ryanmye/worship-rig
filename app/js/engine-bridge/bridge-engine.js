@@ -545,7 +545,7 @@ export class BridgeEngine extends EventTarget {
           phase: 'preload', decodedMB: m.decodedMB, pinnedMB: m.pinnedMB, deferred: m.deferred,
         });
       case 'instruments':
-        return this._refreshInstruments().then(() => this._emit('instruments', { count: this._instruments.length }),
+        return this._refreshInstruments(false, true).then(null,
           (err) => this._warn(`engine.listInstruments failed: ${err && err.message}`));
       case 'samples': {
         // O-AW-4: the core sends this itself now (after a preload's / prepare's decodes, after a pin re-warm). A
@@ -661,9 +661,12 @@ export class BridgeEngine extends EventTarget {
     );
   }
 
-  async _refreshInstruments(reload = false) {
+  async _refreshInstruments(reload = false, tell = false) {
     const list = await this._req('get', reload ? { what: 'instruments', reload: true } : { what: 'instruments' });
+    const was = JSON.stringify(this._instrumentsAll);
     this._setInstruments(Array.isArray(list) ? list : []);
+    // the core says nothing when the list is complete (the start, a Rescan): whoever used the old one hears it here
+    if (tell || JSON.stringify(this._instrumentsAll) !== was) this._emit('instruments', { count: this._instruments.length });
     return this._instruments;
   }
 
@@ -1577,6 +1580,27 @@ export class BridgeEngine extends EventTarget {
     const channels = Number(this._st.channels) || 2;
     return { available: this.outputsAvailable, channels, pairs: Math.max(1, Math.floor(channels / 2)),
       deviceId: String(this._st.deviceId || 'default') };
+  }
+
+  /** LEVELS (D112): true once the core said it measures a song's loudness: hello capability 'loudness' (minor 20). */
+  get measuresLoudness() {
+    return !!(this._info && Array.isArray(this._info.caps) && this._info.caps.includes('loudness'));
+  }
+
+  /**
+   * LEVELS (D112): how loud a song is when `phrase` is played on it, by an engine beside the one that plays: no sound.
+   * @param {object} patch as prepare() takes it
+   * @param {{notes:number[][], pedal:number[][], seconds:number, tempo?:number}} phrase shared/even-out.js PHRASE
+   * @returns {Promise<{lufs?:number, peak?:number, stopped?:boolean}>} lufs absent: nothing to hear
+   */
+  songLoudness(patch, { notes, pedal, seconds, tempo = 0 }) {
+    return this._req('loudness', { action: 'measure', patch, notes, pedal, seconds, ...(tempo > 0 ? { tempo } : {}) },
+      { timeoutMs: 120000 });
+  }
+
+  /** LEVELS (D112): songs still to be measured answer {stopped: true}, and what it took is freed. */
+  stopLoudness() {
+    this._send('loudness', { action: 'stop' });
   }
 
   /**

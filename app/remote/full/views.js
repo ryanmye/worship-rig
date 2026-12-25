@@ -38,7 +38,8 @@ export const CONTROLLER_DETECTED = Object.freeze(['resumeAudio', 'eqAudition', '
   'slotAnalysers', 'auditionNote', 'userSamplePacks', // MENU900: the source tags' pack folders (Mac only)
   'previewInstrument', 'endPreview', // PREVIEW: the chooser's live preview plays on the Mac's keyboard (Mac only)
   'outputRouting', // OUT: the Output row of a sound and the drone; hidden here, the interface is the Mac's
-  'midiOutRouting']); // MIDIOUT (D103): the MIDI out row: likewise
+  'midiOutRouting', // MIDIOUT (D103): the MIDI out row: likewise
+  'canMeasureLoudness', 'songLoudness']); // LEVELS (D112): the Mac's core measures, its own dialog asks
 
 /**
  * Link one stylesheet from the build's root under `attr` (once) and wait for it.
@@ -196,6 +197,14 @@ export async function mountViews(els, o) {
     // signature to the song are for full access (views/chart/import.js chartReview reads it at each review)
     get chartOffers() {
       return o.tier() === 'trusted';
+    },
+    // CHECK (D111): the Mac looks (codes only come back); here only the harmless button works. Full access, as every act
+    check: {
+      open() {
+        if (!trusted()) return void o.toast('Reading what isn’t right needs full access. Ask for it at the Mac.', 'warn');
+        import('../../js/views/v6/check.js').then((m) => m.checkDialog(ctx, { phone: true, device: 'Mac',
+          read: () => controller.checkSet(), fix: (id) => id === 'restart' && controller.restartAudio() }));
+      },
     },
     // UI-11: a tap on the Notes module's text edits it; Control reads them only (D52: Charts & notes writes notes)
     get canEditNotes() {

@@ -195,7 +195,10 @@ async function interact(page, tag, w) {
   // tabs: arrows, Home, End
   await page.focus('#t-cue');
   await page.keyboard.press('ArrowRight');
-  check(await attr('#t-scenes', 'aria-selected') === 'true', `${tag}: ArrowRight selects Scenes`);
+  check(await page.isVisible('#p-ready') && await page.$eval('#p-ready img', (i) => i.decode().then(() => i.naturalWidth > 0)),
+    `${tag}: ArrowRight selects Before Sunday, with its picture`);
+  await page.keyboard.press('ArrowRight');
+  check(await attr('#t-scenes', 'aria-selected') === 'true', `${tag}: ArrowRight again selects Scenes`);
   check(await page.evaluate(() => document.activeElement.id) === 't-scenes', `${tag}: ArrowRight moves focus`);
   check(await focusRing(), `${tag}: focus ring on a tab`);
   check(await page.isVisible('#p-scenes') && !(await page.isVisible('#p-cue')), `${tag}: Scenes panel shown alone`);

@@ -10,6 +10,11 @@
 // (test/unit/native-shell); keep the Swift side to argument checks and native calls.
 import Foundation
 import WebKit
+#if os(macOS)
+import IOKit.ps
+#else
+import UIKit
+#endif
 
 /// One feature of window.rig: the `{m}` methods it answers. Called on the main thread; `reply` must be called once,
 /// on the main thread, with a property-list value (dictionary, array, string, number, NSNull) or an error string.
@@ -88,14 +93,53 @@ enum RigShellScripts {
 /// home, as 1.x; null on the iPad on purpose, so Settings › My Samples reads the folder from /api/user-samples, which gives
 /// the Files name, not the container path (n1-skeptic O3); userSampleRoots are RigPaths' (n0-skeptic).
 final class RigInfo: RigShellFeature {
-    let methods: [String] = ["getInfo"]
+    let methods: [String] = ["getInfo", "readiness"]
     /// The pad folder in use (RigPads.root), set by RigHost; nil = none.
     var padsRoot: () -> String? = { nil }
+    /// RigAudio.outputState, set by RigHost.
+    var output: (@escaping ([String: Any]) -> Void) -> Void = { $0([:]) }
 
     func handle(_ m: String, _ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
+        if m == "readiness" { return output { [self] in reply(readiness($0), nil) } }
         var i = Self.info()
         if let p = padsRoot() { i["padsRoot"] = p }
         reply(i, nil)
+    }
+
+    /// CHECK (D111): what this Mac or iPad says about itself, all of it readable without a permission; what can't be
+    /// read is left out. {battery? {percent} only while on battery, lowPower, freeBytes?, muted?, outputAway?}
+    private func readiness(_ output: [String: Any]) -> [String: Any] {
+        var r = output
+        r["lowPower"] = ProcessInfo.processInfo.isLowPowerModeEnabled
+        if let p = Self.batteryPercent() { r["battery"] = ["percent": p] }
+        var dir = RigPaths.recordingsDir // it is made with the first recording: its volume then
+        while !FileManager.default.fileExists(atPath: dir.path), dir.pathComponents.count > 1 { dir.deleteLastPathComponent() }
+        let free = try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        // a disk that isn't the startup one answers 0 to the first: what is plainly free there
+        if let b = free?.volumeAvailableCapacityForImportantUsage, b > 0 { r["freeBytes"] = Double(b) }
+        else if let b = free?.volumeAvailableCapacity { r["freeBytes"] = Double(b) }
+        return r
+    }
+
+    /// Charge while on battery; nil when plugged in, without a battery, or not known.
+    static func batteryPercent() -> Int? {
+        #if os(macOS)
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              (IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String?) == kIOPSBatteryPowerValue,
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+        for s in list {
+            guard let d = IOPSGetPowerSourceDescription(info, s)?.takeUnretainedValue() as? [String: Any],
+                  (d[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType,
+                  let now = d[kIOPSCurrentCapacityKey] as? Int, let most = d[kIOPSMaxCapacityKey] as? Int, most > 0
+            else { continue }
+            return now * 100 / most
+        }
+        return nil
+        #else
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        guard UIDevice.current.batteryState == .unplugged, UIDevice.current.batteryLevel >= 0 else { return nil }
+        return Int((UIDevice.current.batteryLevel * 100).rounded())
+        #endif
     }
 
     static var userSamplesDir: Any {

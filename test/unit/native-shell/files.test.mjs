@@ -47,6 +47,21 @@ function el(tag, attrs = {}, href) {
   };
 }
 
+test('SHARE: shareText hands the file and the button’s place to the share sheet; not on Windows', async () => {
+  const { win, handler } = filesWindow();
+  handler.postMessage = ((f) => (b) => (b.m === 'shareFile' ? (handler.calls.push(structuredClone(b)), Promise.resolve({ shared: true }))
+    : f(b)))(handler.postMessage);
+  assert.deepEqual(plain(await win.rig.shareText('Sunday.rigset', '{}', { x: 10, y: 20, width: 90, height: 44 })), { shared: true });
+  assert.deepEqual(plain(handler.calls), [{ name: 'Sunday.rigset', text: '{}', x: 10, y: 20, width: 90, height: 44, m: 'shareFile' }]);
+  const pc = loadShell({ config: { platform: 'windows' } }).win;
+  assert.deepEqual([typeof pc.rig.shareText, typeof pc.rig.openedFile], ['undefined', 'undefined']);
+  assert.equal(typeof win.rig.openedFile, 'function');
+  const swift = fs.readFileSync(SWIFT_FILES, 'utf8') + fs.readFileSync(SWIFT_FILES.replace('RigFiles', 'RigLibrary'), 'utf8');
+  for (const m of ['shareFile', 'openedFile']) assert.match(swift, new RegExp(`methods: \\[String\\] = \\[[^\\]]*"${m}"`));
+  const yml = fs.readFileSync(path.join(ROOT, 'native/apple/project.yml'), 'utf8');
+  assert.equal(yml.split('public.filename-extension: [rigset]').length - 1, 2, 'the Mac and the iPad open the file');
+});
+
 test('saveText: one saveFile call with the name and the text; the reply comes back as is', async () => {
   const saveFile = (b) => ({ saved: true, name: b.name, path: `/Users/r/${b.name}` });
   const { win, handler } = filesWindow({ saveFile });
@@ -160,7 +175,7 @@ test('not the native shell: no saveText, no listener (Chrome / Electron keep the
 
 test('Swift side: RigFiles answers saveFile, caps at the same size, and reads text or base64', () => {
   const swift = fs.readFileSync(SWIFT_FILES, 'utf8');
-  assert.match(swift, /let methods: \[String\] = \["saveFile"\]/);
+  assert.match(swift, /let methods: \[String\] = \["saveFile", "shareFile"\]/);
   assert.match(swift, /static let maxBytes = 64 \* 1024 \* 1024/);
   const js = fs.readFileSync(path.join(ROOT, 'app/js/native-shell/30-files.js'), 'utf8');
   assert.match(js, /var MAX_BYTES = 64 \* 1024 \* 1024;/);

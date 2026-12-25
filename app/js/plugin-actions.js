@@ -33,6 +33,8 @@ export { cleanPluginText, cleanPluginName };
 
 /** How long the remote-host instance lives with no plugin act (it watches the store while it lives). */
 export const IDLE_MS = 60000;
+/** Several changes of the list of sounds in this time are one new state (ms). */
+const LIST_MS = 150;
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -68,7 +70,28 @@ export function createPluginActions(o) {
   const lastSent = new Map();
   const emit = typeof o.emit === 'function' ? o.emit : () => {};
 
+  // INSTLIST (2.13): only a snap carries the list of sounds, so a list that changes later (My Samples read after the
+  // plugins started) left their places with the ids for names. `listed`: the list the mirror's snap was made from.
+  let listed = null;
+  let relist = null;
+  const listNow = () => {
+    try {
+      return JSON.stringify((o.engine?.listInstruments?.() || []).map((x) => [x?.ref?.type, x?.ref?.id, x?.name, x?.group, x?.category]));
+    } catch {
+      return listed;
+    }
+  };
+  const onList = () => {
+    if (relist !== null || !mirror.lib) return; // the next snap has it
+    relist = timers.setTimeout(() => {
+      relist = null;
+      if (host && mirror.lib && listNow() !== listed) askSnapshot();
+    }, LIST_MS);
+    relist?.unref?.();
+  };
+
   const askSnapshot = () => {
+    listed = listNow();
     // the server's own notice (from.device null): remote-host publishes a snap at once, synchronously
     host?.receive({ device: null }, { t: 'need', what: 'snapshot' });
   };
@@ -92,6 +115,8 @@ export function createPluginActions(o) {
   };
 
   const start = () => {
+    o.engine?.addEventListener?.('instruments', onList);
+    o.controller?.addEventListener?.('user-samples', onList); // a Rescan
     base = typeof o.baseline === 'function' ? lateBaseline(o.baseline) : null;
     host = make({
       store: o.store, controller: o.controller, engine: o.engine || null,
@@ -109,6 +134,10 @@ export function createPluginActions(o) {
   const stop = () => {
     if (idle !== null) timers.clearTimeout(idle);
     idle = null;
+    if (relist !== null) timers.clearTimeout(relist);
+    relist = null;
+    o.engine?.removeEventListener?.('instruments', onList);
+    o.controller?.removeEventListener?.('user-samples', onList);
     if (host) {
       try {
         host.dispose();

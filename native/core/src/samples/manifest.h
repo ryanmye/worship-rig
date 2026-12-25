@@ -57,6 +57,7 @@ struct SamplerDef {
   double release = 0.12, gainTrimDb = 0;
   int undampedFrom = -1;  // -1 = off
   double widthDefault = 1;
+  std::string category;  // USERKIND: of an entry that names no `group` of its own, else empty
   double maxSec = 0;  // 0 = the legacy 10 s / 16 s rule
   bool hasDecodeOpts = false;
   DecodeOpts decodeOpts;

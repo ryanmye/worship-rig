@@ -81,7 +81,7 @@ function fakeWindow({ handler = true } = {}) {
 }
 
 test('the Swift file has no interpolation or escapes inside the JS (raw strings only)', () => {
-  for (const name of ['pageHook', 'bootProbe', 'importProbe', 'packsProbe', 'shellProbe', 'filesProbe',
+  for (const name of ['pageHook', 'bootProbe', 'importProbe', 'packsProbe', 'shellProbe', 'filesProbe', 'setlistProbe',
     'samplesProbe', 'appProbe', 'menubarProbe', 'miniProbe', 'remoteV2Probe', 'hotkeysProbe',
     'samplesDeleteProbe']) {
     const body = rawString(name);

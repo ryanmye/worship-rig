@@ -297,6 +297,7 @@ export const ACTIONS = Object.freeze({
   stopClick: { args: [] },
   record: { args: [], ret: 'record' },
   restartAudio: { args: [] },
+  checkSet: { args: [], ret: 'check' }, // CHECK (D111): what isn't right with the set, as codes
   addFromBank: { args: ['str', { opts: { select: 'bool' } }], ret: 'result' },
   tryBankSong: { args: ['str'], ret: 'result' },
   backFromTrial: { args: [], ret: 'result' },
@@ -325,6 +326,7 @@ const retCode = (e) => (typeof e === 'string' && CODE_RE.test(e) ? e : 'failed')
  * Fixed shapes, no free text (a recording's path, a pack problem quoting a folder): 'none' → null; 'bool'; 'int';
  * 'id' (an id-like string); 'scalar' (boolean, number, null or an id-like string; anything else null); 'result'
  * ({ok, id?, existing?, selected?, empty?, notified?, error?}); 'record' ({ok, recording?, cancelled?, error?}).
+ * 'check' ({ok, songs, heard, list} of codes, song ids and numbers: CHECK).
  * An error that is not a code ('perform-locked', 'no-trial') becomes 'failed'.
  * @param {string} kind
  * @param {*} v
@@ -349,6 +351,15 @@ export function shapeReturn(kind, v) {
       for (const k of flags) if (typeof v[k] === 'boolean') out[k] = v[k];
       if (v.error !== undefined && v.error !== null) out.error = retCode(v.error);
       return out;
+    }
+    case 'check': { // CHECK (D111): {ok, songs, heard, list:[{id, level, songs?, n?, fix?}]}
+      if (!isObj(v) || !Array.isArray(v.list)) return null;
+      const code = (x) => (typeof x === 'string' && CODE_RE.test(x) ? x : null);
+      return { ok: v.ok === true, songs: Number.isInteger(v.songs) ? v.songs : 0,
+        heard: { key: v.heard?.key === true, pedal: v.heard?.pedal === true },
+        list: v.list.slice(0, 40).filter((x) => isObj(x) && code(x.id)).map((x) => ({ id: x.id, level: x.level === 'bad' ? 'bad' : 'look',
+          ...(Array.isArray(x.songs) ? { songs: x.songs.filter((s) => typeof s === 'string' && RET_ID_RE.test(s)).slice(0, 60) } : {}),
+          ...(Number.isFinite(x.n) ? { n: x.n } : {}), ...(code(x.fix) ? { fix: x.fix } : {}) })) };
     }
     default:
       return retScalar(v === undefined ? null : v);

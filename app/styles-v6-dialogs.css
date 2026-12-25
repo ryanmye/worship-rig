@@ -126,6 +126,65 @@ body.v6-learning .v6-learnable input[type="range"] { pointer-events: none; }
 .v6 .v6-dlg .btn.plate { background: linear-gradient(var(--plate-top, var(--accent)), var(--plate-bot, var(--accent)));
   color: var(--accent-ink); border-color: transparent; }
 
+/* ---- SHARE (D110): Share setlist, and what a received one brings (share.js): a layer of its own over any view */
+.v6.v6-share { position: fixed; inset: 0; z-index: 60; height: auto; padding: 0; background: none; }
+/* PANIC stays over it, as over the chart's dialogs */
+body:has(> .v6-share) .btn-panic { position: relative; z-index: 61; }
+.v6 .v6-share-h { margin: 0; font: 800 20px var(--v6-book); overflow-wrap: anywhere; }
+.v6 .v6-share-words { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; cursor: pointer; }
+.v6 .v6-share-words input { width: 22px; height: 22px; accent-color: var(--accent); }
+.v6 .v6-share-list { margin: -8px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.v6 .v6-share-list b { color: var(--text); }
+.v6 .v6-recv-body { flex: 0 1 auto; min-height: 88px; overflow: hidden auto; display: flex; flex-direction: column; gap: 10px; }
+.v6 .v6-recv-songs { margin: 0; padding: 0; list-style: none; counter-reset: n; display: flex; flex-direction: column; }
+.v6 .v6-recv-songs li { counter-increment: n; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: baseline;
+  gap: 0 8px; padding: 7px 2px; border-bottom: 1px solid var(--line); }
+.v6 .v6-recv-songs li::before { content: counter(n); color: var(--faint); font-size: 12px; }
+.v6 .v6-recv-songs b { font: 700 15px var(--v6-book); overflow-wrap: anywhere; }
+.v6 .v6-recv-songs .k { color: var(--accent-text, var(--accent)); font-weight: 800; }
+.v6 .v6-recv-songs small { grid-column: 2 / 4; color: var(--muted); font-size: 12.5px; }
+.v6 .v6-recv-songs li:not([data-how="yours"]) small { color: var(--accent-text, var(--accent)); }
+.v6 .v6-recv-songs .skipped b { text-decoration: line-through; color: var(--faint); }
+/* LEVELS (D112): Even out this set */
+.v6 .v6-even-songs { margin: 0; padding: 0; list-style: none; }
+.v6 .v6-even-songs li { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: center; gap: 2px 12px; min-height: 52px;
+  padding: 6px 2px; border-top: 1px solid var(--line); }
+.v6 .v6-even-songs li:first-child { border-top: 0; }
+.v6 .v6-even-songs b { grid-column: 1; font: 700 15px var(--v6-book); overflow-wrap: anywhere; }
+.v6 .v6-even-songs small { grid-column: 1; min-height: 17px; color: var(--muted); font-size: 12.5px; }
+.v6 .v6-even-songs li:not(.fine) small { color: var(--accent-text, var(--accent)); }
+.v6 .v6-even-songs li.now b { color: var(--accent-text, var(--accent)); }
+.v6 .v6-even-line { grid-column: 1; position: relative; height: 10px; margin: 0 8px; border-bottom: 2px solid var(--line-2); }
+.v6 .v6-even-line::after { content: ''; position: absolute; left: calc(50% - 1px); top: 3px; width: 2px; height: 12px; background: var(--line-2); }
+.v6 .v6-even-line i { position: absolute; z-index: 1; top: 5px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; }
+.v6 .v6-even-line i[hidden] { display: none; }
+.v6 .v6-even-line .was { border: 2px solid var(--muted); background: var(--panel); box-sizing: border-box; }
+.v6 .v6-even-line .is { background: var(--accent); }
+.v6 .v6-even-one { grid-column: 2; grid-row: 1 / 4; min-height: 44px; }
+.v6 .v6-even-one[hidden] { display: none; }
+.v6 .v6-recv-missing { margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.v6 .v6-recv-missing li { padding: 5px 2px; color: var(--muted); }
+.v6 .v6-recv-missing b { color: var(--text); }
+.v6 .v6-recv-missing small { display: block; font-size: 12.5px; }
+
+/* ---- CHECK (D111): Ready for Sunday? (check.js), on SHARE's layer */
+.v6 .v6-chk-ok { display: flex; align-items: center; gap: 12px; margin: 0; padding: 14px; border-radius: 12px; font: 700 17px var(--v6-book);
+  color: var(--v6-ok, var(--ok)); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.v6 .v6-chk-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.v6 .v6-chk-try .v6-chk-dot:not(.on) { box-shadow: inset 0 0 0 2px var(--muted); }
+.v6 .v6-chk-ok .v6-chk-dot, .v6 .v6-chk-dot.on { background: var(--ok); }
+.v6 .v6-chk-list { flex: 0 1 auto; min-height: 60px; margin: 0; padding: 0; list-style: none; overflow: hidden auto; }
+.v6 .v6-chk-list li { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.v6 .v6-chk-list li[data-level="bad"] .v6-chk-dot { background: var(--danger, #e5484d); }
+.v6 .v6-chk-list li[data-level="look"] .v6-chk-dot { background: var(--warn, var(--accent)); }
+.v6 .v6-chk-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; overflow-wrap: anywhere; }
+.v6 .v6-chk-t b { font: 700 15px var(--v6-book); }
+.v6 .v6-chk-t small { color: var(--muted); font-size: 13px; }
+.v6 .v6-chk-list .btn { flex: none; min-height: 44px; padding: 0 14px; font-size: 13px; }
+.v6 .v6-chk-try { display: flex; flex-wrap: wrap; gap: 6px 22px; color: var(--muted); font-size: 14px; }
+.v6 .v6-chk-try span { display: flex; align-items: center; gap: 8px; }
+.v6 .v6-chk-try .on { color: var(--text); }
+
 /* ---- the song menu (mock_dialogs.css .songmenu / .mi) */
 .v6 .v6-songmenu-btn { flex: none; min-width: 44px; padding: 0; font-size: 20px; font-weight: 800; line-height: 1; }
 .v6 .v6-songmenu-btn.open { color: var(--accent-ink);

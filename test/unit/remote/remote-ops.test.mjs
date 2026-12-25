@@ -153,7 +153,7 @@ test('round 2 N2-2: shapeReturn keeps fixed shapes and drops free text', () => {
   assert.deepEqual(shapeReturn('result', { ok: false, error: `${path}: unreadable` }), { ok: false, error: 'failed' });
   assert.deepEqual(shapeReturn('result', { ok: false, error: 'no-trial' }), { ok: false, error: 'no-trial' });
   for (const [name, row] of [...Object.entries(HELPERS), ...Object.entries(ACTIONS)]) {
-    assert.ok(row.ret === undefined || ['none', 'bool', 'int', 'id', 'scalar', 'result', 'record'].includes(row.ret),
+    assert.ok(row.ret === undefined || ['none', 'bool', 'int', 'id', 'scalar', 'result', 'record', 'check'].includes(row.ret),
       name);
   }
   assert.equal(ACTIONS.record.ret, 'record');

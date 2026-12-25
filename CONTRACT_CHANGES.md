@@ -19165,3 +19165,89 @@ Tests: phase1/shell/place-keys, unit/v6/set-edits, ui-v6 "SETS (D102)", remote-f
   | tremolo in time: loudest to softest | 8.0 dB | 3.7 dB |
   | compressor on a piano: gain from, to; highest peak | -4.7, +6.1 dB; +3.1 dB | -2.7, +1.6 dB; +0.5 dB |
 - **Tests**: core `soundfx`; shell soundfx; unit params, engine-bridge outputs; ui-v6-edit "SOUNDFX".
+
+## SHARE (2.13): a setlist as one file for somebody else on the team (D110)
+
+- **The file** `<set's name>.rigset` (`shared/share-setlist.js`): `{app, kind:'setlist', schema: 1000, songs: {}, exportedAt, shared: {schema, songs:{s1:…}, songOrder,
+  setlists:{set1:{name, songIds, skip?, keys?, padFade?}}, setlistOrder, sounds:{'<type>:<id>':{name, kind}}}}`. The schema is read inside `shared`; the outside makes Rig 1.0 to
+  2.12, which would offer to put a renamed .json in their library's place, refuse it ("made by a newer version") and change nothing. Songs are copied by a list of fields (`SONG_FIELDS`); an unknown
+  field doesn't travel. Left out: ids, histories, the plugin mark, `slots[].keyboard / channel / output / midiOut`, `drone.output`, an Audio Unit's `state`,
+  the chart's file name, any text that is a file path (except in names, notes and charts); no settings, no audio.
+- **`app/js/share-setlist.js`** `createShareSetlist({store, instruments, pads, now})`: `file`, `behind`, `hasWords`, `look(text)` → `{doc, plan}`, `add(doc,
+  {open})`, `undo()`, `restore()`; `readSetlistFile(text)`. `plan.songs[].how`: `yours` (same name and content; another key becomes the place's, D102), `new`,
+  `beside` ("Name (Set)"). Main gives views `ctx.share` `{send(id), receive(text) → boolean, receiveFile(file)}`; the phone's ctx has none.
+- **New optional fields**, only in songs that came with a missing sound: `slots[].wanted` `{instrument, params, name, kind, by}`, `drone.wanted` `{type, id}`. The engine gets
+  the stand-in in `instrument`; `restore()` puts the wanted sound back when `listInstruments()` has it, unless the place has another sound by then.
+- `store.importJSON`: `kind:'setlist'` is always refused, in words. `nestsDeeperThan` is exported.
+- `modalDialog` `o.stays`: not closed by a song change.
+- **Shell** (Mac, iPad; not Windows): `rig.shareText(name, text, rect)` → `rigShell shareFile` (NSSharingServicePicker / UIActivityViewController);
+  `rig.openedFile()` and the menu id `openedFile`. A `.rigset`, or a .json of that kind, opened from outside no longer asks to replace the library.
+  project.yml: exported type `com.ryanmye.worshiprig.setlist` (public.json), opened by both apps. Self-test step `setlist-file`.
+- A file dropped on the window: a setlist opens, anything else is refused in words (Windows: drop.js takes `.rigset` too).
+
+Tests: unit/v6/share-setlist, native-shell files + polyfill, selftest-scripts, ui-v6 "SHARE (D110)".
+
+## KNOB (2.13): one knob per sound (D109)
+
+- **PARAMS**: `slots.<i>.knob` -1..1, 0 = absent. New flag `page`: the page's own row, never sent to an engine and not in `engine-api.json` (135 rows as
+  before; contract, bridge and core unchanged).
+- **`shared/one-knob.js`** (pure): `knobKind(meta)`, `knobEnds`, `knobWord`, `knobRows(slot, meta, k)` = the slot-relative rows with the knob in them (at 0 the
+  slot's own), `knobSlot`. The high shelf goes into a free band of the EQ (without one the highest shelf moves). Within 0.03 of the middle is the middle.
+- **`js/knob.js`** (`createKnob`), used by the controller only: `patch()` in `enginePatch` (prepare, preload), `committed()` at both commits, `expand(path, value)` in
+  `call('setParam')`: the song's value goes in, what the engine should hear comes out, for whoever sends it (diff, fader, snapshot glide, learned knob). The
+  first turn after a commit sends the EQ whole, because songs from before the bands keep it in the old rows.
+- **Snapshots**: a slot entry's `knob` (0 included), in `mixOf`, so it glides as a send does, over bars too; one saved before 2.13 leaves the song's.
+- **Store**: an instrument write drops `knob` with `params`; the chooser's preview does the same. `DIFF_WATCH` has it.
+- **Views**: `views/v6/one-knob.js` (`knobDial`, `oneKnob`); `v6-knob-<i>`, `v6e-knob`; `instrumentNames().entry(ref)`; Learn mode.
+- **Levels** from `tools/knob/levels.mjs` through the real core (43 sounds of the app, and the strings, brass, woodwinds and bass packs): at most 1.2 dB off the
+  middle for the app's own. At the ends, 2 to 6 kHz: piano -12..-22 / +8 dB, electric piano -14..-22 / +9, guitar -12..-20 / +7, organ -7 / +4.
+- **Touch and Lock** (dev-213): `knobDial` `tapOnly`; it opens with the click, since a touch's click pressed the button that had opened under the finger. The strip's dial lives in
+  `.v6-knob-spot` (a size container): under 134 px of height its word goes, under 77 px the dial. `popover()` counts the scroll of its host (the phone's stage).
+  Phone: strips are 364 px at least when it is turned (the faders had no track), and the song bar's Next is hidden (the play bar has it).
+- **Tests**: shell knob; ui-v6 "KNOB (D109)"; unit scenes, shell scene-snap.
+
+## CHECK (2.13): "Ready for Sunday?" (D111)
+
+- **`shared/check-set.js`** (pure): `checkSet(facts)` → findings `{id, level: 'bad' | 'look', songs?, names?, n?, fix?}`, worst first; `wordsOf(finding, {song, device})`,
+  `FIXES`, `forPhone`, `wantsTempo`. A fact that couldn't be read is absent and says nothing.
+- **`js/check-set.js`** (`createCheckSet`) reads the facts when asked. Controller: `readyCheck()` → `{ok, list, songs, heard}`, `heardSoFar()`, `onHeard(fn)` (a key, CC 64,
+  since the start), and `checkSet()`, the same as codes.
+- Found: this window is muted, no output, sound stopped, output muted or at 0, no keyboard, changes not saved, sounds missing or unreadable, Audio Units off, songs
+  with everything off or the volume down, battery at 20 % or less, under 1 GB free; then: the chosen output away, a stand-in (SHARE), pads missing or none in that
+  key, a layer's own keyboard or a synth (MIDI out) away, no tempo under an echo or rhythm that wants one, no chart in a set that has them, still loading, on
+  battery, Low Power Mode, under 3 GB free. Skipped places aren't looked at; a sound counts where it is on, or on in a snapshot.
+- **Shell** (Mac, iPad): `rig.readiness()` → `rigShell readiness` `{battery? {percent} (only on battery), lowPower, freeBytes?, muted?, outputAway?}`. Nothing here needs a permission.
+- **Remote**: action `checkSet` (full access, not heavy, never for plugins), return shape `check`: codes, song ids, numbers. The phone says the words itself.
+- **Views**: `views/v6/check.js` `checkDialog`; `ctx.check.open()` from the set's list (`v6-order-check`), the Start here card (`start-check`) and the three lamps in the
+  top bar. `share.js` `layerDialog` is the layer both use.
+
+Tests: unit/v6/check-set, native-shell polyfill, plugins actions-mirror, remote-ops; ui-v6 "CHECK (D111)", remote-full "CHECK phone".
+
+## LEVELS (2.13): songs of a set equally loud (D112)
+
+- **Bridge** minor 20, capability `loudness`, contract 1.15.0: op `loudness` `{action: 'measure', patch, notes: [[at, note, length, velocity]], pedal: [[at, 0|1]],
+  tempo?, seconds}` → `{lufs?, peak?}` (absent: nothing to hear) or `{stopped: true}`; `{action: 'stop'}`. Answers come in order.
+- **Core** `api/loudness.{h,cpp}`: `LoudnessMeter` (BS.1770-4 at 48 kHz) and `LoudnessRunner` (one utility thread, a `RIG_MODE_OFFLINE` engine of its own with the
+  host's file decoders, 16-bit samples; dropped on stop or after 4 s without work). `Engine::measureLoudness` / `stopLoudness`.
+- **Shim** `measuresLoudness`, `songLoudness(patch, phrase)`, `stopLoudness()`. **Controller** `canMeasureLoudness`, `loudnessBusy`, `songLoudness(id)` (the patch as
+  it is played, Tone knob included, with `halfMemory` and the phrase's keys as `reach`), `stopLoudness`.
+- **Page** `shared/even-out.js` (PHRASE, `propose`), `even-out.js` (a run: go, stop, apply, undo), `views/v6/even-out.js` (the dialog); `ctx.levels`; the set's menu in
+  Perform (`v6-order-even`) and Edit's Backup & files, above Share.
+- **Measured** (M4): the 19 factory songs 7.4 dB apart before, 1.7 after; 0.55 s a song. While it runs it takes up to about 480 MB for a song with the grand piano, 60 MB
+  for synths. The meter: -3.01 LUFS for the standard's 0 dBFS tone in one channel, -23.0 for EBU Tech 3341 case 1.
+- **Tests**: core `loudness`; shell even-out; ui-v6 "LEVELS (D112)".
+
+## INSTLIST and the lamps (2.13)
+
+- **Shim** (`bridge-engine.js`): `instruments` {count} also when the list is there after `start()` and when `reloadManifests()` changed it (the core announces neither;
+  `engine/audio.js` does on a reload).
+- **Plugins**: a plugin that watches `song` or reads it gets `places[].name / kind / group` again when the list of sounds changes (`plugin-actions.js`: the engine's
+  `instruments`, the controller's `user-samples`; 150 ms together, only for a list that differs, and only topics whose value differs). Before, a plugin that ran at Rig's
+  start kept "User:…" for the names of My Samples until Rig was quit. No new field, topic or permission.
+- **Core** (USERKIND): a My Samples entry of the instrument list has `category` (the pack's own, lower case) where the pack names no `group`; the core read it and left it
+  out. `kindOf` (shared/instrument-names.js) reads it already, so plugins get the real `kind` instead of `other`, and the Tone knob its words and way. `other` stays for a
+  pack that says neither. Together with the list above, sounds with a group are no longer `other` after a start either. Contract 1.15.0.
+- **`js/lamps.js`** (new, pure): `midiLamp`, `audioLamp`, `readyLamp` → `{led, why}`: the one rule for the three lamps in the top bar and for "Ready for Sunday?", which names
+  every lamp that isn't green (new findings `sound-starting`, `paused`, `midi-starting`, `midi-blocked`, `midi-off`, `delay`) and looks again on every status change.
+
+Tests: unit/plugins/topics, engine-bridge/engine, v6/check-set; ui-v6 "CHECK (D111)".

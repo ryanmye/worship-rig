@@ -116,7 +116,7 @@ export default {
     // ---------------------------------------------------------------------------------------------------------
     // library file
     const importInput = h('input', {
-      type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Import library or song file',
+      type: 'file', accept: '.json,.rigset,application/json', hidden: true, 'aria-label': 'Import library or song file',
     });
     // UI-16: one "Backup & files" (the section read "Library file" with "Export / import" beside it: two more
     // library-ish labels under Factory… and Library…)
@@ -124,6 +124,16 @@ export default {
       h('div.ev2-list-filerow', {},
         btn('Export library', exportLibrary, { dataset: { file: 'export' } }),
         btn('Export song', exportSong, { dataset: { file: 'export-song' } }),
+        ctx.app?.levels?.can() ? btn('Even out this set…', () => { // LEVELS (D112)
+          const sl = store.currentSetlist();
+          if (sl && sl.songIds.length) ctx.app.levels.open(sl.id);
+          else toast('Choose a setlist with songs first.', 'warn');
+        }, { dataset: { file: 'even' } }) : null,
+        ctx.app?.share ? btn('Share setlist…', () => { // SHARE (D110)
+          const sl = store.currentSetlist();
+          if (sl && sl.songIds.length) ctx.app.share.send(sl.id);
+          else toast('Choose a setlist with songs first.', 'warn');
+        }, { dataset: { file: 'share' } }) : null,
         btn('Import…', () => importInput.click(), { dataset: { file: 'import' } }),
         importInput,
       ),
@@ -685,6 +695,7 @@ export default {
       download(`${safeName(s.name)}.rig-song.json`, store.exportSong(s.id));
     }
     function importText(text) {
+      if (ctx.app?.share?.receive(text)) return { ok: true, songIds: [], setlistIds: [] }; // SHARE (D110): its own dialog
       const r = store.importJSON(text);
       if (r.ok) {
         const n = r.songIds.length;

@@ -758,6 +758,7 @@ std::string refusal(std::string_view name) {
       {"scenes.save", "edits a song's snapshots"}, {"scenes.remove", "edits a song's snapshots"},
       {"scenes.adjust", "edits a song's snapshots"}, {"scenes.take", "edits a song's snapshots"},
       {"record", "writes a recording to disk"}, {"restartAudio", "restarts the audio engine"},
+      {"checkSet", "reads the computer's state"},
       {"revert", "rewrites the song to its saved state"}};
   static const Names never = {
       "addSong", "duplicateSong", "deleteSong", "resetToFactory", "addSetlist", "deleteSetlist", "addSlot",

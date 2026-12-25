@@ -75,7 +75,7 @@ test('save → step: levels glide (SCENE_GLIDE_SEC), the wheel glides, nothing c
   assert.equal(ctl.scenes.save(1), true, 'Save as scene 2 keeps the moves');
   // (D26.1, D76: each entry also holds the instrument's sends and note effects: scene-snap, notefx.test.mjs)
   assert.deepEqual(store.currentSong().scenes[1].slots.slice(0, 2)
-    .map(({ sends: _s, arp: _a, chord: _c, ...lvl }) => lvl),
+    .map(({ sends: _s, arp: _a, chord: _c, fx1: _f, fx2: _g, knob: _k, ...lvl }) => lvl),
     [{ gain: 0.2 }, { gain: base.patch.slots[1].gain, muted: true }]);
   assert.equal(store.currentSong().scenes[1].wheel, 0.3, 'the wheel (the song routes it)');
   await tick();

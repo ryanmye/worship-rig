@@ -267,6 +267,7 @@ body {
   &[data-place="panel"] .rf-views { visibility: hidden; }
   &[data-place="play"][data-paired="true"] .rf-playbar { display: flex; }
   & .rf-header { gap: 8px; padding-left: 10px; }
+  & .v6-upnext { display: none !important; } /* no room; the play bar names the next song */
   & .rf-panic { min-width: 92px; }
   & .rf-lockbtn { padding: 0 10px; }
   /* the v6 Perform is a ≥ 1024 px stage: on a phone each module is one region of it, stacked, scrolling */
@@ -339,7 +340,7 @@ body {
   & .rf-panic { height: 44px; }
   & .rf-more { left: 80px; right: auto; bottom: 8px; }
   & .rf-toast { bottom: calc(12px + env(safe-area-inset-bottom)); }
-  & .v6-perform .v6-strips { height: clamp(220px, calc(100dvh - 120px), 470px); }
+  & .v6-perform .v6-strips { height: clamp(364px, calc(100dvh - 120px), 470px); }
 }
 
 /* ================================================================== tablet and laptop: a rail of modules */

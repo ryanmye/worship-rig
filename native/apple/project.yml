@@ -18,7 +18,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "2.12.0"
+    MARKETING_VERSION: "2.13.0"
     CURRENT_PROJECT_VERSION: "1"
     CLANG_CXX_LANGUAGE_STANDARD: c++20
     CLANG_CXX_LIBRARY: libc++
@@ -102,10 +102,22 @@ targets:
         NSLocalNetworkUsageDescription: >-
           Worship Rig uses your local network so phones and laptops you pair can control it (the remote).
         CFBundleDocumentTypes:
+          - CFBundleTypeName: Worship Rig setlist
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.ryanmye.worshiprig.setlist]
           - CFBundleTypeName: Worship Rig library backup
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.json]
+        # SHARE (D110): a setlist for somebody else on the team, one file (app/js/shared/share-setlist.js SETLIST_EXT)
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.ryanmye.worshiprig.setlist
+            UTTypeDescription: Worship Rig setlist
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [rigset]
+              public.mime-type: [application/vnd.worshiprig.setlist+json]
     entitlements:
       path: Config/WorshipRig-macOS.entitlements
       properties: {}
@@ -169,10 +181,22 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         CFBundleDocumentTypes:
+          - CFBundleTypeName: Worship Rig setlist
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.ryanmye.worshiprig.setlist]
           - CFBundleTypeName: Worship Rig library backup
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.json]
+        # SHARE (D110): a setlist for somebody else on the team, one file (app/js/shared/share-setlist.js SETLIST_EXT)
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.ryanmye.worshiprig.setlist
+            UTTypeDescription: Worship Rig setlist
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [rigset]
+              public.mime-type: [application/vnd.worshiprig.setlist+json]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         ITSAppUsesNonExemptEncryption: false

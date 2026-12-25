@@ -15,6 +15,9 @@ import {
 } from './shared/themes.js';
 import { mirrorShellSettings } from './shell-mirror.js';
 import { updateToastFor } from './shared/update-toast.js';
+import { isSetlistFile } from './shared/share-setlist.js'; // SHARE (D110)
+import { FIXES as CHECK_FIXES } from './shared/check-set.js'; // CHECK (D111)
+import { LATENCY_HIGH, audioLamp, midiLamp, readyLamp } from './lamps.js';
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
 import { createQuickTimers } from './shared/quick-timers.js';
@@ -462,6 +465,80 @@ const ctx = {
     }
   },
 };
+// CHECK (D111): "Ready for Sunday?", from the set's list, the Start here card and the lamps in the top bar
+ctx.check = {
+  open() {
+    closeSettings();
+    import('./views/v6/check.js').then((m) => m.checkDialog(ctx, {
+      read: () => controller.readyCheck(), heard: () => controller.heardSoFar(), onHeard: controller.onHeard,
+      onStatus: (fn) => controller.onStatus(() => fn()),
+      device: rig?.platform === 'ipados' ? 'iPad' : isWindows(rig) ? 'PC' : nativeShell || isElectron ? 'Mac' : 'computer',
+      fix: fixCheck,
+    }), (err) => console.warn('[ui] the check could not load', err));
+  },
+};
+/** What a finding's button does here: the right place in Settings, or the song with the right module open (it plays then). */
+async function fixCheck(id, songId) {
+  const f = CHECK_FIXES[id];
+  if (!f || locked()) return;
+  if (id === 'restart') await controller.restartAudio();
+  else if (f.section) openSettings({ section: f.section });
+  else if (songId) {
+    if (!setView('perform')) return;
+    await controller.selectSong(songId);
+    if (f.module) performView?.sidebar?.open(f.module);
+  }
+}
+for (const id of ['midi-status', 'audio-status', 'ready-status']) {
+  $(id).addEventListener('click', () => ctx.check.open());
+  $(id).style.cursor = 'pointer';
+}
+// SHARE (D110): a setlist for somebody else, out and in. The dialogs and the rules are loaded on the first use.
+let sharing = null;
+const loadSharing = () => {
+  sharing ||= Promise.all([import('./share-setlist.js'), import('./views/v6/share.js')]).then(([m, dialogs]) => ({
+    dialogs,
+    ctx: { ...ctx, share: m.createShareSetlist({ store, instruments: () => engine.listInstruments?.() || [],
+      pads: () => (engine.drone?.files?.size || 0) > 0 }) },
+  })).catch((err) => {
+    sharing = null;
+    console.warn('[ui] sharing could not load', err);
+    toast('That didn’t open. Try again.', 'error');
+    return null;
+  });
+  return sharing;
+};
+ctx.share = {
+  /** "Share setlist…" @param {string} id */
+  send: (id) => void loadSharing().then((s) => s?.dialogs.shareDialog(s.ctx, id)),
+  /** @param {string} text a file's @returns {boolean} it is a shared setlist: its dialog opens (as soon as the sounds are known) */
+  receive(text) {
+    if (!isSetlistFile(text)) return false;
+    closeSettings();
+    Promise.all([loadSharing(), started]).then(([s]) => s?.dialogs.receiveDialog(s.ctx, text));
+    return true;
+  },
+  async receiveFile(file) {
+    const text = file.size <= 16 * 1024 * 1024 ? await file.text().catch(() => '') : '';
+    if (!ctx.share.receive(text)) {
+      toast('Only a setlist can be dropped here. For a library or a song use Settings › Import….', 'warn');
+    }
+  },
+};
+// LEVELS (D112): songs of a set equally loud. Loaded on the first use.
+ctx.levels = {
+  can: () => controller.canMeasureLoudness(),
+  /** "Even out this set…" @param {string} id */
+  async open(id) {
+    try {
+      const [m, dialog] = await Promise.all([import('./even-out.js'), import('./views/v6/even-out.js')]);
+      dialog.evenOutDialog({ ...ctx, even: m.createEvenOut({ store, controller }) }, id);
+    } catch (err) {
+      console.warn('[ui] evening out could not load', err);
+      toast('That didn’t open. Try again.', 'error');
+    }
+  },
+};
 // REMOTE-FULL §4.8 (R5; §9 step 2): the Mac's Revert snapshot as remote-host takes it (createRemoteHost({baseline:
 // ctx.macBaseline}), wired with the rest of the native remote in step 8): the mounted Perform's savedSnapshot, a change
 // whenever the v6 Perform takes a new one (ctx.onBaselineChange) or mounts, and that Perform's Revert. So
@@ -882,7 +959,7 @@ function songsLoaded() {
 }
 function renderReady(s) {
   const ready = !!s.ready;
-  setLed(readyLed, ready ? 'ok' : s.instance === 'secondary' ? null : 'warn');
+  setLed(readyLed, readyLamp(s).led);
   $('ready-status').classList.toggle('on', ready);
   if (ready || s.instance === 'secondary') {
     $('ready-status').title = READY_TITLE;
@@ -1048,10 +1125,10 @@ const midiDeniedText = () => say('midiDenied');
 function renderMidiStatus(s) {
   const m = s.midi || {};
   const listen = midiListen(m);
+  setLed(midiLed, midiLamp(m).led);
   if (listen.state === 'listening') {
     // MIDIFB: the all-ports fallback (no keyboard picked; the toast says NO_KEYBOARD_HINT) is amber and names the
     // port(s) it listens to, never green: the iPad's lone "Network Session 1" is not a keyboard
-    setLed(midiLed, 'warn');
     // skeptic R1-1: a state, not a device name, so it keeps .off (styles.css shows .off words at every width, where a
     // bare name is hidden at <= 1250 px). Narrow windows show just "Listening" (.midi-port hidden at <= 1400 px); the
     // port stays in the tooltip, Settings and the Start here card.
@@ -1061,25 +1138,20 @@ function renderMidiStatus(s) {
     }
     midiName.classList.add('off');
   } else if (m.connected) {
-    setLed(midiLed, 'ok');
     setText(midiName, m.name || 'Connected');
     midiName.classList.remove('off');
   } else if (m.available) {
-    setLed(midiLed, 'warn');
     setText(midiName, say('midiNoDevice'));
     midiName.classList.add('off');
   } else if (m.pending || m.reason === 'pending') {
     // polish-1 / polish-2A (local L-3 follow-up): Web MIDI has not answered yet (Chrome's permission prompt, a slow
     // CoreMIDI); it attaches by itself when it does, so this is "starting", not an error
-    setLed(midiLed, 'warn');
     setText(midiName, 'Starting…');
     midiName.classList.add('off');
   } else if (m.reason) {
-    setLed(midiLed, 'bad');
     setText(midiName, { denied: say('midiBlocked'), unsupported: 'Not supported', failed: 'Error' }[m.reason] || 'Off');
     midiName.classList.add('off');
   } else {
-    setLed(midiLed, null);
     setText(midiName, 'Waiting…');
   }
   const pending = !!(m.pending || m.reason === 'pending');
@@ -1132,15 +1204,12 @@ function renderAudioStatus(s) {
   const a = s.audio === 'running' && ctxState !== 'running' ? (ctxState ? 'suspended' : 'starting') : s.audio;
   const lat = Number(s.latencyMs) || 0;
   const secondary = s.instance === 'secondary';
-  // lowres2: 'asleep' is the controller's own audio sleep (it wakes on the next input), a normal state, not a warning;
-  // the controller keeps status.audio 'asleep' while the context is suspended, so the ctx override above leaves it
-  const led = a === 'running' ? (lat >= 40 ? 'warn' : 'ok') : a === 'asleep' ? 'ok' : a === 'stalled' ? 'bad' : 'warn';
-  setLed(audioLed, secondary ? 'warn' : led);
+  setLed(audioLed, audioLamp(s, ctxState).led);
   const text = { running: 'Sound OK', asleep: 'Asleep', suspended: 'Paused', stalled: 'Stopped', restarting: 'Restarting…' };
   setText(audioText, secondary ? 'Muted' : text[a] || 'Sound');
   setText(audioLatency, lat > 0 ? `${Math.round(lat)} ms` : '— ms');
-  audioLatency.classList.toggle('warn', lat >= 40);
-  audioLatency.title = lat >= 40 ? 'The delay between key and sound is high (40 ms or more). In Settings, choose “Lowest” delay or another output.' : 'Delay between key and sound';
+  audioLatency.classList.toggle('warn', lat >= LATENCY_HIGH);
+  audioLatency.title = lat >= LATENCY_HIGH ? 'The delay between key and sound is high (40 ms or more). In Settings, choose “Lowest” delay or another output.' : 'Delay between key and sound';
 }
 let flashTimer = null;
 controller.addEventListener('midi-activity', () => {
@@ -1629,6 +1698,37 @@ started.then(() => {
   if (!audioRunning()) showOverlay();
 });
 applyView(store.get().settings.view === 'edit' && !locked() ? 'edit' : 'perform');
+
+// SHARE (D110): a setlist file dropped on the window, or opened from Finder / Files / Mail (RigLibrary keeps it until it is
+// asked for: at start, then with the menu id), and the sounds that songs from one still want
+for (const type of ['dragover', 'drop']) {
+  window.addEventListener(type, (e) => {
+    if (e.defaultPrevented || ![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    e.preventDefault(); // a file is never loaded in the page's place
+    if (type === 'dragover') e.dataTransfer.dropEffect = 'copy';
+    else if (e.dataTransfer.files[0]) ctx.share.receiveFile(e.dataTransfer.files[0]);
+  });
+}
+const openedFile = async () => {
+  const r = typeof rig?.openedFile === 'function' ? await rig.openedFile() : null;
+  if (typeof r?.text === 'string' && !ctx.share.receive(r.text)) toast('That file is not a Worship Rig setlist.', 'error');
+};
+controller.addEventListener('menu', (e) => {
+  if (e.detail?.id === 'openedFile') openedFile();
+});
+const wantedSounds = () => {
+  const wants = Object.values(store.get().songs).some((s) => s.drone?.wanted || s.patch.slots.some((x) => x?.wanted));
+  if (!wants || controller.status.instance === 'secondary') return;
+  loadSharing().then((s) => {
+    const n = s ? s.ctx.share.restore() : 0;
+    if (n) toast(`${n === 1 ? 'A song has' : `${n} songs have`} the sounds back that were missing.`, 'ok');
+  });
+};
+started.then(() => {
+  openedFile();
+  wantedSounds();
+  controller.addEventListener('user-samples', wantedSounds);
+});
 
 // ------------------------------------------------------------------------------------------ menu-bar mode
 // docs/menubar-mode.md (C7 menubar-B). The main bus is created by the controller (menubar-A defaultBus(): the Electron

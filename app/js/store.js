@@ -838,7 +838,7 @@ export function deviceSettingUnset(settings, k, touched = null) {
 }
 
 /** Iterative (no recursion, so a hostile file can't blow the stack): does `v` nest deeper than `max`? */
-function nestsDeeperThan(v, max) {
+export function nestsDeeperThan(v, max) {
   const stack = [[v, 0]];
   while (stack.length) {
     const [o, d] = stack.pop();
@@ -3121,7 +3121,9 @@ export function createStore(opts = {}) {
         const ref = more.length === 0 ? value : { ...slot.instrument, [more[0]]: value };
         if (!isInstrumentRef(ref)) return null;
         const sameInst = ref.type === slot.instrument.type && ref.id === slot.instrument.id;
-        const nextSlot = normalizeSlot({ ...slot, instrument: ref, params: sameInst ? slot.params : {} }, i);
+        const { knob, ...rest } = slot; // KNOB (D109): another sound starts as it is
+        const nextSlot = normalizeSlot({ ...rest, instrument: ref, params: sameInst ? slot.params : {},
+          ...(sameInst && knob !== undefined ? { knob } : {}) }, i);
         return { segs: segs.slice(0, 5), value: nextSlot };
       }
       if (b === 'params') {
@@ -4776,6 +4778,10 @@ export function createStore(opts = {}) {
         return { ok: false, error: 'That file is not valid JSON.' };
       }
       if (nestsDeeperThan(doc, IMPORT_MAX_DEPTH)) return notOurs;
+      // SHARE (D110): one setlist from somebody else never takes the library's place (share-setlist.js adds it)
+      if (isObj(doc) && doc.kind === 'setlist') {
+        return { ok: false, error: 'That file is a shared setlist, not a library. Settings › Import… adds it.' };
+      }
       let lib;
       let wholeLibrary = false;
       let deviceBlock;

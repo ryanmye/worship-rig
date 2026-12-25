@@ -18,7 +18,8 @@ import { button } from './lib.js';
 export function startBand(v, o = {}) {
   const { store } = v;
   const d = disposer();
-  const card = startCard({ songBar: true, ipad: isIpadShell(v.ctx?.rig), onDismiss: () => o.onChange?.() });
+  const card = startCard({ songBar: true, ipad: isIpadShell(v.ctx?.rig),
+    ...(v.ctx?.check ? { onCheck: () => v.ctx.check.open() } : {}), onDismiss: () => o.onChange?.() });
   d.add(() => card.destroy());
   card.el.classList.add('v6-start');
   // FR-1 (as perform.js): the first song change ends the card only once it was on screen (the v6 Perform shown, not

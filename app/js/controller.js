@@ -62,6 +62,9 @@ import {
 } from './shared/scenes.js';
 import { comeInOf, comeInSeconds, songAt, withComeIn, withoutComeIn } from './shared/come-in.js';
 import { createSceneChange } from './scene-change.js';
+import { createKnob } from './knob.js'; // KNOB (D109)
+import { createCheckSet } from './check-set.js'; // CHECK (D111)
+import { PHRASE, leanPatch } from './shared/even-out.js'; // LEVELS (D112)
 import { opensOutputItself, os } from './shared/platform.js';
 
 /** STEMS (D78): the longest an audio restart waits for a take's files to be closed (ms). */
@@ -340,6 +343,7 @@ export function createController(o) {
    */
   function enginePatch(patch, songId = '') {
     const n = engineSlots();
+    patch = knob.patch(patch); // KNOB (D109)
     if (patch && Array.isArray(patch.slots) && patch.slots.some((sl) => sl && isAu(sl.instrument))) {
       // AUHOST (D90): with the song it belongs to (its settings come back for that one); the web engine: an empty place
       const plays = !!engine && engine.externals === true;
@@ -384,6 +388,27 @@ export function createController(o) {
     if (name === 'setParam' && nativeRowOnWeb(args[0])) return false; // ATTACK (D72)
     if (name === 'setParam' && !mixStepping && mixGlides.size) mixGlides.delete(args[0]); // D26.1: a later write wins
     if (name === 'setParam' && sceneChange) sceneChange.wrote(args[0]);
+    if (name === 'setParam') { // KNOB (D109): the song's value goes in, what the engine should hear comes out
+      const [path, v, ...opts] = args;
+      const out = knob.expand(path, v);
+      if (out) {
+        let r = true;
+        for (const [p, x] of out) {
+          if (nativeRowOnWeb(p)) continue;
+          const done = send(name, p, x, ...(p === path || path.endsWith('.knob') ? opts : []));
+          if (p === path) r = done;
+        }
+        return r;
+      }
+    }
+    return send(name, ...args);
+  }
+  const knob = createKnob({ metaOf: ({ type, id }) => {
+    const list = engine && typeof engine.listInstruments === 'function' ? engine.listInstruments() : null;
+    return Array.isArray(list) ? list.find((x) => x && x.ref && x.ref.type === type && x.ref.id === id) : null;
+  } });
+  /** call() without the bookkeeping. */
+  function send(name, ...args) {
     const fn = engine && engine[name];
     if (typeof fn !== 'function') {
       warn(`engine.${name}() not available`, true);
@@ -863,7 +888,9 @@ export function createController(o) {
     const cur = song.patch.slots[p.i];
     if (!cur) return p.fill ? normalizeSlot(defaultSlot(p.i, p.ref), p.i) : undefined;
     const sameInst = cur.instrument.type === p.ref.type && cur.instrument.id === p.ref.id;
-    return normalizeSlot({ ...cur, instrument: p.ref, params: sameInst ? cur.params : {} }, p.i);
+    if (sameInst) return normalizeSlot({ ...cur, instrument: p.ref }, p.i);
+    const { knob: _k, ...rest } = cur; // KNOB (D109): another sound starts as it is, as the store's own write has it
+    return normalizeSlot({ ...rest, instrument: p.ref, params: {} }, p.i);
   }
   /** `song` (as live() gives it) with the chooser's preview on top: what the engine is sent. */
   function withPreview(song) {
@@ -1049,6 +1076,8 @@ export function createController(o) {
   }
 
   /** AUHOST (2.7, D90): Audio Unit instruments (audio-units.js). */
+  // CHECK (D111): from the start, to know whether a key or a pedal was heard since
+  const setCheck = createCheckSet({ store, controller: api, engine, midi, rig, nav });
   const audioUnits = createAudioUnits({
     store, engine, rig, emit, warn, songId: () => appliedId, reload: (id) => reprepare(id, true),
   });
@@ -1120,6 +1149,7 @@ export function createController(o) {
     applied = song;
     appliedId = id;
     audioUnits.committed();
+    knob.committed(sent.patch); // KNOB (D109)
     // v11-review-fixes R-2: the commit set the slots to the levels captured before the load. A scene step or a live
     // move inside the scene made while it loaded went to the old channels (scenes stay allowed meanwhile), and the
     // playing scene is controller state that catchUp can't see: glide the slots to what that scene plays now.
@@ -1229,6 +1259,7 @@ export function createController(o) {
     applied = song;
     appliedId = id;
     audioUnits.committed();
+    knob.committed(song.patch); // KNOB (D109)
     appliedIndex = store.currentIndex();
     pickups.clear();
     dropLearnWrites();
@@ -2578,7 +2609,7 @@ export function createController(o) {
     writeLearned(id, v, sid);
   }
   // the rows a scene holds (shared/scenes.js sceneHolds; D26.1: the Space / Echo sends and rows too)
-  const SCENE_LEVEL_RE = /^(slots\.\d+\.(gain|sends\.reverb|sends\.delay)|drone\.gain|fx\.(reverb|delay)\.[a-zA-Z]+)$/;
+  const SCENE_LEVEL_RE = /^(slots\.\d+\.(gain|knob|sends\.reverb|sends\.delay)|drone\.gain|fx\.(reverb|delay)\.[a-zA-Z]+)$/;
 
   /**
    * 2.x step 5 (O-AW-ML rule 5): the store write of a learned knob. A fixed 1.x row (params.isLearnable) writes every
@@ -3508,6 +3539,31 @@ export function createController(o) {
     emit('action', { type: 'swell', active: s });
     return s;
   }
+  // ---- LEVELS (2.13, D112): how loud a song is, measured by the core without a sound
+  const canMeasureLoudness = () => !secondary && !!engine && engine.measuresLoudness === true;
+  /** Somebody plays, or a recording runs: no measuring now. */
+  const loudnessBusy = () => heldCount.size > 0 || pedalDown || status.recording;
+  /**
+   * The song's sounds as saved, played PHRASE. Its drone isn't part of it.
+   * @param {string} id
+   * @returns {Promise<{lufs?:number, peak?:number, stopped?:boolean, plugin?:boolean}|null>} without lufs: nothing to hear;
+   *   null: it failed
+   */
+  async function songLoudness(id) {
+    const song = store.getSong(id);
+    if (!song || !canMeasureLoudness()) return null;
+    // an Audio Unit plays in a process of its own, which the measuring engine hasn't
+    if (song.patch.slots.some((s) => s && isAu(s.instrument) && !s.muted && s.gain > 0)) return { plugin: true };
+    try {
+      return await engine.songLoudness(leanPatch(enginePatch(song.patch, id)), { ...PHRASE, tempo: song.tempo || 0 });
+    } catch (err) {
+      warn(`could not measure "${song.name}": ${err && err.message}`);
+      return null;
+    }
+  }
+  const stopLoudness = () => {
+    if (canMeasureLoudness()) engine.stopLoudness();
+  };
   // ---- STEMS (2.6, D78): settings.recordParts: a recording is a folder with each part in its own file. The core
   // names the files by what is set up, so it hears of each song and instrument while such a take runs.
   let partNames = null; // instrument names by 'type:id', read once a take
@@ -6008,6 +6064,11 @@ export function createController(o) {
     previewing: previewState,
     scenes,
     audioUnits, // AUHOST (D90)
+    // CHECK (D111): is tonight's set ready? Asked for by the views and (codes only) a phone; reads, never writes
+    readyCheck: () => setCheck.check(),
+    checkSet: () => setCheck.phone(),
+    heardSoFar: () => setCheck.heard(),
+    onHeard: (fn) => setCheck.onHeard(fn),
     learn,
     learnCapture,
     startClick,
@@ -6018,6 +6079,10 @@ export function createController(o) {
     midiOutRouting, // MIDIOUT (D103)
     clickOutputs: () => optional('clickOutputs') || { aux: false, channels: 2 },
     outputRouting, // OUT (D42)
+    canMeasureLoudness, // LEVELS (D112)
+    loudnessBusy,
+    songLoudness,
+    stopLoudness,
     midiClockStats: () => midiClock.stats(),
     /**
      * One slot's level for the strip meters (polish-1): engine.slotLevel, null-safe and silent (it is read every
@@ -6129,7 +6194,7 @@ export function createController(o) {
     }),
   });
   Object.defineProperty(api, 'bus', { get: () => bus });
-  Object.defineProperty(api, 'status', { get: () => ({ ...status }) });
+  Object.defineProperty(api, 'status', { get: () => ({ ...status }), configurable: true });
   Object.defineProperty(api, 'isElectron', { value: isElectron });
   Object.defineProperty(api, 'kbOctave', { get: () => kbOctave });
   return api;

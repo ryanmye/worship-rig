@@ -31,7 +31,8 @@
 // SEQ (D106): 1.13.0 = a place's own step pattern and the key note (additive: hello minor 19, capability 'steps': the rows
 // slots.<i>.steps, arpSwing, keyNote and the order 'steps' of slots.<i>.arp)
 // D108: 1.14.0 = slots.<i>.fxCompFeel (additive; page and core ship together: no capability)
-export const CONTRACT_VERSION = '1.14.0';
+// LEVELS (D112): 1.15.0 = how loud a song is (additive: hello minor 20, capability 'loudness': op `loudness`)
+export const CONTRACT_VERSION = '1.15.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */
@@ -313,6 +314,15 @@ export const METHODS = [
   { name: 'stepPatterns', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['views/v6/edit/instrument.js (Chord & Arp, Voices)'],
     effect: "true once hello has answered with the capability 'steps'", bridge: { local: 'hello caps' } },
+  // LEVELS (D112, minor 20, capability 'loudness'): how loud a song is, without a sound
+  { name: 'measuresLoudness', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (canMeasureLoudness)'],
+    effect: "true once hello has answered with the capability 'loudness'", bridge: { local: 'hello caps' } },
+  { name: 'songLoudness', kind: 'method', sync: false, returns: 'Promise<{lufs?, peak?, stopped?}>', nativeOnly: true,
+    ref: 'engine-bridge/bridge-engine.js', args: [a('patch', 'Patch'), a('phrase', '{notes, pedal, seconds, tempo?}')],
+    callers: ['controller.js (songLoudness)'], bridge: { op: 'loudness', action: 'measure' } },
+  { name: 'stopLoudness', kind: 'method', sync: true, nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
+    callers: ['controller.js (stopLoudness)'], bridge: { op: 'loudness', action: 'stop' } },
   // STEMS (D78, minor 12, capability 'recParts')
   { name: 'recordsParts', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (canRecordParts)'],
@@ -657,6 +667,12 @@ export const BRIDGE = {
       path: 'string?', frames: 'int?', loop: 'bool?', gain: 'number?', room: 'number?', fade: 's?', offset: 's?',
       pos: 'any?', secs: 's?' },  // pos: SURROUND (D75): {az, el?, dist?, width?} or 'around' (a loop, from all sides)
       reply: '{}; set {playing}', maps: ['pluginSound'] },
+    // LEVELS (D112, minor 20, capability 'loudness'). An engine beside the one that plays renders the patch with these notes
+    // ([at, note, length, velocity], s) and pedal ([at, 0|1]); BS.1770-4. One after another; no sound, nothing else moves
+    { op: 'loudness', args: { action: "'measure'|'stop'", patch: 'Patch?', notes: 'any[]?', pedal: 'any[]?', tempo: 'number?',
+      seconds: 'number?' },
+      reply: 'measure {lufs?, peak?} (LUFS, dBFS; absent: nothing to hear) | {stopped: true}; stop {}',
+      maps: ['songLoudness', 'stopLoudness'] },
   ],
   events: [
     { ev: 'state', data: '{state, sleep, latencyMs, sampleRate, deviceId, channels, bufferFrames, restarted?, ' +

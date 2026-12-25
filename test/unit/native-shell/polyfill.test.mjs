@@ -154,11 +154,12 @@ test('Swift side: the router loads this folder with this separator; every call()
     'deletableSamples', // DELSOUNDS
     'garageBandCancel', 'garageBandImport', 'garageBandScan', 'garageBandStatus', 'getInfo', 'getLoginItem',
     'getMenuBarState', 'hotkeysApply', 'latestBackup', 'listPads', 'openDoc', 'openFolder',
-    'openUserSamplesFolder',
+    'openUserSamplesFolder', 'openedFile', // SHARE (D110)
+    'readiness', // CHECK (D111)
     'remoteAllow', 'remoteAllowScope', 'remoteDeny', 'remoteForgetAll', 'remoteInfo', 'remoteNewCode',
     'remotePublish', 'remoteRemove', 'remoteRemovePairing', 'remoteReply', 'remoteSetCharts', 'remoteSetControl',
     'remoteSetEnabled', 'remoteSetFull', 'remoteSetPhonesCanApprove', 'rescanUserSamples', 'revealFile',
-    'saveFile', 'setLoginItem', 'setMenuBarMode', 'trashUserSamples', 'updateFetch', 'updateInfo',
+    'saveFile', 'setLoginItem', 'setMenuBarMode', 'shareFile', 'trashUserSamples', 'updateFetch', 'updateInfo',
     'updateInstall', 'updateInstallStatus', // AUTOUPDATE (2.0.2)
     'updateOpen', 'updateSaveCache', 'updateSetEnabled', 'usePadFolder', 'userSamplesDir', 'windowState']);
     // 40-bus.js, N2 50-samples.js, N4 55-pads.js, N5 35-app.js, N7 90-menubar.js, N8 60-hotkeys.js, N9 70-update.js

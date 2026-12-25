@@ -238,6 +238,73 @@ enum RigSelfTestScripts {
     })();
     """#
 
+    /// SHARE (D110): the dialog of a setlist file handed to RigLibrary.handleOpen, as Finder / Mail / AirDrop does it.
+    static let setlistProbe = #"""
+    const end = Date.now() + timeoutMs;
+    const at = (id) => document.querySelector('[data-testid="' + id + '"]');
+    while (!at('v6-receive') && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    const names = [...document.querySelectorAll('[data-testid="v6-receive-songs"] b')].map((b) => b.textContent);
+    const share = typeof (window.rig && window.rig.shareText) === 'function';
+    const open = !!at('v6-receive');
+    if (open) at('v6-receive-cancel').click();
+    return JSON.stringify({ open, names, share, gone: !at('v6-receive') });
+    """#
+
+    /// D109, D111, D112 on the real core: the Tone knob reaches it and comes back to the last digit; "Ready for Sunday?" reads
+    /// the Mac, agrees with the lamps and opens; a song is measured without a change to it.
+    static let sundayProbe = #"""
+    const { store, controller, engine, ctx } = window.__rig;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const at = (id) => document.querySelector('[data-testid="' + id + '"]');
+    const until = async (cond, ms) => {
+      const end = Date.now() + ms;
+      while (!cond() && Date.now() < end) await sleep(50);
+      return !!cond();
+    };
+    const out = {};
+    const part = async (name, fn) => {
+      const t = Date.now();
+      try { out[name] = await fn(); } catch (e) { out[name] = { ok: false, error: String((e && e.message) || e) }; }
+      out[name].ms = Date.now() - t;
+    };
+    await part('knob', async () => {
+      const song = store.currentSong();
+      const i = song.patch.slots.findIndex((s) => s);
+      const path = 'slots.' + i + '.';
+      const read = async () => (await engine._req('get', { what: 'param', path: path + 'width' })).value; // a step before this one leaves every level at 0
+      const was = await read();
+      store.set(path + 'knob', 1);
+      await sleep(300);
+      const turned = await read();
+      store.set(path + 'knob', 0);
+      await sleep(300);
+      const back = await read();
+      return { ok: Number.isFinite(was) && turned !== was && back === was && !('knob' in store.currentSong().patch.slots[i])
+        && !!at('v6-knob-' + i), was, turned, back };
+    });
+    await part('ready', async () => {
+      const mac = await window.rig.readiness();
+      const r = await controller.readyCheck();
+      const lamps = ['midi-led', 'audio-led', 'ready-led'].map((id) => document.getElementById(id).classList.contains('ok'));
+      ctx.check.open();
+      const shown = await until(() => at('v6-check-list') && !(at('v6-check-list').hidden && at('v6-check-ok').hidden), 8000);
+      const green = shown && !at('v6-check-ok').hidden;
+      if (at('v6-check-done')) at('v6-check-done').click();
+      return { ok: typeof mac.lowPower === 'boolean' && mac.freeBytes > 0 && r.songs > 0 && r.ok === !r.list.length
+        && (!r.ok || lamps.every(Boolean)) && shown && green === r.ok && !at('v6-check'), found: r.list.map((x) => x.id).join(' '), lamps: lamps.join(' ') };
+    });
+    await part('even', async () => {
+      const songs = store.songsInOrder();
+      const song = songs.find((s) => s.patch.slots.some(Boolean) && s.patch.slots.every((x) => !x || x.instrument.type !== 'sampler')) || songs[0];
+      const before = JSON.stringify(song);
+      const r = await Promise.race([controller.songLoudness(song.id), sleep(timeoutMs).then(() => ({ error: 'timeout' }))]);
+      controller.stopLoudness();
+      return { ok: ctx.levels.can() && r && r.lufs > -70 && r.lufs < 0 && Number.isFinite(r.peak) && JSON.stringify(store.getSong(song.id)) === before,
+        lufs: r && r.lufs, peak: r && r.peak, error: r && r.error };
+    });
+    return JSON.stringify(out);
+    """#
+
     /// callAsyncJavaScript body, argument `timeoutMs` (lane N3, B2): starts a recording, then saves through every
     /// path an export can take: a plain page load of a blob: URL (cancelled; first since E2, so no later navigation
     /// can stop the download's), rig.saveText (the download() helpers), an <a download> blob: click (the page's
@@ -1847,8 +1914,41 @@ final class RigSelfTestRunner {
                 report.check("files-recording", started && still, required: started, recDetail)
                 report.check("files-download", !want.isEmpty && downloaded == want, required: false,
                              "handOff's <a download> as a WKDownload: \(downloaded.count) of \(want.count) bytes")
-                stepRemote()
+                stepSetlistFile(dir)
             }
+        }
+    }
+
+    /// SHARE (D110): a .rigset opened from outside shows what is in it; nothing is added.
+    private func stepSetlistFile(_ dir: URL) {
+        let t = Date()
+        let url = dir.appendingPathComponent("Self-test.rigset")
+        let text = #"{"app":"worship-rig","kind":"setlist","schema":1000,"songs":{},"shared":{"schema":2,"songs":{"s1":"#
+            + #"{"name":"Self-test song","patch":{"slots":[null]}}},"songOrder":["s1"],"setlists":{"set1":{"name":"Self-test","songIds":["s1"]}},"#
+            + #""setlistOrder":["set1"],"sounds":{}}}"#
+        try? Data(text.utf8).write(to: url)
+        host.library.handleOpen(url)
+        js(RigSelfTestScripts.setlistProbe, ["timeoutMs": 8000]) { [self] d, err in
+            let names = d?["names"] as? [String] ?? []
+            let ok = (d?["open"] as? Bool) == true && (d?["gone"] as? Bool) == true && (d?["share"] as? Bool) == true
+                && names == ["Self-test song"]
+            let open = (d?["open"] as? Bool) == true
+            report.check("setlist-file", ok, ms: ms(since: t),
+                         "dialog \(open), songs \(names.joined(separator: ", ")) \(err ?? "")")
+            stepSunday()
+        }
+    }
+
+    /// 2.13: the Tone knob, "Ready for Sunday?" and "Even out this set" (with setlist-file: the release's four features).
+    private func stepSunday() {
+        js(RigSelfTestScripts.sundayProbe, ["timeoutMs": 15000]) { [self] d, err in
+            for (part, row) in [("knob", "tone-knob"), ("ready", "ready-for-sunday"), ("even", "even-out")] {
+                let r = d?[part] as? [String: Any] ?? [:]
+                let said = r.filter { $0.key != "ok" && $0.key != "ms" }.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
+                report.check(row, (r["ok"] as? Bool) == true, ms: (r["ms"] as? NSNumber)?.doubleValue ?? 0,
+                             said.joined(separator: ", ") + (err.map { " \($0)" } ?? ""))
+            }
+            stepRemote()
         }
     }
 

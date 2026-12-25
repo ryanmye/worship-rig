@@ -24,7 +24,8 @@ const readDone = () => {
 };
 
 /**
- * @param {{onDismiss?:(why:'close'|'next'|'api')=>void, songBar?:boolean, ipad?:boolean}} [o]  songBar (UI v6 U8a):
+ * CHECK (D111): `onCheck` puts its button beside the ×.
+ * @param {{onCheck?:()=>void, onDismiss?:(why:'close'|'next'|'api')=>void, songBar?:boolean, ipad?:boolean}} [o]  songBar (UI v6 U8a):
  *   the v6 Perform's words for where song change and the room are (NEXT in the Setlist, Space in the song bar; no
  *   Space row). ipad (MIDIFB): the native iPad app, which has no computer keys to suggest
  * @returns {{el:HTMLElement, readonly shown:boolean, setMidi(midi:boolean|object|null):void, dismiss(why?:string):void,
@@ -35,11 +36,13 @@ export function startCard(o = {}) {
   const b = (t) => h('b', { text: t });
   const ipad = !!o.ipad;
   const kbLine = h('li.sc-kb');
+  const check = h('button.btn.sc-check', { type: 'button', 'data-testid': 'start-check' }, 'Ready for Sunday?');
+  d.listen(check, 'click', () => o.onCheck?.());
   const close = h('button.sc-x', { type: 'button', 'aria-label': 'Close the start card', title: 'Got it (don’t show again)' }, '×');
   const el = h(
     'section.start-card',
     { 'aria-label': 'Start here', 'data-testid': 'start-card' },
-    h('div.sc-head', {}, h('span.sc-title', { text: 'Start here' }), close),
+    h('div.sc-head', {}, h('span.sc-title', { text: 'Start here' }), o.onCheck ? check : null, close),
     h(
       'ul.sc-list',
       {},

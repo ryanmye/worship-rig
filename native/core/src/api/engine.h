@@ -27,6 +27,9 @@
 namespace rig {
 
 class Bridge;
+struct LoudnessJob;
+struct LoudnessResult;
+class LoudnessRunner;
 class MeterServiceImpl;
 class RecServiceImpl;
 namespace sound {
@@ -107,6 +110,9 @@ class Engine final : public CommandSink {
   bool realtime() const { return cfg_.mode == RIG_MODE_REALTIME; }
   const rig_host *host() const { return cfg_.host ? &host_ : nullptr; }
   std::string statsJson();
+  /** LEVELS (D112): how loud a song is (api/loudness.h); `done` on the control thread. */
+  void measureLoudness(LoudnessJob job, std::function<void(LoudnessResult)> done);
+  void stopLoudness();
   /** core3f T3: one realtime control-loop iteration (from its wake to just before its flush; recorded before the flush,
    *  so whatever that flush delivers is ordered after the record: skeptic F1) that took kLongIterationMs or more:
    *  the loop was held by its own work (or a lock), as opposed to a tick gap from the thread not being scheduled. */
@@ -192,6 +198,7 @@ class Engine final : public CommandSink {
   Graph graph_;
   Model model_;
   std::unique_ptr<Bridge> bridge_;
+  std::unique_ptr<LoudnessRunner> loudness_;  // LEVELS (D112): made with the first song measured
   std::uint32_t seq_ = 0;
   TimerQueue timers_;
   std::atomic<bool> awake_{true};  // set on the control thread, read by rig_render (SETUP_REVIEW R1)

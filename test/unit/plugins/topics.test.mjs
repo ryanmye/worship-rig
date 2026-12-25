@@ -156,7 +156,8 @@ async function rig() {
   const store = makeStore();
   const midi = new MidiInput({ nav: null, warn: () => {} });
   midi.access = {};
-  const controller = createController({ store, engine: fakeEngine(), midi, recorder: null, doc: fakeDoc(), nav: null,
+  const engine = fakeEngine();
+  const controller = createController({ store, engine, midi, recorder: null, doc: fakeDoc(), nav: null,
     win: new EventTarget(), rig: null, timers: fakeTimers(), now: () => 0 });
   await controller.start();
   const pending = [];
@@ -165,9 +166,9 @@ async function rig() {
     clearTimeout: (i) => { if (pending[i - 1]) pending[i - 1].fn = null; },
   };
   const events = [];
-  const pa = createPluginActions({ store, controller, toast: () => {}, timers, idleMs: 1000,
+  const pa = createPluginActions({ store, controller, engine, toast: () => {}, timers, idleMs: 1000,
     emit: (topic, value) => events.push({ topic, value }) });
-  return { store, controller, pa, pending, events };
+  return { store, controller, pa, pending, events, engine };
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -187,6 +188,66 @@ test('plugin-actions state(): get checks Swift\'s stamp, and reads remote-host\'
   const idx = await pa.state({ read: ['library.index'] }, { op: 'get', what: 'library.index' });
   for (const s of idx.value.songs) assert.deepEqual(Object.keys(s).sort(), ['id', 'key', 'name', 'tempo']);
   pa.dispose();
+});
+
+test('USERKIND: My Samples have the kind their pack says, in `group` or in `category`; without either `other`', () => {
+  const kinds = [[{ group: 'Box / Pads' }, 'pad'], [{ group: 'Box / Pianos' }, 'piano'], [{ group: 'Strings' }, 'strings'],
+    [{ group: 'My Samples', category: 'pad' }, 'pad'], [{ group: 'My Samples', category: 'ep' }, 'keys'],
+    [{ group: 'My Samples', category: 'sustain' }, 'other'], [{ group: 'My Samples' }, 'other']];
+  const inst = kinds.map(([x], i) => ({ ref: { type: 'sampler', id: `user:s${i}` }, name: `Sound ${i}`, ...x }));
+  const l = lib();
+  l.songs.a.patch = { slots: inst.map((x) => ({ instrument: x.ref, gain: 1 })) };
+  const m = createMirror();
+  applyFeed(m, JSON.stringify({ t: 'snap', seq: 1, epoch: 'e', lib: l, inst, ctl: null }));
+  assert.deepEqual(topicValue('song', m).places.map((p) => p.kind), kinds.map(([, k]) => k));
+});
+
+test('INSTLIST: the list of sounds complete after the plugin started: its places get their names, once, and only when they differ', async () => {
+  const { store, controller, pa, events, engine, pending } = await rig();
+  const id = store.get().settings.currentSongId;
+  const ref = { type: 'sampler', id: 'user:choir-box' };
+  store.set(`songs.${id}.patch.slots.0.instrument`, ref);
+  const due = () => {
+    for (const p of pending.filter((x) => x.fn && x.ms < 1000)) {
+      const { fn } = p;
+      p.fn = null;
+      fn();
+    }
+  };
+  let list = [];
+  let asked = 0;
+  engine.listInstruments = () => {
+    asked += 1;
+    return list;
+  };
+  const name = (v) => v.places.find((p) => p.place === 0).name;
+  const w = await pa.state({}, { op: 'watch', topics: ['song', 'setlist'] });
+  assert.notEqual(name(w.values.song), 'Evening Choir');
+  await wait(400);
+  due();
+  events.length = 0;
+  list = [{ ref, name: 'Evening Choir', group: 'Choir' }];
+  for (let i = 0; i < 3; i++) engine.dispatchEvent(new CustomEvent('instruments', { detail: { count: 1 } }));
+  await wait(400);
+  due();
+  assert.deepEqual(events.map((e) => [e.topic, name(e.value)]), [['song', 'Evening Choir']]);
+  const got = await pa.state({ read: ['song'] }, { op: 'get', what: 'song' });
+  assert.equal(name(got.value), 'Evening Choir');
+  events.length = 0;
+  engine.dispatchEvent(new CustomEvent('instruments', { detail: { count: 1 } })); // the same list again
+  await wait(400);
+  due();
+  assert.deepEqual(events, []);
+  list = [{ ref, name: 'Morning Choir', group: 'Choir' }];
+  controller.dispatchEvent(new CustomEvent('user-samples', { detail: {} })); // a Rescan
+  await wait(400);
+  due();
+  assert.deepEqual(events.map((e) => name(e.value)), ['Morning Choir']);
+  pa.dispose();
+  const n = asked;
+  engine.dispatchEvent(new CustomEvent('instruments', { detail: { count: 1 } }));
+  due();
+  assert.equal(asked, n, 'nothing after dispose');
 });
 
 test('plugin-actions state(): watched topics push their changes once each; unwatched ones never', async () => {

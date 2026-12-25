@@ -2008,3 +2008,81 @@ and the compressor on a piano too much; the ensemble on strings too little. He h
 - **The compressor has a Feel.** Quick is 2.11's: on a piano it moved the gain by 11 dB within a beat and lifted the tail by 6 dB, at any Amount. Gentle goes with
   the phrase, lifts little and leaves the tail. New ones are Gentle; a song that says nothing is Quick.
 - **Louder and softer starts at a depth of 35 %** (side to side keeps 50 %). Turning Side to side off or on takes a Depth nobody has moved to the other's start.
+
+## D110: A setlist for somebody else on the team (Rig 2.13, lane SHARE, 2026-12-25)
+
+- **One file, by hand.** Share setlist… is in the set's list on Perform and in Edit › Backup & files. The Mac and the iPad open the system's share sheet; Save as… is always there.
+  No account, no server, nothing in the background. Not on the phone remote.
+- **Nothing of the receiver's is written.** The dialog says first what is in the file. A song that is there with the same content is used; one that differs goes in beside
+  it with the set's name after its own, so nobody has to choose between two versions on a Sunday morning.
+- **Another key is no difference**: the receiver's song keeps its key and the place in the set gets the sender's (D102). Notes or a chart that differ are one; the
+  receiver's extra notes on a song that came without any are not.
+- **A sound that isn't there: Rig's own of the same kind plays**, not silence (what the core does with an unknown sampler), and the song remembers the one it wants. When that comes, it is
+  back by itself. The kind goes along in the file; without it the sound's name decides.
+- **By list, not by exception:** a song field this version doesn't know stays home. The price: a field added later has to be added to `SONG_FIELDS`.
+- **An Audio Unit goes without its settings.** They are somebody else's format and may hold paths and names. On the other Mac it starts with its own.
+- **MIDI out, output pair, keyboard and channel of a place stay home:** they mean nothing on another computer, and a wrong output is silence on the desk.
+- **Notes and charts go along, with one tick box** for both. Notes can be private, charts are licensed; whether the team may have them is the sender's to know.
+- **An ending of its own**, `.rigset`: a double click on a .json opens a text editor. An older Rig doesn't know it. Renamed to .json, every Rig since 1.0 refuses it as
+  made by a newer version, with import and with replace: the first shape of the file could have taken a library's place there.
+- **Undo is the message after Add**, 20 seconds; it leaves songs alone that were worked on since.
+- Not made: sending the sounds, sharing a single song this way (Export song is there), choosing songs from the file, a merge of two versions.
+
+## D109: One knob per sound (Rig 2.13, lane KNOB, 2026-12-25)
+
+For somebody who plays on Sunday and never opens Edit: "this piano a bit darker", in one move.
+
+- **One dial, "Tone", on every sound**: on its strip in Perform, beside the fader, and beside its name in Edit. Drag it; or tap it for the big one, with a
+  button for each end, a line that says where it stands ("A little darker") and "As saved". A finger, and anybody under Lock, only opens the big one:
+  on a narrow strip the small dial is 3 to 7 px from the fader's thumb, and the row is swiped sideways over it. A strip too short for it hides it.
+- **Nothing by accident while a song is played.** Where the dial is under 12 px from the thumb the mouse only opens the big one too. A press leaves no focus on it (a page
+  turner's arrows change the song), and a right-click, which two resting fingers on a trackpad are, doesn't start MIDI Learn: it is learned from learn mode.
+- **The middle is the saved sound**, to the last bit: nothing in the song, nothing sent. Turned and turned back, the engine plays the same samples again.
+- **Left is darker, nearer, smaller; right is brighter, more open, larger.** Each kind moves what it has: a high shelf of its own in the EQ, the low shelf, the
+  sampler's tone or the synth's filter, width, Room, an organ's drive and key click, how a pad or strings come in. Eight kinds: piano, electric piano, organ, pad,
+  strings (and woodwinds, choirs), bass, bells and plucks (and guitars), synths (and brass, plugins, anything unknown).
+- **Two words per kind** where that is clearer: Darker / Brighter, Warmer / Brighter (electric piano), Gentler / Fuller (organ), Darker / Wider (pad),
+  Softer / Bigger (strings), Rounder / Clearer (bass), Softer / Brighter (bells).
+- **How hard one plays isn't in it.** A sound's touch follows the keyboard's own curve; swapping that for another in the middle of a turn would be a jump.
+- **It never makes a sound louder.** The level makes up for what the turn adds, measured on every sound of the app: within 1.2 dB on the same phrase. My Samples go by
+  their kind, within 2 to 3 dB at the ends.
+- **How far the ends go** is the owner's ear on the first demos (25 December): pad, bass and synth right; piano, electric piano and guitar not far enough, now half as
+  far again and more in the ear's best octaves, with a softened stroke to the left and nothing extra above 8 kHz to the right; the organ too far, now half.
+- **It is a layer over the song, in the page.** Edit's own pages go on showing the saved settings, which can be changed while the knob is turned. No engine knows
+  it, so it needs no new core, works in Chrome (what that engine can), and an older Rig plays the saved sound.
+- **A snapshot holds where it stands** and glides there. **Another instrument** in the same place starts in the middle. **MIDI Learn** has it, in Perform's Learn too.
+- **Duplicate, Undo, Revert, song files** treat it as any other setting of the sound.
+
+## D111: Ready for Sunday? (Rig 2.13, lane CHECK, 2026-12-25)
+
+- **It looks when somebody asks, and never by itself.** No badge, no message, nothing at start. It is in the set's list, on the Start here card, and behind the lamps in the top bar,
+  which already say half of it.
+- **Two kinds, worst first:** what makes the service silent, and what is good to know. Each in a few words with the songs it is about, and one button to where it is put
+  right. All well is one green line and nothing else.
+- **Only what Rig knows or can read for nothing.** What can't be read isn't mentioned, not even as unknown. Left out for that reason: Focus / Do Not Disturb (macOS
+  shows it to no app without a permission), the desk, the speakers.
+- **Never all well under a lamp that isn't green.** The check reads the three lamps of the top bar by their own rule; each of them that is red or amber is in the list.
+- **"Play any key" and "Press the pedal" are two lamps, not faults.** Nobody has to touch them to be ready.
+- **A song's button plays that song** (Edit, the Click and the chart belong to the song that is on). Under Lock there are no buttons, only the list.
+- **It looks again every two seconds while it is open**, so a thing goes from the list when it is put right.
+- **A phone gets codes, never names of sounds or devices**, and one button: Restart sound. Every other one would change the song or open the Mac's settings.
+- **Charts are only missed in a set that has them** in at least half its songs.
+- Numbers chosen: 3 GB for a recorded service (two hours are 1.4 GB, more with a file per part), 20 % of battery.
+
+## D112: Songs of a set equally loud (Rig 2.13, lane LEVELS, 2026-12-25)
+
+Measured first: with the same few bars, the 19 factory songs are 7 to 10 dB apart. "Even out this set…" in the set's menu.
+
+- **The core measures, without a sound**: a second engine in offline mode on a thread of low priority plays each song the same phrase and reads its loudness
+  (LUFS, BS.1770) and highest peak. The engine that plays shares nothing with it. About half a second a song; it goes away afterwards.
+- **One phrase for all**: a low note, a chord, a line on top, the pedal, four bars at a medium touch. So every part of a split song plays, and what is compared is
+  the sounds, not the playing. How loud a song feels in the room still depends on who plays what: this is a start for the ear, not its verdict.
+- **They go to the middle of the set**, so as little as possible changes, by at most 6 dB, and never so far up that the phrase's peaks pass -2 dBFS. A song within 1 dB
+  of the middle is left alone.
+- **Only the song's own level changes** (the MASTER slider), wherever the song is used; the dialog says so. Nothing before Apply; song by song or all; one Undo
+  for everything the dialog wrote. A level somebody moved meanwhile is theirs.
+- **As saved**: not a snapshot, not the wheel or a pedal half way. Drones and pads are left out: they are set by ear under what plays.
+- **It never gets in the way.** It doesn't start while something is held or a recording runs, stops at the first key, and goes on where it was when asked. Not
+  under Perform lock.
+- **A song with an Audio Unit isn't measured**: the plugin lives in a process of its own.
+- **Not on the phone and not in Chrome**: there is no core there to ask.
