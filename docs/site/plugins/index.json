@@ -1,6 +1,6 @@
 {
-  "seq": 14,
-  "generated": "2026-12-25T03:26:42.554Z",
+  "seq": 15,
+  "generated": "2026-12-25T11:35:54.304Z",
   "keyId": "rig-2026-a",
   "plugins": [
     {
@@ -52,13 +52,13 @@
           }
         },
         {
-          "version": "1.8.0",
+          "version": "1.8.1",
           "minRig": "2.9.0",
           "description": "Generative music for Worship Rig: slow pads, light bells, a flute or a piano now and then, and real rain, wind or city underneath, in 31 moods. It adds each mood's song to your library when you first play it, follows your song's key, and pauses when you play. Its own sounds come along if you want them; without them it plays on Rig's own instruments. With Surround on, the music is all around you. Vary a piece, blend two, keep what you like.",
           "zip": {
-            "url": "https://github.com/ryanmye/ambient/releases/download/v1.8.0/com.ryanmye.ambient-1.8.0.zip",
-            "sha256": "03c60f3401d0f21f9ad3e3f77c57ac0e3083a7a2cca7156aea830adb03bea3ef",
-            "size": 187549964
+            "url": "https://github.com/ryanmye/ambient/releases/download/v1.8.1/com.ryanmye.ambient-1.8.1.zip",
+            "sha256": "a3fcd0aa12595ce0516648fb3284233ea49e23abcc1852960698cd75fdc14a7b",
+            "size": 187637498
           },
           "permissionsSummary": [
             "Sees the current song and your library's song list",
@@ -163,5 +163,5 @@
     }
   ],
   "revoked": [],
-  "sig": "UDNx0MeIUNWFsu5bIXuF7ruvFqApSaJJZBzVW9lQKjfPKKI9rCIkoQCiLKfjjztuZMUjcmYALs1XZP2JQnBSAQ=="
+  "sig": "fLpd5cL7rz0Nao3wrXMGLklX8XLEQ2jw/8+jUVUhfPi8I17W4b/2SskDEDQMJbVS526Q5ugow74DD/pdHxUFAA=="
 }
