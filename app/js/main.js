@@ -17,6 +17,7 @@ import { mirrorShellSettings } from './shell-mirror.js';
 import { updateToastFor } from './shared/update-toast.js';
 import { isSetlistFile } from './shared/share-setlist.js'; // SHARE (D110)
 import { FIXES as CHECK_FIXES } from './shared/check-set.js'; // CHECK (D111)
+import { LATENCY_HIGH, audioLamp, midiLamp, readyLamp } from './lamps.js';
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
 import { createQuickTimers } from './shared/quick-timers.js';
@@ -470,6 +471,7 @@ ctx.check = {
     closeSettings();
     import('./views/v6/check.js').then((m) => m.checkDialog(ctx, {
       read: () => controller.readyCheck(), heard: () => controller.heardSoFar(), onHeard: controller.onHeard,
+      onStatus: (fn) => controller.onStatus(() => fn()),
       device: rig?.platform === 'ipados' ? 'iPad' : isWindows(rig) ? 'PC' : nativeShell || isElectron ? 'Mac' : 'computer',
       fix: fixCheck,
     }), (err) => console.warn('[ui] the check could not load', err));
@@ -957,7 +959,7 @@ function songsLoaded() {
 }
 function renderReady(s) {
   const ready = !!s.ready;
-  setLed(readyLed, ready ? 'ok' : s.instance === 'secondary' ? null : 'warn');
+  setLed(readyLed, readyLamp(s).led);
   $('ready-status').classList.toggle('on', ready);
   if (ready || s.instance === 'secondary') {
     $('ready-status').title = READY_TITLE;
@@ -1123,10 +1125,10 @@ const midiDeniedText = () => say('midiDenied');
 function renderMidiStatus(s) {
   const m = s.midi || {};
   const listen = midiListen(m);
+  setLed(midiLed, midiLamp(m).led);
   if (listen.state === 'listening') {
     // MIDIFB: the all-ports fallback (no keyboard picked; the toast says NO_KEYBOARD_HINT) is amber and names the
     // port(s) it listens to, never green: the iPad's lone "Network Session 1" is not a keyboard
-    setLed(midiLed, 'warn');
     // skeptic R1-1: a state, not a device name, so it keeps .off (styles.css shows .off words at every width, where a
     // bare name is hidden at <= 1250 px). Narrow windows show just "Listening" (.midi-port hidden at <= 1400 px); the
     // port stays in the tooltip, Settings and the Start here card.
@@ -1136,25 +1138,20 @@ function renderMidiStatus(s) {
     }
     midiName.classList.add('off');
   } else if (m.connected) {
-    setLed(midiLed, 'ok');
     setText(midiName, m.name || 'Connected');
     midiName.classList.remove('off');
   } else if (m.available) {
-    setLed(midiLed, 'warn');
     setText(midiName, say('midiNoDevice'));
     midiName.classList.add('off');
   } else if (m.pending || m.reason === 'pending') {
     // polish-1 / polish-2A (local L-3 follow-up): Web MIDI has not answered yet (Chrome's permission prompt, a slow
     // CoreMIDI); it attaches by itself when it does, so this is "starting", not an error
-    setLed(midiLed, 'warn');
     setText(midiName, 'Starting…');
     midiName.classList.add('off');
   } else if (m.reason) {
-    setLed(midiLed, 'bad');
     setText(midiName, { denied: say('midiBlocked'), unsupported: 'Not supported', failed: 'Error' }[m.reason] || 'Off');
     midiName.classList.add('off');
   } else {
-    setLed(midiLed, null);
     setText(midiName, 'Waiting…');
   }
   const pending = !!(m.pending || m.reason === 'pending');
@@ -1207,15 +1204,12 @@ function renderAudioStatus(s) {
   const a = s.audio === 'running' && ctxState !== 'running' ? (ctxState ? 'suspended' : 'starting') : s.audio;
   const lat = Number(s.latencyMs) || 0;
   const secondary = s.instance === 'secondary';
-  // lowres2: 'asleep' is the controller's own audio sleep (it wakes on the next input), a normal state, not a warning;
-  // the controller keeps status.audio 'asleep' while the context is suspended, so the ctx override above leaves it
-  const led = a === 'running' ? (lat >= 40 ? 'warn' : 'ok') : a === 'asleep' ? 'ok' : a === 'stalled' ? 'bad' : 'warn';
-  setLed(audioLed, secondary ? 'warn' : led);
+  setLed(audioLed, audioLamp(s, ctxState).led);
   const text = { running: 'Sound OK', asleep: 'Asleep', suspended: 'Paused', stalled: 'Stopped', restarting: 'Restarting…' };
   setText(audioText, secondary ? 'Muted' : text[a] || 'Sound');
   setText(audioLatency, lat > 0 ? `${Math.round(lat)} ms` : '— ms');
-  audioLatency.classList.toggle('warn', lat >= 40);
-  audioLatency.title = lat >= 40 ? 'The delay between key and sound is high (40 ms or more). In Settings, choose “Lowest” delay or another output.' : 'Delay between key and sound';
+  audioLatency.classList.toggle('warn', lat >= LATENCY_HIGH);
+  audioLatency.title = lat >= LATENCY_HIGH ? 'The delay between key and sound is high (40 ms or more). In Settings, choose “Lowest” delay or another output.' : 'Delay between key and sound';
 }
 let flashTimer = null;
 controller.addEventListener('midi-activity', () => {

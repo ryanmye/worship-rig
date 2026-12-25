@@ -31,6 +31,20 @@ test('a native that does not answer hello makes start() reject and warns once', 
   assert.equal(await e.start().catch(() => 'again'), 'again', 'a failed start can be retried');
 });
 
+test('INSTLIST: `instruments` once the list is there after start(), and after a rescan only when it changed', async () => {
+  const r = rig();
+  const got = [];
+  r.engine.addEventListener('instruments', (e) => got.push([e.detail.count, r.engine.listInstruments().length]));
+  await r.engine.start();
+  assert.equal(got.length, 1);
+  assert.ok(got[0][0] > 0 && got[0][0] === got[0][1], JSON.stringify(got));
+  await r.engine.reloadManifests();
+  assert.equal(got.length, 1, 'the same list');
+  r.engine._setInstruments([]); // as if the files had come since
+  await r.engine.reloadManifests();
+  assert.equal(got.length, 2);
+});
+
 test('start() is memoised: one audio start however many callers', async () => {
   const r = rig();
   const [a, b] = await Promise.all([r.engine.start(), r.engine.start()]);

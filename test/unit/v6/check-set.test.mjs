@@ -8,6 +8,7 @@ import { defaultSlot } from '../../../app/js/shared/params.js';
 import { checkSet, wordsOf, someOf, forPhone, FIXES } from '../../../app/js/shared/check-set.js';
 import { shapeReturn } from '../../../app/js/shared/remote-ops.js';
 import { createCheckSet } from '../../../app/js/check-set.js';
+import { audioLamp, midiLamp, readyLamp } from '../../../app/js/lamps.js';
 
 const PIANO = { type: 'sampler', id: 'salamander-piano' };
 const PAD = { type: 'synth', id: 'warm-pad' };
@@ -24,7 +25,7 @@ function rig() {
   store.selectSongId(ids[0], 0);
   const midi = new EventTarget();
   const mac = { shell: 'native', readiness: async () => mac.says, says: { lowPower: false, freeBytes: 5e10, muted: false } };
-  const status = { audio: 'running', instance: 'primary', library: {}, midi: { available: true, keyboard: true, inputs: [] }, memory: {} };
+  const status = { audio: 'running', instance: 'primary', library: {}, midi: { available: true, connected: true, keyboard: true, inputs: [] }, memory: {}, ready: true };
   const engine = { listInstruments: () => [{ ref: PIANO, name: 'Grand Piano' }, { ref: PAD, name: 'Warm Pad' }], drone: { files: new Map() }, ctx: { state: 'running' } };
   const controller = { status, songReady: () => true, midiOutRouting: () => ({ available: true, ports: [] }) };
   const c = createCheckSet({ store, controller, engine, midi, rig: mac, nav: null });
@@ -44,7 +45,7 @@ test('worst first: what silences the service before what is good to know', async
   const r = rig();
   r.slot(r.ids[1], 0, 'instrument', { type: 'sampler', id: 'user:big-grand' });
   r.status.audio = 'stalled';
-  r.status.midi.keyboard = false;
+  r.status.midi.connected = r.status.midi.keyboard = false;
   r.mac.says = { lowPower: true, freeBytes: 2e9, muted: true, battery: { percent: 64 } };
   r.slot(r.ids[2], 1, 'arp', 'up');
   r.store.set(`songs.${r.ids[2]}.tempo`, null);
@@ -109,12 +110,33 @@ test('still loading: as the lamp says it, with the songs that aren’t there yet
 test('what can’t be read isn’t mentioned; a Mac that doesn’t answer neither', async () => {
   const r = rig();
   r.mac.says = {};
-  r.status.midi.available = false;
-  r.status.midi.keyboard = false;
   r.engine.listInstruments = () => [];
   assert.deepEqual(await r.found(), []);
   r.mac.readiness = () => Promise.reject(new Error('gone'));
   assert.deepEqual(await r.found(), []);
+});
+
+test('every lamp that isn’t green is in the list, by the lamps’ own rule', async () => {
+  const none = { available: true, connected: false, keyboard: false, inputs: [] };
+  const off = (reason) => ({ available: false, connected: false, keyboard: false, reason, pending: reason === 'pending' });
+  const cases = [
+    [{ midi: none }, 'bad no-keyboard'],
+    [{ midi: { ...none, connected: true, fallback: true, name: 'Network Session 1' } }, 'bad no-keyboard'],
+    [{ midi: off('denied') }, 'bad midi-blocked'], [{ midi: off('unsupported') }, 'bad midi-off'], [{ midi: off('failed') }, 'bad midi-off'],
+    [{ midi: off('pending') }, 'bad midi-starting'], [{ midi: {} }, 'bad midi-starting'],
+    [{ audio: 'stalled' }, 'bad stopped'], [{ audio: 'suspended' }, 'bad paused'], [{ audio: 'restarting' }, 'bad sound-starting'],
+    [{ latencyMs: 52.4 }, 'look delay'], [{ ready: false }, 'look loading'], [{ instance: 'secondary' }, 'bad window'],
+    [{ audio: 'asleep' }, undefined], [{ latencyMs: 39 }, undefined],
+  ];
+  for (const [status, want] of cases) {
+    const r = rig();
+    Object.assign(r.status, status);
+    const green = [midiLamp(r.status.midi), audioLamp(r.status, 'running'), readyLamp(r.status)].every((l) => l.led === 'ok');
+    assert.deepEqual([green, await r.found()], [!want, want ? [want] : []], JSON.stringify(status));
+  }
+  const r = rig();
+  r.engine.ctx.state = 'suspended'; // the browser holds it back though the controller still says running
+  assert.deepEqual(await r.found(), ['bad paused']);
 });
 
 test('a key and the pedal, once heard, stay heard', () => {
@@ -146,10 +168,12 @@ test('every finding has words of its own, short ones', () => {
     patch: { fx: { master: { volume: 0 } }, slots: [{ instrument: { type: 'au', id: 'u', name: 'U' }, gain: 1, arp: 'up', keyboard: 'K', midiOut: { port: 'P' } }] } }));
   songs[4].patch = { fx: {}, slots: [] };
   songs[4].drone = { mode: 'off' };
-  const base = { songs, nameOf: () => 'X', instruments: [], ports: [], loading: ['s0'], midi: { known: true, keyboard: true, inputs: [] }, pads: null,
-    battery: { percent: 50 }, lowPower: true, freeBytes: 2e9, muted: true, unsaved: true, window: true, outputAway: true, audio: 'stalled', unitsOff: true };
+  const L = (led, why) => ({ led, why });
+  const base = { songs, nameOf: () => 'X', instruments: [], ports: [], loading: ['s0'], midi: { inputs: [] }, lamps: { midi: L('ok'), audio: L('bad', 'stalled'), ready: L('warn', 'loading') }, pads: null,
+    battery: { percent: 50 }, lowPower: true, freeBytes: 2e9, muted: true, unsaved: true, outputAway: true, latency: 60, unitsOff: true };
   const ids = new Set();
-  for (const f of [base, { ...base, closed: true, midi: { known: true }, battery: { percent: 5 }, freeBytes: 1e8, unitsOff: false, units: [] }]) {
+  for (const f of [base, { ...base, window: true }, ...['none', 'denied', 'failed', 'starting'].map((why) => ({ ...base, lamps: { midi: L('bad', why) } })),
+    ...['slow', 'suspended', 'restarting'].map((why) => ({ ...base, lamps: { audio: L('warn', why) } })), { ...base, closed: true, battery: { percent: 5 }, freeBytes: 1e8, unitsOff: false, units: [] }]) {
     for (const x of checkSet(f)) {
       ids.add(x.id);
       for (const y of [x, ...forPhone([x])]) {
@@ -159,6 +183,6 @@ test('every finding has words of its own, short ones', () => {
       }
     }
   }
-  assert.ok(ids.size >= 17, [...ids].join());
+  assert.ok(ids.size >= 24, [...ids].join());
   assert.equal(someOf(['A', 'B', 'C', 'D', 'E']), 'A, B and 3 more');
 });

@@ -3,6 +3,7 @@
 import { checkSet, forPhone } from './shared/check-set.js';
 import { stageName, humanizeId } from './shared/instrument-names.js';
 import { songAt } from './shared/place-keys.js';
+import { audioLamp, midiLamp, readyLamp } from './lamps.js';
 
 const refKey = (ref) => `${ref.type}:${ref.id}`;
 
@@ -65,12 +66,13 @@ export function createCheckSet({ store, controller, engine, midi, rig, nav }) {
       else if (!au.on) f.unitsOff = true;
       else f.units = (await soon(au.load(), 8000))?.map((x) => refKey(x.ref));
     }
-    f.audio = s.audio;
+    // what the three lamps in the top bar say, by their own rule
+    f.lamps = { midi: midiLamp(s.midi), audio: audioLamp(s, engine?.ctx?.state), ready: readyLamp(s) };
+    f.latency = Math.round(Number(s.latencyMs) || 0);
     f.closed = engine?.ctx?.state === 'closed' && rig?.shell === 'native';
     f.window = s.instance === 'secondary';
     f.unsaved = !!(s.library?.readOnly || s.library?.persistError);
-    f.midi = { known: !!s.midi?.available, keyboard: !!s.midi?.keyboard,
-      inputs: (s.midi?.inputs || []).filter((i) => i && i.selected && i.state !== 'disconnected').map((i) => i.name) };
+    f.midi = { inputs: (s.midi?.inputs || []).filter((i) => i && i.selected && i.state !== 'disconnected').map((i) => i.name) };
     const outs = controller.midiOutRouting?.();
     if (outs?.available) f.ports = outs.ports;
     const files = engine?.drone?.files;
@@ -81,7 +83,7 @@ export function createCheckSet({ store, controller, engine, midi, rig, nav }) {
     }
     f.charts = st.settings.chartView !== false;
     // as the lamp has it: a set too big to keep whole is ready without every song loaded
-    f.loading = s.ready === false || s.loading ? list.map((x) => x.id).filter((id) => controller.songReady(id) === false) : [];
+    f.loading = !s.ready ? list.map((x) => x.id).filter((id) => controller.songReady(id) === false) : [];
     const out = st.settings.outputDeviceId;
     if (rig?.shell !== 'native' && out && out !== 'default' && nav?.mediaDevices?.enumerateDevices) {
       const devs = await soon(nav.mediaDevices.enumerateDevices());

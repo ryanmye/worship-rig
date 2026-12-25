@@ -19236,3 +19236,15 @@ Tests: unit/v6/check-set, native-shell polyfill, plugins actions-mirror, remote-
 - **Measured** (M4): the 19 factory songs 7.4 dB apart before, 1.7 after; 0.55 s a song. While it runs it takes up to about 480 MB for a song with the grand piano, 60 MB
   for synths. The meter: -3.01 LUFS for the standard's 0 dBFS tone in one channel, -23.0 for EBU Tech 3341 case 1.
 - **Tests**: core `loudness`; shell even-out; ui-v6 "LEVELS (D112)".
+
+## INSTLIST and the lamps (2.13)
+
+- **Shim** (`bridge-engine.js`): `instruments` {count} also when the list is there after `start()` and when `reloadManifests()` changed it (the core announces neither;
+  `engine/audio.js` does on a reload).
+- **Plugins**: a plugin that watches `song` or reads it gets `places[].name / kind / group` again when the list of sounds changes (`plugin-actions.js`: the engine's
+  `instruments`, the controller's `user-samples`; 150 ms together, only for a list that differs, and only topics whose value differs). Before, a plugin that ran at Rig's
+  start kept "User:…" for the names of My Samples until Rig was quit. No new field, topic or permission.
+- **`js/lamps.js`** (new, pure): `midiLamp`, `audioLamp`, `readyLamp` → `{led, why}`: the one rule for the three lamps in the top bar and for "Ready for Sunday?", which names
+  every lamp that isn't green (new findings `sound-starting`, `paused`, `midi-starting`, `midi-blocked`, `midi-off`, `delay`) and looks again on every status change.
+
+Tests: unit/plugins/topics, engine-bridge/engine, v6/check-set; ui-v6 "CHECK (D111)".

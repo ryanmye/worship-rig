@@ -2059,6 +2059,7 @@ For somebody who plays on Sunday and never opens Edit: "this piano a bit darker"
   right. All well is one green line and nothing else.
 - **Only what Rig knows or can read for nothing.** What can't be read isn't mentioned, not even as unknown. Left out for that reason: Focus / Do Not Disturb (macOS
   shows it to no app without a permission), the desk, the speakers.
+- **Never all well under a lamp that isn't green.** The check reads the three lamps of the top bar by their own rule; each of them that is red or amber is in the list.
 - **"Play any key" and "Press the pedal" are two lamps, not faults.** Nobody has to touch them to be ready.
 - **A song's button plays that song** (Edit, the Click and the chart belong to the song that is on). Under Lock there are no buttons, only the list.
 - **It looks again every two seconds while it is open**, so a thing goes from the list when it is put right.

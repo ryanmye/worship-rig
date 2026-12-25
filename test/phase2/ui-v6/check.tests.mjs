@@ -10,7 +10,13 @@ export async function checkTests({ T, page, ev, until, tid, assert }) {
       // this browser has no MIDI: a keyboard is there as far as the check goes
       window.__status = Object.getOwnPropertyDescriptor(controller, 'status');
       Object.defineProperty(controller, 'status', { configurable: true, get: () => ({ ...window.__status.get(), audio: 'running',
-        midi: { available: true, keyboard: true, inputs: [] } }) });
+        midi: { available: true, connected: true, keyboard: true, name: 'Keys', inputs: [] }, latencyMs: 10, ...window.__say }) });
+      // the lamps draw the same (a real change in between would redraw them)
+      window.__lamps = (say = {}) => {
+        window.__say = say;
+        controller.dispatchEvent(new CustomEvent('status', { detail: { ...controller.status } }));
+        return ['midi-led', 'audio-led', 'ready-led'].map((id) => ['ok', 'warn', 'bad'].find((c) => document.getElementById(id).classList.contains(c)) || '');
+      };
       const was = { set: store.currentSetlist().id, song: store.currentSong().id, at: store.currentIndex() };
       const ids = ['Check One', 'Check Two'].map((name) => store.addSong(null, { name, setlistId: null }));
       const set = store.addSetlist('Check test', ids, { select: true });
@@ -44,6 +50,16 @@ export async function checkTests({ T, page, ev, until, tid, assert }) {
       await page.click(tid('v6-order-check'));
       await until(() => document.querySelector('[data-testid="v6-check-ok"]')?.hidden === false, null, 12000);
       assert.deepEqual([await page.textContent(tid('v6-check-ok')), await page.isVisible(tid('v6-check-list'))], ['Ready for Sunday.', false]);
+      assert.deepEqual(await ev(() => window.__lamps()), ['ok', 'ok', 'ok']);
+      // a lamp that isn't green, and the green line goes with it
+      const midi = (reason) => ({ midi: { available: false, connected: false, keyboard: false, reason, inputs: [] } });
+      for (const [say, at, id] of [[midi('denied'), 0, 'midi-blocked'], [{ audio: 'suspended' }, 1, 'paused'], [{ latencyMs: 60 }, 1, 'delay'], [{ ready: false }, 2, 'loading']]) {
+        assert.notEqual((await ev((x) => window.__lamps(x), say))[at], 'ok', id);
+        await until((x) => document.querySelector('[data-testid="v6-check-ok"]').hidden
+          && !!document.querySelector(`[data-testid="v6-check-list"] [data-id="${x}"]`), id, 1500);
+        await ev(() => window.__lamps());
+        await until(() => !document.querySelector('[data-testid="v6-check-ok"]').hidden, null, 1500);
+      }
       await page.keyboard.press('Escape');
       await until(() => !document.querySelector('.v6-share'));
     } finally {

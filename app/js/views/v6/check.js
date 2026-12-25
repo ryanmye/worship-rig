@@ -11,7 +11,7 @@ const AGAIN_MS = 2000;
 /**
  * @param {object} ctx  the app ctx (store, toast)
  * @param {{read:() => Promise<object|null>, fix:(id:string, songId?:string) => *, heard?:() => object,
- *   onHeard?:(fn:Function) => () => void, device:string, phone?:boolean, title?:string}} o  phone: only the harmless buttons
+ *   onHeard?:(fn:Function) => () => void, onStatus?:(fn:Function) => () => void, device:string, phone?:boolean, title?:string}} o  phone: only the harmless buttons
  */
 export function checkDialog(ctx, o) {
   const { store } = ctx;
@@ -64,12 +64,22 @@ export function checkDialog(ctx, o) {
       }
       let open = true;
       let timer = null;
+      let busy = false;
+      let again = false;
       async function look() {
+        if (busy) {
+          again = true;
+          return;
+        }
+        clearTimeout(timer);
+        busy = true;
+        again = false;
         const r = await o.read().catch(() => null);
+        busy = false;
         if (!open) return;
         if (r && Array.isArray(r.list)) show(r);
         else if (!sig) setText(wait, 'Can’t look right now.');
-        timer = setTimeout(look, AGAIN_MS);
+        timer = setTimeout(look, again ? 0 : AGAIN_MS);
       }
       pd.add(() => {
         open = false;
@@ -77,6 +87,7 @@ export function checkDialog(ctx, o) {
       });
       if (o.onHeard) pd.add(o.onHeard(lamps));
       look();
+      if (o.onStatus) pd.add(o.onStatus(look)); // a lamp changed: the list follows at once
       body.append(h('h2.v6-share-h', { text: 'Ready for Sunday?' }), h('p.v6-pop-p', { text: sl?.songIds.length ? sl.name : 'Your whole library' }),
         wait, ok, list, h('div.v6-chk-try', {}, keys, pedal), lock, h('div.v6-dlg-btns', {}, done));
       return done;

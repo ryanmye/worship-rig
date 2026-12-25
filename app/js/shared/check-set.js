@@ -45,9 +45,9 @@ export function wantsTempo(song) {
  *   songs: [the set's songs, each once, as they are there]; library: true when there is no set, only the library
  *   instruments: [refKey] of every sound this Rig has (absent: not known yet); broken: [refKey] whose files can't be read;
  *   unitsOff: Audio Units are switched off; units: [refKey] it has (absent: not looked); web: this engine plays none
- *   audio: status.audio; closed: there is no output at all; outputAway: the chosen one isn't connected; muted
- *   window: this one is the second and muted; unsaved; midi: {known, keyboard, inputs:[names]}; ports: [MIDI outputs] (absent: n/a)
- *   pads: {count, has(pc, minor) → bool} | null; loading: [song ids]; battery: {percent}; lowPower; freeBytes; charts
+ *   lamps: {midi, audio, ready}, each {led, why} (../lamps.js): what isn't green is always said; latency (ms); closed: there is no output at all; outputAway: the chosen one isn't connected; muted
+ *   window: this one is the second and muted; unsaved; midi: {inputs:[names]}; ports: [MIDI outputs] (absent: n/a)
+ *   pads: {count, has(pc, minor) → bool} | null; loading: [ids of songs not there yet]; battery: {percent}; lowPower; freeBytes; charts
  * @returns {object[]} findings, worst first; none = ready
  */
 export function checkSet(f) {
@@ -57,11 +57,19 @@ export function checkSet(f) {
   const where = (test) => list.filter(test).map((s) => s.id);
   const some = (id, level, songs, x = {}) => songs.length && say(id, level, { songs, ...x });
 
-  if (f.window) say('window', 'bad');
-  if (f.closed) say('no-output', 'bad', { fix: 'audio' });
-  else if (f.audio === 'stalled') say('stopped', 'bad', { fix: 'restart' });
+  const { midi, audio, ready } = f.lamps || {};
+  const lit = (l) => !!l && l.led !== 'ok'; // a lamp that isn't green
+  if (f.window || audio?.why === 'muted') say('window', 'bad');
+  else if (f.closed) say('no-output', 'bad', { fix: 'audio' });
+  else if (lit(audio) && audio.why !== 'slow') {
+    if (audio.why === 'starting' || audio.why === 'restarting') say('sound-starting', 'bad');
+    else say(audio.why === 'stalled' ? 'stopped' : 'paused', 'bad', { fix: 'restart' });
+  }
   if (f.muted) say('muted', 'bad');
-  if (f.midi?.known && !f.midi.keyboard) say('no-keyboard', 'bad', { fix: 'midi' });
+  if (lit(midi)) {
+    if (midi.why === 'starting') say('midi-starting', 'bad');
+    else say(midi.why === 'none' || midi.why === 'listening' ? 'no-keyboard' : midi.why === 'denied' ? 'midi-blocked' : 'midi-off', 'bad', { fix: 'midi' });
+  }
   if (f.unsaved) say('unsaved', 'bad', { fix: 'backups' });
 
   // sounds that aren't here: a place that is silent, or one where another sound stands in (SHARE, D110)
@@ -102,6 +110,7 @@ export function checkSet(f) {
   if (f.battery && f.battery.percent <= 20) say('battery', 'bad', { n: f.battery.percent });
   if (f.freeBytes < GB) say('disk', 'bad', { n: Math.round(f.freeBytes / 1e8) / 10 });
 
+  if (audio?.why === 'slow') say('delay', 'look', { n: f.latency, fix: 'audio' });
   if (f.outputAway && !f.closed) say('output-away', 'look', { fix: 'audio' });
   lost('stand-in', 'look', gone.other, 'sounds');
   const padded = list.filter((s) => s.drone?.mode === 'files');
@@ -109,10 +118,9 @@ export function checkSet(f) {
     if (!f.pads?.count) some('pads', 'look', padded.map((s) => s.id), { fix: 'pads' });
     else some('pad-keys', 'look', padded.filter((s) => !f.pads.has(s.hearIn, s.minor)).map((s) => s.id), { fix: 'pads' });
   }
-  if (f.midi?.known) {
+  if (f.midi && !lit(midi)) {
     const heard = new Set(f.midi.inputs || []);
-    const apart = where((s) => places(s, (sl) => sl.keyboard && !heard.has(sl.keyboard)));
-    if (f.midi.keyboard) some('other-keyboard', 'look', apart, { fix: 'midi' });
+    some('other-keyboard', 'look', where((s) => places(s, (sl) => sl.keyboard && !heard.has(sl.keyboard))), { fix: 'midi' });
   }
   if (f.ports) {
     some('midi-out', 'look', where((s) => places(s, (sl) => sl.midiOut && !f.ports.includes(sl.midiOut.port))), { fix: 'midi' });
@@ -123,7 +131,7 @@ export function checkSet(f) {
   if (f.charts && charted.length * 2 >= list.length && charted.length < list.length) {
     some('chart', 'look', where((s) => !s.chart), { fix: 'chart' });
   }
-  some('loading', 'look', f.loading || []);
+  if (lit(ready) && ready.why === 'loading') say('loading', 'look', f.loading?.length ? { songs: f.loading } : {});
   if (f.battery && f.battery.percent > 20) say('battery', 'look', { n: f.battery.percent });
   if (f.lowPower) say('low-power', 'look');
   if (f.freeBytes >= GB && f.freeBytes < DISK_LOW) say('disk', 'look', { n: Math.round(f.freeBytes / 1e8) / 10 });
@@ -156,6 +164,12 @@ export function wordsOf(x, o) {
     case 'stopped': return w('The sound has stopped');
     case 'muted': return w(`The ${dev}’s sound is turned all the way down`, `Turn it up on the ${dev}.`);
     case 'no-keyboard': return w('No keyboard', 'Plug it in: it connects by itself.');
+    case 'sound-starting': return w('The sound is still starting');
+    case 'paused': return w('The sound is paused', `Click anywhere in Worship Rig on the ${dev}.`);
+    case 'midi-starting': return w('MIDI is still starting');
+    case 'midi-blocked': return w('MIDI isn’t allowed here', 'No keyboard can play until it is.');
+    case 'midi-off': return w('MIDI doesn’t work here', 'No keyboard can play.');
+    case 'delay': return w(`Notes come late: ${x.n} ms`, 'Choose “Lowest” delay or another output.');
     case 'unsaved': return w('Changes aren’t being saved', 'Export your library to be safe.');
     case 'missing': return w(it ? `Not here: ${it}` : 'A sound isn’t here', `Silent in ${songs}.`);
     case 'units-off': return w(it ? `Audio Units are off: ${it}` : 'Audio Units are off', `Silent in ${songs}.`);

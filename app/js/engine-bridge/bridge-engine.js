@@ -545,7 +545,7 @@ export class BridgeEngine extends EventTarget {
           phase: 'preload', decodedMB: m.decodedMB, pinnedMB: m.pinnedMB, deferred: m.deferred,
         });
       case 'instruments':
-        return this._refreshInstruments().then(() => this._emit('instruments', { count: this._instruments.length }),
+        return this._refreshInstruments(false, true).then(null,
           (err) => this._warn(`engine.listInstruments failed: ${err && err.message}`));
       case 'samples': {
         // O-AW-4: the core sends this itself now (after a preload's / prepare's decodes, after a pin re-warm). A
@@ -661,9 +661,12 @@ export class BridgeEngine extends EventTarget {
     );
   }
 
-  async _refreshInstruments(reload = false) {
+  async _refreshInstruments(reload = false, tell = false) {
     const list = await this._req('get', reload ? { what: 'instruments', reload: true } : { what: 'instruments' });
+    const was = JSON.stringify(this._instrumentsAll);
     this._setInstruments(Array.isArray(list) ? list : []);
+    // the core says nothing when the list is complete (the start, a Rescan): whoever used the old one hears it here
+    if (tell || JSON.stringify(this._instrumentsAll) !== was) this._emit('instruments', { count: this._instruments.length });
     return this._instruments;
   }
 
