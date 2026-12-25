@@ -146,6 +146,7 @@ export function popover(o) {
   o.host.append(el);
   const ar = o.anchor.getBoundingClientRect();
   const hr = o.host.getBoundingClientRect();
+  const down = o.host.scrollTop || 0; // the phone's stage scrolls, and the popover with it
   if (o.beside) {
     // beside a strip (mockup .pop), on the side with room; the host is outside the strips' scroller, so nothing
     // clips it
@@ -153,9 +154,9 @@ export function popover(o) {
     const w = el.offsetWidth || 280;
     const right = br.right + 10 + w <= hr.right;
     el.style.left = `${Math.round(right ? br.right - hr.left + 10 : Math.max(8, br.left - hr.left - 10 - w))}px`;
-    el.style.top = `${Math.round(Math.max(8, Math.min(br.top - hr.top + 110, hr.height - el.offsetHeight - 8)))}px`;
+    el.style.top = `${Math.round(down + Math.max(8, Math.min(br.top - hr.top + 110, hr.height - el.offsetHeight - 8)))}px`;
   } else {
-    el.style.top = `${Math.round(ar.bottom - hr.top + 8)}px`;
+    el.style.top = `${Math.round(down + ar.bottom - hr.top + 8)}px`;
     if (o.align === 'end') el.style.right = `${Math.max(8, Math.round(hr.right - ar.right))}px`;
     else {
       // U8a: kept inside the host on the right too (the song bar's ⋯ sits at the right of its first row at iPad

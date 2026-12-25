@@ -1,5 +1,7 @@
 // KNOB (D109): one big knob per sound (slots.<i>.knob; shared/one-knob.js says what it moves). A small dial on every strip
-// and beside the sound's name in Edit: drag it, or tap it for the big one with its words, two buttons and "As saved".
+// and beside the sound's name in Edit: drag it with the mouse, or tap it for the big one with its words, two buttons and
+// "As saved". A finger, and anybody under Perform lock, only opens the big one: on a narrow strip the small dial is a few
+// pixels from the fader's thumb, and the row of strips is swiped sideways over it.
 // The dial draws and reports; who owns it writes (Perform through the shell's setSlot, Edit through ctx.set).
 import { h, setText, disposer } from '../components/util.js';
 import { knobEnds, knobOf, knobWord } from '../../shared/one-knob.js';
@@ -30,7 +32,8 @@ const tidy = (v) => {
 };
 
 /**
- * @param {{onChange:(v:number) => void, onTap?:() => void, testid?:string, big?:boolean}} o
+ * @param {{onChange:(v:number) => void, onTap?:() => void, testid?:string, big?:boolean, tapOnly?:(touch:boolean) => boolean}} o
+ *   tapOnly: this press can't turn it (asked at each one)
  * @returns {{el:HTMLElement, set(v:number, meta:object|null, name:string):void, get():number, setDisabled(b:boolean):void,
  *   cancelDrag():void, destroy():void}}
  */
@@ -64,29 +67,38 @@ export function knobDial(o) {
     o.onChange(to);
   };
   d.listen(el, 'pointerdown', (e) => {
-    if (off || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, from: value, moved: false };
-    el.setPointerCapture?.(e.pointerId);
+    if (off || (drag && !drag.still) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const still = !!o.tapOnly?.(e.pointerType === 'touch');
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, from: value, moved: false, still };
+    if (!still) el.setPointerCapture?.(e.pointerId);
   });
   d.listen(el, 'pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
     const by = (e.clientX - drag.x) - (e.clientY - drag.y);
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
     drag.moved = true;
+    if (drag.still) return;
     e.preventDefault();
     turn(drag.from + by / TRAVEL);
   });
-  const end = (e, tapped) => {
+  let tapped = false;
+  const end = (e, up) => {
     if (!drag || e.pointerId !== drag.id) return;
-    const { moved } = drag;
+    tapped = up && !drag.moved;
     drag = null;
-    if (tapped && !moved) o.onTap?.();
   };
   d.listen(el, 'pointerup', (e) => end(e, true));
   d.listen(el, 'pointercancel', (e) => end(e, false));
+  // with the click, not before it: on a touch screen the click that follows would press what has opened under the finger
+  d.listen(el, 'click', () => {
+    if (!tapped || off) return;
+    tapped = false;
+    o.onTap?.();
+  });
   d.listen(el, 'keydown', (e) => {
     if (off) return;
     const by = { ArrowRight: KEY_STEP, ArrowUp: KEY_STEP, ArrowLeft: -KEY_STEP, ArrowDown: -KEY_STEP }[e.key];
+    if (o.tapOnly?.(false) && e.key !== 'Enter' && e.key !== ' ') return;
     if (by) turn(value + by);
     else if (e.key === 'Home') turn(-1);
     else if (e.key === 'End') turn(1);
@@ -125,7 +137,7 @@ export function knobDial(o) {
 /**
  * The knob of one sound: the small dial, its word, and the big one in a popover.
  * @param {{host:HTMLElement, beside?:() => HTMLElement, color?:() => string, small?:boolean, write:(v:number) => void,
- *   testid:string}} o  small: only the end's name under it (a strip has little room; the dial shows how far)
+ *   testid:string, locked?:() => boolean}} o  small: only the end's name under it (a strip has little room; the dial shows how far)
  * @returns {{el:HTMLElement, set(slot:object|null, meta:object|null, name:string):void, setDisabled(b:boolean):void,
  *   cancelDrag():void, close():void, destroy():void}}
  */
@@ -133,7 +145,7 @@ export function oneKnob(o) {
   let meta = null;
   let name = '';
   let pop = null;
-  const dial = knobDial({ testid: o.testid, onTap: () => (pop ? pop.close() : open()), onChange: (v) => {
+  const dial = knobDial({ testid: o.testid, tapOnly: (touch) => touch || !!o.locked?.(), onTap: () => (pop ? pop.close() : open()), onChange: (v) => {
     say();
     o.write(v);
   } });

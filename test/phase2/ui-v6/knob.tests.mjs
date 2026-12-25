@@ -42,6 +42,38 @@ export async function knobTests(x) {
     await page.keyboard.press('Escape');
     await until(() => !document.querySelector('[data-testid="v6-knob-0-pop"]'));
 
+    // a finger, and anybody under Lock, opens the big one but never turns it on the strip
+    const press = (type) => ev(({ t, pt }) => {
+      const el = document.querySelector('[data-testid="v6-knob-0"]');
+      const r = el.getBoundingClientRect();
+      const e = (n, dy) => el.dispatchEvent(new PointerEvent(n, { pointerId: 7, pointerType: pt, bubbles: true, cancelable: true,
+        clientX: r.x + 22, clientY: r.y + 22 + dy }));
+      e('pointerdown', 0);
+      if (t === 'drag') for (const dy of [-10, -30, -60]) e('pointermove', dy);
+      e('pointerup', t === 'drag' ? -60 : 0);
+      const early = !!document.querySelector('[data-testid="v6-knob-0-pop"]');
+      el.click();
+      return early;
+    }, { t: type, pt: 'touch' });
+    await press('drag');
+    assert.deepEqual([await knob(), await ev(() => !!document.querySelector('[data-testid="v6-knob-0-pop"]'))], [undefined, false]);
+    assert.equal(await press('tap'), false, 'not before the click, which would press what opened under the finger');
+    await until(() => !!document.querySelector('[data-testid="v6-knob-0-pop"]'));
+    await page.keyboard.press('Escape');
+    await ev(() => window.__rig.store.set('settings.performLock', true));
+    await page.mouse.move(...at);
+    await page.mouse.down();
+    await page.mouse.move(at[0], at[1] - 40, { steps: 4 });
+    await page.mouse.up();
+    assert.equal(await knob(), undefined, 'Lock');
+    await page.mouse.click(...at);
+    await until(() => !!document.querySelector('[data-testid="v6-knob-0-pop"]'));
+    await page.click(tid('v6-knob-0-more'));
+    await until(() => window.__rig.store.currentSong().patch.slots[0].knob === 0.1);
+    await page.click(tid('v6-knob-0-back'));
+    await page.keyboard.press('Escape');
+    await ev(() => window.__rig.store.set('settings.performLock', false));
+
     const songBefore = await ev(() => window.__rig.store.currentSong().id);
     await page.focus(tid('v6-knob-0'));
     await page.keyboard.press('ArrowRight');
