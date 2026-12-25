@@ -886,8 +886,9 @@ export function createController(o) {
     const cur = song.patch.slots[p.i];
     if (!cur) return p.fill ? normalizeSlot(defaultSlot(p.i, p.ref), p.i) : undefined;
     const sameInst = cur.instrument.type === p.ref.type && cur.instrument.id === p.ref.id;
-    // KNOB (D109): another sound starts as it is, as the store's own write has it
-    return normalizeSlot({ ...cur, instrument: p.ref, ...(sameInst ? {} : { params: {}, knob: undefined }) }, p.i);
+    if (sameInst) return normalizeSlot({ ...cur, instrument: p.ref }, p.i);
+    const { knob: _k, ...rest } = cur; // KNOB (D109): another sound starts as it is, as the store's own write has it
+    return normalizeSlot({ ...rest, instrument: p.ref, params: {} }, p.i);
   }
   /** `song` (as live() gives it) with the chooser's preview on top: what the engine is sent. */
   function withPreview(song) {
