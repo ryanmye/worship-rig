@@ -141,7 +141,7 @@
 /* U8b: the instrument's name in its position colour, mixed toward the text (--v6-cmix): plain --c was 2.4:1 on paper */
 .v6.v6-edit .v6e-sent .ev2-tok.v6e-sn { color: color-mix(in oklab, var(--c) var(--v6-cmix), var(--text));
   text-decoration: none; font-weight: 800; }
-.v6.v6-edit .v6e-iact { position: relative; flex: none; }
+.v6.v6-edit .v6e-iact { position: relative; flex: none; display: flex; align-items: center; gap: 12px; }
 .v6.v6-edit .v6e-chg { white-space: nowrap; padding: 0 14px; }
 .v6.v6-edit .v6e-chg.open { border-color: var(--accent); }
 .v6.v6-edit .v6e-imenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 300px;

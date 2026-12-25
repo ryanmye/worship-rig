@@ -328,6 +328,9 @@ export function saveSnapshotDialog(v, o = {}) {
         // ARP (D76): named only in a song that uses one
         live.patch.slots.some(noteFxWord) || song.patch.slots.some(noteFxWord)
           ? keepRow('Chord & Arp', 'which instruments play chords or arpeggios', true, 'v6-keeps-notefx') : null,
+        // KNOB (D109): the same
+        live.patch.slots.some((s) => s?.knob) || song.patch.slots.some((s) => s?.knob)
+          ? keepRow('Tone', 'how each sound’s knob is turned', true, 'v6-keeps-knob') : null,
         // SOUNDFX (D105): the same
         live.patch.slots.some(hasSoundFx) || song.patch.slots.some(hasSoundFx)
           ? keepRow('Effects', 'which sounds go through effects of their own', true, 'v6-keeps-soundfx') : null,

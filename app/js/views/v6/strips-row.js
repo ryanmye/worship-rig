@@ -299,6 +299,7 @@ export function stripsRow(v) {
         changed: x.changed,
         name: nm,
         title: x.names.full(slot.instrument),
+        meta: x.names.entry?.(slot.instrument) || null, // KNOB (D109)
         silent: i >= x.playable || !!au,
         note: au,
         n,

@@ -25,6 +25,7 @@ export const DIFF_WATCH = Object.freeze([
   'patch.slots.<i>.sends.delay',
   'patch.slots.<i>.sends.chorus',
   'patch.slots.<i>.octave',
+  'patch.slots.<i>.knob', // KNOB (D109)
   'patch.slots.<i>.sustain',
   'patch.fx.reverb.*',
   'patch.fx.delay.*',

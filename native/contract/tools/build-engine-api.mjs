@@ -90,7 +90,7 @@ function paramRows(PARAMS, BEHAVIOUR, INSTRUMENT_PARAM_ENTRY) {
     } else r.unmapped = true;
     return r;
   };
-  const rows = PARAMS.map(row);
+  const rows = PARAMS.filter((e) => !e.page).map(row); // page: KNOB (D109), no engine has it
   const dyn = row({ ...INSTRUMENT_PARAM_ENTRY, min: null, max: null });
   return { rows, dynamic: dyn };
 }

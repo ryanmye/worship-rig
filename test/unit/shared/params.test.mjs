@@ -57,6 +57,7 @@ test('table covers the SPEC §4 grammar', () => {
       'TremDepth', 'TremPan', 'PhaserRate', 'PhaserDepth', 'PhaserColor', 'EnsembleAmount', 'EnsembleRate', 'CompAmount', 'CompFeel']
       .map((k) => `slots.<i>.fx${k}`),
     'slots.<i>.steps', 'slots.<i>.arpSwing', 'slots.<i>.keyNote', // SEQ (D106)
+    'slots.<i>.knob', // KNOB (2.13, D109)
     // v11-touch: the slot's own touch curve (velocityCurve 'custom')
     ...['shape', 'min', 'max', 'top'].map((k) => `slots.<i>.touch.${k}`),
     'fx.reverb.size', 'fx.reverb.damp', 'fx.reverb.predelay', 'fx.reverb.returnGain',

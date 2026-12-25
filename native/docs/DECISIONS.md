@@ -2008,3 +2008,23 @@ and the compressor on a piano too much; the ensemble on strings too little. He h
 - **The compressor has a Feel.** Quick is 2.11's: on a piano it moved the gain by 11 dB within a beat and lifted the tail by 6 dB, at any Amount. Gentle goes with
   the phrase, lifts little and leaves the tail. New ones are Gentle; a song that says nothing is Quick.
 - **Louder and softer starts at a depth of 35 %** (side to side keeps 50 %). Turning Side to side off or on takes a Depth nobody has moved to the other's start.
+
+## D109: One knob per sound (Rig 2.13, lane KNOB, 2026-12-25)
+
+For somebody who plays on Sunday and never opens Edit: "this piano a bit darker", in one move.
+
+- **One dial, "Tone", on every sound**: on its strip in Perform, beside the fader, and beside its name in Edit. Drag it; or tap it for the big one, with a
+  button for each end, a line that says where it stands ("A little darker") and "As saved". It works under Lock, like the fader.
+- **The middle is the saved sound**, to the last bit: nothing in the song, nothing sent. Turned and turned back, the engine plays the same samples again.
+- **Left is darker, nearer, smaller; right is brighter, more open, larger.** Each kind moves what it has: a high shelf of its own in the EQ, the low shelf, the
+  sampler's tone or the synth's filter, width, Room, an organ's drive and key click, how a pad or strings come in. Eight kinds: piano, electric piano, organ, pad,
+  strings (and woodwinds, choirs), bass, bells and plucks (and guitars), synths (and brass, plugins, anything unknown).
+- **Two words per kind** where that is clearer: Darker / Brighter, Warmer / Brighter (electric piano), Gentler / Fuller (organ), Darker / Wider (pad),
+  Softer / Bigger (strings), Rounder / Clearer (bass), Softer / Brighter (bells).
+- **How hard one plays isn't in it.** A sound's touch follows the keyboard's own curve; swapping that for another in the middle of a turn would be a jump.
+- **It never makes a sound louder.** The level makes up for what the turn adds, measured on every sound of the app: within 0.6 dB on the same phrase, about 1 dB on
+  others. My Samples go by their kind, within about 2 dB.
+- **It is a layer over the song, in the page.** Edit's own pages go on showing the saved settings, which can be changed while the knob is turned. No engine knows
+  it, so it needs no new core, works in Chrome (what that engine can), and an older Rig plays the saved sound.
+- **A snapshot holds where it stands** and glides there. **Another instrument** in the same place starts in the middle. **MIDI Learn** has it, in Perform's Learn too.
+- **Duplicate, Undo, Revert, song files** treat it as any other setting of the sound.

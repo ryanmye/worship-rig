@@ -17,6 +17,7 @@ import { hasChange } from '../../shared/song-diff.js';
 import { MAX_SLOTS } from '../../shared/params.js';
 import { slotMuteState, stepPanelNeed, SILENT_NOTE, noteFxWord } from './perform-lib.js';
 import { slotColor, button, popover, HOLD_MS } from './lib.js';
+import { oneKnob } from './one-knob.js'; // KNOB (D109)
 
 
 /**
@@ -90,6 +91,8 @@ export function createStrip(v, i) {
   const lvl = use(levelMeter({ read: () => v.controller.slotLevel?.(i) ?? null, label: 'Level meter' }));
   lvl.el.dataset.testid = `v6-level-${i}`;
   f.el.querySelector('.fader-track')?.append(lvl.el);
+  // KNOB (D109): in the free corner beside the fader
+  const knob = use(oneKnob({ host: v.host, beside: () => el, color: () => color, small: true, testid: `v6-knob-${i}`, write: (x) => v.setSlot(i, 'knob', x) }));
   // the steps keep 44 px; a strip without room above the chip opens the panel over the strip below the tile
   // underModal (polish batch 2, UI6-polish1 O1): the Esc that closes Settings over an open step panel is Settings'
   const chip = (o) => use(stepChip({ color, placement: 'auto', placementNeed: stepPanelNeed, underModal: true, ...o }));
@@ -174,7 +177,7 @@ export function createStrip(v, i) {
     grip,
     pickFlag,
     tile.el,
-    h('div.slot-body.v6-body', {}, f.el, fxFlag),
+    h('div.slot-body.v6-body', {}, f.el, fxFlag, knob.el),
     h('div.slot-mods.v6-mods', {}, ...chips.map((c) => c.el)),
     h('div.v6-btns', {}, changeBtn, moreBtn),
   );
@@ -250,7 +253,7 @@ export function createStrip(v, i) {
 
   /**
    * @param {{slot:object|null, base:object|null, changed:Set<string>, name:string, title:string, silent:boolean,
-   *          n:number, count?:number, prev?:number, next?:number, locked:boolean, wheel:number|null}} x
+   *          meta?:object|null, n:number, count?:number, prev?:number, next?:number, locked:boolean, wheel:number|null}} x
    *   count / prev / next (UI-2): the strips on show and this one's neighbours on show (-1: none)
    */
   function render(x) {
@@ -271,6 +274,8 @@ export function createStrip(v, i) {
     f.setLabel(`${name} level`);
     f.setDisabled(empty);
     for (const c of chips) c.setDisabled(empty);
+    knob.setDisabled(empty);
+    knob.set(slot, x.meta || null, name);
     tile.setDisabled(empty);
     setText(changeBtn, empty ? 'Choose' : 'Change');
     changeBtn.disabled = x.locked; // Edit is frozen under Perform lock (LOCK table)
@@ -343,6 +348,7 @@ export function createStrip(v, i) {
     },
     cancelDrag() {
       f.cancelDrag?.();
+      knob.cancelDrag();
     },
     /** The pointer kind: only the name's wording changes (the name picks on every pointer since D24.3). */
     setCoarse(on) {
@@ -364,6 +370,7 @@ export function createStrip(v, i) {
     },
     closePanels() {
       for (const c of chips) c.close();
+      knob.close();
       menu?.close();
     },
     destroy() {
