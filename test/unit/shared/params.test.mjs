@@ -14,7 +14,7 @@ test('table entries are well-formed', () => {
     assert.ok(!seen.has(e.path), `duplicate ${e.path}`);
     seen.add(e.path);
     assert.ok(UNITS.includes(e.unit), e.path);
-    assert.ok(['lin', 'log', 'square'].includes(e.curve), e.path); // square: ATTACK (D72), a time from 0 up
+    assert.ok(['lin', 'log', 'square', 'drive'].includes(e.curve), e.path); // square: ATTACK (D72), a time from 0 up; drive: D108
     assert.equal(typeof e.label, 'string');
     assert.ok(Object.isFrozen(e));
     if (e.unit === 'enum') {
@@ -54,7 +54,7 @@ test('table covers the SPEC §4 grammar', () => {
     ...['arp', 'arpRate', 'arpOctaves', 'arpLength', 'arpFeel', 'chord', 'chordBass'].map((k) => `slots.<i>.${k}`),
     // SOUNDFX (2.11, D105): the sound's own effects
     ...['1', '2', 'RotarySpeed', 'RotaryStrength', 'DriveAmount', 'DriveTone', 'DriveCabinet', 'TremRate', 'TremSync',
-      'TremDepth', 'TremPan', 'PhaserRate', 'PhaserDepth', 'PhaserColor', 'EnsembleAmount', 'EnsembleRate', 'CompAmount']
+      'TremDepth', 'TremPan', 'PhaserRate', 'PhaserDepth', 'PhaserColor', 'EnsembleAmount', 'EnsembleRate', 'CompAmount', 'CompFeel']
       .map((k) => `slots.<i>.fx${k}`),
     'slots.<i>.steps', 'slots.<i>.arpSwing', 'slots.<i>.keyNote', // SEQ (D106)
     // v11-touch: the slot's own touch curve (velocityCurve 'custom')

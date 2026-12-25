@@ -120,7 +120,8 @@ TEST_SUITE("soundfx") {
       SoundFxSpec far = with(k);
       far.rotarySpeed = far.rotaryStrength = far.driveAmount = far.tremDepth = far.phaserDepth = far.phaserColor = 1;
       far.driveTone = far.driveCabinet = far.tremPan = far.ensembleRate = 0;
-      far.ensembleAmount = far.compAmount = 1;
+      far.ensembleAmount = 1;
+      far.compAmount = far.compFeel = 1;
       far.tremRate = 9;
       far.phaserRate = 3;
       f.set(far);
@@ -143,6 +144,55 @@ TEST_SUITE("soundfx") {
     run(a, once, 0, 1);
     run(b, twice, 0, 1);
     for (std::size_t i = 0; i < 47000; ++i) REQUIRE(once.l[i] == twice.l[i]);
+  }
+
+  TEST_CASE("D108: what 2.11 stored sounds as it did, sample for sample") {
+    // three samples of the left side a second and a bit into the chord, from the released 2.11.0
+    struct Then {
+      SoundFxSpec spec;
+      double at[3];
+    };
+    Then list[] = {
+        {with(SoundFxKind::Ensemble), {-0.0982955, 0.170405, -0.0703658}},
+        {with(SoundFxKind::Ensemble), {-0.155457, -0.0123572, -0.0244714}},
+        {with(SoundFxKind::Compress), {-0.183929, 0.163363, -0.0707336}},
+        {with(SoundFxKind::Drive), {-0.0990726, 0.140745, -0.192788}},
+    };
+    list[1].spec.ensembleAmount = 1;
+    list[1].spec.ensembleRate = 0.8;
+    list[3].spec.driveAmount = 0.75;
+    for (const Then &x : list) {
+      Two s = chord(2, 0.12);
+      SoundFx f(x.spec, 0, kRate);
+      run(f, s, 0, 2);
+      int k = 0;
+      for (const std::size_t i : {50000, 60001, 70003}) CHECK(s.l[i] == doctest::Approx(x.at[k++]).epsilon(0.0005));
+    }
+  }
+
+  TEST_CASE("D108: the gentle compressor evens out, and leaves the stroke and the tail where they were") {
+    // like a piano: a loud stroke, a soft one, a loud one that dies away
+    Two dry = chord(9, 0.25);
+    for (std::size_t i = 0; i < dry.l.size(); ++i) {
+      const double t = static_cast<double>(i) / kRate;
+      const double g = t < 2 ? std::exp(-1.2 * t) : t < 4 ? 0.12 * std::exp(-1.2 * (t - 2)) : std::exp(-1.5 * (t - 4));
+      dry.l[i] *= static_cast<float>(g);
+      dry.r[i] *= static_cast<float>(g);
+    }
+    const auto gain = [&](double feel, double from, double to) {
+      Two s = dry;
+      SoundFxSpec p = with(SoundFxKind::Compress);
+      p.compAmount = 0.35;
+      p.compFeel = feel;
+      SoundFx f(p, 0, kRate);
+      run(f, s, 0, 9);
+      return power(s, from, to) - power(dry, from, to);
+    };
+    CHECK(gain(1, 2.5, 3.9) - gain(1, 4.05, 4.3) > 1.5);  // soft and loud are closer
+    CHECK(gain(1, 4.0, 4.01) < 1.5);                      // the stroke itself
+    CHECK(gain(0, 4.0, 4.01) > 2.5);
+    CHECK(gain(1, 8, 8.9) < 1.0);  // the tail
+    CHECK(gain(0, 8, 8.9) > 3.5);
   }
 
   TEST_CASE("the rotary takes its time: the horn is fast in about a second, the drum in about five") {

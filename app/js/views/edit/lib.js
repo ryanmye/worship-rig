@@ -1,7 +1,7 @@
 // H-v2 Edit: shared helpers for the shell and every panel module (views/edit/CONTRACT.md §3).
 // Owned by the shell (hv2-edit-setup). Panel agents import from here and never edit it; ask the integrator for
 // additions. Pure DOM helpers only: no store/engine access (panels get those through their ctx).
-import { describe, faderTaper, inverseTaper, SLOT_COUNT, MAX_SLOTS, slotName } from '../../shared/params.js';
+import { describe, faderTaper, inverseTaper, driveAmountAt, driveTurnOf, SLOT_COUNT, MAX_SLOTS, slotName } from '../../shared/params.js';
 import { keyName } from '../../shared/music.js';
 import { sameValue } from '../../shared/song-diff.js';
 import { say } from '../components/voice.js';
@@ -657,6 +657,9 @@ export function sliderScale(min, max, curve = 'lin') {
       toVal: (p) => Math.exp(a + (p / POS_MAX) * (b - a)),
     };
   }
+  if (curve === 'drive') { // D108
+    return { toPos: (v) => Math.round(driveTurnOf(v) * POS_MAX), toVal: (p) => driveAmountAt(p / POS_MAX) };
+  }
   if (curve === 'square') { // ATTACK (D72): a time from 0 up, finer at the short end
     return {
       toPos: (v) => Math.round(Math.sqrt((Math.max(min, Math.min(max, v)) - min) / (max - min)) * POS_MAX),
@@ -676,7 +679,7 @@ export function sliderScale(min, max, curve = 'lin') {
  * @param {string} o.label
  * @param {number} [o.min=0]
  * @param {number} [o.max=1]
- * @param {'lin'|'log'|'taper'|'square'} [o.curve='lin']
+ * @param {'lin'|'log'|'taper'|'square'|'drive'} [o.curve='lin']
  * @param {number} [o.step]              value quantum (1 = integers)
  * @param {number} [o.default]
  * @param {(v:number) => string} [o.word]    'Bright' / 'Neutral' …

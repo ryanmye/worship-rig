@@ -1,7 +1,7 @@
 // SOUNDFX (D105): v6 Edit › instrument › Effects: up to two effects in a row that belong to this sound alone
 // (slots.<i>.fx1, fx2 and their knobs; native/core/src/fx/sound_fx.h). With none there are only the ones to pick from.
 import { h, setText, pct, wordSlider, hasParam } from '../../edit/lib.js';
-import { describe } from '../../../shared/params.js';
+import { PARAMS, describe, driveTurnOf } from '../../../shared/params.js';
 import { kindOf } from '../../../shared/instrument-names.js';
 import { choice } from './choice.js';
 
@@ -16,21 +16,39 @@ const EFFECTS = Object.freeze({
 });
 const ORDER = Object.freeze(Object.keys(EFFECTS));
 
+/**
+ * D108: where an effect starts when somebody adds it, by kind of sound (`any` = the others): written into the song, because
+ * a control that isn't there means what it meant in 2.11. An effect not listed starts at its rows' own values. An organ comes
+ * loud and with a drive of its own, so it wants little.
+ */
+const FIRST = Object.freeze({
+  drive: { any: { fxDriveAmount: 0.25 }, organ: { fxDriveAmount: 0.1 } },
+  compress: { any: { fxCompAmount: 0.35, fxCompFeel: 'gentle' } },
+});
+/** The start of a tremolo's Depth when it is louder and softer (side to side has the row's own 0.5). */
+const LEVEL_DEPTH = 0.35;
+const ROWS_OF = Object.freeze({ rotary: 'fxRotary', drive: 'fxDrive', tremolo: 'fxTrem', phaser: 'fxPhaser',
+  ensemble: 'fxEnsemble', compress: 'fxComp' });
+const rowsOf = (kind) => PARAMS.filter((e) => e.path.startsWith(`slots.<i>.${ROWS_OF[kind]}`)).map((e) => e.path.slice(10));
+/**
+ * What `kind` starts with on this kind of sound. @param {string} kind @param {string} sound kindOf() @returns {object}
+ */
+export const firstOf = (kind, sound) => ({ ...(FIRST[kind]?.[sound] || FIRST[kind]?.any) });
+
 /** Good places to start, by kind of sound (shared/instrument-names.js kindOf): at most three. */
-const STARTS = Object.freeze({
-  organ: [{ name: 'Warm rotary', fx: { fx1: 'drive', fxDriveAmount: 0.25, fxDriveCabinet: false, fx2: 'rotary' } }],
+export const STARTS = Object.freeze({
+  organ: [{ name: 'Warm rotary', fx: { fx1: 'drive', fxDriveAmount: 0.05, fxDriveTone: 0.4, fxDriveCabinet: false,
+    fx2: 'rotary', fxRotaryStrength: 0.5 } }],
   keys: [
     { name: 'Side to side', fx: { fx1: 'tremolo' } },
     { name: 'Slow phaser', fx: { fx1: 'phaser' } },
     { name: 'Warm amp', fx: { fx1: 'drive', fxDriveAmount: 0.25 } },
   ],
-  strings: [{ name: 'String ensemble', fx: { fx1: 'ensemble' } }],
-  pad: [{ name: 'Wide ensemble', fx: { fx1: 'ensemble', fxEnsembleRate: 0.35 } }],
   guitar: [
-    { name: 'Tremolo amp', fx: { fx1: 'tremolo', fxTremPan: false } },
+    { name: 'Tremolo amp', fx: { fx1: 'tremolo', fxTremPan: false, fxTremDepth: 0.35 } },
     { name: 'Warm amp', fx: { fx1: 'drive', fxDriveAmount: 0.25 } },
   ],
-  piano: [{ name: 'Even touch', fx: { fx1: 'compress', fxCompAmount: 0.35 } }],
+  piano: [{ name: 'Even touch', fx: { fx1: 'compress', fxCompAmount: 0.35, fxCompFeel: 'gentle' } }],
 });
 
 const SYNC = [
@@ -40,6 +58,10 @@ const SYNC = [
 const SPEEDS = [
   { value: 0, label: 'Slow', title: 'Chorale: the speaker turns slowly' },
   { value: 1, label: 'Fast', title: 'Tremolo: it runs up to speed in its own time' },
+];
+const FEELS = [
+  { value: 'gentle', label: 'Gentle', title: 'Goes with the phrase: you hardly notice it' },
+  { value: 'quick', label: 'Quick', title: 'Goes with every note: tight, for a full band' },
 ];
 /** The core's tempo for a song without one (fx/sound_fx.cpp Tremolo::kNoTempo). */
 const NO_TEMPO = 90;
@@ -97,14 +119,27 @@ export function buildSoundFx({ binder, C, ctx, i, slotOf, meta }) {
     ctx.set(P('fx1'), list[0] || 'off');
     ctx.set(P('fx2'), list[1] || 'off');
   }
+  const sound = kindOf(meta);
   const add = (kind) => {
     more = false;
+    const slot = slotOf(ctx.song()) || {};
+    if (!rowsOf(kind).some((k) => k in slot)) for (const [k, v] of Object.entries(firstOf(kind, sound))) ctx.set(P(k), v);
     put([...soundFxOf(heard()).filter((k) => k !== kind), kind].slice(0, 2));
   };
   function start(fx) {
     more = false;
-    for (const [k, v] of Object.entries(fx)) if (k !== 'fx1' && k !== 'fx2') ctx.set(P(k), v);
-    put([fx.fx1, fx.fx2].filter(Boolean));
+    const kinds = [fx.fx1, fx.fx2].filter(Boolean);
+    // every control of its effects, so that a start is what its name says whatever was tried before
+    for (const k of kinds.flatMap(rowsOf)) ctx.set(P(k), fx[k] ?? describe(P(k)).default);
+    put(kinds);
+  }
+
+  /** Louder and softer is heard sooner than side to side: a Depth nobody has touched goes to its own start with it. */
+  function turnPan(on) {
+    const depth = slotOf(ctx.song())?.fxTremDepth;
+    if (!on && depth === undefined) ctx.set(P('fxTremDepth'), LEVEL_DEPTH);
+    if (on && depth === LEVEL_DEPTH) ctx.set(P('fxTremDepth'), describe(P('fxTremDepth')).default);
+    ctx.set(P('fxTremPan'), on);
   }
 
   // ---- the knobs
@@ -120,8 +155,8 @@ export function buildSoundFx({ binder, C, ctx, i, slotOf, meta }) {
   const seg = (key, label, options, how) => binder.ctl(P(key), (onChange) => choice(C, {
     label, options, onChange, testid: `v6e-${key}`,
   }), how).el;
-  const toggle = (key, label, title) => {
-    const c = binder.ctl(P(key), (onChange) => C.toggle({ label, title, onChange }));
+  const toggle = (key, label, title, how) => {
+    const c = binder.ctl(P(key), (onChange) => C.toggle({ label, title, onChange }), how);
     c.el.dataset.testid = `v6e-${key}`;
     return c.el;
   };
@@ -132,7 +167,8 @@ export function buildSoundFx({ binder, C, ctx, i, slotOf, meta }) {
       slider('fxRotaryStrength', 'Strength', ['far', 'close']),
     ],
     drive: () => [
-      slider('fxDriveAmount', 'Amount', ['warm', 'rough']),
+      slider('fxDriveAmount', 'Amount', ['warm', 'rough'], { default: firstOf('drive', sound).fxDriveAmount,
+        format: (v) => pct(driveTurnOf(v)) }),
       slider('fxDriveTone', 'Tone', ['dark', 'bright'], { bipolar: true }),
       toggle('fxDriveCabinet', 'Speaker cabinet', 'Heard through an amplifier’s own speaker'),
     ],
@@ -147,7 +183,7 @@ export function buildSoundFx({ binder, C, ctx, i, slotOf, meta }) {
         setText(say, `At ${NO_TEMPO} BPM, as the song has no tempo.`);
       });
       return [time, speed, slider('fxTremDepth', 'Depth', ['a little', 'all the way']),
-        toggle('fxTremPan', 'Side to side', 'Off: louder and softer instead'), say];
+        toggle('fxTremPan', 'Side to side', 'Off: louder and softer instead', { write: turnPan }), say];
     },
     phaser: () => [
       slider('fxPhaserRate', 'Speed', ['slow', 'fast'], { format: hz }),
@@ -158,7 +194,10 @@ export function buildSoundFx({ binder, C, ctx, i, slotOf, meta }) {
       slider('fxEnsembleAmount', 'Amount', ['a little', 'full']),
       slider('fxEnsembleRate', 'Movement', ['calm', 'lively']),
     ],
-    compress: () => [slider('fxCompAmount', 'Amount', ['gentle', 'firm'])],
+    compress: () => [
+      slider('fxCompAmount', 'Amount', ['a little', 'a lot'], { default: 0.35 }),
+      seg('fxCompFeel', 'Feel', FEELS),
+    ],
   };
 
   // ---- cards for what is on, then what there is

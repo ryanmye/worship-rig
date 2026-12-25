@@ -6,10 +6,10 @@ import { MidiInput } from '../../../app/js/midi.js';
 import { createController } from '../../../app/js/controller.js';
 import { normalizeSong } from '../../../app/js/store.js';
 import { FACTORY_SONGS } from '../../../app/js/presets.js';
-import { PARAMS } from '../../../app/js/shared/params.js';
+import { PARAMS, clamp, describe, driveAmountAt, driveTurnOf, isOffValue } from '../../../app/js/shared/params.js';
 import { captureScene, applyScene, sceneFieldOf } from '../../../app/js/shared/scenes.js';
-import { isLearnablePath, learnLabel } from '../../../app/js/shared/learn.js';
-import { playsSoundFx, soundFxOf, soundFxSummary } from '../../../app/js/views/v6/edit/sound-fx.js';
+import { ccToValue, isLearnablePath, learnLabel, valueToCc } from '../../../app/js/shared/learn.js';
+import { STARTS, firstOf, playsSoundFx, soundFxOf, soundFxSummary } from '../../../app/js/views/v6/edit/sound-fx.js';
 import { makeStore, fakeEngine, fakeTimers, fakeDoc, tick } from './helpers.mjs';
 
 const ROWS = PARAMS.filter((e) => e.path.startsWith('slots.<i>.fx'));
@@ -36,7 +36,7 @@ async function setup(native = true) {
 
 test('store: every row is absent until set and at its default, kept otherwise; a file with nonsense loads clean', () => {
   const s = makeStore();
-  assert.equal(ROWS.length, 17);
+  assert.equal(ROWS.length, 18);
   for (const e of ROWS) {
     const k = key(e);
     assert.equal(e.offAbsent && e.native, true, k);
@@ -96,7 +96,7 @@ test('snapshots: which effects play goes with one, their knobs stay the song’s
 test('MIDI Learn takes the knobs, the rotary’s speed first of all, and not the choices', () => {
   const by = (yes) => ROWS.filter((e) => isLearnablePath(e.path.replace('<i>', '3')) === yes).map(key);
   assert.ok(by(true).includes('fxRotarySpeed'));
-  assert.deepEqual(by(false), ['fx1', 'fx2', 'fxDriveCabinet', 'fxTremSync', 'fxTremPan']);
+  assert.deepEqual(by(false), ['fx1', 'fx2', 'fxDriveCabinet', 'fxTremSync', 'fxTremPan', 'fxCompFeel']);
   assert.match(learnLabel('slots.0.fxRotarySpeed'), /rotary speed$/);
 });
 
@@ -106,4 +106,36 @@ test('Edit: which engines have the category, and its line', () => {
   assert.deepEqual([null, {}, { fx1: 'off' }, { fx2: 'rotary' }, { fx1: 'drive', fx2: 'rotary' },
     { fx1: 'drive', fx2: 'drive' }].map(soundFxSummary), ['None', 'None', 'None', 'Rotary', 'Drive › Rotary', 'Drive']);
   assert.deepEqual(soundFxOf({ fx1: 'nonsense', fx2: 'phaser' }), ['phaser']);
+});
+
+test('D108: what an absent control means stays as in 2.11, for good', () => {
+  const then = { fx1: 'off', fx2: 'off', fxRotarySpeed: 0, fxRotaryStrength: 0.6, fxDriveAmount: 0.35, fxDriveTone: 0.5,
+    fxDriveCabinet: true, fxTremRate: 4.5, fxTremSync: 'off', fxTremDepth: 0.5, fxTremPan: true, fxPhaserRate: 0.35,
+    fxPhaserDepth: 0.6, fxPhaserColor: 0.3, fxEnsembleAmount: 0.5, fxEnsembleRate: 0.5, fxCompAmount: 0.5 };
+  for (const [k, v] of Object.entries(then)) assert.equal(describe(`slots.0.${k}`).default, v, k);
+  assert.equal(describe('slots.0.fxCompFeel').default, 'quick', '2.11’s compressor');
+});
+
+test('D108: a start is written out where it differs from what absent means, and is a value the table takes', () => {
+  assert.deepEqual([firstOf('drive', 'keys'), firstOf('drive', 'organ')], [{ fxDriveAmount: 0.25 }, { fxDriveAmount: 0.1 }]);
+  assert.deepEqual(firstOf('compress', 'piano'), { fxCompAmount: 0.35, fxCompFeel: 'gentle' });
+  for (const k of ['rotary', 'tremolo', 'phaser', 'ensemble']) assert.deepEqual(firstOf(k, 'strings'), {}, `${k} stays as it was`);
+  assert.equal(describe('slots.0.fxEnsembleAmount').max, 1);
+  assert.equal(JSON.stringify(STARTS).includes('nsemble'), false, 'not suggested on any sound');
+  for (const [k, v] of Object.values(STARTS).flat().flatMap((s) => Object.entries(s.fx))) {
+    assert.equal(clamp(`slots.0.${k}`, v), v, k);
+    assert.equal(isOffValue(`slots.0.${k}`, v), false, `${k} = ${v} says nothing`);
+  }
+});
+
+test('D108: the drive’s Amount: a quarter is where it was, three quarters 0.38, the ends the ends; a knob does the same', () => {
+  assert.deepEqual([0, 0.1, 0.25, 0.75, 1].map((p) => Math.round(driveAmountAt(p) * 1e6) / 1e6), [0, 0.1, 0.25, 0.38, 1]);
+  for (let p = 0, last = -1; p <= 1; p += 0.05) {
+    assert.ok(driveAmountAt(p) > last);
+    last = driveAmountAt(p);
+    assert.ok(Math.abs(driveTurnOf(last) - p) < 1e-9, String(p));
+  }
+  const path = 'slots.0.fxDriveAmount';
+  assert.ok(Math.abs(ccToValue(path, 0.75) - 0.38) < 1e-9);
+  assert.ok(Math.abs(valueToCc(path, 0.38) - 0.75) < 1e-9);
 });

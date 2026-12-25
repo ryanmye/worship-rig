@@ -30,7 +30,8 @@
 // SOUNDFX (D105): 1.12.0 = effects of one sound (additive: hello minor 18, capability 'soundFx': the rows slots.<i>.fx*)
 // SEQ (D106): 1.13.0 = a place's own step pattern and the key note (additive: hello minor 19, capability 'steps': the rows
 // slots.<i>.steps, arpSwing, keyNote and the order 'steps' of slots.<i>.arp)
-export const CONTRACT_VERSION = '1.13.0';
+// D108: 1.14.0 = slots.<i>.fxCompFeel (additive; page and core ship together: no capability)
+export const CONTRACT_VERSION = '1.14.0';
 export const PROTOCOL = 1;
 
 /** Shorthands for argument specs. */

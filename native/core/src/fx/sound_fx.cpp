@@ -542,19 +542,48 @@ struct Ensemble {
 
 // ---- compressor -----------------------------------------------------------------------------------------------------
 // D. Giannoulis, M. Massberg, J. Reiss, "Digital Dynamic Range Compressor Design" (J. Audio Eng. Soc. 60(6), 2012): feed
-// forward, levels in dB, a soft knee, the gain smoothed by a decoupled peak detector; both sides together. Slow enough to
-// leave a hammer's stroke alone.
+// forward, levels in dB, a soft knee, the gain smoothed by a decoupled peak detector; both sides together. Two ways to do it:
+// Quick (2.11's) goes with every note: it presses the loud ones and lifts what follows, up to 8 dB. Gentle (D108) goes with
+// the phrase: a wider knee, a lower ratio, half a second to let go, half as much up, and less of that as a sound dies
+// away, so neither the strokes nor the tail come forward.
 
 struct Compress {
   Knob amount;
   float env = 0, held = 0, gain = 1;
+  bool gentle = false;
+  int settling = 0;  // segments after a change of feel: the gain walks to where the other way has it
   double sr = 48000;
   void start(const SoundFxSpec &s) {
     amount.jump(s.compAmount);
+    gentle = s.compFeel > 0.5;
+    settling = 0;
     env = held = 0;
     gain = 1;
+    if (gentle) held = soften(-kUsualDb, amount.to);  // it starts from the sound as it is
   }
-  void aim(const SoundFxSpec &s) { amount.aim(s.compAmount); }
+  void aim(const SoundFxSpec &s) {
+    amount.aim(s.compAmount);
+    if (gentle != (s.compFeel > 0.5)) settling = static_cast<int>(sr / 160);  // 0.1 s
+    gentle = s.compFeel > 0.5;
+  }
+  static constexpr float kUsualDb = 14;
+  /** Gentle: dB taken off at a level of `db`. */
+  static float soften(float db, float a) {
+    const float knee = 20, slope = 1 - 1 / lerp(1.15f, 3, a), x = db + 22;
+    if (x <= -knee / 2) return 0;
+    if (x >= knee / 2) return slope * x;
+    const float y = x + knee / 2;
+    return slope * y * y / (2 * knee);
+  }
+  /** Gentle: a segment's gain in dB. */
+  float follow(float db, float a, float attack, float release) {
+    const float cut = soften(db, a);
+    held += (cut - held) * (cut > held ? attack : release);
+    const float up = soften(-kUsualDb, a) - held;
+    if (up <= 0) return up;
+    const float most = (1.5f + 4 * a) * std::clamp((db + 52) / 20, 0.0f, 1.0f);
+    return up * most / (up + most + 1e-6f);  // towards 1.5 to 5.5 dB, nothing under -52 dB
+  }
   static float over(float db, float a) {  // dB taken off at a level of `db`
     const float knee = 12, slope = 1 - 1 / lerp(1.6f, 4, a), x = db - lerp(-19, -31, a);
     if (x <= -knee / 2) return 0;
@@ -567,15 +596,27 @@ struct Compress {
     amount.step(k);
     const float a = amount.to, scale = std::min(1.0f, a * 20);
     const auto pole = [&](double sec) { return static_cast<float>(1 - std::exp(-static_cast<double>(kSeg) / (sr * sec))); };
-    const float mean = pole(0.008), attack = pole(0.018), release = pole(0.26);
+    const float mean = pole(gentle ? 0.02 : 0.008), attack = pole(gentle ? 0.012 : 0.018), release = pole(gentle ? 0.5 : 0.26);
     const float make = scale * over(-15.5f, a);  // back to where a sound at its usual level was
     for (std::size_t s = 0; s < kN; s += kSeg) {
       float e = 0;
       for (std::size_t i = s; i < s + kSeg; ++i) e = std::max(e, 0.0f) + 0.5f * (l[i] * l[i] + r[i] * r[i]);
       env += (e / static_cast<float>(kSeg) - env) * mean;
-      const float cut = scale * over(3.0103f * std::log2(env + 1e-12f), a);
-      held += (cut - held) * (cut > held ? attack : release);
-      const float to = std::exp2((make - held) / 6.0206f), step = (to - gain) / static_cast<float>(kSeg);
+      const float db = 3.0103f * std::log2(env + 1e-12f);
+      float turn;
+      if (gentle) {
+        turn = scale * follow(db, a, attack, release);
+      } else {
+        const float cut = scale * over(db, a);
+        held += (cut - held) * (cut > held ? attack : release);
+        turn = make - held;
+      }
+      if (settling > 0) {
+        --settling;
+        const float was = 6.0206f * std::log2(gain);
+        turn = std::clamp(turn, was - 0.05f, was + 0.05f);
+      }
+      const float to = std::exp2(turn / 6.0206f), step = (to - gain) / static_cast<float>(kSeg);
       for (std::size_t i = s; i < s + kSeg; ++i) {
         gain += step;
         l[i] *= gain;

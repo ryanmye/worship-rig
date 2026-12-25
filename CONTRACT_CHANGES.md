@@ -19144,3 +19144,24 @@ Tests: phase1/shell/place-keys, unit/v6/set-edits, ui-v6 "SETS (D102)", remote-f
   engine lacks the capability, unless the song uses it. **Perform**: "Steps" beside the fader.
 - **Not in it**: the plugin API's song format has no names for the rows; no light on the step that sounds.
 - **Tests**: core `steps`; unit shared/step-pattern; shell steps; ui-v6-edit "SEQ (D106)".
+
+## FX212 (2.12): what an effect starts at (D108)
+
+- **PARAMS** (135): `slots.<i>.fxCompFeel` (`quick` | `gentle`; absent = `quick`, 2.11's), `fxDriveAmount` curve `drive`
+  (`driveAmountAt` / `driveTurnOf`). Defaults unchanged. Contract 1.14.0; bridge minor and capabilities as they were (page and core ship together).
+  Rig 2.11 ignores the feel.
+- **Curve `drive`**: 0..25 % = the value; 75 % = 0.38; 100 % = 1; straight lines. Slider and MIDI Learn both use it, so a knob learned in 2.11 moves the same
+  range on the new scale.
+- **Core** (`fx/sound_fx.cpp`): `Compress` gentle (level over 20 ms, knee 20 dB, ratio 1.15 to 3, 12 ms / 0.5 s, up at most 1.5 to 5.5 dB and
+  nothing under -52 dB; starts from the sound as it is). A change of feel walks 0.05 dB every 16 samples. Everything 2.11 could store gives the same bytes.
+- **Edit** (`sound-fx.js`): `firstOf(effect, kind)` is written by adding an effect none of whose rows are there; `STARTS` write every row of their effects.
+  The starts with an ensemble are gone; the effect is 2.11's.
+- **Measured**, the demo phrases, 2.11 -> 2.12:
+
+  | | 2.11 | 2.12 |
+  |---|---|---|
+  | warm rotary: 1.4 kHz octave over the rotary alone | +8.4 dB | +3.4 dB |
+  | drive "75 %" on an organ: 2.9 / 5.8 kHz octaves over dry | +20.5 / +13.3 dB | +13.4 / +0.5 dB |
+  | tremolo in time: loudest to softest | 8.0 dB | 3.7 dB |
+  | compressor on a piano: gain from, to; highest peak | -4.7, +6.1 dB; +3.1 dB | -2.7, +1.6 dB; +0.5 dB |
+- **Tests**: core `soundfx`; shell soundfx; unit params, engine-bridge outputs; ui-v6-edit "SOUNDFX".

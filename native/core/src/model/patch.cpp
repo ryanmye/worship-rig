@@ -135,6 +135,7 @@ const Field kFields[] = {
     SLOTF("slots.<i>.fxEnsembleAmount", sp.soundFx.ensembleAmount = v),
     SLOTF("slots.<i>.fxEnsembleRate", sp.soundFx.ensembleRate = v),
     SLOTF("slots.<i>.fxCompAmount", sp.soundFx.compAmount = v),
+    SLOTF("slots.<i>.fxCompFeel", sp.soundFx.compFeel = v),
     SLOTF("slots.<i>.arpSwing", sp.arpSwing = v),  // SEQ (D106)
     SLOTF("slots.<i>.keyNote", sp.keyNote = v != 0),
     SLOTF("slots.<i>.touch.shape", sp.touch.shape = v),
