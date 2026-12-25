@@ -12,6 +12,18 @@
 .v6 .v6-start .sc-x { grid-column: 4; grid-row: 1; width: 44px; height: 44px; margin: 0; }
 .v6 .v6-start .sc-list { grid-column: 2; grid-row: 1; flex-direction: row; flex-wrap: wrap; gap: 2px 22px;
   padding-left: 16px; }
+/* CHECK (D111): the button may not make the card taller, the faders pay for it (80 px): narrower on a small landscape
+   window, and away where even that wraps the words (the set's list and the lamps open the same) */
+@media (min-width: 901px) and (max-width: 1279px) {
+  .v6 .start-card.v6-start { column-gap: 8px; padding-left: 10px; }
+  .v6 .v6-start .sc-list { column-gap: 14px; padding-left: 8px; }
+  .v6 .v6-start .sc-check { width: 88px; padding: 0 6px; white-space: normal; line-height: 1.2; }
+}
+@media (min-width: 901px) and (max-width: 1149px) and (max-height: 900px) {
+  .v6 .start-card.v6-start { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .v6 .v6-start .sc-check { display: none; }
+  .v6 .v6-start .sc-x { grid-column: 3; }
+}
 @media (max-width: 900px) {
   .v6 .v6-start .sc-list { flex-direction: column; gap: 2px; font-size: 13px; }
   .v6 .v6-start .sc-check { width: 88px; padding: 0 6px; white-space: normal; line-height: 1.2; }
