@@ -271,7 +271,7 @@ enum RigSelfTestScripts {
       const song = store.currentSong();
       const i = song.patch.slots.findIndex((s) => s);
       const path = 'slots.' + i + '.';
-      const read = async () => (await engine._req('get', { what: 'param', path: path + 'gain' })).value;
+      const read = async () => (await engine._req('get', { what: 'param', path: path + 'width' })).value; // a step before this one leaves every level at 0
       const was = await read();
       store.set(path + 'knob', 1);
       await sleep(300);

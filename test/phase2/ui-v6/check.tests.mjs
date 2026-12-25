@@ -30,7 +30,8 @@ export async function checkTests({ T, page, ev, until, tid, assert }) {
       await until(() => document.querySelectorAll('[data-testid="v6-check-list"] li').length === 1, null, 12000);
       assert.deepEqual(await list(), ['master']);
       assert.match(await page.textContent(tid('v6-check-list')), /volume is all the way down.*Check Two/i);
-      assert.match(await page.textContent(tid('v6-check-key')), /Play any key/);
+      const heard = await ev(() => window.__rig.controller.heardSoFar().key); // the tests before this one play too
+      assert.match(await page.textContent(tid('v6-check-key')), heard ? /Keyboard heard/ : /Play any key/);
       const small = await ev(() => [...document.querySelectorAll('[data-testid="v6-check"] button')]
         .filter((b) => b.getBoundingClientRect().height < 43.5).length);
       assert.equal(small, 0);
