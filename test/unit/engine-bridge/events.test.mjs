@@ -11,7 +11,7 @@ const last = (r, n) => r.events.filter((e) => e.name === n).pop();
 test('start emits statechange then ready{start}', async () => {
   const r = rig();
   await r.engine.start();
-  assert.deepEqual(names(r), ['statechange', 'ready']);
+  assert.deepEqual(names(r), ['statechange', 'ready', 'instruments']);
   assert.deepEqual(r.events[0].detail, { state: 'running', latencyMs: 12 });
   assert.deepEqual(r.events[1].detail, { phase: 'start' });
   assert.equal(r.engine.latencyMs, 12);
