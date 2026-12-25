@@ -131,6 +131,16 @@ test('a sound that isn’t there: Rig’s own of the same kind plays, and the wa
   assert.equal(r.share.restore(), 0);
 });
 
+test('a sound no list knows (an Audio Unit, a pack since removed): its name says what stands in', () => {
+  const s = rig(); // the sender has no list entry either
+  const mk = (id, x) => s.song(id, {}, { type: 'sampler', id: `user:${id}`, ...x });
+  const set = s.store.addSetlist('S', [mk('old-felt-piano'), mk('live-strings'), mk('whatever'),
+    mk('x', { type: 'au', id: '00000001-00000002', name: 'Vintage E Piano' })]);
+  const { plan } = rig().share.look(s.share.file(set).text);
+  assert.deepEqual(plan.missing.map((m) => [m.name, m.by.name]), [['Old Felt Piano', 'Grand Piano'], ['Live Strings', 'Strings'],
+    ['Whatever', 'Warm Pad'], ['Vintage E Piano', 'Rhodes']]);
+});
+
 test('a place given another sound since keeps it', () => {
   const s = sender();
   const r = rig();

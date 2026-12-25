@@ -1,4 +1,5 @@
 // The Windows app's last document-start script: files dropped on the window, and Settings' "Add a folder…" / "Add a zip…".
+//   a shared setlist (.rigset)      what is in it, and Add (SHARE, D110)
 //   a library or a song (.json)     the same import as the Import… buttons, whose own field gets the file
 //   a chord chart (.cho, .txt, …)   Perform's chart dialog of the song that is on, with the file read
 //   a folder or a zip               the app looks what it is (src/files/bring.h): sound packs go into My Samples, a folder of
@@ -53,6 +54,8 @@
   }
   function importAll(files) {
     return Promise.all(files.map(readJson)).then(function (all) {
+      var share = app().ctx.share;
+      if (share && all.some(function (x) { return share.receive(x.text); })) return null; // one dialog at a time
       if (all.length === 1) {
         var v = all[0].v;
         if (v && (v.instruments || Array.isArray(v) && v[0] && v[0].layers)) {
@@ -155,7 +158,7 @@
       shade.style.cssText = 'position:fixed;inset:0;z-index:2147483000;pointer-events:none;display:grid;place-items:center;'
         + 'background:rgba(0,0,0,.55);color:#fff;font:600 20px/1.5 "Segoe UI",sans-serif;text-align:center;'
         + 'outline:3px dashed rgba(255,255,255,.7);outline-offset:-18px';
-      shade.textContent = locked() ? 'Perform lock is on' : 'Drop a library, a song, a chord chart, a sound pack or a pad folder';
+      shade.textContent = locked() ? 'Perform lock is on' : 'Drop a setlist, a library, a song, a chord chart, a sound pack or a pad folder';
       d.body.appendChild(shade);
     } else if (!on && shade) {
       shade.remove();
@@ -196,7 +199,7 @@
     });
     var all = Array.prototype.slice.call(ev.dataTransfer.files);
     var big = all.filter(function (f, i) { return folder[i] || /\.zip$/i.test(f.name); });
-    var json = all.filter(function (f, i) { return !folder[i] && /\.json$/i.test(f.name); });
+    var json = all.filter(function (f, i) { return !folder[i] && /\.(json|rigset)$/i.test(f.name); });
     var charts = all.filter(function (f, i) { return !folder[i] && CHART.test(f.name); });
     var sounds = all.filter(function (f, i) { return !folder[i] && AUDIO.test(f.name); });
     w.focus();

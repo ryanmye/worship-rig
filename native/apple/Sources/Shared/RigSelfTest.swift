@@ -238,6 +238,18 @@ enum RigSelfTestScripts {
     })();
     """#
 
+    /// SHARE (D110): the dialog of a setlist file handed to RigLibrary.handleOpen, as Finder / Mail / AirDrop does it.
+    static let setlistProbe = #"""
+    const end = Date.now() + timeoutMs;
+    const at = (id) => document.querySelector('[data-testid="' + id + '"]');
+    while (!at('v6-receive') && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    const names = [...document.querySelectorAll('[data-testid="v6-receive-songs"] b')].map((b) => b.textContent);
+    const share = typeof (window.rig && window.rig.shareText) === 'function';
+    const open = !!at('v6-receive');
+    if (open) at('v6-receive-cancel').click();
+    return JSON.stringify({ open, names, share, gone: !at('v6-receive') });
+    """#
+
     /// callAsyncJavaScript body, argument `timeoutMs` (lane N3, B2): starts a recording, then saves through every
     /// path an export can take: a plain page load of a blob: URL (cancelled; first since E2, so no later navigation
     /// can stop the download's), rig.saveText (the download() helpers), an <a download> blob: click (the page's
@@ -1847,8 +1859,26 @@ final class RigSelfTestRunner {
                 report.check("files-recording", started && still, required: started, recDetail)
                 report.check("files-download", !want.isEmpty && downloaded == want, required: false,
                              "handOff's <a download> as a WKDownload: \(downloaded.count) of \(want.count) bytes")
-                stepRemote()
+                stepSetlistFile(dir)
             }
+        }
+    }
+
+    /// SHARE (D110): a .rigset opened from outside shows what is in it; nothing is added. Not required yet (new in 2.13).
+    private func stepSetlistFile(_ dir: URL) {
+        let t = Date()
+        let url = dir.appendingPathComponent("Self-test.rigset")
+        let text = #"{"app":"worship-rig","kind":"setlist","schema":2,"songs":{"s1":{"name":"Self-test song","patch":"#
+            + #"{"slots":[null]}}},"songOrder":["s1"],"setlists":{"set1":{"name":"Self-test","songIds":["s1"]}},"#
+            + #""setlistOrder":["set1"],"sounds":{}}"#
+        try? Data(text.utf8).write(to: url)
+        host.library.handleOpen(url)
+        js(RigSelfTestScripts.setlistProbe, ["timeoutMs": 8000]) { [self] d, err in
+            let names = d?["names"] as? [String] ?? []
+            let ok = (d?["open"] as? Bool) == true && (d?["gone"] as? Bool) == true && (d?["share"] as? Bool) == true
+                && names == ["Self-test song"]
+            report.check("setlist-file", ok, required: false, ms: ms(since: t), "\(d ?? [:]) \(err ?? "")")
+            stepRemote()
         }
     }
 

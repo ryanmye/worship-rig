@@ -47,6 +47,7 @@ import { uifixTests } from './uifix.tests.mjs';
 import { designETests } from './design-e.tests.mjs';
 import { designpTests } from './designp.tests.mjs';
 import { panelsTests } from './panels.tests.mjs';
+import { shareTests } from './share.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1447,6 +1448,8 @@ try {
   await designpTests({ T, page, ev, until, tid, song, settled, hold, setSlots, assert, armPanics });
   // PANELS (2.2): a plugin's own tab in the sidebar, through plugin-panels.js with a fake __rigShell (panels.tests.mjs)
   await panelsTests({ T, page, ev, until, tid, hold, assert, SHOTS });
+  // SHARE (2.13): a setlist out as one file and in from one (share.tests.mjs)
+  await shareTests({ T, page, ev, until, tid, assert });
 
   await T('screenshots: 1280×800 Sanctuary, 2 / 5 / 7 instruments', async () => {
     await ev(() => window.__rig.ctx.setView('perform'));

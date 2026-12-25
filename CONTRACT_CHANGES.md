@@ -19165,3 +19165,24 @@ Tests: phase1/shell/place-keys, unit/v6/set-edits, ui-v6 "SETS (D102)", remote-f
   | tremolo in time: loudest to softest | 8.0 dB | 3.7 dB |
   | compressor on a piano: gain from, to; highest peak | -4.7, +6.1 dB; +3.1 dB | -2.7, +1.6 dB; +0.5 dB |
 - **Tests**: core `soundfx`; shell soundfx; unit params, engine-bridge outputs; ui-v6-edit "SOUNDFX".
+
+## SHARE (2.13): a setlist as one file for somebody else on the team (D110)
+
+- **The file** `<set's name>.rigset` (`shared/share-setlist.js`): `{app, kind:'setlist', schema, exportedAt, songs:{s1:…}, songOrder,
+  setlists:{set1:{name, songIds, skip?, keys?, padFade?}}, setlistOrder, sounds:{'<type>:<id>':{name, kind}}}`. The shape of a library with one
+  setlist, so an older Rig's Import… (after renaming it to .json) adds it as it adds a library. Songs are copied by a list of fields (`SONG_FIELDS`); an unknown
+  field doesn't travel. Left out: ids, histories, the plugin mark, `slots[].keyboard / channel / output / midiOut`, `drone.output`, an Audio Unit's `state`,
+  the chart's file name, any text that is a file path (except in names, notes and charts); no settings, no audio.
+- **`app/js/share-setlist.js`** `createShareSetlist({store, instruments, pads, now})`: `file`, `behind`, `hasWords`, `look(text)` → `{doc, plan}`, `add(doc,
+  {open})`, `undo()`, `restore()`; `readSetlistFile(text)`. `plan.songs[].how`: `yours` (same name and content; another key becomes the place's, D102), `new`,
+  `beside` ("Name (Set)"). Main gives views `ctx.share` `{send(id), receive(text) → boolean, receiveFile(file)}`; the phone's ctx has none.
+- **New optional fields**, only in songs that came with a missing sound: `slots[].wanted` `{instrument, params, name, kind, by}`, `drone.wanted` `{type, id}`. The engine gets
+  the stand-in in `instrument`; `restore()` puts the wanted sound back when `listInstruments()` has it, unless the place has another sound by then.
+- `store.importJSON`: `kind:'setlist'` is refused with `replace` and never replaces a pristine library. `nestsDeeperThan` is exported.
+- `modalDialog` `o.stays`: not closed by a song change.
+- **Shell** (Mac, iPad; not Windows): `rig.shareText(name, text, rect)` → `rigShell shareFile` (NSSharingServicePicker / UIActivityViewController);
+  `rig.openedFile()` and the menu id `openedFile`. A `.rigset`, or a .json of that kind, opened from outside no longer asks to replace the library.
+  project.yml: exported type `com.ryanmye.worshiprig.setlist` (public.json), opened by both apps. Self-test step `setlist-file` (not required).
+- A file dropped on the window: a setlist opens, anything else is refused in words (Windows: drop.js takes `.rigset` too).
+
+Tests: unit/v6/share-setlist, native-shell files + polyfill, selftest-scripts, ui-v6 "SHARE (D110)".

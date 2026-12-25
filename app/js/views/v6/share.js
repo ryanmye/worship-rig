@@ -37,8 +37,8 @@ export function shareDialog(ctx, setlistId) {
         h('li', { text: 'Recordings, My Samples, the pads folder' }),
         h('li', { text: 'MIDI and audio devices, plugins’ own settings' }));
       if (behind.sounds.length) {
-        list.append(h('li', {}, 'These sounds. Where they’re missing, a sound of Rig’s plays: ',
-          h('b', { text: behind.sounds.map((s) => s.name).join(', ') })));
+        list.append(h('li', {}, h('b', { text: behind.sounds.map((s) => s.name).join(', ') }),
+          ': only the names go along. Where one is missing, a sound of Rig’s plays.'));
       }
       if (behind.pads) list.append(h('li', { text: 'Your drone pads. Rig’s own drone plays instead.' }));
       const cancel = button(pd, '', 'Cancel', { 'data-testid': 'v6-share-cancel' });
@@ -102,7 +102,7 @@ export function receiveDialog(ctx, text) {
         const s = plan.songs[p.song];
         return h('li', { class: p.skipped ? 'skipped' : '', 'data-how': s.how },
           h('b', { text: s.song.name }), h('span.k', { text: keyName(p.hearIn, p.minor) }),
-          h('small', { text: s.how === 'beside' ? `yours differs: added as “${s.as}”` : HOW[s.how] }));
+          h('small', { text: s.how === 'beside' ? `not like yours: added as “${s.as}”` : HOW[s.how] }));
       }));
       const more = [];
       if (plan.missing.length || plan.pads) {

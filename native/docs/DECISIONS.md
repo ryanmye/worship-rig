@@ -2008,3 +2008,21 @@ and the compressor on a piano too much; the ensemble on strings too little. He h
 - **The compressor has a Feel.** Quick is 2.11's: on a piano it moved the gain by 11 dB within a beat and lifted the tail by 6 dB, at any Amount. Gentle goes with
   the phrase, lifts little and leaves the tail. New ones are Gentle; a song that says nothing is Quick.
 - **Louder and softer starts at a depth of 35 %** (side to side keeps 50 %). Turning Side to side off or on takes a Depth nobody has moved to the other's start.
+
+## D110: A setlist for somebody else on the team (Rig 2.13, lane SHARE, 2026-12-25)
+
+- **One file, by hand.** Share setlist… is in the set's list on Perform and in Edit › Backup & files. The Mac and the iPad open the system's share sheet; Save as… is always there.
+  No account, no server, nothing in the background. Not on the phone remote.
+- **Nothing of the receiver's is written.** The dialog says first what is in the file. A song that is there with the same content is used; one that differs goes in beside
+  it with the set's name after its own, so nobody has to choose between two versions on a Sunday morning.
+- **Another key is no difference**: the receiver's song keeps its key and the place in the set gets the sender's (D102). Notes or a chart that differ are one; the
+  receiver's extra notes on a song that came without any are not.
+- **A sound that isn't there: Rig's own of the same kind plays**, not silence (what the core does with an unknown sampler), and the song remembers the one it wants. When that comes, it is
+  back by itself. The kind goes along in the file; without it the sound's name decides.
+- **By list, not by exception:** a song field this version doesn't know stays home. The price: a field added later has to be added to `SONG_FIELDS`.
+- **An Audio Unit goes without its settings.** They are somebody else's format and may hold paths and names. On the other Mac it starts with its own.
+- **MIDI out, output pair, keyboard and channel of a place stay home:** they mean nothing on another computer, and a wrong output is silence on the desk.
+- **Notes and charts go along, with one tick box** for both. Notes can be private, charts are licensed; whether the team may have them is the sender's to know.
+- **An ending of its own**, `.rigset`: a double click on a .json opens a text editor. An older Rig doesn't know it.
+- **Undo is the message after Add**, 20 seconds; it leaves songs alone that were worked on since.
+- Not made: sending the sounds, sharing a single song this way (Export song is there), choosing songs from the file, a merge of two versions.

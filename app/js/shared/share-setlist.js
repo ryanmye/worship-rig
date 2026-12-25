@@ -90,11 +90,21 @@ export function soundsOf(song) {
 const catalogue = (list) => new Map((Array.isArray(list) ? list : []).filter((x) => isObj(x) && isObj(x.ref))
   .map((x) => [refKey(x.ref), x]));
 
+/** Where no list says what a sound is (an Audio Unit, a pack that was removed), its name often does. */
+const BY_NAME = Object.entries({
+  bass: /\bbass\b/, organ: /\b(organ|hammond|b3|leslie)\b/, keys: /\b(e ?p|e.?piano|rhodes|wurl\w*|electric piano|clav\w*|dx ?7)\b/,
+  piano: /\b(piano|grand|upright|steinway|felt|keys)\b/, choir: /\b(choir|vox|vocals?|voices?)\b/,
+  strings: /\b(strings?|violins?|violas?|cellos?|orchestra\w*|ensemble)\b/, bells: /\b(bells?|celesta|glock\w*|vibes|vibraphone|chimes?)\b/,
+  guitar: /\bguitars?\b/, lead: /\b(leads?|brass|horns?|trumpets?)\b/, pad: /\b(pads?|ambient|swells?|atmos\w*|shimmer)\b/,
+  wind: /\b(flutes?|clarinets?|oboes?|woodwinds?|sax\w*)\b/,
+});
+const kindByName = (name) => BY_NAME.find(([, re]) => re.test(String(name).toLowerCase()))?.[0] || 'other';
+
 /** What a sound is called and what kind it is. `said`: what the song or the file says of it, where the list has none. */
 function describe(ref, entry, said) {
   const name = entry ? stageName(entry.name, ref) : said?.name || ref.name || humanizeId(String(ref.id).replace(/^user:/, ''));
-  const kind = entry ? kindOf(entry) : said?.kind || kindOf({ ref, name });
-  return { name: String(name).slice(0, 80), kind };
+  const known = entry ? kindOf(entry) : said?.kind || kindOf({ ref, name });
+  return { name: String(name).slice(0, 80), kind: known === 'other' ? kindByName(name) : known };
 }
 
 /** Does this Rig bring the sound itself? */

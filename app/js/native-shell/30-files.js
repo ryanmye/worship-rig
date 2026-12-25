@@ -36,12 +36,13 @@
     });
   };
 
-  // SHARE (D110): `rect` = the button it opens from, in the page's px. Not on Windows (its shell has no share sheet yet)
-  if (shell.platform !== 'windows') rig.shareText = function (name, text, rect) {
+  // SHARE (D110): `rect` = the button it opens from, in the page's px. Not on Windows: its shell has no share sheet yet
+  function shareText(name, text, rect) {
     var r = rect || {};
     return shell.call('shareFile', { name: String(name), text: String(text),
       x: Number(r.x) || 0, y: Number(r.y) || 0, width: Number(r.width) || 1, height: Number(r.height) || 1 });
-  };
+  }
+  if (shell.platform !== 'windows') rig.shareText = shareText;
 
   function base64(buf) {
     var b = new Uint8Array(buf);
