@@ -150,6 +150,10 @@ fi
 archs="$(lipo -archs "$exe")"
 [ "$archs" = "$cpu" ] || die "executable architectures are '$archs', expected $cpu only"
 [ -f "$app/Contents/Resources/app/index.html" ] || die "the web app is not in the bundle (Resources/app/index.html)"
+# the app's icon: 2.0 to 2.11 went out without one, and the Dock showed an empty tile
+icon=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist" 2>/dev/null || true)
+[ -n "$icon" ] && [ -s "$app/Contents/Resources/${icon%.icns}.icns" ] && [ -s "$app/Contents/Resources/Assets.car" ] \
+  || die "the app has no icon (project.yml Assets.xcassets, ASSETCATALOG_COMPILER_APPICON_NAME)"
 # CLAUDE.md: My Samples, GarageBand/Logic conversions, pack songs and sound-pack audio never ship in the app.
 # (N10 skeptic F3: the check was names only, user-samples / sound-packs / *.exs.) Two checks:
 # 1. names and extensions nothing in the bundle uses (the bundled samples are app/samples/*.mp3): Apple and pack
