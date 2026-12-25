@@ -25,7 +25,7 @@ test('on Windows: Ctrl, this PC, the Windows app', () => {
 
 test('paths: Windows’ slashes on Windows, untouched elsewhere', () => {
   assert.equal(shownPath('C:/Users/José/Music/a.wav', { platform: 'windows' }), 'C:\\Users\\José\\Music\\a.wav');
-  assert.equal(shownPath('/Users/a/b.wav', { platform: 'macos' }), '/Users/a/b.wav');
+  assert.equal(shownPath('/Users/me/b.wav', { platform: 'macos' }), '/Users/me/b.wav');
   assert.equal(shownPath(null, { platform: 'windows' }), null);
 });
 
