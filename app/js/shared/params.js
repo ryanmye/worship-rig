@@ -33,6 +33,7 @@ export const MAX_SLOTS = 16; // INTERFACE-CHANGE(UIA): new
  *                                 the field (store), and an absent field means the default
  * @property {boolean} [offAbsent] ATTACK (2.4): `default` means "off" and is stored as an absent field: writing it (or
  *                                 null) removes the field, and an absent field reads as it
+ * @property {boolean} [page]      KNOB (2.13): the page's own: never sent to an engine as such, not in the engine contract
  * @property {boolean} [native]    ATTACK (2.4): only the 2.0 core plays it; the controller never sends it to the web
  *                                 engine (app/js/engine is frozen, and its setParam would take an unknown reverb row
  *                                 for the return level)
@@ -171,6 +172,9 @@ export const PARAMS = Object.freeze([
   text('slots.<i>.steps', validSteps, STEPS_MAX, STEPS_DEFAULT, 'Step pattern', { offAbsent: true, native: true }),
   num('slots.<i>.arpSwing', 0, 1, 0, 'lin', 'lin', 'Swing', { offAbsent: true, native: true }),
   bool('slots.<i>.keyNote', false, 'Key note', { offAbsent: true, native: true }),
+  // KNOB (2.13, D109): one knob for the whole character of the sound (shared/one-knob.js). 0 = as saved = absent. No engine
+  // has this row: the controller turns it into the settings it moves (`page`).
+  num('slots.<i>.knob', -1, 1, 0, 'lin', 'lin', 'Tone knob', { offAbsent: true, page: true }),
   // v11-touch: the slot's own touch curve (shared/touch-curve.js), read only while velocityCurve is 'custom'. Absent
   // rows = the defaults (the linear curve), so a slot only carries the ones someone moved.
   num('slots.<i>.touch.shape', TOUCH_RANGE.shape.min, TOUCH_RANGE.shape.max, TOUCH_RANGE.shape.default, 'lin', 'log',

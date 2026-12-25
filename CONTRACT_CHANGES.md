@@ -19186,3 +19186,19 @@ Tests: phase1/shell/place-keys, unit/v6/set-edits, ui-v6 "SETS (D102)", remote-f
 - A file dropped on the window: a setlist opens, anything else is refused in words (Windows: drop.js takes `.rigset` too).
 
 Tests: unit/v6/share-setlist, native-shell files + polyfill, selftest-scripts, ui-v6 "SHARE (D110)".
+
+## KNOB (2.13): one knob per sound (D109)
+
+- **PARAMS**: `slots.<i>.knob` -1..1, 0 = absent. New flag `page`: the page's own row, never sent to an engine and not in `engine-api.json` (135 rows as
+  before; contract, bridge and core unchanged).
+- **`shared/one-knob.js`** (pure): `knobKind(meta)`, `knobEnds`, `knobWord`, `knobRows(slot, meta, k)` = the slot-relative rows with the knob in them (at 0 the
+  slot's own), `knobSlot`. The high shelf goes into a free band of the EQ (without one the highest shelf moves). Within 0.03 of the middle is the middle.
+- **`js/knob.js`** (`createKnob`), used by the controller only: `patch()` in `enginePatch` (prepare, preload), `committed()` at both commits, `expand(path, value)` in
+  `call('setParam')`: the song's value goes in, what the engine should hear comes out, for whoever sends it (diff, fader, snapshot glide, learned knob). The
+  first turn after a commit sends the EQ whole, because songs from before the bands keep it in the old rows.
+- **Snapshots**: a slot entry's `knob` (0 included), in `mixOf`, so it glides as a send does, over bars too; one saved before 2.13 leaves the song's.
+- **Store**: an instrument write drops `knob` with `params`; the chooser's preview does the same. `DIFF_WATCH` has it.
+- **Views**: `views/v6/one-knob.js` (`knobDial`, `oneKnob`); `v6-knob-<i>`, `v6e-knob`; `instrumentNames().entry(ref)`; Learn mode.
+- **Levels** from `tools/knob/levels.mjs` through the real core (43 sounds of the app, and the strings, brass, woodwinds and bass packs): at most 0.6 dB off the
+  middle for the app's own, 0.9 dB for the packs. At the ends, 2 to 6 kHz: piano -7..-10 / +6..+7 dB, electric piano -8..-10 / +7, synth pads and bass more.
+- **Tests**: shell knob; ui-v6 "KNOB (D109)"; unit scenes, shell scene-snap.

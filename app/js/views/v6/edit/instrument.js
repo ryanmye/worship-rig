@@ -41,6 +41,7 @@ import { layerInput, layerFixed } from '../../edit/layer-input.js'; // KBD (D42)
 import { stepGrid } from './step-grid.js'; // SEQ (D106)
 import { STEP_COUNTS, STEP_STARTS, parseSteps, formatSteps, resizeSteps, stepsUsed, startOf } from '../../../shared/step-pattern.js';
 import { outputPick, pairLabel } from '../../edit/output-pick.js'; // OUT (D42)
+import { oneKnob } from '../one-knob.js'; // KNOB (D109)
 import { buildSoundFx, playsSoundFx, soundFxSummary } from './sound-fx.js'; // SOUNDFX (D105)
 import { midiOutPick, midiOutWord } from '../../edit/midi-out-pick.js'; // MIDIOUT (D103)
 
@@ -351,7 +352,9 @@ export function mountInstrument(host, ctx, opts, env) {
   const chgBtn = h('button.btn.v6e-chg', {
     type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-testid': 'v6e-change',
   }, h('span', { text: 'Change instrument' }), ' ▾');
-  const actions = h('div.v6e-iact', {}, chgBtn);
+  // KNOB (D109): beside its name, on every page of Edit; the pages go on showing what is saved
+  const knob = oneKnob({ host: env.stripV.host, color: () => slotColor(i), testid: 'v6e-knob', write: (x) => ctx.set(P('knob'), x) });
+  const actions = h('div.v6e-iact', {}, knob.el, chgBtn);
   const confirmEl = h('div.v6e-confirm', { role: 'alertdialog', hidden: true, 'aria-label': 'Remove this sound' });
   const head = h('div.v6e-ihead', {}, bar, sentHost, actions);
   // skeptic UI6-U5a F1: a real tablist / tabpanel pair. The list is vertical (↑ / ↓) except at iPad portrait, where
@@ -438,7 +441,7 @@ export function mountInstrument(host, ctx, opts, env) {
     const base = ctx.editState.baseline;
     strip.render({
       slot, base: base ? base.patch?.slots?.[i] || null : null, changed: env.changes(),
-      name: displayName(slot, meta), title: meta ? meta.name : '', silent: !!slot && silent(),
+      name: displayName(slot, meta), title: meta ? meta.name : '', meta, silent: !!slot && silent(),
       n: s ? s.patch.slots.length : 0, locked: !!ctx.store.get().settings.performLock, wheel: null,
     });
   }
@@ -1502,6 +1505,9 @@ export function mountInstrument(host, ctx, opts, env) {
     const dots = catDots(slot, meta);
     // UI6-snap O2: Space & Echo reads the sends as they play (a snapshot may hold them), as its sliders do
     const heard = slot ? ctx.view?.()?.patch?.slots?.[i] || slot : null;
+    knob.el.hidden = !slot;
+    knob.el.dataset.bind = P('knob'); // Learn: right-click, as on every slider (learn-menu.js)
+    knob.set(heard, meta, displayName(slot, meta));
     for (const c of CATEGORIES) {
       const r = navRecs.get(c.id);
       const sel = c.id === cat;
@@ -1688,6 +1694,7 @@ export function mountInstrument(host, ctx, opts, env) {
       destroyPane();
       strip?.destroy();
       strip = null;
+      knob.destroy();
       root.remove();
     },
     /** Test hooks. */

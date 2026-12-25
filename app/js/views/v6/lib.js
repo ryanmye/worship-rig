@@ -70,6 +70,7 @@ export function icon(name, size = 18) {
  */
 export function instrumentNames(engine) {
   let names = new Map();
+  let entries = new Map(); // KNOB (D109): the whole listInstruments() entries
   let sig = '';
   const key = (ref) => `${ref.type}:${ref.id}`;
   const api = {
@@ -77,6 +78,7 @@ export function instrumentNames(engine) {
       try {
         const list = engine?.listInstruments?.() || [];
         names = new Map(list.map((x) => [key(x.ref), x.name]));
+        entries = new Map(list.map((x) => [key(x.ref), x]));
       } catch {
         names = new Map();
       }
@@ -88,6 +90,7 @@ export function instrumentNames(engine) {
     // AUHOST (D90): an Audio Unit's name is in the song (this computer may not have it)
     name: (ref) => (!ref ? '—' : ref.type === 'au' ? ref.name || 'Audio Unit'
       : stageName(names.get(key(ref)) || humanize(ref.id), ref)),
+    entry: (ref) => (ref ? entries.get(key(ref)) || null : null),
     full: (ref) => (ref ? names.get(key(ref)) || api.name(ref) : ''),
   };
   api.refresh();

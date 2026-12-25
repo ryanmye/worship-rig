@@ -62,6 +62,7 @@ import {
 } from './shared/scenes.js';
 import { comeInOf, comeInSeconds, songAt, withComeIn, withoutComeIn } from './shared/come-in.js';
 import { createSceneChange } from './scene-change.js';
+import { createKnob } from './knob.js'; // KNOB (D109)
 import { opensOutputItself, os } from './shared/platform.js';
 
 /** STEMS (D78): the longest an audio restart waits for a take's files to be closed (ms). */
@@ -340,6 +341,7 @@ export function createController(o) {
    */
   function enginePatch(patch, songId = '') {
     const n = engineSlots();
+    patch = knob.patch(patch); // KNOB (D109)
     if (patch && Array.isArray(patch.slots) && patch.slots.some((sl) => sl && isAu(sl.instrument))) {
       // AUHOST (D90): with the song it belongs to (its settings come back for that one); the web engine: an empty place
       const plays = !!engine && engine.externals === true;
@@ -384,6 +386,27 @@ export function createController(o) {
     if (name === 'setParam' && nativeRowOnWeb(args[0])) return false; // ATTACK (D72)
     if (name === 'setParam' && !mixStepping && mixGlides.size) mixGlides.delete(args[0]); // D26.1: a later write wins
     if (name === 'setParam' && sceneChange) sceneChange.wrote(args[0]);
+    if (name === 'setParam') { // KNOB (D109): the song's value goes in, what the engine should hear comes out
+      const [path, v, ...opts] = args;
+      const out = knob.expand(path, v);
+      if (out) {
+        let r = true;
+        for (const [p, x] of out) {
+          if (nativeRowOnWeb(p)) continue;
+          const done = send(name, p, x, ...(p === path || path.endsWith('.knob') ? opts : []));
+          if (p === path) r = done;
+        }
+        return r;
+      }
+    }
+    return send(name, ...args);
+  }
+  const knob = createKnob({ metaOf: ({ type, id }) => {
+    const list = engine && typeof engine.listInstruments === 'function' ? engine.listInstruments() : null;
+    return Array.isArray(list) ? list.find((x) => x && x.ref && x.ref.type === type && x.ref.id === id) : null;
+  } });
+  /** call() without the bookkeeping. */
+  function send(name, ...args) {
     const fn = engine && engine[name];
     if (typeof fn !== 'function') {
       warn(`engine.${name}() not available`, true);
@@ -863,7 +886,9 @@ export function createController(o) {
     const cur = song.patch.slots[p.i];
     if (!cur) return p.fill ? normalizeSlot(defaultSlot(p.i, p.ref), p.i) : undefined;
     const sameInst = cur.instrument.type === p.ref.type && cur.instrument.id === p.ref.id;
-    return normalizeSlot({ ...cur, instrument: p.ref, params: sameInst ? cur.params : {} }, p.i);
+    if (sameInst) return normalizeSlot({ ...cur, instrument: p.ref }, p.i);
+    const { knob: _k, ...rest } = cur; // KNOB (D109): another sound starts as it is, as the store's own write has it
+    return normalizeSlot({ ...rest, instrument: p.ref, params: {} }, p.i);
   }
   /** `song` (as live() gives it) with the chooser's preview on top: what the engine is sent. */
   function withPreview(song) {
@@ -1120,6 +1145,7 @@ export function createController(o) {
     applied = song;
     appliedId = id;
     audioUnits.committed();
+    knob.committed(sent.patch); // KNOB (D109)
     // v11-review-fixes R-2: the commit set the slots to the levels captured before the load. A scene step or a live
     // move inside the scene made while it loaded went to the old channels (scenes stay allowed meanwhile), and the
     // playing scene is controller state that catchUp can't see: glide the slots to what that scene plays now.
@@ -1229,6 +1255,7 @@ export function createController(o) {
     applied = song;
     appliedId = id;
     audioUnits.committed();
+    knob.committed(song.patch); // KNOB (D109)
     appliedIndex = store.currentIndex();
     pickups.clear();
     dropLearnWrites();
@@ -2578,7 +2605,7 @@ export function createController(o) {
     writeLearned(id, v, sid);
   }
   // the rows a scene holds (shared/scenes.js sceneHolds; D26.1: the Space / Echo sends and rows too)
-  const SCENE_LEVEL_RE = /^(slots\.\d+\.(gain|sends\.reverb|sends\.delay)|drone\.gain|fx\.(reverb|delay)\.[a-zA-Z]+)$/;
+  const SCENE_LEVEL_RE = /^(slots\.\d+\.(gain|knob|sends\.reverb|sends\.delay)|drone\.gain|fx\.(reverb|delay)\.[a-zA-Z]+)$/;
 
   /**
    * 2.x step 5 (O-AW-ML rule 5): the store write of a learned knob. A fixed 1.x row (params.isLearnable) writes every

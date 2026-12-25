@@ -3121,7 +3121,9 @@ export function createStore(opts = {}) {
         const ref = more.length === 0 ? value : { ...slot.instrument, [more[0]]: value };
         if (!isInstrumentRef(ref)) return null;
         const sameInst = ref.type === slot.instrument.type && ref.id === slot.instrument.id;
-        const nextSlot = normalizeSlot({ ...slot, instrument: ref, params: sameInst ? slot.params : {} }, i);
+        const { knob, ...rest } = slot; // KNOB (D109): another sound starts as it is
+        const nextSlot = normalizeSlot({ ...rest, instrument: ref, params: sameInst ? slot.params : {},
+          ...(sameInst && knob !== undefined ? { knob } : {}) }, i);
         return { segs: segs.slice(0, 5), value: nextSlot };
       }
       if (b === 'params') {

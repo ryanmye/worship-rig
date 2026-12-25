@@ -83,7 +83,7 @@ export function comeInSeconds(v, { tempo = null, timeSig, grid = null } = {}) {
  * @param {string} path
  */
 export function glideKind(path) {
-  if (/^slots\.\d+\.(gain|sends\.(reverb|delay))$/.test(path) || path === 'drone.gain') return 'lin';
+  if (/^slots\.\d+\.(gain|knob|sends\.(reverb|delay))$/.test(path) || path === 'drone.gain') return 'lin';
   if (/^fx\.(reverb|delay)\.(returnGain|shimmer|feedback|tone)$/.test(path)) return 'lin';
   return /^fx\.reverb\.(lowCut|highCut)$/.test(path) ? 'log' : null;
 }
@@ -109,6 +109,8 @@ export function songAt(song, at, { asSeen = false } = {}) {
     let out = s;
     const g = at(`slots.${i}.gain`);
     if (g !== undefined && !(asSeen && (s.muted || !(s.gain > 0)))) out = { ...out, gain: g };
+    const turn = at(`slots.${i}.knob`); // KNOB (D109)
+    if (turn !== undefined) out = { ...out, knob: turn };
     for (const k of SCENE_SENDS) {
       const v = at(`slots.${i}.sends.${k}`);
       if (v !== undefined) out = { ...out, sends: { ...out.sends, [k]: v } };

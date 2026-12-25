@@ -95,6 +95,7 @@ export function learnMode(v) {
       add(host.querySelector(`[data-testid="v6-fader-${i}"]`), `slots.${i}.gain`, `${nm} level`);
       add(host.querySelector(`[data-testid="v6-space-${i}"]`), `slots.${i}.sends.reverb`, `${nm} Room`); // UI-4
       add(host.querySelector(`[data-testid="v6-echo-${i}"]`), `slots.${i}.sends.delay`, `${nm} Echo`);
+      add(host.querySelector(`[data-testid="v6-knob-${i}"]`), `slots.${i}.knob`, `${nm} tone`); // KNOB (D109)
     }
     add(host.querySelector('[data-testid="v6-drone-level"]'), 'drone.gain', 'Drone level');
     add(document.getElementById('master-mount')?.querySelector('.fader') || null, 'master.volume', 'Master volume');
