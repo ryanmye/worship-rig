@@ -97,6 +97,15 @@ test('songs nobody would hear; pads folder, and a pad in the place’s key; char
   assert.deepEqual((await r.c.check()).list.map((x) => [x.id, x.songs]), [['chart', [b]]]);
 });
 
+test('still loading: as the lamp says it, with the songs that aren’t there yet', async () => {
+  const r = rig();
+  r.controller.songReady = (id) => id !== r.ids[2];
+  r.status.ready = true; // a big set, loaded as one goes
+  assert.deepEqual(await r.found(), []);
+  r.status.ready = false;
+  assert.deepEqual((await r.c.check()).list, [{ id: 'loading', level: 'look', songs: [r.ids[2]] }]);
+});
+
 test('what can’t be read isn’t mentioned; a Mac that doesn’t answer neither', async () => {
   const r = rig();
   r.mac.says = {};

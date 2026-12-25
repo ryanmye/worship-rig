@@ -13,7 +13,7 @@ const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 /** A dialog of its own over the whole window: it stays through a song change and opens over any view (CHECK's too). */
 export function layerDialog(ctx, o) {
   const host = h('div.v6.v6-share');
-  document.body.append(host);
+  (document.querySelector('.rf') || document.body).append(host); // the phone's: under its header, so under its PANIC
   return modalDialog({ store: ctx.store, host }, { ...o, stays: true, onClose: () => host.remove() });
 }
 

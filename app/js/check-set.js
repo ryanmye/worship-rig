@@ -80,10 +80,8 @@ export function createCheckSet({ store, controller, engine, midi, rig, nav }) {
         || files.has(minor ? `${(pc + 3) % 12}|false` : `${(pc + 9) % 12}|true`) };
     }
     f.charts = st.settings.chartView !== false;
-    // loading: the song that plays and the next one; all of them where Rig keeps the whole set loaded
-    const next = store.neighbors?.().next;
-    const soonIds = s.memory?.mode === 'setlist' ? list.map((x) => x.id) : [st.settings.currentSongId, next?.id];
-    f.loading = [...new Set(soonIds)].filter((id) => id && controller.songReady(id) === false);
+    // as the lamp has it: a set too big to keep whole is ready without every song loaded
+    f.loading = s.ready === false || s.loading ? list.map((x) => x.id).filter((id) => controller.songReady(id) === false) : [];
     const out = st.settings.outputDeviceId;
     if (rig?.shell !== 'native' && out && out !== 'default' && nav?.mediaDevices?.enumerateDevices) {
       const devs = await soon(nav.mediaDevices.enumerateDevices());

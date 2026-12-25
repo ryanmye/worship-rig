@@ -24,7 +24,7 @@ const readDone = () => {
 };
 
 /**
- * CHECK (D111): `onCheck` adds its button to the last line.
+ * CHECK (D111): `onCheck` puts its button beside the ×.
  * @param {{onCheck?:()=>void, onDismiss?:(why:'close'|'next'|'api')=>void, songBar?:boolean, ipad?:boolean}} [o]  songBar (UI v6 U8a):
  *   the v6 Perform's words for where song change and the room are (NEXT in the Setlist, Space in the song bar; no
  *   Space row). ipad (MIDIFB): the native iPad app, which has no computer keys to suggest
@@ -42,7 +42,7 @@ export function startCard(o = {}) {
   const el = h(
     'section.start-card',
     { 'aria-label': 'Start here', 'data-testid': 'start-card' },
-    h('div.sc-head', {}, h('span.sc-title', { text: 'Start here' }), close),
+    h('div.sc-head', {}, h('span.sc-title', { text: 'Start here' }), o.onCheck ? check : null, close),
     h(
       'ul.sc-list',
       {},
@@ -52,8 +52,7 @@ export function startCard(o = {}) {
         ? h('li', {}, b('→'), ' or ', b('NEXT'), ' in the Setlist = next song. ', b('Room'),
           ' in the song bar picks the reverb.')
         : h('li', {}, b('→'), ' or ', b('NEXT'), ' = next song. The ', b('Room'), ' row picks the reverb.'),
-      h('li', {}, 'Before the service tap ', b('Lock'), '. To unlock, hold it until it lets go.',
-        ...(o.onCheck ? [' ', check] : [])),
+      h('li', {}, 'Before the service tap ', b('Lock'), '. To unlock, hold it until it lets go.'),
     ),
   );
   let shown = !readDone();

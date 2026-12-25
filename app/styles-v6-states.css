@@ -3,16 +3,18 @@
    sound, a second window, changes not saved), the start overlay, toasts. Here: the first-run Start here card
    (views/v6/start.js) as a band under the song bar. Imported by styles-v6.css (flag on only); selectors under .v6. */
 
-.v6 .start-card.v6-start { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+.v6 .start-card.v6-start { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center; column-gap: 14px; padding: 4px 6px 4px 14px; }
 .v6 .start-card.v6-start[hidden] { display: none; }
 .v6 .v6-start .sc-head { display: contents; }
 .v6 .v6-start .sc-title { grid-column: 1; grid-row: 1; }
-.v6 .v6-start .sc-x { grid-column: 3; grid-row: 1; width: 44px; height: 44px; margin: 0; }
+.v6 .v6-start .sc-check { grid-column: 3; grid-row: 1; min-height: 44px; padding: 0 12px; font-size: 13px; }
+.v6 .v6-start .sc-x { grid-column: 4; grid-row: 1; width: 44px; height: 44px; margin: 0; }
 .v6 .v6-start .sc-list { grid-column: 2; grid-row: 1; flex-direction: row; flex-wrap: wrap; gap: 2px 22px;
   padding-left: 16px; }
 @media (max-width: 900px) {
   .v6 .v6-start .sc-list { flex-direction: column; gap: 2px; font-size: 13px; }
+  .v6 .v6-start .sc-check { width: 88px; padding: 0 6px; white-space: normal; line-height: 1.2; }
 }
 
 /* an empty library (start.js emptyLibrary): the card takes the strips' place */

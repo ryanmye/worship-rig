@@ -19,7 +19,7 @@ export async function checkTests({ T, page, ev, until, tid, assert }) {
     }).catch((e) => ({ error: String(e) }));
     assert.equal(w.error, undefined);
     try {
-      await until(() => window.__rig.controller.songReady(window.__rig.store.navIds()[1]) !== false, null, 20000);
+      await until(() => window.__rig.controller.status.ready && !window.__rig.controller.status.loading, null, 20000);
       await page.click('#ready-status');
       await until(() => document.querySelectorAll('[data-testid="v6-check-list"] li').length === 1, null, 12000);
       assert.deepEqual(await list(), ['master']);
@@ -28,6 +28,7 @@ export async function checkTests({ T, page, ev, until, tid, assert }) {
       const small = await ev(() => [...document.querySelectorAll('[data-testid="v6-check"] button')]
         .filter((b) => b.getBoundingClientRect().height < 43.5).length);
       assert.equal(small, 0);
+      assert.equal(await ev(() => !!document.querySelector('[data-testid="start-card"] [data-testid="start-check"]')), true, 'on the Start here card too');
 
       await ev(() => window.__rig.store.set('settings.performLock', true));
       await until(() => !document.querySelector('[data-testid="v6-check"] [data-fix]'), null, 6000);

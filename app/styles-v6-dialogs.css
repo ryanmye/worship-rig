@@ -153,7 +153,8 @@ body:has(> .v6-share) .btn-panic { position: relative; z-index: 61; }
 /* ---- CHECK (D111): Ready for Sunday? (check.js), on SHARE's layer */
 .v6 .v6-chk-ok { display: flex; align-items: center; gap: 12px; margin: 0; padding: 14px; border-radius: 12px; font: 700 17px var(--v6-book);
   color: var(--v6-ok, var(--ok)); background: color-mix(in srgb, var(--ok) 12%, transparent); }
-.v6 .v6-chk-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+.v6 .v6-chk-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.v6 .v6-chk-try .v6-chk-dot:not(.on) { box-shadow: inset 0 0 0 2px var(--muted); }
 .v6 .v6-chk-ok .v6-chk-dot, .v6 .v6-chk-dot.on { background: var(--ok); }
 .v6 .v6-chk-list { flex: 0 1 auto; min-height: 60px; margin: 0; padding: 0; list-style: none; overflow: hidden auto; }
 .v6 .v6-chk-list li { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
