@@ -114,8 +114,10 @@ final class RigInfo: RigShellFeature {
         if let p = Self.batteryPercent() { r["battery"] = ["percent": p] }
         var dir = RigPaths.recordingsDir // it is made with the first recording: its volume then
         while !FileManager.default.fileExists(atPath: dir.path), dir.pathComponents.count > 1 { dir.deleteLastPathComponent() }
-        let free = try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        let free = try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        // a disk that isn't the startup one answers 0 to the first: what is plainly free there
         if let b = free?.volumeAvailableCapacityForImportantUsage, b > 0 { r["freeBytes"] = Double(b) }
+        else if let b = free?.volumeAvailableCapacity { r["freeBytes"] = Double(b) }
         return r
     }
 
