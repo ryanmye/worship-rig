@@ -93,6 +93,10 @@ export function createStrip(v, i) {
   f.el.querySelector('.fader-track')?.append(lvl.el);
   // KNOB (D109): in the free corner beside the fader
   const knob = use(oneKnob({ host: v.host, beside: () => el, color: () => color, small: true, testid: `v6-knob-${i}`, locked: () => v.isLocked(),
+    tight: () => { // the thumb is 40 px wide
+      const r = f.input.getBoundingClientRect();
+      return r.left + r.width / 2 - 20 - knob.el.firstChild.getBoundingClientRect().right < 12;
+    },
     write: (x) => v.setSlot(i, 'knob', x) }));
   // the steps keep 44 px; a strip without room above the chip opens the panel over the strip below the tile
   // underModal (polish batch 2, UI6-polish1 O1): the Esc that closes Settings over an open step panel is Settings'

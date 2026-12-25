@@ -1,7 +1,7 @@
 // KNOB (D109): one big knob per sound (slots.<i>.knob; shared/one-knob.js says what it moves). A small dial on every strip
 // and beside the sound's name in Edit: drag it with the mouse, or tap it for the big one with its words, two buttons and
-// "As saved". A finger, and anybody under Perform lock, only opens the big one: on a narrow strip the small dial is a few
-// pixels from the fader's thumb, and the row of strips is swiped sideways over it.
+// "As saved". A finger, anybody under Perform lock, and the mouse on a narrow strip only open the big one: there the small
+// dial is a few pixels from the fader's thumb, and the row of strips is swiped sideways over it.
 // The dial draws and reports; who owns it writes (Perform through the shell's setSlot, Edit through ctx.set).
 import { h, setText, disposer } from '../components/util.js';
 import { knobEnds, knobOf, knobWord } from '../../shared/one-knob.js';
@@ -67,13 +67,18 @@ export function knobDial(o) {
     o.onChange(to);
   };
   d.listen(el, 'pointerdown', (e) => {
-    if (off || (drag && !drag.still) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    // Ctrl-click is the Mac's right-click: no release may follow it
+    if (off || (drag && !drag.still) || (e.pointerType === 'mouse' && (e.button !== 0 || e.ctrlKey))) return;
     const still = !!o.tapOnly?.(e.pointerType === 'touch');
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, from: value, moved: false, still };
     if (!still) el.setPointerCapture?.(e.pointerId);
   });
   d.listen(el, 'pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
+    if (e.pointerType === 'mouse' && e.buttons === 0) { // released where nobody saw it (another app, a menu)
+      drag = null;
+      return;
+    }
     const by = (e.clientX - drag.x) - (e.clientY - drag.y);
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
     drag.moved = true;
@@ -86,6 +91,8 @@ export function knobDial(o) {
     if (!drag || e.pointerId !== drag.id) return;
     tapped = up && !drag.moved;
     drag = null;
+    // as the faders: a press leaves no focus behind, or the next ← / → of a page turner would turn it, not the song
+    queueMicrotask(() => el.blur());
   };
   d.listen(el, 'pointerup', (e) => end(e, true));
   d.listen(el, 'pointercancel', (e) => end(e, false));
@@ -137,7 +144,7 @@ export function knobDial(o) {
 /**
  * The knob of one sound: the small dial, its word, and the big one in a popover.
  * @param {{host:HTMLElement, beside?:() => HTMLElement, color?:() => string, small?:boolean, write:(v:number) => void,
- *   testid:string, locked?:() => boolean}} o  small: only the end's name under it (a strip has little room; the dial shows how far)
+ *   testid:string, locked?:() => boolean, tight?:() => boolean}} o  tight: too near another control to drag it here; small: only the end's name under it (a strip has little room; the dial shows how far)
  * @returns {{el:HTMLElement, set(slot:object|null, meta:object|null, name:string):void, setDisabled(b:boolean):void,
  *   cancelDrag():void, close():void, destroy():void}}
  */
@@ -145,7 +152,7 @@ export function oneKnob(o) {
   let meta = null;
   let name = '';
   let pop = null;
-  const dial = knobDial({ testid: o.testid, tapOnly: (touch) => touch || !!o.locked?.(), onTap: () => (pop ? pop.close() : open()), onChange: (v) => {
+  const dial = knobDial({ testid: o.testid, tapOnly: (touch) => touch || !!o.locked?.() || !!o.tight?.(), onTap: () => (pop ? pop.close() : open()), onChange: (v) => {
     say();
     o.write(v);
   } });

@@ -159,7 +159,7 @@ test('to a phone go codes, songs and numbers; no name of a sound or a device', a
   const sent = shapeReturn('check', JSON.parse(JSON.stringify(await r.c.phone())));
   assert.deepEqual(sent, { ok: false, songs: 3, heard: { key: false, pedal: false }, list: [
     { id: 'missing', level: 'bad', songs: [r.ids[1]], fix: 'sounds' }, { id: 'battery', level: 'bad', n: 12 }] });
-  assert.equal(shapeReturn('check', { list: [{ id: 'x y', songs: 1 }, { id: 'ok', level: 'z', path: '/Users/x' }] }).list.length, 1);
+  assert.equal(shapeReturn('check', { list: [{ id: 'x y', songs: 1 }, { id: 'ok', level: 'z', path: '/Users/me/x' }] }).list.length, 1);
   assert.deepEqual(Object.keys(FIXES).filter((k) => FIXES[k].phone), ['restart']);
 });
 

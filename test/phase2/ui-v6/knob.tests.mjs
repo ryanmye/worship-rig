@@ -27,6 +27,28 @@ export async function knobTests(x) {
     await until(() => window.__rig.store.currentSong().patch.slots[0].knob === -0.5);
     assert.equal(await ev(() => !!document.querySelector('[data-testid="v6-knob-0-pop"]')), false, 'a drag is no tap');
     assert.equal(await page.getAttribute(tid('v6-knob-0'), 'aria-valuetext'), 'Darker');
+    // nothing by accident: no focus stays on it (a page turner's arrows would turn it), a right-click or Ctrl-click neither starts
+    // MIDI Learn nor turns it, and a release nobody saw ends the drag
+    assert.equal(await ev(() => document.activeElement?.closest('.v6-kn') || null), null, 'the focus stays free for the pedal');
+    const learning = () => ev(() => document.body.classList.contains('v6-learning'));
+    await page.mouse.click(...at, { button: 'right' });
+    assert.equal(await learning(), false);
+    await page.keyboard.down('Control');
+    await page.mouse.down();
+    await page.mouse.move(at[0] + 40, at[1], { steps: 3 });
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    assert.deepEqual([await learning(), await knob()], [false, -0.5]);
+    await ev(() => {
+      const el = document.querySelector('[data-testid="v6-knob-0"]');
+      const r = el.getBoundingClientRect();
+      const e = (n, dx, buttons) => el.dispatchEvent(new PointerEvent(n, { pointerId: 1, pointerType: 'mouse', bubbles: true, cancelable: true,
+        button: 0, buttons, clientX: r.x + 22 + dx, clientY: r.y + 22 }));
+      e('pointerdown', 0, 1);
+      e('pointermove', 40, 0);
+      e('pointermove', 60, 0);
+    });
+    assert.equal(await knob(), -0.5);
     // the strip's own fader and sends still show what is saved
     const was = await ev(() => window.__rig.store.currentSong().patch.slots[0].sends.reverb);
     assert.match(await page.textContent(tid('v6-space-0')), new RegExp(`${Math.round(was * 100)}%`));
@@ -73,6 +95,34 @@ export async function knobTests(x) {
     await page.click(tid('v6-knob-0-back'));
     await page.keyboard.press('Escape');
     await ev(() => window.__rig.store.set('settings.performLock', false));
+
+    // sixteen sounds: the dial is a few pixels from the fader's thumb, and a drag that misses the thumb moves nothing
+    await ev(() => {
+      const st = window.__rig.store;
+      const id = st.currentSong().id;
+      while (st.currentSong().patch.slots.length < 16) st.addSlot(id);
+      for (let i = 0; i < 16; i++) if (!st.currentSong().patch.slots[i]) st.set(`songs.${id}.patch.slots.${i}`, { instrument: { type: 'synth', id: 'warm-pad' } });
+    });
+    await until(() => document.querySelectorAll('.v6-strip:not([hidden])').length === 16);
+    await page.waitForTimeout(300);
+    const near = await ev(() => {
+      const k = document.querySelector('[data-testid="v6-knob-0"]').getBoundingClientRect();
+      const f = document.querySelector('[data-testid="v6-fader-0"] input').getBoundingClientRect();
+      return { x: k.x + k.width - 4, y: k.y + k.height / 2, gap: f.x + f.width / 2 - 20 - k.right };
+    });
+    assert.ok(near.gap >= 0 && near.gap < 12, `the case this is about: ${near.gap}`);
+    await page.mouse.move(near.x, near.y);
+    await page.mouse.down();
+    await page.mouse.move(near.x, near.y - 50, { steps: 4 });
+    await page.mouse.up();
+    assert.deepEqual([await knob(), await ev(() => !!document.querySelector('[data-testid="v6-knob-0-pop"]'))], [undefined, false]);
+    await ev(() => {
+      const st = window.__rig.store;
+      st.resetToFactory(st.currentSong().id);
+      st.set('slots.0.instrument', { type: 'sampler', id: 'salamander-piano' });
+    });
+    await until(() => document.querySelectorAll('.v6-strip:not([hidden])').length < 8);
+    await settled?.();
 
     const songBefore = await ev(() => window.__rig.store.currentSong().id);
     await page.focus(tid('v6-knob-0'));

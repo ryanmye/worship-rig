@@ -363,6 +363,9 @@ export function learnMode(v) {
     const t = targetOf(e.target);
     if (!t) return;
     e.preventDefault();
+    // KNOB: two fingers resting on a trackpad are a right-click, and the dial is what lies beside every fader: it is
+    // learned from learn mode only, never by starting it
+    if (!st && t.el.closest('.v6-kn, .v6-knob')) return;
     if (st) pick(t);
     else enter({ target: t.id });
   });

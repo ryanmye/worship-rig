@@ -2035,6 +2035,8 @@ For somebody who plays on Sunday and never opens Edit: "this piano a bit darker"
 - **One dial, "Tone", on every sound**: on its strip in Perform, beside the fader, and beside its name in Edit. Drag it; or tap it for the big one, with a
   button for each end, a line that says where it stands ("A little darker") and "As saved". A finger, and anybody under Lock, only opens the big one:
   on a narrow strip the small dial is 3 to 7 px from the fader's thumb, and the row is swiped sideways over it. A strip too short for it hides it.
+- **Nothing by accident while a song is played.** Where the dial is under 12 px from the thumb the mouse only opens the big one too. A press leaves no focus on it (a page
+  turner's arrows change the song), and a right-click, which two resting fingers on a trackpad are, doesn't start MIDI Learn: it is learned from learn mode.
 - **The middle is the saved sound**, to the last bit: nothing in the song, nothing sent. Turned and turned back, the engine plays the same samples again.
 - **Left is darker, nearer, smaller; right is brighter, more open, larger.** Each kind moves what it has: a high shelf of its own in the EQ, the low shelf, the
   sampler's tone or the synth's filter, width, Room, an organ's drive and key click, how a pad or strings come in. Eight kinds: piano, electric piano, organ, pad,

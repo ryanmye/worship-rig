@@ -73,7 +73,7 @@ test('nothing personal is in the file', () => {
   set('drone.output', 2);
   set('patch.slots.1.instrument', { type: 'au', id: '00000001-00000002', name: 'Some Synth', maker: 'Maker', state: 'z1:U0VDUkVU' });
   set('someField', 'SECRET field of a later version');
-  set('patch.slots.0.file', '/Users/somebody/SECRET.wav');
+  set('patch.slots.0.file', '/Users/me/SECRET.wav');
   set('notes', 'first SECRET version');
   set('notes', 'capo 2');
   s.store.set('settings.outputNames', { SECRETdev: { 2: 'SECRET pair' } });
