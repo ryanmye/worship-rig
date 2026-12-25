@@ -190,6 +190,18 @@ test('plugin-actions state(): get checks Swift\'s stamp, and reads remote-host\'
   pa.dispose();
 });
 
+test('USERKIND: My Samples have the kind their pack says, in `group` or in `category`; without either `other`', () => {
+  const kinds = [[{ group: 'Box / Pads' }, 'pad'], [{ group: 'Box / Pianos' }, 'piano'], [{ group: 'Strings' }, 'strings'],
+    [{ group: 'My Samples', category: 'pad' }, 'pad'], [{ group: 'My Samples', category: 'ep' }, 'keys'],
+    [{ group: 'My Samples', category: 'sustain' }, 'other'], [{ group: 'My Samples' }, 'other']];
+  const inst = kinds.map(([x], i) => ({ ref: { type: 'sampler', id: `user:s${i}` }, name: `Sound ${i}`, ...x }));
+  const l = lib();
+  l.songs.a.patch = { slots: inst.map((x) => ({ instrument: x.ref, gain: 1 })) };
+  const m = createMirror();
+  applyFeed(m, JSON.stringify({ t: 'snap', seq: 1, epoch: 'e', lib: l, inst, ctl: null }));
+  assert.deepEqual(topicValue('song', m).places.map((p) => p.kind), kinds.map(([, k]) => k));
+});
+
 test('INSTLIST: the list of sounds complete after the plugin started: its places get their names, once, and only when they differ', async () => {
   const { store, controller, pa, events, engine, pending } = await rig();
   const id = store.get().settings.currentSongId;

@@ -823,6 +823,8 @@ std::string CacheServiceImpl::userCatalogueJson() {
     yyjson_mut_doc *doc = yyjson_mut_doc_new(nullptr);
     yyjson_mut_val *o = yyjson_mut_obj(doc);
     yyjson_mut_doc_set_root(doc, o);
+    // USERKIND (2.13): what the pack calls it, where its group says only "My Samples" (the page's kindOf reads it)
+    if (!d->category.empty()) yyjson_mut_obj_add_strncpy(doc, o, "category", d->category.data(), d->category.size());
     if (d->hasDecodeOpts) {
       yyjson_mut_val *dec = yyjson_mut_obj(doc);
       if (d->decodeOpts.hasMaxMonoLoss) addNum(doc, dec, "maxMonoLossDb", d->decodeOpts.maxMonoLossDb);

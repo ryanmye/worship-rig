@@ -19244,6 +19244,9 @@ Tests: unit/v6/check-set, native-shell polyfill, plugins actions-mirror, remote-
 - **Plugins**: a plugin that watches `song` or reads it gets `places[].name / kind / group` again when the list of sounds changes (`plugin-actions.js`: the engine's
   `instruments`, the controller's `user-samples`; 150 ms together, only for a list that differs, and only topics whose value differs). Before, a plugin that ran at Rig's
   start kept "User:…" for the names of My Samples until Rig was quit. No new field, topic or permission.
+- **Core** (USERKIND): a My Samples entry of the instrument list has `category` (the pack's own, lower case) where the pack names no `group`; the core read it and left it
+  out. `kindOf` (shared/instrument-names.js) reads it already, so plugins get the real `kind` instead of `other`, and the Tone knob its words and way. `other` stays for a
+  pack that says neither. Together with the list above, sounds with a group are no longer `other` after a start either. Contract 1.15.0.
 - **`js/lamps.js`** (new, pure): `midiLamp`, `audioLamp`, `readyLamp` → `{led, why}`: the one rule for the three lamps in the top bar and for "Ready for Sunday?", which names
   every lamp that isn't green (new findings `sound-starting`, `paused`, `midi-starting`, `midi-blocked`, `midi-off`, `delay`) and looks again on every status change.
 

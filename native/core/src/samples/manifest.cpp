@@ -397,6 +397,7 @@ std::vector<SamplerDef> normalizeManifest(const yyjson_val *json, const std::str
     std::string grp = strOr(get(inst, "group"));
     const auto b = grp.find_first_not_of(" \t\r\n");
     grp = b == std::string::npos ? std::string() : grp.substr(b, grp.find_last_not_of(" \t\r\n") - b + 1);
+    if (grp.empty() && cat.size() <= 40) d.category = cat;
     if (!grp.empty())
       d.group = grp;
     else if (!o.group.empty())
