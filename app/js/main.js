@@ -15,6 +15,7 @@ import {
 } from './shared/themes.js';
 import { mirrorShellSettings } from './shell-mirror.js';
 import { updateToastFor } from './shared/update-toast.js';
+import { isSetlistFile } from './shared/share-setlist.js'; // SHARE (D110)
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
 import { createQuickTimers } from './shared/quick-timers.js';
@@ -459,6 +460,38 @@ const ctx = {
       return performView?.savedSnapshot ?? null;
     } catch {
       return null; // before the v6 Perform mounted
+    }
+  },
+};
+// SHARE (D110): a setlist for somebody else, out and in. The dialogs and the rules are loaded on the first use.
+let sharing = null;
+const loadSharing = () => {
+  sharing ||= Promise.all([import('./share-setlist.js'), import('./views/v6/share.js')]).then(([m, dialogs]) => ({
+    dialogs,
+    ctx: { ...ctx, share: m.createShareSetlist({ store, instruments: () => engine.listInstruments?.() || [],
+      pads: () => (engine.drone?.files?.size || 0) > 0 }) },
+  })).catch((err) => {
+    sharing = null;
+    console.warn('[ui] sharing could not load', err);
+    toast('That didn’t open. Try again.', 'error');
+    return null;
+  });
+  return sharing;
+};
+ctx.share = {
+  /** "Share setlist…" @param {string} id */
+  send: (id) => void loadSharing().then((s) => s?.dialogs.shareDialog(s.ctx, id)),
+  /** @param {string} text a file's @returns {boolean} it is a shared setlist: its dialog opens (as soon as the sounds are known) */
+  receive(text) {
+    if (!isSetlistFile(text)) return false;
+    closeSettings();
+    Promise.all([loadSharing(), started]).then(([s]) => s?.dialogs.receiveDialog(s.ctx, text));
+    return true;
+  },
+  async receiveFile(file) {
+    const text = file.size <= 16 * 1024 * 1024 ? await file.text().catch(() => '') : '';
+    if (!ctx.share.receive(text)) {
+      toast('Only a setlist can be dropped here. For a library or a song use Settings › Import….', 'warn');
     }
   },
 };
@@ -1629,6 +1662,37 @@ started.then(() => {
   if (!audioRunning()) showOverlay();
 });
 applyView(store.get().settings.view === 'edit' && !locked() ? 'edit' : 'perform');
+
+// SHARE (D110): a setlist file dropped on the window, or opened from Finder / Files / Mail (RigLibrary keeps it until it is
+// asked for: at start, then with the menu id), and the sounds that songs from one still want
+for (const type of ['dragover', 'drop']) {
+  window.addEventListener(type, (e) => {
+    if (e.defaultPrevented || ![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    e.preventDefault(); // a file is never loaded in the page's place
+    if (type === 'dragover') e.dataTransfer.dropEffect = 'copy';
+    else if (e.dataTransfer.files[0]) ctx.share.receiveFile(e.dataTransfer.files[0]);
+  });
+}
+const openedFile = async () => {
+  const r = typeof rig?.openedFile === 'function' ? await rig.openedFile() : null;
+  if (typeof r?.text === 'string' && !ctx.share.receive(r.text)) toast('That file is not a Worship Rig setlist.', 'error');
+};
+controller.addEventListener('menu', (e) => {
+  if (e.detail?.id === 'openedFile') openedFile();
+});
+const wantedSounds = () => {
+  const wants = Object.values(store.get().songs).some((s) => s.drone?.wanted || s.patch.slots.some((x) => x?.wanted));
+  if (!wants || controller.status.instance === 'secondary') return;
+  loadSharing().then((s) => {
+    const n = s ? s.ctx.share.restore() : 0;
+    if (n) toast(`${n === 1 ? 'A song has' : `${n} songs have`} the sounds back that were missing.`, 'ok');
+  });
+};
+started.then(() => {
+  openedFile();
+  wantedSounds();
+  controller.addEventListener('user-samples', wantedSounds);
+});
 
 // ------------------------------------------------------------------------------------------ menu-bar mode
 // docs/menubar-mode.md (C7 menubar-B). The main bus is created by the controller (menubar-A defaultBus(): the Electron

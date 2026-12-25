@@ -838,7 +838,7 @@ export function deviceSettingUnset(settings, k, touched = null) {
 }
 
 /** Iterative (no recursion, so a hostile file can't blow the stack): does `v` nest deeper than `max`? */
-function nestsDeeperThan(v, max) {
+export function nestsDeeperThan(v, max) {
   const stack = [[v, 0]];
   while (stack.length) {
     const [o, d] = stack.pop();
@@ -4776,6 +4776,11 @@ export function createStore(opts = {}) {
         return { ok: false, error: 'That file is not valid JSON.' };
       }
       if (nestsDeeperThan(doc, IMPORT_MAX_DEPTH)) return notOurs;
+      // SHARE (D110): one setlist from somebody else never takes the library's place (share-setlist.js adds it)
+      const shared = isObj(doc) && doc.kind === 'setlist';
+      if (shared && replace) {
+        return { ok: false, error: 'That file is a shared setlist, not a library. Settings › Import… adds it.' };
+      }
       let lib;
       let wholeLibrary = false;
       let deviceBlock;
@@ -4796,7 +4801,7 @@ export function createStore(opts = {}) {
           // drops it)
           if (hasOwn(doc, DEVICE_SETTINGS_KEY)) deviceBlock = doc[DEVICE_SETTINGS_KEY];
           lib = migrate(doc);
-          wholeLibrary = true;
+          wholeLibrary = !shared;
           // E5: the export envelope / backup origin tag (controller.libraryJSON) are not library state
           for (const k of IMPORT_ENVELOPE_KEYS) delete lib[k];
         }

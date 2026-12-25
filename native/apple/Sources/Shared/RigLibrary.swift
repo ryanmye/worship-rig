@@ -12,6 +12,9 @@
 //                               | 'picked'; 'files' = the iPad's Backups folder)
 //                               a staged file (picker / AirDrop) wins once, else the newest library file that
 //                               parses among our own backups and, on macOS, the Electron app's backups
+//     openedFile()           -> {name, text} | {none: true}   SHARE (D110): a setlist somebody shared, opened from
+//                               Finder / Files / Mail / AirDrop; kept until the page asks (at start, and on the menu id
+//                               'openedFile'), once. It never takes the library's place: the page shows what is in it
 //     onMenu(cb)             -> unsubscribe            (00-core.js) the shell calls cb('importLatestBackup') from Swift
 // isElectron stays false; rig.shell === 'native' is the app's flag for "the Mac / iPad app" (lane N0).
 import Foundation
@@ -170,9 +173,10 @@ enum RigBackups {
 }
 
 final class RigLibrary: NSObject, RigShellFeature {
-    let methods: [String] = ["backupNow", "latestBackup"]
+    let methods: [String] = ["backupNow", "latestBackup", "openedFile"]
     weak var host: RigHost?
     private var staged: [String: Any]?
+    private var opened: [String: Any]?
     private var didOffer = false
     /// The first-launch offer runs by itself after the first rig:// load (false in the self-test, which starts it).
     var autoOffer = true
@@ -214,6 +218,10 @@ final class RigLibrary: NSObject, RigShellFeature {
                 #endif
                 DispatchQueue.main.async { replyHandler(r, nil) }
             }
+        case "openedFile":
+            let f = opened
+            opened = nil
+            replyHandler(f ?? ["none": true], nil)
         default:
             replyHandler(["error": "unknown method \(m)"], nil)
         }
@@ -334,17 +342,21 @@ final class RigLibrary: NSObject, RigShellFeature {
 
     // MARK: explicit import: File > Import Library Backup..., AirDrop / "Open in", drag onto the icon
 
+    /// A library backup, or a setlist somebody shared (SHARE).
+    private static let openTypes: [UTType] = [.json] + [UTType(filenameExtension: setlistExt)].compactMap { $0 }
+    static let setlistExt = "rigset" // app/js/shared/share-setlist.js SETLIST_EXT, project.yml
+
     func pickBackup() {
         #if os(macOS)
         let p = NSOpenPanel()
-        p.allowedContentTypes = [.json]
+        p.allowedContentTypes = Self.openTypes
         p.allowsMultipleSelection = false
         p.message = "Choose a Worship Rig library backup (rig-….json)"
         if p.runModal() == .OK, let u = p.url { stage(fileURL: u) }
         #else
         let d = PickerDelegate { [weak self] u in self?.stage(fileURL: u) }
         pickerDelegate = d
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: Self.openTypes, asCopy: true)
         picker.delegate = d
         picker.allowsMultipleSelection = false
         RigLibrary.topViewController()?.present(picker, animated: true)
@@ -353,14 +365,19 @@ final class RigLibrary: NSObject, RigShellFeature {
 
     /// onOpenURL from SwiftUI: a .json handed over by AirDrop, Files or Finder.
     func handleOpen(_ url: URL) {
-        guard url.isFileURL, url.pathExtension.lowercased() == "json" else { return }
+        let ext = url.pathExtension.lowercased()
+        guard url.isFileURL, ext == "json" || ext == Self.setlistExt else { return }
+        if let r = Self.read(url), Self.isSetlist(r.obj) || ext == Self.setlistExt { return openSetlist(url, r) }
+        guard ext == "json" else {
+            return confirm("Not a setlist", "\(url.lastPathComponent) could not be read.", ok: "OK", cancel: nil) { _ in }
+        }
         confirm("Import this library?", "\(url.lastPathComponent) will replace the current library. "
                 + "The current library is backed up first.", ok: "Import") { [weak self] yes in
             if yes { self?.stage(fileURL: url) }
         }
     }
 
-    private func stage(fileURL url: URL) {
+    private static func read(_ url: URL) -> (obj: [String: Any], text: String)? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         // review F2: a leading UTF-8 BOM is refused here too, as isLibrary and store.importJSON refuse it, so a
@@ -368,7 +385,22 @@ final class RigLibrary: NSObject, RigShellFeature {
         guard let data = try? Data(contentsOf: url), data.count <= RigBackups.maxBytes,
               !data.starts(with: [0xEF, 0xBB, 0xBF]),
               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let text = String(data: data, encoding: .utf8) else {
+              let text = String(data: data, encoding: .utf8) else { return nil }
+        return (obj, text)
+    }
+
+    /// SHARE (D110): one setlist with its songs (share-setlist.js), also when somebody renamed it to .json.
+    private static func isSetlist(_ obj: [String: Any]) -> Bool { obj["kind"] as? String == "setlist" }
+
+    private func openSetlist(_ url: URL, _ r: (obj: [String: Any], text: String)) {
+        opened = ["name": url.lastPathComponent, "text": r.text]
+        emitMenu("openedFile") // a page still starting asks for it itself
+    }
+
+    private func stage(fileURL url: URL) {
+        let read = Self.read(url)
+        if let read, Self.isSetlist(read.obj) { return openSetlist(url, read) }
+        guard let (obj, text) = read else {
             return confirm("Not a library file", "\(url.lastPathComponent) is not a Worship Rig library backup.",
                            ok: "OK", cancel: nil) { _ in }
         }

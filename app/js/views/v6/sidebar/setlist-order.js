@@ -78,9 +78,16 @@ export function setOrder(m, anchor, onClose) {
         },
       });
       fade.el.dataset.testid = 'v6-padfade';
+      // SHARE (D110): on the computer that has the library (the phone's ctx has no share)
+      const share = m.ctx?.share ? button(d, '.v6-order-share', 'Share setlist…', { 'data-testid': 'v6-order-share' }) : null;
+      if (share) d.listen(share, 'click', () => {
+        const sl = set();
+        pop.close();
+        if (sl) m.ctx.share.send(sl.id);
+      });
       d.add(() => fade.destroy());
       body.append(h('div.v6-pop-h.v6-order-head', {}, title, undo), box,
-        h('div.v6-order-acts', { role: 'group', 'aria-label': 'The picked song' }, ...Object.values(acts)), fade.el);
+        h('div.v6-order-acts', { role: 'group', 'aria-label': 'The picked song' }, ...Object.values(acts)), fade.el, ...(share ? [share] : []));
 
       function edit(fn) {
         const sl = set();

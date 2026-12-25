@@ -132,7 +132,8 @@ function uniqueName(name, taken) {
  * A modal dialog over the v6 stage: a dimmed backdrop (a tap on it cancels), Esc cancels (an overlay; never a panic),
  * focus goes to `o.focus` (else the first field) and back to nothing on close (Space stays the sustain pedal).
  * @param {object} v  the v6 view context (host)
- * A song switch (a footswitch, the setlist) closes it: what it would write belongs to the song it was opened on.
+ * A song switch (a footswitch, the setlist) closes it: what it would write belongs to the song it was opened on
+ * (`o.stays`: not this one's, SHARE).
  * @param {{label:string, testid:string, className?:string, build:(body:HTMLElement, pd:object, close:() => void) =>
  *   (HTMLElement|void), onClose?:(reason:string) => void}} o  build returns the element to focus
  * @returns {{el:HTMLElement, close():void}}
@@ -140,7 +141,7 @@ function uniqueName(name, taken) {
 export function modalDialog(v, o) {
   const pd = disposer();
   const songId = v.store.get().settings.currentSongId;
-  pd.add(v.store.subscribe((state) => {
+  if (!o.stays) pd.add(v.store.subscribe((state) => {
     if (state.settings.currentSongId !== songId || state.settings.view !== 'perform') queueMicrotask(close);
   }));
   const dlg = h(`div.v6-dlg${o.className ? `.${o.className}` : ''}`, {

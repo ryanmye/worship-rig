@@ -5,6 +5,8 @@
 //       forExporting); the two download() helpers (views/settings.js, views/edit/lib.js) call it first, so Settings ›
 //       Export library, Edit's Export library / Export song and the v6 song menu's Export never touch <a download>
 //       here. `path` is the chosen file on the Mac, absent on the iPad (Files does not say where it went).
+//   rig.shareText(name, text, rect) → {shared:true} | {canceled:true} | {error}
+//       the system's share sheet (AirDrop, Mail, Messages …) with that file (SHARE, D110; Mac and iPad).
 // The belt (NATIVE-GAPS finding 8, n0-skeptic O1): any other click on an <a download> whose href is blob: or data:
 // is taken over here, before WebKit sees it. Its default is prevented, so WKWebView never starts a navigation for it
 // (a main-frame commit would replace the UI and, since N0, send `play panic` + `rec stop`, ending a recording); the
@@ -32,6 +34,13 @@
       name: name === undefined || name === null ? '' : String(name),
       text: typeof text === 'string' ? text : String(text),
     });
+  };
+
+  // SHARE (D110): `rect` = the button it opens from, in the page's px. Not on Windows (its shell has no share sheet yet)
+  if (shell.platform !== 'windows') rig.shareText = function (name, text, rect) {
+    var r = rect || {};
+    return shell.call('shareFile', { name: String(name), text: String(text),
+      x: Number(r.x) || 0, y: Number(r.y) || 0, width: Number(r.width) || 1, height: Number(r.height) || 1 });
   };
 
   function base64(buf) {

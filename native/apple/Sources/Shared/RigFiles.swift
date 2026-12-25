@@ -6,6 +6,8 @@
 //       Mac: NSSavePanel (a sheet on the window), then an atomic write. iPad: a temp file handed to
 //       UIDocumentPickerViewController(forExporting:asCopy: true) (Files, AirDrop through the share sheet).
 //       `saveDir` (RIG_SAVE_DIR, the self-test) writes there with no panel.
+//   shareFile {name, text, x, y, width, height} -> {shared: true} | {canceled: true} | {error}   (window.rig.shareText)
+//       SHARE (D110): the system's share sheet with a temp file of that name, opened from the button's place in the page.
 //   adopt(WKDownload)  the fallback for an <a download> the page's listener did not see (RigNavigation answers
 //       `.download`): WebKit writes it to a temp file at once (the blob can be revoked under a slow panel, NATIVE-GAPS
 //       finding 8), then the same panel / picker moves or copies it.
@@ -23,7 +25,7 @@ import UIKit
 #endif
 
 final class RigFiles: NSObject, RigShellFeature, WKDownloadDelegate {
-    let methods: [String] = ["saveFile"]
+    let methods: [String] = ["saveFile", "shareFile"]
     weak var host: RigHost?
     /// The largest file written (app/js/native-shell/30-files.js MAX_BYTES; a library export is a few MB).
     static let maxBytes = 64 * 1024 * 1024
@@ -32,6 +34,8 @@ final class RigFiles: NSObject, RigShellFeature, WKDownloadDelegate {
         $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true)
     }
     private var busy = false
+    /// SHARE: the open sheet's answer (its delegate is weak), nil when none is open.
+    private var sharing: ShareDelegate?
     private let io = DispatchQueue(label: "rig.files.io", qos: .userInitiated)
     /// WKDownload → its temp file (keyed by object identity; the delegate calls hand back the same object).
     private var downloads: [ObjectIdentifier: URL] = [:]
@@ -42,6 +46,7 @@ final class RigFiles: NSObject, RigShellFeature, WKDownloadDelegate {
     // MARK: JS -> Swift
 
     func handle(_ m: String, _ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
+        if m == "shareFile" { return shareFile(body, reply: reply) }
         guard m == "saveFile" else { return reply(["error": "unknown method \(m)"], nil) }
         let data: Data
         if let text = body["text"] as? String {
@@ -159,6 +164,87 @@ final class RigFiles: NSObject, RigShellFeature, WKDownloadDelegate {
     private static func removeTemp(_ url: URL) {
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
+
+    // MARK: SHARE (D110): the system's share sheet
+
+    private static let shareDir = FileManager.default.temporaryDirectory.appendingPathComponent("rig-share", isDirectory: true)
+
+    /// The file goes to a temp folder of its own and stays there: AirDrop and Mail may read it after the sheet has
+    /// closed. What earlier shares left is removed with the next one, a day later.
+    private func shareFile(_ body: [String: Any], reply: @escaping (Any?, String?) -> Void) {
+        guard let text = body["text"] as? String, !text.isEmpty else { return reply(["error": "nothing to share"], nil) }
+        let data = Data(text.utf8)
+        guard data.count <= Self.maxBytes else { return reply(["error": "file too large"], nil) }
+        guard sharing == nil, let view = host?.webView else { return reply(["error": "busy"], nil) }
+        func num(_ k: String) -> CGFloat { CGFloat((body[k] as? NSNumber)?.doubleValue ?? 0) }
+        let rect = CGRect(x: num("x"), y: num("y"), width: max(1, num("width")), height: max(1, num("height")))
+        let url = Self.shareDir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent(Self.safeName(body["name"] as? String))
+        let d = ShareDelegate { [weak self] shared in
+            self?.sharing = nil
+            reply(shared ? ["shared": true] : ["canceled": true], nil)
+        }
+        sharing = d
+        io.async { Self.dropOldShares() }
+        write(data, to: url) { [weak self, weak view] err in
+            guard let self, let view, err == nil else {
+                self?.sharing = nil
+                return reply(["error": err ?? "no window"], nil)
+            }
+            self.present(url, from: rect, in: view, d)
+        }
+    }
+
+    private static func dropOldShares() {
+        let fm = FileManager.default
+        let old = Date().addingTimeInterval(-24 * 3600)
+        for u in (try? fm.contentsOfDirectory(at: shareDir, includingPropertiesForKeys: [.creationDateKey])) ?? [] {
+            let made = (try? u.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+            if made < old { try? fm.removeItem(at: u) }
+        }
+    }
+
+    #if os(macOS)
+    private func present(_ url: URL, from rect: CGRect, in view: NSView, _ d: ShareDelegate) {
+        let picker = NSSharingServicePicker(items: [url])
+        picker.delegate = d
+        d.picker = picker
+        let r = view.isFlipped ? rect
+            : CGRect(x: rect.minX, y: view.bounds.height - rect.maxY, width: rect.width, height: rect.height)
+        picker.show(relativeTo: r, of: view, preferredEdge: view.isFlipped ? .minY : .maxY)
+    }
+
+    private final class ShareDelegate: NSObject, NSSharingServicePickerDelegate {
+        var picker: NSSharingServicePicker?
+        private var done: ((Bool) -> Void)?
+        init(_ done: @escaping (Bool) -> Void) { self.done = done }
+        /// nil: the menu was closed without a choice.
+        func sharingServicePicker(_ p: NSSharingServicePicker, didChoose service: NSSharingService?) {
+            let d = done
+            done = nil
+            d?(service != nil)
+        }
+    }
+    #else
+    private func present(_ url: URL, from rect: CGRect, in view: UIView, _ d: ShareDelegate) {
+        guard let top = RigLibrary.topViewController() else { return d.answer(false) }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, completed, _, _ in d.answer(completed) }
+        sheet.popoverPresentationController?.sourceView = view
+        sheet.popoverPresentationController?.sourceRect = rect
+        top.present(sheet, animated: true)
+    }
+
+    private final class ShareDelegate {
+        private var done: ((Bool) -> Void)?
+        init(_ done: @escaping (Bool) -> Void) { self.done = done }
+        func answer(_ shared: Bool) {
+            let d = done
+            done = nil
+            d?(shared)
+        }
+    }
+    #endif
 
     // MARK: the fallback: a WKDownload (RigNavigationDelegate answered .download)
 

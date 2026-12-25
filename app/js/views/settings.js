@@ -1377,7 +1377,7 @@ export function mountSettings(el, ctx) {
     setText(stats, d ? `Decoded samples: ${Number(d.decodedMB || 0).toFixed(1)} MB${Number.isFinite(d.pinnedMB) ? ` (${d.pinnedMB.toFixed(1)} MB kept loaded)` : ''}${controller.status?.memory?.note ? ` · ${controller.status.memory.note}` : ''} · Voices: ${d.voices} · Audio nodes: ${d.nodes}${d.retiring ? ` · Retiring: ${d.retiring}` : ''}` : 'Audio engine not started.');
   }
 
-  const importInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': 'Import library file' });
+  const importInput = h('input', { type: 'file', accept: '.json,.rigset,application/json', hidden: true, 'aria-label': 'Import library file' });
   // D11: a 1.1.1 file can hold the device settings of the computer it was saved on. They are offered before the
   // import, with a checkbox: ticked when the file's marker is this computer's, unticked otherwise; never silently.
   const importOffer = h('div.st-restore.st-import-offer', { hidden: true, 'data-testid': 'import-device-offer' });
@@ -1386,6 +1386,7 @@ export function mountSettings(el, ctx) {
     importInput.value = '';
     if (!f) return;
     const text = await f.text();
+    if (ctx.share?.receive(text)) return; // SHARE (D110): a setlist from somebody else has its own dialog
     const check = store.importJSON(text, { replacePristine: true, dryRun: true });
     const canOffer = typeof controller.inspectDeviceSettings === 'function';
     const info = check.ok && check.deviceSettings !== undefined && canOffer
