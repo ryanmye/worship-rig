@@ -11,7 +11,7 @@ using namespace rig;
 
 TEST_SUITE("params") {
   TEST_CASE("table has the contract rows, sorted, with unique paths") {
-    CHECK(paramCount() == 134);
+    CHECK(paramCount() == 135);
     for (std::size_t i = 1; i < paramCount(); ++i) CHECK(std::string(paramRows()[i - 1].path) < paramRows()[i].path);
   }
 
