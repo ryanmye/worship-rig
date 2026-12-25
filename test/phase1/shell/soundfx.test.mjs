@@ -118,10 +118,10 @@ test('D108: what an absent control means stays as in 2.11, for good', () => {
 
 test('D108: a start is written out where it differs from what absent means, and is a value the table takes', () => {
   assert.deepEqual([firstOf('drive', 'keys'), firstOf('drive', 'organ')], [{ fxDriveAmount: 0.25 }, { fxDriveAmount: 0.1 }]);
-  assert.deepEqual([firstOf('ensemble', 'strings'), firstOf('ensemble', 'keys')],
-    [{ fxEnsembleAmount: 1.4 }, { fxEnsembleAmount: 1 }]);
   assert.deepEqual(firstOf('compress', 'piano'), { fxCompAmount: 0.35, fxCompFeel: 'gentle' });
-  for (const k of ['rotary', 'tremolo', 'phaser']) assert.deepEqual(firstOf(k, 'keys'), {}, `${k} stays as it was`);
+  for (const k of ['rotary', 'tremolo', 'phaser', 'ensemble']) assert.deepEqual(firstOf(k, 'strings'), {}, `${k} stays as it was`);
+  assert.equal(describe('slots.0.fxEnsembleAmount').max, 1);
+  assert.equal(JSON.stringify(STARTS).includes('nsemble'), false, 'not suggested on any sound');
   for (const [k, v] of Object.values(STARTS).flat().flatMap((s) => Object.entries(s.fx))) {
     assert.equal(clamp(`slots.0.${k}`, v), v, k);
     assert.equal(isOffValue(`slots.0.${k}`, v), false, `${k} = ${v} says nothing`);

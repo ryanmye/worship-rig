@@ -522,18 +522,15 @@ struct Ensemble {
       slow.next();
       fast.next();
       const float n = static_cast<float>(i + 1), a = amount.from + da * n, calm = calm0 + dcalm * n;
-      // up to 1 it is an addition to the sound (2.11's whole range); from there to 2 it takes the sound's place, as in the
-      // old machines, which let nothing through untouched (D108)
-      const float e = std::max(0.0f, a - 1), f = a - e;
-      const float ds = ms * (0.7f + 1.1f * f + 1.4f * e) * calm, df = ms * (0.10f * f + 0.05f * e) * calm, back = ms * 3 * e;
+      const float ds = ms * (0.7f + 1.1f * a) * calm, df = ms * 0.10f * a * calm;
       const auto at = [&](float cs, float sn, float base) {
-        return ms * base + back + ds * (slow.c * cs - slow.s * sn) + df * (fast.c * cs - fast.s * sn);
+        return ms * base + ds * (slow.c * cs - slow.s * sn) + df * (fast.c * cs - fast.s * sn);
       };
       const float mid = at(1, 0, 6.4f);
       const float left = ring[0].read(w, at(-0.5f, 0.866f, 5.1f)), right = ring[1].read(w, at(-0.5f, -0.866f, 5.9f));
       const float both = 0.5f * (ring[0].read(w, mid) + ring[1].read(w, mid));
-      const float dry = 1 - 0.32f * f - 0.50f * e, wet = 0.80f * f + 0.12f * e, own = 0.8f + 0.3f * e, mids = 0.6f - 0.25f * e;
-      const float in[2] = {l[i], r[i]}, v[2] = {air[0].low(own * left + mids * both), air[1].low(own * right + mids * both)};
+      const float dry = 1 - 0.32f * a, wet = 0.80f * a;
+      const float in[2] = {l[i], r[i]}, v[2] = {air[0].low(0.8f * left + 0.6f * both), air[1].low(0.8f * right + 0.6f * both)};
       float *const out[2] = {l, r};
       for (int c = 0; c < 2; ++c) {
         const float x = in[c] * dry + v[c] * wet, low = deep[c].low(x - in[c]);

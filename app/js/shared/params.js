@@ -161,8 +161,7 @@ export const PARAMS = Object.freeze([
   num('slots.<i>.fxPhaserRate', 0.05, 6, 0.35, 'Hz', 'log', 'Phaser speed', { offAbsent: true, native: true }),
   num('slots.<i>.fxPhaserDepth', 0, 1, 0.6, 'lin', 'lin', 'Phaser depth', { offAbsent: true, native: true }),
   num('slots.<i>.fxPhaserColor', 0, 1, 0.3, 'lin', 'lin', 'Phaser color', { offAbsent: true, native: true }),
-  // to 1 as in 2.11, on to 2 it takes the sound's place (D108)
-  num('slots.<i>.fxEnsembleAmount', 0, 2, 0.5, 'lin', 'lin', 'Ensemble amount', { offAbsent: true, native: true }),
+  num('slots.<i>.fxEnsembleAmount', 0, 1, 0.5, 'lin', 'lin', 'Ensemble amount', { offAbsent: true, native: true }),
   num('slots.<i>.fxEnsembleRate', 0, 1, 0.5, 'lin', 'lin', 'Ensemble speed', { offAbsent: true, native: true }),
   num('slots.<i>.fxCompAmount', 0, 1, 0.5, 'lin', 'lin', 'Compressor amount', { offAbsent: true, native: true }),
   // absent = 2.11's way; Edit writes 'gentle' for a compressor somebody adds (D108)

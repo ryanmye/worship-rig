@@ -120,7 +120,7 @@ TEST_SUITE("soundfx") {
       SoundFxSpec far = with(k);
       far.rotarySpeed = far.rotaryStrength = far.driveAmount = far.tremDepth = far.phaserDepth = far.phaserColor = 1;
       far.driveTone = far.driveCabinet = far.tremPan = far.ensembleRate = 0;
-      far.ensembleAmount = 2;
+      far.ensembleAmount = 1;
       far.compAmount = far.compFeel = 1;
       far.tremRate = 9;
       far.phaserRate = 3;
@@ -167,32 +167,6 @@ TEST_SUITE("soundfx") {
       run(f, s, 0, 2);
       int k = 0;
       for (const std::size_t i : {50000, 60001, 70003}) CHECK(s.l[i] == doctest::Approx(x.at[k++]).epsilon(0.0005));
-    }
-  }
-
-  TEST_CASE("D108: an ensemble past the middle widens on, as loud, and mono keeps it") {
-    const Two dry = chord(6, 0.12);
-    const auto alike = [](const Two &s) {
-      double a = 0, b = 0, c = 0;
-      for (std::size_t i = 48000; i < s.l.size(); ++i) {
-        const double l = s.l[i], r = s.r[i];
-        a += l * l, b += r * r, c += l * r;
-      }
-      return c / std::sqrt(a * b);
-    };
-    double last = alike(dry);
-    for (const double amount : {0.5, 1.0, 1.4, 2.0}) {
-      Two s = dry;
-      SoundFxSpec p = with(SoundFxKind::Ensemble);
-      p.ensembleAmount = amount;
-      SoundFx f(p, 0, kRate);
-      run(f, s, 0, 6);
-      INFO("amount ", amount);
-      CHECK(alike(s) < last - 0.04);
-      last = alike(s);
-      CHECK(std::fabs(power(s, 1, 6) - power(dry, 1, 6)) < 1.5);
-      for (std::size_t i = 0; i < s.l.size(); ++i) s.l[i] = s.r[i] = 0.5f * (s.l[i] + s.r[i]);
-      CHECK(std::fabs(power(s, 1, 6) - power(dry, 1, 6)) < 4.0);
     }
   }
 

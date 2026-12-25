@@ -246,7 +246,7 @@ static const ParamRow kParamRows[RIG_PARAM_COUNT] = {
     "", "slots.<i>.fx", 9},
   {"slots.<i>.fxDriveTone", 0, 0.5, 0.0, 1.0, NAN, false,
     "", "slots.<i>.fx", 9},
-  {"slots.<i>.fxEnsembleAmount", 0, 0.5, 0.0, 2.0, NAN, false,
+  {"slots.<i>.fxEnsembleAmount", 0, 0.5, 0.0, 1.0, NAN, false,
     "", "slots.<i>.fx", 9},
   {"slots.<i>.fxEnsembleRate", 0, 0.5, 0.0, 1.0, NAN, false,
     "", "slots.<i>.fx", 9},

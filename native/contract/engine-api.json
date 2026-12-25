@@ -3712,7 +3712,7 @@
         "unit": "lin",
         "default": 0.5,
         "min": 0,
-        "max": 2,
+        "max": 1,
         "curve": "lin",
         "label": "Ensemble amount",
         "offAbsent": true,

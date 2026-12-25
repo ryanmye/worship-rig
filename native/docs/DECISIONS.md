@@ -1995,16 +1995,16 @@ For the owner to say: whether the place's fader should turn the synth down as we
 ## D108: What an effect starts at (Rig 2.12, lane FX212, 2026-12-24)
 
 The owner heard the demos of D105: rotary, warm drive, tremolo side to side and phaser are right; warm rotary, the rough drive at 75 %, the tremolo in time
-and the compressor on a piano too much; the ensemble on strings too little.
+and the compressor on a piano too much; the ensemble on strings too little. He heard this second round too: the four are right now. A wider ensemble was a
+"no".
 
 - **Songs made with 2.11 keep their sound, sample for sample.** No row's default changes, because absent means that value. A new start is written into the
   song when somebody adds the effect or picks a named start. An effect with controls somebody has moved comes back with those.
-- **Starts by kind of sound.** Drive 25 %, on an organ 10 %: it comes louder, with a drive of its own. Ensemble 50 %, on strings and pads 70 %: they move by
-  themselves, which hid it.
+- **Starts by kind of sound.** Drive 25 %, on an organ 10 %: it comes louder, with a drive of its own.
 - **Warm rotary: drive 5 %, a little darker, strength 50 %.** At 25 % the drive put 8 dB more into just the band the horn turns, so the turning grew with it.
 - **The drive's Amount has another scale, not another sound.** Nearly all of its overtones are there by 0.5. Up to 25 % the scale is the old one; 75 % is now 0.38
   (it was 0.75), 100 % is 1. A 2.11 song at 0.75 sounds the same and reads 90 %.
-- **The ensemble goes on past 2.11's end** (0..1, now shown as 0..50 %): the dry sound steps back, the movement deepens, the sides part.
+- **The ensemble is 2.11's, and no sound suggests it any more** ("String ensemble", "Wide ensemble" are gone). It stays among the effects for songs that use it.
 - **The compressor has a Feel.** Quick is 2.11's: on a piano it moved the gain by 11 dB within a beat and lifted the tail by 6 dB, at any Amount. Gentle goes with
   the phrase, lifts little and leaves the tail. New ones are Gentle; a song that says nothing is Quick.
 - **Louder and softer starts at a depth of 35 %** (side to side keeps 50 %). Turning Side to side off or on takes a Depth nobody has moved to the other's start.

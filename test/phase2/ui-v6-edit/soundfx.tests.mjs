@@ -121,8 +121,8 @@ export async function soundFxEditTests(x) {
       try {
         await use('synth', 'strings');
         await open();
-        assert.deepEqual(await add('ensemble'), { fx1: 'ensemble', fxEnsembleAmount: 1.4 });
-        assert.match(await text('v6e-fxEnsembleAmount'), /70%/);
+        assert.equal(await shown('v6e-sfx-starts'), false, 'nothing is suggested on strings');
+        assert.deepEqual(await add('ensemble'), { fx1: 'ensemble' }, 'still there to pick, as in 2.11');
         await use('sampler', 'salamander-piano');
         await open();
         assert.deepEqual(await add('compress'), { fx1: 'compress', fxCompAmount: 0.35, fxCompFeel: 'gentle' });

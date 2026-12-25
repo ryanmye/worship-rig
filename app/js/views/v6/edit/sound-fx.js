@@ -19,11 +19,10 @@ const ORDER = Object.freeze(Object.keys(EFFECTS));
 /**
  * D108: where an effect starts when somebody adds it, by kind of sound (`any` = the others): written into the song, because
  * a control that isn't there means what it meant in 2.11. An effect not listed starts at its rows' own values. An organ comes
- * loud and with a drive of its own, so it wants little; strings and pads have movement of their own, so they want much.
+ * loud and with a drive of its own, so it wants little.
  */
 const FIRST = Object.freeze({
   drive: { any: { fxDriveAmount: 0.25 }, organ: { fxDriveAmount: 0.1 } },
-  ensemble: { any: { fxEnsembleAmount: 1 }, strings: { fxEnsembleAmount: 1.4 }, pad: { fxEnsembleAmount: 1.4 } },
   compress: { any: { fxCompAmount: 0.35, fxCompFeel: 'gentle' } },
 });
 /** The start of a tremolo's Depth when it is louder and softer (side to side has the row's own 0.5). */
@@ -45,8 +44,6 @@ export const STARTS = Object.freeze({
     { name: 'Slow phaser', fx: { fx1: 'phaser' } },
     { name: 'Warm amp', fx: { fx1: 'drive', fxDriveAmount: 0.25 } },
   ],
-  strings: [{ name: 'String ensemble', fx: { fx1: 'ensemble', fxEnsembleAmount: 1.4 } }],
-  pad: [{ name: 'Wide ensemble', fx: { fx1: 'ensemble', fxEnsembleAmount: 1.4, fxEnsembleRate: 0.35 } }],
   guitar: [
     { name: 'Tremolo amp', fx: { fx1: 'tremolo', fxTremPan: false, fxTremDepth: 0.35 } },
     { name: 'Warm amp', fx: { fx1: 'drive', fxDriveAmount: 0.25 } },
@@ -149,7 +146,7 @@ export function buildSoundFx({ binder, C, ctx, i, slotOf, meta }) {
   const slider = (key, label, ends, extra = {}) => {
     const e = describe(P(key));
     const c = binder.ctl(P(key), (onChange) => wordSlider({
-      label, min: e.min, max: e.max, curve: e.curve, default: e.default, ends, format: (v) => pct(v / e.max), onChange, ...extra,
+      label, min: e.min, max: e.max, curve: e.curve, default: e.default, ends, format: pct, onChange, ...extra,
     }), { write: (v) => ctx.set(P(key), e.curve === 'log' ? Number(v.toPrecision(3)) : Math.round(v * 100) / 100) });
     c.el.classList.add('v6e-tall');
     c.el.dataset.testid = `v6e-${key}`;
@@ -194,8 +191,7 @@ export function buildSoundFx({ binder, C, ctx, i, slotOf, meta }) {
       slider('fxPhaserColor', 'Color', ['soft', 'sharp']),
     ],
     ensemble: () => [
-      slider('fxEnsembleAmount', 'Amount', ['a little', 'full'],
-        { default: firstOf('ensemble', sound).fxEnsembleAmount }),
+      slider('fxEnsembleAmount', 'Amount', ['a little', 'full']),
       slider('fxEnsembleRate', 'Movement', ['calm', 'lively']),
     ],
     compress: () => [
