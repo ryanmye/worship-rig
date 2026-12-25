@@ -19201,4 +19201,7 @@ Tests: unit/v6/share-setlist, native-shell files + polyfill, selftest-scripts, u
 - **Views**: `views/v6/one-knob.js` (`knobDial`, `oneKnob`); `v6-knob-<i>`, `v6e-knob`; `instrumentNames().entry(ref)`; Learn mode.
 - **Levels** from `tools/knob/levels.mjs` through the real core (43 sounds of the app, and the strings, brass, woodwinds and bass packs): at most 1.2 dB off the
   middle for the app's own. At the ends, 2 to 6 kHz: piano -12..-22 / +8 dB, electric piano -14..-22 / +9, guitar -12..-20 / +7, organ -7 / +4.
+- **Touch and Lock** (dev-213): `knobDial` `tapOnly`; it opens with the click, since a touch's click pressed the button that had opened under the finger. The strip's dial lives in
+  `.v6-knob-spot` (a size container): under 134 px of height its word goes, under 77 px the dial. `popover()` counts the scroll of its host (the phone's stage).
+  Phone: strips are 364 px at least when it is turned (the faders had no track), and the song bar's Next is hidden (the play bar has it).
 - **Tests**: shell knob; ui-v6 "KNOB (D109)"; unit scenes, shell scene-snap.
