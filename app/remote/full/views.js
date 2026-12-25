@@ -197,6 +197,14 @@ export async function mountViews(els, o) {
     get chartOffers() {
       return o.tier() === 'trusted';
     },
+    // CHECK (D111): the Mac looks (codes only come back); here only the harmless button works. Full access, as every act
+    check: {
+      open() {
+        if (!trusted()) return void o.toast('Reading what isn’t right needs full access. Ask for it at the Mac.', 'warn');
+        import('../../js/views/v6/check.js').then((m) => m.checkDialog(ctx, { phone: true, device: 'Mac',
+          read: () => controller.checkSet(), fix: (id) => id === 'restart' && controller.restartAudio() }));
+      },
+    },
     // UI-11: a tap on the Notes module's text edits it; Control reads them only (D52: Charts & notes writes notes)
     get canEditNotes() {
       return o.tier() !== 'control';

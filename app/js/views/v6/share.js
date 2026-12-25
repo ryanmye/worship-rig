@@ -10,8 +10,8 @@ import { download, afterSave } from '../edit/lib.js';
 
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-/** A dialog of its own over the whole window: it stays through a song change and opens over any view. */
-function dialog(ctx, o) {
+/** A dialog of its own over the whole window: it stays through a song change and opens over any view (CHECK's too). */
+export function layerDialog(ctx, o) {
   const host = h('div.v6.v6-share');
   document.body.append(host);
   return modalDialog({ store: ctx.store, host }, { ...o, stays: true, onClose: () => host.remove() });
@@ -27,7 +27,7 @@ export function shareDialog(ctx, setlistId) {
   const sl = store.get().setlists[setlistId];
   if (!sl || !sl.songIds.length) return null;
   const canShare = typeof rig?.shareText === 'function';
-  return dialog(ctx, {
+  return layerDialog(ctx, {
     label: `Share “${sl.name}”`, testid: 'v6-share',
     build: (body, pd, close) => {
       const withWords = share.hasWords(setlistId);
@@ -94,7 +94,7 @@ export function receiveDialog(ctx, text) {
     return null;
   }
   const { doc, plan } = r;
-  return dialog(ctx, {
+  return layerDialog(ctx, {
     label: `Setlist “${plan.name}”`, testid: 'v6-receive', className: 'v6-receive',
     build: (body, pd, close) => {
       const fresh = plan.songs.filter((s) => s.how !== 'yours').length;

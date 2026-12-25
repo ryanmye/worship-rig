@@ -139,6 +139,7 @@ final class RigHost: NSObject, ObservableObject {
         navigation = navDelegate
         library = libraryHandler
         files = filesHandler
+        infoHandler.output = { [weak self] done in self?.audio?.outputState(done) ?? done([:]) } // CHECK (D111)
         bus = busHandler
         if selfTest != nil { busHandler.persist = false } // the self-test never reads or writes the remote setting
         samples = samplesHandler

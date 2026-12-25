@@ -345,6 +345,36 @@ try {
     await until(() => curId() === was.song, 5000, 'the song of before');
   });
 
+  await T('CHECK phone: the Mac’s list in words, only the harmless button; a finding goes as it is put right', async () => {
+    const id = curId();
+    const was = mac.store.getSong(id).patch.fx.master.volume;
+    mac.store.set(`songs.${id}.patch.fx.master.volume`, 0);
+    if (await visible(page, tid('rf-tab-setlist'))) await page.click(tid('rf-tab-setlist'));
+    else {
+      await page.click(tid('rf-tab-more'));
+      await page.click(tid('rf-more-setlist'));
+    }
+    await until(() => visible(page, tid('v6-sl-add')), 3000, 'the Setlist module');
+    await page.click(tid('v6-sl-add'));
+    await page.click(tid('v6-add-order'));
+    await page.click(tid('v6-order-check'));
+    const row = () => page.evaluate(() => document.querySelector('[data-testid="v6-check-list"] [data-id="master"]')?.textContent || '');
+    await until(async () => (await row()).includes(mac.store.getSong(id).name), 6000, 'the volume, with the song’s name');
+    const r = await page.evaluate(() => {
+      const d = document.querySelector('[data-testid="v6-check"]').getBoundingClientRect();
+      const p = document.querySelector('.rf-panic').getBoundingClientRect();
+      return { fixes: [...document.querySelectorAll('[data-testid="v6-check"] [data-fix]')].map((b) => b.dataset.fix).filter((x) => x !== 'restart'),
+        fits: d.left >= 0 && d.right <= innerWidth && d.bottom <= innerHeight,
+        panic: !!document.elementFromPoint(p.x + 9, p.y + 9)?.closest('.rf-panic') };
+    });
+    assert.deepEqual(r, { fixes: [], fits: true, panic: true });
+    await page.screenshot({ path: `${SHOTS}/check-phone.png` });
+    mac.store.set(`songs.${id}.patch.fx.master.volume`, was);
+    await until(async () => !(await row()), 6000, 'gone once it is right');
+    await page.click(tid('v6-check-done'));
+    await page.click(tid('rf-tab-play'));
+  });
+
   await T('phone Edit: friendly subset first, More… for the whole panel; an EQ band edited lands on the Mac',
     async () => {
       await page.click(tid('rf-tab-edit'));

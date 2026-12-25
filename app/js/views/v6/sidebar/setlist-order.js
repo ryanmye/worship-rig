@@ -78,7 +78,12 @@ export function setOrder(m, anchor, onClose) {
         },
       });
       fade.el.dataset.testid = 'v6-padfade';
-      // SHARE (D110): on the computer that has the library (the phone's ctx has no share)
+      // under the set: CHECK (D111) first, SHARE (D110) last. Share only where the library is (the phone's ctx has none)
+      const check = m.ctx?.check ? button(d, '.v6-order-share', 'Ready for Sunday?', { 'data-testid': 'v6-order-check' }) : null;
+      if (check) d.listen(check, 'click', () => {
+        pop.close();
+        m.ctx.check.open();
+      });
       const share = m.ctx?.share ? button(d, '.v6-order-share', 'Share setlist…', { 'data-testid': 'v6-order-share' }) : null;
       if (share) d.listen(share, 'click', () => {
         const sl = set();
@@ -87,7 +92,8 @@ export function setOrder(m, anchor, onClose) {
       });
       d.add(() => fade.destroy());
       body.append(h('div.v6-pop-h.v6-order-head', {}, title, undo), box,
-        h('div.v6-order-acts', { role: 'group', 'aria-label': 'The picked song' }, ...Object.values(acts)), fade.el, ...(share ? [share] : []));
+        h('div.v6-order-acts', { role: 'group', 'aria-label': 'The picked song' }, ...Object.values(acts)), fade.el,
+        h('div.v6-order-more', {}, ...[check, share].filter(Boolean)));
 
       function edit(fn) {
         const sl = set();

@@ -24,7 +24,8 @@ const readDone = () => {
 };
 
 /**
- * @param {{onDismiss?:(why:'close'|'next'|'api')=>void, songBar?:boolean, ipad?:boolean}} [o]  songBar (UI v6 U8a):
+ * CHECK (D111): `onCheck` adds its button to the last line.
+ * @param {{onCheck?:()=>void, onDismiss?:(why:'close'|'next'|'api')=>void, songBar?:boolean, ipad?:boolean}} [o]  songBar (UI v6 U8a):
  *   the v6 Perform's words for where song change and the room are (NEXT in the Setlist, Space in the song bar; no
  *   Space row). ipad (MIDIFB): the native iPad app, which has no computer keys to suggest
  * @returns {{el:HTMLElement, readonly shown:boolean, setMidi(midi:boolean|object|null):void, dismiss(why?:string):void,
@@ -35,6 +36,8 @@ export function startCard(o = {}) {
   const b = (t) => h('b', { text: t });
   const ipad = !!o.ipad;
   const kbLine = h('li.sc-kb');
+  const check = h('button.btn.sc-check', { type: 'button', 'data-testid': 'start-check' }, 'Ready for Sunday?');
+  d.listen(check, 'click', () => o.onCheck?.());
   const close = h('button.sc-x', { type: 'button', 'aria-label': 'Close the start card', title: 'Got it (don’t show again)' }, '×');
   const el = h(
     'section.start-card',
@@ -49,7 +52,8 @@ export function startCard(o = {}) {
         ? h('li', {}, b('→'), ' or ', b('NEXT'), ' in the Setlist = next song. ', b('Room'),
           ' in the song bar picks the reverb.')
         : h('li', {}, b('→'), ' or ', b('NEXT'), ' = next song. The ', b('Room'), ' row picks the reverb.'),
-      h('li', {}, 'Before the service tap ', b('Lock'), '. To unlock, hold it until it lets go.'),
+      h('li', {}, 'Before the service tap ', b('Lock'), '. To unlock, hold it until it lets go.',
+        ...(o.onCheck ? [' ', check] : [])),
     ),
   );
   let shown = !readDone();

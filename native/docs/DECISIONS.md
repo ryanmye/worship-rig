@@ -2050,3 +2050,18 @@ For somebody who plays on Sunday and never opens Edit: "this piano a bit darker"
   it, so it needs no new core, works in Chrome (what that engine can), and an older Rig plays the saved sound.
 - **A snapshot holds where it stands** and glides there. **Another instrument** in the same place starts in the middle. **MIDI Learn** has it, in Perform's Learn too.
 - **Duplicate, Undo, Revert, song files** treat it as any other setting of the sound.
+
+## D111: Ready for Sunday? (Rig 2.13, lane CHECK, 2026-12-25)
+
+- **It looks when somebody asks, and never by itself.** No badge, no message, nothing at start. It is in the set's list, on the Start here card, and behind the lamps in the top bar,
+  which already say half of it.
+- **Two kinds, worst first:** what makes the service silent, and what is good to know. Each in a few words with the songs it is about, and one button to where it is put
+  right. All well is one green line and nothing else.
+- **Only what Rig knows or can read for nothing.** What can't be read isn't mentioned, not even as unknown. Left out for that reason: Focus / Do Not Disturb (macOS
+  shows it to no app without a permission), the desk, the speakers.
+- **"Play any key" and "Press the pedal" are two lamps, not faults.** Nobody has to touch them to be ready.
+- **A song's button plays that song** (Edit, the Click and the chart belong to the song that is on). Under Lock there are no buttons, only the list.
+- **It looks again every two seconds while it is open**, so a thing goes from the list when it is put right.
+- **A phone gets codes, never names of sounds or devices**, and one button: Restart sound. Every other one would change the song or open the Mac's settings.
+- **Charts are only missed in a set that has them** in at least half its songs.
+- Numbers chosen: 3 GB for a recorded service (two hours are 1.4 GB, more with a file per part), 20 % of battery.

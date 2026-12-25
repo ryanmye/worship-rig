@@ -155,6 +155,7 @@ test('Swift side: the router loads this folder with this separator; every call()
     'garageBandCancel', 'garageBandImport', 'garageBandScan', 'garageBandStatus', 'getInfo', 'getLoginItem',
     'getMenuBarState', 'hotkeysApply', 'latestBackup', 'listPads', 'openDoc', 'openFolder',
     'openUserSamplesFolder', 'openedFile', // SHARE (D110)
+    'readiness', // CHECK (D111)
     'remoteAllow', 'remoteAllowScope', 'remoteDeny', 'remoteForgetAll', 'remoteInfo', 'remoteNewCode',
     'remotePublish', 'remoteRemove', 'remoteRemovePairing', 'remoteReply', 'remoteSetCharts', 'remoteSetControl',
     'remoteSetEnabled', 'remoteSetFull', 'remoteSetPhonesCanApprove', 'rescanUserSamples', 'revealFile',

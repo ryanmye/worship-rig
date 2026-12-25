@@ -63,6 +63,7 @@ import {
 import { comeInOf, comeInSeconds, songAt, withComeIn, withoutComeIn } from './shared/come-in.js';
 import { createSceneChange } from './scene-change.js';
 import { createKnob } from './knob.js'; // KNOB (D109)
+import { createCheckSet } from './check-set.js'; // CHECK (D111)
 import { opensOutputItself, os } from './shared/platform.js';
 
 /** STEMS (D78): the longest an audio restart waits for a take's files to be closed (ms). */
@@ -1074,6 +1075,8 @@ export function createController(o) {
   }
 
   /** AUHOST (2.7, D90): Audio Unit instruments (audio-units.js). */
+  // CHECK (D111): from the start, to know whether a key or a pedal was heard since
+  const setCheck = createCheckSet({ store, controller: api, engine, midi, rig, nav });
   const audioUnits = createAudioUnits({
     store, engine, rig, emit, warn, songId: () => appliedId, reload: (id) => reprepare(id, true),
   });
@@ -6035,6 +6038,11 @@ export function createController(o) {
     previewing: previewState,
     scenes,
     audioUnits, // AUHOST (D90)
+    // CHECK (D111): is tonight's set ready? Asked for by the views and (codes only) a phone; reads, never writes
+    readyCheck: () => setCheck.check(),
+    checkSet: () => setCheck.phone(),
+    heardSoFar: () => setCheck.heard(),
+    onHeard: (fn) => setCheck.onHeard(fn),
     learn,
     learnCapture,
     startClick,
@@ -6156,7 +6164,7 @@ export function createController(o) {
     }),
   });
   Object.defineProperty(api, 'bus', { get: () => bus });
-  Object.defineProperty(api, 'status', { get: () => ({ ...status }) });
+  Object.defineProperty(api, 'status', { get: () => ({ ...status }), configurable: true });
   Object.defineProperty(api, 'isElectron', { value: isElectron });
   Object.defineProperty(api, 'kbOctave', { get: () => kbOctave });
   return api;

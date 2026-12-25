@@ -16,6 +16,7 @@ import {
 import { mirrorShellSettings } from './shell-mirror.js';
 import { updateToastFor } from './shared/update-toast.js';
 import { isSetlistFile } from './shared/share-setlist.js'; // SHARE (D110)
+import { FIXES as CHECK_FIXES } from './shared/check-set.js'; // CHECK (D111)
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
 import { createQuickTimers } from './shared/quick-timers.js';
@@ -463,6 +464,33 @@ const ctx = {
     }
   },
 };
+// CHECK (D111): "Ready for Sunday?", from the set's list, the Start here card and the lamps in the top bar
+ctx.check = {
+  open() {
+    closeSettings();
+    import('./views/v6/check.js').then((m) => m.checkDialog(ctx, {
+      read: () => controller.readyCheck(), heard: () => controller.heardSoFar(), onHeard: controller.onHeard,
+      device: rig?.platform === 'ipados' ? 'iPad' : isWindows(rig) ? 'PC' : nativeShell || isElectron ? 'Mac' : 'computer',
+      fix: fixCheck,
+    }), (err) => console.warn('[ui] the check could not load', err));
+  },
+};
+/** What a finding's button does here: the right place in Settings, or the song with the right module open (it plays then). */
+async function fixCheck(id, songId) {
+  const f = CHECK_FIXES[id];
+  if (!f || locked()) return;
+  if (id === 'restart') await controller.restartAudio();
+  else if (f.section) openSettings({ section: f.section });
+  else if (songId) {
+    if (!setView('perform')) return;
+    await controller.selectSong(songId);
+    if (f.module) performView?.sidebar?.open(f.module);
+  }
+}
+for (const id of ['midi-status', 'audio-status', 'ready-status']) {
+  $(id).addEventListener('click', () => ctx.check.open());
+  $(id).style.cursor = 'pointer';
+}
 // SHARE (D110): a setlist for somebody else, out and in. The dialogs and the rules are loaded on the first use.
 let sharing = null;
 const loadSharing = () => {

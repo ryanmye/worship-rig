@@ -77,6 +77,51 @@ final class RigAudio {
         if let e = host.engine { rig_host_audio_state(e, RIG_DEVICE_SUSPENDED, nil) }
     }
 
+    /// CHECK (D111): of the output Rig plays on: `muted` (its mute switch, or its own volume at 0) and `outputAway` (the
+    /// chosen one isn't connected, so another plays). A device that doesn't say is left out; the iPad has nothing to say.
+    /// Read on `queue` (a device being opened can hold it for a moment); `done` on the main thread.
+    func outputState(_ done: @escaping ([String: Any]) -> Void) {
+        #if os(macOS)
+        queue.async { [self] in
+            let r = readOutput()
+            DispatchQueue.main.async { done(r) }
+        }
+        #else
+        done([:])
+        #endif
+    }
+
+    #if os(macOS)
+    private func readOutput() -> [String: Any] {
+        guard wantsRunning else { return [:] }
+        var r: [String: Any] = [:]
+        var id: UInt32 = 0, channels: UInt32 = 0, rate = 0.0
+        let uid = lastRequest?.deviceId ?? ""
+        guard withOptionalCString(uid.isEmpty ? nil : uid, { rig_apple_audio_target($0, &id, &channels, &rate) }) != 0 else { return r }
+        func read<T>(_ selector: AudioObjectPropertySelector, _ element: UInt32, _ start: T) -> T? {
+            var a = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioDevicePropertyScopeOutput, mElement: element)
+            var v = start
+            var size = UInt32(MemoryLayout<T>.size)
+            guard AudioObjectHasProperty(id, &a) else { return nil }
+            return AudioObjectGetPropertyData(id, &a, 0, nil, &size, &v) == noErr ? v : nil
+        }
+        let muted: UInt32? = read(kAudioDevicePropertyMute, kAudioObjectPropertyElementMain, 0)
+        let main: Float32? = read(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyElementMain, 0)
+        let left: Float32? = main ?? read(kAudioDevicePropertyVolumeScalar, 1, 0)
+        if muted != nil || left != nil { r["muted"] = (muted ?? 0) != 0 || left == 0 }
+        if !uid.isEmpty {
+            var a = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID, mScope: kAudioObjectPropertyScopeGlobal,
+                                               mElement: kAudioObjectPropertyElementMain)
+            var on: Unmanaged<CFString>?
+            var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            if AudioObjectGetPropertyData(id, &a, 0, nil, &size, &on) == noErr, let on {
+                r["outputAway"] = (on.takeRetainedValue() as String) != uid
+            }
+        }
+        return r
+    }
+    #endif
+
     private func closeUnit() { // on `queue`
         if let u = unit {
             rig_apple_audio_close(u)

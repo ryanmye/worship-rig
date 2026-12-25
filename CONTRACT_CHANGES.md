@@ -19205,3 +19205,20 @@ Tests: unit/v6/share-setlist, native-shell files + polyfill, selftest-scripts, u
   `.v6-knob-spot` (a size container): under 134 px of height its word goes, under 77 px the dial. `popover()` counts the scroll of its host (the phone's stage).
   Phone: strips are 364 px at least when it is turned (the faders had no track), and the song bar's Next is hidden (the play bar has it).
 - **Tests**: shell knob; ui-v6 "KNOB (D109)"; unit scenes, shell scene-snap.
+
+## CHECK (2.13): "Ready for Sunday?" (D111)
+
+- **`shared/check-set.js`** (pure): `checkSet(facts)` → findings `{id, level: 'bad' | 'look', songs?, names?, n?, fix?}`, worst first; `wordsOf(finding, {song, device})`,
+  `FIXES`, `forPhone`, `wantsTempo`. A fact that couldn't be read is absent and says nothing.
+- **`js/check-set.js`** (`createCheckSet`) reads the facts when asked. Controller: `readyCheck()` → `{ok, list, songs, heard}`, `heardSoFar()`, `onHeard(fn)` (a key, CC 64,
+  since the start), and `checkSet()`, the same as codes.
+- Found: this window is muted, no output, sound stopped, output muted or at 0, no keyboard, changes not saved, sounds missing or unreadable, Audio Units off, songs
+  with everything off or the volume down, battery at 20 % or less, under 1 GB free; then: the chosen output away, a stand-in (SHARE), pads missing or none in that
+  key, a layer's own keyboard or a synth (MIDI out) away, no tempo under an echo or rhythm that wants one, no chart in a set that has them, still loading, on
+  battery, Low Power Mode, under 3 GB free. Skipped places aren't looked at; a sound counts where it is on, or on in a snapshot.
+- **Shell** (Mac, iPad): `rig.readiness()` → `rigShell readiness` `{battery? {percent} (only on battery), lowPower, freeBytes?, muted?, outputAway?}`. Nothing here needs a permission.
+- **Remote**: action `checkSet` (full access, not heavy, never for plugins), return shape `check`: codes, song ids, numbers. The phone says the words itself.
+- **Views**: `views/v6/check.js` `checkDialog`; `ctx.check.open()` from the set's list (`v6-order-check`), the Start here card (`start-check`) and the three lamps in the
+  top bar. `share.js` `layerDialog` is the layer both use.
+
+Tests: unit/v6/check-set, native-shell polyfill, plugins actions-mirror, remote-ops; ui-v6 "CHECK (D111)", remote-full "CHECK phone".

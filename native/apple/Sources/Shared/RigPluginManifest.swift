@@ -48,7 +48,7 @@ enum RigPluginActions {
     static let actions: [String] = [
         "selectSong", "nextSong", "prevSong", "cueSong", "clearCue", "go", "cueNext", "cuePrev", "panic", "fadeOutAll",
         "transposeUp", "transposeDown", "transposeBy", "swell", "toggleClick", "startClick", "stopClick", "record",
-        "restartAudio", "addFromBank", "tryBankSong", "backFromTrial", "keepTrial", "scenes.go", "scenes.next",
+        "restartAudio", "checkSet", "addFromBank", "tryBankSong", "backFromTrial", "keepTrial", "scenes.go", "scenes.next",
         "scenes.prev", "scenes.save", "scenes.remove", "scenes.adjust", "scenes.take", "revert",
     ]
     /// remote-ops.js PAGE_COMMANDS: the D34 page commands (the ones that are not also ACTIONS run as `cmd`).
@@ -83,6 +83,7 @@ enum RigPluginActions {
         "scenes.save": "edits a song's snapshots", "scenes.remove": "edits a song's snapshots",
         "scenes.adjust": "edits a song's snapshots", "scenes.take": "edits a song's snapshots",
         "record": "writes a recording to disk", "restartAudio": "restarts the audio engine",
+        "checkSet": "reads the computer's state",
         "revert": "rewrites the song to its saved state",
     ]
     /// The explicit allowlist (N9): what an `actions` permission may name. Every name is in ACTIONS or PAGE_COMMANDS
