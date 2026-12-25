@@ -124,6 +124,11 @@ export default {
       h('div.ev2-list-filerow', {},
         btn('Export library', exportLibrary, { dataset: { file: 'export' } }),
         btn('Export song', exportSong, { dataset: { file: 'export-song' } }),
+        ctx.app?.levels?.can() ? btn('Even out this set…', () => { // LEVELS (D112)
+          const sl = store.currentSetlist();
+          if (sl && sl.songIds.length) ctx.app.levels.open(sl.id);
+          else toast('Choose a setlist with songs first.', 'warn');
+        }, { dataset: { file: 'even' } }) : null,
         ctx.app?.share ? btn('Share setlist…', () => { // SHARE (D110)
           const sl = store.currentSetlist();
           if (sl && sl.songIds.length) ctx.app.share.send(sl.id);

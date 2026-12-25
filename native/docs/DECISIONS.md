@@ -2050,3 +2050,21 @@ For somebody who plays on Sunday and never opens Edit: "this piano a bit darker"
   it, so it needs no new core, works in Chrome (what that engine can), and an older Rig plays the saved sound.
 - **A snapshot holds where it stands** and glides there. **Another instrument** in the same place starts in the middle. **MIDI Learn** has it, in Perform's Learn too.
 - **Duplicate, Undo, Revert, song files** treat it as any other setting of the sound.
+
+## D112: Songs of a set equally loud (Rig 2.13, lane LEVELS, 2026-12-25)
+
+Measured first: with the same few bars, the 19 factory songs are 7 to 10 dB apart. "Even out this set…" in the set's menu.
+
+- **The core measures, without a sound**: a second engine in offline mode on a thread of low priority plays each song the same phrase and reads its loudness
+  (LUFS, BS.1770) and highest peak. The engine that plays shares nothing with it. About half a second a song; it goes away afterwards.
+- **One phrase for all**: a low note, a chord, a line on top, the pedal, four bars at a medium touch. So every part of a split song plays, and what is compared is
+  the sounds, not the playing. How loud a song feels in the room still depends on who plays what: this is a start for the ear, not its verdict.
+- **They go to the middle of the set**, so as little as possible changes, by at most 6 dB, and never so far up that the phrase's peaks pass -2 dBFS. A song within 1 dB
+  of the middle is left alone.
+- **Only the song's own level changes** (the MASTER slider), wherever the song is used; the dialog says so. Nothing before Apply; song by song or all; one Undo
+  for everything the dialog wrote. A level somebody moved meanwhile is theirs.
+- **As saved**: not a snapshot, not the wheel or a pedal half way. Drones and pads are left out: they are set by ear under what plays.
+- **It never gets in the way.** It doesn't start while something is held or a recording runs, stops at the first key, and goes on where it was when asked. Not
+  under Perform lock.
+- **A song with an Audio Unit isn't measured**: the plugin lives in a process of its own.
+- **Not on the phone and not in Chrome**: there is no core there to ask.

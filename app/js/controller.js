@@ -63,6 +63,7 @@ import {
 import { comeInOf, comeInSeconds, songAt, withComeIn, withoutComeIn } from './shared/come-in.js';
 import { createSceneChange } from './scene-change.js';
 import { createKnob } from './knob.js'; // KNOB (D109)
+import { PHRASE, leanPatch } from './shared/even-out.js'; // LEVELS (D112)
 import { opensOutputItself, os } from './shared/platform.js';
 
 /** STEMS (D78): the longest an audio restart waits for a take's files to be closed (ms). */
@@ -3535,6 +3536,31 @@ export function createController(o) {
     emit('action', { type: 'swell', active: s });
     return s;
   }
+  // ---- LEVELS (2.13, D112): how loud a song is, measured by the core without a sound
+  const canMeasureLoudness = () => !secondary && !!engine && engine.measuresLoudness === true;
+  /** Somebody plays, or a recording runs: no measuring now. */
+  const loudnessBusy = () => heldCount.size > 0 || pedalDown || status.recording;
+  /**
+   * The song's sounds as saved, played PHRASE. Its drone isn't part of it.
+   * @param {string} id
+   * @returns {Promise<{lufs?:number, peak?:number, stopped?:boolean, plugin?:boolean}|null>} without lufs: nothing to hear;
+   *   null: it failed
+   */
+  async function songLoudness(id) {
+    const song = store.getSong(id);
+    if (!song || !canMeasureLoudness()) return null;
+    // an Audio Unit plays in a process of its own, which the measuring engine hasn't
+    if (song.patch.slots.some((s) => s && isAu(s.instrument) && !s.muted && s.gain > 0)) return { plugin: true };
+    try {
+      return await engine.songLoudness(leanPatch(enginePatch(song.patch, id)), { ...PHRASE, tempo: song.tempo || 0 });
+    } catch (err) {
+      warn(`could not measure "${song.name}": ${err && err.message}`);
+      return null;
+    }
+  }
+  const stopLoudness = () => {
+    if (canMeasureLoudness()) engine.stopLoudness();
+  };
   // ---- STEMS (2.6, D78): settings.recordParts: a recording is a folder with each part in its own file. The core
   // names the files by what is set up, so it hears of each song and instrument while such a take runs.
   let partNames = null; // instrument names by 'type:id', read once a take
@@ -6045,6 +6071,10 @@ export function createController(o) {
     midiOutRouting, // MIDIOUT (D103)
     clickOutputs: () => optional('clickOutputs') || { aux: false, channels: 2 },
     outputRouting, // OUT (D42)
+    canMeasureLoudness, // LEVELS (D112)
+    loudnessBusy,
+    songLoudness,
+    stopLoudness,
     midiClockStats: () => midiClock.stats(),
     /**
      * One slot's level for the strip meters (polish-1): engine.slotLevel, null-safe and silent (it is read every

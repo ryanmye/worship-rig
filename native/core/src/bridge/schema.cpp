@@ -122,13 +122,21 @@ constexpr ArgSpec kSound[] = {{"action", T::Enum, true, "file|play|set|stop|forg
                               {"pos", T::Any, false},
                               {"secs", T::Number, false}};
 
+// INTERFACE-CHANGE(LEVELS) D112 (minor 20): notes [[at, note, length, velocity]], pedal [[at, 0 | 1]], in seconds
+constexpr ArgSpec kLoudness[] = {{"action", T::Enum, true, "measure|stop"},
+                                 {"patch", T::Object, false},
+                                 {"notes", T::Array, false},
+                                 {"pedal", T::Array, false},
+                                 {"tempo", T::Number, false},
+                                 {"seconds", T::Number, false}};
+
 #define RIG_OP(name, arr) {name, arr, sizeof(arr) / sizeof(arr[0])}
 constexpr OpSpec kOps[] = {RIG_OP("hello", kHello),   RIG_OP("audio", kAudio),   RIG_OP("prepare", kPrepare),
                            RIG_OP("commit", kCommit), RIG_OP("cache", kCache),   RIG_OP("set", kSet),
                            RIG_OP("song", kSong),     RIG_OP("drone", kDrone),   RIG_OP("play", kPlay),
                            RIG_OP("click", kClick),   RIG_OP("config", kConfig), RIG_OP("get", kGet),
                            RIG_OP("midi", kMidi),     RIG_OP("rec", kRec),
-                           RIG_OP("sound", kSound)};
+                           RIG_OP("sound", kSound),   RIG_OP("loudness", kLoudness)};
 #undef RIG_OP
 
 constexpr VariantSpec kVariants[] = {{"play", "e", "on", "n|vel"},
@@ -143,7 +151,8 @@ constexpr VariantSpec kVariants[] = {{"play", "e", "on", "n|vel"},
                                      {"sound", "action", "set", "ref"},
                                      {"sound", "action", "forget", "owner"},
                                      {"midi", "action", "listen", "ids"},
-                                     {"midi", "action", "send", "port|data"}};
+                                     {"midi", "action", "send", "port|data"},
+                                     {"loudness", "action", "measure", "patch|notes"}};
 
 bool inList(std::string_view list, std::string_view v) {
   while (!list.empty()) {

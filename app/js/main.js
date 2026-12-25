@@ -495,6 +495,20 @@ ctx.share = {
     }
   },
 };
+// LEVELS (D112): songs of a set equally loud. Loaded on the first use.
+ctx.levels = {
+  can: () => controller.canMeasureLoudness(),
+  /** "Even out this set…" @param {string} id */
+  async open(id) {
+    try {
+      const [m, dialog] = await Promise.all([import('./even-out.js'), import('./views/v6/even-out.js')]);
+      dialog.evenOutDialog({ ...ctx, even: m.createEvenOut({ store, controller }) }, id);
+    } catch (err) {
+      console.warn('[ui] evening out could not load', err);
+      toast('That didn’t open. Try again.', 'error');
+    }
+  },
+};
 // REMOTE-FULL §4.8 (R5; §9 step 2): the Mac's Revert snapshot as remote-host takes it (createRemoteHost({baseline:
 // ctx.macBaseline}), wired with the rest of the native remote in step 8): the mounted Perform's savedSnapshot, a change
 // whenever the v6 Perform takes a new one (ctx.onBaselineChange) or mounts, and that Perform's Revert. So

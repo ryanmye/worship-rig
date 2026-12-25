@@ -145,6 +145,23 @@ body:has(> .v6-share) .btn-panic { position: relative; z-index: 61; }
 .v6 .v6-recv-songs small { grid-column: 2 / 4; color: var(--muted); font-size: 12.5px; }
 .v6 .v6-recv-songs li:not([data-how="yours"]) small { color: var(--accent-text, var(--accent)); }
 .v6 .v6-recv-songs .skipped b { text-decoration: line-through; color: var(--faint); }
+/* LEVELS (D112): Even out this set */
+.v6 .v6-even-songs { margin: 0; padding: 0; list-style: none; }
+.v6 .v6-even-songs li { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: center; gap: 2px 12px; min-height: 52px;
+  padding: 6px 2px; border-top: 1px solid var(--line); }
+.v6 .v6-even-songs li:first-child { border-top: 0; }
+.v6 .v6-even-songs b { grid-column: 1; font: 700 15px var(--v6-book); overflow-wrap: anywhere; }
+.v6 .v6-even-songs small { grid-column: 1; min-height: 17px; color: var(--muted); font-size: 12.5px; }
+.v6 .v6-even-songs li:not(.fine) small { color: var(--accent-text, var(--accent)); }
+.v6 .v6-even-songs li.now b { color: var(--accent-text, var(--accent)); }
+.v6 .v6-even-line { grid-column: 1; position: relative; height: 10px; margin: 0 8px; border-bottom: 2px solid var(--line-2); }
+.v6 .v6-even-line::after { content: ''; position: absolute; left: calc(50% - 1px); top: 3px; width: 2px; height: 12px; background: var(--line-2); }
+.v6 .v6-even-line i { position: absolute; z-index: 1; top: 5px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; }
+.v6 .v6-even-line i[hidden] { display: none; }
+.v6 .v6-even-line .was { border: 2px solid var(--muted); background: var(--panel); box-sizing: border-box; }
+.v6 .v6-even-line .is { background: var(--accent); }
+.v6 .v6-even-one { grid-column: 2; grid-row: 1 / 4; min-height: 44px; }
+.v6 .v6-even-one[hidden] { display: none; }
 .v6 .v6-recv-missing { margin: 0; padding: 0; list-style: none; font-size: 14px; }
 .v6 .v6-recv-missing li { padding: 5px 2px; color: var(--muted); }
 .v6 .v6-recv-missing b { color: var(--text); }

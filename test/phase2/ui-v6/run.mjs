@@ -49,6 +49,7 @@ import { designpTests } from './designp.tests.mjs';
 import { panelsTests } from './panels.tests.mjs';
 import { shareTests } from './share.tests.mjs';
 import { knobTests } from './knob.tests.mjs';
+import { evenOutTests } from './even.tests.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1452,6 +1453,7 @@ try {
   // SHARE (2.13): a setlist out as one file and in from one (share.tests.mjs)
   await shareTests({ T, page, ev, until, tid, assert });
   await knobTests({ T, page, ev, until, tid, settled, assert }); // KNOB (D109)
+  await evenOutTests({ T, page, ev, until, tid, assert }); // LEVELS (D112)
 
   await T('screenshots: 1280×800 Sanctuary, 2 / 5 / 7 instruments', async () => {
     await ev(() => window.__rig.ctx.setView('perform'));

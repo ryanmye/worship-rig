@@ -24,14 +24,14 @@ import { validDynRange } from '../shared/touch-curve.js';
  * 14 = pedalDepth (ALIVE D99), 15 = noteRoom (`room` in `play {e:'level'}`; AFTERGLOW D97),
  * 16 = outputComp (`config {compOff}`; OUTCOMP D101),
  * 17 = midiOut (`song {midiOut}`, patch slots[i].midiOut; MIDIOUT D103), 18 = soundFx (slots.<i>.fx*; SOUNDFX D105),
- * 19 = steps (slots.<i>.steps, arpSwing, keyNote; SEQ D106). T11 O7 / UI wave item 7:
+ * 19 = steps (slots.<i>.steps, arpSwing, keyNote; SEQ D106), 20 = loudness (op `loudness`; LEVELS D112). T11 O7 / UI wave item 7:
  * the mock used to answer 0; the shim reads it only to skip `get param` on a core older than minor 5.
  */
-export const MOCK_MINOR = 19;
+export const MOCK_MINOR = 20;
 export const MOCK_CAPS = Object.freeze(['when', 'testVoice', 'meters', 'rta', 'polyphony', 'bufferFrames', 'slots16',
   'voiceLimit', 'droneFreeze', 'dynamicRange', 'getParam', 'noteSource', 'outputs', 'noteSlot', 'sounds', 'pedalDepth',
   'noteFade', 'roomCut', 'noteLevel', 'surround', 'recParts', 'roomShimmer', 'noteFx', 'ext', 'firstNotes', 'noteRoom',
-  'outputComp', 'midiOut', 'soundFx', 'steps', 'mock']);
+  'outputComp', 'midiOut', 'soundFx', 'steps', 'loudness', 'mock']);
 /** DECISIONS D4 'auto' per resource profile: mirrors native/core/src/inst/voice_alloc.h kAutoVoiceLimitDesktop/Ipad
  *  (provisional numbers from the Linux bench, ARCHITECTURE 7.1). */
 export const AUTO_VOICE_LIMIT = Object.freeze({ desktop: 128, ipad: 64 });
@@ -770,6 +770,17 @@ export class MockNative {
       [...files].forEach(([ref, f]) => { if (f.owner === m.owner) files.delete(ref); });
     } else drop((ref, p) => (!m.ref || ref === m.ref) && (!m.owner || p.owner === m.owner));
     return this._reply(m.id, true, {});
+  }
+
+  /** LEVELS (D112): louder with every sound that is on (tests set `loudness` for their own answer). */
+  op_loudness(m) {
+    if (m.action === 'stop') return this._reply(m.id, true, {});
+    if (!m.patch || !Array.isArray(m.notes)) return this._fail(m, 'bad-request', 'loudness: patch and notes');
+    const on = (m.patch.slots || []).filter((s) => s && s.gain > 0);
+    if (!on.length) return this._reply(m.id, true, {});
+    const vol = 20 * Math.log10(m.patch.fx?.master?.volume ?? 0.5);
+    const lufs = -14 + 10 * Math.log10(on.reduce((a, s) => a + s.gain ** 2, 0)) + vol;
+    return this._reply(m.id, true, { lufs, peak: lufs + 12 });
   }
 
   op_rec(m) {

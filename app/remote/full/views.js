@@ -38,7 +38,8 @@ export const CONTROLLER_DETECTED = Object.freeze(['resumeAudio', 'eqAudition', '
   'slotAnalysers', 'auditionNote', 'userSamplePacks', // MENU900: the source tags' pack folders (Mac only)
   'previewInstrument', 'endPreview', // PREVIEW: the chooser's live preview plays on the Mac's keyboard (Mac only)
   'outputRouting', // OUT: the Output row of a sound and the drone; hidden here, the interface is the Mac's
-  'midiOutRouting']); // MIDIOUT (D103): the MIDI out row: likewise
+  'midiOutRouting', // MIDIOUT (D103): the MIDI out row: likewise
+  'canMeasureLoudness', 'songLoudness']); // LEVELS (D112): the Mac's core measures, its own dialog asks
 
 /**
  * Link one stylesheet from the build's root under `attr` (once) and wait for it.
