@@ -178,7 +178,7 @@ export function createStrip(v, i) {
     grip,
     pickFlag,
     tile.el,
-    h('div.slot-body.v6-body', {}, f.el, fxFlag, knob.el),
+    h('div.slot-body.v6-body', {}, f.el, fxFlag, h('div.v6-knob-spot', {}, knob.el)),
     h('div.slot-mods.v6-mods', {}, ...chips.map((c) => c.el)),
     h('div.v6-btns', {}, changeBtn, moreBtn),
   );

@@ -222,13 +222,14 @@ html[data-theme="daylight-day"] .v6 { --v6-pos-4: #f08fb8; --v6-pos-5: #c9d867; 
 .v6 .v6-kn.turned .v6-kn-hand { stroke: var(--c, var(--accent)); }
 .v6 .v6-kn-word { color: var(--muted); font-size: 12px; font-weight: 700; line-height: 1.2; }
 
-.v6 .v6-body > .v6-knob { position: absolute; left: 0; bottom: 26px; flex-direction: column; align-items: flex-start; gap: 4px; }
-.v6 .v6-body > .v6-knob .v6-kn { width: 44px; height: 44px; margin-left: -3px; }
-.v6 .v6-body > .v6-knob .v6-kn-word { font-size: 11px; }
+.v6 .v6-knob-spot > .v6-knob { position: absolute; left: 0; bottom: 26px; flex-direction: column; align-items: flex-start; gap: 4px; }
+.v6 .v6-knob-spot > .v6-knob .v6-kn { width: 44px; height: 44px; margin-left: -3px; }
+.v6 .v6-knob-spot > .v6-knob .v6-kn-word { font-size: 11px; }
 /* a short strip: the word goes (the arc says it), so that "Chord + Arp" above stays free; with no room at all, the dial */
-.v6 .v6-strip .v6-body { container: v6-body / size; }
-@container v6-body (max-height: 134px) { .v6 .v6-knob .v6-kn-word { display: none; } }
-@container v6-body (max-height: 77px) { .v6 .v6-body > .v6-knob { display: none; } }
+.v6 .v6-knob-spot { position: absolute; inset: 0; pointer-events: none; container: v6-knob-spot / size; }
+.v6 .v6-knob-spot > .v6-knob { pointer-events: auto; }
+@container v6-knob-spot (max-height: 134px) { .v6 .v6-knob .v6-kn-word { display: none; } }
+@container v6-knob-spot (max-height: 77px) { .v6 .v6-knob-spot > .v6-knob { display: none; } }
 .v6 .v6-kn-pop { width: 340px; display: flex; flex-direction: column; gap: 10px; }
 .v6 .v6-kn-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .v6 .v6-kn-row .btn { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 0 4px; white-space: normal; }
