@@ -1868,9 +1868,9 @@ final class RigSelfTestRunner {
     private func stepSetlistFile(_ dir: URL) {
         let t = Date()
         let url = dir.appendingPathComponent("Self-test.rigset")
-        let text = #"{"app":"worship-rig","kind":"setlist","schema":2,"songs":{"s1":{"name":"Self-test song","patch":"#
-            + #"{"slots":[null]}}},"songOrder":["s1"],"setlists":{"set1":{"name":"Self-test","songIds":["s1"]}},"#
-            + #""setlistOrder":["set1"],"sounds":{}}"#
+        let text = #"{"app":"worship-rig","kind":"setlist","schema":1000,"songs":{},"shared":{"schema":2,"songs":{"s1":"#
+            + #"{"name":"Self-test song","patch":{"slots":[null]}}},"songOrder":["s1"],"setlists":{"set1":{"name":"Self-test","songIds":["s1"]}},"#
+            + #""setlistOrder":["set1"],"sounds":{}}}"#
         try? Data(text.utf8).write(to: url)
         host.library.handleOpen(url)
         js(RigSelfTestScripts.setlistProbe, ["timeoutMs": 8000]) { [self] d, err in

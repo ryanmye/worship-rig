@@ -2023,6 +2023,7 @@ and the compressor on a piano too much; the ensemble on strings too little. He h
 - **An Audio Unit goes without its settings.** They are somebody else's format and may hold paths and names. On the other Mac it starts with its own.
 - **MIDI out, output pair, keyboard and channel of a place stay home:** they mean nothing on another computer, and a wrong output is silence on the desk.
 - **Notes and charts go along, with one tick box** for both. Notes can be private, charts are licensed; whether the team may have them is the sender's to know.
-- **An ending of its own**, `.rigset`: a double click on a .json opens a text editor. An older Rig doesn't know it.
+- **An ending of its own**, `.rigset`: a double click on a .json opens a text editor. An older Rig doesn't know it. Renamed to .json, every Rig since 1.0 refuses it as
+  made by a newer version, with import and with replace: the first shape of the file could have taken a library's place there.
 - **Undo is the message after Add**, 20 seconds; it leaves songs alone that were worked on since.
 - Not made: sending the sounds, sharing a single song this way (Export song is there), choosing songs from the file, a merge of two versions.

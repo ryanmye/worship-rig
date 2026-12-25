@@ -18,13 +18,16 @@ const NOT_ONE = 'That file is not a Worship Rig setlist.';
  */
 export function readSetlistFile(text) {
   if (typeof text !== 'string' || text.length > 4 * LIBRARY_MAX_CHARS) return { ok: false, error: 'That file is too large.' };
-  let raw;
+  let file;
   try {
-    raw = JSON.parse(text);
+    file = JSON.parse(text);
   } catch {
     return { ok: false, error: NOT_ONE };
   }
-  if (!isObj(raw) || raw.kind !== SETLIST_KIND || nestsDeeperThan(raw, IMPORT_MAX_DEPTH)) return { ok: false, error: NOT_ONE };
+  if (!isObj(file) || file.kind !== SETLIST_KIND || !isObj(file.shared) || nestsDeeperThan(file, IMPORT_MAX_DEPTH)) {
+    return { ok: false, error: NOT_ONE };
+  }
+  const raw = file.shared;
   if (typeof raw.schema === 'number' && raw.schema > SCHEMA) {
     return { ok: false, error: 'This setlist was made by a newer version of Worship Rig.' };
   }
@@ -71,7 +74,7 @@ export function createShareSetlist(o) {
     file(id, { words = true } = {}) {
       const doc = setlistFile(store.get(), id, { instruments: list(), words, schema: SCHEMA, now: now() });
       if (!doc) return null;
-      const name = doc.setlists.set1.name.replace(/[\\/:*?"<>|\p{Cc}]+/gu, '-').trim().slice(0, 80) || 'Setlist';
+      const name = doc.shared.setlists.set1.name.replace(/[\\/:*?"<>|\p{Cc}]+/gu, '-').trim().slice(0, 80) || 'Setlist';
       return { name: `${name}${SETLIST_EXT}`, text: JSON.stringify(doc, null, 1) };
     },
     behind: (id) => staysBehind(store.get(), id, list()),

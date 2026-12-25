@@ -1,8 +1,9 @@
 // SHARE (Rig 2.13, D110): one file with a setlist for somebody else on the team. Pure: no DOM, no store.
-//   {app:'worship-rig', kind:'setlist', schema, exportedAt, songs:{s1:…}, songOrder, setlists:{set1:…}, setlistOrder,
-//    sounds:{'sampler:user:…':{name, kind}}}
-// The shape of a library file with one setlist and the songs in it (so Rig 2.12 and older can import it too, as they
-// import a library), and what every sound is called, for a Rig that hasn't got it.
+//   {app:'worship-rig', kind:'setlist', schema: OLD_RIGS_REFUSE, songs:{}, exportedAt,
+//    shared:{schema, songs:{s1:…}, songOrder, setlists:{set1:…}, setlistOrder, sounds:{'sampler:user:…':{name, kind}}}}
+// `shared` has the shape of a library with one setlist and the songs in it, and what every sound is called, for a Rig that
+// hasn't got it. The outside is for Rig 2.12 and older, which take any .json for a library and offer to put it in the
+// place of their own: they read a schema from the future, say the file was made by a newer version, and change nothing.
 //   setlistFile(lib, setlistId, o)  the file's document       (the sender's Rig)
 //   planOf(lib, doc, o)             what adding it would do: per song used / new / beside; per missing sound a stand-in
 // Personal things stay: a song is copied field by field (SONG_FIELDS), without what belongs to a computer (SLOT_LOCAL),
@@ -14,6 +15,9 @@ import { librarySong, keyFieldsOf, placeKeyOf, placeKeysOf, KEY_FIELDS } from '.
 export const SETLIST_KIND = 'setlist';
 /** The file's own ending: a double click opens it in Worship Rig (native/apple/project.yml). */
 export const SETLIST_EXT = '.rigset';
+
+/** What an older Rig reads as the file's schema (its own is 1 or 2). */
+export const OLD_RIGS_REFUSE = 1000;
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 /** What a shared song is made of. Any other field, also one this version doesn't know, stays. */
@@ -138,8 +142,8 @@ export function setlistFile(lib, setlistId, o) {
   const keys = placeKeysOf(sl).map((k) => ({ ...k, id: ids.get(k.id) }));
   if (keys.length) set.keys = keys;
   if (sl.padFade > 0) set.padFade = sl.padFade;
-  return { app: 'worship-rig', kind: SETLIST_KIND, schema: o.schema, exportedAt: new Date(o.now).toISOString(),
-    songs, songOrder: Object.keys(songs), setlists: { set1: set }, setlistOrder: ['set1'], sounds };
+  return { app: 'worship-rig', kind: SETLIST_KIND, schema: OLD_RIGS_REFUSE, songs: {}, exportedAt: new Date(o.now).toISOString(),
+    shared: { schema: o.schema, songs, songOrder: Object.keys(songs), setlists: { set1: set }, setlistOrder: ['set1'], sounds } };
 }
 
 /** What stays behind, for the sender: the sounds that aren't Rig's own, and in how many songs of the set. */

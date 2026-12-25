@@ -5,7 +5,7 @@ import { blankSong } from '../../../app/js/presets.js';
 import { createStore, memoryStorage, skipOf } from '../../../app/js/store.js';
 import { defaultSlot } from '../../../app/js/shared/params.js';
 import { withPlaceKey, placeKeyOf, songAt } from '../../../app/js/shared/place-keys.js';
-import { isSetlistFile, SETLIST_EXT } from '../../../app/js/shared/share-setlist.js';
+import { isSetlistFile, SETLIST_EXT, OLD_RIGS_REFUSE } from '../../../app/js/shared/share-setlist.js';
 import { createShareSetlist, readSetlistFile } from '../../../app/js/share-setlist.js';
 
 const G = { hearIn: 7, playIn: 0, transposeOctave: 0 };
@@ -78,14 +78,14 @@ test('nothing personal is in the file', () => {
   set('notes', 'capo 2');
   s.store.set('settings.outputNames', { SECRETdev: { 2: 'SECRET pair' } });
   const text = s.file();
-  const doc = JSON.parse(text);
+  const doc = JSON.parse(text).shared;
   assert.doesNotMatch(text, /SECRET|U0VDUkVU|\/Users\//);
   assert.doesNotMatch(text, new RegExp(`${id}|${s.set}|mine\\.txt`), 'no ids of the library, no file names');
-  assert.deepEqual(Object.keys(doc).sort(), ['app', 'exportedAt', 'kind', 'schema', 'setlistOrder', 'setlists', 'songOrder', 'songs', 'sounds']);
+  assert.deepEqual(Object.keys(doc).sort(), ['schema', 'setlistOrder', 'setlists', 'songOrder', 'songs', 'sounds']);
   const au = doc.songs.s1.patch.slots[1].instrument;
   assert.deepEqual(au, { type: 'au', id: '00000001-00000002', name: 'Some Synth', maker: 'Maker' });
   assert.equal(doc.sounds['sampler:user:gb-big-grand'].name, 'Big Grand');
-  const bare = JSON.parse(s.file({ words: false })).songs.s1;
+  const bare = JSON.parse(s.file({ words: false })).shared.songs.s1;
   assert.deepEqual([bare.notes, bare.chart], ['', undefined]);
   assert.deepEqual(s.share.behind(s.set).sounds.map((x) => x.name).sort(), ['Big Grand', 'Some Synth']);
 });
@@ -123,7 +123,7 @@ test('a sound that isn’t there: Rig’s own of the same kind plays, and the wa
   assert.equal(at().instrument.id, 'salamander-piano');
   assert.equal(r.share.restore(), 0, 'still not here');
   // passed on meanwhile, the file asks for the real one again
-  assert.equal(JSON.parse(r.share.file(x.setlistId).text).songs.s2.patch.slots[0].instrument.id, 'user:gb-big-grand');
+  assert.equal(JSON.parse(r.share.file(x.setlistId).text).shared.songs.s2.patch.slots[0].instrument.id, 'user:gb-big-grand');
   r.instruments.push(...MINE);
   assert.equal(r.share.restore(), 1);
   assert.equal(at().instrument.id, 'user:gb-big-grand');
@@ -181,8 +181,9 @@ test('Perform lock, a broken file, another file and a newer one change nothing',
   assert.equal(r.share.add(doc).ok, false);
   assert.deepEqual(r.names(), []);
   const text = s.file();
+  const inside = (t, x) => JSON.stringify({ ...JSON.parse(t), shared: { ...JSON.parse(t).shared, ...x } });
   for (const [bad, why] of [['{', /not a Worship Rig setlist/], [s.store.exportJSON(), /not a Worship Rig setlist/],
-    [JSON.stringify({ ...JSON.parse(text), schema: 99 }), /newer/], [JSON.stringify({ ...JSON.parse(text), setlists: {} }), /no songs/]]) {
+    [inside(text, { schema: 99 }), /newer/], [inside(text, { setlists: {} }), /no songs/]]) {
     assert.match(readSetlistFile(bad).error, why);
   }
   assert.deepEqual([isSetlistFile(text), isSetlistFile(s.store.exportJSON()), isSetlistFile('')], [true, false, false]);
@@ -198,15 +199,20 @@ test('it never takes a library’s place, also through the ways a backup comes i
   const seed = createStore({ storage: memoryStorage(), warn: () => {} });
   seed.seedFactory();
   assert.equal(seed.pristine, true);
-  assert.equal(seed.importJSON(s.file(), { replacePristine: true }).replaced, undefined);
+  assert.equal(seed.importJSON(s.file(), { replacePristine: true }).ok, false);
+  // Rig 1.0 to 2.12 read the outside only: a library from the future, with nothing in it
+  const { kind, ...old } = JSON.parse(s.file());
+  assert.deepEqual([kind, old.songs, old.schema], ['setlist', {}, OLD_RIGS_REFUSE]);
+  assert.match(r.store.importJSON(JSON.stringify(old), { replace: true }).error, /newer version/);
 });
 
 test('a file written by hand is cleaned as well', () => {
-  const doc = JSON.parse(sender().file());
+  const file = JSON.parse(sender().file());
+  const doc = file.shared;
   doc.songs.s1.patch.slots[0].midiOut = { port: 'X', channel: 1, only: true };
   doc.songs.s1.plugin = 'com.example.x';
   doc.songs.s1.patch.slots[0].wanted = { instrument: { type: 'sampler', id: 'user:zzz' } };
-  const { doc: d } = readSetlistFile(JSON.stringify(doc));
+  const { doc: d } = readSetlistFile(JSON.stringify(file));
   const s1 = d.songs[d.set.songIds[0]];
   assert.deepEqual([s1.plugin, s1.patch.slots[0].midiOut, s1.patch.slots[0].wanted], [undefined, undefined, undefined]);
 });

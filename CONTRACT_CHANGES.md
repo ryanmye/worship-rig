@@ -19168,9 +19168,9 @@ Tests: phase1/shell/place-keys, unit/v6/set-edits, ui-v6 "SETS (D102)", remote-f
 
 ## SHARE (2.13): a setlist as one file for somebody else on the team (D110)
 
-- **The file** `<set's name>.rigset` (`shared/share-setlist.js`): `{app, kind:'setlist', schema, exportedAt, songs:{s1:…}, songOrder,
-  setlists:{set1:{name, songIds, skip?, keys?, padFade?}}, setlistOrder, sounds:{'<type>:<id>':{name, kind}}}`. The shape of a library with one
-  setlist, so an older Rig's Import… (after renaming it to .json) adds it as it adds a library. Songs are copied by a list of fields (`SONG_FIELDS`); an unknown
+- **The file** `<set's name>.rigset` (`shared/share-setlist.js`): `{app, kind:'setlist', schema: 1000, songs: {}, exportedAt, shared: {schema, songs:{s1:…}, songOrder,
+  setlists:{set1:{name, songIds, skip?, keys?, padFade?}}, setlistOrder, sounds:{'<type>:<id>':{name, kind}}}}`. The schema is read inside `shared`; the outside makes Rig 1.0 to
+  2.12, which would offer to put a renamed .json in their library's place, refuse it ("made by a newer version") and change nothing. Songs are copied by a list of fields (`SONG_FIELDS`); an unknown
   field doesn't travel. Left out: ids, histories, the plugin mark, `slots[].keyboard / channel / output / midiOut`, `drone.output`, an Audio Unit's `state`,
   the chart's file name, any text that is a file path (except in names, notes and charts); no settings, no audio.
 - **`app/js/share-setlist.js`** `createShareSetlist({store, instruments, pads, now})`: `file`, `behind`, `hasWords`, `look(text)` → `{doc, plan}`, `add(doc,
@@ -19178,7 +19178,7 @@ Tests: phase1/shell/place-keys, unit/v6/set-edits, ui-v6 "SETS (D102)", remote-f
   `beside` ("Name (Set)"). Main gives views `ctx.share` `{send(id), receive(text) → boolean, receiveFile(file)}`; the phone's ctx has none.
 - **New optional fields**, only in songs that came with a missing sound: `slots[].wanted` `{instrument, params, name, kind, by}`, `drone.wanted` `{type, id}`. The engine gets
   the stand-in in `instrument`; `restore()` puts the wanted sound back when `listInstruments()` has it, unless the place has another sound by then.
-- `store.importJSON`: `kind:'setlist'` is refused with `replace` and never replaces a pristine library. `nestsDeeperThan` is exported.
+- `store.importJSON`: `kind:'setlist'` is always refused, in words. `nestsDeeperThan` is exported.
 - `modalDialog` `o.stays`: not closed by a song change.
 - **Shell** (Mac, iPad; not Windows): `rig.shareText(name, text, rect)` → `rigShell shareFile` (NSSharingServicePicker / UIActivityViewController);
   `rig.openedFile()` and the menu id `openedFile`. A `.rigset`, or a .json of that kind, opened from outside no longer asks to replace the library.

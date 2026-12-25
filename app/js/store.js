@@ -4777,8 +4777,7 @@ export function createStore(opts = {}) {
       }
       if (nestsDeeperThan(doc, IMPORT_MAX_DEPTH)) return notOurs;
       // SHARE (D110): one setlist from somebody else never takes the library's place (share-setlist.js adds it)
-      const shared = isObj(doc) && doc.kind === 'setlist';
-      if (shared && replace) {
+      if (isObj(doc) && doc.kind === 'setlist') {
         return { ok: false, error: 'That file is a shared setlist, not a library. Settings › Import… adds it.' };
       }
       let lib;
@@ -4801,7 +4800,7 @@ export function createStore(opts = {}) {
           // drops it)
           if (hasOwn(doc, DEVICE_SETTINGS_KEY)) deviceBlock = doc[DEVICE_SETTINGS_KEY];
           lib = migrate(doc);
-          wholeLibrary = !shared;
+          wholeLibrary = true;
           // E5: the export envelope / backup origin tag (controller.libraryJSON) are not library state
           for (const k of IMPORT_ENVELOPE_KEYS) delete lib[k];
         }
