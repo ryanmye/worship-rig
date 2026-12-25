@@ -71,11 +71,26 @@ test('every kind: at the middle the slot itself; to the right brighter, wider an
     assert.equal(l['eq.b2.type'], 'highshelf');
     assert.ok(l['eq.b2.db'] < 0 && r['eq.b2.db'] > 0 && m['eq.b2.type'] === 'off', meta.ref.id);
     if (m['params.cutoff']) assert.ok(l['params.cutoff'] < m['params.cutoff'] && r['params.cutoff'] >= m['params.cutoff']);
-    for (const k of [-1, -0.5, 0.5, 1]) assert.ok(Math.abs(knobLevel(meta, k)) < 5, meta.ref.id);
+    for (const k of [-1, -0.5, 0.5, 1]) assert.ok(Math.abs(knobLevel(meta, k)) < 7.5, meta.ref.id);
     assert.equal(knobLevel(meta, 0), 0);
   }
   assert.deepEqual([...seen, 'strings'].sort(), [...KNOB_KINDS].sort());
   assert.equal(knobKind(null), 'synth', 'a sound nobody knows');
+});
+
+test('how far the ends go: piano, electric piano and guitar a long way, without the hiss; an organ a little', () => {
+  const ends = (type, id) => [-1, 1].map((k) => knobRows(slotWith(type, id), metaOf({ type, id }), k));
+  for (const id of ['salamander-piano', 'ep-rhodes', 'clean-guitar']) {
+    const [l, r] = ends('sampler', id);
+    assert.ok(l['eq.b2.db'] <= -11 && l['params.tone'] < 0.5 && l.attack > 0.01 && l['sends.reverb'] < 0.1, id);
+    assert.ok(r['eq.b2.db'] >= 9 && r['sends.reverb'] > 0.5, id);
+    assert.deepEqual([r['eq.b3.type'], r['eq.b3.hz'], r['eq.b3.db']], ['highshelf', 8000, -5], `${id}: from 8 kHz on less`);
+    assert.equal(l['eq.b3.type'], 'off');
+  }
+  const [l, r] = ends('organ', 'gospel');
+  assert.deepEqual([l['eq.b2.db'], r['eq.b2.db'], l['params.drive'], r['params.drive']], [-2, 2, 0.25, 0.475]);
+  const [p, q] = ends('synth', 'warm-pad'); // right the first time: as it was
+  assert.deepEqual([p['eq.b2.db'], q['eq.b2.db'], q['eq.b3.type'], p.gain, q['params.cutoff']], [-2, 3, 'off', 1.0306, 3600]);
 });
 
 test('an EQ of one’s own stays: the knob takes a free band; with none free it moves the high shelf; an old EQ is kept', () => {
@@ -85,7 +100,7 @@ test('an EQ of one’s own stays: the knob takes a free band; with none free it 
   assert.deepEqual([r['eq.b3.db'], r['eq.b2.type'], r['eq.b4.type']], [-4, 'notch', 'highshelf']);
   const full = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((k) => [`b${k}`, { on: true, type: k === 8 ? 'highshelf' : 'peak',
     hz: 200 * k, db: 1, q: 1 }]));
-  assert.equal(knobRows(slotWith('sampler', 'salamander-piano', { eq: full }), meta, 1)['eq.b8.db'], 7);
+  assert.equal(knobRows(slotWith('sampler', 'salamander-piano', { eq: full }), meta, 1)['eq.b8.db'], 10.5);
   const old = knobRows(slotWith('sampler', 'salamander-piano', { eq: { high: 3 } }), meta, 0);
   assert.deepEqual([old['eq.b8.db'], old['eq.high']], [3, 0], 'the shelves of songs from before the bands');
 });
