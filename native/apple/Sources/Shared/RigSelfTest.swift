@@ -1864,7 +1864,7 @@ final class RigSelfTestRunner {
         }
     }
 
-    /// SHARE (D110): a .rigset opened from outside shows what is in it; nothing is added. Not required yet (new in 2.13).
+    /// SHARE (D110): a .rigset opened from outside shows what is in it; nothing is added.
     private func stepSetlistFile(_ dir: URL) {
         let t = Date()
         let url = dir.appendingPathComponent("Self-test.rigset")
@@ -1877,7 +1877,9 @@ final class RigSelfTestRunner {
             let names = d?["names"] as? [String] ?? []
             let ok = (d?["open"] as? Bool) == true && (d?["gone"] as? Bool) == true && (d?["share"] as? Bool) == true
                 && names == ["Self-test song"]
-            report.check("setlist-file", ok, required: false, ms: ms(since: t), "\(d ?? [:]) \(err ?? "")")
+            let open = (d?["open"] as? Bool) == true
+            report.check("setlist-file", ok, ms: ms(since: t),
+                         "dialog \(open), songs \(names.joined(separator: ", ")) \(err ?? "")")
             stepRemote()
         }
     }

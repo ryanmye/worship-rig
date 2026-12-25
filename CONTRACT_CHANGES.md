@@ -19182,7 +19182,7 @@ Tests: phase1/shell/place-keys, unit/v6/set-edits, ui-v6 "SETS (D102)", remote-f
 - `modalDialog` `o.stays`: not closed by a song change.
 - **Shell** (Mac, iPad; not Windows): `rig.shareText(name, text, rect)` → `rigShell shareFile` (NSSharingServicePicker / UIActivityViewController);
   `rig.openedFile()` and the menu id `openedFile`. A `.rigset`, or a .json of that kind, opened from outside no longer asks to replace the library.
-  project.yml: exported type `com.ryanmye.worshiprig.setlist` (public.json), opened by both apps. Self-test step `setlist-file` (not required).
+  project.yml: exported type `com.ryanmye.worshiprig.setlist` (public.json), opened by both apps. Self-test step `setlist-file`.
 - A file dropped on the window: a setlist opens, anything else is refused in words (Windows: drop.js takes `.rigset` too).
 
 Tests: unit/v6/share-setlist, native-shell files + polyfill, selftest-scripts, ui-v6 "SHARE (D110)".
