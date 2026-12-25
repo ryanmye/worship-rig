@@ -224,6 +224,26 @@ final class RigPluginStore {
         try? d.write(to: u, options: [.atomic])
     }
 
+    /// 2.14: sounds that were made ready and wait (<plugins>/<id>/.pack-waiting.json {files, work, folder}): RigPluginPacks checks
+    /// them again before they are used. nil: none.
+    private static let packWaitingName = ".pack-waiting.json"
+    func packWaiting(_ id: String) -> (files: String, dir: URL)? {
+        guard RigPluginManifest.validId(id),
+              let d = hint(id, Self.packWaitingName),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+              let f = o["files"] as? String, let p = o["folder"] as? String else { return nil }
+        return (f, URL(fileURLWithPath: p, isDirectory: true))
+    }
+    func setPackWaiting(_ id: String, _ w: (files: String, dir: URL)?) {
+        guard RigPluginManifest.validId(id) else { return }
+        let u = root.appendingPathComponent(id).appendingPathComponent(Self.packWaitingName)
+        guard let w, let d = try? JSONSerialization.data(withJSONObject: ["files": w.files, "folder": w.dir.path]) else {
+            try? FileManager.default.removeItem(at: u)
+            return
+        }
+        try? d.write(to: u, options: [.atomic])
+    }
+
     private func set(_ id: String, _ key: String, _ value: Any?) {
         var s = state
         var e = s[id] as? [String: Any] ?? [:]
@@ -529,6 +549,39 @@ final class RigPluginStore {
     /// api.md §16), and a pinned key must have signed {id, version, files}. `requireSigned` (the catalogue) refuses a
     /// folder without one.
     func stage(from src: URL, rigVersion: String, requireSigned: Bool = false) throws -> Staged {
+        let x = try examine(src, rigVersion: rigVersion, requireSigned: requireSigned)
+        try ensureRoot()
+        let base = root.appendingPathComponent(x.manifest.id, isDirectory: true)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: base, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: base.path, isDirectory: &isDir), isDir.boolValue,
+              (try? fm.destinationOfSymbolicLink(atPath: base.path)) == nil else {
+            throw RigPluginFilesError(code: "failed", message: "cannot make the plugin's folder")
+        }
+        let staging = base.appendingPathComponent("\(Self.stagingPrefix)\(UUID().uuidString)", isDirectory: true)
+        do {
+            return try finish(x, try RigPluginFiles.copy(src, x.files, to: staging, sounds: x.sounds), staging: staging, source: src,
+                              rigVersion: rigVersion)
+        } catch {
+            try? fm.removeItem(at: staging)
+            if let e = error as? RigPluginFilesError { throw e }
+            throw RigPluginFilesError(code: "failed", message: error.localizedDescription)
+        }
+    }
+
+    static let stagingPrefix = ".staging-", asidePrefix = ".old-"
+
+    /// What `examine` found in a folder: nothing of it is trusted before `finish` saw the hashes.
+    private struct Examined {
+        let manifest: RigPluginManifest
+        let sig: RigPluginSignature?
+        let files: [String]
+        let sounds: Set<String>
+    }
+
+    /// The first half: what is in the folder, its signature's list, its manifest.
+    private func examine(_ src: URL, rigVersion: String, requireSigned: Bool) throws -> Examined {
         let declared = Self.declaredSounds(src)
         let listing = try RigPluginFiles.list(src, sounds: declared)
         let signedFolder = listing.files.contains(RigPluginSignature.fileName)
@@ -584,64 +637,54 @@ final class RigPluginStore {
         if let s = m.sounds.first(where: { !listing.files.contains($0.file) }) { // SOUNDS (API 1.2)
             throw RigPluginFilesError(code: "invalid", message: "sounds: \(s.file) is not in the folder")
         }
-        try ensureRoot()
-        let base = root.appendingPathComponent(m.id, isDirectory: true)
-        let fm = FileManager.default
-        try? fm.createDirectory(at: base, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: base.path, isDirectory: &isDir), isDir.boolValue,
-              (try? fm.destinationOfSymbolicLink(atPath: base.path)) == nil else {
-            throw RigPluginFilesError(code: "failed", message: "cannot make the plugin's folder")
+        return Examined(manifest: m, sig: sig, files: listing.files, sounds: declared)
+    }
+
+    /// The second half, over the folder that will be installed (`staging`) and its files' hashes.
+    private func finish(_ x: Examined, _ all: [String: String], staging: URL, source src: URL, rigVersion: String) throws -> Staged {
+        let m = x.manifest, sig = x.sig
+        var hashes = all
+        // the manifest that was validated is the one copied (re-read from the copy: no TOCTOU on the source)
+        let msha = hashes["manifest.json"] ?? ""
+        guard let copied = RigPluginFiles.readVerified(staging, "manifest.json", sha: msha),
+              case .success(let cm) = RigPluginManifest.parse(copied, rigVersion: rigVersion),
+              cm.id == m.id, cm.version == m.version else {
+            throw RigPluginFilesError(code: "invalid", message: "manifest.json changed while it was copied")
         }
-        let staging = base.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
-        do {
-            var hashes = try RigPluginFiles.copy(src, listing.files, to: staging, sounds: declared)
-            // the manifest that was validated is the one copied (re-read from the copy: no TOCTOU on the source)
-            let msha = hashes["manifest.json"] ?? ""
-            guard let copied = RigPluginFiles.readVerified(staging, "manifest.json", sha: msha),
-                  case .success(let cm) = RigPluginManifest.parse(copied, rigVersion: rigVersion),
-                  cm.id == m.id, cm.version == m.version else {
-                throw RigPluginFilesError(code: "invalid", message: "manifest.json changed while it was copied")
+        var keyId: String?
+        if let sig {
+            // PLUGINS21: the bytes installed are the bytes signed (hashed while copied), then the signature
+            hashes.removeValue(forKey: RigPluginSignature.fileName)
+            for (p, h) in sig.files where hashes[p] != h {
+                throw RigPluginFilesError(code: "bad-signature", message: "\(p) doesn't match its signed hash")
             }
-            var keyId: String?
-            if let sig {
-                // PLUGINS21: the bytes installed are the bytes signed (hashed while copied), then the signature
-                hashes.removeValue(forKey: RigPluginSignature.fileName)
-                for (p, h) in sig.files where hashes[p] != h {
-                    throw RigPluginFilesError(code: "bad-signature", message: "\(p) doesn't match its signed hash")
-                }
-                guard hashes == sig.files else {
-                    throw RigPluginFilesError(code: "bad-signature", message: "the files don't match SIGNATURE.json")
-                }
-                if let why = sig.verify(id: cm.id, version: cm.version) {
-                    throw RigPluginFilesError(code: "bad-signature", message: why)
-                }
-                guard let copiedSig = RigPluginFiles.readSmall(staging, RigPluginSignature.fileName,
-                                                               max: RigPluginSignature.maxBytes),
-                      case .success(let again) = RigPluginSignature.parse(copiedSig), again.files == sig.files,
-                      again.sig == sig.sig, again.keyId == sig.keyId else {
-                    throw RigPluginFilesError(code: "bad-signature", message: "SIGNATURE.json changed while copied")
-                }
-                if let why = reservedIdPolicy(cm, sig.keyId) {
-                    throw RigPluginFilesError(code: "invalid", message: why)
-                }
-                keyId = sig.keyId
+            guard hashes == sig.files else {
+                throw RigPluginFilesError(code: "bad-signature", message: "the files don't match SIGNATURE.json")
             }
-            var sounds: [String: RigSoundInfo] = [:]
-            for s in cm.sounds { // SOUNDS (D71): each is decoded once here, so it can't fail on stage
-                switch RigSoundCheck.check(staging.appendingPathComponent(s.file),
-                                           maxBytes: RigPluginSoundPolicy.packageFileMax) {
-                case .failure(let e):
-                    throw RigPluginFilesError(code: "invalid", message: "the sound \(s.file) can’t be used: \(e.message)")
-                case .success(let i): sounds[s.id] = i
-                }
+            if let why = sig.verify(id: cm.id, version: cm.version) {
+                throw RigPluginFilesError(code: "bad-signature", message: why)
             }
-            return Staged(manifest: cm, staging: staging, hashes: hashes, source: src, keyId: keyId, sounds: sounds)
-        } catch {
-            try? fm.removeItem(at: staging)
-            if let e = error as? RigPluginFilesError { throw e }
-            throw RigPluginFilesError(code: "failed", message: error.localizedDescription)
+            guard let copiedSig = RigPluginFiles.readSmall(staging, RigPluginSignature.fileName,
+                                                           max: RigPluginSignature.maxBytes),
+                  case .success(let again) = RigPluginSignature.parse(copiedSig), again.files == sig.files,
+                  again.sig == sig.sig, again.keyId == sig.keyId else {
+                throw RigPluginFilesError(code: "bad-signature", message: "SIGNATURE.json changed while copied")
+            }
+            if let why = reservedIdPolicy(cm, sig.keyId) {
+                throw RigPluginFilesError(code: "invalid", message: why)
+            }
+            keyId = sig.keyId
         }
+        var sounds: [String: RigSoundInfo] = [:]
+        for s in cm.sounds { // SOUNDS (D71): each is decoded once here, so it can't fail on stage
+            switch RigSoundCheck.check(staging.appendingPathComponent(s.file),
+                                       maxBytes: RigPluginSoundPolicy.packageFileMax) {
+            case .failure(let e):
+                throw RigPluginFilesError(code: "invalid", message: "the sound \(s.file) can’t be used: \(e.message)")
+            case .success(let i): sounds[s.id] = i
+            }
+        }
+        return Staged(manifest: cm, staging: staging, hashes: hashes, source: src, keyId: keyId, sounds: sounds)
     }
 
     /// `stage` on `queue` (never the main thread's work: PL2 review N7, up to 64 MiB copied and hashed), then `done` on
@@ -664,7 +707,92 @@ final class RigPluginStore {
 
     /// A staged folder that will not be installed.
     func discard(_ s: Staged) {
+        forgetWaiting(s)
         try? FileManager.default.removeItem(at: s.staging)
+    }
+
+    // MARK: a download that waits, over a restart (2.14)
+
+    /// <plugins>/<id>/.waiting.json: the staged copy beside it is the whole package of `version` with this SHA-256. Written once
+    /// it was checked, so a download that was cut short has none. It is only a hint: `reopen` checks everything again.
+    private static let waitingName = ".waiting.json"
+    struct Waiting: Equatable {
+        let version: String
+        let sha: String
+        let folder: String
+    }
+
+    /// A small dot file of Rig's own beside a plugin (readSmall takes no dot names), never through a link.
+    private func hint(_ id: String, _ name: String) -> Data? {
+        let u = root.appendingPathComponent(id).appendingPathComponent(name)
+        var st = stat()
+        guard lstat(u.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_size <= 8192 else { return nil }
+        return try? Data(contentsOf: u)
+    }
+
+    func waiting(_ id: String) -> Waiting? {
+        guard RigPluginManifest.validId(id),
+              let d = hint(id, Self.waitingName),
+              let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], o["id"] as? String == id,
+              let v = o["version"] as? String, let sha = o["sha256"] as? String, let f = o["folder"] as? String,
+              f.hasPrefix(Self.stagingPrefix), UUID(uuidString: String(f.dropFirst(Self.stagingPrefix.count))) != nil else { return nil }
+        return Waiting(version: v, sha: sha, folder: f)
+    }
+
+    /// `s`, from the package `sha`, waits: it is there after a restart. One a plugin: what waited before goes.
+    func keepWaiting(_ s: Staged, sha: String) {
+        let id = s.manifest.id, base = root.appendingPathComponent(id, isDirectory: true)
+        if let old = waiting(id), old.folder != s.staging.lastPathComponent {
+            try? FileManager.default.removeItem(at: base.appendingPathComponent(old.folder))
+        }
+        let o: [String: Any] = ["id": id, "version": s.manifest.version, "sha256": sha, "folder": s.staging.lastPathComponent]
+        try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+            .write(to: base.appendingPathComponent(Self.waitingName), options: [.atomic])
+    }
+
+    private func forgetWaiting(_ s: Staged) {
+        let id = s.manifest.id
+        guard waiting(id)?.folder == s.staging.lastPathComponent else { return }
+        try? FileManager.default.removeItem(at: root.appendingPathComponent(id).appendingPathComponent(Self.waitingName))
+    }
+
+    /// At launch, before anything is staged: the copies that wait (id → its hint); every other copy an earlier run left goes.
+    func waitingAtLaunch() -> [String: Waiting] {
+        let fm = FileManager.default
+        var out: [String: Waiting] = [:], gone: [URL] = []
+        for id in (try? fm.contentsOfDirectory(atPath: root.path)) ?? [] where RigPluginManifest.validId(id) {
+            let base = root.appendingPathComponent(id, isDirectory: true), w = waiting(id)
+            let names = (try? fm.contentsOfDirectory(atPath: base.path)) ?? []
+            if let w, names.contains(w.folder) { out[id] = w } else if names.contains(Self.waitingName) {
+                gone.append(base.appendingPathComponent(Self.waitingName))
+            }
+            for n in names where (n.hasPrefix(Self.stagingPrefix) || n.hasPrefix(Self.asidePrefix)) && n != out[id]?.folder {
+                gone.append(base.appendingPathComponent(n))
+            }
+        }
+        if !gone.isEmpty { Self.installQueue.async { gone.forEach { try? FileManager.default.removeItem(at: $0) } } }
+        return out
+    }
+
+    /// The copy that waits for `id`, checked again from nothing as a new download is: every file, the signature, the manifest; and
+    /// it is still the package `entry` names (nil: the catalogue names none, or withdrew it). Else it is deleted. Reads every
+    /// file: on `installQueue`.
+    func reopen(_ id: String, _ w: Waiting, entry: RigPluginCatalogEntry?, rigVersion: String) -> Result<Staged, RigPluginFilesError> {
+        let base = root.appendingPathComponent(id, isDirectory: true), dir = base.appendingPathComponent(w.folder, isDirectory: true)
+        do {
+            guard let entry, entry.id == id, entry.version == w.version, entry.sha256 == w.sha else {
+                throw RigPluginFilesError(code: "invalid", message: "the catalogue names another version now")
+            }
+            let x = try examine(dir, rigVersion: rigVersion, requireSigned: true)
+            let s = try finish(x, try RigPluginFiles.hashes(dir, x.files, sounds: x.sounds), staging: dir, source: dir, rigVersion: rigVersion)
+            guard RigPluginAutoUpdate.reuses(s, sha: w.sha, entry: entry) else {
+                throw RigPluginFilesError(code: "invalid", message: "it is \(s.manifest.id) \(s.manifest.version)")
+            }
+            return .success(s)
+        } catch {
+            for n in [w.folder, Self.waitingName] { try? FileManager.default.removeItem(at: base.appendingPathComponent(n)) }
+            return .failure(error as? RigPluginFilesError ?? RigPluginFilesError(code: "failed", message: error.localizedDescription))
+        }
     }
 
     /// The quick half of an install, on the main thread: the staged folder becomes `<id>/<version>`, installed.json is
@@ -695,10 +823,11 @@ final class RigPluginStore {
             let dir = base.appendingPathComponent(m.version, isDirectory: true)
             var aside: URL?
             if fm.fileExists(atPath: dir.path) {
-                let a = base.appendingPathComponent(".old-\(UUID().uuidString)", isDirectory: true)
+                let a = base.appendingPathComponent("\(Self.asidePrefix)\(UUID().uuidString)", isDirectory: true)
                 try fm.moveItem(at: dir, to: a)
                 aside = a
             }
+            forgetWaiting(s)
             try fm.moveItem(at: s.staging, to: dir)
             var rec: [String: Any] = ["id": m.id, "version": m.version, "files": s.hashes, "signed": s.keyId != nil,
                                       "installedAt": Date().timeIntervalSince1970, "api": m.api]
@@ -710,7 +839,7 @@ final class RigPluginStore {
             // main thread either)
             var trash: [URL] = aside.map { [$0] } ?? []
             for v in old where v != m.version {
-                let a = base.appendingPathComponent(".old-\(UUID().uuidString)", isDirectory: true)
+                let a = base.appendingPathComponent("\(Self.asidePrefix)\(UUID().uuidString)", isDirectory: true)
                 if (try? fm.moveItem(at: base.appendingPathComponent(v), to: a)) != nil { trash.append(a) }
             }
             if !trash.isEmpty {

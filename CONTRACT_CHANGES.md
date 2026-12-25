@@ -19261,6 +19261,11 @@ nobody was told what a waiting update waits for.
   (`RigPluginAutoUpdate.reuses`: signed, id, version, SHA-256), after the checks of an update by itself; else it downloads. A version that asks for more, or whose switch was
   turned off, stays here for Update too (`aside`). An update is never installed while Perform is locked, also one the user asked for before its download ended: it waits
   (error code `locked`). Cancel ends a download Rig began; that version isn't fetched again by itself in this run.
+- **Over a restart**: a checked download that waits stays in the plugin's own folder (`<Plugins>/<id>/.staging-…`, not temporary) with `.waiting.json` {id, version, sha256,
+  folder}, written once it was checked (`RigPluginStore.keepWaiting`); one a plugin. At launch `waitingAtLaunch` deletes every other copy a run left (a download that was
+  cut short has no hint), and `reopen` checks the one that waits from nothing: every file, the signature, the manifest, and that the catalogue still names that package;
+  else it is deleted. A catalogue that names a newer version, or withdrew it, ends it during a run too. Its sounds likewise: `.pack-waiting.json` {files, folder}, a work
+  folder in My Samples that `leftovers` keeps; `RigPluginPack.reopen` reads every file again.
 - **`RigPlugins.work` / `setWork`** (`RigPluginWork {step: downloading | checking | installing, got, total, sounds, auto}`): the one place for what is done, whoever began it.
   `pluginList` items have `work` (null: nothing), `pluginCatalog` has `work {id: …}` (and `installing` from it); `__rigShell.pluginProgress` has `step`, `sounds`, `auto`
   beside `got`, `total`, `over`: a new step at once, bytes at most five times a second. `id` '' is a folder being added.
@@ -19268,7 +19273,8 @@ nobody was told what a waiting update waits for.
 - **`update`** has `ready` (it is here: Update downloads nothing), `size`, `soundsToCome` and `waits` (`window | import | plays | others`, `RigPlugins.updateWaits`).
 - **Page**: `__rigShell.pluginQuietWhy()` → `locked | recording | drone | sounds | played | unknown` (`shared/quiet-moment.js quietBlocks`; `pluginQuiet` is its being
   empty, so a locked Perform isn't quiet any more), `__rigShell.performLocked()`. `views/plugin-bar.js` is the bar in Plugins and in More sounds.
-- **Words**: a running plugin is "On" (its row, its page, the summary); a plugin that plays and says "Stopped" reads "Not playing" (`statusText`).
+- **Words**: a running plugin is "On" (its row, its page, the summary); a plugin that plays and says "Stopped" reads "Not playing" (`statusText`). Switched on without
+  running: "Not running"; an importer, which only runs when asked, "Ready" (both were "Stopped").
 - An older host (Windows) has none of these: the page falls back to `installing` with a moving bar and to the offer's sizes.
 
-Tests: swift-unit `testReuse`, `testSoundsToCome`; unit/plugins/update-words; settings "Plugins (2.14)"; self-test `plugins-packs` (stepNow).
+Tests: swift-unit `testReuse`, `testWaiting`, `testWaitingSounds`, `testSoundsToCome`; unit/plugins/update-words; settings "Plugins (2.14)"; self-test `plugins-packs` (stepNow).

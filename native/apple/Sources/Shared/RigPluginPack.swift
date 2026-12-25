@@ -322,10 +322,28 @@ enum RigPluginPack {
         return .init(code: "failed", message: "the folder could not be put in My Samples: \(why)")
     }
 
+    /// 2.14: the work folder of sounds that wait, if it is one of ours in `roots` (never a path from the hint alone).
+    static func waitingWork(_ dir: URL, in roots: [URL]) -> URL? {
+        let work = dir.deletingLastPathComponent().standardizedFileURL, n = work.lastPathComponent
+        guard n.hasPrefix(workPrefix), UUID(uuidString: String(n.dropFirst(workPrefix.count))) != nil,
+              roots.contains(where: { $0.standardizedFileURL.path == work.deletingLastPathComponent().path }) else { return nil }
+        return work
+    }
+
+    /// 2.14: those sounds, every file read again: exactly what `spec` names, or nil.
+    static func reopen(_ dir: URL, spec: RigPluginPackSpec, in roots: [URL]) -> Contents? {
+        var st = stat()
+        guard dir.lastPathComponent == spec.name, waitingWork(dir, in: roots) != nil, lstat(dir.path, &st) == 0,
+              (st.st_mode & S_IFMT) == S_IFDIR, let c = contents(dir), c.digest == spec.files else { return nil }
+        return c
+    }
+
     /// At launch: the work folders an earlier run left in `root`.
-    static func leftovers(_ root: URL) {
+    /// `keep` (2.14): the ones whose sounds are ready and wait (paths).
+    static func leftovers(_ root: URL, keep: Set<String> = []) {
         for n in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        where n.hasPrefix(workPrefix) && UUID(uuidString: String(n.dropFirst(workPrefix.count))) != nil {
+        where n.hasPrefix(workPrefix) && UUID(uuidString: String(n.dropFirst(workPrefix.count))) != nil
+            && !keep.contains(root.appendingPathComponent(n).standardizedFileURL.path) {
             try? FileManager.default.removeItem(at: root.appendingPathComponent(n))
         }
     }

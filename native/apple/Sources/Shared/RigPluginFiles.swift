@@ -231,6 +231,18 @@ enum RigPluginFiles {
         return hashes
     }
 
+    /// 2.14: `files` of `dir` with their hashes, read as `copy` reads them (never through a link).
+    static func hashes(_ dir: URL, _ files: [String], sounds: Set<String> = []) throws -> [String: String] {
+        var out: [String: String] = [:]
+        for rel in files {
+            guard let h = sha256(dir, rel, max: limit(rel, sounds)) else {
+                throw RigPluginFilesError(code: "invalid", message: "\(rel) changed or is no longer a plain file")
+            }
+            out[rel] = h
+        }
+        return out
+    }
+
     /// The bytes of `rel` under `dir` when they still hash to `sha`; nil otherwise (missing, a link, changed, big).
     static func readVerified(_ dir: URL, _ rel: String, sha: String, max: Int = maxFileBytes) -> Data? {
         let fd = openNoFollow(dir.path, rel)

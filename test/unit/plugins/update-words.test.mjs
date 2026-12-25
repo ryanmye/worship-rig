@@ -65,6 +65,9 @@ test('Update now asks only when something would be interrupted', () => {
 
 test('a plugin that is on and silent: "On" and "Not playing", never "Running" beside "Stopped"', () => {
   assert.equal(stateOf({ state: 'running', enabled: true }).text, 'On');
+  // switched on, but not running: neither word of a silent one
+  assert.equal(stateOf({ state: 'stopped', enabled: true, kind: 'integration' }).text, 'Not running');
+  assert.equal(stateOf({ state: 'stopped', enabled: true, kind: 'importer' }).text, 'Ready');
   const s = (text, permissions = { play: true }) => statusText({ status: { state: 'ok', text }, permissions });
   assert.equal(s('Stopped'), 'Not playing');
   assert.equal(s('Stopped: Panic'), 'Not playing: Panic');

@@ -103,7 +103,11 @@ final class RigPluginPacks: NSObject, RigShellFeature {
     /// At launch: what an earlier run left goes, every plugin's folder is looked at, and what was cut short starts again.
     func launch() {
         let all = roots()
-        queue.async { all.forEach(RigPluginPack.leftovers) }
+        // 2.14: what was ready and waits stays for `fetch`, which checks it again; a hint of a plugin that is gone is gone with it
+        let keep = Set((plugins.map { $0.store.list(rigVersion: $0.rigVersion) } ?? []).compactMap { x in
+            store?.packWaiting(x.id).flatMap { RigPluginPack.waitingWork($0.dir, in: all)?.path }
+        })
+        queue.async { all.forEach { RigPluginPack.leftovers($0, keep: keep) } }
         examine {
             guard let store = self.store, let p = self.plugins else { return }
             for x in store.list(rigVersion: p.rigVersion) where x.manifest.pack != nil && store.packBusy(x.id) {
@@ -270,8 +274,17 @@ final class RigPluginPacks: NSObject, RigShellFeature {
     }
 
     private func fetch(_ j: Job, signed: Bool, beside: URL?, home: URL, to: URL, replace: Bool) {
-        let s = j.spec
+        let s = j.spec, roots = self.roots(), kept = store?.packWaiting(j.id)
+        store?.setPackWaiting(j.id, nil)
         queue.async { [weak self] in
+            if let kept { // 2.14: made ready in an earlier run
+                if let c = RigPluginPack.reopen(kept.dir, spec: s, in: roots) {
+                    NSLog("rig plugins: %@: its sounds, %@ %@, are here already", j.id, s.name, s.version)
+                    self?.ready(j, .success((kept.dir, c)), work: kept.dir.deletingLastPathComponent(), to: to, replace: replace)
+                    return
+                }
+                RigPluginPack.waitingWork(kept.dir, in: roots).map(Self.sweep)
+            }
             guard let work = RigPluginPack.makeWork(home) else {
                 return DispatchQueue.main.async { self?.end(j, "My Samples can’t be written to") }
             }
@@ -335,6 +348,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
                 guard jobs[j.id] === j, !j.cancelled else { return fail(j, work, "cancelled") }
                 if j.auto {
                     held[j.id] = h
+                    store?.setPackWaiting(j.id, (h.spec.files, h.dir)) // it is there after a restart too
                     plugins?.catalog?.packReady()
                     return end(j, nil)
                 }
@@ -377,6 +391,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
     /// At a quiet moment, after the plugin (if that was updated too).
     func putHeld(_ id: String, _ done: @escaping () -> Void = {}) {
         guard let h = held.removeValue(forKey: id) else { return done() }
+        store?.setPackWaiting(id, nil)
         guard installed(id)?.manifest.pack == h.spec else { // the plugin's update didn't happen
             Self.sweep(h.work)
             return done()
@@ -425,6 +440,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
     func drop(_ id: String, unless s: RigPluginPackSpec? = nil) {
         guard let h = held[id], s == nil || h.spec != s else { return }
         held.removeValue(forKey: id)
+        store?.setPackWaiting(id, nil)
         Self.sweep(h.work)
     }
 

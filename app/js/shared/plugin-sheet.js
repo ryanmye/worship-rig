@@ -246,7 +246,8 @@ export function stateOf(p) {
   if (p && p.crashStopped) return { state: 'crashed-stopped', text: 'Stopped after crashing', tone: 'bad' };
   if (s === 'failed') return { state: 'failed', text: 'Stopped by an error', tone: 'bad' };
   if (!p || !p.enabled) return { state: 'disabled', text: 'Disabled', tone: 'off' };
-  return { state: 'stopped', text: 'Stopped', tone: 'off' };
+  // 2.14: its switch is on beside this. An importer only runs when it is asked to; anything else that isn't running says so
+  return { state: 'stopped', text: p.kind === 'importer' ? 'Ready' : 'Not running', tone: 'off' };
 }
 
 /**
