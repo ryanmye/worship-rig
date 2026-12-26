@@ -12,6 +12,10 @@ Worship Rig 2.14 makes plugin updates easier to follow.
 
 - A plugin that is switched on now reads **On**, and **Not playing** when it is silent. It previously read "Running" and "Stopped" at the same time.
 
+### Also
+
+- Settings now opens at the top of the page. It could open scrolled down to the last button.
+
 Your songs, plugins and settings are unchanged.
 
 This version has been tested on a Mac with Apple Silicon. The Windows alpha does not include these changes yet.

@@ -19275,6 +19275,8 @@ nobody was told what a waiting update waits for.
   empty, so a locked Perform isn't quiet any more), `__rigShell.performLocked()`. `views/plugin-bar.js` is the bar in Plugins and in More sounds.
 - **Words**: a running plugin is "On" (its row, its page, the summary); a plugin that plays and says "Stopped" reads "Not playing" (`statusText`). Switched on without
   running: "Not running"; an importer, which only runs when asked, "Ready" (both were "Stopped").
+- **Settings opens at its top** (`main.js`): the first focus went to the dialog's fence (REAL22, 2.2), which sends it on to the last button, so the Mac app opened Settings, and
+  a plugin's page, scrolled to the end.
 - An older host (Windows) has none of these: the page falls back to `installing` with a moving bar and to the offer's sizes.
 
 Tests: swift-unit `testReuse`, `testWaiting`, `testWaitingSounds`, `testSoundsToCome`; unit/plugins/update-words; settings "Plugins (2.14)"; self-test `plugins-packs` (stepNow).

@@ -403,7 +403,10 @@ function openSettings(opts = {}) {
     }
     offerKeyboardModels(); // TOUCH3B (D60): a starter-curve offer that waited out Perform comes now
     queueMicrotask(() => {
-      const f = els.settings.querySelector('[autofocus], button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      // not Settings' own fence (settings.js, REAL22), which stands first and sends the focus on to the last button of the
+      // page: Settings opened scrolled down to it
+      const f = els.settings.querySelector('[autofocus], button, [href], input, select, textarea, '
+        + '[tabindex]:not([tabindex="-1"]):not(.st-fence)');
       if (f && typeof f.focus === 'function') f.focus({ preventScroll: true });
     });
   } else if (opts && opts.section) {

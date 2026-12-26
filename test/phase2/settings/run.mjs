@@ -137,6 +137,19 @@ async function runMode(mode, browser) {
       await until(() => window.__rig.controller.status.songId === window.__rig.store.get().settings.currentSongId && !window.__rig.controller.status.loading, null, 30000);
     });
 
+    if (mode === 'app') {
+      await T('Settings opens at the top of its page, the focus on Close, not on the last button (2.14; main.js, REAL22\'s fence)', async () => {
+        await ev(() => window.__rig.ctx.openSettings({ section: 'midi' }));
+        await until(() => window.__rig.views.settings.isOpen && !!document.activeElement?.closest('#view-settings'));
+        await page.waitForTimeout(200);
+        const r = await ev(() => ({ focus: document.activeElement.className, tops: [...document.querySelectorAll('.st-body')].map((b) => b.scrollTop) }));
+        assert.match(r.focus, /st-close/);
+        assert.deepEqual(r.tops.filter((x) => x > 0), []);
+        await page.click('.st-close');
+        await until(() => !window.__rig.views.settings.isOpen);
+      });
+    }
+
     const cleanForShot = () =>
       ev(() => {
         for (const t of document.querySelectorAll('#toasts > *')) t.remove();
