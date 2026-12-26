@@ -399,7 +399,9 @@ export function mountPlugins(d) {
     if (!isObj(p) || typeof p.id !== 'string' || destroyed) return;
     if (p.id && !bars.has(p.id) && !byId(p.id) && !offerOf(p.id)) return; // a sound pack's (settings-packs.js)
     if (p.over === true) {
-      bars.delete(p.id);
+      // one this page began goes on until it is switched on again (install below)
+      if (bars.get(p.id)?.mine) bars.set(p.id, { ...bars.get(p.id), step: 'installing' });
+      else bars.delete(p.id);
       if (p.auto === true && loadedCatalog) loadCatalog(false); // Available's button says what it is now
     } else bars.set(p.id, workOf(p, bars.get(p.id)));
     drawBars();
@@ -638,6 +640,11 @@ export function mountPlugins(d) {
   async function install(reloadId = null, from = null) {
     if (busy) return;
     const before = new Map(data.plugins.map((p) => [p.id, p]));
+    // the bar stays until the plugin is on again as it was: between the two it is off, and must not look switched off
+    const over = () => {
+      for (const id of [from?.id, reloadId]) if (id && bars.get(id)?.mine) bars.delete(id);
+      drawBars();
+    };
     let verb = from ? (from.update ? 'Updated' : 'Installed') : reloadId ? 'Updated' : 'Added';
     say(from ? '' : reloadId ? `Updating ${nameOf(byId(reloadId))} from its folder…`
       : 'Choose the plugin’s folder. Copying it can take a moment.');
@@ -647,18 +654,17 @@ export function mountPlugins(d) {
     try {
       // PLUGINS21: from the catalogue (Available's Install, Installed's Update): Swift downloads and checks it
       // (2.14: `mine` until it answers; the host says each step)
-      if (from) bars.set(from.id, { mine: true, step: from.ready ? 'installing' : 'downloading', got: 0, name: from.name, sounds: from.sounds || 0,
+      if (from) bars.set(from.id, { mine: true, wasOn: before.get(from.id)?.enabled === true, step: from.ready ? 'installing' : 'downloading', got: 0, name: from.name, sounds: from.sounds || 0,
         total: (Number(from.size) || 0) + (Number(from.sounds) || 0) });
-      if (reloadId) bars.set(reloadId, { mine: true, step: 'checking' });
+      if (reloadId) bars.set(reloadId, { mine: true, wasOn: before.get(reloadId)?.enabled === true, step: 'checking' });
       drawBars();
       r = from ? await api.installAvailable(from.id) : reloadId ? await api.reload(reloadId) : await api.install();
     } catch (err) {
       r = { ok: false, error: String((err && err.message) || err) };
     }
-    for (const id of [from?.id, reloadId]) if (id && bars.get(id)?.mine) bars.delete(id);
     busy = false;
     if (destroyed) return;
-    drawBars();
+    if (!r || !r.ok) over();
     if (from) loadCatalog(false);
     if (destroyed) return;
     if (!r || r.cancelled) {
@@ -673,7 +679,7 @@ export function mountPlugins(d) {
     }
     await refresh();
     const p = byId(r.id);
-    if (!p) return;
+    if (!p) return over();
     const prev = before.get(p.id);
     if (!from && !reloadId && prev) verb = 'Updated'; // a newer copy of a plugin already added from a folder
     const added = addedPermissions(p.approved, p.permissions);
@@ -694,10 +700,12 @@ export function mountPlugins(d) {
       } else if (prev) {
         after = ' It stays off, as it was.';
       }
-      say(`${verb} ${nameOf(p)} ${p.version}. It asks for nothing new.${after}`);
       await refresh();
+      over();
+      say(`${verb} ${nameOf(p)} ${p.version}. It asks for nothing new.${after}`);
       return;
     }
+    over();
     say(`${verb} ${nameOf(p)} ${p.version}. It stays off until you allow it.`);
     openSheet(p, { restart: !!(prev && prev.enabled && prev.state === 'running') });
   }
@@ -1073,11 +1081,15 @@ export function mountPlugins(d) {
   const hears = (p, key) => (hearing(p) ? h('span.st-pl-hears', {
     'data-testid': `pl-${key}-${p.id}`, text: HEARING_WORDS }) : null);
 
+  /** Its state; while an update of one that was on goes in, that. */
+  const goingIn = (p) => bars.get(p.id)?.mine === true && bars.get(p.id).wasOn && bars.get(p.id).step === 'installing';
+  const stateNow = (p) => (goingIn(p) ? { state: 'updating', text: 'Updating…', tone: 'busy' } : stateOf(p));
   function row(p) {
-    const st = stateOf(p);
+    const st = stateNow(p);
+    const isOn = !!p.enabled || goingIn(p);
     const line = lineOf(p);
     const blocked = blockedOf(p);
-    const sw = blocked && !p.enabled ? null : switchBtn(!!p.enabled, `${nameOf(p)}: ${p.enabled ? 'on' : 'off'}`,
+    const sw = blocked && !p.enabled ? null : switchBtn(isOn, `${nameOf(p)}: ${isOn ? 'on' : 'off'}`,
       () => setOn(p, !p.enabled), { 'data-testid': `pl-switch-${p.id}`,
         title: p.enabled ? 'Turn it off (it keeps your approval)' : needsSheet(p)
           ? 'Turn it on: see what it asks for first' : 'Turn it on' });
@@ -1197,7 +1209,7 @@ export function mountPlugins(d) {
       && !pg.soundsBox.contains(at) && !pg.songsBox.contains(at);
     const focused = mine ? at.dataset.testid || null : at === document.body ? pg.focusLater : null;
     pg.focusLater = null;
-    const st = stateOf(p);
+    const st = stateNow(p);
     const b = (text, on, key, extra = {}) => btn(text, on, { 'data-testid': `pl-${key}-${p.id}`, disabled: busy,
       ...extra });
     // header: who made it, where it came from
@@ -1243,7 +1255,7 @@ export function mountPlugins(d) {
       upd && !working && hasCatalog && upd.folder !== true ? h('div.st-inline.st-pl-buttons', {},
         b(upd.pending && upd.ready ? 'Update now' : 'Update', () => update(p, upd), 'update', { class: 'st-pl-primary',
           disabled: busy || isLocked(), title: isLocked() ? 'Perform is locked' : `Install version ${upd.version}` })) : null,
-      h('div.st-inline.st-pl-buttons', {},
+      goingIn(p) ? null : h('div.st-inline.st-pl-buttons', {},
         !codeKind || (blocked && !run.running) ? null : run.running
           ? b('Stop', () => act(() => api.stop(p.id), (r) => say(r.ok ? `${nameOf(p)} stopped.`
             : `Not stopped: ${errText(r)}.`)), 'stop')

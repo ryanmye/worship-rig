@@ -904,11 +904,23 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
             const r = await was(x);
             return { ...r, old };
           };
+          // it is off until the page switches it on again: that must not show
+          const on = window.rig.plugins.setEnabled;
+          window.rig.plugins.setEnabled = async (...a) => {
+            await new Promise((r) => setTimeout(r, 400));
+            const at = (t) => document.querySelector(`[data-testid="${t}"]`);
+            window.__between = [at(`pl-page-state-${i}`)?.textContent, !!at(`pl-enable-${i}`), at('pl-page-bar')?.hidden,
+              window.__pl.list.find((q) => q.id === i).enabled];
+            return on(...a);
+          };
         }, id);
         await o.page.click(`[data-testid="pl-update-${id}"]`);
         await o.page.click('[data-testid="pl-update-yes"]');
         await o.until((i) => { const p = window.__pl.list.find((q) => q.id === i); return p.version === '1.1.0' && p.state === 'running'; }, id);
         assert.equal(await o.ev(() => window.__line), 'Installing Signed One…');
+        assert.deepEqual(await o.ev(() => window.__between), ['Updating…', false, false, false], 'never “Disabled” in between');
+        await o.until((i) => document.querySelector(`[data-testid="pl-page-state-${i}"]`)?.textContent === 'On'
+          && document.querySelector('[data-testid="pl-page-bar"]').hidden, id);
         await o.until(() => document.querySelector('[data-testid="pl-page-status"]').textContent === 'Updated Signed One 1.1.0. It asks for nothing new.');
       } finally {
         await o.context.close();

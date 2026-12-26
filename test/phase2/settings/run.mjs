@@ -139,7 +139,7 @@ async function runMode(mode, browser) {
 
     if (mode === 'app') {
       await T('Settings opens at the top of its page, the focus on Close, not on the last button (2.14; main.js, REAL22\'s fence)', async () => {
-        await ev(() => window.__rig.ctx.openSettings({ section: 'midi' }));
+        await ev(() => window.__rig.ctx.openSettings()); // (a named section focuses its own first control)
         await until(() => window.__rig.views.settings.isOpen && !!document.activeElement?.closest('#view-settings'));
         await page.waitForTimeout(200);
         const r = await ev(() => ({ focus: document.activeElement.className, tops: [...document.querySelectorAll('.st-body')].map((b) => b.scrollTop) }));
