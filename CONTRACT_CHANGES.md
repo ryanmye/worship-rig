@@ -19251,3 +19251,32 @@ Tests: unit/v6/check-set, native-shell polyfill, plugins actions-mirror, remote-
   every lamp that isn't green (new findings `sound-starting`, `paused`, `midi-starting`, `midi-blocked`, `midi-off`, `delay`) and looks again on every status change.
 
 Tests: unit/plugins/topics, engine-bridge/engine, v6/check-set; ui-v6 "CHECK (D111)".
+
+## A plugin's update, seen and in one's own hand (2.14)
+
+Found in the app: Update threw the finished download away and fetched 188 MB again; the bar counted sounds that were here already; a download that Rig began had no bar;
+nobody was told what a waiting update waits for.
+
+- **`RigPluginCatalogHost`**: `Pending` has the package's SHA-256. `install` takes the copy that waits if it is the package the catalogue names now
+  (`RigPluginAutoUpdate.reuses`: signed, id, version, SHA-256), after the checks of an update by itself; else it downloads. A version that asks for more, or whose switch was
+  turned off, stays here for Update too (`aside`). An update is never installed while Perform is locked, also one the user asked for before its download ended: it waits
+  (error code `locked`). Cancel ends a download Rig began; that version isn't fetched again by itself in this run.
+- **Over a restart**: a checked download that waits stays in the plugin's own folder (`<Plugins>/<id>/.staging-…`, not temporary) with `.waiting.json` {id, version, sha256,
+  folder}, written once it was checked (`RigPluginStore.keepWaiting`); one a plugin. At launch `waitingAtLaunch` deletes every other copy a run left (a download that was
+  cut short has no hint), and `reopen` checks the one that waits from nothing: every file, the signature, the manifest, and that the catalogue still names that package;
+  else it is deleted. A catalogue that names a newer version, or withdrew it, ends it during a run too. Its sounds likewise: `.pack-waiting.json` {files, folder}, a work
+  folder in My Samples that `leftovers` keeps; `RigPluginPack.reopen` reads every file again.
+- **`RigPlugins.work` / `setWork`** (`RigPluginWork {step: downloading | checking | installing, got, total, sounds, auto}`): the one place for what is done, whoever began it.
+  `pluginList` items have `work` (null: nothing), `pluginCatalog` has `work {id: …}` (and `installing` from it); `__rigShell.pluginProgress` has `step`, `sounds`, `auto`
+  beside `got`, `total`, `over`: a new step at once, bytes at most five times a second. `id` '' is a folder being added.
+- **Sounds that come** (`RigPluginAutoUpdate.soundsToCome`): only missing or older ones count. An offer and an `update` have `soundsToCome` (bytes).
+- **`update`** has `ready` (it is here: Update downloads nothing), `size`, `soundsToCome` and `waits` (`window | import | plays | others`, `RigPlugins.updateWaits`).
+- **Page**: `__rigShell.pluginQuietWhy()` → `locked | recording | drone | sounds | played | unknown` (`shared/quiet-moment.js quietBlocks`; `pluginQuiet` is its being
+  empty, so a locked Perform isn't quiet any more), `__rigShell.performLocked()`. `views/plugin-bar.js` is the bar in Plugins and in More sounds.
+- **Words**: a running plugin is "On" (its row, its page, the summary); a plugin that plays and says "Stopped" reads "Not playing" (`statusText`). Switched on without
+  running: "Not running"; an importer, which only runs when asked, "Ready" (both were "Stopped").
+- **Settings opens at its top** (`main.js`): the first focus went to the dialog's fence (REAL22, 2.2), which sends it on to the last button, so the Mac app opened Settings, and
+  a plugin's page, scrolled to the end.
+- An older host (Windows) has none of these: the page falls back to `installing` with a moving bar and to the offer's sizes.
+
+Tests: swift-unit `testReuse`, `testWaiting`, `testWaitingSounds`, `testSoundsToCome`; unit/plugins/update-words; settings "Plugins (2.14)"; self-test `plugins-packs` (stepNow).

@@ -476,6 +476,7 @@ enum RigPluginPackage {
     /// staged into `store` as a signed plugin that must be `entry.id` `entry.version`. `done` on the main queue.
     static func fetch(_ entry: RigPluginCatalogEntry, store: RigPluginStore, rigVersion: String, downloadBase: String,
                       work: URL, userAgent: String, progress: ((Int64, Int64) -> Void)? = nil,
+                      checking: (() -> Void)? = nil,
                       done: @escaping (Result<RigPluginStore.Staged, RigPluginFilesError>) -> Void) -> RigUpdateDownloader {
         let dl = RigUpdateDownloader(base: downloadBase, maxBytes: Int64(entry.size), userAgent: userAgent)
         let zip = work.appendingPathComponent("package.zip")
@@ -483,6 +484,7 @@ enum RigPluginPackage {
                                                  attributes: [.posixPermissions: 0o700])
         dl.fetch(entry.zipURL, to: zip, progress: progress) { err in
             if let err { return done(.failure(RigPluginFilesError(code: "download", message: err))) }
+            checking?()
             RigPluginStore.installQueue.async {
                 let r: Result<RigPluginStore.Staged, RigPluginFilesError>
                 switch unpack(zip: zip, entry: entry, work: work) {

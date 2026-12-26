@@ -42,5 +42,5 @@ test('every state has its words and the button that helps', () => {
 
 test('Settings › Plugins doesn’t count them', () => {
   assert.equal(isSoundPack(mine('a')), true);
-  assert.equal(pluginsSummary({ plugins: [mine('a'), { id: 'b', kind: 'integration', state: 'running' }] }), '1 installed · 1 running');
+  assert.equal(pluginsSummary({ plugins: [mine('a'), { id: 'b', kind: 'integration', state: 'running' }] }), '1 installed · 1 on');
 });

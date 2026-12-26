@@ -4,6 +4,7 @@
 // the work is Swift's (RigPluginCatalogHost, RigPluginPacks: a pack is a signed plugin without code, D96, D100). Nothing here
 // goes to the network but Get: the list is the catalogue as the daily check read it.
 import { h } from './components/util.js';
+import { pluginBar } from './plugin-bar.js';
 import { segmented } from './components/buttons.js';
 import { packRows, packState, packBarText, firstSize } from '../shared/sound-packs.js';
 import { sizeText } from '../shared/plugin-sheet.js';
@@ -25,6 +26,7 @@ export function mountPacks(d) {
   const status = h('p.st-hint.st-pl-status', { role: 'status', 'aria-live': 'polite', 'data-testid': 'packs-status' });
   const el = h('div.st-more-sounds', { hidden: true, 'data-testid': 'more-sounds' }, h('h3.st-h3', { text: 'More sounds' }), listEl, status);
   const bars = new Map(); // id → {got, total}: on its way
+  const boxes = new Map(); // id → its bar (kept through a redraw: Cancel keeps its focus and its press)
   const pressed = new Set(); // Get was pressed, and no list since says how it goes
   const chosen = new Map(); // group → id, once the user picked a size
   const segs = new Map(); // group → its segmented control
@@ -70,7 +72,7 @@ export function mountPacks(d) {
         const before = was.flatMap((r) => r.sizes).find((x) => x.id === s.id)?.plugin?.soundPack?.state;
         if (pack?.state === 'getting') {
           const b = bars.get(s.id);
-          bars.set(s.id, { got: Math.max(b?.got || 0, Number(pack.got) || 0), total: Number(pack.total) || b?.total || s.size });
+          bars.set(s.id, { ...s.plugin.work, got: Math.max(b?.got || 0, Number(pack.got) || 0), total: Number(pack.total) || b?.total || s.size });
         } else if (c?.installing?.includes?.(s.id)) { // its small package first (Settings was closed and opened meanwhile)
           if (!bars.has(s.id)) bars.set(s.id, { got: 0, total: s.size });
         } else {
@@ -128,11 +130,15 @@ export function mountPacks(d) {
 
   // ---- drawing
   function barOf(s) {
-    const b = bars.get(s.id) || { got: 0, total: s.size };
-    return h('div.st-pl-bar', { 'data-testid': `pack-bar-${s.id}` },
-      h('span.st-pl-bar-t', { text: packBarText(b.got, b.total) }),
-      h('progress.st-update-progress', { max: 1, value: b.total > 0 ? Math.min(1, b.got / b.total) : 0, 'aria-label': 'Download' }),
-      btn('Cancel', () => api.cancelDownload(s.id), { 'data-testid': `pack-cancel-${s.id}` }));
+    if (!boxes.has(s.id)) {
+      boxes.set(s.id, pluginBar({ btn, testid: `pack-bar-${s.id}`, cancelId: `pack-cancel-${s.id}`, onCancel: () => api.cancelDownload(s.id) }));
+    }
+    drawBar(s.id, s.size);
+    return boxes.get(s.id).el;
+  }
+  function drawBar(id, size) {
+    const b = { step: 'downloading', got: 0, total: size, ...bars.get(id) };
+    boxes.get(id).draw(b, packBarText(b.got, b.total, b.step));
   }
   function rowOf(row) {
     const s = row.sizes.find((x) => x.id === chosen.get(row.group)) || row.sizes.find((x) => bars.has(x.id)) || firstSize(row);
@@ -194,13 +200,9 @@ export function mountPacks(d) {
   const offChange = api.onChange(() => { if (on) refresh(); });
   const offBar = api.onProgress((p) => {
     if (destroyed || !p || !rows.some((r) => r.sizes.some((s) => s.id === p.id)) || p.over === true) return;
-    bars.set(p.id, { got: Number(p.got) || 0, total: Number(p.total) || 0 });
-    const box = listEl.querySelector(`[data-testid="pack-bar-${CSS.escape(p.id)}"]`);
-    if (!box) return render();
-    const b = bars.get(p.id); // in place: Cancel keeps its focus and its press
-    box.querySelector('.st-pl-bar-t').textContent = packBarText(b.got, b.total);
-    box.querySelector('progress').value = b.total > 0 ? Math.min(1, b.got / b.total) : 0;
-    return undefined;
+    bars.set(p.id, { step: p.step || 'downloading', got: Number(p.got) || 0, total: Number(p.total) || 0 });
+    if (!boxes.get(p.id)?.el.isConnected) return render();
+    return drawBar(p.id);
   });
   const watch = (yes) => {
     if (on === yes) return;

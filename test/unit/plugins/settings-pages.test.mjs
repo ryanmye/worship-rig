@@ -22,10 +22,10 @@ test('pluginsSummary: installed, running (or paused), and how many wait for sett
     { id: 'b', state: 'stopped', enabled: true, missing: ['Token'] },
     { id: 'c', state: 'stopped', enabled: false, missing: ['Token'] }, // off: not counted as waiting
   ];
-  assert.equal(pluginsSummary({ plugins: list }), '3 installed · 1 running · 1 needs settings');
+  assert.equal(pluginsSummary({ plugins: list }), '3 installed · 1 on · 1 needs settings');
   assert.equal(pluginsSummary({ plugins: list, paused: true }), '3 installed · paused · 1 needs settings');
   list[2].enabled = true;
-  assert.equal(pluginsSummary({ plugins: list }), '3 installed · 1 running · 2 need settings');
+  assert.equal(pluginsSummary({ plugins: list }), '3 installed · 1 on · 2 need settings');
 });
 
 test('sidebarTabOf: has / shown / set over the sidebar layout (the ⋯ customize list\'s own prefs)', () => {

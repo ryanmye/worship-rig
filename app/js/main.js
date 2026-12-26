@@ -18,6 +18,7 @@ import { updateToastFor } from './shared/update-toast.js';
 import { isSetlistFile } from './shared/share-setlist.js'; // SHARE (D110)
 import { FIXES as CHECK_FIXES } from './shared/check-set.js'; // CHECK (D111)
 import { LATENCY_HIGH, audioLamp, midiLamp, readyLamp } from './lamps.js';
+import { quietBlocks } from './shared/quiet-moment.js';
 import { starterOffer, starterWrite, aModel, MODEL_CAVEAT } from './shared/keyboard-models.js';
 import { sameCurve } from './shared/velocity-cal.js';
 import { createQuickTimers } from './shared/quick-timers.js';
@@ -402,7 +403,10 @@ function openSettings(opts = {}) {
     }
     offerKeyboardModels(); // TOUCH3B (D60): a starter-curve offer that waited out Perform comes now
     queueMicrotask(() => {
-      const f = els.settings.querySelector('[autofocus], button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+      // not Settings' own fence (settings.js, REAL22), which stands first and sends the focus on to the last button of the
+      // page: Settings opened scrolled down to it
+      const f = els.settings.querySelector('[autofocus], button, [href], input, select, textarea, '
+        + '[tabindex]:not([tabindex="-1"]):not(.st-fence)');
       if (f && typeof f.focus === 'function') f.focus({ preventScroll: true });
     });
   } else if (opts && opts.section) {
@@ -2021,19 +2025,19 @@ if (nativeShell && typeof rig?.remote?.onRemote === 'function' && globalThis.__r
   // lane PL8 (midway review M4): the plugin instance's lag governor, read-only, for the self-test (null: none yet)
   globalThis.__rigShell.pluginLag = () => (pluginActions ? pluginActions.then((pa) => pa.lag(), () => null) : null);
   // PLUGINS21: a plugin update installs only at a quiet moment, never mid-song: no input (notes, keys, pedals, the
-  // remote) for PLUGIN_QUIET_MS, no drone sounding and no recording. Synchronous and cheap (Swift polls it).
-  const PLUGIN_QUIET_MS = 2 * 60 * 1000;
-  globalThis.__rigShell.pluginQuiet = () => {
+  // remote) for two minutes, no drone sounding and no recording. Synchronous and cheap (Swift polls it).
+  // 2.14: nor while Perform is locked; Settings asks for the reasons (shared/quiet-moment.js)
+  globalThis.__rigShell.pluginQuietWhy = () => {
     try {
-      const d = typeof controller._sleepDebug === 'function' ? controller._sleepDebug() : null;
-      const m = typeof controller.menuBarState === 'function' ? controller.menuBarState() : null;
-      const st = controller.status || {};
-      return !!(d && Number.isFinite(d.idleMs) && d.idleMs >= PLUGIN_QUIET_MS && m && !m.droneOn && !st.recording
-        && !engine.sleepBlockers?.().includes('sounds')); // SOUNDS (2.3): nor while a plugin's recording plays
+      const m = controller.menuBarState?.();
+      return quietBlocks(m ? { idleMs: controller._sleepDebug?.()?.idleMs, droneOn: !!m.droneOn, recording: !!controller.status?.recording,
+        sounds: !!engine.sleepBlockers?.().includes('sounds'), locked: locked() } : null); // SOUNDS (2.3): a plugin's recording plays
     } catch (e) {
-      return false;
+      return quietBlocks(null);
     }
   };
+  globalThis.__rigShell.pluginQuiet = () => !globalThis.__rigShell.pluginQuietWhy().length;
+  globalThis.__rigShell.performLocked = locked; // an update never goes in then, also one the user asked for before
   globalThis.__rigShell.pluginNotify = (name, text) => {
     import('./plugin-actions.js').then((m) => toast(`${m.cleanPluginName(name)}: ${m.cleanPluginText(text, 80)}`))
       .catch(() => {});

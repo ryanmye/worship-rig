@@ -12,12 +12,18 @@
 //   install      Available's Install / Installed's Update: the zip from the entry's URL (RigUpdateDownloader: https
 //                to github.com / *.githubusercontent.com only), its size and SHA-256 against the entry, RigPluginZip's
 //                check, ditto, then RigPluginStore.stage(requireSigned): SIGNATURE.json, every file, a pinned key.
-//                Installed disabled, as every install (S1); the page then shows the permission sheet.
+//                Installed disabled, as every install (S1); the page then shows the permission sheet. 2.14: a copy of that
+//                very package (id, version, SHA-256) that waits is installed instead, nothing is fetched twice; a plugin is
+//                never updated while Perform is locked: an update that comes then waits
+//   work         2.14: RigPlugins.setWork says what is done for a plugin, also when Rig began it: every bar in Settings.
+//   waiting      2.14: a checked download that waits is kept over a quit (RigPluginStore.keepWaiting) and checked again from
+//                nothing at launch (`reopen`); what the catalogue doesn't name any more goes. One a plugin
+//                Cancel ends a download that Rig began too, and that version isn't fetched again by itself in this run
 //   which release  Rig 2.2 (D69): an entry may list later releases for later Rigs (`newer`); everything here takes the
 //                one this Rig works with (RigPluginCatalog.pick / update), never the entry's own fields.
 //   updates      a signed installed plugin with a newer catalogue version is fetched and staged in the background.
 //                Asking for no more than was approved, it is installed at a quiet moment (main.js
-//                __rigShell.pluginQuiet: no input for 2 minutes, no drone, not recording; never mid-song), then
+//                __rigShell.pluginQuiet: no input for 2 minutes, no drone, not recording, not locked), then
 //                enabled and restarted as it was. Asking for more, it waits for the user's Update (the sheet again).
 //   PLUGAUTO (Rig 2.6, D80; RigPluginAutoUpdate.swift has the rules):
 //     from a folder, signed   a plugin added from a folder that a pinned key signed, listed in the catalogue and
@@ -73,9 +79,18 @@ final class RigPluginCatalogHost {
     struct Pending {
         let staged: RigPluginStore.Staged
         let route: RigPluginAutoUpdate.Route
+        /// Of the package it came from (nil: a folder).
+        var sha: String? = nil
     }
     /// id → its update.
     private(set) var pending: [String: Pending] = [:]
+    /// 2.14: here, but only the user's Update installs it: it asks for more, or "Update automatically" is off.
+    private(set) var aside: [String: Pending] = [:]
+    /// 2.14: a download by itself that the user cancelled (id → version).
+    private var declined: [String: String] = [:]
+    /// 2.14: kept from the last run, being checked again; what came meanwhile.
+    private var reopening = Set<String>()
+    private var afterReopen: [() -> Void] = []
     /// Updates that ask for more than was approved (id → version): Update shows the sheet.
     private(set) var needsOK: [String: String] = [:]
     private var quietTimer: Timer?
@@ -95,6 +110,8 @@ final class RigPluginCatalogHost {
     private static let lookQueue = DispatchQueue(label: "rig.plugins.folders", qos: .utility)
     /// The self-test: asked instead of the page whether now is a quiet moment.
     var quietForTest: (() -> Bool)?
+    /// The self-test: is Perform locked?
+    var lockedForTest: (() -> Bool)?
     private var quitObserver: NSObjectProtocol?
     /// PLUGSOUNDS: the size of each package that came (its sounds' bar goes on from there).
     private var downloaded: [String: Int64] = [:]
@@ -187,7 +204,44 @@ final class RigPluginCatalogHost {
     /// RigPlugins.launch: the kept catalogue's revocations, before any plugin starts.
     func launch() {
         applyRevocations()
+        reopen()
         checkFolders()
+    }
+
+    /// 2.14: the downloads that waited when Rig was quit.
+    private func reopen() {
+        guard let store else { return }
+        let all = store.waitingAtLaunch(), rig = rigVersion, have = installedVersions()
+        guard !all.isEmpty else { return }
+        reopening.formUnion(all.keys)
+        examine { [weak self] in // which plugins follow the catalogue is known then
+            for (id, w) in all {
+                guard let self else { return }
+                let e = have[id].flatMap { self.current?.update(id, installed: $0, rigVersion: rig) }
+                self.plugins?.setWork(id, RigPluginWork(step: .checking, auto: true))
+                RigPluginStore.installQueue.async { [weak self] in
+                    let r = store.reopen(id, w, entry: e, rigVersion: rig)
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        self.reopening.remove(id)
+                        self.plugins?.setWork(id, nil)
+                        switch r {
+                        case .failure(let x): NSLog("rig plugins: %@ %@ that waited is not taken: %@", id, w.version, x.message)
+                        case .success(let s):
+                            NSLog("rig plugins: %@ %@ from the last run is checked and waits", id, w.version)
+                            if case .install = self.verdict(s, .catalogue) {
+                                self.offer(s, .catalogue, sha: w.sha)
+                            } else if let e { self.keep(e, s) }
+                        }
+                        self.plugins?.changed()
+                        guard self.reopening.isEmpty else { return }
+                        let then = self.afterReopen
+                        self.afterReopen = []
+                        then.forEach { $0() }
+                    }
+                }
+            }
+        }
     }
 
     /// Settings › Plugins opened: the unsigned plugins' folders, and which signed ones follow the catalogue (also with
@@ -324,7 +378,9 @@ final class RigPluginCatalogHost {
     func setAutoUpdate(_ id: String, _ on: Bool) -> Bool {
         guard let store, case .success(let p) = store.load(id, rigVersion: rigVersion), let r = route(p) else { return false }
         store.setAutoUpdate(id, on)
-        dropPending(id)
+        if on { declined.removeValue(forKey: id) }
+        if !on, let u = pending.removeValue(forKey: id), u.sha != nil { aside[id] = u } // Update still has it
+        else if !on || r == .folder { dropPending(id) }
         guard on else { return true }
         if r == .folder { checkFolders() } else if networkAllowed, updatesEnabled() { planUpdates() }
         return true
@@ -341,7 +397,7 @@ final class RigPluginCatalogHost {
 
     /// What was staged or known about an update of `id` goes.
     func dropPending(_ id: String) {
-        if let u = pending.removeValue(forKey: id) { store?.discard(u.staged) }
+        for u in [pending.removeValue(forKey: id), aside.removeValue(forKey: id)] { if let u { store?.discard(u.staged) } }
         needsOK.removeValue(forKey: id)
         watches.removeValue(forKey: id)
         stamps.removeValue(forKey: id)
@@ -360,22 +416,27 @@ final class RigPluginCatalogHost {
 
     /// A staged update: installed at a quiet moment, or it waits for the user's Update, or it goes.
     /// PLUGSOUNDS: with the sounds it brings, if they changed: made ready first, so both go in at once. `then`: that is done.
-    private func offer(_ staged: RigPluginStore.Staged, _ route: RigPluginAutoUpdate.Route, _ then: @escaping () -> Void = {}) {
+    private func offer(_ staged: RigPluginStore.Staged, _ route: RigPluginAutoUpdate.Route, sha: String? = nil,
+                       base: Int64 = 0, _ then: @escaping () -> Void = {}) {
         let id = staged.manifest.id, version = staged.manifest.version
-        if let old = pending.removeValue(forKey: id) { store?.discard(old.staged) }
+        for old in [pending.removeValue(forKey: id), aside.removeValue(forKey: id)] { if let old { store?.discard(old.staged) } }
         needsOK.removeValue(forKey: id)
         switch verdict(staged, route) {
         case .install:
-            pending[id] = Pending(staged: staged, route: route)
+            pending[id] = Pending(staged: staged, route: route, sha: sha)
+            if let sha { store?.keepWaiting(staged, sha: sha) }
             if let packs = plugins?.packs {
-                packs.prepare(staged) { [weak self] in // before the quiet moment is asked about: that may be now
+                packs.prepare(staged, base: base) { [weak self] in // before the quiet moment is asked about: that may be now
                     self?.tryQuiet()
                     then()
                 }
             } else { then() }
             scheduleQuiet()
         case .ask:
-            store?.discard(staged)
+            if let sha {
+                aside[id] = Pending(staged: staged, route: route, sha: sha)
+                store?.keepWaiting(staged, sha: sha)
+            } else { store?.discard(staged) }
             needsOK[id] = version
             NSLog("rig plugins: %@ %@ asks for more: it waits for the user", id, version)
             then()
@@ -491,10 +552,10 @@ final class RigPluginCatalogHost {
     /// `pluginCatalog`: Available and the state of the catalogue.
     func view() -> [String: Any] {
         var v: [String: Any] = ["ok": true, "off": !updatesEnabled(), "fetching": client != nil,
-                                "installing": installing.keys.sorted(), "rigVersion": rigVersion,
-                                "available": current?.offers(installed: installedVersions(), fromFolder: folderIds(),
-                                                             rigVersion: rigVersion)
-                                    ?? [],
+                                "installing": plugins?.work.keys.filter { !$0.isEmpty }.sorted() ?? [], "rigVersion": rigVersion,
+                                "work": plugins?.work.mapValues(\.view) ?? [:],
+                                "available": (current?.offers(installed: installedVersions(), fromFolder: folderIds(),
+                                                             rigVersion: rigVersion) ?? []).map(withSounds),
                                 // PACKS (D100): Settings › Sounds & Samples › More sounds
                                 "packs": current?.packOffers(installed: installedVersions(), rigVersion: rigVersion) ?? []]
         if let c = current {
@@ -504,6 +565,20 @@ final class RigPluginCatalogHost {
         if let f = fetchedAt { v["fetchedAt"] = (f.timeIntervalSince1970 * 1000).rounded() }
         if let e = lastError { v["error"] = ["code": e.code, "message": e.message] }
         return v
+    }
+
+    /// 2.14: how much of its sounds an offer would really bring (`soundsToCome`: 0 when they are here).
+    private func withSounds(_ o: [String: Any]) -> [String: Any] {
+        guard o["soundPack"] != nil, let id = o["id"] as? String, let e = current?.pick(id, rigVersion: rigVersion) else { return o }
+        return o.merging(["soundsToCome": plugins?.packs?.toCome(e) ?? 0]) { $1 }
+    }
+
+    /// 2.14: what waits for `id`, if it is the very package the catalogue names now.
+    private func copy(of e: RigPluginCatalogEntry) -> Pending? {
+        [pending[e.id], aside[e.id]].compactMap { $0 }.first {
+            RigPluginAutoUpdate.reuses($0.staged, sha: $0.sha, entry: e)
+                && FileManager.default.fileExists(atPath: $0.staged.staging.path)
+        }
     }
 
     /// Installed's Update: a newer catalogue version of `p`, or nil.
@@ -516,7 +591,11 @@ final class RigPluginCatalogHost {
         // PLUGFOLDER (D66): else a plugin from a folder is updated from its folder only
         guard let c = current, r == .catalogue,
               let e = c.update(p.id, installed: p.manifest.version, rigVersion: rigVersion) else { return nil }
-        return ["version": e.version, "pending": pending[p.id] != nil, "needsApproval": needsOK[p.id] == e.version]
+        // 2.14: `ready`: it is here, Update downloads nothing; `waits`: what of the plugins speaks against it now
+        let here = copy(of: e) != nil, waiting = here && pending[p.id] != nil
+        return ["version": e.version, "pending": waiting, "needsApproval": needsOK[p.id] == e.version, "ready": here,
+                "size": e.size, "soundsToCome": plugins?.packs?.toCome(e) ?? 0,
+                "waits": plugins?.updateWaits?(p.id) ?? []]
     }
 
     // MARK: revocations
@@ -556,70 +635,151 @@ final class RigPluginCatalogHost {
         guard let c = current, let store, let plugins else {
             return done(.failure(RigPluginFilesError(code: "not-found", message: "the catalogue isn't loaded yet")))
         }
+        if reopening.contains(id) { return afterReopen.append { [weak self] in self?.install(id, done) } }
         let have = installedVersions()[id]
         if let e = c.installCheck(id, installed: have, fromFolder: have != nil && folderIds().contains(id),
                                   rigVersion: rigVersion) {
             return done(.failure(RigPluginFilesError(code: e.code, message: e.message)))
         }
-        if let u = pending.removeValue(forKey: id) { store.discard(u.staged) } // the user's install replaces it
-        guard installing[id] == nil, let entry = c.pick(id, rigVersion: rigVersion) else {
-            return done(.failure(RigPluginFilesError(code: "busy", message: "it is being installed already")))
+        guard installing[id] == nil, !updating.contains(id), let entry = c.pick(id, rigVersion: rigVersion) else {
+            return done(.failure(RigPluginFilesError(code: "busy", message: "it is on its way already")))
         }
-        bars.insert(id)
+        declined.removeValue(forKey: id)
+        // 2.14: the very package that waits here is installed; anything else that waits goes
+        let ready = copy(of: entry)
+        for u in [pending.removeValue(forKey: id), aside.removeValue(forKey: id)] {
+            if let u, u.staged.staging != ready?.staged.staging { store.discard(u.staged) }
+        }
+        if let ready, let u = usable(ready) {
+            NSLog("rig plugins: %@ %@ is here already: nothing to download", id, entry.version)
+            return put(entry, u, have: have, done)
+        }
         fetch(entry) { [weak self] r in
             guard let self else { return }
-            self.bars.remove(id)
-            self.downloaded[id] = Int64(entry.size)
-            self.plugins?.pushProgress(id, got: Int64(entry.size), total: Int64(entry.size + (self.soundsToCome(entry) ?? 0)),
-                                       over: true, force: true)
             switch r {
-            case .failure(let e): done(.failure(e))
+            case .failure(let e):
+                self.plugins?.setWork(id, nil)
+                self.plugins?.changed()
+                done(.failure(e))
             case .success(let staged):
-                self.needsOK.removeValue(forKey: id)
-                plugins.commitStaged(staged, origin: "catalogue") { r in
-                    if case .success(let p) = r {
-                        if p.manifest.kind == .content { // PACKS (D100): it asks for nothing: Get was the yes, to its sounds too
-                            store.approve(p.id, p.manifest.permissions, kind: p.manifest.kind.rawValue)
-                            store.setPackWanted(p.id, true)
-                            plugins.packs?.get(p.id, base: self.takeDownloaded(p.id) ?? 0) { _ in }
-                        } else { plugins.packs?.follow(p.id) }
-                    }
-                    done(r)
-                }
+                self.downloaded[id] = Int64(entry.size)
+                self.put(entry, staged, have: have, done)
             }
-            self.plugins?.changed()
         }
         plugins.changed()
     }
 
+    /// The checks of an update by itself, for a copy that waits: withdrawn, not signed, or not above what is installed: gone.
+    private func usable(_ u: Pending) -> RigPluginStore.Staged? {
+        let id = u.staged.manifest.id
+        guard let store, case .success(let p) = store.load(id, rigVersion: rigVersion) else { return u.staged }
+        if case .no(let why) = RigPluginAutoUpdate.check(p, u.staged, route: .catalogue, approved: store.approved(id),
+                                                         approvedKind: store.approvedKind(id),
+                                                         withdrawn: current?.isRevoked(id, u.staged.manifest.version) == true) {
+            NSLog("rig plugins: %@ %@ that waits is not taken: %@", id, u.staged.manifest.version, why)
+            store.discard(u.staged)
+            return nil
+        }
+        return u.staged
+    }
+
+    /// The user's install, once its files are here and checked. An update waits while Perform is locked (it may be the middle
+    /// of a service by now: the download took its time).
+    private func put(_ entry: RigPluginCatalogEntry, _ staged: RigPluginStore.Staged, have: String?,
+                     _ done: @escaping (Result<RigInstalledPlugin, RigPluginFilesError>) -> Void) {
+        let id = entry.id
+        updating.insert(id)
+        plugins?.setWork(id, RigPluginWork(step: .installing))
+        isLocked { [weak self] locked in
+            guard let self, let plugins = self.plugins, let store = self.store else { return }
+            if locked, have != nil {
+                self.updating.remove(id)
+                plugins.setWork(id, nil)
+                self.keep(entry, staged)
+                return done(.failure(RigPluginFilesError(code: "locked", message: "Perform is locked. The update is here and waits")))
+            }
+            self.needsOK.removeValue(forKey: id)
+            plugins.commitStaged(staged, origin: "catalogue") { [weak self] r in
+                self?.updating.remove(id)
+                plugins.setWork(id, nil)
+                if case .success(let p) = r {
+                    if p.manifest.kind == .content { // PACKS (D100): it asks for nothing: Get was the yes, to its sounds too
+                        store.approve(p.id, p.manifest.permissions, kind: p.manifest.kind.rawValue)
+                        store.setPackWanted(p.id, true)
+                        plugins.packs?.get(p.id, base: self?.takeDownloaded(p.id) ?? 0) { _ in }
+                    } else { plugins.packs?.follow(p.id) }
+                }
+                done(r)
+                plugins.changed()
+            }
+        }
+    }
+
+    /// Checked, and it has to wait: by itself for a quiet moment, or for the user's Update.
+    private func keep(_ entry: RigPluginCatalogEntry, _ staged: RigPluginStore.Staged) {
+        let u = Pending(staged: staged, route: .catalogue, sha: entry.sha256)
+        store?.keepWaiting(staged, sha: entry.sha256)
+        switch verdict(staged, .catalogue) {
+        case .install:
+            pending[entry.id] = u
+            scheduleQuiet()
+        case .ask:
+            aside[entry.id] = u
+            needsOK[entry.id] = entry.version
+        case .no: aside[entry.id] = u // it doesn't update by itself; `usable` looks again
+        }
+        plugins?.changed()
+    }
+
+    /// The page's word on Perform's lock.
+    private func isLocked(_ done: @escaping (Bool) -> Void) {
+        if let l = lockedForTest { return done(l()) }
+        guard let wv = host?.webView else { return done(false) }
+        wv.callAsyncJavaScript(
+            "const s = window.__rigShell; return !!(s && typeof s.performLocked === 'function' && s.performLocked());",
+            arguments: [:], in: nil, in: .page) { r in
+            if case .success(let v) = r { done(v as? Bool == true) } else { done(false) }
+        }
+    }
+
     /// Updates that are going in right now.
     private var updating = Set<String>()
-    /// The user's own installs, which have a bar.
-    private var bars = Set<String>()
-
-    /// PLUGSOUNDS: the size of the sounds that would come after `e`; nil: none, or it is said that they aren't wanted.
-    private func soundsToCome(_ e: RigPluginCatalogEntry) -> Int? { store?.packWanted(e.id) == false ? nil : e.pack?.size }
 
     /// PLUGSOUNDS: the package just downloaded for `id`, once.
     func takeDownloaded(_ id: String) -> Int64? { downloaded.removeValue(forKey: id) }
 
-    func cancelInstall(_ id: String) { if bars.contains(id) { installing[id]?.cancel() } }
+    func cancelInstall(_ id: String) {
+        guard let d = installing[id] else { return }
+        if plugins?.work[id]?.auto == true { declined[id] = coming[id] }
+        d.cancel()
+    }
+    /// The version each download is.
+    private var coming: [String: String] = [:]
 
-    private func fetch(_ entry: RigPluginCatalogEntry,
+    /// Its work (RigPlugins.setWork) stays at `checking` when it ends: the caller says what comes next, or that it is over.
+    private func fetch(_ entry: RigPluginCatalogEntry, auto: Bool = false,
                        _ done: @escaping (Result<RigPluginStore.Staged, RigPluginFilesError>) -> Void) {
         guard let store else { return }
         let work = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
             .appendingPathComponent("rig-plugin-\(UUID().uuidString)", isDirectory: true)
         NSLog("rig plugins: downloading %@ %@", entry.id, entry.version)
+        // PLUGSOUNDS: one bar for the plugin and the sounds that will come after it
+        let sounds = Int64(plugins?.packs?.toCome(entry, auto: auto) ?? 0)
+        var now = RigPluginWork(step: .downloading, total: Int64(entry.size) + sounds, sounds: sounds, auto: auto)
+        plugins?.setWork(entry.id, now)
+        coming[entry.id] = entry.version
         installing[entry.id] = RigPluginPackage.fetch(entry, store: store, rigVersion: rigVersion,
                                                       downloadBase: downloadBase, work: work, userAgent: userAgent,
                                                       progress: { [weak self] got, _ in
-            // PLUGSOUNDS: one bar for the plugin and the sounds that will come after it
-            guard let self, self.bars.contains(entry.id) else { return }
-            self.plugins?.pushProgress(entry.id, got: got, total: Int64(entry.size + (self.soundsToCome(entry) ?? 0)))
+            now.got = got
+            self?.plugins?.setWork(entry.id, now)
+        }, checking: { [weak self] in
+            now.step = .checking
+            self?.plugins?.setWork(entry.id, now)
         }) { [weak self] r in
             try? FileManager.default.removeItem(at: work)
             self?.installing.removeValue(forKey: entry.id)
+            self?.coming.removeValue(forKey: entry.id)
             if case .failure(let e) = r { NSLog("rig plugins: %@ not installed: %@", entry.id, e.message) }
             done(r)
         }
@@ -631,13 +791,28 @@ final class RigPluginCatalogHost {
     /// fetched, one at a time.
     private func planUpdates() {
         guard let c = current, let store else { return }
+        guard reopening.isEmpty else { return afterReopen.append { [weak self] in self?.planUpdates() } }
+        // 2.14: what waits and isn't what the catalogue names any more goes: a newer version is out, or it was withdrawn
+        for (id, u) in pending.merging(aside, uniquingKeysWith: { a, _ in a }) where u.sha != nil {
+            let e = installedVersions()[id].flatMap { c.update(id, installed: $0, rigVersion: rigVersion) }
+            if let e, copy(of: e) != nil { continue }
+            NSLog("rig plugins: %@ %@ that waited goes: %@", id, u.staged.manifest.version, e.map { "\($0.version) is out" } ?? "not offered any more")
+            dropPending(id)
+        }
         let todo = store.list(rigVersion: rigVersion).filter { p in
             guard route(p) == .catalogue, autoUpdate(p) == true,
-                  installing[p.id] == nil, pending[p.id] == nil,
-                  let e = c.update(p.id, installed: p.manifest.version, rigVersion: rigVersion) else { return false }
+                  installing[p.id] == nil, pending[p.id] == nil, !updating.contains(p.id),
+                  let e = c.update(p.id, installed: p.manifest.version, rigVersion: rigVersion),
+                  declined[p.id] != e.version else { return false }
             return needsOK[p.id] != e.version
         }
-        next(todo[...])
+        // 2.14: one that is here already (the switch was off until now) isn't fetched again
+        for p in todo {
+            guard let e = c.update(p.id, installed: p.manifest.version, rigVersion: rigVersion), let u = copy(of: e) else { continue }
+            aside.removeValue(forKey: p.id)
+            offer(u.staged, .catalogue, sha: u.sha)
+        }
+        next(todo.filter { pending[$0.id] == nil && aside[$0.id] == nil }[...])
     }
 
     private func next(_ todo: ArraySlice<RigInstalledPlugin>) {
@@ -647,11 +822,17 @@ final class RigPluginCatalogHost {
         guard let e = current?.update(p.id, installed: p.manifest.version, rigVersion: rigVersion) else {
             return next(todo.dropFirst())
         }
-        fetch(e) { [weak self] r in
+        guard installing[p.id] == nil, !updating.contains(p.id) else { return next(todo.dropFirst()) } // the user was quicker
+        fetch(e, auto: true) { [weak self] r in
             guard let self else { return }
-            guard case .success(let staged) = r else { return self.next(todo.dropFirst()) }
-            self.offer(staged, .catalogue) { [weak self] in self?.next(todo.dropFirst()) }
+            self.plugins?.setWork(p.id, nil)
+            guard case .success(let staged) = r else {
+                self.plugins?.changed()
+                return self.next(todo.dropFirst())
+            }
+            self.offer(staged, .catalogue, sha: e.sha256, base: Int64(e.size)) { [weak self] in self?.next(todo.dropFirst()) }
         }
+        plugins?.changed()
     }
 
     private func scheduleQuiet() {
@@ -664,7 +845,7 @@ final class RigPluginCatalogHost {
 
     /// Asks the page whether now is a quiet moment; applies the pending updates if so.
     private func tryQuiet() {
-        guard !pending.isEmpty || plugins?.packs?.waiting == true else {
+        guard !pending.isEmpty || soundsWait else {
             quietTimer?.invalidate()
             quietTimer = nil
             return
@@ -695,6 +876,7 @@ final class RigPluginCatalogHost {
             if let s = plugins.runner(id)?.state, [.starting, .stopping, .restarting].contains(s) { continue }
             pending.removeValue(forKey: id)
             updating.insert(id)
+            plugins.setWork(id, RigPluginWork(step: .installing, auto: true))
             let wasRunning = plugins.runner(id).map { RigPlugins.live($0.state) } ?? false
             var wasEnabled = store.isEnabled(id)
             let had = store.approved(id) == nil ? nil : (try? store.load(id, rigVersion: rigVersion).get())?.manifest.permissions
@@ -703,7 +885,7 @@ final class RigPluginCatalogHost {
                 guard let v = self?.verdict(u.staged, u.route) else { return .init(code: "failed", message: "closing") }
                 switch v {
                 case .install: return nil
-                case .ask:
+                case .ask: // (commitStaged discards it)
                     self?.needsOK[id] = u.staged.manifest.version
                     return .init(code: "ask", message: "it asks for more")
                 case .no(let why): return .init(code: "refused", message: why)
@@ -711,6 +893,7 @@ final class RigPluginCatalogHost {
             }, done: { [weak self, weak plugins] r in
                 self?.updating.remove(id)
                 guard let plugins else { return }
+                plugins.setWork(id, nil)
                 switch r {
                 case .success(let p):
                     NSLog("rig plugins: %@ updated to %@ at a quiet moment", id, p.manifest.version)
@@ -729,14 +912,17 @@ final class RigPluginCatalogHost {
         }
         // PLUGSOUNDS: sounds that were made ready by themselves (the plugin was updated before)
         for id in plugins.packs?.held.keys.sorted() ?? []
-        where pending[id] == nil && !updating.contains(id) && plugins.updateBusy?(id) != true {
+        where pending[id] == nil && aside[id] == nil && !updating.contains(id) && plugins.updateBusy?(id) != true {
             plugins.packs?.putHeld(id)
         }
-        if pending.isEmpty, plugins.packs?.waiting != true {
+        if pending.isEmpty, !soundsWait {
             quietTimer?.invalidate()
             quietTimer = nil
         }
     }
+
+    /// Sounds that are ready for a quiet moment (not those of a version that waits for the user).
+    private var soundsWait: Bool { plugins?.packs?.held.keys.contains { aside[$0] == nil } == true }
 
     /// PLUGSOUNDS: a plugin's sounds are ready and wait for a quiet moment.
     func packReady() { scheduleQuiet() }
@@ -752,8 +938,10 @@ final class RigPluginCatalogHost {
     }
 
     private func discardPending() {
-        for u in pending.values { store?.discard(u.staged) }
+        // 2.14: a download stays (keepWaiting); a copy of the user's own folder is made again
+        for u in Array(pending.values) + Array(aside.values) where u.sha == nil { store?.discard(u.staged) }
         pending = [:]
+        aside = [:]
     }
 }
 #endif

@@ -297,10 +297,16 @@ final class RigHost: NSObject, ObservableObject {
         let sounds = RigPluginSounds(plugins: p) // SOUNDS (API 1.2): a plugin's recordings (chains runEvent)
         shellRouter.register(sounds)
         pluginSounds = sounds
-        p.updateBusy = { [weak play, weak sounds, weak windows, weak imp] id in // PLUGAUTO (D80)
-            play?.playing.isEmpty == false || sounds?.playing.values.contains { !$0.ids.isEmpty } == true
-                || windows?.windows[id] != nil || imp?.runs[id].map { !$0.ended } == true
+        p.updateWaits = { [weak play, weak sounds, weak windows, weak imp] id in // PLUGAUTO (D80), 2.14: and why
+            let on = Set(play?.playing.keys.map { $0 } ?? []).union(sounds?.playing.filter { !$0.value.ids.isEmpty }.keys.map { $0 } ?? [])
+            var out: [String] = []
+            if windows?.windows[id] != nil { out.append("window") }
+            if imp?.runs[id].map({ !$0.ended }) == true { out.append("import") }
+            if on.contains(id) { out.append("plays") }
+            if on.contains(where: { $0 != id }) { out.append("others") }
+            return out
         }
+        p.updateBusy = { [weak p] id in p?.updateWaits?(id).isEmpty == false }
         // PLUGCARD (D81): the popover's cards follow what plays
         play.sounding = { [weak panels] id, why in panels?.sounding(id, why) }
         sounds.sounding = { [weak panels] id, why in panels?.sounding(id, why) }

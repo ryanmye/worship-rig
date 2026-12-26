@@ -13,6 +13,10 @@ func testAutoUpdate(_ scratch: String) {
     try! fm.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: root) }
     testAutoCheck(root.appendingPathComponent("check"))
+    testReuse(root.appendingPathComponent("reuse"))
+    testWaiting(root.appendingPathComponent("waiting"))
+    testWaitingSounds(root.appendingPathComponent("sounds"))
+    testSoundsToCome()
     testAutoStore(root.appendingPathComponent("store"))
     testFolderLook(root.appendingPathComponent("look"))
     testFolderWatch()
@@ -40,6 +44,146 @@ private func folder(_ dir: URL, _ id: String, _ version: String, perms: [String:
     writePlugin(dir, id: id, version: version, perms: perms)
     try! Data(main.utf8).write(to: dir.appendingPathComponent("main.js"))
     if signed { signFolder(dir, id: id, version: version) }
+}
+
+/// 2.14: Update takes the copy that waits, if it is the package the catalogue names now.
+private func testReuse(_ root: URL) {
+    let store = RigPluginStore(root: root.appendingPathComponent("Plugins"), persist: false)
+    let src = root.appendingPathComponent("src"), id = "org.example.reuse"
+    func entry(_ v: String, _ sha: String, id e: String? = nil) -> RigPluginCatalogEntry {
+        .init(id: e ?? id, name: "R", version: v, minRig: "2.0.0", description: "", kind: "integration",
+              zipURL: URL(string: "https://github.com/x.zip")!, sha256: sha, size: 1, permissionsSummary: [])
+    }
+    folder(src, id, "1.2.0", signed: true)
+    let s = try! store.stage(from: src, rigVersion: "2.0.0", requireSigned: true)
+    typealias A = RigPluginAutoUpdate
+    expect(A.reuses(s, sha: "aa", entry: entry("1.2.0", "aa")), "the very package: no second download")
+    expect(!A.reuses(s, sha: "aa", entry: entry("1.3.0", "aa")), "a newer version is out")
+    expect(!A.reuses(s, sha: "aa", entry: entry("1.2.0", "bb")), "the package was replaced")
+    expect(!A.reuses(s, sha: "aa", entry: entry("1.2.0", "aa", id: "org.example.other")), "another plugin")
+    expect(!A.reuses(s, sha: nil, entry: entry("1.2.0", "aa")), "a copy from a folder is no package")
+    store.discard(s)
+    folder(src, id, "1.2.0")
+    let u = try! store.stage(from: src, rigVersion: "2.0.0")
+    expect(!A.reuses(u, sha: "aa", entry: entry("1.2.0", "aa")), "not signed: never")
+    store.discard(u)
+}
+
+/// 2.14: a download that waits is there after a restart, checked again from nothing.
+private func testWaiting(_ root: URL) {
+    let fm = FileManager.default
+    let plugins = root.appendingPathComponent("Plugins"), src = root.appendingPathComponent("src"), id = "org.example.waits"
+    let base = plugins.appendingPathComponent(id)
+    func entry(_ v: String = "1.2.0", _ sha: String = "aa") -> RigPluginCatalogEntry {
+        .init(id: id, name: "W", version: v, minRig: "2.0.0", description: "", kind: "integration",
+              zipURL: URL(string: "https://github.com/x.zip")!, sha256: sha, size: 1, permissionsSummary: [])
+    }
+    func hidden() -> [String] { ((try? fm.contentsOfDirectory(atPath: base.path)) ?? []).filter { $0.hasPrefix(".") }.sorted() }
+    func staged(_ store: RigPluginStore, _ v: String = "1.2.0") -> RigPluginStore.Staged {
+        folder(src, id, v, signed: true)
+        return try! store.stage(from: src, rigVersion: "2.0.0", requireSigned: true)
+    }
+    /// A run that ends with one waiting, then `touch` its folder, then the next launch.
+    func again(_ e: RigPluginCatalogEntry?, _ touch: (URL) -> Void = { _ in }) -> Result<RigPluginStore.Staged, RigPluginFilesError>? {
+        try? fm.removeItem(at: plugins)
+        let first = RigPluginStore(root: plugins, persist: false)
+        let s = staged(first)
+        first.keepWaiting(s, sha: "aa")
+        touch(s.staging)
+        let next = RigPluginStore(root: plugins, persist: false)
+        return next.waitingAtLaunch()[id].map { next.reopen(id, $0, entry: e, rigVersion: "2.0.0") }
+    }
+    func gone(_ r: Result<RigPluginStore.Staged, RigPluginFilesError>?, _ what: String) {
+        guard case .failure = r else { return failures.append("\(what): \(String(describing: r))") }
+        expect(hidden() == [], "\(what): deleted, \(hidden())")
+    }
+    if case .success(let s) = again(entry()) {
+        expect(s.manifest.version == "1.2.0" && s.keyId == "test-unit" && s.hashes["main.js"] != nil, "kept over a restart")
+        let store = RigPluginStore(root: plugins, persist: false)
+        let p = try? store.commit(s, origin: "catalogue")
+        expect(p?.manifest.version == "1.2.0" && p?.signed == true && hidden() == [], "and installed as it is: \(hidden())")
+        if case .success = store.load(id, rigVersion: "2.0.0") {} else { failures.append("the kept copy doesn't load") }
+    } else { failures.append("not kept: \(String(describing: again(entry())))") }
+
+    gone(again(entry()) { try! Data("evil();".utf8).write(to: $0.appendingPathComponent("main.js")) }, "a changed file")
+    gone(again(entry()) { try! Data("x".utf8).write(to: $0.appendingPathComponent("extra.js")) }, "a file more")
+    gone(again(entry()) { try! fm.removeItem(at: $0.appendingPathComponent("main.js")) }, "a file less")
+    gone(again(entry()) { try! fm.removeItem(at: $0.appendingPathComponent("SIGNATURE.json")) }, "no signature")
+    gone(again(entry()) {
+        let u = $0.appendingPathComponent("main.js")
+        try! fm.removeItem(at: u)
+        try! fm.createSymbolicLink(atPath: u.path, withDestinationPath: "/etc/hosts")
+    }, "a link in it")
+    gone(again(entry()) { d in // signed, but another version than the hint says
+        folder(d, id, "1.1.0", signed: true)
+    }, "an older signed one in its place")
+    gone(again(entry("1.3.0", "bb")), "a newer version is out")
+    gone(again(entry("1.2.0", "bb")), "the package was replaced")
+    gone(again(nil), "withdrawn meanwhile: the catalogue names nothing")
+
+    // a download that was cut short has no hint; one a plugin; a hint that points elsewhere is none
+    try? fm.removeItem(at: plugins)
+    let store = RigPluginStore(root: plugins, persist: false)
+    let half = staged(store)
+    let one = staged(store), two = staged(store, "1.3.0")
+    store.keepWaiting(one, sha: "aa")
+    store.keepWaiting(two, sha: "bb")
+    expect(!fm.fileExists(atPath: one.staging.path) && store.waiting(id)?.version == "1.3.0", "one a plugin: the one before goes")
+    let next = RigPluginStore(root: plugins, persist: false), w = next.waitingAtLaunch()
+    RigPluginStore.installQueue.sync {}
+    expect(w[id]?.folder == two.staging.lastPathComponent && !fm.fileExists(atPath: half.staging.path) && hidden().count == 2,
+           "what was cut short goes at launch: \(hidden())")
+    next.discard(two)
+    expect(hidden() == [] && next.waiting(id) == nil, "discarded: the hint goes too")
+    try! JSONSerialization.data(withJSONObject: ["id": id, "version": "1.2.0", "sha256": "aa", "folder": "../../src"])
+        .write(to: base.appendingPathComponent(".waiting.json"))
+    expect(next.waiting(id) == nil && next.waitingAtLaunch().isEmpty, "a hint can't point out of its folder")
+}
+
+/// 2.14: its sounds too: read again, every file; only from a work folder of ours in My Samples.
+private func testWaitingSounds(_ root: URL) {
+    let fm = FileManager.default
+    try! fm.createDirectory(at: root, withIntermediateDirectories: true)
+    func made(_ text: String = "tone") -> URL {
+        let d = RigPluginPack.makeWork(root)!.appendingPathComponent("Bells")
+        try! fm.createDirectory(at: d, withIntermediateDirectories: true)
+        try! Data(text.utf8).write(to: d.appendingPathComponent("a.wav"))
+        try! Data("{}".utf8).write(to: d.appendingPathComponent("manifest.json"))
+        return d
+    }
+    let d = made(), digest = RigPluginPack.contents(d)!.digest
+    let spec = RigPluginPackSpec(name: "Bells", version: "1.0.0", files: digest, bytes: 1, earlier: [], url: nil, sha256: nil, size: nil)
+    let other = made()
+    RigPluginPack.leftovers(root, keep: [RigPluginPack.waitingWork(d, in: [root])!.path])
+    expect(fm.fileExists(atPath: d.path) && !fm.fileExists(atPath: other.path), "what waits stays at launch, the rest goes")
+    expect(RigPluginPack.reopen(d, spec: spec, in: [root])?.digest == digest, "sounds kept over a restart")
+    expect(RigPluginPack.reopen(d, spec: spec, in: [root.appendingPathComponent("else")]) == nil, "not from another place")
+    expect(RigPluginPack.waitingWork(root.appendingPathComponent("Mine/Bells"), in: [root]) == nil, "never a folder that isn't ours")
+    try! Data("other".utf8).write(to: d.appendingPathComponent("a.wav"))
+    expect(RigPluginPack.reopen(d, spec: spec, in: [root]) == nil, "a changed recording")
+}
+
+/// 2.14: the bar counts the sounds only when they really come.
+private func testSoundsToCome() {
+    typealias A = RigPluginAutoUpdate
+    let next = RigPluginCatalogEntry.Pack(name: "Bells", version: "1.3.0", size: 91)
+    func have(_ v: String, _ name: String = "Bells") -> RigPluginPackRecord { .init(name: name, version: v, digest: "d", dir: "/x", files: [:]) }
+    expect(A.soundsToCome(next, wanted: true, have: have("1.3.0"), found: .current) == nil, "here already")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.3.0"), found: nil) == nil, "here, not looked at yet")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.4.0"), found: .current) == nil, "a later one is here")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.2.0"), found: .current) == 91, "older than the new version wants")
+    expect(A.soundsToCome(next, wanted: nil, have: have("0.0.0"), found: .older) == 91, "an earlier one, put there by hand")
+    expect(A.soundsToCome(next, wanted: true, have: nil, found: RigPluginPack.Found.none) == 91, "missing")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.3.0"), found: RigPluginPack.Found.none) == 91, "the folder went")
+    expect(A.soundsToCome(next, wanted: nil, have: nil, found: nil) == 91, "a first install: they come after the yes")
+    expect(A.soundsToCome(next, wanted: nil, have: nil, found: nil, auto: true) == nil, "by itself nothing comes unasked")
+    expect(A.soundsToCome(next, wanted: false, have: nil, found: nil) == nil, "the user said no")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.2.0"), found: .changed) == nil, "the user's own folder stays")
+    expect(A.soundsToCome(next, wanted: true, have: have("1.2.0"), found: .current, held: "1.3.0") == nil, "ready, waits with the update")
+    expect(A.soundsToCome(nil, wanted: true, have: nil, found: nil) == nil, "it brings none")
+    let w = RigPluginWork(step: .checking, got: 5, total: 9, sounds: 4, auto: true).view
+    expect(w["step"] as? String == "checking" && w["auto"] as? Bool == true && (w["total"] as? NSNumber)?.intValue == 9
+           && (w["sounds"] as? NSNumber)?.intValue == 4, "what Settings hears of it")
 }
 
 private func testAutoCheck(_ root: URL) {
