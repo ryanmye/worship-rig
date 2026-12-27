@@ -29,6 +29,9 @@
 // how often; its messages come through RigBus to `phone`, and what phones may see goes back by `publishPhones`: nothing
 // while no plugin plays and no phone has a card open. A phone's input goes to the plugin as the panel's does but never as
 // the user's own (RigPluginSession.phoneInput), and its Start doesn't forgive a plugin that keeps crashing.
+//
+// PAUSEKEY (Rig 2.14.3, D116): RigPluginNowPlaying hears the same of what plays, for the Mac's play/pause key; it reads the
+// plugin's name for what plays off its card and starts it again with the card's Start button (`press`).
 #if os(macOS)
 import AppKit
 import Foundation
@@ -55,6 +58,8 @@ final class RigPluginPanels: NSObject, RigShellFeature {
     private var phonesPending = false
     /// [id, title, name] of `phones.able`.
     private var phoneNames: [[String]] = []
+    /// PAUSEKEY (D116)
+    weak var nowPlaying: RigPluginNowPlaying?
     /// The list last pushed (so an unchanged list costs the page nothing).
     private var pushed: [[String: Any]]?
     private var pushPending = false
@@ -150,6 +155,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         if ["stopping", "stopped", "failed", "suspended", "restarting"].contains(name) {
             cards.heard(r.id, on: false, why: "ended")
             phones.heard(r.id, on: false, why: "ended")
+            nowPlaying?.ended(r.id)
         }
         cardChanged(r.id)
         listChanged()
@@ -210,6 +216,35 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         phones.heard(id, on: on, why: why)
         cardChanged()
         phonesChanged()
+        nowPlaying?.heard(id, on: on, why: why)
+    }
+
+    // MARK: the Mac's play/pause key (PAUSEKEY)
+
+    /// `id`'s panel as the plugin last sent it (nil: it isn't running).
+    func items(_ id: String) -> [[String: Any]]? {
+        guard let r = plugins?.runner(id), r.state == .running else { return nil }
+        return r.session?.panel.items
+    }
+
+    /// A plugin may send no updates to a panel nobody sees. It is told that the panel shows, and at once that it doesn't: what
+    /// changed meanwhile comes, once, and nothing after it.
+    func peek(_ id: String) {
+        guard !isShown(id), let r = plugins?.runner(id), r.state == .running, let s = r.session,
+              let on = s.panelShown(true), let off = s.panelShown(false) else { return }
+        bump("peek")
+        r.deliver(on)
+        r.deliver(off)
+    }
+
+    /// The key pressed a button of the plugin's card. As a phone's press, it isn't the user's input in Rig: the plugin's
+    /// window stays closed.
+    func press(_ id: String, _ item: String) -> Bool {
+        guard let r = plugins?.runner(id), r.state == .running, let s = r.session,
+              let ev = s.panelInput(item, nil, now: now) else { return false }
+        r.deliver(ev)
+        cardChanged(id)
+        return true
     }
 
     /// The popover opened or closed.
@@ -266,6 +301,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
     /// Something on `id`'s card may have changed (nil: on the list): to an open popover, at most every 50 ms.
     private func cardChanged(_ id: String? = nil) {
         if id == nil || phones.open.contains(id!) { phonesChanged() }
+        if let id { nowPlaying?.changed(id) }
         guard cards.isOpen, !cardsPending, id == nil || cards.list.contains(where: { $0.id == id }) else { return }
         cardsPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in

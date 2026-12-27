@@ -174,3 +174,17 @@ test('createPluginActions.sound: made on the first call, never for an end; dispo
   pa.dispose();
   assert.deepEqual(calls, [['play', 'org.example.p/rain'], ['stop', 'org.example.p']]);
 });
+
+test('PAUSEKEY: the Mac’s pause key: this plugin’s sounds fade and it hears why; the others play on', async () => {
+  const r = rig();
+  await r.play('rain');
+  await r.play('sea', r.from('q'));
+  r.take();
+  assert.deepEqual(await r.host.handle(r.from(), { op: 'fade', secs: 4 }), { ok: true, value: null });
+  assert.deepEqual(r.take(), [{ action: 'stop', owner: 'p', fade: 4 }]);
+  assert.deepEqual(r.events, [['p', 1, 'sounds.stopped', { reason: 'fade' }]]);
+  assert.deepEqual(r.host.playing, { p: [], q: ['sea'] });
+  await r.host.handle(r.from(), { op: 'fade', secs: 4 });
+  assert.equal(r.events.length, 1, 'nothing plays: nothing to say');
+  assert.deepEqual(await r.play('rain'), { ok: true, value: null }, 'it may start again at once');
+});

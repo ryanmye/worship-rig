@@ -104,6 +104,24 @@ final class RigPluginPlay: NSObject, RigShellFeature {
         }
     }
 
+    /// PAUSEKEY (D116): the Mac's pause key. What `id` plays fades away and it hears play.stopped {reason: fade}, from the
+    /// page as at a Fade out. `done`: whether the page took it. False: it has no session open.
+    func fade(_ id: String, secs: Double, _ done: @escaping (Bool) -> Void) -> Bool {
+        guard let session = playing[id] else { return false }
+        bump("faded")
+        page(["plugin": id, "session": session], ["op": "fade", "secs": secs]) { done($0?["ok"] as? Bool == true) }
+        return true
+    }
+
+    /// PAUSEKEY: a plugin that waits for the player to finish hears the same, as after a Fade out: it stays quiet until it is
+    /// started again.
+    func rest(_ id: String) {
+        guard let session = runs.heard[id], playing[id] == nil, let r = plugins?.runner(id), r.runSession == session,
+              r.state == .running else { return }
+        bump("rested")
+        r.deliver(["v": 1, "t": "event", "name": "play.stopped", "data": ["reason": "fade"]])
+    }
+
     /// The main page reloaded (RigHost.pageDidCommit): its play sessions are gone with it, and the core released
     /// every note (`play panic`). Each plugin that plays, or waits to play again, is told.
     func pageReloaded() {

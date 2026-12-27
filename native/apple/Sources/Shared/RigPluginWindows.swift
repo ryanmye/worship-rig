@@ -74,6 +74,9 @@ final class RigPluginWindows: NSObject, RigShellFeature {
         windows.values.forEach { $0.close(reason) }
     }
 
+    /// PAUSEKEY (D116): a click or a key in the plugin's window.
+    var used: ((String) -> Void)?
+
     // MARK: the plugin's calls (the session has checked them)
 
     private func call(_ r: RigPluginRunner, _ method: String, _ args: [String: Any],
@@ -269,7 +272,11 @@ final class RigPluginWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler,
         w.contentView = wv
         w.delegate = self
         w.onEsc = { [weak self] in self?.owner?.panic() }
-        w.onInput = { [weak self] in self?.runner?.windowInput() }
+        w.onInput = { [weak self] in
+            guard let self else { return }
+            self.runner?.windowInput()
+            self.owner?.used?(self.id)
+        }
         window = w
         // a saved frame is the user's own; screens: Rig's window's first
         let mine = owner?.plugins?.host?.webView.window?.screen ?? NSScreen.main

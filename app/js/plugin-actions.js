@@ -356,6 +356,9 @@ export function createPluginActions(o) {
  * within a second were played together.
  * AFTERGLOW (Rig 2.9, API 1.7, D97): a session opened with `away` leaves faster than its places' own release: when the
  * player plays, or the plugin stops, the level of its notes goes to 0 within that many seconds (the player's never move).
+ * PAUSEKEY (Rig 2.14.3, D116): Swift's {op:'fade', secs}: the Mac's pause key, for this one plugin. Its notes are released and
+ * their level goes to 0 within `secs` (the player's never move), and it hears play.stopped {reason:'fade'}, as after
+ * Fade out: the user ended it, it stays quiet until it is started again.
  * @param {(id:string, session:number, name:string, data:object) => void} [o.emit] an event for the plugin (to Swift)
  * @param {(reason:'panic'|'fade', except:string|null) => void} [o.emitAll] play.stopped {reason} for every plugin that
  *   has played in its run, but for `except` (to Swift, which knows the runs)
@@ -450,10 +453,11 @@ export function createPlayHost(o) {
     send(s.sched.due(sec() + caps.lookaheadSec));
   };
   /** End the session: release (or, after a PANIC / restart, forget) every note; tell the plugin unless it asked. */
-  const end = (reason, { release = true, quiet = false } = {}) => {
+  const end = (reason, { release = true, quiet = false, away = 0 } = {}) => {
     if (!s) return;
     const t = sec();
-    if (s.away && release && (reason === 'player' || reason === 'plugin')) leave(s.away);
+    if (away) leave(away);
+    else if (s.away && release && (reason === 'player' || reason === 'plugin')) leave(s.away);
     send(release ? s.sched.releaseAll(t) : s.sched.forget(t), !release);
     levelBack();
     if (!quiet) tell('play.stopped', { reason });
@@ -573,6 +577,9 @@ export function createPlayHost(o) {
         return { ok: true, value: null };
       case 'end':
         if (s && s.id === id) end('stopped', { quiet: true });
+        return { ok: true, value: null };
+      case 'fade': // PAUSEKEY (D116)
+        if (s && s.id === id && !s.fading) end('fade', { away: req.secs > 0 ? req.secs : 0 });
         return { ok: true, value: null };
       case 'config':
         if (s && s.id === id) s.under = req.under === true;
@@ -750,7 +757,8 @@ export const SOUND_RULES = Object.freeze({
  *     PLAY_CAPS.underHoldSec after the last note;
  *   - 'panic', 'fade': the core's word (its `sound` event, in order with its answers);
  *   - 'audio': the audio restarted;
- *   - Swift's {op:'end'}: the run ended (Swift tells the core itself too). No event then.
+ *   - Swift's {op:'end'}: the run ended (Swift tells the core itself too). No event then;
+ *   - Swift's {op:'fade', secs}: the Mac's pause key (PAUSEKEY, D114): it fades, the plugin hears 'fade'.
  * A song switch changes nothing.
  * @param {object} o
  * @param {object} o.controller controller.js (canPlaySounds, pluginSound, onPlayerNote, events 'sound', 'statechange')
@@ -906,6 +914,9 @@ export function createSoundHost(o) {
           stopAll(id, run, null, 0);
           runs.delete(id);
         }
+        return { ok: true, value: null };
+      case 'fade': // PAUSEKEY (D116): the Mac's pause key, for this one plugin
+        if (run) stopAll(id, run, 'fade', req.secs > 0 ? req.secs : 0);
         return { ok: true, value: null };
       case 'config':
         if (run) {

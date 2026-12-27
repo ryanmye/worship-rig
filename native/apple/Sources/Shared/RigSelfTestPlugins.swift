@@ -201,6 +201,11 @@ final class RigSelfTestPlugins {
                                             allow: { [weak self] id in self?.allow(p, id) })
                 return step.run { [self] in finish(done) }
             }
+            if RigSelfTestKey.dir != nil { // PAUSEKEY: a real plugin and the Mac's Now Playing, nothing else
+                let step = RigSelfTestKey(host: host, report: report, plugins: p,
+                                          allow: { [weak self] id in self?.allow(p, id) })
+                return step.run { [self] in finish(done) }
+            }
             rowInstall { [self] in
                 rowEscape { [self] in
                     rowBridge { [self] in

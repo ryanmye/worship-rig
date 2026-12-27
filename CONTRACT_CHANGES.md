@@ -19349,3 +19349,23 @@ Measured (M4, offline, low-resource mode on, % of one performance core; `rig_rep
 
 Tests: ctest `surround` (low-resource mode: the same bytes), unit/plugins/surround (both cases through the controller, a start, another output), settings "SURROUND", ui-v6 panels
 "SURROUND", self-test `plugins-surround` (both, pressed from a plugin).
+
+## The Mac's play/pause key pauses a plugin's music (2.14.3, D116)
+
+While a plugin with a player plays, Rig takes part in macOS's Now Playing (MPRemoteCommandCenter, MPNowPlayingInfoCenter). No event tap, no permission.
+
+- **`RigPluginNowPlaying.swift`** (macOS) and **`RigPluginNowPlayingPolicy.swift`** (the rules, pure). It hears what the menu bar's card hears (`RigPluginPanels.sounding`). A plugin has
+  a player when its card has a button with `pressed`: any other plugin never touches Now Playing. Commands: play, pause, togglePlayPause; the others are disabled.
+- **Pause** is a new host-only op on the page, `{op: 'fade', secs}`, for `pluginPlay` and `pluginSound`, for that one plugin: its notes are released and their level goes to 0 within 4 s
+  (the player's never move), its sounds fade as long, and it hears `play.stopped` / `sounds.stopped {reason: "fade"}`, as after Fade out. Unlike Fade out it may start again at once.
+  A plugin that waits for the player to finish hears `play.stopped {reason: "fade"}` too, and stays quiet. **No change in the plugin API.**
+- **Play** presses the card's `pressed` button (`panel.input`, never as the user's own input in Rig: no window opens), and only after the key's own pause.
+- **Rig claims the key** when such a plugin starts to play, and keeps it for ten minutes after the key's pause (one timer, wall clock). Stop, PANIC, Fade out, a sleep timer or a plugin that ends
+  give it up at once. While nothing of this holds, nothing is registered and there is no timer.
+- **`rig_apple_now_playing.m`** loads the MediaPlayer framework at run time, when the first such plugin plays; the app doesn't link it (test `native-shell/now-playing-load`).
+- **What it shows**: title, the label picked in the card's first choice (Ambient: the mood); artist, the plugin's name; picture, `icon.png` from the plugin's folder (optional; a square PNG of 128 to 2048
+  pixels, at most 1 MB, read with the same SHA-256 check as every file, drawn once at 512), else a plain picture with a note. The app's name or small badge is macOS's.
+- **`RigPluginPanels.peek`**: a plugin whose panel is hidden may send no updates, so when it starts to play, and a second after the user used its window or one of its exports, it gets
+  `panel.shown {true}` and at once `{false}`: what changed comes once.
+
+Tests: swift-unit `testNowPlaying`, `testPluginPicture`; unit/plugins/play and sounds ("PAUSEKEY").
