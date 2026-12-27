@@ -19304,3 +19304,28 @@ Measured (M4, a server on this Mac): Ambient 1.9.0 to 1.9.1 is 917,335 bytes in 
 
 Tests: swift-unit `testDelta` and "DELTA" (servers with and without Range, one that lies, changes, drops the line; `RIG_DELTA_ZIPS=<old>:<new>` for two real releases);
 unit/plugins/update-words, sound-packs; settings "Plugins (DELTA, 2.14.1)"; self-test `plugins-packs` (stepLess).
+
+## Surround can always be pressed (2.14.2, D75)
+
+With low-resource mode on, Headphones played as Speakers and a plugin was told `speakers`, so in the plugin's window the press seemed to do nothing. Under Mono output the switch
+was grey, and `surround.set` answered `off`.
+
+- **Core**: `config {surround}` answers, and plays, the mode as asked for, also with `lowResource`; Mono output still turns it off. No new field, minor and contract version stay.
+- **Controller**: `surroundState().mode` is the choice, or `off` under Mono output. `setSurround('headphones' | 'speakers')` under Mono output sets `settings.monoOutput` false
+  after the choice, so the core goes from off straight to it, and emits `mono-off {surround}` (main.js: a toast, "Mono output is off now."). `setSurround('off')`, a kept choice, a start
+  and another output don't touch Mono output.
+- **`views/surround-switch.js`** shows what plays (Off under Mono output) and is never disabled; its line then says "Mono output is on. Headphones or Speakers turns it off."
+  `SURROUND_LOW` is gone.
+- **Plugins**: `surround.set` right after the user's input answers the mode that was asked for; `surround.changed` says one change. The gate in Swift (2 s, once per input) is as it was.
+
+Measured (M4, offline, low-resource mode on, % of one performance core; `rig_replay`, four minutes of Ambient 1.10.1, the least of three runs):
+
+| | Speakers (what played before) | Headphones |
+|---|---|---|
+| Night | 3.3 | 3.8 |
+| Alley | 3.7 | 4.4 |
+| Space | 3.7 | 4.3 |
+| the worst allowed case (`surround-cpu`: 24 moving places, 4 beds, the largest Room) | 10.1 | 14.0 |
+
+Tests: ctest `surround` (low-resource mode: the same bytes), unit/plugins/surround (both cases through the controller, a start, another output), settings "SURROUND", ui-v6 panels
+"SURROUND", self-test `plugins-surround` (both, pressed from a plugin).

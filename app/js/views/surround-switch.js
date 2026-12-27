@@ -11,13 +11,12 @@ export const SURROUND_CHOICES = Object.freeze([
   { value: 'headphones', label: 'Headphones', line: 'Sounds all around you' },
   { value: 'speakers', label: 'Speakers', line: 'Wide and deep' },
 ]);
-export const SURROUND_MONO = 'Off while Mono output is on';
-export const SURROUND_LOW = 'Low-resource mode plays Speakers instead';
+/** Under Mono output nothing is placed; a press of the other two turns it off (controller.setSurround). */
+export const SURROUND_MONO = 'Mono output is on. Headphones or Speakers turns it off.';
 
 /** @param {object} st controller.surroundState() @returns {string} the line under the switch */
 export function surroundLine(st) {
   if (st.mono) return SURROUND_MONO;
-  if (st.choice === 'headphones' && st.mode === 'speakers') return SURROUND_LOW;
   return (SURROUND_CHOICES.find((c) => c.value === st.choice) || SURROUND_CHOICES[0]).line;
 }
 
@@ -44,8 +43,7 @@ export function surroundSwitch(controller, o = {}) {
   function render() {
     const st = state();
     el.hidden = !st.available;
-    seg.set(st.choice);
-    seg.setDisabled(st.mono);
+    seg.set(st.mode); // what plays: Off under Mono output, so a press of the kept choice counts too
     setText(line, surroundLine(st));
     o.onState?.(st);
   }

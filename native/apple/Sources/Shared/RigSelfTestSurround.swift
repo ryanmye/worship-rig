@@ -7,7 +7,8 @@
 //                     off: a tone placed at the right comes out of both sides alike
 //                     set: refused without the user's input; right after it, Speakers: the tone is on the right
 //                       (surround.changed {speakers}); it is Rig's own setting, kept for the output in use
-//                     mono: Mono output turns it off (surround.changed {off}, both sides alike), and back
+//                     low: in low-resource mode a press of Headphones is Headphones (surround.changed {headphones})
+//                     mono: Mono output turns it off (surround.changed {off}, both sides alike); a press turns that off
 // The `pluginSurround` section of the JSON has the peaks of both sides and the plugin's log.
 #if os(macOS)
 import AudioToolbox
@@ -66,7 +67,9 @@ final class RigSelfTestSurround {
                 let line = logs().last { $0.hasPrefix("ready ") } ?? ""
                 for want in [#""mode":"off""#, #""spots":16"#, "spots ok {\"spots\":1}", "tone ok", "lost invalid"]
                 where !line.contains(want) { bad.append("start: no \(want) in “\(line)”") }
-                stepOff(integ) { [self] in stepSet(integ) { [self] in stepMono { [self] in finish(t, done) } } }
+                stepOff(integ) { [self] in stepSet(integ) { [self] in stepLow(integ) { [self] in stepMono(integ) { [self] in
+                    finish(t, done)
+                } } } }
             }
         }
     }
@@ -102,22 +105,43 @@ final class RigSelfTestSurround {
         }
     }
 
-    private func stepMono(_ next: @escaping () -> Void) {
+    private func stepLow(_ integ: RigPluginIntegrations, _ next: @escaping () -> Void) {
+        page("window.__rig.controller.setLowResource(true); return 1;") { [self] _ in
+            plugins.runner(Self.id)?.userInput()
+            press(integ, "headphones")
+            wait(#"event surround.changed {"mode":"headphones"}"#, "Headphones in low-resource mode") { [self] in
+                page("""
+                    const c = window.__rig.controller, s = c.surroundState(), low = c.status.lowResource;
+                    c.setLowResource(false);
+                    return [String(low), s.choice, s.mode];
+                    """) { [self] v in
+                    if (v as? [String]) != ["true", "headphones", "headphones"] { bad.append("low: \(v ?? "-")") }
+                    next()
+                }
+            }
+        }
+    }
+
+    private func stepMono(_ integ: RigPluginIntegrations, _ next: @escaping () -> Void) {
         page("window.__rig.store.set('settings.monoOutput', true); return 1;") { [self] _ in
             wait(#"event surround.changed {"mode":"off"}"#, "Mono output") { [self] in
                 after(0.4) { [self] in
                     sides(0.4) { [self] l, r in
                         section["mono"] = [l, r]
                         if l < 0.02 || abs(r - l) > 0.05 * max(l, r) { bad.append("mono: the sides give \(l) and \(r)") }
-                        page("""
-                            const { store, controller } = window.__rig;
-                            store.set('settings.monoOutput', false);
-                            const back = controller.surroundState().mode;
-                            controller.setSurround('off');
-                            return back;
-                            """) { [self] v in
-                            if v as? String != "speakers" { bad.append("mono off: \(v ?? "-")") }
-                            next()
+                        plugins.runner(Self.id)?.userInput()
+                        press(integ, "headphones")
+                        wait(#"set ok {"mode":"headphones"}"#, "surround.set under Mono output", from: 1) { [self] in
+                            page("""
+                                const { store, controller } = window.__rig;
+                                const now = [String(store.get().settings.monoOutput), controller.surroundState().mode];
+                                store.set('settings.monoOutput', false);
+                                controller.setSurround('off');
+                                return now;
+                                """) { [self] v in
+                                if (v as? [String]) != ["false", "headphones"] { bad.append("mono: a press gives \(v ?? "-")") }
+                                next()
+                            }
                         }
                     }
                 }
@@ -133,7 +157,8 @@ final class RigSelfTestSurround {
         report.set("pluginSurround", section)
         report.check(Self.row, bad.isEmpty, ms: ms, bad.isEmpty
             ? "a tone placed at the right: both sides alike while off, on the right with Speakers "
-                + "(\(section["speakers"] ?? [])), both alike under Mono output; surround.set only after the user's input"
+                + "(\(section["speakers"] ?? [])), both alike under Mono output, which a press turns off; Headphones in low-resource mode; surround.set only after "
+                + "the user's input"
             : bad.joined(separator: "; "))
         done()
     }
@@ -145,10 +170,11 @@ final class RigSelfTestSurround {
         if (r["ok"] as? Bool) != true { bad.append("press \(name): \(r)") }
     }
 
-    private func wait(_ prefix: String, _ what: String, _ next: @escaping () -> Void) {
+    /// The plugin's log has a line that begins with `prefix`, after the first `from` of them.
+    private func wait(_ prefix: String, _ what: String, from: Int = 0, _ next: @escaping () -> Void) {
         let end = Date().addingTimeInterval(max(0, min(4, left)))
         func tick() {
-            if logs().contains(where: { $0.hasPrefix(prefix) }) { return next() }
+            if logs().filter({ $0.hasPrefix(prefix) }).count > from { return next() }
             if Date() >= end {
                 bad.append("\(what): no “\(prefix)”: \(logs().suffix(4))")
                 return next()
@@ -190,7 +216,8 @@ final class RigSelfTestSurround {
             "api": "1.4", "id": Self.id, "name": "Selftest Surround", "version": "1.0.0", "kind": "integration",
             "minRig": plugins.rigVersion, "entry": "main.js", "author": "Worship Rig self-test", "license": "MIT",
             "permissions": ["play": true, "sounds": true,
-                            "exports": [["name": "speakers", "label": "Surround test: speakers"]]] as [String: Any],
+                            "exports": [["name": "speakers", "label": "Surround test: speakers"],
+                                        ["name": "headphones", "label": "Surround test: headphones"]]] as [String: Any],
             "integration": [String: Any](),
             "sounds": [["id": "tone", "file": "tone.wav", "label": "Tone", "loop": true]],
         ]

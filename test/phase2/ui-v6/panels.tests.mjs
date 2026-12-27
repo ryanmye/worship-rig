@@ -138,8 +138,24 @@ export async function panelsTests(x) {
       await ev(() => {
         const c = window.__rig.controller;
         window.__rig.store.set('settings.performLock', false);
-        [c.surroundState, c.setSurround] = window.__sr.was; // the Chrome page's own: none
-        c.dispatchEvent(new CustomEvent('surround'));
+        [c.surroundState, c.setSurround] = window.__sr.was; // the controller's own, over an engine that says it can
+        Object.assign(window.__rig.engine, { surroundAvailable: true, outputsAvailable: true, setSurround() {},
+          outputPairs: () => ({ channels: 2, pairs: 1, deviceId: 'phones' }) });
+        window.__rig.store.set('settings.monoOutput', true);
+      });
+      const lineIs = (t) => until(([s, x]) => document.querySelector(`${s} [data-testid="surround-line"]`).textContent === x,
+        [tid('v6-plp-surround'), t]);
+      await lineIs('Mono output is on. Headphones or Speakers turns it off.');
+      await page.click(seg('headphones'));
+      await lineIs('Sounds all around you');
+      assert.equal(await ev(() => window.__rig.store.get().settings.monoOutput), false);
+      await until(() => document.body.textContent.includes('Mono output is off now.'));
+      await page.screenshot({ path: path.join(shots, 'panels-surround-mono-off.png') });
+      await ev(() => { // the Chrome page's own: none
+        const { engine, store, controller } = window.__rig;
+        store.set('settings.surround', null);
+        for (const k of ['surroundAvailable', 'outputsAvailable', 'setSurround', 'outputPairs']) delete engine[k];
+        controller.dispatchEvent(new CustomEvent('surround'));
       });
       assert.equal(await page.isVisible(tid('surround')), false);
       await pushTabs([]);

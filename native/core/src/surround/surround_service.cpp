@@ -15,10 +15,9 @@ bool SurroundServiceImpl::available() const {
   return !(m_.env().config && m_.env().config->profile == RIG_PROFILE_IPAD);
 }
 
-/** What plays: Mono output turns it off, low-resource mode plays Headphones as Speakers. */
+/** What plays: the user's choice, also in low-resource mode; Mono output turns it off. */
 Mode SurroundServiceImpl::wanted() const {
-  if (!available() || m_.song().mono) return Mode::Off;
-  return asked_ == Mode::Headphones && m_.lowResource() ? Mode::Speakers : asked_;
+  return !available() || m_.song().mono ? Mode::Off : asked_;
 }
 
 const char *SurroundServiceImpl::configure(std::string_view mode) {

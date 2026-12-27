@@ -875,6 +875,8 @@ recBtn.addEventListener('click', async () => {
   }
 });
 let surroundRecTold = false;
+// SURROUND (D75): the user pressed Headphones or Speakers under Mono output (Settings, a plugin's panel or its window)
+controller.addEventListener('mono-off', () => toast('Mono output is off now.', 'info', { ms: 5000 }));
 recorder.addEventListener('state', (e) => {
   const det = e.detail || {};
   const st = det.state;
