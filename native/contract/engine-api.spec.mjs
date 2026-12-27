@@ -286,8 +286,8 @@ export const METHODS = [
       WHEN],
     callers: ['controller.js (pluginLevel)'], bridge: { op: 'play', e: 'level' } },
   // SURROUND (D75, minor 11, capability 'surround'; not in the iPad profile): a plugin's notes and sounds round the
-  // listener. The core turns it off under Mono output and plays headphones as speakers in low-resource mode; only a
-  // plugin's own voices on sampled instruments and its own sounds are ever placed.
+  // listener. The core turns it off under Mono output, nothing else does (until 2.14.1 low-resource mode played
+  // headphones as speakers); only a plugin's own voices on sampled instruments and its own sounds are ever placed.
   { name: 'surroundAvailable', kind: 'property', nativeOnly: true, ref: 'engine-bridge/bridge-engine.js',
     callers: ['controller.js (canSurround)'],
     effect: "true once hello has answered with the capability 'surround'", bridge: { local: 'hello caps' } },

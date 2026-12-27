@@ -235,7 +235,7 @@ test('release-native.yml: asset names are the ones 1.1 update-check.js pickAsset
   assert.deepEqual(U.pickAsset(assets, 'arm64'), { name: 'Worship-Rig-arm64.dmg', url: url('Worship-Rig-arm64.dmg') });
   assert.equal(U.pickAsset(assets, 'x64'), null, 'before the Intel files are there, Intel 1.1 installs get the release page');
   const create = w.jobs.release.steps.find((s) => s.name === 'Create the release').run;
-  for (const f of ['assets/Worship-Rig-arm64.dmg', 'assets/Worship-Rig-arm64.zip',
+  for (const f of ['assets/Worship-Rig-arm64.dmg', 'assets/Worship-Rig-arm64.zip', 'assets/Worship-Rig-arm64.files.gz',
     'docs/starter/worship-rig-starter-library.json']) assert.ok(create.includes(f), f);
   assert.match(create, /--verify-tag/);
   assert.match(create, /else kind=\(--prerelease\); fi/, 'pre-release for -rc / -beta tags');

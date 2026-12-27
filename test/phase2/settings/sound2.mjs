@@ -414,8 +414,8 @@ export async function runBridge({ browser, createServer, ROOT, SHOTS, results })
       assert.equal(await ev(() => globalThis.__on), 0, 'closing Settings stops it too');
     });
 
-    await T('SURROUND (D75): Off / Headphones / Speakers under Output, kept per output; another output is Off; Mono '
-      + 'output turns it off; hidden where the core has none', async () => {
+    await T('SURROUND (D75): Off / Headphones / Speakers under Output, kept per output; another output is Off; low-'
+      + 'resource mode changes nothing; a press turns Mono output off; hidden where the core has none', async () => {
       const toDevice = (deviceId) => ev((d) => {
         const m = globalThis.__bridgeMock;
         m._emit('state', { state: 'running', sleep: 'awake', latencyMs: 10, sampleRate: m.sampleRate, deviceId: d,
@@ -454,13 +454,25 @@ export async function runBridge({ browser, createServer, ROOT, SHOTS, results })
       assert.equal(await line(), 'Wide and deep');
       await toDevice('phones.usb');
       await plays('headphones');
-      // Mono output: off, said, and back
-      await ev(() => window.__rig.store.set('settings.monoOutput', true));
-      await until((s) => document.querySelector(s).disabled, seg('speakers'));
-      assert.equal(await line(), 'Off while Mono output is on');
-      assert.equal(await ev(() => window.__rig.controller.surroundState().mode), 'off');
-      await ev(() => window.__rig.store.set('settings.monoOutput', false));
-      await until((s) => !document.querySelector(s).disabled, seg('speakers'));
+      // low-resource mode: pressed in it, Headphones is on and plays
+      await page.click(seg('off'));
+      await ev(() => window.__rig.controller.setLowResource(true));
+      await page.click(seg('headphones'));
+      await plays('headphones');
+      assert.deepEqual([await on(), await line()], [['headphones'], 'Sounds all around you']);
+      assert.equal(await ev(() => window.__rig.controller.surroundState().mode), 'headphones');
+      await ev(() => window.__rig.controller.setLowResource(false));
+      // Mono output: off is what plays, and the line says what a press does; the kept choice can be pressed too
+      const mono = () => ev(() => window.__rig.store.get().settings.monoOutput);
+      for (const v of ['headphones', 'speakers']) {
+        await ev(() => window.__rig.store.set('settings.monoOutput', true));
+        await until((r) => document.querySelector(`${r} [data-value="off"]`).classList.contains('on'), row);
+        assert.equal(await line(), 'Mono output is on. Headphones or Speakers turns it off.');
+        await page.locator(row).screenshot({ path: path.join(SHOTS, 'settings-surround-mono.png') });
+        await page.click(seg(v));
+        await plays(v);
+        assert.deepEqual([await mono(), await on()], [false, [v]]);
+      }
       // a core without it (the iPad's): no row, and a choice goes nowhere
       const got = await ev(() => {
         const { engine, controller, store } = window.__rig;

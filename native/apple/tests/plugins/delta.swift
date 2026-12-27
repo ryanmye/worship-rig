@@ -43,10 +43,10 @@ func testDelta() {
     let mz = rawZip(many), md = dir(mz)!, me = Z.entries(cd(mz, md), md)!
     let mp = Z.plan(me, have: { $0.size > 30 })
     let asks = mp.parts.filter { if case .fetch = $0 { return true } else { return false } }.count
-    expect(asks == Z.requestsMax && mp.need < md.offset, "delta: \(asks) requests")
+    expect(asks == RigRanges.requestsMax && mp.need < md.offset, "delta: \(asks) requests")
     expect(Z.plan(me, have: { $0.size == 30 }).parts.count == 2, "delta: 30 bytes between two parts: one request (the first file is here)")
     // worth it?
-    expect(Z.worth(900 << 10, of: 188 << 20) && !Z.worth(170 << 20, of: 172 << 20) && !Z.worth(4 << 20, of: (4 << 20) + 9999), "delta: worth it")
+    expect(RigRanges.worth(900 << 10, of: 188 << 20) && !RigRanges.worth(170 << 20, of: 172 << 20) && !RigRanges.worth(4 << 20, of: (4 << 20) + 9999), "delta: worth it")
 
     // untrusted: every byte of the directory and its end record changed, one at a time: refused, or a plan within the file
     func safe(_ z: Data) -> Bool {

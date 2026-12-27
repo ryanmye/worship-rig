@@ -8,9 +8,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLAY_CAPS, SPOT_DISTANCES, checkEvents, checkPos, checkSpots } from '../../../app/js/shared/plugin-play.js';
 import { createPlayHost, createSoundHost } from '../../../app/js/plugin-actions.js';
-import { DEVICE_LOCAL_SETTINGS, SURROUND_MODES, normalizeSurround, createStore } from '../../../app/js/store.js';
+import { DEVICE_LOCAL_SETTINGS, SURROUND_MODES, memoryStorage, normalizeSurround, createStore } from '../../../app/js/store.js';
 import { compile } from '../../../tools/plugins/schema-lite.mjs';
 import { surroundLine } from '../../../app/js/views/surround-switch.js';
+import { createController } from '../../../app/js/controller.js';
+import { fakeDoc, fakeEngine, fakeTimers, tick } from '../../phase1/shell/helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -147,5 +149,86 @@ test('one plain line for each choice', () => {
   assert.equal(surroundLine({ choice: 'off', mode: 'off' }), 'As the song is mixed');
   assert.equal(surroundLine({ choice: 'headphones', mode: 'headphones' }), 'Sounds all around you');
   assert.equal(surroundLine({ choice: 'speakers', mode: 'speakers' }), 'Wide and deep');
-  assert.equal(surroundLine({ choice: 'headphones', mode: 'off', mono: true }), 'Off while Mono output is on');
+  assert.equal(surroundLine({ choice: 'headphones', mode: 'off', mono: true }),
+    'Mono output is on. Headphones or Speakers turns it off.');
+});
+
+/** A started controller over an engine that can place a plugin's music. `storage`: the library of an earlier start. */
+async function started({ storage = memoryStorage(), before = () => {} } = {}) {
+  const store = createStore({ storage });
+  before(store);
+  const engine = fakeEngine();
+  let device = 'phones';
+  Object.assign(engine, { outputsAvailable: true, surroundAvailable: true,
+    outputPairs: () => ({ channels: 2, pairs: 1, deviceId: device }),
+    setMono: (on) => engine.calls.push(['setMono', on]),
+    setSurround: (m) => engine.calls.push(['setSurround', m]),
+    setLowResource: (on) => engine.calls.push(['setLowResource', on]) });
+  const ctl = createController({ store, engine, midi: null, recorder: null, doc: fakeDoc(), nav: null,
+    win: new EventTarget(), rig: null, timers: fakeTimers(), now: () => 0 });
+  const seen = [];
+  ctl.addEventListener('surround', (e) => seen.push(e.detail.mode));
+  ctl.addEventListener('mono-off', () => seen.push('mono-off'));
+  await ctl.start();
+  await tick();
+  engine.clear();
+  seen.length = 0;
+  return { store, engine, ctl, seen, storage,
+    did: () => engine.calls.filter(([n]) => ['setMono', 'setSurround'].includes(n)),
+    output: (id) => { device = id; engine.dispatchEvent(new CustomEvent('statechange', { detail: {} })); } };
+}
+
+test('low-resource mode: Headphones is Headphones, chosen in it, chosen before it, with the window hidden, after a start',
+  async () => {
+    const a = await started();
+    a.ctl.setLowResource(true);
+    assert.equal(a.ctl.setSurround('headphones'), true);
+    await tick();
+    assert.deepEqual([a.ctl.surroundState().choice, a.ctl.surroundState().mode], ['headphones', 'headphones']);
+    assert.deepEqual(a.did(), [['setSurround', 'headphones']]);
+    a.ctl.setLowResource(false);
+    a.store.set('settings.menuBarMode', true);
+    a.ctl.setWindowVisible(false);
+    await tick();
+    assert.equal(a.ctl.status.lowResource, true);
+    assert.equal(a.ctl.surroundState().mode, 'headphones');
+    assert.deepEqual(a.seen, ['headphones'], 'a plugin hears of one change');
+    a.ctl.setLowResource(true);
+    a.store.persistNow();
+    const b = await started({ storage: a.storage });
+    assert.equal(b.ctl.status.lowResource, true);
+    assert.deepEqual([b.ctl.surroundState().choice, b.ctl.surroundState().mode], ['headphones', 'headphones']);
+    a.ctl.dispose();
+    b.ctl.dispose();
+  });
+
+test('Mono output: a press of Headphones or Speakers turns it off in one step, and nothing else does', async () => {
+  const a = await started({ before: (s) => {
+    s.setSurround('phones', 'headphones');
+    s.set('settings.monoOutput', true);
+  } });
+  const mono = () => a.store.get().settings.monoOutput;
+  assert.deepEqual([mono(), a.ctl.surroundState().mode], [true, 'off'], 'a start with a kept choice leaves it on');
+  a.store.setSurround('desk', 'speakers');
+  a.output('desk');
+  a.output('phones');
+  a.ctl.setLowResource(true);
+  a.ctl.setSurround('off');
+  await tick();
+  assert.deepEqual([mono(), a.ctl.surroundState().mode], [true, 'off'], 'neither does another output, nor Off');
+  for (const mode of ['headphones', 'speakers', 'speakers']) { // the last: the choice that is kept already
+    a.store.set('settings.monoOutput', true);
+    await tick();
+    a.engine.clear();
+    a.seen.length = 0;
+    assert.equal(a.ctl.setSurround(mode), true);
+    await tick();
+    assert.deepEqual([mono(), a.ctl.surroundState().mode], [false, mode]);
+    assert.deepEqual(a.did().at(-1), ['setMono', false], 'the core has the choice before Mono output ends');
+    assert.deepEqual([...a.seen].sort(), [mode, 'mono-off'].sort());
+  }
+  a.store.set('settings.monoOutput', true);
+  await tick();
+  assert.deepEqual([mono(), a.ctl.surroundState().mode], [true, 'off'], 'on again by hand: as before');
+  a.ctl.dispose();
 });

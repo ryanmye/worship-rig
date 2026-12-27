@@ -57,7 +57,7 @@ command -v xcrun > /dev/null 2>&1 || swiftc=(swiftc)
   "$src/RigPluginAutoUpdate.swift" "$root/native/apple/tests/plugins/autoupdate.swift" \
   "$src/RigPluginKeysPolicy.swift" "$root/native/apple/tests/plugins/keys.swift" \
   "$src/RigPluginPack.swift" "$root/native/apple/tests/plugins/pack.swift" \
-  "$src/RigPluginDelta.swift" "$root/native/apple/tests/plugins/delta.swift" \
+  "$src/RigPluginDelta.swift" "$src/RigRangeFetch.swift" "$root/native/apple/tests/plugins/delta.swift" \
   "$src/RigOutputKeeper.swift" "$root/native/apple/tests/plugins/output.swift" \
   "$root/native/apple/tests/plugins/import.swift" "$root/native/apple/tests/plugins/net.swift" \
   "$root/native/apple/tests/plugins/power.swift" "$root/native/apple/tests/plugins/page-hold.swift" \

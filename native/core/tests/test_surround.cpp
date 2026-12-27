@@ -509,7 +509,7 @@ TEST_SUITE("surround") {
     CHECK(above(on.R) > above(off.R) + 12);
   }
 
-  TEST_CASE("Mono output turns it off and on again; low-resource mode plays headphones as speakers; no iPad") {
+  TEST_CASE("Mono output turns it off and on again; low-resource mode leaves it as chosen; no iPad") {
     PadApp app;
     E a(app, {pad()}), plain(app, {pad()});
     CHECK(rigtest::contains(a.call(R"({"v":1,"op":"hello","protocol":1,"id":1})"), "\"surround\""));
@@ -528,10 +528,22 @@ TEST_SUITE("surround") {
     a.call(R"({"v":1,"op":"config","mono":false})");
     a.until(4);
     CHECK(tilt(a, 3.5, 4) > 2);
-    a.call(R"({"v":1,"op":"config","lowResource":true})");
-    CHECK(rigtest::contains(a.mode("headphones"), R"("surround":"speakers")"));
-    a.call(R"({"v":1,"op":"config","lowResource":false})");
-    CHECK(rigtest::contains(a.mode("headphones"), R"("surround":"headphones")"));
+    // the mode that sounds stays, and one that is chosen in it plays: the bytes of an engine that isn't in it
+    E low(app, {pad()}), full(app, {pad()});
+    for (E *e : {&low, &full}) {
+      e->spot(0, 90);
+      e->mode("speakers");
+      e->plug("on", 60, 0.05, 0);
+      e->until(0.5);
+    }
+    low.call(R"({"v":1,"op":"config","lowResource":true})");
+    CHECK(rigtest::contains(low.mode("headphones"), R"("surround":"headphones")"));
+    full.mode("headphones");
+    low.until(2), full.until(2);
+    CHECK(same(low, full, 0));
+    low.call(R"({"v":1,"op":"config","lowResource":false})");
+    low.until(3), full.until(3);
+    CHECK(same(low, full, 0));
 
     rig_config cfg;
     rig_config_init(&cfg);

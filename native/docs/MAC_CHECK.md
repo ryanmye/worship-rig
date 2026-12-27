@@ -1468,7 +1468,7 @@ The ordered list, with Ryan's release decisions (D57), is `native/docs/RELEASE-C
    `gh workflow run release-native.yml --ref v2.0.0 -f publish=true -f latest=true`. It rebuilds, runs the
    self-test again and then creates the release.
 4. Check the release page: title "Worship Rig v2.0.0", `Worship-Rig-arm64.dmg`, `Worship-Rig-arm64.zip`,
-   `SHA256SUMS` and the starter library, the notes, and the "Latest" badge (never "Pre-release").
+   `Worship-Rig-arm64.files.gz` (2.14.2), `SHA256SUMS` and the starter library, the notes, and the "Latest" badge (never "Pre-release").
 5. Download `Worship-Rig-arm64.dmg` from the site's button on a clean account and do the first open.
 6. On a Mac with 1.1.2: Settings › About says 2.0.0 is available and Download
    opens the arm64 `.dmg`.

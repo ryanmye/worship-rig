@@ -635,14 +635,14 @@ export async function runMac({ browser, createServer, ROOT, SHOTS, results }) {
       assert.equal(await page.textContent('[data-testid="update-install"]'), 'Update and restart');
       assert.equal(await page.isHidden('[data-testid="update-download"]'), true, 'one click replaces Download');
       await ev(() => {
-        window.__fake.installSeq = [{ state: 'downloading', version: '1.1.1', progress: 0.42, received: 42, total: 100 },
-          { state: 'downloading', version: '1.1.1', progress: 0.42, received: 42, total: 100 },
-          { state: 'downloading', version: '1.1.1', progress: 0.42, received: 42, total: 100 },
+        window.__fake.installSeq = [{ state: 'downloading', version: '1.1.1', progress: 0.42, received: 2.1e6, total: 5e6 },
+          { state: 'downloading', version: '1.1.1', progress: 0.42, received: 2.1e6, total: 5e6 },
+          { state: 'downloading', version: '1.1.1', progress: 0.42, received: 2.1e6, total: 5e6 },
           { state: 'verifying' }, { state: 'failed', error: 'checksum', detail: 'mismatch' }];
       });
       await page.click('[data-testid="update-install"]');
       await until(() => window.__fake.calls.some((c) => c[0] === 'installUpdate'));
-      await until((s) => document.querySelector(s).textContent === 'Downloading version 1.1.1… 42%', line);
+      await until((s) => document.querySelector(s).textContent === 'Downloading version 1.1.1: 2 of 5 MB', line);
       assert.equal(await page.isVisible('[data-testid="update-progress"]'), true);
       assert.equal(await ev(() => document.querySelector('[data-testid="update-progress"]').value), 0.42);
       assert.equal(await page.isHidden('[data-testid="update-install"]'), true, 'no second click while it runs');

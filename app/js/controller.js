@@ -721,8 +721,8 @@ export function createController(o) {
   /**
    * What Settings, a plugin's panel and a plugin are told.
    * @returns {{available:boolean, choice:'off'|'headphones'|'speakers', mode:'off'|'headphones'|'speakers',
-   *   mono:boolean, deviceId:string}} choice = the user's for the output in use; mode = what plays: Mono output turns it
-   *   off, low-resource mode plays headphones as speakers (the core's own rules)
+   *   mono:boolean, deviceId:string}} choice = the user's for the output in use; mode = what plays: the choice, also in
+   *   low-resource mode; off under Mono output (the core's own rules)
    */
   function surroundState() {
     const { deviceId } = outputRouting();
@@ -731,7 +731,7 @@ export function createController(o) {
     const choice = (s.surround || {})[deviceId] || 'off';
     const mono = !!s.monoOutput;
     return { available: true, choice, mono, deviceId,
-      mode: mono ? 'off' : choice === 'headphones' && lowResEff ? 'speakers' : choice };
+      mode: mono ? 'off' : choice };
   }
   /** The choice for the output in use reaches the core, and whoever shows it hears of a change. */
   function applySurround() {
@@ -746,13 +746,19 @@ export function createController(o) {
     emit('surround', st);
   }
   /**
-   * The user's choice (Settings, a plugin's panel, a plugin right after the user's own input) for the output in use.
+   * The user's choice (Settings, a plugin's panel, a plugin right after the user's own input) for the output in use. It
+   * can always be made: Headphones and Speakers turn Mono output off, which would play neither (event `mono-off`; main.js
+   * says so). Only here: a stored choice, a start or another output never does.
    * @param {'off'|'headphones'|'speakers'} mode
    * @returns {boolean} false: there is none here, or not a mode
    */
   function setSurround(mode) {
     if (!canSurround() || !SURROUND_MODES.includes(mode)) return false;
     store.setSurround(outputRouting().deviceId, mode);
+    if (mode !== 'off' && settings().monoOutput) { // after the choice: the core goes from off straight to it
+      store.set('settings.monoOutput', false);
+      emit('mono-off', { surround: mode });
+    }
     return true;
   }
   /**
@@ -5657,7 +5663,6 @@ export function createController(o) {
     }
     setStatus({ lowResource: want });
     emit('lowResource', { on: want, auto: want && !settings().lowResource });
-    applySurround(); // SURROUND (D75): headphones play as speakers in it
     if (preload && started && !secondary) preloadSetlist();
     return want;
   }

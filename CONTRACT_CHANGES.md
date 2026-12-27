@@ -19304,3 +19304,48 @@ Measured (M4, a server on this Mac): Ambient 1.9.0 to 1.9.1 is 917,335 bytes in 
 
 Tests: swift-unit `testDelta` and "DELTA" (servers with and without Range, one that lies, changes, drops the line; `RIG_DELTA_ZIPS=<old>:<new>` for two real releases);
 unit/plugins/update-words, sound-packs; settings "Plugins (DELTA, 2.14.1)"; self-test `plugins-packs` (stepLess).
+
+## Rig's own update downloads only what changed (2.14.2)
+
+Before, every one-click update of Rig was its whole zip: 82 MB from 2.14.0 to 2.14.1, of which 4.9 MB were new, most of it the program itself.
+
+- **A new release file, `Worship-Rig-<arch>.files.gz`** (`tools/release/app-list.mjs`, run by `package-release.sh`, needs node): every folder, file and link in the finished zip
+  with its mode, a file's size and SHA-256, and where its bytes lie in the zip. About 0.14 MB. Its SHA-256 is a third line of `SHA256SUMS` / `SHA256SUMS-x64`; the parser of 2.0.2 to
+  2.14.1 looks lines up by name and ignores it. `release-native.yml` and `release-intel.yml` check and attach it; the release notes don't list it.
+- **`RigUpdateDelta.swift`** (new). `RigAppList` reads the list, only after its SHA-256 was found in `SHA256SUMS` (and in the API's digest), and only if it names the zip that
+  `SHA256SUMS` and the API name. `RigAppDelta` makes the new app in the work folder: files that are the same are cloned from the running copy, the rest is fetched from the zip by Range
+  requests and unpacked. Each file is hashed in its new place, then every name, kind, mode, size and link is compared with the list. The zip's own directory isn't read.
+- **The checks after that are the same** as for an unzipped download (`RigUpdate.accept`: quarantine, id, version, architecture, codesign), and so are the swap and the way back.
+- **The whole zip instead, once**: a release without a list, no Range support, less than a tenth or 1 MB to gain, anything that doesn't fit, or an app that doesn't pass the checks.
+- **`RigRangeFetch.swift`** (new): the part-by-part fetching of 2.14.1, taken out of `RigPluginDelta.swift`; plugins use it unchanged.
+- **Page**: "Downloading version 2.14.3: 2 of 5 MB" instead of a percentage. `received` and `total` are what really has to come, the list included.
+- 2.14.2 itself still comes whole: the Rig that downloads it doesn't know the list yet.
+
+Measured (M4, a server on this Mac), 2.14.0 to 2.14.1: 5.0 MB in 9 requests, was 81.9. The result is the published app, item by item, and codesign accepts it.
+
+Tests: unit/native-shell/update-install ("DELTA"; `RIG_APP_ZIPS=<old zip>:<new zip>:<version>` for two real releases), swift-unit `testAppList`, unit/release, settings (mac).
+
+## Surround can always be pressed (2.14.2, D75)
+
+With low-resource mode on, Headphones played as Speakers and a plugin was told `speakers`, so in the plugin's window the press seemed to do nothing. Under Mono output the switch
+was grey, and `surround.set` answered `off`.
+
+- **Core**: `config {surround}` answers, and plays, the mode as asked for, also with `lowResource`; Mono output still turns it off. No new field, minor and contract version stay.
+- **Controller**: `surroundState().mode` is the choice, or `off` under Mono output. `setSurround('headphones' | 'speakers')` under Mono output sets `settings.monoOutput` false
+  after the choice, so the core goes from off straight to it, and emits `mono-off {surround}` (main.js: a toast, "Mono output is off now."). `setSurround('off')`, a kept choice, a start
+  and another output don't touch Mono output.
+- **`views/surround-switch.js`** shows what plays (Off under Mono output) and is never disabled; its line then says "Mono output is on. Headphones or Speakers turns it off."
+  `SURROUND_LOW` is gone.
+- **Plugins**: `surround.set` right after the user's input answers the mode that was asked for; `surround.changed` says one change. The gate in Swift (2 s, once per input) is as it was.
+
+Measured (M4, offline, low-resource mode on, % of one performance core; `rig_replay`, four minutes of Ambient 1.10.1, the least of three runs):
+
+| | Speakers (what played before) | Headphones |
+|---|---|---|
+| Night | 3.3 | 3.8 |
+| Alley | 3.7 | 4.4 |
+| Space | 3.7 | 4.3 |
+| the worst allowed case (`surround-cpu`: 24 moving places, 4 beds, the largest Room) | 10.1 | 14.0 |
+
+Tests: ctest `surround` (low-resource mode: the same bytes), unit/plugins/surround (both cases through the controller, a start, another output), settings "SURROUND", ui-v6 panels
+"SURROUND", self-test `plugins-surround` (both, pressed from a plugin).

@@ -140,8 +140,7 @@ class SurroundService : public Service {
   static constexpr const char *kName = "surround";
   /** False: this engine has none (the iPad profile). */
   virtual bool available() const = 0;
-  /** `config {surround}`: "off" | "headphones" | "speakers". Returns what plays: Mono output turns it off, low-resource
-   *  mode plays headphones as speakers. */
+  /** `config {surround}`: "off" | "headphones" | "speakers". Returns what plays: Mono output turns it off. */
   virtual const char *configure(std::string_view mode) = 0;
   virtual const char *mode() const = 0;
   /** `play {e:'spot'}`: spot `index` (0..15) is at {az, el, dist, width}; one that sounds glides there. */

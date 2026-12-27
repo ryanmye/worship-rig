@@ -1404,6 +1404,15 @@ Ryan answered the numbered list of open decisions (the list is in the Mac mini s
 - **Not on the iPad or the remote.** The iPad has no plugins, and the setting belongs to the Mac's output.
 - **PANIC silences placed voices at once; the room rings out** (2.6 s), as the song's own Room does.
 - **Bridge**: minor 11, capability `surround`, contract 1.5.0.
+- **Added 2026-12-26 (Rig 2.14.2, lane HEAD): Headphones and Speakers can always be pressed, and then they play.** The owner had
+  low-resource mode on, pressed Headphones and got nothing.
+  - **Low-resource mode leaves the mode as chosen**, with the window hidden too. It played Headphones as Speakers. That saved
+    0.5 to 1 % of one M4 core in Ambient and 4 % in the worst case there is, which isn't worth taking away what somebody chose.
+  - **Mono output: a press turns it off**, in the same step, and Rig says "Mono output is off now." Both at once can't be heard, and
+    the last press is what the user wants. The switch is no longer grey: it shows Off, which is what plays, and the line under it says
+    what a press will do. Only a press does this, in Settings, on a plugin's panel or in its window (`surround.set` after the user's
+    own input). A kept choice, a start and another output leave Mono output on; Mono output, turned on again, turns Surround off as before.
+  - Unchanged: the hold under Perform lock, and that a plugin can't change it without the user's input.
 
 ## D78: A recording can have each part in its own file (2.6; the owner's backlog, coordinator's brief, 2026-12-22)
 
@@ -2104,3 +2113,11 @@ Measured first: with the same few bars, the 19 factory songs are 7 to 10 dB apar
 - **In doubt, the whole file, once.** An update never fails because of this.
 - **The bar says what is really downloaded.** Until that is known it has no number; "at most" while only the sounds are open.
 - A version whose recordings were all encoded again (Ambient 1.10.0) still comes whole: there is nothing of it here.
+
+## D115: Rig's own update downloads only what changed (Rig 2.14.2, lane DELTA, 2026-12-26)
+
+- **A list of the finished app is published beside the zip**, and the new app is put together from the running one. The zip can't be made again as a plugin's is (D114):
+  its files are compressed. No difference files between versions: one list serves an update from any version.
+- **The list says where each file lies in the zip.** So nothing that hasn't been checked is read, and there is one small file to fetch instead of two.
+- **It hangs on the same SHA256SUMS as the zip.** Who could change one could always change the other.
+- **In doubt the whole zip, once.** An update never fails because of this.
