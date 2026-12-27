@@ -402,8 +402,8 @@ final class RigPluginSounds: NSObject, RigShellFeature {
             case "sounds.stopped":
                 guard ["player", "panic", "fade", "audio"].contains(why) else { return reply(["ok": false], nil) }
                 playing[id]?.ids = []
-                sounding?(id, why)
                 deliver(r, name, ["reason": why])
+                sounding?(id, d["key"] as? Bool == true ? RigNowPlaying.byKey : why)
             default:
                 return reply(["ok": false], nil)
             }

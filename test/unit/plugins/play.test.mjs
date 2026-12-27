@@ -465,7 +465,7 @@ test('PAUSEKEY: the Mac’s pause key: this plugin’s notes fade, it hears fade
   assert.deepEqual(w.host.handle({ plugin: 'another', session: 1 }, { op: 'fade', secs: 4 }), { ok: true, value: null });
   assert.equal(w.events.length, 0, 'another plugin’s: nothing');
   w.host.handle(w.from, { op: 'fade', secs: 4 });
-  assert.deepEqual(w.events.map((e) => [e.name, e.data]), [['play.stopped', { reason: 'fade' }]]);
+  assert.deepEqual(w.events.map((e) => [e.name, e.data]), [['play.stopped', { reason: 'fade', key: true }]], 'key: for Swift');
   assert.deepEqual(w.levels, [{ level: 0, secs: 4 }], 'the level of the plugin’s notes, never the player’s');
   assert.deepEqual(w.calls.map((c) => [c.on, c.note]), [[true, 60], [false, 60]], 'what was still to come doesn’t');
   assert.deepEqual(w.all, [], 'nobody else is told');

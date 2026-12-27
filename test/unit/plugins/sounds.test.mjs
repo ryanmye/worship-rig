@@ -182,7 +182,7 @@ test('PAUSEKEY: the Mac’s pause key: this plugin’s sounds fade and it hears 
   r.take();
   assert.deepEqual(await r.host.handle(r.from(), { op: 'fade', secs: 4 }), { ok: true, value: null });
   assert.deepEqual(r.take(), [{ action: 'stop', owner: 'p', fade: 4 }]);
-  assert.deepEqual(r.events, [['p', 1, 'sounds.stopped', { reason: 'fade' }]]);
+  assert.deepEqual(r.events, [['p', 1, 'sounds.stopped', { reason: 'fade', key: true }]], 'key: for Swift');
   assert.deepEqual(r.host.playing, { p: [], q: ['sea'] });
   await r.host.handle(r.from(), { op: 'fade', secs: 4 });
   assert.equal(r.events.length, 1, 'nothing plays: nothing to say');

@@ -5,7 +5,8 @@
 //
 //   plugins-key  passes when: it plays and Now Playing has its name and picture; the key: it stops within a second, stays
 //                quiet for RIG_PAUSEKEY_REST seconds (6), and Now Playing says paused; the key again: it plays; the player
-//                plays, it waits, the key: it stays quiet; PANIC: nothing is registered any more.
+//                plays, it waits, the key: it stays quiet; eleven quick presses pause it, one more
+//                starts it; PANIC: nothing is registered any more.
 //                RIG_PAUSEKEY_SHOW seconds: it plays on so long after its start, for a look at Control Center.
 #if os(macOS)
 import Foundation
@@ -93,11 +94,32 @@ final class RigSelfTestKey {
                     key?.press(.toggle)
                     until("the key starts it", 60, { [self] in sounds }) { [self] in
                         note("again")
-                        playerPlays(finish)
+                        quick(11, finish)
                     } or: { finish() }
                 } or: { finish() }
             }
         } or: { finish() }
+    }
+
+    /// Eleven presses, one every 50 ms, faster than the plugin follows: the last one is a pause. One more, and it plays.
+    private func quick(_ left: Int, _ finish: @escaping () -> Void) {
+        guard left == 0 else {
+            if key?.press(.toggle) != true { bad.append("quick presses: the key found nothing, \(left) to go") }
+            return after(0.05) { [self] in quick(left - 1, finish) }
+        }
+        after(3) { [self] in
+            note("quick")
+            if sounds || key?.told?.playing != false { bad.append("after quick presses it isn't paused") }
+            if key?.press(.toggle) != true { bad.append("after quick presses the key found nothing") }
+            until("after quick presses the key starts it", 60, { [self] in sounds }) { [self] in
+                // what is still on its way is over by then
+                after(3) { [self] in
+                    note("quick, again")
+                    if !sounds { bad.append("after quick presses it doesn't go on") }
+                    playerPlays(finish)
+                }
+            } or: { finish() }
+        }
     }
 
     /// The player's note, as in the `play` row; then the key while it waits.

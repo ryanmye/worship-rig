@@ -127,10 +127,10 @@ final class RigPluginPlay: NSObject, RigShellFeature {
     func pageReloaded() {
         guard let pl = plugins else { return }
         for (id, session) in runs.reloaded() {
-            sounding?(id, "page")
             if let r = pl.runner(id), r.runSession == session, r.state == .running {
                 r.deliver(["v": 1, "t": "event", "name": "play.stopped", "data": ["reason": "page"]])
             }
+            sounding?(id, "page")
         }
     }
 
@@ -174,10 +174,7 @@ final class RigPluginPlay: NSObject, RigShellFeature {
                   let r = plugins?.runner(id), r.runSession == session, r.state == .running else {
                 return reply(["ok": false], nil)
             }
-            if name == "play.stopped" {
-                runs.closed(id)
-                sounding?(id, (body["data"] as? [String: Any])?["reason"] as? String ?? "")
-            }
+            if name == "play.stopped" { runs.closed(id) }
             var data: [String: Any] = [:]
             if let d = body["data"] as? [String: Any] {
                 if let why = d["reason"] as? String, ["player", "panic", "fade", "audio", "song", "page"].contains(why) {
@@ -187,6 +184,10 @@ final class RigPluginPlay: NSObject, RigShellFeature {
             }
             bump("events")
             r.deliver(["v": 1, "t": "event", "name": name, "data": data])
+            if name == "play.stopped" { // after the plugin: the key may have something more to tell it (rest)
+                let d = body["data"] as? [String: Any]
+                sounding?(id, d?["key"] as? Bool == true ? RigNowPlaying.byKey : d?["reason"] as? String ?? "")
+            }
             reply(["ok": true], nil)
         case "pluginSetPlayUnder":
             guard let pl = plugins, let id = body["id"] as? String, RigPluginManifest.validId(id) else {

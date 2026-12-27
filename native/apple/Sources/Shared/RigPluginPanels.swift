@@ -435,6 +435,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         case "input":
             guard let item = m["item"] as? String, let r = pl.runner(id), r.state == .running, let s = r.session,
                   let ev = s.phoneInput(item, m["value"], seen: m["seen"], now: now) else { return false }
+            nowPlaying?.touched(id)
             r.deliver(ev)
             if let it = Self.find(item, in: s.panel.items ?? []) { page(id, ["op": "update", "item": it]) }
             cardChanged(id)
@@ -474,6 +475,7 @@ final class RigPluginPanels: NSObject, RigShellFeature {
         }
         bump("input")
         r.userInput() // WINDOW: the user's own act, so the plugin may open its window now
+        nowPlaying?.touched(id)
         r.deliver(ev)
         return true
     }
