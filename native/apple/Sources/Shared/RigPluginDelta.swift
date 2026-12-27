@@ -514,9 +514,9 @@ final class RigPluginDownload {
             whole.fetch(url, to: file, progress: { [size] got, _ in progress?(got, size) }, done: done)
         }
         guard let source else { return all() }
-        let whole = whole
+        let direct = whole // its own name: Xcode 16.4 (GitHub's) takes `whole` above for this one
         let d = RigDeltaFetch(url: url, size: size, sha256: sha256, source: source, to: file, userAgent: userAgent,
-                              resource: resource, retries: max(retries, 2), allowed: { whole.allowed($0) })
+                              resource: resource, retries: max(retries, 2), allowed: { direct.allowed($0) })
         delta = d
         d.start(progress: { [weak self] got, total in
             self?.asking = false
