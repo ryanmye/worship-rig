@@ -72,7 +72,7 @@ export function mountPacks(d) {
         const before = was.flatMap((r) => r.sizes).find((x) => x.id === s.id)?.plugin?.soundPack?.state;
         if (pack?.state === 'getting') {
           const b = bars.get(s.id);
-          bars.set(s.id, { ...s.plugin.work, got: Math.max(b?.got || 0, Number(pack.got) || 0), total: Number(pack.total) || b?.total || s.size });
+          bars.set(s.id, { ...s.plugin.work, got: Math.max(b?.got || 0, Number(pack.got) || 0), total: Number.isFinite(pack.total) ? pack.total : b?.total || s.size });
         } else if (c?.installing?.includes?.(s.id)) { // its small package first (Settings was closed and opened meanwhile)
           if (!bars.has(s.id)) bars.set(s.id, { got: 0, total: s.size });
         } else {
@@ -91,7 +91,7 @@ export function mountPacks(d) {
   async function get(row, s, how) {
     if (bars.has(s.id)) return;
     say('');
-    bars.set(s.id, { got: 0, total: s.size });
+    bars.set(s.id, { got: 0, total: s.plugin?.soundPack?.state === 'old' ? 0 : s.size }); // 2.14.1: an update may be less
     pressed.add(s.id);
     render();
     let r;
@@ -138,7 +138,7 @@ export function mountPacks(d) {
   }
   function drawBar(id, size) {
     const b = { step: 'downloading', got: 0, total: size, ...bars.get(id) };
-    boxes.get(id).draw(b, packBarText(b.got, b.total, b.step));
+    boxes.get(id).draw(b, packBarText(b.got, b.total, b.step, b.atMost));
   }
   function rowOf(row) {
     const s = row.sizes.find((x) => x.id === chosen.get(row.group)) || row.sizes.find((x) => bars.has(x.id)) || firstSize(row);

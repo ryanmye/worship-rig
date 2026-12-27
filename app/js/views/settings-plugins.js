@@ -409,7 +409,7 @@ export function mountPlugins(d) {
   /** What the host says is done, as a bar takes it (`step` is 2.14's: an older host only pushed downloads). */
   function workOf(p, was) {
     return { ...was, step: p.step || 'downloading', got: Number(p.got) || 0, total: Number(p.total) || 0,
-      sounds: Number.isFinite(p.sounds) ? p.sounds : was?.sounds || 0 };
+      sounds: Number.isFinite(p.sounds) ? p.sounds : was?.sounds || 0, atMost: p.atMost === true };
   }
   /** After each list or catalogue: Rig's own word on every plugin, also for what began while nobody looked. */
   function followWork(id, w) {
@@ -654,8 +654,10 @@ export function mountPlugins(d) {
     try {
       // PLUGINS21: from the catalogue (Available's Install, Installed's Update): Swift downloads and checks it
       // (2.14: `mine` until it answers; the host says each step)
-      if (from) bars.set(from.id, { mine: true, wasOn: before.get(from.id)?.enabled === true, step: from.ready ? 'installing' : 'downloading', got: 0, name: from.name, sounds: from.sounds || 0,
-        total: (Number(from.size) || 0) + (Number(from.sounds) || 0) });
+      if (from) bars.set(from.id, { mine: true, wasOn: before.get(from.id)?.enabled === true, step: from.ready ? 'installing' : 'downloading', got: 0, name: from.name,
+        // 2.14.1: how much of an update has to come the host finds out first
+        ...(from.canBeLess ? { sounds: 0, total: 0 }
+          : { sounds: from.sounds || 0, total: (Number(from.size) || 0) + (Number(from.sounds) || 0) }) });
       if (reloadId) bars.set(reloadId, { mine: true, wasOn: before.get(reloadId)?.enabled === true, step: 'checking' });
       drawBars();
       r = from ? await api.installAvailable(from.id) : reloadId ? await api.reload(reloadId) : await api.install();
@@ -716,7 +718,7 @@ export function mountPlugins(d) {
       if (isLocked()) return say('Perform is locked. Unlock it to update a plugin.');
       const o = { ...offerOf(p.id), ...upd }; // an older host's update has no sizes: the offer has them
       return install(null, { id: p.id, name: p.name, version: upd.version, update: true, size: o.size, sounds: soundsComing(o, p),
-        ready: upd.ready === true });
+        ready: upd.ready === true, canBeLess: upd.canBeLess === true });
     };
     const why = stopText(p, waitsOf(upd), nameOf(p));
     if (!why || isLocked()) return go();

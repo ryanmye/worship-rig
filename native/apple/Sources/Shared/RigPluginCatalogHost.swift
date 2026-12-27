@@ -36,6 +36,7 @@
 //     last check  RigPluginAutoUpdate.check when an update is staged and again right before it is installed. Not while a
 //                plugin plays or this one has a window or an import open (RigPlugins.updateBusy)
 //     notice      "X updated to version 1.2.0.", not while Perform is locked (main.js __rigShell.pluginUpdated)
+//   DELTA (Rig 2.14.1, D114): an update downloads only what changed (RigPluginDelta.swift); what is checked stays the same
 //   PLUGSOUNDS (Rig 2.8, D96): an update's own sampled sounds are made ready before it is asked for a quiet moment, and go in
 //                right after it (RigPluginPacks); an install's bar counts them too
 // Tests only, gated like RIG_UPDATE_FEED (RigUpdate.feedAllowed: a Debug build, the self-test, or the
@@ -74,7 +75,9 @@ final class RigPluginCatalogHost {
     private var client: RigPluginCatalogClient?
     private var waiters: [() -> Void] = []
     private var lastNetwork: Date?
-    private var installing: [String: RigUpdateDownloader] = [:]
+    private var installing: [String: RigPluginDownload] = [:]
+    /// Where each download is put together: gone when Rig is quit.
+    private var works: [String: URL] = [:]
     /// An update staged for a quiet moment.
     struct Pending {
         let staged: RigPluginStore.Staged
@@ -113,7 +116,7 @@ final class RigPluginCatalogHost {
     /// The self-test: is Perform locked?
     var lockedForTest: (() -> Bool)?
     private var quitObserver: NSObjectProtocol?
-    /// PLUGSOUNDS: the size of each package that came (its sounds' bar goes on from there).
+    /// PLUGSOUNDS: how much came of each package (its sounds' bar goes on from there).
     private var downloaded: [String: Int64] = [:]
 
     init(plugins: RigPlugins, persist: Bool, env: [String: String] = ProcessInfo.processInfo.environment,
@@ -160,6 +163,7 @@ final class RigPluginCatalogHost {
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                               object: nil, queue: .main) { [weak self] _ in
             self?.discardPending()
+            self?.works.values.forEach { try? FileManager.default.removeItem(at: $0) }
         }
     }
 
@@ -594,6 +598,7 @@ final class RigPluginCatalogHost {
         // 2.14: `ready`: it is here, Update downloads nothing; `waits`: what of the plugins speaks against it now
         let here = copy(of: e) != nil, waiting = here && pending[p.id] != nil
         return ["version": e.version, "pending": waiting, "needsApproval": needsOK[p.id] == e.version, "ready": here,
+                "canBeLess": RigPluginDownload.canBeLess(e.size),
                 "size": e.size, "soundsToCome": plugins?.packs?.toCome(e) ?? 0,
                 "waits": plugins?.updateWaits?(p.id) ?? []]
     }
@@ -662,7 +667,6 @@ final class RigPluginCatalogHost {
                 self.plugins?.changed()
                 done(.failure(e))
             case .success(let staged):
-                self.downloaded[id] = Int64(entry.size)
                 self.put(entry, staged, have: have, done)
             }
         }
@@ -765,21 +769,32 @@ final class RigPluginCatalogHost {
         NSLog("rig plugins: downloading %@ %@", entry.id, entry.version)
         // PLUGSOUNDS: one bar for the plugin and the sounds that will come after it
         let sounds = Int64(plugins?.packs?.toCome(entry, auto: auto) ?? 0)
-        var now = RigPluginWork(step: .downloading, total: Int64(entry.size) + sounds, sounds: sounds, auto: auto)
+        // 2.14.1: what the installed version has isn't downloaded; how much that leaves is known in a moment, and of the
+        // sounds only when it is their turn
+        let have = try? store.load(entry.id, rigVersion: rigVersion).get()
+        let asks = have != nil && RigPluginDownload.canBeLess(entry.size)
+        var now = RigPluginWork(step: .downloading, total: asks ? 0 : Int64(entry.size) + sounds, sounds: asks ? 0 : sounds,
+                                auto: auto, atMost: sounds > 0 && plugins?.packs?.canBeLess(entry) == true)
         plugins?.setWork(entry.id, now)
         coming[entry.id] = entry.version
+        works[entry.id] = work
         installing[entry.id] = RigPluginPackage.fetch(entry, store: store, rigVersion: rigVersion,
                                                       downloadBase: downloadBase, work: work, userAgent: userAgent,
-                                                      progress: { [weak self] got, _ in
+                                                      source: have.map { RigDeltaSource(dir: $0.dir, files: $0.files.keys.sorted()) },
+                                                      progress: { [weak self] got, total in
             now.got = got
+            now.total = total + sounds
+            now.sounds = sounds
             self?.plugins?.setWork(entry.id, now)
         }, checking: { [weak self] in
             now.step = .checking
             self?.plugins?.setWork(entry.id, now)
         }) { [weak self] r in
             try? FileManager.default.removeItem(at: work)
-            self?.installing.removeValue(forKey: entry.id)
+            let came = self?.installing.removeValue(forKey: entry.id)?.total
+            if case .success = r { self?.downloaded[entry.id] = came }
             self?.coming.removeValue(forKey: entry.id)
+            self?.works.removeValue(forKey: entry.id)
             if case .failure(let e) = r { NSLog("rig plugins: %@ not installed: %@", entry.id, e.message) }
             done(r)
         }
@@ -830,7 +845,7 @@ final class RigPluginCatalogHost {
                 self.plugins?.changed()
                 return self.next(todo.dropFirst())
             }
-            self.offer(staged, .catalogue, sha: e.sha256, base: Int64(e.size)) { [weak self] in self?.next(todo.dropFirst()) }
+            self.offer(staged, .catalogue, sha: e.sha256, base: self.takeDownloaded(p.id) ?? 0) { [weak self] in self?.next(todo.dropFirst()) }
         }
         plugins?.changed()
     }

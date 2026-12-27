@@ -19280,3 +19280,27 @@ nobody was told what a waiting update waits for.
 - An older host (Windows) has none of these: the page falls back to `installing` with a moving bar and to the offer's sizes.
 
 Tests: swift-unit `testReuse`, `testWaiting`, `testWaitingSounds`, `testSoundsToCome`; unit/plugins/update-words; settings "Plugins (2.14)"; self-test `plugins-packs` (stepNow).
+
+## An update downloads only what changed (2.14.1)
+
+Before, every update of a plugin, and of its sounds, was the whole zip again: 188 MB from Ambient 1.9.0 to 1.9.1, of which 0.8 MB were new.
+
+- **`RigPluginDelta.swift`** (new): `RigPluginDownload` takes the place of `RigUpdateDownloader` for a plugin's package (`RigPluginPackage.fetch`, new argument `source`)
+  and for its sounds (`RigPluginPacks`). With an earlier version here and a zip of at least 4 MB: the last 64 KB by a Range request (the zip's directory; more if it is
+  larger), the installed files compared by size and CRC-32, then the published zip written from start to end from what is here and what is fetched, hashed on the way.
+  Parts with less than 16 KB between them are one request; at most 32 requests. It is used if at least a tenth and 1 MB are saved.
+- **Nothing new is trusted**: the result is the published zip, byte for byte, and `RigPluginPackage.unpack` / `RigPluginPack.unpack` check its size and SHA-256 as before. No change
+  in the plugin format, the signing or the catalogue; releases that are out already work. The directory is untrusted: sizes, counts and offsets are bounded, its names
+  are never paths. The installed files are read only (no link followed, nothing fetched from the cloud).
+- **Whole instead, once**: no Range support (200), zip64 or an odd layout, too little to gain, another ETag or another part than asked for, a file that changes while it is
+  read, a line that keeps dropping, a wrong SHA-256. Files that are compressed in the zip are always fetched. `rigp pack` stores them all.
+- **`RigPluginWork`** has `atMost`: `total` may turn out to be less, because an earlier version of the sounds is here (they are looked at after the plugin). While it isn't known how
+  much has to come, `total` is 0 (a bar without a number). `got` and `total` are what is really downloaded.
+- **`update`** has `canBeLess`: the page names no size before the host does. `soundPack.total` can be 0 while `getting`, for the same reason.
+- A download's temporary folder goes when Rig is quit.
+- An older host (Windows) has neither: it downloads the whole, and the page shows the offer's sizes as before.
+
+Measured (M4, a server on this Mac): Ambient 1.9.0 to 1.9.1 is 917,335 bytes in 20 requests, was 188,435,252.
+
+Tests: swift-unit `testDelta` and "DELTA" (servers with and without Range, one that lies, changes, drops the line; `RIG_DELTA_ZIPS=<old>:<new>` for two real releases);
+unit/plugins/update-words, sound-packs; settings "Plugins (DELTA, 2.14.1)"; self-test `plugins-packs` (stepLess).

@@ -38,6 +38,7 @@ test('every state has its words and the button that helps', () => {
   assert.deepEqual([out.kind, out.remove, out.get], ['withdrawn', true, undefined]);
   assert.equal(packState({ ...packRows(TWO, [])[0].sizes[0] }, true).kind, 'getting', 'pressed: its bar at once');
   assert.equal(packBarText(30e6, 112503861), 'Downloading: 30 MB of 113 MB');
+  assert.equal(packBarText(1e6, 112503861, 'downloading', true), 'Downloading: 1 MB of at most 113 MB');
 });
 
 test('Settings › Plugins doesn’t count them', () => {

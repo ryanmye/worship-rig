@@ -10,7 +10,8 @@ export const isBusy = (w) => !isObj(w) || w.step !== 'downloading' || !(w.total 
 
 /**
  * The line of a bar.
- * @param {{step?:string, got?:number, total?:number, sounds?:number}|null} w  RigPluginWork.view; null: the host doesn't say
+ * @param {{step?:string, got?:number, total?:number, sounds?:number, atMost?:boolean}|null} w  RigPluginWork.view; null: the host
+ *   doesn't say. `atMost` (2.14.1): some of its sounds may be here already
  * @param {string} name the plugin's, cleaned
  */
 export function workText(w, name) {
@@ -24,7 +25,8 @@ export function workText(w, name) {
   }
   const all = !only && w.sounds > 0 ? `${name} and its sounds` : it;
   if (!(w.total > 0)) return `Downloading ${all}…`;
-  return w.got > 0 ? `Downloading ${all}: ${sizeText(w.got)} of ${sizeText(w.total)}` : `Downloading ${all}, ${sizeText(w.total)}…`;
+  const size = `${w.atMost === true ? 'at most ' : ''}${sizeText(w.total)}`;
+  return w.got > 0 ? `Downloading ${all}: ${sizeText(w.got)} of ${size}` : `Downloading ${all}, ${size}…`;
 }
 
 /**

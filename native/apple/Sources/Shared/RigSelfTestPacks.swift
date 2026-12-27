@@ -10,6 +10,7 @@
 //                     same sounds downloads none
 //                   2.14: Update while one waits: the copy that is here goes in, with its sounds, and nothing is fetched twice; not
 //                     while Perform is locked; each step is said (download, check, install)
+//                   2.14.1: an update downloads only what changed, of the plugin and of its sounds
 //                   the user's hand in the folder: left alone; Replace puts the old one in the Trash
 //                   a broken download: the plugin updates, its sounds stay, nothing is left behind
 //                   from a folder that holds both; Remove with the sounds
@@ -84,7 +85,7 @@ final class RigSelfTestPacks {
             report.check(Self.row, bad.isEmpty, ms: ms, bad.isEmpty
                 ? "installed from the catalogue with its sounds (the engine lists them, the plugin hears of it); updated at a "
                     + "quiet moment, none fetched when they are the same; a changed folder left alone, then replaced; a broken "
-                    + "download leaves the old ones; added from one folder with them; removed with them, to the Trash; fetched on the plugin's own button after a press; a folder put there by hand "
+                    + "download leaves the old ones; an update downloads only what changed; added from one folder with them; removed with them, to the Trash; fetched on the plugin's own button after a press; a folder put there by hand "
                     + "brought up to date with the plugin, by itself, and left alone with a file of the user's in it; two sound packs "
                     + "without a plugin: Get brings them (the engine lists them), Remove takes them to the Trash"
                 : bad.joined(separator: "; "))
@@ -106,8 +107,8 @@ final class RigSelfTestPacks {
             c.quietForTest = { [weak self] in self?.quiet ?? false }
             catalog = c
             plugins.catalog = c
-            stepInstall { [self] in stepUpdate { [self] in stepNow { [self] in stepHands { [self] in stepBroken { [self] in stepFolder { [self] in stepAsk { [self] in stepByHand(extra: false) { [self] in
-                stepByHand(extra: true) { [self] in stepShelf { finish() } } } } } } } } } }
+            stepInstall { [self] in stepUpdate { [self] in stepNow { [self] in stepLess { [self] in stepHands { [self] in stepBroken { [self] in stepFolder { [self] in stepAsk { [self] in stepByHand(extra: false) { [self] in
+                stepByHand(extra: true) { [self] in stepShelf { finish() } } } } } } } } } } }
         }
     }
 
@@ -199,6 +200,23 @@ final class RigSelfTestPacks {
                         next()
                     }
                 }
+            }
+        }
+    }
+
+    /// 5 MB of the plugin and 5 MB of its sounds are the same in both versions.
+    private func stepLess(_ next: @escaping () -> Void) {
+        release("1.2.6", sounds: 4)
+        catalog?.refresh(reason: "self-test")
+        wait("1.2.6 with its sounds", { self.version() == "1.2.6" && self.state() == "ready" && self.digest() == self.digests[4]
+            && self.heard("ready") }) { [self] in
+            release("1.2.7", sounds: 5)
+            catalog?.refresh(reason: "self-test")
+            wait("1.2.7 with its sounds", { self.version() == "1.2.7" && self.state() == "ready" && self.digest() == self.digests[5]
+                && self.heard("ready") }) { [self] in
+                let came = [http.bytes("/1.2.7.zip"), http.bytes("/s5.zip")]
+                if came.contains(where: { $0 == 0 || $0 > 1 << 20 }) { bad.append("an update downloaded what is here: \(came) bytes") }
+                next()
             }
         }
     }
@@ -513,37 +531,44 @@ final class RigSelfTestPacks {
     private func source(_ n: Int) -> URL { tmp.appendingPathComponent("sounds\(n)/\(Self.name)", isDirectory: true) }
 
     /// A short tone, 16-bit mono.
-    private static func tone(_ hz: Double) -> Data {
-        let n = 4800
+    private static func tone(_ hz: Double, times: Int = 1) -> Data {
+        let one = 4800, n = one * times
         func le<T: FixedWidthInteger>(_ v: T) -> Data { withUnsafeBytes(of: v.littleEndian) { Data($0) } }
         var d = Data("RIFF".utf8) + le(UInt32(36 + n * 2)) + Data("WAVEfmt ".utf8) + le(UInt32(16)) + le(UInt16(1)) + le(UInt16(1))
         d += le(UInt32(48000)) + le(UInt32(96000)) + le(UInt16(2)) + le(UInt16(16)) + Data("data".utf8) + le(UInt32(n * 2))
-        for i in 0..<n { d += le(Int16(3000 * sin(2 * .pi * hz * Double(i) / 48000))) }
+        var t = Data()
+        for i in 0..<one { t += le(Int16(3000 * sin(2 * .pi * hz * Double(i) / 48000))) }
+        for _ in 0..<times { d += t }
         return d
     }
 
-    /// Folder `n`: that many instruments of one tone.
+    /// Folder `n`: that many instruments of one tone. 4 and 5 (`stepLess`): one or two, and a long one that is the same in both.
     private func makeSounds(_ n: Int) {
         guard digests[n] == nil else { return }
         let d = source(n)
         do {
             var list: [[String: Any]] = []
-            for (i, k) in ["a", "b", "c"].prefix(n).enumerated() {
+            for (i, k) in (n > 3 ? ["a", "b"].prefix(n - 3) + ["long"] : ["a", "b", "c"].prefix(n)).enumerated() {
                 try FileManager.default.createDirectory(at: d.appendingPathComponent(k), withIntermediateDirectories: true)
-                try Self.tone(261.63 * Double(i + 1)).write(to: d.appendingPathComponent("\(k)/C4.wav"))
+                try Self.tone(k == "long" ? 130.81 : 261.63 * Double(i + 1), times: k == "long" ? 550 : 1).write(to: d.appendingPathComponent("\(k)/C4.wav"))
                 list.append(["id": "st-pack-\(k)", "name": "Selftest \(k)", "ext": "wav", "layers": [["vel": [0, 127], "dir": k, "notes": ["C4"]]]])
             }
             try JSONSerialization.data(withJSONObject: ["instruments": list], options: [.sortedKeys]).write(to: d.appendingPathComponent("manifest.json"))
             digests[n] = RigPluginPack.contents(d)?.digest
-            zips[n] = zip(d, parent: true)
+            zips[n] = zip(d, parent: true, stored: n > 3)
             http.set("/s\(n).zip", zips[n] ?? Data())
         } catch { bad.append("sounds \(n): \(error)") }
     }
 
-    private func zip(_ d: URL, parent: Bool) -> Data? {
+    /// `stored`: not compressed, as rigp pack does it.
+    private func zip(_ d: URL, parent: Bool, stored: Bool = false) -> Data? {
         let z = tmp.appendingPathComponent("\(UUID().uuidString).zip"), p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        p.executableURL = URL(fileURLWithPath: stored ? "/usr/bin/zip" : "/usr/bin/ditto")
         p.arguments = ["-c", "-k", "--norsrc", "--noextattr"] + (parent ? ["--keepParent"] : []) + [d.path, z.path]
+        if stored {
+            p.currentDirectoryURL = parent ? d.deletingLastPathComponent() : d
+            p.arguments = ["-0", "-X", "-D", "-q", "-r", z.path, parent ? d.lastPathComponent : "."]
+        }
         try? p.run()
         p.waitUntilExit()
         return try? Data(contentsOf: z)
@@ -584,7 +609,12 @@ final class RigSelfTestPacks {
             try Data(js.utf8).write(to: d.appendingPathComponent("main.js"))
             try md.write(to: d.appendingPathComponent("manifest.json"))
             guard sign else { return }
-            let files = ["main.js": RigPluginFiles.sha256Hex(Data(js.utf8)), "manifest.json": RigPluginFiles.sha256Hex(md)]
+            var files = ["main.js": RigPluginFiles.sha256Hex(Data(js.utf8)), "manifest.json": RigPluginFiles.sha256Hex(md)]
+            if n > 3 {
+                let pad = Self.tone(98, times: 550)
+                try pad.write(to: d.appendingPathComponent("long.wav"))
+                files["long.wav"] = RigPluginFiles.sha256Hex(pad)
+            }
             guard let msg = RigPluginSignature.message(id: Self.id, version: v, files: files) else { return }
             try JSONSerialization.data(withJSONObject: ["alg": "ed25519", "keyId": Self.keyId, "files": files,
                                                         "sig": try key.signature(for: msg).base64EncodedString()] as [String: Any])
@@ -596,7 +626,7 @@ final class RigSelfTestPacks {
     private func release(_ v: String, sounds n: Int, earlier: [String] = [], exports: Int = 0) {
         let d = tmp.appendingPathComponent("plugin", isDirectory: true)
         write(v, sounds: n, to: d, sign: true, earlier: earlier, exports: exports)
-        guard let z = zip(d, parent: false), n == 0 || zips[n] != nil else { return bad.append("no package \(v)") }
+        guard let z = zip(d, parent: false, stored: n > 3), n == 0 || zips[n] != nil else { return bad.append("no package \(v)") }
         http.set("/\(v).zip", z)
         var e: [String: Any] =
             ["id": Self.id, "name": "Selftest Pack", "version": v, "minRig": plugins.rigVersion, "description": "", "kind": "integration",

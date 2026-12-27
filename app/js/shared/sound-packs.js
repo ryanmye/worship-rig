@@ -71,5 +71,6 @@ export function packState(s, coming = false) {
 }
 
 /** The bar's line: "Downloading: 30 MB of 113 MB", then the step without a number (2.14). */
-export const packBarText = (got, total, step = 'downloading') => (step === 'checking' ? 'Unpacking and checking…'
-  : step === 'installing' ? 'Installing…' : total > 0 ? `Downloading: ${sizeText(got)} of ${sizeText(total)}` : 'Downloading…');
+export const packBarText = (got, total, step = 'downloading', atMost = false) => (step === 'checking' ? 'Unpacking and checking…'
+  : step === 'installing' ? 'Installing…'
+    : total > 0 ? `Downloading: ${sizeText(got)} of ${atMost ? 'at most ' : ''}${sizeText(total)}` : 'Downloading…');
