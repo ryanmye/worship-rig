@@ -160,6 +160,9 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
         if !x.topics.isEmpty { rewatch() }
     }
 
+    /// PAUSEKEY (D116): the user pressed one of the plugin's exports.
+    var used: ((String) -> Void)?
+
     /// The broker of a plugin's current run (the self-test and Settings › Plugins read it).
     func net(_ id: String) -> RigPluginNet? { runs[id]?.net }
 
@@ -198,6 +201,7 @@ final class RigPluginIntegrations: NSObject, RigShellFeature {
         x.invokes.insert(cid)
         r.deliver(msg)
         bump("invokes")
+        used?(id)
         // an unanswered press frees its place after the act timeout (a plugin that never answers can't block
         // every later press: the gate holds 4)
         DispatchQueue.main.asyncAfter(deadline: .now() + (pl.limits.actTimeout)) { [weak x, weak s] in

@@ -80,6 +80,14 @@ final class RigPluginSounds: NSObject, RigShellFeature {
         page(["plugin": r.id, "session": r.runSession], ["op": "end"]) { _ in }
     }
 
+    /// PAUSEKEY (D116): the Mac's pause key: `id`'s sounds fade away, and it hears sounds.stopped {reason: fade} from the page.
+    /// `done`: whether the page took it. False: it plays none.
+    func fade(_ id: String, secs: Double, _ done: @escaping (Bool) -> Void) -> Bool {
+        guard let p = playing[id], !p.ids.isEmpty else { return false }
+        page(["plugin": id, "session": p.session], ["op": "fade", "secs": secs]) { done($0?["ok"] as? Bool == true) }
+        return true
+    }
+
     /// The main page reloaded (RigHost.pageDidCommit): the core stopped every sound (`play panic`), each plugin is told.
     func pageReloaded() {
         for (id, p) in playing {

@@ -55,6 +55,8 @@ final class RigHost: NSObject, ObservableObject {
     private(set) var pluginKeys: RigPluginHearing?
     let pageClock = RigPageClock() // FULLER (D82)
     private(set) var pluginPanels: RigPluginPanels?
+    /// PAUSEKEY (D116): the Mac's play/pause key and Now Playing, while a plugin plays
+    private(set) var pluginNowPlaying: RigPluginNowPlaying?
     private(set) var pluginSetlist: RigPluginSetlist?
     private(set) var pluginSongs: RigPluginSongs?
     private(set) var pluginPacks: RigPluginPacks?
@@ -310,6 +312,11 @@ final class RigHost: NSObject, ObservableObject {
         // PLUGCARD (D81): the popover's cards follow what plays
         play.sounding = { [weak panels] id, why in panels?.sounding(id, why) }
         sounds.sounding = { [weak panels] id, why in panels?.sounding(id, why) }
+        let key = RigPluginNowPlaying(panels: panels, play: play, sounds: sounds) // PAUSEKEY (D116)
+        panels.nowPlaying = key
+        windows.used = { [weak key] id in key?.used(id) }
+        integ.used = { [weak key] id in key?.used(id) }
+        pluginNowPlaying = key
         play.underChanged = { [weak sounds] id, on in sounds?.underChanged(id, on) }
         let around = RigPluginSurround(plugins: p) // SURROUND (API 1.4): surround.set, surround.changed
         shellRouter.register(around)

@@ -22,6 +22,8 @@
 # Lane AFTERGLOW (2.9): the `keys` permission and RigPluginKeysPolicy (tests/plugins/keys.swift).
 # Lane PLUGAUTO (2.6): plugins that update by themselves (RigPluginAutoUpdate.swift; tests/plugins/autoupdate.swift).
 # Lane DELTA (2.14.1): an update downloads only what changed (RigPluginDelta.swift; tests/plugins/delta.swift).
+# Lane PAUSEKEY (2.14.3): the Mac's play/pause key and a plugin's picture (RigPluginNowPlayingPolicy.swift;
+# tests/plugins/now-playing.swift).
 # 2.10: no plugin matter, but the same kind of test: which output the app plays on (RigOutputKeeper.swift;
 # tests/plugins/output.swift).
 # `plugin-unit --sign-vectors <file>` and `--catalog-e2e …` are run by test/unit/plugins/swift-unit.test.mjs.
@@ -58,6 +60,7 @@ command -v xcrun > /dev/null 2>&1 || swiftc=(swiftc)
   "$src/RigPluginKeysPolicy.swift" "$root/native/apple/tests/plugins/keys.swift" \
   "$src/RigPluginPack.swift" "$root/native/apple/tests/plugins/pack.swift" \
   "$src/RigPluginDelta.swift" "$src/RigRangeFetch.swift" "$root/native/apple/tests/plugins/delta.swift" \
+  "$src/RigPluginNowPlayingPolicy.swift" "$root/native/apple/tests/plugins/now-playing.swift" \
   "$src/RigOutputKeeper.swift" "$root/native/apple/tests/plugins/output.swift" \
   "$root/native/apple/tests/plugins/import.swift" "$root/native/apple/tests/plugins/net.swift" \
   "$root/native/apple/tests/plugins/power.swift" "$root/native/apple/tests/plugins/page-hold.swift" \

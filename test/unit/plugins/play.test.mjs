@@ -456,3 +456,25 @@ test('createPluginActions.play: needs a plugin device; end/config before any pla
   assert.equal(r.error, 'failed', 'a controller with no pluginNote');
   pa.dispose();
 });
+
+test('PAUSEKEY: the Mac’s pause key: this plugin’s notes fade, it hears fade, and it may start again at once', () => {
+  const w = world({ level: true });
+  w.host.handle(w.from, { op: 'start' });
+  w.host.handle(w.from, { op: 'notes', events: [ev(0, 60, 50, 20), ev(5, 64, 50, 1)] });
+  w.advance(1);
+  assert.deepEqual(w.host.handle({ plugin: 'another', session: 1 }, { op: 'fade', secs: 4 }), { ok: true, value: null });
+  assert.equal(w.events.length, 0, 'another plugin’s: nothing');
+  w.host.handle(w.from, { op: 'fade', secs: 4 });
+  assert.deepEqual(w.events.map((e) => [e.name, e.data]), [['play.stopped', { reason: 'fade' }]]);
+  assert.deepEqual(w.levels, [{ level: 0, secs: 4 }], 'the level of the plugin’s notes, never the player’s');
+  assert.deepEqual(w.calls.map((c) => [c.on, c.note]), [[true, 60], [false, 60]], 'what was still to come doesn’t');
+  assert.deepEqual(w.all, [], 'nobody else is told');
+  assert.equal(w.host.session, null);
+  w.advance(5);
+  assert.deepEqual(w.levels.at(-1), null, 'the level is back once it is silent');
+  assert.equal(w.intervals.size, 0, 'no timer is left');
+  assert.equal(w.host.handle(w.from, { op: 'start' }).ok, true, 'no wait as after Rig’s Fade out');
+  w.host.handle(w.from, { op: 'fade', secs: 4 });
+  assert.equal(w.host.handle(w.from, { op: 'start' }).ok, true, 'nor while it fades');
+  assert.deepEqual(w.levels.at(-1), null);
+});

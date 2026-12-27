@@ -79,6 +79,7 @@ targets:
       - sdk: ServiceManagement.framework # lane N7: SMAppService.mainApp (Open at login)
       - sdk: Carbon.framework # lane N8: RegisterEventHotKey (global shortcuts, RigHotkeys.swift)
       - sdk: AVFoundation.framework # lane N6b: the importer's converter (RigAudioConvert.swift)
+      - sdk: MediaPlayer.framework # PAUSEKEY (D116): Now Playing while a plugin plays (RigPluginNowPlaying.swift)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ryanmye.worshiprig.native

@@ -2121,3 +2121,14 @@ Measured first: with the same few bars, the 19 factory songs are 7 to 10 dB apar
 - **The list says where each file lies in the zip.** So nothing that hasn't been checked is read, and there is one small file to fetch instead of two.
 - **It hangs on the same SHA256SUMS as the zip.** Who could change one could always change the other.
 - **In doubt the whole zip, once.** An update never fails because of this.
+
+## D116: The Mac's play/pause key pauses a plugin's music (Rig 2.14.3, lane PAUSEKEY, 2026-12-27)
+
+- **Only a plugin's music.** The key never touches the keys, the pads, the drone, the click or a recording: a press on a headphone in a service must not silence the player.
+- **Rig takes the key only when it has something to pause**, and gives it back ten minutes after the pause. Longer, and a press meant for something else would start music nobody remembers;
+  shorter, and it wouldn't outlast a phone call.
+- **A pause is Rig's Fade out for one plugin**, not a press on the plugin's Stop button: the panel of a plugin nobody looks at may be old, and one button is both Start and Stop. The plugin
+  hears a reason it has known since Rig 2.3.
+- **Play only undoes the key's own pause.** After Stop, PANIC or Fade out the key starts nothing.
+- **"Paused while you play" counts as playing** for the key: pressed then, it means stay quiet.
+- **The picture is the plugin's own**, or a plain one: never Rig's logo under the plugin's name.
