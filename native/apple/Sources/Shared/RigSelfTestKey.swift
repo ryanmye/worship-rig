@@ -72,6 +72,10 @@ final class RigSelfTestKey {
         }
     }
 
+    /// The plugin's own Start / Stop button, as its window, the menu bar's card and a phone show it.
+    private var pressed: Bool {
+        (host.pluginPanels?.items(id) ?? []).first { $0["id"] as? String == startButton }?["pressed"] as? Bool ?? true
+    }
     private var startButton: String? { RigPluginPlayer.button(host.pluginPanels?.items(id) ?? []) }
 
     private func firstPause(_ finish: @escaping () -> Void) {
@@ -83,10 +87,14 @@ final class RigSelfTestKey {
             after(Self.env("RIG_PAUSEKEY_REST", 6)) { [self] in
                 note("rested")
                 if sounds { bad.append("it came back by itself") }
-                key?.press(.toggle)
-                until("the key starts it", 60, { [self] in sounds }) { [self] in
-                    note("again")
-                    playerPlays(finish)
+                host.pluginPanels?.peek(id)
+                until("its own button says stopped", 3, { [self] in !pressed }) { [self] in
+                    note("button")
+                    key?.press(.toggle)
+                    until("the key starts it", 60, { [self] in sounds }) { [self] in
+                        note("again")
+                        playerPlays(finish)
+                    } or: { finish() }
                 } or: { finish() }
             }
         } or: { finish() }
@@ -120,6 +128,7 @@ final class RigSelfTestKey {
         steps.append(["step": what, "at": (Date().timeIntervalSince(t0) * 10).rounded() / 10, "sounds": sounds,
                       "nowPlaying": info ?? [:],
                       "card": host.pluginPanels?.phones.plays.list.first { $0.id == id }?.play.rawValue ?? "",
+                      "pressed": pressed,
                       "status": items.first { $0["type"] as? String == "status" }?["text"] as? String ?? ""])
     }
 
