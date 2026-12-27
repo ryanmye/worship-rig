@@ -1,8 +1,8 @@
 node_modules/
 dist/
 .DS_Store
-# audition renders (tools/audition.mjs, ~90 MB); report.json / index.html may be committed
-audition/*.wav
+# audition renders and reports (tools/audition.mjs, tools/calibrate.mjs)
+/audition/
 test/logs/
 test/**/screenshots/
 # "My Samples": personal GarageBand/Logic conversions and your own packs. Apple-licensed content —
@@ -14,9 +14,6 @@ sound-packs/
 
 # local-only scratch (old sample trees moved aside on the Mac)
 _to_delete/
-
-# cloud → local task inbox (transient; the outbox and reviews/ are tracked on purpose)
-.cloud-inbox/
 
 # Claude Code agent worktrees (local tooling)
 .claude/worktrees/
