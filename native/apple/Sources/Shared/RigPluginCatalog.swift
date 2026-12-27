@@ -474,11 +474,12 @@ enum RigPluginPackage {
 
     /// The whole download: `entry`'s zip to `work` (made here; the caller deletes it), checked and unpacked, then
     /// staged into `store` as a signed plugin that must be `entry.id` `entry.version`. `done` on the main queue.
+    /// `source` (2.14.1): the version that is installed; what didn't change isn't downloaded (RigPluginDelta.swift).
     static func fetch(_ entry: RigPluginCatalogEntry, store: RigPluginStore, rigVersion: String, downloadBase: String,
-                      work: URL, userAgent: String, progress: ((Int64, Int64) -> Void)? = nil,
+                      work: URL, userAgent: String, source: RigDeltaSource? = nil, progress: ((Int64, Int64) -> Void)? = nil,
                       checking: (() -> Void)? = nil,
-                      done: @escaping (Result<RigPluginStore.Staged, RigPluginFilesError>) -> Void) -> RigUpdateDownloader {
-        let dl = RigUpdateDownloader(base: downloadBase, maxBytes: Int64(entry.size), userAgent: userAgent)
+                      done: @escaping (Result<RigPluginStore.Staged, RigPluginFilesError>) -> Void) -> RigPluginDownload {
+        let dl = RigPluginDownload(base: downloadBase, size: entry.size, sha256: entry.sha256, userAgent: userAgent, source: source)
         let zip = work.appendingPathComponent("package.zip")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])

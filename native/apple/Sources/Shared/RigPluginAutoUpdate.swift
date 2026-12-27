@@ -92,10 +92,12 @@ struct RigPluginWork: Equatable {
     var sounds: Int64 = 0
     /// Rig began it by itself.
     var auto = false
+    /// 2.14.1: `total` may still turn out to be less: an earlier version of its sounds is here.
+    var atMost = false
 
     var view: [String: Any] {
         ["step": step.rawValue, "got": NSNumber(value: got), "total": NSNumber(value: total), "sounds": NSNumber(value: sounds),
-         "auto": auto]
+         "auto": auto, "atMost": atMost]
     }
 }
 

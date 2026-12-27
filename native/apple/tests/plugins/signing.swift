@@ -830,7 +830,7 @@ func catalogE2E(_ a: [String]) -> Never {
     let root = URL(fileURLWithPath: scratch, isDirectory: true)
     let store = RigPluginStore(root: root.appendingPathComponent("Plugins"), persist: false)
     let client = RigPluginCatalogClient(url: URL(string: url)!)
-    var dl: RigUpdateDownloader?
+    var dl: RigPluginDownload?
     var done = false
     client.fetch(userAgent: "Worship-Rig/test") { r in
         switch r {

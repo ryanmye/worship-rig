@@ -13,6 +13,9 @@ test('bars: MB while it downloads, a word for each step after it, never "nothing
   assert.deepEqual(t({ step: 'downloading', got: 0, total: 279e6, sounds: 91e6 }), ['Downloading Bells and its sounds, 279 MB…', false]);
   assert.deepEqual(t({ step: 'downloading', got: 5e6, total: 91e6, sounds: 91e6 }), ['Downloading Bells’s sounds: 5 MB of 91 MB', false]);
   assert.deepEqual(t({ step: 'downloading', got: 0, total: 0 }), ['Downloading Bells…', true]);
+  // 2.14.1: how much of its sounds has to come isn't known yet
+  assert.deepEqual(t({ step: 'downloading', got: 1e6, total: 92e6, sounds: 91e6, atMost: true }), ['Downloading Bells and its sounds: 1 MB of at most 92 MB', false]);
+  assert.deepEqual(t({ step: 'downloading', got: 0, total: 92e6, sounds: 91e6, atMost: true }), ['Downloading Bells and its sounds, at most 92 MB…', false]);
   assert.deepEqual(t({ step: 'checking', got: 188e6, total: 188e6, sounds: 0 }), ['Unpacking and checking Bells…', true]);
   assert.deepEqual(t({ step: 'installing', total: 0 }), ['Installing Bells…', true]);
   assert.deepEqual(t(null), ['Getting Bells…', true], 'a host that doesn’t say');

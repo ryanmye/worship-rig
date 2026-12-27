@@ -2096,3 +2096,11 @@ Measured first: with the same few bars, the 19 factory songs are 7 to 10 dB apar
 - **An update that waits says for what**, from what is so now, and Update now is beside it. It asks first when something would be interrupted, and says what.
 - **Never while Perform is locked**, neither by itself nor asked for before.
 - **"On", and "Not playing".** A plugin that is on and silent isn't "Running · Stopped".
+
+## D114: An update downloads only what changed (Rig 2.14.1, lane DELTA, 2026-12-26)
+
+- **The published zip is made again on this Mac**, from the installed files and the parts that are new, and then checked like any download. The other way, sending
+  differences between versions, would need a file for every pair of versions and a second thing to sign.
+- **In doubt, the whole file, once.** An update never fails because of this.
+- **The bar says what is really downloaded.** Until that is known it has no number; "at most" while only the sounds are open.
+- A version whose recordings were all encoded again (Ambient 1.10.0) still comes whole: there is nothing of it here.

@@ -43,7 +43,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
         var got: Int64 = 0
         var total: Int64
         var step = RigPluginWork.Step.downloading
-        var download: RigUpdateDownloader?
+        var download: RigPluginDownload?
         var cancelled = false
         var done: [(String?) -> Void] = []
         init(_ id: String, _ spec: RigPluginPackSpec, auto: Bool, base: Int64) {
@@ -165,7 +165,7 @@ final class RigPluginPacks: NSObject, RigShellFeature {
                 "state": state(p.id, s).rawValue, "wanted": store?.packWanted(p.id) ?? NSNull(),
                 "can": p.signed && s.downloads || beside(p, s) != nil,
                 "got": NSNumber(value: j.map { $0.base + $0.got } ?? 0),
-                "total": NSNumber(value: j.map { $0.base + $0.total } ?? 0), "why": failed[p.id] ?? NSNull()]
+                "total": NSNumber(value: j.map { $0.download?.asking == true ? 0 : $0.base + $0.total } ?? 0), "why": failed[p.id] ?? NSNull()]
     }
 
     /// The folder of sounds beside the one the plugin was added from.
@@ -268,12 +268,12 @@ final class RigPluginPacks: NSObject, RigShellFeature {
                 }
                 store.setPackBusy(id, !auto || store.packBusy(id))
                 if !auto || wanted == nil { store.setPackWanted(id, true) }
-                self.fetch(j, signed: signed, beside: beside, home: home, to: to, replace: replace)
+                self.fetch(j, signed: signed, beside: beside, home: home, to: to, older: l.found != .none, replace: replace)
             }
         }
     }
 
-    private func fetch(_ j: Job, signed: Bool, beside: URL?, home: URL, to: URL, replace: Bool) {
+    private func fetch(_ j: Job, signed: Bool, beside: URL?, home: URL, to: URL, older: Bool, replace: Bool) {
         let s = j.spec, roots = self.roots(), kept = store?.packWaiting(j.id)
         store?.setPackWaiting(j.id, nil)
         queue.async { [weak self] in
@@ -307,13 +307,15 @@ final class RigPluginPacks: NSObject, RigShellFeature {
                         : "the folder “\(s.name)” beside the plugin isn’t the one this version names")
                 }
                 NSLog("rig plugins: %@: downloading its sounds, %@ %@", j.id, s.name, s.version)
-                let dl = RigUpdateDownloader(base: c.downloadBase, maxBytes: Int64(size), userAgent: c.userAgent,
-                                             resource: 6 * 3600, retries: 4)
+                // 2.14.1: from the folder that is in My Samples now (only read), what is the same in both
+                let dl = RigPluginDownload(base: c.downloadBase, size: size, sha256: s.sha256 ?? "", userAgent: c.userAgent,
+                                           resource: 6 * 3600, retries: 4, source: older ? RigDeltaSource(dir: to) : nil)
                 j.download = dl
                 self.push(j)
                 let zip = work.appendingPathComponent("sounds.zip")
-                dl.fetch(url, to: zip, progress: { [weak self] got, _ in
+                dl.fetch(url, to: zip, progress: { [weak self] got, total in
                     j.got = got
+                    j.total = total
                     self?.push(j)
                 }, done: { [weak self] why in
                     guard let self else { return Self.sweep(work) }
@@ -526,13 +528,19 @@ final class RigPluginPacks: NSObject, RigShellFeature {
 
     /// The bar in Settings, one for the plugin's own download and this.
     private func push(_ j: Job) {
-        plugins?.setWork(j.id, RigPluginWork(step: j.step, got: j.base + j.got, total: j.base + j.total, sounds: j.total, auto: j.auto))
+        let asking = j.download?.asking == true // how much has to come isn't known yet
+        plugins?.setWork(j.id, RigPluginWork(step: j.step, got: j.base + j.got, total: asking ? 0 : j.base + j.total, sounds: j.total, auto: j.auto))
     }
 
     /// 2.14: the size of the sounds that would come after the catalogue's `e`; nil: none.
     func toCome(_ e: RigPluginCatalogEntry, auto: Bool = false) -> Int? {
         RigPluginAutoUpdate.soundsToCome(e.pack, wanted: store?.packWanted(e.id), have: store?.packRecord(e.id),
                                          found: found[e.id]?.found, held: held[e.id]?.spec.version, auto: auto)
+    }
+
+    /// 2.14.1: may the sounds that come after `e` be less than `toCome` says: an earlier version of them is here.
+    func canBeLess(_ e: RigPluginCatalogEntry) -> Bool {
+        found[e.id]?.found == .older && toCome(e).map(RigPluginDownload.canBeLess) == true
     }
 
     /// api.md `soundPack`: what a plugin hears of its own sounds. nil: it brings none.

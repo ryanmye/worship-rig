@@ -947,6 +947,36 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
       }
     });
 
+    await T('Plugins (DELTA, 2.14.1): Update names no size before the host knows how much has to come', async () => {
+      const id = 'org.example.signedone';
+      const update = { version: '1.1.0', pending: false, needsApproval: false, ready: false, canBeLess: true, size: 188e6, soundsToCome: 91e6, waits: [] };
+      const q = await open({ plugins: EVERYONE.map((p) => (p.id === id ? { ...p, update } : p)), developer: false,
+        catalog: { ...CATALOG, available: [offer(id, { name: 'Signed One', version: '1.1.0', state: 'update', installed: '1.0.0', size: 188e6 })] } });
+      const bar = (want, busy) => q.until(([i, t, b]) => {
+        const el = document.querySelector(`[data-testid="pl-row-bar-${i}"]`);
+        return el?.querySelector('.st-pl-bar-t')?.textContent === t && el.querySelector('progress').hidden === b;
+      }, [id, want, busy]);
+      try {
+        await q.ev(() => {
+          const was = window.rig.plugins.installAvailable;
+          window.rig.plugins.installAvailable = async (x) => {
+            await new Promise((r) => { window.__go = r; });
+            return was(x);
+          };
+        });
+        await q.show();
+        await q.page.click(`[data-testid="pl-avail-btn-${id}"]`);
+        await bar('Downloading Signed One…', true);
+        await q.ev((i) => window.__plBar({ id: i, step: 'downloading', got: 1e6, total: 92e6, sounds: 91e6, atMost: true, over: false }), id);
+        await bar('Downloading Signed One and its sounds: 1 MB of at most 92 MB', false);
+        await q.ev((i) => window.__plBar({ id: i, step: 'downloading', got: 3e6, total: 12e6, sounds: 11e6, atMost: false, over: false }), id);
+        await bar('Downloading Signed One and its sounds: 3 MB of 12 MB', false);
+        await q.ev(() => window.__go());
+      } finally {
+        await q.context.close();
+      }
+    });
+
     await T('Plugins (LAST28): many controls are one line in the sheet, their names behind Show',
       async () => {
         const id = 'org.example.moods';

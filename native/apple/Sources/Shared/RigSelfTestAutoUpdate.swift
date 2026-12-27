@@ -278,7 +278,7 @@ final class RigSelfTestAutoUpdate {
     }
 }
 
-/// Files over HTTP on 127.0.0.1, one GET a connection.
+/// Files over HTTP on 127.0.0.1, one GET a connection, whole or the one part it asks for (Range: bytes=a-b).
 final class RigSelfTestFiles {
     private let queue = DispatchQueue(label: "rig.selftest.files")
     private var files: [String: Data] = [:]
@@ -288,6 +288,9 @@ final class RigSelfTestFiles {
     private var asked: [String: Int] = [:]
     /// How often `path` was fetched.
     func hits(_ path: String) -> Int { queue.sync { asked[path] ?? 0 } }
+    private var gone: [String: Int] = [:]
+    /// How many bytes of `path` went out.
+    func bytes(_ path: String) -> Int { queue.sync { gone[path] ?? 0 } }
 
     /// `done` on the main queue with the port, 0 when it could not start.
     func start(_ done: @escaping (UInt16) -> Void) {
@@ -322,10 +325,19 @@ final class RigSelfTestFiles {
             guard let self, err == nil, got.count < 65536 else { return c.cancel() }
             let all = got + (d ?? Data())
             guard all.range(of: Data("\r\n\r\n".utf8)) != nil else { return end ? c.cancel() : self.head(c, all) }
-            let path = String(decoding: all, as: UTF8.self).split(separator: " ").dropFirst().first.map(String.init) ?? ""
-            let body = self.files[path]
+            let text = String(decoding: all, as: UTF8.self)
+            let path = text.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+            var body = self.files[path], how = body == nil ? "404 Not Found" : "200 OK"
+            if let b = body, let r = text.range(of: #"(?i)\r\nrange: bytes=\d+-\d+"#, options: .regularExpression) {
+                let n = text[r].split(separator: "=")[1].split(separator: "-").compactMap { Int($0) }
+                if n.count == 2, n[0] <= n[1], n[1] < b.count {
+                    how = "206 Partial Content\r\nContent-Range: bytes \(n[0])-\(n[1])/\(b.count)"
+                    body = b.subdata(in: n[0]..<(n[1] + 1))
+                }
+            }
             self.asked[path, default: 0] += 1
-            var out = Data(("HTTP/1.1 \(body == nil ? "404 Not Found" : "200 OK")\r\nContent-Length: \(body?.count ?? 0)\r\n"
+            self.gone[path, default: 0] += body?.count ?? 0
+            var out = Data(("HTTP/1.1 \(how)\r\nContent-Length: \(body?.count ?? 0)\r\n"
                 + "Connection: close\r\n\r\n").utf8)
             out.append(body ?? Data())
             c.send(content: out, completion: .contentProcessed { _ in c.cancel() })
