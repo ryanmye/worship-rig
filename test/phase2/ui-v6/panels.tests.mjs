@@ -149,7 +149,8 @@ export async function panelsTests(x) {
       await page.click(seg('headphones'));
       await lineIs('Sounds all around you');
       assert.equal(await ev(() => window.__rig.store.get().settings.monoOutput), false);
-      await until(() => document.body.textContent.includes('Mono output is off now.'));
+      await page.locator('.toast', { hasText: 'Mono output is off now.' }).waitFor({ state: 'visible' });
+      await page.waitForTimeout(400); // it and the button's colour come in
       await page.screenshot({ path: path.join(shots, 'panels-surround-mono-off.png') });
       await ev(() => { // the Chrome page's own: none
         const { engine, store, controller } = window.__rig;
