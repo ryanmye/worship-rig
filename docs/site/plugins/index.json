@@ -1,6 +1,6 @@
 {
-  "seq": 17,
-  "generated": "2026-12-26T04:05:07.337Z",
+  "seq": 18,
+  "generated": "2026-12-27T02:32:58.253Z",
   "keyId": "rig-2026-a",
   "plugins": [
     {
@@ -52,18 +52,18 @@
           }
         },
         {
-          "version": "1.9.1",
+          "version": "1.10.0",
           "minRig": "2.9.0",
-          "description": "Generative music for Worship Rig: slow pads, light bells, a flute or a piano now and then, and real rain, wind or city underneath, in 31 moods. It adds each mood's song to your library when you first play it, follows your song's key, and pauses when you play. Its own sounds come along if you want them; without them it plays on Rig's own instruments. With Surround on, the music is all around you. Vary a piece, blend two, keep what you like.",
+          "description": "Generative music for Worship Rig: slow pads, light bells, a flute or a piano now and then, and real rain, wind or city underneath, in 32 moods. It adds each mood's song to your library when you first play it, follows your song's key, and pauses when you play. Its own sounds come along if you want them; without them it plays on Rig's own instruments. With Surround on, the music is all around you. Vary a piece, blend two, keep what you like.",
           "zip": {
-            "url": "https://github.com/ryanmye/ambient/releases/download/v1.9.1/com.ryanmye.ambient-1.9.1.zip",
-            "sha256": "c3218fb5cdff7da21c87a2757239d079b26edc9f9c7ebf678f79a6c082e7fc4c",
-            "size": 188435252
+            "url": "https://github.com/ryanmye/ambient/releases/download/v1.10.0/com.ryanmye.ambient-1.10.0.zip",
+            "sha256": "3bfd524c7fe75a951d9dd44900854591f138468cf014209b21a8d6de56160b10",
+            "size": 171519192
           },
           "permissionsSummary": [
             "Sees the current song and your library's song list",
             "Controls Rig (1 action)",
-            "Adds 35 controls to MIDI Learn and pedals",
+            "Adds 36 controls to MIDI Learn and pedals",
             "Adds a tab to Perform's sidebar",
             "Opens its own window",
             "Plays its own sounds, and sounds you add to it",
@@ -73,8 +73,8 @@
           ],
           "soundPack": {
             "name": "Ambient sounds",
-            "version": "1.8.0",
-            "size": 278972344
+            "version": "1.10.0",
+            "size": 290677872
           }
         }
       ]
@@ -163,5 +163,5 @@
     }
   ],
   "revoked": [],
-  "sig": "z6wwBxrYGEYEq4HejVOKXqbkc84iGj4LTK6RTWh8PxwkWbAMMCF+N9uZ8AGLPRXSqauPslz1p9Dkbe09o7LYAA=="
+  "sig": "9Yman+enyBp3d5urpUsobPZmU+QOE3o6e+LR1NMCR0b1iaZwlTd0z4pO1Sdq2fZPvndXIX+yyPDfG4STn2W5BA=="
 }
