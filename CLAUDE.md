@@ -148,6 +148,14 @@ run them one at a time; `run-all` does that for you.
 - The Linux CI container has no MIDI device and only 2 slow CPUs. Timing-heavy engine suites are slower there, and
   MIDI init degrades to a warning.
 
+## Resource efficiency (a main priority)
+Ryan's rule (2026-12-26): the app and its plugins should use as few resources as possible: processor, graphics,
+memory, battery and download size. Being under a limit isn't enough.
+- Design for it: paint once and move it, few see-through layers, draw only what shows, load only what is used.
+- Nothing works for nobody: stopped, hidden or left behind means close to zero work and its memory given back.
+- Measure it for every release against the last one, the same way. It doesn't get worse without his OK.
+- Same look and sound, less work: an approved picture or sound never changes just to save something.
+
 ## Size budget
 Ryan's rule (2026-09-28): the packaged `Worship Rig.app` stays under **500 MB** on disk (~400 MB is the comfort zone).
 Today it is 365 MB, of which Electron is ~285 MB and bundled samples ~79 MB. Anything that adds bundled media must fit
