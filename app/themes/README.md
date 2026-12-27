@@ -97,7 +97,7 @@ dead-class list is the one to clear first. It is mostly start-screen mock hooks 
    `mark.svg` if nothing else uses it.
 2. Remove the unguarded `body:not([data-theme])` branch. Move the guard to
    `:where(html[data-theme="<your id>"])` and drop your `body` shim in `themes.js` and `boot.js`.
-3. Apply your critics' must-fixes from `design/warmth/OPTIONS.md` (for Daylight, §3.1) and from the warmth journal.
+3. Apply your critics' must-fixes from `design/warmth/OPTIONS.md` at 292f783e (for Daylight, §3.1) and from the warmth journal.
    For Sanctuary, add the `sanctuary-day` light-dark() sibling, set real swatch values, and remove `coming`.
 4. Clear your `coverage-<id>.json`: first the dead classes, then unmatched selectors down to ≤ 5 %.
 5. Shoot: run `node tools/themes/shoot.mjs --theme <id>` to get perform, quick, edit and edit-tone-eq screenshots

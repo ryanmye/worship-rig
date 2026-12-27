@@ -7,7 +7,7 @@ Runs (a) as an Electron app built on the user's Mac (`npm run build:mac`) and (b
 launcher — **byte-identical renderer, same local HTTP server module in both**. No bundler, no CDN, no network at runtime.
 Vanilla ES2022 modules. No TypeScript. Root package is CommonJS (main.js/preload.js/server.js); `app/package.json` = `{"type":"module"}`.
 
-v3 incorporates REVIEW.md (adversarial review) and VERIFY.md (empirical checks). Design lineage: Song → Setlist → four fixed
+v3 incorporates REVIEW.md (adversarial review) and VERIFY.md (empirical checks), both in the git history at 292f783e. Design lineage: Song → Setlist → four fixed
 slots, Easy Transpose, wheel macros, MIDI Learn on a handful of controls — distilled from Sunday Keys and simplified.
 
 ---

@@ -97,7 +97,7 @@ run them one at a time; `run-all` does that for you.
   - Synth, organ and drone trims: `app/js/engine/gain-trims.json`.
   - `synth-extra.js` folds its calibration into `PATCHES[].gainTrim`, applied inside the instrument.
   - Regenerate with `node tools/calibrate.mjs`, then check with `node tools/audition.mjs`. That writes about 150 MB
-    of WAVs to `audition/` (git-ignored). Findings are in `reviews/audition-findings.md`.
+    of WAVs to `audition/` (git-ignored).
 - Sample sources and processing: `tools/samples/*` and `LICENSES.md`. Musyng Kite is **CC BY-SA 3.0**, not MIT, so
   keep attribution and share-alike.
 - Code licence (D38): 2.0+ (`v2-native`) is **PolyForm Noncommercial 1.0.0** (`LICENSE`); 1.x stays GPL-3.0-only
@@ -126,6 +126,10 @@ run them one at a time; `run-all` does that for you.
 - Electron env overrides for tests: `RIG_APP_DIR`, `RIG_PORT`, `RIG_PADS_DIR`, `RIG_USER_DATA`,
   `RIG_RECORDINGS_DIR`, `RIG_USER_SAMPLES`, `RIG_GB_LIBRARY` (importer library roots), `RIG_SELFTEST=1`,
   `RIG_DEBUG_PERMS=1`.
+
+- Old working files (2026-12-27): `design/`, `reviews/`, `audition/`, REVIEW.md, VERIFY.md, STATUS.md, COORDINATION.md and
+  `tools/cloud/` are no longer in the tree. Comments still cite them; read one with
+  `git show 292f783e:reviews/<file>`.
 
 ## Known caveats
 
