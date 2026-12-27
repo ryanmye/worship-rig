@@ -2104,3 +2104,11 @@ Measured first: with the same few bars, the 19 factory songs are 7 to 10 dB apar
 - **In doubt, the whole file, once.** An update never fails because of this.
 - **The bar says what is really downloaded.** Until that is known it has no number; "at most" while only the sounds are open.
 - A version whose recordings were all encoded again (Ambient 1.10.0) still comes whole: there is nothing of it here.
+
+## D115: Rig's own update downloads only what changed (Rig 2.14.2, lane DELTA, 2026-12-26)
+
+- **A list of the finished app is published beside the zip**, and the new app is put together from the running one. The zip can't be made again as a plugin's is (D114):
+  its files are compressed. No difference files between versions: one list serves an update from any version.
+- **The list says where each file lies in the zip.** So nothing that hasn't been checked is read, and there is one small file to fetch instead of two.
+- **It hangs on the same SHA256SUMS as the zip.** Who could change one could always change the other.
+- **In doubt the whole zip, once.** An update never fails because of this.

@@ -423,8 +423,8 @@ export function mountUpdates(d) {
     const v = i.version || s.latest || '';
     if (i.state === 'checking') return `Getting version ${v}…`;
     if (i.state === 'downloading') {
-      const pct = Number.isFinite(i.progress) ? ` ${Math.floor(i.progress * 100)}%` : '';
-      return `Downloading version ${v}…${pct}`;
+      const mb = (n) => Math.max(1, Math.round(n / 1e6)); // 2.14.2: what really has to come, which is mostly a small part
+      return `Downloading version ${v}${i.total > 0 ? `: ${mb(i.received || 0)} of ${mb(i.total)} MB` : '…'}`;
     }
     if (i.state === 'verifying') return 'Checking the download…';
     if (i.state === 'restarting') return 'Restarting into the new version…';

@@ -85,6 +85,8 @@ enum RigUpdateArch: String {
 
     var zipName: String { "Worship-Rig-\(rawValue).zip" }
     var sumsName: String { self == .arm64 ? "SHA256SUMS" : "SHA256SUMS-x64" }
+    /// 2.14.2: what the zip holds (RigAppList)
+    var listName: String { "Worship-Rig-\(rawValue).files.gz" }
     /// Mach-O CPU_TYPE_ARM64 / CPU_TYPE_X86_64
     var cpuType: UInt32 { self == .arm64 ? 0x0100_000C : 0x0100_0007 }
 
@@ -114,6 +116,9 @@ struct RigUpdateRelease: Equatable {
     let zipDigest: String?
     let zipSize: Int?
     let arch: RigUpdateArch
+    /// 2.14.2: the list of what is in the zip, and the API's digest of it; nil: a release without one (before 2.14.2).
+    var listURL: URL? = nil
+    var listDigest: String? = nil
 
     static let defaultDownloadBase = "https://github.com/ryanmye/worship-rig/releases/download"
     /// A tag goes into a URL path: plain characters only.
@@ -171,14 +176,17 @@ struct RigUpdateRelease: Equatable {
         let base = downloadBase.hasSuffix("/") ? String(downloadBase.dropLast()) : downloadBase
         guard let zipURL = URL(string: "\(base)/\(bestTag)/\(arch.zipName)"),
               let sumsURL = URL(string: "\(base)/\(bestTag)/\(arch.sumsName)") else { return .failure(.badResponse) }
-        var digest: String?
-        if let d = zip["digest"] as? String, d.lowercased().hasPrefix("sha256:") {
+        func digest(_ a: [String: Any]) -> String? {
+            guard let d = a["digest"] as? String, d.lowercased().hasPrefix("sha256:") else { return nil }
             let hex = String(d.dropFirst(7)).lowercased()
-            if RigUpdateSums.isHex64(hex) { digest = hex }
+            return RigUpdateSums.isHex64(hex) ? hex : nil
         }
         let size: Int? = (zip["size"] as? NSNumber)?.intValue
+        let files = asset(rel, arch.listName)
         return .success(RigUpdateRelease(version: version, tag: bestTag, zipURL: zipURL, sumsURL: sumsURL,
-                                         zipDigest: digest, zipSize: size, arch: arch))
+                                         zipDigest: digest(zip), zipSize: size, arch: arch,
+                                         listURL: files == nil ? nil : URL(string: "\(base)/\(bestTag)/\(arch.listName)"),
+                                         listDigest: files.flatMap(digest)))
     }
 }
 

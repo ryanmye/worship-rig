@@ -125,7 +125,8 @@ export function draftReason(md) {
  * @returns {string}
  */
 export function filesSection(sums) {
-  const rows = sums.split('\n').map((l) => /^([0-9a-f]{64})\s+\*?(\S.*)$/.exec(l.trim())).filter(Boolean);
+  const rows = sums.split('\n').map((l) => /^([0-9a-f]{64})\s+\*?(\S.*)$/.exec(l.trim())).filter(Boolean)
+    .filter(([, , n]) => !n.endsWith('.files.gz')); // 2.14.2: Rig's own updater reads it, nobody else needs it
   if (!rows.length) return '';
   return ['### Files (sha256)', '', ...rows.map(([, h, n]) => `- \`${n}\`: \`${h}\``), ''].join('\n');
 }

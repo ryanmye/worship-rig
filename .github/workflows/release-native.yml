@@ -213,6 +213,7 @@ jobs:
           name: release-native-meta
           path: |
             dist/SHA256SUMS
+            dist/Worship-Rig-arm64.files.gz
             dist/release.json
             dist/release-summary.md
             dist/release-notes-preview.md
@@ -328,7 +329,7 @@ jobs:
           path: assets
           merge-multiple: true
 
-      - name: Download SHA256SUMS
+      - name: Download SHA256SUMS and the list of files
         uses: actions/download-artifact@v4
         with:
           name: release-native-meta
@@ -338,8 +339,8 @@ jobs:
         working-directory: assets
         run: |
           ls -la
-          grep -E ' (Worship-Rig-arm64\.dmg|Worship-Rig-arm64\.zip)$' SHA256SUMS | sha256sum -c -
-          test "$(grep -cE ' Worship-Rig-arm64\.(dmg|zip)$' SHA256SUMS)" = 2
+          grep -E ' Worship-Rig-arm64\.(dmg|zip|files\.gz)$' SHA256SUMS | sha256sum -c -
+          test "$(grep -cE ' Worship-Rig-arm64\.(dmg|zip|files\.gz)$' SHA256SUMS)" = 3
 
       - name: Release notes (refuses a draft, MAC_CHECK step 7)
         run: |
@@ -354,7 +355,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LATEST: ${{ inputs.latest }}
         run: |
-          files=(assets/Worship-Rig-arm64.dmg assets/Worship-Rig-arm64.zip assets/SHA256SUMS
+          files=(assets/Worship-Rig-arm64.dmg assets/Worship-Rig-arm64.zip assets/Worship-Rig-arm64.files.gz assets/SHA256SUMS
                  docs/starter/worship-rig-starter-library.json)
           # n9-skeptic S1: a plain vX.Y.Z is a full release even when not "latest", so N9's check (it skips
           # pre-releases) offers it to 2.x installs while GitHub's latest, which 1.1.x checks and the site's

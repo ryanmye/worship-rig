@@ -35,6 +35,8 @@ func run(_ exe: String, _ argv: [String]) -> Int32 {
     return p.terminationStatus
 }
 
+if args.count > 7 && args[1] == "--app-delta" { appDeltaRun(Array(args[2...])) } // lane DELTA (delta.swift)
+
 // MARK: versions
 
 func testVersions() {
@@ -344,6 +346,7 @@ testIntel()
 testBundle()
 testQuarantine()
 testHelperText()
+testAppList() // lane DELTA (delta.swift)
 if failures.isEmpty {
     print("ok \(passed)")
     exit(0)

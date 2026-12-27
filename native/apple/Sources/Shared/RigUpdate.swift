@@ -26,7 +26,8 @@
 //                                   SHA256SUMS, checks the SHA-256, unzips (ditto), checks the bundle (id, version,
 //                                   architecture, codesign), strips quarantine, then quits through the normal quit path with
 //                                   a helper (RigUpdateHelper) waiting to swap the bundles and relaunch. The page
-//                                   passes nothing
+//                                   passes nothing. 2.14.2: only what changed is downloaded, if the release has a list of its
+//                                   files (RigUpdateDelta.swift); the checks stay the same
 //     updateInstallStatus         → {state: idle | checking | downloading | verifying | restarting | failed,
 //                                   progress?, received?, total?, version?, error?, detail?}
 //   updateInfo adds install {ok, reason} (RigUpdateLocation: ok | translocated | read-only | not-writable |
@@ -470,32 +471,97 @@ final class RigUpdate: RigShellFeature {
             [weak self] err in
             guard let self, self.downloader === dl else { return }
             if let err { return self.failInstall("download", "\(rel.arch.sumsName): \(err)") }
-            let zip = work.appendingPathComponent(rel.arch.zipName)
-            dl.fetch(rel.zipURL, to: zip, progress: { [weak self] got, total in
-                guard let self, self.downloader === dl else { return }
-                var s: [String: Any] = ["received": got]
-                if total > 0 {
-                    s["total"] = total
-                    s["progress"] = min(1, Double(got) / Double(total))
+            self.downloadParts(rel, work: work, dl)
+        }
+    }
+
+    private func showProgress(_ got: Int64, _ total: Int64) {
+        var s: [String: Any] = ["received": got]
+        if total > 0 {
+            s["total"] = total
+            s["progress"] = min(1, Double(got) / Double(total))
+        }
+        setInstall("downloading", s)
+    }
+
+    private func downloadWhole(_ rel: RigUpdateRelease, work: URL, _ dl: RigUpdateDownloader) {
+        let zip = work.appendingPathComponent(rel.arch.zipName)
+        dl.fetch(rel.zipURL, to: zip, progress: { [weak self] got, total in
+            guard let self, self.downloader === dl else { return }
+            self.showProgress(got, total)
+        }) { [weak self] err in
+            guard let self, self.downloader === dl else { return }
+            if let err { return self.failInstall("download", err) }
+            self.verify(rel, work: work, zip: zip)
+        }
+    }
+
+    /// 2.14.2 (RigUpdateDelta.swift): the new app from this one's files and the parts of the zip that are new. The list of what is in
+    /// the zip hangs on the same SHA256SUMS (and the API's digests) as the zip itself. In any doubt the whole zip.
+    private func downloadParts(_ rel: RigUpdateRelease, work: URL, _ dl: RigUpdateDownloader) {
+        let instead = { [weak self] (why: String) in
+            guard let self, self.downloader === dl else { return }
+            NSLog("rig update: the whole %@: %@", rel.arch.zipName, why)
+            self.setInstall("downloading", ["progress": 0])
+            self.downloadWhole(rel, work: work, dl)
+        }
+        guard let url = rel.listURL else { return instead("this release has no list of its files") }
+        let agent = "Worship-Rig/\(Self.currentVersion)", file = work.appendingPathComponent(rel.arch.listName)
+        let small = RigUpdateDownloader(base: Self.downloadBase, maxBytes: Int64(RigAppList.maxBytes), userAgent: agent)
+        small.fetch(url, to: file, progress: nil) { [weak self] err in
+            guard let self, self.downloader === dl else { return }
+            if let err { return instead("\(rel.arch.listName): \(err)") }
+            DispatchQueue.global(qos: .utility).async {
+                let read = Self.readList(file, rel, work: work)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.downloader === dl else { return }
+                    guard case .success(let l) = read else { return instead("its list of files can’t be used") }
+                    let parts = RigAppDelta(l.list, url: rel.zipURL, installed: Self.appURL, to: Self.unzipped(work), before: l.bytes,
+                                            userAgent: agent, allowed: { dl.allowed($0) })
+                    parts.start(progress: { [weak self] got, total in
+                        guard let self, self.downloader === dl else { return }
+                        self.showProgress(got, total)
+                    }) { [weak self] end in
+                        guard let self, self.downloader === dl else { return }
+                        switch end {
+                        case .made: self.verify(rel, work: work, zip: nil, instead: instead)
+                        case .whole(let why): instead(why)
+                        case .cancelled: instead("cancelled")
+                        }
+                    }
                 }
-                self.setInstall("downloading", s)
-            }) { [weak self] err in
-                guard let self, self.downloader === dl else { return }
-                if let err { return self.failInstall("download", err) }
-                self.verify(rel, work: work, zip: zip)
             }
         }
     }
 
-    private func verify(_ rel: RigUpdateRelease, work: URL, zip: URL) {
+    /// Off the main thread: the list, if it is the one SHA256SUMS and the API name, and SHA256SUMS and the API agree on the zip.
+    static func readList(_ file: URL, _ rel: RigUpdateRelease, work: URL) -> Result<(list: RigAppList, bytes: Int64), RigUpdateRelease.Failure> {
+        guard let text = try? Data(contentsOf: work.appendingPathComponent(rel.arch.sumsName)), text.count <= RigUpdateSums.maxBytes else {
+            return .failure(.badResponse)
+        }
+        let sums = RigUpdateSums.parse(String(decoding: text, as: UTF8.self))
+        guard let zip = sums[rel.arch.zipName], RigUpdateSums.isHex64(zip), rel.zipDigest == nil || rel.zipDigest == zip,
+              RigUpdateSums.verify(file: file, name: rel.arch.listName, sums: sums, apiDigest: rel.listDigest) == nil,
+              let gz = try? Data(contentsOf: file),
+              let list = RigAppList.read(gz, version: rel.version, zip: rel.arch.zipName, sha: zip) else { return .failure(.badResponse) }
+        return .success((list, Int64(gz.count)))
+    }
+
+    private static func unzipped(_ work: URL) -> URL { work.appendingPathComponent("unzipped", isDirectory: true) }
+
+    /// `zip` nil: the new app is in `unzipped` already, put together (downloadParts); should it not pass, `instead`.
+    private func verify(_ rel: RigUpdateRelease, work: URL, zip: URL?, instead: ((String) -> Void)? = nil) {
         setInstall("verifying")
         let bundleID = Bundle.main.bundleIdentifier ?? ""
         let current = Self.currentVersion
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result: (String, String, URL?) = RigUpdate.check(rel, work: work, zip: zip, bundleID: bundleID,
-                                                                 current: current)
+            let result: (String, String, URL?) = zip.map {
+                RigUpdate.check(rel, work: work, zip: $0, bundleID: bundleID, current: current)
+            } ?? RigUpdate.accept(rel, in: RigUpdate.unzipped(work), bundleID: bundleID, current: current)
+            if result.2 == nil, zip == nil { try? FileManager.default.removeItem(at: RigUpdate.unzipped(work)) }
             DispatchQueue.main.async {
                 guard let self else { return }
+                if result.2 == nil, let instead { return instead("what was put together didn’t pass: \(result.0) \(result.1)") }
                 guard let app = result.2 else { return self.failInstall(result.0, result.1) }
                 self.restart(into: app, work: work)
             }
@@ -514,7 +580,7 @@ final class RigUpdate: RigShellFeature {
                                           apiDigest: rel.zipDigest) {
             return ("checksum", bad, nil)
         }
-        let out = work.appendingPathComponent("unzipped", isDirectory: true)
+        let out = unzipped(work)
         let ditto = Process()
         ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         ditto.arguments = ["-x", "-k", "--noqtn", zip.path, out.path]
@@ -524,6 +590,11 @@ final class RigUpdate: RigShellFeature {
         ditto.waitUntilExit()
         try? FileManager.default.removeItem(at: zip)
         guard ditto.terminationStatus == 0 else { return ("unzip", "ditto exit \(ditto.terminationStatus)", nil) }
+        return accept(rel, in: out, bundleID: bundleID, current: current)
+    }
+
+    /// Off the main thread: may the app in `out` take this one's place? However it came there.
+    static func accept(_ rel: RigUpdateRelease, in out: URL, bundleID: String, current: String) -> (String, String, URL?) {
         guard let app = RigUpdateBundle.find(in: out) else { return ("bundle", "not-an-app", nil) }
         RigUpdateQuarantine.strip(app) // URLSession downloads carry none; ditto --noqtn adds none; belt and braces
         if RigUpdateQuarantine.anyLeft(app) { return ("bundle", "quarantine", nil) }

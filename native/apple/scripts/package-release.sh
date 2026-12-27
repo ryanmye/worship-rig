@@ -16,7 +16,8 @@
 #   --clean                rm -rf native/apple/build first (the RigCore xcframework, CMake trees, DerivedData)
 #
 # Output in <out>: Worship-Rig-arm64.zip and Worship-Rig-arm64.dmg (the names 1.1's update check offers:
-# update-check.js pickAsset, `Worship-Rig-<arch>.dmg`, else `.zip`), SHA256SUMS, release.json (version, build,
+# update-check.js pickAsset, `Worship-Rig-<arch>.dmg`, else `.zip`), Worship-Rig-arm64.files.gz (2.14.2: what is in the zip, so an
+# installed Rig downloads only what changed; tools/release/app-list.mjs, needs node), SHA256SUMS, release.json (version, build,
 # identifier, signature, sizes, sha256), release-summary.md (a table for $GITHUB_STEP_SUMMARY) and app-path.txt (the
 # built app, for `tools/mac/check.sh --stage selftest --app`).
 # Signing is 1.x's: ad hoc (`codesign --force --deep --sign -`, build/afterPack.js), no hardened runtime, not
@@ -55,6 +56,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$(uname -s)" = Darwin ] || die "needs macOS (Xcode, codesign, hdiutil)"
+command -v node > /dev/null || die "node not found (the list of the zip's files, tools/release/app-list.mjs)"
 case "$expect" in ""|[0-9]*) ;; *) die_usage "--expect-version '$expect' is not X.Y.Z (no leading v)" ;; esac
 
 # INTEL (D93): one switch. arm64 keeps the file names every installed 2.x and the site ask for; the Intel files are
@@ -82,7 +84,7 @@ out="$(cd "$out" && pwd -P)"
 work="$here/build/release-work"
 rm -rf "$work"
 mkdir -p "$work"
-rm -f "$out/$NAME.zip" "$out/$NAME.dmg" "$out/$SUMS" "$out/release.json" "$out/release-summary.md" \
+rm -f "$out/$NAME.zip" "$out/$NAME.dmg" "$out/$NAME.files.gz" "$out/$SUMS" "$out/release.json" "$out/release-summary.md" \
   "$out/app-path.txt"
 
 # ---- build -------------------------------------------------------------------------------------------------------
@@ -234,6 +236,8 @@ say "checking the zip and the dmg"
 mkdir -p "$work/unzip"
 ditto -x -k "$zip" "$work/unzip"
 codesign --verify --deep --strict "$work/unzip/Worship Rig.app" || die "the app in $NAME.zip does not verify"
+node "$here/../../tools/release/app-list.mjs" "$zip" "$work/unzip/Worship Rig.app" "$version" "$out/$NAME.files.gz" \
+  || die "no list of the files in $NAME.zip"
 # a fresh image can be "temporarily unavailable" for a moment (GitHub, 12-23); a broken one fails every time
 verified=0
 for wait in 0 5 15; do
@@ -251,7 +255,7 @@ hdiutil detach "$mnt" > /dev/null 2>&1 || hdiutil detach -force "$mnt" > /dev/nu
 [ "$dmg_ok" -eq 1 ] || die "the dmg's app does not verify, or its Applications link is missing"
 
 # ---- sizes, sha256, summary --------------------------------------------------------------------------------------
-(cd "$out" && shasum -a 256 "$NAME.dmg" "$NAME.zip" > "$SUMS")
+(cd "$out" && shasum -a 256 "$NAME.dmg" "$NAME.zip" "$NAME.files.gz" > "$SUMS")
 bytes() { wc -c < "$1" | tr -d ' '; }
 sha() { awk -v n="$1" '$2 == n { print $1 }' "$out/$SUMS"; }
 dmg_b="$(bytes "$dmg")"

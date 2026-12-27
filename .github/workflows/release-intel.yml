@@ -81,6 +81,10 @@ jobs:
           elif [ "$PUBLISH" = true ]; then echo "::error title=tag::publish needs a tag"; exit 1; fi
           echo "expect=$v" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/setup-node@v4 # package-release.sh lists the zip's files with it
+        with:
+          node-version: 22
+
       - name: Install xcodegen and ninja (cmake is on the image)
         run: |
           brew install xcodegen ninja
@@ -107,6 +111,7 @@ jobs:
           path: |
             dist/Worship-Rig-x64.dmg
             dist/Worship-Rig-x64.zip
+            dist/Worship-Rig-x64.files.gz
             dist/SHA256SUMS-x64
           if-no-files-found: error
           compression-level: 0
@@ -203,7 +208,7 @@ jobs:
           name: intel-files
           path: files
 
-      - name: Add the three Intel files, nothing else
+      - name: Add the four Intel files, nothing else
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
@@ -211,7 +216,7 @@ jobs:
           cd files
           sha256sum -c SHA256SUMS-x64
           # the .dmg last: the app and 1.1 offer the release once it is there, and by then the rest is too
-          for f in SHA256SUMS-x64 Worship-Rig-x64.zip Worship-Rig-x64.dmg; do
+          for f in SHA256SUMS-x64 Worship-Rig-x64.files.gz Worship-Rig-x64.zip Worship-Rig-x64.dmg; do
             gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY" --clobber
           done
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | join(", ")'

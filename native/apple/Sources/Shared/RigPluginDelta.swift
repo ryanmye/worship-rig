@@ -11,7 +11,7 @@
 //   RigDeltaZip         the directory's bytes → what lies where, and the parts to write. It comes from the network and isn't
 //                       checked yet: every size and offset is bounded, and its names are never used as paths
 //
-// Whole instead: no Range support, a zip smaller than `minSize`, zip64 or any odd layout, too little to gain (`worth`), another
+// Whole instead: no Range support, a zip smaller than `minSize`, zip64 or any odd layout, too little to gain (RigRanges.worth), another
 // file under the address between two requests, a line that keeps dropping, a wrong SHA-256. A compressed file in the zip can't be
 // made again from the installed one: it is fetched. The installed files are only read, and never fetched from the cloud for this.
 #if os(macOS)
@@ -27,12 +27,6 @@ enum RigDeltaZip {
     static let tail = 64 << 10
     static let directoryMax = 4 << 20
     static let entriesMax = 8000
-    /// Two parts with less than this between them are one request.
-    static let joinGap: Int64 = 16 << 10
-    static let requestsMax = 32
-
-    /// Is it worth it: at least a tenth, and 1 MB, less than the whole.
-    static func worth(_ need: Int64, of size: Int64) -> Bool { size - need >= max(size / 10, 1 << 20) }
 
     struct Directory: Equatable {
         let offset: Int64
@@ -124,13 +118,7 @@ enum RigDeltaZip {
             if let l = need.last, l.upperBound == r.lowerBound { need[need.count - 1] = l.lowerBound..<r.upperBound } else { need.append(r) }
         }
         for e in entries where !here(e) { want(e.start..<e.end) }
-        // small gaps are fetched too; of the rest the widest stay
-        let gaps = need.indices.dropFirst().map { (at: $0, wide: need[$0].lowerBound - need[$0 - 1].upperBound) }
-        let split = Set(gaps.filter { $0.wide >= joinGap }.sorted { $0.wide > $1.wide }.prefix(requestsMax - 1).map(\.at))
-        var asks: [Range<Int64>] = []
-        for (i, r) in need.enumerated() {
-            if i > 0, !split.contains(i) { asks[asks.count - 1] = asks[asks.count - 1].lowerBound..<r.upperBound } else { asks.append(r) }
-        }
+        let asks = RigRanges.join(need)
         var parts: [Part] = [], n = 0
         for e in entries {
             while n < asks.count, asks[n].upperBound <= e.start { n += 1 }
@@ -149,118 +137,36 @@ struct RigDeltaSource {
     var files: [String]?
 }
 
-/// One zip made from what is here and what isn't. `done` once, on the main thread.
-final class RigDeltaFetch: NSObject, URLSessionDataDelegate {
-    enum End: Equatable {
-        case made
-        case cancelled
-        /// It has to be fetched whole, and why.
-        case whole(String)
-    }
-
-    private let url: URL
-    private let size: Int64
+/// One zip made from what is here and what isn't (RigRangeFetch).
+final class RigDeltaFetch: RigRangeFetch {
     private let sha256: String
     private let source: RigDeltaSource
     private let file: URL
-    private let userAgent: String
-    private let allowed: (URL?) -> Bool
-    private let retries: Int
-    private let resource: TimeInterval
-    /// Everything happens here, one after the other: the answers, the reading and the writing.
-    private let queue = DispatchQueue(label: "rig.plugins.delta", qos: .utility)
-    private var session: URLSession!
-    private var progress: ((Int64, Int64) -> Void)?
-    private var done: ((End) -> Void)?
-
-    private let lock = NSLock()
-    private var isStopped = false
-    private var stopped: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return isStopped
-    }
-
-    // the request that runs
-    private var task: URLSessionDataTask?
-    private var at: Int64 = 0
-    private var until: Int64 = 0
-    private var sink: ((Data) -> Bool)?
-    private var then: (() -> Void)?
-    private var refused: (why: String, again: Bool)?
-    private var tried = 0
-    private var etag: String?
-    /// Where the first answer came from after its redirect: the next ones ask there.
-    private var direct: URL?
-
-    // the zip
     private var end = Data()
     private var parts: ArraySlice<RigDeltaZip.Part> = []
     private var files: [RigDeltaZip.Print: String] = [:]
     private var out: Int32 = -1
     private var written: Int64 = 0
     private var hasher = SHA256()
-    private var got: Int64 = 0
-    private var total: Int64 = 0
-    private var told = Date.distantPast
     private let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 1 << 20, alignment: 16)
 
     init(url: URL, size: Int64, sha256: String, source: RigDeltaSource, to file: URL, userAgent: String,
          resource: TimeInterval, retries: Int, allowed: @escaping (URL?) -> Bool) {
-        self.url = url
-        self.size = size
         self.sha256 = sha256
         self.source = source
         self.file = file
-        self.userAgent = userAgent
-        self.resource = resource
-        self.retries = retries
-        self.allowed = allowed
-        super.init()
+        super.init(url: url, size: size, userAgent: userAgent, resource: resource, retries: retries, allowed: allowed)
     }
 
-    /// `progress`: (bytes that came, all that have to come), from when that is known.
-    func start(progress: ((Int64, Int64) -> Void)?, done: @escaping (End) -> Void) {
-        self.progress = progress
-        self.done = done
-        let conf = URLSessionConfiguration.ephemeral
-        conf.timeoutIntervalForRequest = 60
-        conf.timeoutIntervalForResource = resource
-        conf.requestCachePolicy = .reloadIgnoringLocalCacheData
-        conf.urlCache = nil
-        conf.httpCookieStorage = nil
-        conf.httpShouldSetCookies = false
-        let q = OperationQueue()
-        q.underlyingQueue = queue
-        q.maxConcurrentOperationCount = 1
-        session = URLSession(configuration: conf, delegate: self, delegateQueue: q) // it keeps this until `finish`
-        queue.async { [self] in
-            guard allowed(url) else { return finish(.whole("refused \(url.host ?? "?")")) }
-            let from = max(0, size - Int64(RigDeltaZip.tail))
-            ask(from..<size, into: keepEnd()) { [self] in readDirectory(from) }
-        }
+    override func begin() {
+        let from = max(0, size - Int64(RigDeltaZip.tail))
+        ask(from..<size, into: keepEnd()) { [self] in readDirectory(from) }
     }
 
-    func cancel() {
-        lock.lock()
-        isStopped = true
-        lock.unlock()
-        queue.async { [self] in // a file that is being read ends by itself
-            if let task { task.cancel() } else { finish(.cancelled) }
-        }
-    }
-
-    private func finish(_ e: End) {
-        guard let d = done else { return }
-        done = nil
-        progress = nil
-        sink = nil
-        then = nil
+    override func ending(_ e: End) {
         if out >= 0 { close(out) }
         out = -1
         if e != .made { unlink(file.path) }
-        session.invalidateAndCancel()
-        DispatchQueue.main.async { d(e) }
     }
 
     // MARK: the plan
@@ -286,7 +192,7 @@ final class RigDeltaFetch: NSObject, URLSessionDataDelegate {
         guard let all = RigDeltaZip.entries([UInt8](end.prefix(d.bytes)), d) else { return finish(.whole("its layout isn’t a plain one")) }
         guard lookAtFiles(Set(all.filter { $0.header != nil }.map(\.size))) else { return finish(.cancelled) }
         let p = RigDeltaZip.plan(all, have: { files[$0] != nil })
-        guard RigDeltaZip.worth(got + p.need, of: size) else { return finish(.whole("\((got + p.need) / 1000) of \(size / 1000) KB are new")) }
+        guard RigRanges.worth(got + p.need, of: size) else { return finish(.whole("\((got + p.need) / 1000) of \(size / 1000) KB are new")) }
         out = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard out >= 0 else { return finish(.whole("the file can’t be written")) }
         total = got + p.need
@@ -374,100 +280,6 @@ final class RigDeltaFetch: NSObject, URLSessionDataDelegate {
         hasher.update(bufferPointer: b)
         written += Int64(b.count)
         return true
-    }
-
-    private func tell(_ now: Bool = false) {
-        guard total > 0, now || Date().timeIntervalSince(told) >= 0.1 else { return }
-        told = Date()
-        let p = progress, g = got, t = total
-        DispatchQueue.main.async { p?(g, t) }
-    }
-
-    // MARK: one part from the server
-
-    private func ask(_ r: Range<Int64>, into: @escaping (Data) -> Bool, _ then: @escaping () -> Void) {
-        at = r.lowerBound
-        until = r.upperBound
-        sink = into
-        self.then = then
-        request()
-    }
-
-    /// From where the last answer broke off.
-    private func request() {
-        if stopped { return finish(.cancelled) }
-        var q = URLRequest(url: direct ?? url)
-        q.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        q.setValue("bytes=\(at)-\(until - 1)", forHTTPHeaderField: "Range")
-        q.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        if let etag, !etag.hasPrefix("W/") { q.setValue(etag, forHTTPHeaderField: "If-Range") }
-        refused = nil
-        let t = session.dataTask(with: q)
-        task = t
-        t.resume()
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(allowed(request.url) ? request : nil)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        refused = refusal(response as? HTTPURLResponse)
-        if refused == nil { direct = response.url }
-        completionHandler(refused == nil ? .allow : .cancel)
-    }
-
-    /// nil: it is the part that was asked for, of the file the other parts came from.
-    private func refusal(_ r: HTTPURLResponse?) -> (why: String, again: Bool)? {
-        guard let r else { return ("no answer", false) }
-        guard r.statusCode == 206 else {
-            // the address after the redirect is only good for a while; a busy server may answer later
-            let old = direct != nil && (400..<500).contains(r.statusCode)
-            if old { direct = nil }
-            return (r.statusCode == 200 ? "the server sends the whole file" : "HTTP \(r.statusCode)",
-                    old || r.statusCode == 429 || r.statusCode >= 500)
-        }
-        guard r.value(forHTTPHeaderField: "Content-Range")?.lowercased() == "bytes \(at)-\(until - 1)/\(size)" else {
-            return ("another part than asked for", false)
-        }
-        let tag = r.value(forHTTPHeaderField: "ETag")
-        if let etag, etag != tag { return ("the file on the server changed", false) }
-        etag = tag
-        return nil
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard refused == nil, !stopped, let sink else { return }
-        if Int64(data.count) > until - at {
-            refused = ("more than asked for", false)
-        } else if !sink(data) {
-            refused = ("the file can’t be written", false)
-        }
-        guard refused == nil else { return dataTask.cancel() }
-        at += Int64(data.count)
-        got += Int64(data.count)
-        tell()
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        self.task = nil
-        if stopped { return finish(.cancelled) }
-        if let refused, !refused.again { return finish(.whole(refused.why)) }
-        if refused == nil, error == nil, at == until {
-            let t = then
-            then = nil
-            t?()
-            return
-        }
-        guard tried < retries else {
-            return finish(.whole(refused?.why ?? error?.localizedDescription ?? "the line dropped"))
-        }
-        tried += 1
-        queue.asyncAfter(deadline: .now() + RigUpdateDownloader.retryDelay * Double(tried)) { [self] in
-            if done != nil { request() }
-        }
     }
 
     deinit { buffer.deallocate() }
