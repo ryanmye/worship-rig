@@ -10,10 +10,10 @@
 //   title, picture   ─▶ the label picked in the card's first choice (Ambient: the mood), the plugin's name, its icon.png
 //
 // Without a plugin that plays, or was paused by the key less than RigNowPlaying.keep ago, nothing of this is registered:
-// the key is Music's, Spotify's, whoever's. No event tap and no permission: MPRemoteCommandCenter is the system's own way.
+// the key is Music's, Spotify's, whoever's. No event tap and no permission: MPRemoteCommandCenter is the system's own way
+// (rig_apple_now_playing.m, which loads its framework with the first plugin that plays).
 #if os(macOS)
 import AppKit
-import MediaPlayer
 
 final class RigPluginNowPlaying: NSObject {
     private weak var panels: RigPluginPanels?
@@ -34,8 +34,8 @@ final class RigPluginNowPlaying: NSObject {
         let playing: Bool
     }
     /// The picture of the plugin it is about, drawn once and kept while it is; `key`: the plugin and its version.
-    private var art: (key: String, picture: MPMediaItemArtwork?)?
-    private var targets: [(MPRemoteCommand, Any)] = []
+    private var art: (key: String, picture: NSImage?)?
+    private var center: RigNowPlayingCenter?
     private var peeking = false
     /// For the self-test.
     private(set) var stats: [String: Int] = [:]
@@ -158,19 +158,16 @@ final class RigPluginNowPlaying: NSObject {
         let t = Told(id: id, title: title.isEmpty ? name : title, artist: title.isEmpty ? "" : name, playing: playing)
         let fresh = picture(r.plugin)
         guard t != told || fresh else { return }
+        guard let c = RigNowPlayingCenter.load_() else { return }
         told = t
-        join()
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: t.title,
-            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
-            MPNowPlayingInfoPropertyIsLiveStream: true, // it has no length and no place to jump to
-            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0,
-        ]
-        if !t.artist.isEmpty { info[MPMediaItemPropertyArtist] = t.artist }
-        if let p = art?.picture { info[MPMediaItemPropertyArtwork] = p }
-        let c = MPNowPlayingInfoCenter.default()
-        c.nowPlayingInfo = info
-        c.playbackState = playing ? .playing : .paused
+        if center == nil {
+            center = c
+            bump("join")
+            c.join { [weak self] k in
+                self?.press(k == .play ? .play : k == .pause ? .pause : .toggle) == true
+            }
+        }
+        c.showTitle(t.title, artist: t.artist, picture: art?.picture, playing: playing)
         bump("told")
     }
 
@@ -184,47 +181,18 @@ final class RigPluginNowPlaying: NSObject {
         }.flatMap(RigPluginIcon.image)
         bump(own == nil ? "plain" : "icon")
         let size = CGSize(width: RigPluginIcon.side, height: RigPluginIcon.side)
-        let image = (own ?? RigPluginIcon.plain()).map { NSImage(cgImage: $0, size: size) }
-        art = (key, image.map { i in MPMediaItemArtwork(boundsSize: size) { _ in i } })
+        art = (key, (own ?? RigPluginIcon.plain()).map { NSImage(cgImage: $0, size: size) })
         return true
-    }
-
-    /// Everything Now Playing has besides play and pause: off.
-    private static func others(_ c: MPRemoteCommandCenter) -> [MPRemoteCommand] {
-        [c.stopCommand, c.nextTrackCommand, c.previousTrackCommand, c.skipForwardCommand, c.skipBackwardCommand,
-         c.seekForwardCommand, c.seekBackwardCommand, c.changePlaybackPositionCommand, c.changePlaybackRateCommand,
-         c.changeRepeatModeCommand, c.changeShuffleModeCommand, c.ratingCommand, c.likeCommand, c.dislikeCommand,
-         c.bookmarkCommand, c.enableLanguageOptionCommand, c.disableLanguageOptionCommand]
-    }
-
-    private func join() {
-        guard targets.isEmpty else { return }
-        bump("join")
-        let c = MPRemoteCommandCenter.shared()
-        for x in Self.others(c) { x.isEnabled = false }
-        for (command, key) in [(c.playCommand, Key.play), (c.pauseCommand, .pause), (c.togglePlayPauseCommand, .toggle)] {
-            command.isEnabled = true
-            targets.append((command, command.addTarget { [weak self] _ in
-                let act = { self?.press(key) == true }
-                return (Thread.isMainThread ? act() : DispatchQueue.main.sync(execute: act)) ? .success : .noActionableNowPlayingItem
-            }))
-        }
     }
 
     /// Nothing of a plugin plays or waits for the key: the key is somebody else's.
     private func leave() {
-        guard told != nil || !targets.isEmpty else { return }
+        guard let c = center else { return }
         bump("leave")
         told = nil
         art = nil
-        for (command, target) in targets {
-            command.removeTarget(target)
-            command.isEnabled = false
-        }
-        targets = []
-        let c = MPNowPlayingInfoCenter.default()
-        c.nowPlayingInfo = nil
-        c.playbackState = .stopped
+        center = nil
+        c.leave()
     }
 
     /// One timer, and only after the key's pause or play.

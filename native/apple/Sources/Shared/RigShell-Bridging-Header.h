@@ -8,3 +8,4 @@
 #include "rig_apple_null_sink.h" /* self-test output (E4) */
 #include <rig/rig_ext.h>
 #include "rig_apple_au.h" /* Audio Unit instruments, macOS (AUHOST, D90) */
+#include "rig_apple_now_playing.h" /* macOS's Now Playing (PAUSEKEY, D116) */

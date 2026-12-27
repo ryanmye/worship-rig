@@ -9,7 +9,6 @@
 //                RIG_PAUSEKEY_SHOW seconds: it plays on so long after its start, for a look at Control Center.
 #if os(macOS)
 import Foundation
-import MediaPlayer
 
 final class RigSelfTestKey {
     static let row = "plugins-key"
@@ -63,6 +62,7 @@ final class RigSelfTestKey {
             until("its Start button", 20, { [self] in startButton != nil }) { [self] in
                 note("ready")
                 if key?.told != nil { bad.append("something is registered before it plays") }
+                if RigNowPlayingCenter.loaded { bad.append("MediaPlayer is loaded before a plugin plays") }
                 _ = host.pluginPanels?.press(id, startButton ?? "")
                 until("it plays", 60, { [self] in sounds && key?.told?.playing == true }) { [self] in
                     note("plays")
@@ -107,7 +107,7 @@ final class RigSelfTestKey {
                 host.library.emitMenu("panic")
                 until("PANIC gives the key back", 3, { [self] in key?.told == nil }) { [self] in
                     note("gone")
-                    if MPNowPlayingInfoCenter.default().nowPlayingInfo != nil { bad.append("Now Playing isn't empty") }
+                    if RigNowPlayingCenter.load_()?.shown != nil { bad.append("Now Playing isn't empty") }
                     finish()
                 } or: { finish() }
             }
@@ -115,13 +115,10 @@ final class RigSelfTestKey {
     }
 
     private func note(_ what: String) {
-        let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
+        let info = RigNowPlayingCenter.loaded ? RigNowPlayingCenter.load_()?.shown : nil
         let items = host.pluginPanels?.items(id) ?? []
         steps.append(["step": what, "at": (Date().timeIntervalSince(t0) * 10).rounded() / 10, "sounds": sounds,
-                      "title": info?[MPMediaItemPropertyTitle] as? String ?? "",
-                      "artist": info?[MPMediaItemPropertyArtist] as? String ?? "",
-                      "picture": info?[MPMediaItemPropertyArtwork] != nil,
-                      "state": MPNowPlayingInfoCenter.default().playbackState.rawValue,
+                      "nowPlaying": info ?? [:],
                       "card": host.pluginPanels?.phones.plays.list.first { $0.id == id }?.play.rawValue ?? "",
                       "status": items.first { $0["type"] as? String == "status" }?["text"] as? String ?? ""])
     }
