@@ -2130,7 +2130,7 @@ Measured first: with the same few bars, the 19 factory songs are 7 to 10 dB apar
 - **A pause is Rig's Fade out for one plugin**, not a press on the plugin's Stop button: the panel of a plugin nobody looks at may be old, and one button is both Start and Stop. The plugin
   hears a reason it has known since Rig 2.3.
 - **Play only undoes the key's own pause.** After Stop, PANIC or Fade out the key starts nothing.
-- **The key's last press counts until something is done by hand.** 2.14.3 told a late end of the key's own pause from a Fade out by hand by nothing: after quick presses it could give the key up while
-  Ambient was paused. The two have different words now, and every order has a test (now-playing.swift, `testNowPlayingOrders`).
+- **The key's last press counts until something is done by hand.** 2.14.3 told a late end of the key's own pause from a Fade out by hand by nothing, and took what
+  Ambient had asked for just before the pause for a new start: about once in 150 pauses it gave the key up while Ambient was paused. The two have different words now, and every order has a test (now-playing.swift, `testNowPlayingOrders`).
 - **"Paused while you play" counts as playing** for the key: pressed then, it means stay quiet.
 - **The picture is the plugin's own**, or a plain one: never Rig's logo under the plugin's name.

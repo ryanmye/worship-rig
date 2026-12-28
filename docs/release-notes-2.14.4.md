@@ -1,8 +1,8 @@
-Worship Rig 2.14.4 makes the play/pause key reliable when you press it several times quickly.
+Worship Rig 2.14.4 makes the play/pause key reliable for Ambient.
 
 ### The play/pause key
 
-- **Fixed: after a few quick presses the key could stop working for Ambient.** Ambient was paused, and the next press did nothing until you pressed Start in Worship Rig. Now the last press counts, however quick they are, and the next one works.
+- **Fixed: now and then the key stopped working for Ambient after a pause**, more likely after several quick presses. Ambient was paused, and the next press did nothing until you pressed Start. Now the next press starts it again, and with quick presses the last one counts.
 - **Fixed: if you played a note just as you pressed the key, Ambient could come back by itself later.** Now it stays quiet until you start it again.
 - PANIC, Fade out and Stop work as before.
 

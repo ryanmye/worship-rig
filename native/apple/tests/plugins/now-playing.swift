@@ -172,6 +172,23 @@ func testNowPlayingOrders() {
         o.press(); o.on()
         expect(o.plays && o.did == ["pause", "pause", "play"], "key orders: and starts it (\(what), \(o.did))")
     }
+    // as it was seen in 2.14.3, about once in 150 pauses: one pause, its two ends, 71 ms later something for 1 ms (a session or a
+    // recording, it makes no difference here), and whether Rig's second fade is answered or found nothing any more
+    for answered in [true, false] {
+        o = Orders()
+        o.press(); o.t += 0.004; o.on("key"); o.off("key")
+        o.t += 0.071; o.on(nil)
+        expect(o.held, "key orders: heard again 71 ms after one pause: still paused")
+        o.t += 0.001; o.off(nil)
+        if answered { o.off("key") }
+        expect(o.held && o.k.stopping.isEmpty && o.k.look != nil, "key orders: silent 1 ms later: paused, and the key is Rig's")
+        var one = o
+        one.press(after: 9); one.on()
+        expect(one.plays && one.did.last == "play", "key orders: a press 9 s later starts it (\(one.did))")
+        for _ in 0..<9 { o.press(after: 0.27) }
+        expect(o.plays && !o.did.contains("!") && o.did.filter { $0 == "play" }.count == 1,
+               "key orders: nine quick ones: each is heard, it is started once (\(o.did))")
+    }
     // the same recording while Play is on its way: it comes and goes, and then the music starts
     o = Orders()
     o.press(); o.off("key"); o.press(); o.on(); o.off(nil)
