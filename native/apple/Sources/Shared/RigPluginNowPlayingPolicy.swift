@@ -26,6 +26,11 @@ enum RigPluginPlayer {
 
 /// Now Playing, as it follows the plugins' play sessions and sounds (RigPluginPanels.sounding) and the key. Nothing here
 /// runs by itself: `look` says when the time matters, and `expire` is what happens then.
+///
+/// The key's last press is what counts until something is done by hand. The messages about it come in any order, and late: a
+/// plugin has notes and recordings with an end each, tidies up after itself, and may have asked for a recording just before
+/// it heard of the pause. So the end of the key's own pause has a word of its own, `byKey`, which never gives the key up;
+/// "fade" and "panic" are the user's, and do at once.
 struct RigNowPlaying {
     enum Show: Equatable {
         case off
@@ -37,12 +42,20 @@ struct RigNowPlaying {
     }
     enum Next: Equatable { case nothing, pause, play }
 
+    /// `why` of an end that the key's pause asked for (the plugin hears "fade", as after a Fade out).
+    static let byKey = "key"
     /// After the key's pause the key stays Rig's so long: long enough for a prayer or an answered phone, and later a press
     /// doesn't start music nobody remembers.
     static let keep: TimeInterval = 600
     /// So long the key's Play may take to be heard (Ambient gets the mood's song ready first).
     static let startWait: TimeInterval = 20
     static let fade = 4.0
+    /// What begins so soon after the key's pause, with nothing done by hand, was asked for before it.
+    static let late: TimeInterval = 5
+    /// What ends so soon after the key's Play was heard was something older; the music is still to come.
+    static let settle: TimeInterval = 2
+    /// The end of a pause comes within milliseconds. After this Play doesn't wait for it any more.
+    static let stuck: TimeInterval = 10
 
     /// What plays or was paused by the player (never open: a card that stopped goes).
     private(set) var plays = RigPluginCards()
@@ -50,11 +63,24 @@ struct RigNowPlaying {
     private(set) var held: [String] = []
     /// The key asked these to stop, and they still sound (their end comes within milliseconds).
     private(set) var stopping: Set<String> = []
+    /// Of these, the ones that something else ended first (the player's note, a restart of the audio): they would come back by
+    /// themselves, so they are told to stay quiet.
+    private var toTell: Set<String> = []
     private var until: TimeInterval = 0
+    private var pausedAt: TimeInterval = -.infinity
+    /// The key's pauses so far: an answer to an older one counts for nothing.
+    private(set) var pauses = 0
+    /// The pause that comes next is the last one again, not a press.
+    private var repeated = false
     /// The key's Play is on its way.
     private(set) var starting = false
+    private var startUntil: TimeInterval = 0
     /// Paused again before it was heard.
     private var cancelled = false
+    /// The key's Play was heard just now.
+    private var begun: (id: String, at: TimeInterval, until: TimeInterval)?
+    /// The user did something with the plugin since the key's last press: what begins or ends then may be his doing.
+    private var byHand = false
     /// The key's last Play wasn't heard: the plugin may be waiting for something of its own (the player to finish), and its Start
     /// button would then stop it. It is told to be quiet first.
     private(set) var unsure = false
@@ -62,7 +88,7 @@ struct RigNowPlaying {
     private var again = false
 
     var show: Show {
-        if starting, let id = held.first { return .playing(id) }
+        if starting || again, let id = held.first { return .playing(id) }
         if let c = plays.list.first(where: { !stopping.contains($0.id) }) { return .playing(c.id) }
         return held.first.map { .paused($0) } ?? .off
     }
@@ -74,29 +100,70 @@ struct RigNowPlaying {
     /// `id`'s sound began or ended (RigPluginCards.heard). `player`: its card has a Start / Stop button.
     mutating func heard(_ id: String, on: Bool, why: String?, player: Bool, now: TimeInterval) -> Next {
         if on && !player && !knows(id) { return .nothing }
-        if stopping.contains(id) {
-            if on { return .nothing } // its notes ended, its sounds are next
-            stopping.remove(id)
-            plays.heard(id, on: false, why: why ?? "fade")
-            guard again, stopping.isEmpty else { return .nothing }
+        if why == "panic" || why == "fade" { // PANIC, Fade out: Play doesn't bring it back
+            plays.heard(id, on: on, why: why)
+            forget(id)
+            return .nothing
+        }
+        if stopping.contains(id) { return stops(id, on: on, why: why) }
+        if on { return begins(id, why: why, now: now) }
+        plays.heard(id, on: false, why: why)
+        if let b = begun, b.id == id, why != "player" {
+            begun = nil
+            if !byHand, now - b.at < Self.settle { (held, starting, until) = ([id], true, b.until) }
+        }
+        return .nothing
+    }
+
+    /// Something of `id` that the key asked to stop: its notes' end, its recordings' end, or both.
+    private mutating func stops(_ id: String, on: Bool, why: String?) -> Next {
+        if let why, why != Self.byKey { toTell.insert(id) }
+        if on { return .nothing } // its notes ended, its recordings are next
+        stopping.remove(id)
+        let tell = toTell.remove(id) != nil
+        // to be told, it counts as waiting for the player: the pause that follows finds nothing to fade
+        plays.heard(id, on: false, why: tell && !again ? "player" : Self.byKey)
+        if again {
+            if tell { unsure = true }
+            guard stopping.isEmpty else { return .nothing }
             again = false
             return .play
         }
-        plays.heard(id, on: on, why: why)
-        guard on else {
-            if why == "panic" || why == "fade" { drop(id) } // PANIC, Fade out: Play doesn't bring it back
-            return .nothing
+        repeated = tell
+        return tell ? .pause : .nothing
+    }
+
+    private mutating func begins(_ id: String, why: String?, now: TimeInterval) -> Next {
+        if starting, why == Self.byKey { return .nothing } // an end of the pause before
+        plays.heard(id, on: true, why: why)
+        if held.contains(id), !starting, !byHand, cancelled || now - pausedAt < Self.late {
+            if cancelled { pausedAt = now } // what else it starts comes after this
+            (cancelled, repeated) = (false, true)
+            return .pause
         }
+        if starting, held.contains(id), !byHand { begun = (id, now, until) }
         held = []
-        (starting, unsure) = (false, false)
-        defer { cancelled = false }
-        return cancelled ? .pause : .nothing
+        (starting, cancelled, unsure) = (false, false, false)
+        return .nothing
+    }
+
+    /// The user pressed, chose or typed something in `id`'s panel, card or window, or pressed one of its exports.
+    mutating func touched(_ id: String) {
+        guard knows(id) else { return }
+        byHand = true
+        begun = nil
     }
 
     /// Its run ended: there is nothing left to pause or to start.
     mutating func ended(_ id: String) {
         plays.heard(id, on: false, why: "ended")
+        forget(id)
+    }
+
+    private mutating func forget(_ id: String) {
         stopping.remove(id)
+        toTell.remove(id)
+        if begun?.id == id { begun = nil }
         drop(id)
     }
 
@@ -107,34 +174,51 @@ struct RigNowPlaying {
 
     /// The key's pause: the plugins to stop. `waits`: it waits for the player and has nothing to fade.
     mutating func pause(now: TimeInterval) -> [(id: String, waits: Bool)] {
-        until = now + Self.keep
-        again = false
+        if repeated {
+            repeated = false
+        } else {
+            (until, pausedAt, byHand) = (now + Self.keep, now, false)
+        }
+        (again, begun) = (false, nil)
         if starting {
-            (starting, cancelled, unsure) = (false, true, true)
+            (starting, cancelled) = (false, true)
             return []
         }
         let l = plays.list.filter { !stopping.contains($0.id) }.map { (id: $0.id, waits: $0.play == .paused) }
         guard !l.isEmpty else { return [] }
+        pauses += 1
         held = l.map(\.id)
         stopping.formUnion(held)
         return l
     }
 
-    /// The page didn't take it: it still plays.
-    mutating func failed(_ id: String) {
-        guard stopping.remove(id) != nil else { return }
+    /// The page didn't take pause number `pause`: it still plays.
+    mutating func failed(_ id: String, pause: Int) {
+        guard pause == pauses, stopping.remove(id) != nil else { return }
+        toTell.remove(id)
         drop(id)
     }
 
     /// The key's play: the plugins to start (none while something plays, or nothing was paused by the key).
     mutating func play(now: TimeInterval) -> [String] {
         guard case .paused = show else { return [] }
-        guard stopping.isEmpty else {
+        byHand = false
+        guard stopping.isEmpty || now - pausedAt >= Self.stuck else {
             again = true
             return []
         }
-        (starting, cancelled) = (true, false)
-        until = now + Self.startWait
+        stopping = []
+        if cancelled {
+            cancelled = false
+            if now < startUntil { // the Play before is still on its way: that one, then
+                (starting, until) = (true, startUntil)
+                return []
+            }
+            unsure = true
+        }
+        starting = true
+        startUntil = now + Self.startWait
+        until = startUntil
         return held
     }
 

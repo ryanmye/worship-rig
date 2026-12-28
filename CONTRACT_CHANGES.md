@@ -19359,6 +19359,9 @@ While a plugin with a player plays, Rig takes part in macOS's Now Playing (MPRem
 - **Pause** is a new host-only op on the page, `{op: 'fade', secs}`, for `pluginPlay` and `pluginSound`, for that one plugin: its notes are released and their level goes to 0 within 4 s
   (the player's never move), its sounds fade as long, and it hears `play.stopped` / `sounds.stopped {reason: "fade"}`, as after Fade out. Unlike Fade out it may start again at once.
   A plugin that waits for the player to finish hears `play.stopped {reason: "fade"}` too, and stays quiet. **No change in the plugin API.**
+- **Order** (2.14.4): the page adds `key: true` to an end that this op asked for. Swift reads it (`RigNowPlaying.byKey`) and doesn't pass it on. Such an end never gives the key up, whenever
+  it comes; "fade" without it, and "panic", are the user's and do at once. What a plugin asked for before the pause and begins within 5 s after it is stopped too. Presses faster than the plugin: the
+  last one counts.
 - **Play** presses the card's `pressed` button (`panel.input`, never as the user's own input in Rig: no window opens), and only after the key's own pause.
 - **Rig claims the key** when such a plugin starts to play, and keeps it for ten minutes after the key's pause (one timer, wall clock). Stop, PANIC, Fade out, a sleep timer or a plugin that ends
   give it up at once. While nothing of this holds, nothing is registered and there is no timer.

@@ -358,7 +358,8 @@ export function createPluginActions(o) {
  * player plays, or the plugin stops, the level of its notes goes to 0 within that many seconds (the player's never move).
  * PAUSEKEY (Rig 2.14.3, D116): Swift's {op:'fade', secs}: the Mac's pause key, for this one plugin. Its notes are released and
  * their level goes to 0 within `secs` (the player's never move), and it hears play.stopped {reason:'fade'}, as after
- * Fade out: the user ended it, it stays quiet until it is started again.
+ * Fade out: the user ended it, it stays quiet until it is started again. `key: true` beside the reason is for Swift alone,
+ * which has to tell this end from a Fade out by hand.
  * @param {(id:string, session:number, name:string, data:object) => void} [o.emit] an event for the plugin (to Swift)
  * @param {(reason:'panic'|'fade', except:string|null) => void} [o.emitAll] play.stopped {reason} for every plugin that
  *   has played in its run, but for `except` (to Swift, which knows the runs)
@@ -453,14 +454,14 @@ export function createPlayHost(o) {
     send(s.sched.due(sec() + caps.lookaheadSec));
   };
   /** End the session: release (or, after a PANIC / restart, forget) every note; tell the plugin unless it asked. */
-  const end = (reason, { release = true, quiet = false, away = 0 } = {}) => {
+  const end = (reason, { release = true, quiet = false, away = 0, key = false } = {}) => {
     if (!s) return;
     const t = sec();
     if (away) leave(away);
     else if (s.away && release && (reason === 'player' || reason === 'plugin')) leave(s.away);
     send(release ? s.sched.releaseAll(t) : s.sched.forget(t), !release);
     levelBack();
-    if (!quiet) tell('play.stopped', { reason });
+    if (!quiet) tell('play.stopped', key ? { reason, key } : { reason });
     timers.clearInterval(s.timer);
     s = null;
   };
@@ -579,7 +580,7 @@ export function createPlayHost(o) {
         if (s && s.id === id) end('stopped', { quiet: true });
         return { ok: true, value: null };
       case 'fade': // PAUSEKEY (D116)
-        if (s && s.id === id && !s.fading) end('fade', { away: req.secs > 0 ? req.secs : 0 });
+        if (s && s.id === id && !s.fading) end('fade', { away: req.secs > 0 ? req.secs : 0, key: true });
         return { ok: true, value: null };
       case 'config':
         if (s && s.id === id) s.under = req.under === true;
@@ -793,11 +794,11 @@ export function createSoundHost(o) {
   const regain = (run, fade) => {
     for (const s of run.sounds.values()) quiet(c.pluginSound('set', { ref: s.ref, gain: gainOf(run, s.gain), fade }));
   };
-  const stopAll = (id, run, reason, fade) => {
+  const stopAll = (id, run, reason, fade, key = false) => {
     if (!run.sounds.size) return;
     run.sounds.clear();
     if (fade !== null) quiet(c.pluginSound('stop', { owner: id, fade }));
-    if (reason) tell(id, run, 'sounds.stopped', { reason });
+    if (reason) tell(id, run, 'sounds.stopped', key ? { reason, key } : { reason });
   };
   const unduck = () => {
     if (duckTimer === null) return;
@@ -916,7 +917,7 @@ export function createSoundHost(o) {
         }
         return { ok: true, value: null };
       case 'fade': // PAUSEKEY (D116): the Mac's pause key, for this one plugin
-        if (run) stopAll(id, run, 'fade', req.secs > 0 ? req.secs : 0);
+        if (run) stopAll(id, run, 'fade', req.secs > 0 ? req.secs : 0, true);
         return { ok: true, value: null };
       case 'config':
         if (run) {

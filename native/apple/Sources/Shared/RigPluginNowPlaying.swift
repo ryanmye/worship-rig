@@ -83,6 +83,7 @@ final class RigPluginNowPlaying: NSObject {
     /// The user clicked or typed in `id`'s window, or pressed one of its exports: another mood, perhaps. Its panel may be
     /// hidden, so it is asked once, a moment later.
     func used(_ id: String) {
+        state.touched(id)
         guard told?.id == id, !peeking else { return }
         peeking = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -91,6 +92,9 @@ final class RigPluginNowPlaying: NSObject {
             if self.told?.id == id { self.panels?.peek(id) }
         }
     }
+
+    /// The user pressed or chose something on `id`'s panel or card, on this Mac or on a phone.
+    func touched(_ id: String) { state.touched(id) }
 
     // MARK: the key
 
@@ -110,30 +114,30 @@ final class RigPluginNowPlaying: NSObject {
     }
 
     private func pause() {
-        for (id, waits) in state.pause(now: now) {
+        let l = state.pause(now: now), n = state.pauses
+        for (id, waits) in l {
             bump("pause")
             if waits {
                 play?.rest(id)
-                panels?.sounding(id, "fade") // the cards: it doesn't wait any more
+                panels?.sounding(id, RigNowPlaying.byKey) // the cards: it doesn't wait any more
                 continue
             }
             let failed: (Bool) -> Void = { [weak self] ok in
                 guard let self, !ok else { return }
-                self.state.failed(id)
+                self.state.failed(id, pause: n)
                 self.render()
             }
             let a = play?.fade(id, secs: RigNowPlaying.fade, failed) == true
             let b = sounds?.fade(id, secs: RigNowPlaying.fade, failed) == true
-            if !a && !b { state.failed(id) }
+            if !a && !b { _ = state.heard(id, on: false, why: RigNowPlaying.byKey, player: true, now: now) } // it had ended
         }
         render()
     }
 
     private func start() {
-        let unsure = state.unsure
         for id in state.play(now: now) {
             bump("play")
-            if unsure { play?.rest(id) }
+            if state.unsure { play?.rest(id) }
             guard let b = RigPluginPlayer.button(panels?.items(id) ?? []), panels?.press(id, b) == true else {
                 state.ended(id)
                 continue

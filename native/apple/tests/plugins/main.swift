@@ -1711,6 +1711,7 @@ testPanelSettings()
 testPanelTab()
 testPanelCard()
 testNowPlaying()
+testNowPlayingOrders()
 testPluginPicture()
 testPhoneCards()
 testWindow(args.count > 2 ? args[2] : NSTemporaryDirectory()) // lane WINDOW (window.swift): API 1.2 `window`
