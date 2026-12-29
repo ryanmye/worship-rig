@@ -92,7 +92,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 async function run() {
   const server = await serve();
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   const pages = ['index', 'privacy'].filter((p) => !ONLY || p === ONLY);
   try {
@@ -126,6 +126,12 @@ async function run() {
               check(dl.length >= 3 && dl.every((u) => u === DMG || u === ZIP), `${tag}: latest/download links ${dl}`);
               check(await page.$(`a[href="${V112}"]`) !== null, `${tag}: 1.1.2 link`);
               check(await page.evaluate(() => window.__ac) === 0, `${tag}: AudioContext before any click`);
+              // Plugins is its own section, with Ambient inside it (#ambient is an old link)
+              check(await page.$('main > #plugins > .wrap > .sec-head h2') !== null
+                && await page.$('#plugins #ambient h4') !== null, `${tag}: the Plugins section holds Ambient`);
+              const dead = await page.$$eval('a[href^="#"]', (as) => as.map((x) => x.getAttribute('href').slice(1))
+                .filter((id) => !document.getElementById(id)));
+              check(!dead.length, `${tag}: links to missing places: ${dead}`);
               // each feature tab, opened by click: still no overflow, and still no audio
               const tabs = await page.$$('[role="tab"]');
               for (const t of tabs) {
@@ -222,11 +228,11 @@ async function interact(page, tag, w) {
   check((await page.textContent('#chart-body .ch')).startsWith('D '), `${tag}: chords transposed`);
   await page.focus('#t-chart');
   await page.keyboard.press('End');
-  check(await attr('#t-plugins', 'aria-selected') === 'true', `${tag}: End selects the last tab`);
+  check(await attr('#t-ipad', 'aria-selected') === 'true', `${tag}: End selects the last tab`);
   await page.keyboard.press('Home');
   check(await attr('#t-cue', 'aria-selected') === 'true', `${tag}: Home selects the first tab`);
   await page.keyboard.press('ArrowLeft');
-  check(await attr('#t-plugins', 'aria-selected') === 'true', `${tag}: ArrowLeft wraps`);
+  check(await attr('#t-ipad', 'aria-selected') === 'true', `${tag}: ArrowLeft wraps`);
   await page.keyboard.press('Home');
 
   // touch curve

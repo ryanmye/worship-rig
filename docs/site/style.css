@@ -142,7 +142,9 @@ button { font: inherit; color: inherit; }
   font-size: 0.95rem; transition: color 0.2s, background-color 0.2s; }
 .nav-links a:hover { color: var(--text); background: var(--card); }
 .nav .btn { margin-left: 0.25rem; }
-@media (max-width: 760px) {
+@media (max-width: 900px) { .nav .wrap { gap: 0.9rem; } .nav-sep { margin-inline: -0.5rem; }
+  .nav-links { gap: 0; } .nav-links a { padding-inline: 0.5rem; } }
+@media (max-width: 800px) {
   .nav-links { display: none; }
   .nav .btn { margin-left: auto; }
 }
@@ -434,6 +436,24 @@ h3 { font-size: 1.3rem; letter-spacing: -0.015em; line-height: 1.25; }
   margin-bottom: 1.1rem; color: var(--text); }
 .card .ico svg { width: 1.15rem; height: 1.15rem; }
 .new-foot { margin-top: 2rem; color: var(--muted); font-size: 0.95rem; max-width: 50rem; }
+
+/* ---------------------------------------------------------------------------------------------- plugins */
+.plug-head { margin-bottom: 1.5rem; }
+.plug-head h3 { font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -0.03em; }
+.plug-head p { color: var(--muted); margin: 0.6rem 0 0; }
+.plug { display: grid; gap: 1rem; }
+.plug .dl-main { display: grid; gap: 1.5rem; align-items: center; align-self: stretch; }
+@media (min-width: 900px) {
+  #ambient { grid-template-columns: 1fr 1.6fr; gap: 3rem; }
+  #setflow { grid-template-columns: 1fr auto; }
+}
+.plug h4 { margin: 0 0 0.4rem; font-size: 1.3rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; }
+.plug p { color: var(--muted); margin: 0; }
+.plug .cta { justify-content: flex-start; margin: 0; }
+.plug p + .cta { margin-top: 1.5rem; }
+.plug .cta-note { margin-top: 1.1rem; }
+.plug-pic img { width: 100%; border-radius: var(--r-sm); }
+.plug-foot { margin-left: 0; }
 
 /* ---------------------------------------------------------------------------------------------- download */
 .dl { display: grid; gap: 1rem; }
