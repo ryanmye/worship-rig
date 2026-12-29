@@ -445,6 +445,8 @@ h3 { font-size: 1.3rem; letter-spacing: -0.015em; line-height: 1.25; }
 .plug .dl-main > p { color: var(--muted); margin: 0; }
 .plug .dl-main > .cta { justify-content: flex-start; margin-top: 1.5rem; }
 .plug .dl-main > .cta-note { margin-top: 1.1rem; }
+.plug-pic { display: block; margin-top: 1.5rem; }
+.plug-pic img { display: block; width: 100%; height: auto; border-radius: 12px; }
 .plug .mini-set { width: 100%; margin-top: 1.5rem; }
 
 /* ---------------------------------------------------------------------------------------------- download */
