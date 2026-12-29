@@ -128,7 +128,7 @@ async function run() {
               check(await page.evaluate(() => window.__ac) === 0, `${tag}: AudioContext before any click`);
               // Plugins is its own section, with Ambient inside it (#ambient is an old link)
               check(await page.$('main > #plugins > .wrap > .sec-head h2') !== null
-                && await page.$('#plugins #ambient h3') !== null, `${tag}: the Plugins section holds Ambient`);
+                && await page.$('#plugins #ambient h4') !== null, `${tag}: the Plugins section holds Ambient`);
               const dead = await page.$$eval('a[href^="#"]', (as) => as.map((x) => x.getAttribute('href').slice(1))
                 .filter((id) => !document.getElementById(id)));
               check(!dead.length, `${tag}: links to missing places: ${dead}`);
