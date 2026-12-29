@@ -45,6 +45,7 @@
     <ul class="nav-links">
       <li><a href="#drone">Listen</a></li>
       <li><a href="#tour">Features</a></li>
+      <li><a href="#plugins">Plugins</a></li>
       <li><a href="#download">Download</a></li>
       <li><a href="#faq">FAQ</a></li>
       <li><a href="https://github.com/ryanmye/worship-rig">GitHub</a></li>
@@ -58,7 +59,7 @@
 
 <section class="hero">
   <div class="wrap">
-    <a class="pill" href="#tour"><b>2.14</b>Plugin updates you can follow</a>
+    <a class="pill" href="#plugins"><b>2.14</b>Plugin updates you can follow</a>
     <h1>Keys and pads for worship.</h1>
     <p class="lede">Piano, pads and a drone for worship teams. Plug in a keyboard, pick a song and play. Free for
       churches and personal use.</p>
@@ -159,8 +160,6 @@
         tabindex="-1">Phone remote</button>
       <button class="tab" role="tab" type="button" id="t-ipad" aria-controls="p-ipad" aria-selected="false"
         tabindex="-1">iPad</button>
-      <button class="tab" role="tab" type="button" id="t-plugins" aria-controls="p-plugins" aria-selected="false"
-        tabindex="-1">Plugins</button>
     </div>
 
     <div class="panel" role="tabpanel" id="p-cue" aria-labelledby="t-cue" tabindex="0">
@@ -381,34 +380,6 @@
       </div>
     </div>
 
-    <div class="panel" role="tabpanel" id="p-plugins" aria-labelledby="t-plugins" tabindex="0" hidden>
-      <div>
-        <p class="tag">Updated in 2.14</p>
-        <h3>Plugins, right in Perform.</h3>
-        <p>Add plugins in Settings › Plugins. <a href="https://github.com/ryanmye/worship-rig-setflow">SetFlow</a> keeps Worship Rig on the song, key and section your SetFlow
-          setlist is on, from the same Mac or another computer, and shows it in its own tab beside your setlist. A
-          plugin can't do anything until you approve what it asks for, and Worship Rig's own plugins are signed.</p>
-        <p><a href="https://ryanmye.github.io/ambient/">Ambient</a> is one of them: quiet music that plays by itself between songs.</p>
-        <p>Use a <a href="https://github.com/ryanmye/streamdeck-worship-rig">Stream Deck</a> or
-          <a href="https://github.com/ryanmye/companion-module-worship-rig">Companion</a>? There's an add-on for each.</p>
-        <p>Plugins can open their own window for a bigger view, and play recordings like rain or room tone. You can
-          add your own sound files to them too.</p>
-        <p>Turn on Surround to hear a plugin made for it all around you, on headphones or speakers. Plugins can
-          also make songs in your library, with your OK.</p>
-        <p>While a plugin plays, its controls are in the menu bar and on your phone. The play/pause key on your Mac's keyboard
-          pauses its music, and only that. Rig's own plugins update themselves, never
-          while something plays, and download only what changed. One that needs its own sounds brings them along.</p>
-        <p>Got a plugin folder from someone you trust? Choose it under Add a plugin from a folder.</p>
-        <p>Making one? See the <a href="https://github.com/ryanmye/worship-rig-plugin-sdk">plugin SDK</a>.</p>
-      </div>
-      <div class="stage" aria-hidden="true">
-        <div class="mini-set">
-          <div class="ms-row playing"><i>♪</i><b>SetFlow</b><small>on</small></div>
-          <div class="ms-row"><i>↳</i><b>Song 3 · Chorus · key of D</b><small>following</small></div>
-        </div>
-      </div>
-    </div>
-
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <defs>
         <g id="oct">
@@ -425,17 +396,59 @@
   </div>
 </section>
 
-<section id="ambient" aria-labelledby="ambient-h">
+<section id="plugins" aria-labelledby="plugins-h">
   <div class="wrap">
     <div class="sec-head reveal">
-      <p class="eyebrow"><span class="dot"></span>Plugin</p>
-      <h2 id="ambient-h">Ambient plays by itself.</h2>
-      <p>Pick a mood and it keeps going: one soft pad, a few notes now and then, some real rain. For before the service,
-        after it, or a quiet room. It pauses when you play.</p>
-      <div class="cta">
-        <a class="btn ghost" href="https://ryanmye.github.io/ambient/">Listen to Ambient</a>
+      <p class="eyebrow"><span class="dot"></span>Updated in 2.14</p>
+      <h2 id="plugins-h">Plugins, right in Perform.</h2>
+      <p>Add them in Settings › Plugins. A plugin can't do anything until you approve what it asks for, and Worship
+        Rig's own plugins are signed.</p>
+    </div>
+
+    <div class="plug">
+      <div class="dl-main reveal" id="ambient" role="group" aria-labelledby="ambient-h">
+        <h3 id="ambient-h">Ambient</h3>
+        <p>It plays by itself between songs, and pauses when you play.</p>
+        <div class="cta">
+          <a class="btn ghost" href="https://ryanmye.github.io/ambient/">Listen to Ambient</a>
+        </div>
+        <p class="cta-note">A free plugin for Worship Rig 2.4 or later, on a Mac.</p>
       </div>
-      <p class="cta-note">A free plugin for Worship Rig 2.4 or later, on a Mac.</p>
+      <div class="dl-main reveal" id="setflow" role="group" aria-labelledby="setflow-h">
+        <h3 id="setflow-h">SetFlow</h3>
+        <p><a href="https://github.com/ryanmye/worship-rig-setflow">The SetFlow plugin</a> keeps Worship Rig on the
+          song, key and section your SetFlow setlist is on, from the same Mac or another computer, and shows it in its
+          own tab beside your setlist.</p>
+        <div class="mini-set" aria-hidden="true">
+          <div class="ms-row playing"><i>♪</i><b>SetFlow</b><small>on</small></div>
+          <div class="ms-row"><i>↳</i><b>Song 3 · Chorus · key of D</b><small>following</small></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="plug-more">
+      <div class="mini reveal">
+        <h3>While one plays</h3>
+        <p>Its controls are in the menu bar and on your phone. The play/pause key on your Mac's keyboard pauses its
+          music, and only that.</p>
+        <p>Plugins can open their own window for a bigger view. Turn on Surround to hear a plugin made for it all
+          around you, on headphones or speakers.</p>
+      </div>
+      <div class="mini reveal">
+        <h3>Sounds, songs and updates</h3>
+        <p>Plugins can play recordings like rain or room tone, and you can add your own sound files. With your OK they
+          can also make songs in your library.</p>
+        <p>Rig's own plugins update themselves, never while something plays, and download only what changed. One that
+          needs its own sounds brings them along.</p>
+      </div>
+      <div class="mini reveal">
+        <h3>More to add</h3>
+        <p>Use a <a href="https://github.com/ryanmye/streamdeck-worship-rig">Stream Deck</a> or
+          <a href="https://github.com/ryanmye/companion-module-worship-rig">Companion</a>? There's an add-on for
+          each.</p>
+        <p>Got a plugin folder from someone you trust? Choose it under Add a plugin from a folder.</p>
+        <p>Making one? See the <a href="https://github.com/ryanmye/worship-rig-plugin-sdk">plugin SDK</a>.</p>
+      </div>
     </div>
   </div>
 </section>
