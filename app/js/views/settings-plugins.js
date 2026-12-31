@@ -1321,13 +1321,14 @@ export function mountPlugins(d) {
       pg.soundsSec.hidden = true;
       return;
     }
+    const ask = pg.soundsAsk = (pg.soundsAsk || 0) + 1; // an older answer that comes late doesn't count
     let r;
     try {
       r = await api.sounds(p.id);
     } catch {
       return;
     }
-    if (destroyed || page !== pg || !isObj(r) || !r.ok || !Array.isArray(r.sounds)) return;
+    if (destroyed || page !== pg || ask !== pg.soundsAsk || !isObj(r) || !r.ok || !Array.isArray(r.sounds)) return;
     const sig = JSON.stringify([r, busy]);
     if (sig === pg.soundsSig) return;
     pg.soundsSig = sig;
@@ -1335,9 +1336,13 @@ export function mountPlugins(d) {
     const mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
     const time = (s) => (s < 60 ? `${s < 9.95 ? s.toFixed(1) : Math.round(s)} s`
       : `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')} min`);
+    // SOUNDFOLDER (D117): undefined where the app can't (an older one); null: none chosen
+    const folder = isObj(r.folder) ? r.folder : null;
+    const followed = new Set(folder && Array.isArray(folder.ids) ? folder.ids : []);
     const rowOf = (s) => {
       const label = cleanPluginText(s.label, 64) || s.id;
       const about = [Number(s.duration) > 0 ? time(Number(s.duration)) : '', mb(Number(s.bytes) || 0),
+        followed.has(s.id) ? 'from your folder' : '',
         s.playing === true ? 'playing now' : ''].filter(Boolean).join(' · ');
       return h('div.st-row.st-pl-sound', { 'data-testid': `pl-sound-${s.id}` },
         h('div.st-label', {}, h('span', { text: label }),
@@ -1346,7 +1351,7 @@ export function mountPlugins(d) {
             : h('span.st-hint', { text: about }),
           s.credit ? h('span.st-hint', { 'data-testid': `pl-credit-${s.id}`, text: cleanPluginText(s.credit, 200) })
             : null),
-        s.user === true ? h('div.st-control', {}, btn('Remove', () => act(() => api.removeSound(p.id, s.id), (x) =>
+        s.user === true && !followed.has(s.id) ? h('div.st-control', {}, btn('Remove', () => act(() => api.removeSound(p.id, s.id), (x) =>
           say(x.ok ? `Removed “${label}”.` : `Not removed: ${errText(x)}.`)), { 'data-testid': `pl-sound-remove-${s.id}`,
           'aria-label': `Remove ${label}`, disabled: busy })) : null);
     };
@@ -1378,7 +1383,10 @@ export function mountPlugins(d) {
         : 'Rain, waves, a room of people: add recordings of your own (WAV, AIFF, FLAC, M4A, MP3 or CAF, up to 15 minutes '
           + 'each). Worship Rig keeps its own copies, for this plugin only.' }),
       h('div.st-inline.st-pl-buttons', {}, btn('Add sounds…', () => act(() => api.addSounds(p.id), sayAdded),
-        { 'data-testid': `pl-sounds-add-${p.id}`, disabled: busy })));
+        { 'data-testid': `pl-sounds-add-${p.id}`, disabled: busy }),
+      r.folder === null ? btn('Follow a folder…', () => act(() => api.soundFolder(p.id, 'choose'), saidFolder),
+        { 'data-testid': `pl-sounds-folder-${p.id}`, disabled: busy }) : null),
+      folder ? folderBox(p, folder) : null);
     if (at) pg.soundsBox.querySelector(`[data-testid="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
   }
 
@@ -1429,6 +1437,27 @@ export function mountPlugins(d) {
   const unsubSongs = madeSongs?.subscribe(() => { if (page) loadSongs(page); });
 
   /** What became of the files the user picked: each one Rig refused is named, with why. */
+  /** SOUNDFOLDER (D117): the folder it follows: its name, what couldn't be used, look now, and let go. */
+  function folderBox(p, f) {
+    const name = cleanPluginText(f.name, 64) || 'Your folder';
+    const no = (Array.isArray(f.failed) ? f.failed : []).filter(isObj);
+    const b = (label, action, done) => btn(label, () => act(() => api.soundFolder(p.id, action), done),
+      { 'data-testid': `pl-sfolder-${action}-${p.id}`, disabled: busy });
+    return h('div', { 'data-testid': `pl-sfolder-${p.id}` },
+      f.there === false ? h('p.st-pl-error', { text: `The folder “${name}” isn’t there. The sounds from it stay as they are.` })
+        : h('p.st-hint', { text: `Follows the folder “${name}”: what you put in is added, what you take out goes.` }),
+      ...no.slice(0, 5).map((x) => h('p.st-pl-error', { text:
+        `“${cleanPluginText(x.name, 64)}” was not added: ${cleanPluginText(x.why, 200)}.` })),
+      no.length > 5 ? h('p.st-pl-error', { text: `${no.length - 5} more were not added.` }) : null,
+      h('div.st-inline.st-pl-buttons', {},
+        b('Look now', 'look', (r) => say(r.ok ? '' : `Not done: ${errText(r)}.`)),
+        b('Another folder…', 'choose', saidFolder),
+        b('Stop following', 'leave', (r) => say(r.ok ? 'The sounds stay. You can remove them one by one.' : `Not done: ${errText(r)}.`))));
+  }
+  function saidFolder(r) {
+    return say(r.ok || r.cancelled ? '' : `Not done: ${errText(r)}.`);
+  }
+
   function sayAdded(r) {
     if (r.cancelled) return say('');
     if (!r.ok) return say(`Not added: ${errText(r)}.`);

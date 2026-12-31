@@ -19372,3 +19372,18 @@ While a plugin with a player plays, Rig takes part in macOS's Now Playing (MPRem
   `panel.shown {true}` and at once `{false}`: what changed comes once.
 
 Tests: swift-unit `testNowPlaying`, `testPluginPicture`; unit/plugins/play and sounds ("PAUSEKEY").
+
+## A plugin follows a folder of the user's sounds (2.15.0, D117)
+
+Settings › Plugins › a `sounds` plugin › "Follow a folder…". The plugin's own sounds become what that folder holds. **No change in the plugin API**: the plugin hears `sounds.changed`, as after Add sounds….
+
+- **`RigSoundFolder`** and **`RigPluginSoundStore.follow`** (`RigPluginSoundPolicy.swift`, pure): kept in `<plugin folder>/.sounds/folder.json`: the path, a bookmark (a renamed or moved folder is found
+  again) and what came of each file. A new file is copied in, a changed one (size or date) replaced, one that is gone goes. Only sounds that came from the folder are ever removed; one with the same
+  name and size that was added by hand before is taken over. A damaged file never takes the place of a good one. A folder that isn't there changes nothing. Subfolders, links and hidden files aren't looked at.
+- **Room**: Rig keeps its copies as before; on one APFS disk `copyItem` clones, so they take none.
+- **When**: when the plugin starts, on "Look now", and while it runs 3 s after the folder changed (one `DispatchSource` on the folder, no timer, nothing once the plugin stops).
+- **rigShell `pluginSoundsFolder {id, action: choose | look | leave}`**, `rig.plugins.soundFolder(id, action)`; `pluginSounds` answers `folder: {name, there, ids, failed: [{name, why}]}` or null. An app
+  that leaves `folder` out (Windows, an older one) shows no button.
+- Settings: an answer to `sounds` that comes after a newer one is dropped.
+
+Tests: swift-unit `testSounds` ("folder: …"), unit/plugins/settings-ui, settings "SOUNDS".

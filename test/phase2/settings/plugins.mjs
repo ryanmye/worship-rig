@@ -233,7 +233,14 @@ function installFakeNative(o) {
     },
     // PLAYNOTES: RigPluginPlay.setUnder (Rig keeps "Keep playing quietly while I play"; RigPlugins.list playUnder)
     // SOUNDS: RigPluginSounds (F.sounds: a plugin's list; F.pick: what "the user picks" does)
-    sounds: async (id) => later({ ok: true, sounds: (F.sounds || {})[id] || [], used: 24e6, quota: 1073741824 }),
+    sounds: async (id) => later({ ok: true, sounds: (F.sounds || {})[id] || [], used: 24e6, quota: 1073741824,
+      folder: F.folder === undefined ? undefined : F.folder }),
+    soundFolder: async (id, action) => {
+      F.calls.push(['soundFolder', id, action]);
+      F.folder = action === 'leave' ? null : F.nextFolder || F.folder;
+      F.change();
+      return later({ ok: true });
+    },
     addSounds: async (id) => {
       F.calls.push(['addSounds', id]);
       if (!F.pick) return later({ ok: false, cancelled: true });
@@ -2061,6 +2068,32 @@ export async function runPlugins({ browser, createServer, ROOT, SHOTS, results }
           await until(() => !document.querySelector('[data-testid="pl-sound-u-1"]'));
           assert.equal(await status(), 'Removed “Sea at Night”.');
           assert.deepEqual(await calls('removeSound'), [[id, 'u-1']]);
+          // SOUNDFOLDER (D117): not offered by an app that can't; chosen, its sounds have no Remove; what is refused is said
+          const fol = tid(`pl-sounds-folder-${id}`);
+          assert.equal(await page.locator(fol).count(), 0);
+          await ev((i) => {
+            const F = window.__pl;
+            F.folder = null;
+            F.nextFolder = { name: 'Sea <b>', there: true, ids: ['u-2'], failed: [{ name: 'x.m4p', why: 'it is damaged' }] };
+            F.sounds[i].push({ id: 'u-2', label: 'Gulls', user: true, duration: 4, bytes: 1e5 },
+              { id: 'u-3', label: 'By hand', user: true, duration: 4, bytes: 1e5 });
+            F.change();
+          }, id);
+          await page.click(fol);
+          await until((i) => !!document.querySelector(`[data-testid="pl-sfolder-${i}"]`), id);
+          assert.equal(await page.locator(fol).count(), 0, 'one folder');
+          assert.match(await page.textContent(tid(`pl-sfolder-${id}`)), /Follows the folder “Sea <b>”.*“x\.m4p” was not added: it is damaged\./);
+          assert.match(await page.textContent(tid('pl-sound-u-2')), /from your folder/);
+          assert.deepEqual([await page.locator(tid('pl-sound-remove-u-2')).count(), await page.locator(tid('pl-sound-remove-u-3')).count()], [0, 1]);
+          if (process.env.SOUNDS_SHOTS) {
+            await page.locator(tid('pl-sec-sounds')).screenshot({ path: path.join(process.env.SOUNDS_SHOTS, 'folder.png') });
+          }
+          await ev(() => { window.__pl.folder = { ...window.__pl.folder, there: false }; window.__pl.change(); });
+          await until((i) => /isn’t there/.test(document.querySelector(`[data-testid="pl-sfolder-${i}"]`).textContent), id);
+          await page.click(tid(`pl-sfolder-leave-${id}`));
+          await until((i) => !document.querySelector(`[data-testid="pl-sfolder-${i}"]`), id);
+          assert.deepEqual(await calls('soundFolder'), [[id, 'choose'], [id, 'leave']]);
+          assert.equal(await page.locator(tid('pl-sound-remove-u-2')).count(), 1, 'its sounds stay, and can be removed');
           if (process.env.SOUNDS_SHOTS) {
             await page.locator(tid('pl-sec-sounds')).screenshot({ path: path.join(process.env.SOUNDS_SHOTS, 'sounds.png') });
           }
