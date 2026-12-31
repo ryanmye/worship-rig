@@ -19373,7 +19373,7 @@ While a plugin with a player plays, Rig takes part in macOS's Now Playing (MPRem
 
 Tests: swift-unit `testNowPlaying`, `testPluginPicture`; unit/plugins/play and sounds ("PAUSEKEY").
 
-## A plugin follows a folder of the user's sounds (unreleased, D117)
+## A plugin follows a folder of the user's sounds (2.15.0, D117)
 
 Settings › Plugins › a `sounds` plugin › "Follow a folder…". The plugin's own sounds become what that folder holds. **No change in the plugin API**: the plugin hears `sounds.changed`, as after Add sounds….
 
