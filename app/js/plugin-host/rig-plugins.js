@@ -177,6 +177,9 @@
     // missing?, credit?}], used, quota}; Rig's file picker ({ok, added, failed:[{name, why}]}); one of the user's own
     sounds: byId('pluginSounds'),
     addSounds: byId('pluginSoundsAdd'),
+    // SOUNDFOLDER (D117): 'choose' (Rig's folder picker), 'look' (now) or 'leave'; `sounds` answers folder: {name, there, ids, failed}
+    // or null
+    soundFolder: function (id, action) { return shell.call('pluginSoundsFolder', { id: str(id), action: str(action) }); },
     removeSound: function (id, sound) { return shell.call('pluginSoundRemove', { id: str(id), sound: str(sound) }); },
     hasExport: function (control) { return typeof control === 'string' && live[control] === true; },
     onChange: function (cb) {

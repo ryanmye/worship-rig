@@ -330,6 +330,58 @@ private func testSoundStore(_ dir: URL) {
     try! JSONSerialization.data(withJSONObject: evil).write(to: st.dir.appendingPathComponent("index.json"))
     expect(st.list().isEmpty, "sounds: an edited index names nothing outside")
 
+    // SOUNDFOLDER (D117): the sounds become what the folder holds
+    st.setFolder(nil)
+    try! JSONSerialization.data(withJSONObject: [Any]()).write(to: st.dir.appendingPathComponent("index.json"))
+    let sea2 = dir.appendingPathComponent("Following", isDirectory: true)
+    try! fm.createDirectory(at: sea2, withIntermediateDirectories: true)
+    let then = Date().addingTimeInterval(60)
+    let go = { (now: Date) in st.follow(now: now, free: 1 << 40) }
+    expect(go(then) == .init(), "folder: none chosen")
+    tone(sea2.appendingPathComponent("a.wav"), sec: 1)
+    tone(sea2.appendingPathComponent("b.wav"), sec: 1.5)
+    try! Data("x".utf8).write(to: sea2.appendingPathComponent("bad.wav"))
+    try! Data("x".utf8).write(to: sea2.appendingPathComponent("notes.txt"))
+    try! Data("x".utf8).write(to: sea2.appendingPathComponent(".hidden.wav"))
+    guard let byHand = add(sea2.appendingPathComponent("a.wav")).0, let other = add(wav).0 else {
+        return failures.append("folder: two added by hand")
+    }
+    expect(st.setFolder(RigSoundFolder(sea2)), "folder: chosen")
+    var f = go(Date())
+    expect(f.there && f.later && f.added.isEmpty && st.list().count == 2, "folder: a file just written waits")
+    f = go(then)
+    let names = { st.list().map(\.label).sorted() }
+    expect(f.added.count == 1 && names() == ["Sea at Night", "a", "b"], "folder: b came, a was here already: \(names())")
+    expect(st.folder()?.files["a.wav"]?.id == byHand.id, "folder: the same file added by hand is that one")
+    expect(st.folder()?.files["bad.wav"]?.why?.contains("damaged") == true && st.folder()?.files.count == 3,
+           "folder: what is refused is said, other files aren't looked at")
+    f = go(then)
+    expect(f == .init(there: true), "folder: nothing changed, nothing done")
+    let b1 = st.folder()?.files["b.wav"]?.id ?? ""
+    tone(sea2.appendingPathComponent("b.wav"), sec: 3)
+    f = go(then)
+    expect(f.removed == [b1] && f.added.count == 1 && names().count == 3
+        && abs((st.list().first { $0.label == "b" }?.info.seconds ?? 0) - 3) < 0.01, "folder: a changed file is replaced")
+    try! Data("broken now".utf8).write(to: sea2.appendingPathComponent("b.wav"))
+    f = go(then)
+    expect(f.removed.isEmpty && names().count == 3, "folder: a damaged one doesn't take the place of a good one")
+    // taken away in Rig (a plugin may): it doesn't come back until its file changes
+    expect(st.remove(byHand.id) && go(then).added.isEmpty && !names().contains("a"), "folder: removed stays removed")
+    // the folder is renamed: still followed; it goes away: everything stays
+    let sea3 = dir.appendingPathComponent("Renamed", isDirectory: true)
+    try! fm.moveItem(at: sea2, to: sea3)
+    expect(st.folder()?.url()?.lastPathComponent == "Renamed", "folder: a renamed folder is found")
+    try! fm.removeItem(at: sea3.appendingPathComponent("b.wav"))
+    f = go(then)
+    expect(f.removed.count == 1 && names() == ["Sea at Night"] && st.list().map(\.id) == [other.id],
+           "folder: a file taken out goes, one added by hand never")
+    tone(sea3.appendingPathComponent("c.wav"), sec: 1)
+    expect(go(then).added.count == 1, "folder: c")
+    try! fm.removeItem(at: sea3)
+    expect(go(then) == .init() && names() == ["Sea at Night", "c"], "folder: gone, and its sounds stay")
+    st.setFolder(nil)
+    expect(st.folder() == nil && names().count == 2, "folder: let go, the sounds stay")
+
     // an update of the plugin keeps them; Remove takes them
     let store = RigPluginStore(root: dir.appendingPathComponent("P2"), persist: false)
     let src = dir.appendingPathComponent("src2")

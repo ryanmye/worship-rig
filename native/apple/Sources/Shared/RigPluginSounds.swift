@@ -10,7 +10,8 @@
 //   the page's events (sounds.ended / sounds.stopped) ─▶ rigShell `pluginSoundEvent` ─▶ the plugin
 //   a run that ends (Stop, Pause all, disable, remove, update, revocation, a crash, quit) ─▶ the core itself is told to
 //       forget the plugin's sounds, whatever the page is doing: they stop at once
-//   Settings › Plugins › Sounds: rigShell `pluginSounds`, `pluginSoundsAdd`, `pluginSoundRemove`
+//   Settings › Plugins › Sounds: rigShell `pluginSounds`, `pluginSoundsAdd`, `pluginSoundRemove`,
+//     `pluginSoundsFolder` (SOUNDFOLDER, D117: a folder that is followed; watched only while the plugin runs)
 //
 // Files are read, hashed, copied and decoded on `work`, one job at a time, so a stop never overtakes its play.
 #if os(macOS)
@@ -20,7 +21,8 @@ import UniformTypeIdentifiers
 import WebKit
 
 final class RigPluginSounds: NSObject, RigShellFeature {
-    let methods: [String] = ["pluginSoundEvent", "pluginSounds", "pluginSoundsAdd", "pluginSoundRemove"]
+    let methods: [String] = ["pluginSoundEvent", "pluginSounds", "pluginSoundsAdd", "pluginSoundRemove",
+                             "pluginSoundsFolder"]
     weak var plugins: RigPlugins?
     /// plugin id → its run's session number and the ids it plays (as the page and the core last said).
     private(set) var playing: [String: (session: Int, ids: Set<String>)] = [:]
@@ -32,6 +34,10 @@ final class RigPluginSounds: NSObject, RigShellFeature {
     private func bump(_ k: String) { stats[k, default: 0] += 1 }
     private let work = DispatchQueue(label: "rig.plugins.sounds", qos: .userInitiated)
     private var picking = false
+    /// SOUNDFOLDER: the folder "picked" instead of the open panel (tests), and the watched folders of running plugins.
+    var pickFolder: ((@escaping (URL?) -> Void) -> Void)?
+    private var watched: [String: DispatchSourceFileSystemObject] = [:]
+    private var soon: [String: DispatchWorkItem] = [:]
     private var panel: NSOpenPanel?
     /// The plugin whose own call put the panel up: it goes with that plugin's run.
     private var pickingFor: String?
@@ -51,6 +57,7 @@ final class RigPluginSounds: NSObject, RigShellFeature {
         plugins.runEvent = { [weak self] r, name in
             events?(r, name)
             if ["stopping", "stopped", "failed", "suspended", "restarting"].contains(name) { self?.end(r) }
+            if name == "ready", r.plugin.manifest.permissions["sounds"] != nil { self?.follow(r.id) }
         }
     }
 
@@ -74,6 +81,7 @@ final class RigPluginSounds: NSObject, RigShellFeature {
 
     private func end(_ r: RigPluginRunner) {
         if pickingFor == r.id { panel?.cancel(nil) }
+        unwatch(r.id)
         guard playing.removeValue(forKey: r.id) != nil else { return }
         bump("ended")
         core(["action": "forget", "owner": r.id, "fade": 0])
@@ -356,6 +364,101 @@ final class RigPluginSounds: NSObject, RigShellFeature {
         p.begin { resp in picked(resp == .OK ? p.urls : nil) }
     }
 
+    // MARK: SOUNDFOLDER (D117)
+
+    /// The folder's sounds as they are now; while the plugin runs, again whenever something in the folder changes (one
+    /// file event of the system's, no timer). `done`: is the folder there?
+    private func follow(_ id: String, _ done: ((Bool) -> Void)? = nil) {
+        soon.removeValue(forKey: id)?.cancel()
+        guard let store = store(id) else { done?(false); return }
+        work.async { [weak self] in
+            let at = store.folder()?.url()
+            let f = store.follow()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                f.removed.forEach { self.gone(id, $0) }
+                if !f.added.isEmpty || !f.removed.isEmpty { self.changed(id) }
+                if let at, let r = self.plugins?.runner(id), RigPlugins.live(r.state) { self.watch(id, at) }
+                if f.later { self.look(id) }
+                done?(f.there)
+            }
+        }
+    }
+    private func look(_ id: String) {
+        soon[id]?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.follow(id) }
+        soon[id] = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: w)
+    }
+    private func watch(_ id: String, _ at: URL) {
+        guard watched[id] == nil else { return }
+        let fd = open(at.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .delete, .rename],
+                                                          queue: .main)
+        s.setEventHandler { [weak self, weak s] in
+            if s?.data.isDisjoint(with: [.delete, .rename]) == false { self?.unwatch(id) }
+            self?.look(id)
+        }
+        s.setCancelHandler { close(fd) }
+        watched[id] = s
+        s.resume()
+    }
+    private func unwatch(_ id: String) {
+        watched.removeValue(forKey: id)?.cancel()
+        soon.removeValue(forKey: id)?.cancel()
+    }
+
+    private func chooseFolder(_ id: String, _ done: @escaping ([String: Any]) -> Void) {
+        guard !picking else { return done(["ok": false, "error": "a file picker is open"]) }
+        picking = true
+        let picked: (URL?) -> Void = { [weak self] url in
+            guard let self else { return }
+            self.picking = false
+            self.panel = nil
+            guard let url, let store = self.store(id) else { return done(["ok": false, "cancelled": true]) }
+            self.unwatch(id)
+            self.work.async {
+                var f = RigSoundFolder(url)
+                // the same folder again, or another one: what came from the one before is taken over by name
+                f.files = store.folder()?.files ?? [:]
+                let ok = store.setFolder(f)
+                DispatchQueue.main.async {
+                    guard ok else { return done(["ok": false, "error": "it can’t be saved"]) }
+                    self.follow(id) { _ in
+                        self.plugins?.changed()
+                        done(["ok": true])
+                    }
+                }
+            }
+        }
+        if let pickFolder { return pickFolder(picked) }
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.allowsMultipleSelection = false
+        p.prompt = "Use this folder"
+        p.message = "Worship Rig adds the sounds in this folder, and keeps up with it when they change."
+        panel = p
+        p.begin { resp in picked(resp == .OK ? p.url : nil) }
+    }
+
+    /// For Settings: its name, whether it is there, and what in it couldn't be used.
+    private static func folderAnswer(_ f: RigSoundFolder) -> [String: Any] {
+        let bad = f.files.filter { $0.value.why != nil }.sorted { $0.key < $1.key }
+        return ["name": URL(fileURLWithPath: f.path).lastPathComponent, "there": f.url() != nil,
+                "ids": f.files.values.map(\.id).filter { !$0.isEmpty }.sorted(),
+                "failed": bad.map { ["name": RigPluginText.display($0.key, max: 64), "why": $0.value.why ?? ""] }]
+    }
+
+    /// A sound's file went away: when it plays, it stops, and the plugin is told.
+    private func gone(_ plugin: String, _ sound: String) {
+        guard playing[plugin]?.ids.remove(sound) != nil, let r = plugins?.runner(plugin) else { return }
+        page(from(r), ["op": "stop", "id": sound, "fade": 0.3]) { _ in }
+        deliver(r, "sounds.ended", ["id": sound, "reason": "removed"])
+        sounding?(plugin, nil)
+    }
+
     private func remove(_ plugin: String, _ sound: String, _ done: @escaping (Bool) -> Void) {
         guard let store = store(plugin) else { return done(false) }
         work.async { [weak self] in
@@ -363,11 +466,7 @@ final class RigPluginSounds: NSObject, RigShellFeature {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if ok {
-                    if self.playing[plugin]?.ids.remove(sound) != nil, let r = self.plugins?.runner(plugin) {
-                        self.page(self.from(r), ["op": "stop", "id": sound, "fade": 0.3]) { _ in }
-                        self.deliver(r, "sounds.ended", ["id": sound, "reason": "removed"])
-                        self.sounding?(plugin, nil)
-                    }
+                    self.gone(plugin, sound)
                     self.changed(plugin)
                 }
                 done(ok)
@@ -418,10 +517,12 @@ final class RigPluginSounds: NSObject, RigShellFeature {
                 let mine = store.list()
                 let there = Set(mine.filter(store.isThere).map(\.id))
                 let gone = Set(p.manifest.sounds.filter { !Self.exists(p, $0) }.map(\.id))
+                let folder = store.folder().map(Self.folderAnswer)
                 DispatchQueue.main.async {
                     var v = Self.listAnswer(p, mine, there: there, gone: gone,
                                             playing: self?.playing[id]?.ids ?? [], credits: true)
                     v["ok"] = true
+                    v["folder"] = folder ?? NSNull()
                     reply(v, nil)
                 }
             }
@@ -431,6 +532,25 @@ final class RigPluginSounds: NSObject, RigShellFeature {
                 return reply(["ok": false, "error": "not installed"], nil)
             }
             add(id) { reply($0, nil) }
+        case "pluginSoundsFolder":
+            guard let pl = plugins, case .success(let p) = pl.store.load(id, rigVersion: pl.rigVersion),
+                  p.manifest.permissions["sounds"] != nil, let store = store(id) else {
+                return reply(["ok": false, "error": "not installed"], nil)
+            }
+            switch body["action"] as? String {
+            case "choose": chooseFolder(id) { reply($0, nil) }
+            case "look": follow(id) { there in
+                self.plugins?.changed()
+                reply(there ? ["ok": true] : ["ok": false, "error": "the folder isn’t there"], nil)
+            }
+            case "leave":
+                unwatch(id)
+                work.async {
+                    store.setFolder(nil)
+                    DispatchQueue.main.async { self.plugins?.changed(); reply(["ok": true], nil) }
+                }
+            default: reply(["ok": false, "error": "no such action"], nil)
+            }
         case "pluginSoundRemove":
             remove(id, body["sound"] as? String ?? "") { ok in
                 reply(ok ? ["ok": true] : ["ok": false, "error": "no such sound"], nil)

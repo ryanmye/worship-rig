@@ -232,7 +232,8 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
   const methods = ['pluginList', 'pluginInstallFromFolder', 'pluginReload', 'pluginApprove', 'pluginSetEnabled',
     'pluginStart', 'pluginStop', 'pluginRemove', 'pluginSettings', 'pluginSetSettings', 'pluginLogs', 'pluginWatch',
     'pluginInvoke', 'pluginPauseAll', 'pluginCatalog', 'pluginInstallAvailable', 'pluginSetPlayUnder',
-    'pluginWindowOpen', 'pluginSounds', 'pluginSoundsAdd', 'pluginSoundRemove', 'pluginSetAutoUpdate'];
+    'pluginWindowOpen', 'pluginSounds', 'pluginSoundsAdd', 'pluginSoundRemove', 'pluginSoundsFolder',
+    'pluginSetAutoUpdate'];
   const { win } = loadShell({ handlers: Object.fromEntries(methods.map((m) => [m, answer])) });
   assert.equal(win.rig.plugins, undefined, 'the shell alone has no rig.plugins');
   vm.runInContext(API, win);
@@ -267,6 +268,8 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
   await P.addSounds({ evil: 1 });
   await P.removeSound('a.b', 'u-1');
   await P.removeSound('a.b', ['x']);
+  await P.soundFolder('a.b', 'choose'); // SOUNDFOLDER
+  await P.soundFolder(7, { evil: 1 });
   await P.setAutoUpdate('a.b', true); // PLUGAUTO
   await P.setAutoUpdate(7, 'yes');
   assert.deepEqual(calls, [
@@ -286,6 +289,7 @@ test('rig.plugins: defined on the Mac only, after the shell script; each member 
     { id: 'a.b', m: 'pluginWindowOpen' }, { id: '', m: 'pluginWindowOpen' },
     { id: 'a.b', m: 'pluginSounds' }, { id: '', m: 'pluginSoundsAdd' },
     { id: 'a.b', sound: 'u-1', m: 'pluginSoundRemove' }, { id: 'a.b', sound: '', m: 'pluginSoundRemove' },
+    { id: 'a.b', action: 'choose', m: 'pluginSoundsFolder' }, { id: '', action: '', m: 'pluginSoundsFolder' },
     { id: 'a.b', on: true, m: 'pluginSetAutoUpdate' }, { id: '', on: false, m: 'pluginSetAutoUpdate' },
   ]);
   let n = 0;

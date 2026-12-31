@@ -207,6 +207,38 @@ struct RigUserSound: Equatable {
     var loop: Bool { info.seconds >= 10 }
 }
 
+/// SOUNDFOLDER (D117): the folder the user chose for a plugin, and what came of each file in it.
+struct RigSoundFolder: Codable, Equatable {
+    /// `id`: its sound here ("" when there is none: refused, or taken away since). `why`: why it was refused.
+    struct Seen: Codable, Equatable {
+        var id = ""
+        var size: Int64
+        var time: Double
+        var why: String?
+    }
+    var path: String
+    var bookmark: Data?
+    var files: [String: Seen] = [:]
+
+    init(_ url: URL) {
+        path = url.path
+        bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+    /// Where it is now: a renamed or moved folder is found again; nil when it isn't there (never asks, mounts nothing).
+    func url() -> URL? {
+        var stale = false
+        let found = bookmark.flatMap {
+            try? URL(resolvingBookmarkData: $0, options: [.withoutUI, .withoutMounting], relativeTo: nil,
+                     bookmarkDataIsStale: &stale)
+        }
+        for u in [found, URL(fileURLWithPath: path, isDirectory: true)].compactMap({ $0 }) {
+            var dir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: u.path, isDirectory: &dir), dir.boolValue { return u }
+        }
+        return nil
+    }
+}
+
 /// Every method runs on RigPluginSounds' one work queue. The folder's name starts with a dot: an update of the plugin
 /// (RigPluginStore.commit) leaves it, and so does an older Rig; Remove deletes it with the plugin's folder.
 final class RigPluginSoundStore {
@@ -300,6 +332,92 @@ final class RigPluginSoundStore {
             }
             return .success(s)
         }
+    }
+
+    // MARK: SOUNDFOLDER (D117)
+
+    private var folderURL: URL { dir.appendingPathComponent("folder.json") }
+
+    func folder() -> RigSoundFolder? {
+        guard let d = try? Data(contentsOf: folderURL), d.count <= 1 << 20 else { return nil }
+        return try? JSONDecoder().decode(RigSoundFolder.self, from: d)
+    }
+
+    /// nil: follow none any more; its sounds stay, as if they had been added by hand.
+    @discardableResult func setFolder(_ f: RigSoundFolder?) -> Bool {
+        let fm = FileManager.default
+        guard let f else { return (try? fm.removeItem(at: folderURL)) != nil }
+        guard fm.fileExists(atPath: base.appendingPathComponent("installed.json").path) else { return false }
+        if !fm.fileExists(atPath: dir.path) {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: false,
+                                    attributes: [.posixPermissions: 0o700])
+        }
+        guard let d = try? JSONEncoder().encode(f) else { return false }
+        return (try? d.write(to: folderURL, options: .atomic)) != nil
+    }
+
+    struct Followed: Equatable {
+        /// Is the folder there? When it isn't, nothing changes.
+        var there = false
+        var added: [String] = [], removed: [String] = []
+        /// A file changed a moment ago: it may still be written. Look again.
+        var later = false
+    }
+
+    /// The sounds become what the folder holds: a new file is copied in, a changed one replaced, one that is gone goes.
+    /// Only sounds that came from the folder are ever removed. A file that was refused is tried again once it changes.
+    /// On one APFS disk the copy is a clone and takes no room.
+    func follow(settle: TimeInterval = 2, now: Date = Date(), free: Int64? = nil) -> Followed {
+        var out = Followed()
+        guard var f = folder(), let at = f.url() else { return out }
+        let was = f
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        guard let all = try? FileManager.default.contentsOfDirectory(at: at, includingPropertiesForKeys: Array(keys),
+                                                                     options: .skipsHiddenFiles) else { return out }
+        out.there = true
+        var here = Set<String>()
+        var mine = list()
+        for u in all.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
+        where RigPluginSoundPolicy.extensions.contains(u.pathExtension.lowercased()) {
+            guard let v = try? u.resourceValues(forKeys: keys), v.isRegularFile == true, let size = v.fileSize,
+                  let date = v.contentModificationDate else { continue }
+            let name = u.lastPathComponent, time = date.timeIntervalSince1970
+            here.insert(name)
+            let old = f.files[name]
+            if let old, old.size == Int64(size), abs(old.time - time) < 0.01 { continue }
+            if now.timeIntervalSince1970 - time < settle, time <= now.timeIntervalSince1970 + settle {
+                out.later = true
+                continue
+            }
+            var seen = RigSoundFolder.Seen(size: Int64(size), time: time)
+            let label = RigPluginText.display(u.deletingPathExtension().lastPathComponent,
+                                              max: RigPluginSoundPolicy.labelMax)
+            // the same file, added by hand before: that one it is
+            if old == nil, let s = mine.first(where: { s in s.label == label && s.info.bytes == Int64(size)
+                && isThere(s) && !f.files.values.contains { $0.id == s.id } }) {
+                seen.id = s.id
+            } else {
+                switch add(u, free: free) {
+                case .success(let s):
+                    seen.id = s.id
+                    out.added.append(s.id)
+                case .failure(let e):
+                    seen.why = e.message
+                }
+                // the old one goes only when the new one is good
+                if let o = old?.id, !o.isEmpty {
+                    if seen.id.isEmpty { seen.id = o } else if remove(o) { out.removed.append(o) }
+                }
+                mine = list()
+            }
+            f.files[name] = seen
+        }
+        for (name, seen) in f.files where !here.contains(name) {
+            if !seen.id.isEmpty, remove(seen.id) { out.removed.append(seen.id) }
+            f.files[name] = nil
+        }
+        if f != was { setFolder(f) }
+        return out
     }
 
     /// False: no such sound.
